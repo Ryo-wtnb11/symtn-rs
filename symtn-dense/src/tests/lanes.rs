@@ -10,8 +10,8 @@ use tenferro_cpu::{CpuEngine, Pool};
 use super::counting_alloc;
 use crate::block_kernel::driver::OpKind;
 use crate::lanes::{
-    allocate, lane_allocations, run_native, Assignment, Cut, Each, LaneAllocationCache, LaneTables,
-    Placed, Refusal, Split, Work,
+    allocate, lane_allocations, run_native, split_leaves, Assignment, Cut, Each,
+    LaneAllocationCache, LaneTables, Placed, Refusal, Split, SplitTables, Work,
 };
 use crate::DenseError;
 
@@ -545,11 +545,66 @@ fn offered(seen: &[Vec<usize>]) -> Vec<usize> {
 
 type UnitCut<E> = fn(&mut (), Cut) -> Result<(), E>;
 
-fn split<E>(threads: usize) -> Split<UnitCut<E>> {
+fn split<E>(threads: usize, tables: &mut SplitTables) -> Split<'_, UnitCut<E>> {
     Split {
         threads,
         split: |_, _| Ok(()),
+        tables,
     }
+}
+
+/// The leaves of the recursive two-way split `Split` replaced, written out
+/// independently: each leaf's job range and slot share, left to right.
+fn recursive_leaves(
+    first: usize,
+    jobs: usize,
+    threads: usize,
+    budget: usize,
+) -> Vec<(std::ops::Range<usize>, usize)> {
+    if threads <= 1 || jobs <= 1 {
+        return vec![(first..first + jobs, budget)];
+    }
+    let left_threads = threads / 2;
+    let middle = (jobs * left_threads).div_ceil(threads).clamp(1, jobs - 1);
+    let left_slots = budget / threads * left_threads + (budget % threads).min(left_threads);
+    let mut leaves = recursive_leaves(first, middle, left_threads, left_slots);
+    leaves.extend(recursive_leaves(
+        first + middle,
+        jobs - middle,
+        threads - left_threads,
+        budget - left_slots,
+    ));
+    leaves
+}
+
+/// The flat fork keeps the recursive split's leaves: `min(threads, jobs)`
+/// leaves with the same job ranges and slot shares, uneven shares included
+/// when jobs are fewer than threads.
+#[test]
+fn split_leaves_are_the_recursive_halving_leaves() {
+    let (mut ends, mut shares) = (vec![], vec![]);
+    for budget in [1, 2, 5, 7, 12, 96] {
+        for threads in 1..=budget {
+            for jobs in (1..=20).chain([95, 96, 97, 200]) {
+                ends.clear();
+                shares.clear();
+                split_leaves(0, jobs, threads, budget, &mut ends, &mut shares);
+                let starts = std::iter::once(0).chain(ends.iter().copied());
+                let flat: Vec<_> = starts
+                    .zip(&ends)
+                    .map(|(start, &end)| start..end)
+                    .zip(shares.iter().copied())
+                    .collect();
+                let case = format!("budget {budget}, threads {threads}, jobs {jobs}");
+                assert_eq!(flat, recursive_leaves(0, jobs, threads, budget), "{case}");
+                assert_eq!(flat.len(), threads.min(jobs), "{case}");
+            }
+        }
+    }
+    ends.clear();
+    shares.clear();
+    split_leaves(0, 2, 3, 3, &mut ends, &mut shares);
+    assert_eq!((ends, shares), (vec![1, 2], vec![1, 2]));
 }
 
 /// Each selected width forks the whole token into balanced shares; one
@@ -560,7 +615,13 @@ fn split_leaf_shares_cover_the_whole_token_and_are_balanced() {
     let mut engine = engine(p, BatchPolicy::default(), row(60));
     for q in [2, 3, p] {
         let spy = one_stage(q, &[]);
-        let (seen, outcome) = run_assigned(&mut engine, p, &spy, split(q), 1);
+        let (seen, outcome) = run_assigned(
+            &mut engine,
+            p,
+            &spy,
+            split(q, &mut SplitTables::default()),
+            1,
+        );
         assert_eq!(outcome, Ok(Ok(())));
         let shares = offered(&seen);
         assert_eq!(shares.iter().sum::<usize>(), p);
@@ -572,22 +633,29 @@ fn split_leaf_shares_cover_the_whole_token_and_are_balanced() {
                 .collect::<Vec<_>>()
         );
     }
-    let (seen, outcome) = run_assigned(&mut engine, p, &one_stage(1, &[]), split(1), 1);
+    let (seen, outcome) = run_assigned(
+        &mut engine,
+        p,
+        &one_stage(1, &[]),
+        split(1, &mut SplitTables::default()),
+        1,
+    );
     assert_eq!(outcome, Ok(Ok(())));
     assert_eq!(offered(&seen), [p]);
 }
 
-/// Six jobs over two threads split into leaves [0, 1, 2] and [3, 4, 5]:
-/// with jobs 0 and 3 failing, each leaf stops at its failure, the sibling
-/// still runs, and the left failure is returned.
+/// Eight jobs over four threads split into leaves [0, 1], [2, 3], [4, 5]
+/// and [6, 7]: with jobs 4 and 7 failing, the third leaf stops at job 4,
+/// every other leaf runs all its jobs, and the lowest failure is returned.
 #[test]
-fn a_split_leaf_stops_at_its_first_failure_and_the_left_wins() {
-    let spy = one_stage(6, &[0, 3]);
-    let mut engine = engine(2, BatchPolicy::default(), row(60));
-    let (seen, outcome) = run_assigned(&mut engine, 2, &spy, split(2), 1);
-    assert_eq!(outcome, Ok(Err(0)));
-    let attempted: Vec<usize> = (0..6).filter(|&j| !seen[j].is_empty()).collect();
-    assert_eq!(attempted, [0, 3]);
+fn a_split_leaf_stops_at_its_first_failure_and_the_lowest_wins() {
+    let spy = one_stage(8, &[4, 7]);
+    let mut engine = engine(4, BatchPolicy::default(), row(60));
+    let mut tables = SplitTables::default();
+    let (seen, outcome) = run_assigned(&mut engine, 4, &spy, split(4, &mut tables), 1);
+    assert_eq!(outcome, Ok(Err(4)));
+    let attempted: Vec<usize> = (0..8).filter(|&j| !seen[j].is_empty()).collect();
+    assert_eq!(attempted, [0, 1, 2, 3, 4, 6, 7]);
 }
 
 /// Jobs that record their attempt and check that their part's lane, the
@@ -617,16 +685,17 @@ impl Work for Ranged {
     }
 }
 
-/// `split` divides each part's lane at its cut: six jobs over four threads
-/// cut at job 3, then the left `[0, 3)` over two threads at job 2 and the
-/// right `[3, 6)` at job 5, so every job runs inside its own range. A cut
-/// `split` refuses (job 2's) stops that part before either half runs and is
-/// reported as the part's first job, while the right part still runs.
+/// `split` cuts the lane left to right before the fork: six jobs over four
+/// threads have leaves [0, 2), [2, 3), [3, 5) and [5, 6), so the cuts are at
+/// jobs 2, 3 and 5 with four, three and two leaves left, and every job runs
+/// inside its own range. A cut `split` refuses runs no job and is reported
+/// as the first job of the leaf it was cutting.
 #[test]
-fn a_split_lane_is_divided_at_each_cut() {
+fn a_split_lane_is_cut_once_per_leaf_before_any_job() {
     let work = Ranged(6);
     let mut engine = engine(4, BatchPolicy::default(), row(60));
-    for refused in [None, Some(2)] {
+    let mut tables = SplitTables::default();
+    for refused in [None, Some(2), Some(5)] {
         let mut attempted = vec![false; 6];
         let cuts = std::sync::Mutex::new(vec![]);
         let outcome = on(&mut engine, 4, |exec| {
@@ -642,6 +711,7 @@ fn a_split_lane_is_divided_at_each_cut() {
             let split = Split {
                 threads: 4,
                 split: divide,
+                tables: &mut tables,
             };
             let root = 0..6;
             run_native(
@@ -653,17 +723,22 @@ fn a_split_lane_is_divided_at_each_cut() {
             )
             .unwrap()
         });
-        let mut cuts = cuts.into_inner().unwrap();
-        cuts.sort_unstable();
+        let cuts = cuts.into_inner().unwrap();
         match refused {
             None => {
                 assert_eq!(outcome, Ok(()));
                 assert_eq!(attempted, [true; 6]);
-                assert_eq!(cuts, [(2, 1, 2), (3, 2, 4), (5, 1, 2)]);
+                assert_eq!(cuts, [(2, 1, 4), (3, 1, 3), (5, 1, 2)]);
+            }
+            Some(2) => {
+                assert_eq!(outcome, Err((0, 2)));
+                assert_eq!(attempted, [false; 6]);
+                assert_eq!(cuts, [(2, 1, 4)]);
             }
             Some(_) => {
-                assert_eq!(outcome, Err((0, 2)));
-                assert_eq!(attempted, [false, false, false, true, true, true]);
+                assert_eq!(outcome, Err((3, 5)));
+                assert_eq!(attempted, [false; 6]);
+                assert_eq!(cuts, [(2, 1, 4), (3, 1, 3), (5, 1, 2)]);
             }
         }
     }
@@ -704,22 +779,29 @@ impl Work for Failing {
     }
 }
 
-/// A warm `Split` lends on the stack: no heap allocation on the caller,
-/// whether every job succeeds or every leaf fails.
+/// A warm `Split` reuses its tables and lends lanes on the stack: no heap
+/// allocation on the caller, whether every job succeeds or every leaf fails.
 #[test]
 fn split_lends_without_allocating_on_success_and_failure() {
     let (noop, failing) = (Noop(64), Failing(64));
     let mut engine = engine(8, BatchPolicy::default(), row(60));
     let mut states = vec![(); 64];
+    let mut tables = SplitTables::default();
     {
         let mut lanes = [()];
         let mut call = |engine: &mut CpuEngine, fails: bool| {
             on(engine, 8, |exec| {
                 counting_alloc::measure(|| {
                     let outcome = if fails {
-                        run_native(exec, &failing, split(8), &mut states, &mut lanes)
+                        run_native(
+                            exec,
+                            &failing,
+                            split(8, &mut tables),
+                            &mut states,
+                            &mut lanes,
+                        )
                     } else {
-                        run_native(exec, &noop, split(8), &mut states, &mut lanes)
+                        run_native(exec, &noop, split(8, &mut tables), &mut states, &mut lanes)
                     };
                     assert_eq!(outcome.unwrap().is_err(), fails);
                 })
@@ -759,23 +841,31 @@ impl Work for Counting {
     }
 }
 
-/// `Send`-only job, lane and error state runs on `Placed` lanes and on
-/// `Each`'s one-slot fan-out, each lending a job's state to one lane
-/// exclusively.
+/// `Send`-only job, lane and error state runs on `Placed` lanes, on
+/// `Each`'s one-slot fan-out and on `Split`'s leaves, each lending a job's
+/// state to one lane exclusively.
 #[test]
-fn placed_and_each_lend_send_only_state() {
+fn every_assignment_lends_send_only_state() {
     let work = Counting(4);
     let mut engine = engine(4, forced_lanes(2), row(60));
     let mut tables = LaneTables::default();
     on(&mut engine, 4, |exec| {
         place(&exec, &uniform(4, 1000), &mut tables)
     });
-    for each in [false, true] {
+    let mut split_tables = SplitTables::default();
+    for (each, split) in [(false, false), (true, false), (false, true)] {
         let mut states = vec![std::cell::Cell::new(0); 4];
         let mut lanes = vec![std::cell::Cell::new(0); 4];
         let outcome = on(&mut engine, 4, |exec| {
             if each {
                 run_native(exec, &work, Each, &mut states, &mut lanes)
+            } else if split {
+                let split = Split {
+                    threads: 4,
+                    split: |_: &mut std::cell::Cell<usize>, _| Ok(std::cell::Cell::new(0)),
+                    tables: &mut split_tables,
+                };
+                run_native(exec, &work, split, &mut states, &mut lanes)
             } else {
                 let tables = &mut tables;
                 run_native(exec, &work, Placed { tables }, &mut states, &mut lanes)
@@ -783,7 +873,9 @@ fn placed_and_each_lend_send_only_state() {
         });
         assert_eq!(outcome.unwrap().map_err(|(job, _)| job), Err(3));
         assert!(states.iter().all(|state| state.get() == 1));
-        assert_eq!(lanes.iter().map(std::cell::Cell::get).sum::<usize>(), 4);
+        // Split's cut lanes are its own; only the first leaf runs on `lanes[0]`.
+        let lent = if split { 1 } else { 4 };
+        assert_eq!(lanes.iter().map(std::cell::Cell::get).sum::<usize>(), lent);
     }
 }
 
@@ -835,7 +927,14 @@ fn short_supplies_are_refused_before_any_job() {
     ] {
         let mut seen = vec![vec![]; states];
         let outcome = on(&mut pool, 2, |exec| {
-            run_native(exec, &spy, split(2), &mut seen, &mut vec![(); lanes])
+            let tables = &mut SplitTables::default();
+            run_native(
+                exec,
+                &spy,
+                split(2, tables),
+                &mut seen,
+                &mut vec![(); lanes],
+            )
         });
         assert_eq!(outcome.map(|_| ()).map_err(unit), Err(refusal), "Split");
         assert!(seen.iter().all(Vec::is_empty));
@@ -871,11 +970,6 @@ fn forced_lanes(lanes: usize) -> BatchPolicy {
     })
 }
 
-/// The runner's own allocations: those larger than the boxed OS lock a
-/// platform's std `Mutex` may allocate on its first lock (64 bytes for
-/// Apple's pthread mutex), which each lane part pays as main's runner does.
-const RUNNER_TABLES: core::ops::RangeInclusive<usize> = 65..=usize::MAX;
-
 /// A `Placed` run on fresh tables makes as many runner allocations at two
 /// lanes as at eight.
 #[test]
@@ -892,7 +986,7 @@ fn fresh_placed_allocations_do_not_depend_on_the_lane_count() {
             });
             assert_eq!(tables.placement().lanes(), lanes);
             on(&mut engine, 8, |exec| {
-                counting_alloc::measure_matching(RUNNER_TABLES, || {
+                counting_alloc::measure(|| {
                     run_native(
                         exec,
                         &work,
@@ -906,7 +1000,7 @@ fn fresh_placed_allocations_do_not_depend_on_the_lane_count() {
                     .unwrap();
                 })
                 .1
-                .matched_calls
+                .calls
             })
         };
         // The first run also warms the engine's fork of this many lanes.
@@ -933,7 +1027,7 @@ fn a_placed_run_touches_only_its_own_lanes_after_wider_calls() {
         let placed = tables.placement().lanes();
         let (lent, allocs) = on(&mut engine, 64, |exec| {
             let recording = crate::probe::record();
-            let ((), allocs) = counting_alloc::measure_matching(RUNNER_TABLES, || {
+            let ((), allocs) = counting_alloc::measure(|| {
                 run_native(
                     exec,
                     &work,
@@ -948,7 +1042,7 @@ fn a_placed_run_touches_only_its_own_lanes_after_wider_calls() {
             });
             (recording.get(crate::probe::Event::RunnerLanes), allocs)
         });
-        (placed, lent, allocs.matched_calls)
+        (placed, lent, allocs.calls)
     };
     call(64);
     call(2);

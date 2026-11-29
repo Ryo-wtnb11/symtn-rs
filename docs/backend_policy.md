@@ -495,7 +495,8 @@ the plan-only counts, extents, planned extremes and pack/job prefixes remain
 compiled with the structure. Each modeled leaf reads two prefix entries in
 O(1) and its planned extremes in O(log J). There are no per-candidate
 allocations.
-A cold pack fill is divided by the same recursive leaf counts as execution.
+A cold pack fill is divided as execution divides it: each leaf, left to
+right, takes the floor of the remaining fill over the leaves left.
 
 With I role intervals, B blocks, F total axis metadata, and G plan groups,
 compilation takes O(I log I + B + F) time and O(I+G) retained metadata.
@@ -560,9 +561,12 @@ Single-tensor one-slot, Sequential and Inner replays bypass the movement model
 and calibration, using the serial item and plan-group sequence; Inner keeps
 the whole token for inline kernels. Wider Auto replays retain independently
 priced pack and scatter phases even when group chunk width is one.
-A q-way split divides the whole token into nonzero leaf shares summing to p
-and differing by at most one. Job boundaries and slot remainders follow the
-executor's recursive `parallel_split`, rather than flat equal-sized job chunks.
+A q-way split runs `min(q, jobs)` leaves as one fork over the whole token,
+with nonzero leaf shares summing to p (differing by at most one, remainder to
+the first leaves, when the jobs are at least q). Job boundaries and slot shares follow the
+runner's recursive halving (`parallel_split`), computed before the fork,
+rather than flat equal-sized job chunks; the lane is cut left to right
+before any job runs, and a refused cut runs no job.
 Each destination ownership run (a maximal address-ordered stretch of
 transitively overlapping hulls) stays with one writer; width cannot exceed
 the number of runs. A leaf stops at its first error; the lowest failing job

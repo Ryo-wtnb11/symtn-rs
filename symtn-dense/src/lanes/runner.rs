@@ -47,8 +47,7 @@ pub(crate) fn recycle<A, B>(mut vec: Vec<A>) -> Vec<B> {
 pub type Outcome<E> = Result<(), (usize, E)>;
 
 /// How [`run_native`] lends a batch's jobs to the slots of its context:
-/// [`Split`], [`Each`] or the block kernels' `Placed`. Each assignment states what it needs of
-/// the work's state.
+/// [`Split`], [`Each`] or the block kernels' `Placed`.
 pub trait Assignment<W: Work>: sealed::Assign<W> {}
 
 impl<W: Work, A: sealed::Assign<W>> Assignment<W> for A {}
@@ -67,34 +66,40 @@ mod sealed {
     }
 }
 
-/// The jobs split recursively over `threads` leaves. The whole token is
-/// divided into balanced nonzero shares (remainder slots to the first leaves),
-/// stopping at a single job instead of creating idle leaves. Each leaf runs
-/// its jobs in order on its share.
+/// The jobs split over at most `threads` leaves, all forked at once. Leaf
+/// job ranges and slot shares are those of a recursive halving: `threads`
+/// logical threads split their jobs at `parallel_split` and their slots in
+/// proportion (the remainder to the lower half) until a part has one thread
+/// or one job, so there are `min(threads, jobs)` leaves and the whole token
+/// is shared. Each leaf runs its jobs in order on its share.
 ///
-/// The call lends its one lane state (`lanes[0]`) to the root part. At each
-/// fork `split` divides the part's lane: it shrinks it to the left half's
-/// and returns the right half's, so a lane can carry the part's own slice of
-/// a destination. A failing `split` stops its part before either half runs,
-/// reported as the part's first job.
+/// The call lends its one lane state (`lanes[0]`) to the first leaf and
+/// divides it before the fork, left to right: for each leaf but the last,
+/// `split` shrinks the remainder to that leaf's lane and returns the rest,
+/// with `Cut { job, left: 1, threads }` naming the next leaf's first job and
+/// the leaves left including this one. A failing `split` runs no job; it is
+/// reported as the first job of the leaf it was cutting.
 ///
-/// A leaf stops at its first failing job; its sibling subtree still runs,
-/// and the left subtree's failure is returned first, so the returned job is
-/// the lowest that failed while every job before it in its leaf succeeded.
+/// A leaf stops at its first failing job while the other leaves still run;
+/// the lowest failing job is returned, so every job before it in its leaf
+/// succeeded.
 ///
-/// Why the job, lane and error states must be `Sync`: the two halves and
-/// their failures pass through `RwLock` slots, which do not allocate; the
-/// `Mutex` that would pass `Send`-only state boxes an OS lock on its first
-/// lock on some targets (Apple's pthread mutex), an allocation at every
-/// split.
-#[derive(Clone, Copy, Debug)]
-pub struct Split<F> {
+/// Each leaf's lane and failure are held on the stack, in one frame of the
+/// sequential cut descent per leaf: for `q <= exec.budget()` leaves the
+/// descent takes about `q * (size_of::<W::Lane>() + size_of::<Option<(usize,
+/// W::Error)>>())` plus a small fixed frame per leaf. `tables` keeps the
+/// leaf ranges, shares and slots between calls, so a warm call allocates
+/// nothing, whether or not a job fails.
+#[derive(Debug)]
+pub struct Split<'t, F> {
     pub threads: usize,
     pub split: F,
+    pub tables: &'t mut SplitTables,
 }
 
-/// Where a [`Split`] part forks: `job` is the right half's first job, and
-/// `left` of the part's `threads` logical threads go to the left half.
+/// Where a [`Split`] cuts its remainder lane: `job` is the next leaf's first
+/// job, and `left` of the remainder's `threads` leaves stay with the lane
+/// being cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cut {
     pub job: usize,
@@ -104,14 +109,76 @@ pub struct Cut {
 
 /// Each job alone on one slot, contiguous: the context must hold one slot
 /// per job, and job `j` borrows lane state `j`. Every job runs, and the
-/// lowest failing one is returned.
-///
-/// Why one flat fork over `Mutex` slots rather than [`Split`]'s recursion:
-/// it lends `Send`-only job, lane and error state, which an allocation-free
-/// `RwLock` cannot share. The call allocates its slot vector, and on some
-/// targets (Apple's pthread mutex) each slot's first lock.
+/// lowest failing one is returned. The call allocates its slot and share
+/// vectors.
 #[derive(Clone, Copy, Debug)]
 pub struct Each;
+
+/// The leaf ends, shares and slots of [`Split`]: each call clears and
+/// refills them, so a warm run reuses their capacity. The slots are empty
+/// between calls; the ends and shares keep the last call's values, which no
+/// later call reads.
+#[derive(Debug, Default)]
+pub struct SplitTables {
+    ends: Vec<usize>,
+    shares: Vec<usize>,
+    leaves: Vec<ParkedLeaf>,
+}
+
+/// A clone starts empty: the tables hold no state between calls.
+impl Clone for SplitTables {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl SplitTables {
+    /// The capacities kept, in bytes.
+    pub fn retained_bytes(&self) -> usize {
+        words(self.ends.capacity() + self.shares.capacity()).saturating_add(
+            self.leaves
+                .capacity()
+                .saturating_mul(std::mem::size_of::<ParkedLeaf>()),
+        )
+    }
+}
+
+/// A [`Leaf`] slot of [`SplitTables`] between calls.
+type ParkedLeaf = Leaf<'static, (), (), ()>;
+
+/// One leaf of [`Split`]: its lane, its jobs' states, its first job and its
+/// first failure.
+#[derive(Debug)]
+struct Leaf<'a, J, L, E> {
+    lane: &'a mut L,
+    states: &'a mut [J],
+    first: usize,
+    failure: &'a mut Option<(usize, E)>,
+}
+
+/// Fills `ends` and `shares` with the leaves of [`Split`] over `items >= 1`
+/// jobs from `first`, `threads` logical threads and `budget >= threads`
+/// slots: each leaf's end job and slot share, in job order.
+pub(crate) fn split_leaves(
+    first: usize,
+    items: usize,
+    threads: usize,
+    budget: usize,
+    ends: &mut Vec<usize>,
+    shares: &mut Vec<usize>,
+) {
+    if threads <= 1 || items <= 1 {
+        ends.push(first + items);
+        shares.push(budget);
+        return;
+    }
+    let middle = parallel_split(items, threads);
+    let left = threads / 2;
+    let left_slots = (budget / threads) * left + (budget % threads).min(left);
+    split_leaves(first, middle, left, left_slots, ends, shares);
+    let rest = (items - middle, threads - left, budget - left_slots);
+    split_leaves(first + middle, rest.0, rest.1, rest.2, ends, shares);
+}
 
 /// The lanes of `tables`' placement, each one `fork_sized` child of exactly
 /// its share; lane `l` borrows lane state `l`, and every job runs on its
@@ -129,9 +196,9 @@ pub(crate) struct Placed<'a> {
 /// A panic unwinds after the forks join. The outer error, before any job
 /// ran, is a [`Refusal`]: `states` not holding one entry per job (the
 /// placement's under `Placed`, `work`'s count otherwise), `lanes` holding
-/// fewer entries than the placement has lanes (`Placed`) or the work has
-/// jobs ([`Each`]), or threadteam's refusal of the lane shares (`Placed`)
-/// or of one slot per job ([`Each`]).
+/// fewer entries than the placement has lanes (`Placed`), the work has jobs
+/// ([`Each`]) or none for a nonempty [`Split`], or threadteam's refusal of
+/// the lane shares (`Placed`) or of one slot per job ([`Each`]).
 pub fn run_native<W: Work, A: Assignment<W>>(
     exec: Exec<'_>,
     work: &W,
@@ -223,49 +290,36 @@ impl<W: Work> sealed::Assign<W> for Each {
     ) -> Result<Outcome<W::Error>, Refusal<threadteam::Error>> {
         let jobs = work.count();
         supply(jobs, states.len(), jobs, lanes.len())?;
-        let budget = exec.budget();
         let Some(width) = NonZeroUsize::new(jobs) else {
             return Ok(Ok(()));
         };
-        if jobs > budget {
-            return Err(Refusal::Context(threadteam::Error::SharesExceedBudget {
-                budget,
-                sum: jobs,
-            }));
-        }
+        // A narrower context keeps its budget under `limit`, so the fork
+        // refuses the one-slot shares before any job.
         let (workspace, policy) = (exec.workspace(), *exec.batch_policy());
-        // Each slot: the job's state and lane, then its failure.
-        let slots: Vec<_> = states
-            .iter_mut()
-            .zip(lanes.iter_mut())
-            .map(|(state, lane)| Mutex::new((Some((state, lane)), None)))
-            .collect();
-        // A token of exactly `jobs` slots gives each of its `jobs` children
-        // one.
-        exec.limit(width).into_token().fork(jobs, |job, token| {
-            let mut slot = slots[job].lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((state, lane)) = slot.0.take() {
+        let mut slots: Vec<_> = states.iter_mut().zip(lanes.iter_mut()).collect();
+        let shares = vec![1; jobs];
+        let failure = Mutex::new(None);
+        exec.limit(width)
+            .into_token()
+            .fork_sized_slots(&shares, &mut slots, |job, (state, lane), token| {
                 let mut exec = Exec::from_token(token, workspace, policy);
-                slot.1 = run_job(work, job, state, lane, &mut exec);
-            }
-        });
-        let failure = slots
-            .into_iter()
-            .find_map(|slot| slot.into_inner().unwrap_or_else(PoisonError::into_inner).1);
+                if let Some(failed) = run_job(work, job, state, lane, &mut exec) {
+                    keep_lowest(&failure, failed);
+                }
+            })
+            .map_err(Refusal::Context)?;
+        let failure = failure.into_inner().unwrap_or_else(PoisonError::into_inner);
         Ok(failure.map_or(Ok(()), Err))
     }
 }
 
-impl<W: Work, F> sealed::Assign<W> for Split<F>
+impl<W: Work, F> sealed::Assign<W> for Split<'_, F>
 where
-    W::Job: Sync,
-    W::Lane: Sync,
-    W::Error: Sync,
     F: Fn(&mut W::Lane, Cut) -> Result<W::Lane, W::Error> + Sync,
 {
     fn run(
         self,
-        exec: Exec<'_>,
+        mut exec: Exec<'_>,
         work: &W,
         states: &mut [W::Job],
         lanes: &mut [W::Lane],
@@ -275,16 +329,135 @@ where
         if states.is_empty() {
             return Ok(Ok(()));
         }
-        let failure = split(
+        let threads = self.threads.clamp(1, exec.budget());
+        let lane = &mut lanes[0];
+        if threads == 1 || jobs == 1 {
+            let failure = states
+                .iter_mut()
+                .enumerate()
+                .find_map(|(job, state)| run_job(work, job, state, lane, &mut exec));
+            return Ok(failure.map_or(Ok(()), Err));
+        }
+        let SplitTables {
+            ends,
+            shares,
+            leaves,
+        } = self.tables;
+        ends.clear();
+        shares.clear();
+        split_leaves(0, jobs, threads, exec.budget(), ends, shares);
+        let descent = Descent {
             work,
-            &self.split,
-            self.threads.clamp(1, exec.budget()),
-            0,
-            states,
-            &mut lanes[0],
-            exec,
-        );
+            divide: &self.split,
+            ends,
+            shares,
+        };
+        let (kept, ran) = descent.cut(recycle(std::mem::take(leaves)), lane, states, exec);
+        *leaves = kept;
+        let failure = ran.map_err(Refusal::Context)?;
         Ok(failure.map_or(Ok(()), Err))
+    }
+}
+
+/// The fixed inputs of [`Split`]'s cut descent.
+struct Descent<'r, W, F> {
+    work: &'r W,
+    divide: &'r F,
+    ends: &'r [usize],
+    shares: &'r [usize],
+}
+
+/// A [`Split`] run's lowest failure, or the fork's refusal.
+type Ran<E> = Result<Option<(usize, E)>, threadteam::Error>;
+
+impl<W: Work, F> Descent<'_, W, F>
+where
+    F: Fn(&mut W::Lane, Cut) -> Result<W::Lane, W::Error> + Sync,
+{
+    /// Adds the next leaf, on `lane` and the first of `states`, to `leaves`;
+    /// cuts the remainder off `lane` and descends into it, or, at the last
+    /// leaf, forks every leaf at once. Returns `leaves`' allocation and the
+    /// run's lowest failure; a failed cut is reported as its leaf's first
+    /// job, and no job runs.
+    ///
+    /// Why a recursion rather than a loop: each leaf's lane is a value the
+    /// previous cut returned, and its failure a value its leaf writes; this
+    /// frame holds both while the fork runs, so no per-call storage of
+    /// `W::Lane` or `W::Error` is needed and no failure is shared.
+    fn cut<'a>(
+        &self,
+        leaves: Vec<Leaf<'a, W::Job, W::Lane, W::Error>>,
+        lane: &'a mut W::Lane,
+        states: &'a mut [W::Job],
+        exec: Exec<'_>,
+    ) -> (Vec<ParkedLeaf>, Ran<W::Error>) {
+        let k = leaves.len();
+        let first = k.checked_sub(1).map_or(0, |prev| self.ends[prev]);
+        let q = self.ends.len();
+        let mut failure = None;
+        // Narrowed to this frame, which holds the new leaf's failure.
+        let mut leaves: Vec<Leaf<'_, W::Job, W::Lane, W::Error>> = leaves;
+        if k + 1 == q {
+            leaves.push(Leaf {
+                lane,
+                states,
+                first,
+                failure: &mut failure,
+            });
+            let ran = self.fork(&mut leaves, exec).map(|()| {
+                // Leaves ascend by job, so the first failure is the lowest.
+                leaves.iter_mut().find_map(|leaf| leaf.failure.take())
+            });
+            return (recycle(leaves), ran);
+        }
+        let end = self.ends[k];
+        let cut = Cut {
+            job: end,
+            left: 1,
+            threads: q - k,
+        };
+        let mut rest = match (self.divide)(lane, cut) {
+            Ok(rest) => rest,
+            Err(error) => return (recycle(leaves), Ok(Some((first, error)))),
+        };
+        let (mine, others) = states.split_at_mut(end - first);
+        leaves.push(Leaf {
+            lane,
+            states: mine,
+            first,
+            failure: &mut failure,
+        });
+        self.cut(leaves, &mut rest, others, exec)
+    }
+
+    /// Runs every leaf as one child of `exec`'s token, on its share.
+    fn fork(
+        &self,
+        leaves: &mut [Leaf<'_, W::Job, W::Lane, W::Error>],
+        exec: Exec<'_>,
+    ) -> Result<(), threadteam::Error> {
+        let (workspace, policy) = (exec.workspace(), *exec.batch_policy());
+        exec.into_token()
+            .fork_sized_slots(self.shares, leaves, |_, leaf, token| {
+                let mut exec = Exec::from_token(token, workspace, policy);
+                let Leaf {
+                    lane,
+                    states,
+                    first,
+                    failure,
+                } = leaf;
+                **failure = states
+                    .iter_mut()
+                    .enumerate()
+                    .find_map(|(i, state)| run_job(self.work, *first + i, state, lane, &mut exec));
+            })
+    }
+}
+/// Keeps `failure` in `first` unless a lower job's failure is there.
+fn keep_lowest<E>(first: &Mutex<Option<(usize, E)>>, failure: (usize, E)) {
+    let mut first = first.lock().unwrap_or_else(PoisonError::into_inner);
+    if first.as_ref().is_none_or(|&(j, _)| failure.0 < j) {
+        *first = Some(failure);
     }
 }
 
@@ -301,101 +474,6 @@ fn run_job<W: Work>(
         .map(|error| (job, error))
 }
 
-/// [`Split`] over `states`, whose first job is `first`, on `lane`.
-fn split<W, F>(
-    work: &W,
-    divide: &F,
-    threads: usize,
-    first: usize,
-    states: &mut [W::Job],
-    lane: &mut W::Lane,
-    mut exec: Exec<'_>,
-) -> Option<(usize, W::Error)>
-where
-    W: Work,
-    W::Job: Sync,
-    W::Lane: Sync,
-    W::Error: Sync,
-    F: Fn(&mut W::Lane, Cut) -> Result<W::Lane, W::Error> + Sync,
-{
-    if threads <= 1 || states.len() <= 1 {
-        return states
-            .iter_mut()
-            .enumerate()
-            .find_map(|(i, state)| run_job(work, first + i, state, lane, &mut exec));
-    }
-    let middle = parallel_split(states.len(), threads);
-    let (left_states, right_states) = states.split_at_mut(middle);
-    let left_threads = threads / 2;
-    let right_threads = threads - left_threads;
-    let budget = exec.budget();
-    let left_slots = (budget / threads) * left_threads + (budget % threads).min(left_threads);
-    let right = first + middle;
-    let cut = Cut {
-        job: right,
-        left: left_threads,
-        threads,
-    };
-    let mut right_lane = match divide(lane, cut) {
-        Ok(right_lane) => right_lane,
-        Err(error) => return Some((first, error)),
-    };
-    let (workspace, policy) = (exec.workspace(), *exec.batch_policy());
-    join(
-        exec.into_token(),
-        [left_slots, budget - left_slots],
-        |token| {
-            let exec = Exec::from_token(token, workspace, policy);
-            split(work, divide, left_threads, first, left_states, lane, exec)
-        },
-        |token| {
-            let exec = Exec::from_token(token, workspace, policy);
-            let lane = &mut right_lane;
-            split(work, divide, right_threads, right, right_states, lane, exec)
-        },
-    )
-}
-/// Runs `left` and `right` as the two children of one fork of `token`, each
-/// on its reserved share of the token, and returns the left failure, else right.
-///
-/// Why `RwLock` slots, for the closures and their failures alike: `fork`
-/// shares one `Fn` with both children, and each side is a `FnOnce` that owns
-/// its half of the split buffers; a std `Mutex` boxes an OS lock on its
-/// first lock on some targets, while `RwLock` does not allocate.
-fn join<A, B, E>(
-    token: threadteam::Exec<'_>,
-    shares: [usize; 2],
-    left: A,
-    right: B,
-) -> Option<(usize, E)>
-where
-    A: FnOnce(threadteam::Exec<'_>) -> Option<(usize, E)> + Send + Sync,
-    B: FnOnce(threadteam::Exec<'_>) -> Option<(usize, E)> + Send + Sync,
-    E: Send + Sync,
-{
-    let (left, right) = (RwLock::new(Some(left)), RwLock::new(Some(right)));
-    let failures = [RwLock::new(None), RwLock::new(None)];
-    token
-        .fork_sized(&shares, |side, child| {
-            let failure = if side == 0 {
-                take(&left).and_then(|run| run(child))
-            } else {
-                take(&right).and_then(|run| run(child))
-            };
-            *failures[side]
-                .write()
-                .unwrap_or_else(PoisonError::into_inner) = failure;
-        })
-        .expect("positive split shares sum to the token budget");
-    let [left, right] = failures.map(|f| f.into_inner().unwrap_or_else(PoisonError::into_inner));
-    left.or(right)
-}
-
-/// The value of `slot`, emptied; `None` only if it was already taken.
-fn take<T>(slot: &RwLock<Option<T>>) -> Option<T> {
-    slot.write().unwrap_or_else(PoisonError::into_inner).take()
-}
-
 /// One lane of [`Placed`]: its range of the flat job arena, the
 /// count filled so far, and its lane state.
 #[derive(Debug)]
@@ -410,7 +488,7 @@ struct Lent<'r, 'a, 'b, S, L> {
 #[derive(Debug, Default)]
 pub(super) struct Arena {
     slots: Vec<Option<ParkedRef>>,
-    parts: Vec<Mutex<Lent<'static, 'static, 'static, (), ()>>>,
+    parts: Vec<Lent<'static, 'static, 'static, (), ()>>,
 }
 
 impl Arena {
@@ -418,21 +496,19 @@ impl Arena {
         self.slots
             .capacity()
             .saturating_mul(std::mem::size_of::<Option<ParkedRef>>())
-            .saturating_add(self.parts.capacity().saturating_mul(std::mem::size_of::<
-                Mutex<Lent<'static, 'static, 'static, (), ()>>,
-            >()))
+            .saturating_add(
+                self.parts
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<Lent<'static, 'static, 'static, (), ()>>()),
+            )
     }
 }
 
 /// [`Placed`], on a supply already checked: zero and one lane run without
-/// the arena; more lanes fill one
-/// flat arena of J slots in lane order and fork once.
-///
-/// Why each lane part sits behind a `Mutex`: it lends `Send`-only job and
-/// lane state, which an allocation-free `RwLock` cannot share. A fresh
-/// `Mutex` allocates on its first lock on some targets (Apple's pthread
-/// mutex), so a multi-lane call pays one such allocation per lane, as main's
-/// runner does, and a failing call one more for its shared failure.
+/// the arena; more lanes fill one flat arena of J slots in lane order and
+/// fork once, each lane part an exclusive slot of the fork. The shared
+/// failure is locked only when a job fails, so only a failing call may pay
+/// its `Mutex`'s first-lock allocation (Apple's pthread mutex).
 fn run_placed<W: Work>(
     exec: Exec<'_>,
     work: &W,
@@ -464,42 +540,39 @@ fn run_placed<W: Work>(
     }
     let mut slots: Vec<Option<(usize, &mut W::Job)>> = recycle(std::mem::take(&mut arena.slots));
     slots.resize_with(states.len(), || None);
-    let mut parts: Vec<Mutex<Lent<'_, '_, '_, W::Job, W::Lane>>> =
+    let mut parts: Vec<Lent<'_, '_, '_, W::Job, W::Lane>> =
         recycle(std::mem::take(&mut arena.parts));
     parts.reserve_exact(count);
     let mut rest = &mut slots[..];
     for (l, lane) in lanes.iter_mut().take(count).enumerate() {
         let (jobs, tail) = std::mem::take(&mut rest).split_at_mut(placement.jobs(l).len());
-        parts.push(Mutex::new(Lent {
+        parts.push(Lent {
             jobs,
             filled: 0,
             lane,
-        }));
+        });
         rest = tail;
     }
     #[cfg(test)]
     crate::probe::add(crate::probe::Event::RunnerLanes, parts.len());
     for (j, state) in states.iter_mut().enumerate() {
-        let part = parts[placement.lane_of[j]]
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner);
+        let part = &mut parts[placement.lane_of[j]];
         part.jobs[part.filled] = Some((j, state));
         part.filled += 1;
     }
     let failure = Mutex::new(None);
     let (workspace, policy) = (exec.workspace(), *exec.batch_policy());
-    let forked = exec.into_token().fork_sized(&placement.shares, |l, token| {
-        let mut part = parts[l].lock().unwrap_or_else(PoisonError::into_inner);
-        let Lent { jobs, lane, .. } = &mut *part;
-        let mut exec = Exec::from_token(token, workspace, policy);
-        let jobs = jobs.iter_mut().filter_map(Option::take);
-        if let Some((job, error)) = run_lane(work, &mut exec, jobs, lane) {
-            let mut first = failure.lock().unwrap_or_else(PoisonError::into_inner);
-            if first.as_ref().is_none_or(|&(j, _)| job < j) {
-                *first = Some((job, error));
+    let shares = &placement.shares;
+    let forked = exec
+        .into_token()
+        .fork_sized_slots(shares, &mut parts, |_, part, token| {
+            let Lent { jobs, lane, .. } = part;
+            let mut exec = Exec::from_token(token, workspace, policy);
+            let jobs = jobs.iter_mut().filter_map(Option::take);
+            if let Some(lane_failure) = run_lane(work, &mut exec, jobs, lane) {
+                keep_lowest(&failure, lane_failure);
             }
-        }
-    });
+        });
     arena.parts = recycle(parts);
     arena.slots = recycle(slots);
     forked?;

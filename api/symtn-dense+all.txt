@@ -56,14 +56,21 @@ impl core::clone::TrivialClone for symtn_dense::lanes::Each
 impl core::fmt::Debug for symtn_dense::lanes::Each
 pub fn symtn_dense::lanes::Each::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::lanes::Each
-pub struct symtn_dense::lanes::Split<F>
+pub struct symtn_dense::lanes::Split<'t, F>
 pub symtn_dense::lanes::Split::split: F
+pub symtn_dense::lanes::Split::tables: &'t mut symtn_dense::lanes::SplitTables
 pub symtn_dense::lanes::Split::threads: usize
-impl<F: core::clone::Clone> core::clone::Clone for symtn_dense::lanes::Split<F>
-pub fn symtn_dense::lanes::Split<F>::clone(&self) -> symtn_dense::lanes::Split<F>
-impl<F: core::fmt::Debug> core::fmt::Debug for symtn_dense::lanes::Split<F>
-pub fn symtn_dense::lanes::Split<F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<F: core::marker::Copy> core::marker::Copy for symtn_dense::lanes::Split<F>
+impl<'t, F: core::fmt::Debug> core::fmt::Debug for symtn_dense::lanes::Split<'t, F>
+pub fn symtn_dense::lanes::Split<'t, F>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_dense::lanes::SplitTables
+impl symtn_dense::lanes::SplitTables
+pub fn symtn_dense::lanes::SplitTables::retained_bytes(&self) -> usize
+impl core::clone::Clone for symtn_dense::lanes::SplitTables
+pub fn symtn_dense::lanes::SplitTables::clone(&self) -> Self
+impl core::default::Default for symtn_dense::lanes::SplitTables
+pub fn symtn_dense::lanes::SplitTables::default() -> symtn_dense::lanes::SplitTables
+impl core::fmt::Debug for symtn_dense::lanes::SplitTables
+pub fn symtn_dense::lanes::SplitTables::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub trait symtn_dense::lanes::Assignment<W: symtn_dense::lanes::Work>: symtn_dense::lanes::runner::sealed::Assign<W>
 impl<W: symtn_dense::lanes::Work, A: symtn_dense::lanes::runner::sealed::Assign<W>> symtn_dense::lanes::Assignment<W> for A
 pub trait symtn_dense::lanes::Work: core::marker::Sync
