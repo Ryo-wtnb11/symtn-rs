@@ -872,6 +872,13 @@ where
     #[cfg(feature = "tenferro")]
     {
         use symtn_dense::lanes;
+        // The pack's decision already fixed the scatter's width; at one
+        // under Sequential the scatter runs on one slot, so it takes no
+        // token, only the guarded entry.
+        let serial_scatter = scatter
+            && memo.current().widths[1] <= 1
+            && crate::host_pool::batch_policy(engine).strategy
+                == tenferro_cpu::CpuBatchStrategy::Sequential;
         let run = |exec: lanes::Exec<'_>, constants: Option<&super::movement::Constants>| {
             if !scatter {
                 let key = super::movement::decision_key::<D>(
@@ -950,7 +957,9 @@ where
             ))
             .map(|()| width)
         };
-        if scatter {
+        if serial_scatter {
+            crate::host_pool::serial_lane_region(engine, |exec| run(exec, None))?
+        } else if scatter {
             crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
                 run(exec, None)
             })?

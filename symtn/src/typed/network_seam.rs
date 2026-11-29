@@ -365,21 +365,18 @@ where
                 "network slice accumulator must have dense payload".to_string(),
             ));
         };
-        symtn_operations::host_pool::region(
-            engine,
-            symtn_operations::host_pool::HostPoolSite::Strided,
-            |exec| {
-                symtn_tensors::fusion_scatter_add_assign(
-                    exec,
-                    &destination_structure,
-                    destination_data,
-                    source_structure,
-                    source_operand,
-                    &source_data,
-                    &scatter_ranges,
-                )
-            },
-        )?
+        // Why no token: the scatter is a `beta = 1` strided add, which runs
+        // on the calling thread whatever token it gets.
+        symtn_operations::host_pool::admit(engine)?;
+        symtn_tensors::fusion_scatter_add_assign(
+            symtn_operations::host_pool::Exec::serial(),
+            &destination_structure,
+            destination_data,
+            source_structure,
+            source_operand,
+            &source_data,
+            &scatter_ranges,
+        )
         .map_err(Error::from)
     }
 }

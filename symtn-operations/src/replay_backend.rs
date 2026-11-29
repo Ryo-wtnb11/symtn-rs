@@ -71,15 +71,16 @@ where
         crate::transform_replay::validate_replay_storage_len(src_structure, src_data.len())?;
         let mut kernels = StridedHostKernelAdapter::default();
         let mut zero_strides = Vec::new();
-        crate::host_pool::with_exec(engine, |exec| {
-            crate::transform_replay::zero_tree_transform_destination(
-                exec,
-                &mut kernels,
-                &mut zero_strides,
-                dst_structure,
-                dst_data,
-            )
-        })?;
+        // The zero fill never forks: the engine is only admitted, and the
+        // fill runs on a serial token rather than one taken from it.
+        crate::host_pool::admit(engine)?;
+        crate::transform_replay::zero_tree_transform_destination(
+            crate::host_pool::Exec::serial(),
+            &mut kernels,
+            &mut zero_strides,
+            dst_structure,
+            dst_data,
+        )?;
         self.tree_transform_structure_into_raw(
             engine,
             workspace,
@@ -91,20 +92,19 @@ where
             alpha,
             D::one(),
         )?;
-        // No scale opens no section: the engine is only admitted, with the
-        // entry's own refusals, and no token is taken.
+        // The block scale never forks: the engine is only admitted, with the
+        // entry's own refusals, and the scale runs on a serial token.
+        crate::host_pool::admit(engine)?;
         if destination_scales.is_empty() {
-            return crate::host_pool::admit(engine);
+            return Ok(());
         }
-        crate::host_pool::with_exec(engine, |exec| {
-            scale_destination_blocks(
-                exec,
-                &mut kernels,
-                dst_structure,
-                dst_data,
-                destination_scales,
-            )
-        })
+        scale_destination_blocks(
+            crate::host_pool::Exec::serial(),
+            &mut kernels,
+            dst_structure,
+            dst_data,
+            destination_scales,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

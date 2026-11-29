@@ -16,7 +16,7 @@ use crate::transform_structure::{
 };
 
 /// One-slot, Sequential and Inner replays use the serial item loop without the
-/// movement model; only Sequential narrows its token. Wider Auto replays price
+/// movement model; only Sequential runs without a token. Wider Auto replays price
 /// direct fills and Singles, and chunk plan groups by the token's width. Other
 /// forced policies keep
 /// their widths, and execution gates decide whether one inline item fans out.
@@ -47,45 +47,41 @@ where
         {
             return None;
         }
-        Some(crate::host_pool::enter_cpu(
-            cpu,
-            crate::host_pool::HostPoolSite::Replay,
-            true,
-            |mut exec| {
-                workspace.prepare_fused_indices(1, rank)?;
-                workspace.gate_keys.prepare(
-                    &mut exec.reborrow().into_token(),
-                    layouts.max_planned_elements(),
-                );
-                #[cfg(test)]
-                workspace.gate_keys.watch_as(gate);
-                let HostTreeTransformWorkspace {
-                    zero_strides,
-                    fused_indices,
-                    ..
-                } = &mut *workspace;
-                let token = exec.reborrow().into_token();
-                let token = if sequential {
-                    token.limit(core::num::NonZeroUsize::MIN)
-                } else {
-                    token
-                };
-                inline_direct(
-                    token,
-                    schedule,
-                    true,
-                    InlineSingles::ordered(W::FIRST_TOUCH, task, 1),
-                    dst,
-                    src,
-                    writer,
-                    kernels,
-                    zero_strides,
-                    fused_indices,
-                    gate,
-                )?;
-                Ok::<_, OperationError>((1, sequential, false))
-            },
-        ))
+        let replay = |mut exec: lanes::Exec<'_>| {
+            workspace.prepare_fused_indices(1, rank)?;
+            workspace.gate_keys.prepare(
+                &mut exec.reborrow().into_token(),
+                layouts.max_planned_elements(),
+            );
+            #[cfg(test)]
+            workspace.gate_keys.watch_as(gate);
+            let HostTreeTransformWorkspace {
+                zero_strides,
+                fused_indices,
+                ..
+            } = &mut *workspace;
+            inline_direct(
+                exec.into_token(),
+                schedule,
+                true,
+                InlineSingles::ordered(W::FIRST_TOUCH, task, 1),
+                dst,
+                src,
+                writer,
+                kernels,
+                zero_strides,
+                fused_indices,
+                gate,
+            )?;
+            Ok::<_, OperationError>((1, sequential, false))
+        };
+        // Why no token under Sequential: the replay runs at width one, so
+        // the guarded entry's serial context stands in for one slot of it.
+        Some(if sequential {
+            crate::host_pool::serial_lane_region_cpu(cpu, replay)
+        } else {
+            crate::host_pool::enter_cpu(cpu, crate::host_pool::HostPoolSite::Replay, true, replay)
+        })
     })
     .flatten();
     if let Some(serial) = serial {
@@ -500,13 +496,7 @@ where
         let groups = &movement.chunks[index].groups[..];
         let runs = &movement.chunks[index].runs[..];
         let width = movement.widths[4 + index * 2];
-        let serial = movement.serial;
-        crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
-            let exec = if serial {
-                exec.limit(core::num::NonZeroUsize::MIN)
-            } else {
-                exec
-            };
+        let scatter = |exec: lanes::Exec<'_>| {
             let items = Items::Groups {
                 groups,
                 runs,
@@ -524,7 +514,14 @@ where
                 dst,
                 fused_indices,
             )
-        })??;
+        };
+        // A failed-closed region runs its scatter on one slot, so it takes
+        // no token: the guarded entry's serial context is that slot.
+        if movement.serial {
+            crate::host_pool::serial_lane_region(engine, scatter)
+        } else {
+            crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, scatter)
+        }??;
         #[cfg(any(test, feature = "testing"))]
         {
             workspace.movement_phases += 1;
@@ -624,12 +621,14 @@ where
     let (source, destination) = packed.split_mut();
     let mut run = |mut writer: PackColumnWriter<'_, D>,
                    mut fill: Option<PackColumnWriter<'_, D>>| {
-        crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
-            if threads == 1 {
+        // A one-thread pack writes its columns on the calling thread, so it
+        // takes no token, only the guarded entry.
+        if threads == 1 {
+            return crate::host_pool::serial_lane_region(engine, |_| {
                 if let Some(fill) = fill.as_mut() {
                     fill.fill(D::zero());
                 }
-                return with_conjugation!(D, conjugate, |map| {
+                with_conjugation!(D, conjugate, |map| {
                     for column in columns {
                         writer.write_column(
                             column.packed_offset - source_start,
@@ -641,8 +640,10 @@ where
                         )?;
                     }
                     Ok(())
-                });
-            }
+                })
+            })?;
+        }
+        crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
             #[cfg(test)]
             replay_paths::pack_runner();
             let work = Pack {

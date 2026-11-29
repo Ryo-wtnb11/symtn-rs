@@ -366,7 +366,18 @@ physical-basis conversions, the up-front engine check of an owned
 contraction, and a stage with nothing to move: a contraction destination
 without inactive blocks to initialize, a transform without destination
 scales) only admits the engine, with the Host region's refusals, and takes
-no token from it.
+no token from it. So does a stage whose kernels cannot fork, which runs on
+a serial token: a `beta = 1` sector scatter (`embed_leg`, a sliced-network
+accumulation), a contraction's inactive-block fill or scale, a transform's
+destination zero fill and scales, and a lazy-adjoint axpby or a
+`trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
+for the axpby, `beta = 0` for the trace's destination fill), the one
+action whose strided copy plan can fork. A tree-transform phase whose width
+is already one (a Sequential replay's direct items and member scatter, a
+one-thread pack, a failed-closed chunk scatter) takes no token either, but
+keeps the engine's guarded entry: a panic still breaks the engine.
+A Sequential replay's serial plan-group scatter, an unguarded region, is
+only admitted and runs on a serial token.
 
 Tree-transform movement prices the jobs it executes: a destination hull run
 for Singles or inactive fills, a pack column, a scatter group run, or a member
@@ -558,9 +569,10 @@ supply, an element row stays non-physical after the refit below, or a
 bandwidth point's time less its D_item is not finite and positive. Any
 failure leaves the entry uncalibrated. An Auto region of more than one slot
 without calibrated constants fails closed: every modeled phase takes width
-one, and the token its movement runs on (inline Singles and inactive fills,
-and each chunk's scatter) is limited to one slot, so no planned role fans
-out inside it either; this is the replay's semantics on a one-slot engine.
+one, and its movement runs on one slot (inline Singles and inactive fills
+on a token limited to one slot, each chunk's scatter on no token), so no
+planned role fans out inside it either; this is the replay's semantics on a
+one-slot engine.
 Pack columns run serial walks at width one, and plan groups keep their
 constant-free rule. Forced policies keep their widths and whole tokens.
 Failed entries are not retried before eviction or `scratch::trim`. An online

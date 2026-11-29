@@ -112,21 +112,18 @@ where
             rhs_data.len(),
         )?;
 
-        // A call that leaves every inactive block as it is opens no section:
-        // it only admits the engine, with the entry's own refusals, and takes
-        // no token.
+        // The inactive-block fill and scale kernels never fork, so the engine
+        // is only admitted, with the entry's own refusals, and the fill runs
+        // on a serial token rather than one taken from the engine.
+        crate::host_pool::admit(engine)?;
         if let Some(beta) = self.inactive_init_beta(init) {
-            crate::host_pool::with_exec(engine, |exec| {
-                self.init_inactive_blocks(
-                    exec,
-                    kernels,
-                    &mut fusion_workspace.zero_strides,
-                    dst_data,
-                    beta,
-                )
-            })?;
-        } else {
-            crate::host_pool::admit(engine)?;
+            self.init_inactive_blocks(
+                crate::host_pool::Exec::serial(),
+                kernels,
+                &mut fusion_workspace.zero_strides,
+                dst_data,
+                beta,
+            )?;
         }
 
         if !self.direct_batch.is_empty() {

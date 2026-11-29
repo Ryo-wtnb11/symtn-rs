@@ -121,6 +121,36 @@ pub(crate) fn enter_cpu<R>(
     .map_err(host_region_error)
 }
 
+/// [`lane_region`] at width one without a token: the engine's guarded entry
+/// (`CpuEngine::with_guard`), so a panic in `op` still breaks the engine and
+/// retained scratch is still bounded, but `op` gets a serial context with
+/// the engine's workspace and batch policy and reserves none of its workers.
+/// For a phase whose decision already fixes width one, or whose kernels
+/// never fork. Refuses what [`lane_region`] refuses at a payload site.
+#[cfg(feature = "tenferro")]
+pub(crate) fn serial_lane_region<R>(
+    engine: &mut dyn Engine,
+    op: impl FnOnce(symtn_dense::lanes::Exec<'_>) -> R,
+) -> Result<R, OperationError> {
+    tenferro_cpu::with_cpu_engine(engine, |cpu| serial_lane_region_cpu(cpu, op))
+        .unwrap_or_else(|| Err(not_a_cpu_engine()))
+}
+
+/// [`serial_lane_region`] on an already identified CPU engine.
+#[cfg(feature = "tenferro")]
+pub(crate) fn serial_lane_region_cpu<R>(
+    cpu: &mut tenferro_cpu::CpuEngine,
+    op: impl FnOnce(symtn_dense::lanes::Exec<'_>) -> R,
+) -> Result<R, OperationError> {
+    cpu.with_guard(|ctx| {
+        op(
+            symtn_dense::lanes::Exec::serial_with_workspace(ctx.workspace())
+                .with_batch_policy(ctx.batch_policy()),
+        )
+    })
+    .map_err(host_region_error)
+}
+
 /// Refuses `engine` exactly as a Host region does, without taking its token:
 /// the admission of an entry whose arithmetic needs no token.
 #[doc(hidden)]
@@ -328,5 +358,56 @@ impl TestPool {
     /// Runs `op` with this engine's whole token.
     pub fn with_exec<R>(&mut self, op: impl FnOnce(Exec<'_>) -> R) -> R {
         region(&mut self.0, HostPoolSite::Replay, op).expect("test engine token")
+    }
+}
+
+#[cfg(all(test, feature = "tenferro"))]
+mod tests {
+    use super::*;
+
+    fn refused_as_foreign(result: Result<(), OperationError>) -> bool {
+        matches!(
+            result,
+            Err(OperationError::Dense(DenseError::Unsupported {
+                op: "host_region",
+                ..
+            }))
+        )
+    }
+
+    /// The token-free guarded entry keeps the guard: a panic inside it marks
+    /// the engine broken, and the broken engine refuses the next entry.
+    #[test]
+    fn serial_lane_region_panic_breaks_the_engine() {
+        let mut engine = test_engine(2);
+        let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            serial_lane_region(&mut engine, |_| panic!("a failing serial phase"))
+        }));
+        assert!(unwind.is_err());
+        assert!(engine.is_broken());
+        assert!(matches!(
+            serial_lane_region(&mut engine, |_| ()),
+            Err(OperationError::Dense(DenseError::Backend {
+                op: "host_region",
+                ..
+            }))
+        ));
+    }
+
+    /// An engine that is not a CPU engine (a `with_lanes` lane engine) is
+    /// refused by the token-free entry exactly as by `lane_region`.
+    #[test]
+    fn serial_lane_region_refuses_a_foreign_engine_as_lane_region_does() {
+        let mut engine = test_engine(2);
+        let mut pools = [tenferro_cpu::linalg_interop::BufferPool::new()];
+        let refused = engine
+            .with_lanes(&[1], &mut pools, |_, lane| {
+                (
+                    refused_as_foreign(serial_lane_region(lane, |_| ())),
+                    refused_as_foreign(lane_region(lane, HostPoolSite::Replay, |_| ())),
+                )
+            })
+            .unwrap();
+        assert_eq!(refused, vec![(true, true)]);
     }
 }

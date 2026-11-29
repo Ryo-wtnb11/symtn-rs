@@ -241,21 +241,30 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
             return Ok(());
         }
         let body = source.storage_body();
-        symtn_operations::host_pool::region(
-            engine,
-            symtn_operations::host_pool::HostPoolSite::Strided,
-            |exec| {
-                symtn_tensors::tensortrace_fusion_structure_into_host(
-                    exec,
-                    structure,
-                    destination,
-                    body.space.space().structure(),
-                    &body.materialized_dense_data(),
-                    alpha,
-                    beta,
-                )
-            },
-        )?
+        let mut trace = |exec: symtn_operations::host_pool::Exec<'_>| {
+            symtn_tensors::tensortrace_fusion_structure_into_host(
+                exec,
+                structure,
+                destination,
+                body.space.space().structure(),
+                &body.materialized_dense_data(),
+                alpha,
+                beta,
+            )
+        };
+        // Why a token only at `beta = 0`: the destination's zero fill (a copy
+        // plan) is the one step that can fork; the `beta` scale and the
+        // traced adds run on the calling thread.
+        if beta.is_zero() {
+            symtn_operations::host_pool::region(
+                engine,
+                symtn_operations::host_pool::HostPoolSite::Strided,
+                trace,
+            )?
+        } else {
+            symtn_operations::host_pool::admit(engine)?;
+            trace(symtn_operations::host_pool::Exec::serial())
+        }
         .map_err(TransformExecError::Replay)
     }
 }

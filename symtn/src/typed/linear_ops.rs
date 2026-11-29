@@ -576,21 +576,30 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
             },
             TypedTensorRepr::Adjoint(_) => {
                 let (operand, source) = x.fusion_operand_and_data();
-                symtn_operations::host_pool::region(
-                    engine,
-                    symtn_operations::host_pool::HostPoolSite::Strided,
-                    |exec| {
-                        symtn_tensors::oriented_fusion_axpby_into(
-                            exec,
-                            x.logical_space().space().structure(),
-                            destination_data,
-                            operand,
-                            &source,
-                            alpha,
-                            beta,
-                        )
-                    },
-                )??;
+                let mut axpby = |exec: symtn_operations::host_pool::Exec<'_>| {
+                    symtn_tensors::oriented_fusion_axpby_into(
+                        exec,
+                        x.logical_space().space().structure(),
+                        destination_data,
+                        operand,
+                        &source,
+                        alpha,
+                        beta,
+                    )
+                };
+                // Why a token only for a plain copy: `alpha = 1, beta = 0`
+                // is the one action whose strided kernel (a copy plan) can
+                // fork; every other action runs on the calling thread, and
+                // the engine was admitted above.
+                if alpha.is_one() && beta.is_zero() {
+                    symtn_operations::host_pool::region(
+                        engine,
+                        symtn_operations::host_pool::HostPoolSite::Strided,
+                        axpby,
+                    )??;
+                } else {
+                    axpby(symtn_operations::host_pool::Exec::serial())?;
+                }
             }
         }
         Ok(())
