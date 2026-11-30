@@ -37,10 +37,10 @@
 //! stages' sum. The shared reservation places the jobs below its target on
 //! any lane; the exclusive one gives each reserved job a lane of its own and
 //! requires the other jobs' serial time to fit the one-slot lanes left.
-//! The granted width is itself an estimate composed from the provider's
-//! public decisions (for a Packed GEMM plan an optimistic upper bound on its
-//! grid), and the model has no sublinear speedup, so a lower score is a
-//! scheduling estimate, not a promise of a faster run. Without a grant
+//! The granted width is the provider's own answer where it publishes one
+//! (a GEMM plan's `Plan::execution_width`) and otherwise composed from its
+//! public decisions, and the model has no sublinear speedup, so a lower
+//! score is a scheduling estimate, not a promise of a faster run. Without a grant
 //! model (a factorization batch holding an input whose batch product is not
 //! one, including zero) and under a forced policy the baseline is returned.
 //!
@@ -106,7 +106,7 @@ pub fn forced_width(exec: &Exec<'_>, jobs: usize) -> Option<usize> {
 /// What a job's model depends on besides its serial time, the execution
 /// context and its op's kind: jobs with equal keys and equal serial times get
 /// equal stage widths and equal item times at every width.
-pub(crate) type GrantKey = [u64; 3];
+pub(crate) type GrantKey = [u64; 4];
 
 /// The most sequential stages one job's model prices: a factorization and
 /// its two products (a polar decomposition).
@@ -128,8 +128,10 @@ pub(crate) fn single(width: usize) -> Grant {
 /// `grant(j, serial, w) -> width` is a model whose time is [`item_time`]'s.
 pub(crate) trait JobModel {
     /// The stage widths job `j` of serial time `serial` takes on a lane of
-    /// `width` reserved slots. A stage's width never grows as the lane
-    /// narrows.
+    /// `width` reserved slots. The placement assumes a stage's width never
+    /// grows as the lane narrows; a provider's answer (a GEMM plan's
+    /// `Plan::execution_width`) does not promise it, and none is known to
+    /// break it.
     fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant;
 
     /// Job `j`'s modeled time on a lane of `exec` where its stages take

@@ -174,7 +174,7 @@ impl<'a, 'x, 'w: 'x> BlockOp for SolveBlocks<'a, 'x, 'w> {
 
     fn grant_key(&self, _: usize, job: &Self::Job) -> GrantKey {
         let [total, payback] = estimates(job).map(f64::to_bits);
-        [total, payback, 0]
+        [total, payback, 0, 0]
     }
 
     fn lane(&self, jobs: &mut LaneMembers<'_, Self::Job>, exec: &Exec<'_>) -> SolveLane {

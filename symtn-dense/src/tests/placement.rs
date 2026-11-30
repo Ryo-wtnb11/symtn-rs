@@ -118,7 +118,7 @@ fn read_back(
 
 /// [`allocate_with`] with every job's grant serial.
 fn allocate(exec: &Exec<'_>, times: &[Duration], mean_work: f64) -> Allocation {
-    allocate_with(exec, times, |_| [0; 3], mean_work, Some(|_, _, _| 1))
+    allocate_with(exec, times, |_| [0; 4], mean_work, Some(|_, _, _| 1))
 }
 
 /// Jobs of one body `F` over states `S` failing with `E`, each with no lane
@@ -425,7 +425,7 @@ fn allocation_is_total_legal_and_deterministic() {
             let a = allocate_with(
                 exec,
                 &t,
-                |_| [0; 3],
+                |_| [0; 4],
                 1e6,
                 Some(|_, t: Duration, w| if t.as_nanos() >= 300 { w } else { 1 }),
             );
@@ -480,7 +480,7 @@ fn chosen(engine: &mut CpuEngine, times: &[Duration], mean_work: f64) -> Allocat
             Ok(allocate_with(
                 exec,
                 times,
-                |_| [0; 3],
+                |_| [0; 4],
                 mean_work,
                 Some(grant),
             ))
@@ -839,7 +839,7 @@ fn caller_min_items_keeps_one_lane() {
             let exec: &Exec<'_> = exec;
             let key = |_| {
                 keys.set(keys.get() + 1);
-                [0; 3]
+                [0; 4]
             };
             let grant = |_, t: Duration, w| {
                 grants.set(grants.get() + 1);
@@ -1132,7 +1132,7 @@ fn warm_cached_allocation_allocates_nothing_and_scratch_is_charged() {
         (nanos(&[40000, 100, 100, 101]), 1),
         (nanos(&[100, 100, 1000, 2000]), 2),
     ];
-    let keys = [[0; 3]; 4];
+    let keys = [[0; 4]; 4];
     let model = WorkModel::default()
         .with_muladds_per_ns(1.0)
         .with_item_overhead_ns(0.0);
@@ -1203,8 +1203,8 @@ fn equal_grant_inputs_are_queried_once() {
     };
     let mut engine = flat(6, BatchPolicy::default(), 100);
     let t = nanos(&[9000, 9000, 9000, 4000, 4000, 4000, 100, 100, 100]);
-    let grouped: Vec<GrantKey> = (0..9).map(|j| [j as u64 / 3, 0, 0]).collect();
-    let distinct: Vec<GrantKey> = (0..9).map(|j| [j as u64, 0, 0]).collect();
+    let grouped: Vec<GrantKey> = (0..9).map(|j| [j as u64 / 3, 0, 0, 0]).collect();
+    let distinct: Vec<GrantKey> = (0..9).map(|j| [j as u64, 0, 0, 0]).collect();
     let (shared, few) = run(&mut engine, &t, &grouped);
     let (separate, all) = run(&mut engine, &t, &distinct);
     assert_eq!(shared, separate);
@@ -1213,7 +1213,7 @@ fn equal_grant_inputs_are_queried_once() {
 
     let tiny: Vec<u64> = (0..200).map(|j| 50 + (j * 37) % 200).collect();
     let times: std::collections::BTreeSet<u64> = tiny.iter().copied().collect();
-    let (_, count) = run(&mut engine, &nanos(&tiny), &[[0; 3]; 200]);
+    let (_, count) = run(&mut engine, &nanos(&tiny), &[[0; 4]; 200]);
     assert_eq!(count, times.len());
 }
 
@@ -1227,7 +1227,7 @@ fn equal_grant_inputs_are_queried_once() {
 #[test]
 fn unchanged_inputs_hit_and_any_change_searches() {
     let t = nanos(&[40000, 100, 100, 100]);
-    let keys = [[0; 3]; 4];
+    let keys = [[0; 4]; 4];
     let model = WorkModel::default()
         .with_muladds_per_ns(1.0)
         .with_item_overhead_ns(0.0);
@@ -1262,7 +1262,7 @@ fn unchanged_inputs_hit_and_any_change_searches() {
     other_time[3] = Duration::from_nanos(101);
     assert!(on(&mut base, &other_time, &keys, 10075.0).1);
     let mut other_key = keys;
-    other_key[2] = [1, 0, 0];
+    other_key[2] = [1, 0, 0, 0];
     assert!(on(&mut base, &t, &other_key, 10075.0).1);
     assert!(on(&mut base, &t, &keys, 10076.0).1);
     let other_model = BatchPolicy::default().with_model(model.with_min_items(3));
@@ -1285,7 +1285,7 @@ fn unchanged_inputs_hit_and_any_change_searches() {
     assert!(on(&mut base, &t, &keys, 10075.0).1);
     let work: Vec<GrantKey> = [40000.0_f64, 100.0, 100.0, 100.0]
         .iter()
-        .map(|&w| [w.to_bits(), (w * 6e-4).to_bits(), 0])
+        .map(|&w| [w.to_bits(), (w * 6e-4).to_bits(), 0, 0])
         .collect();
     assert!(on(&mut base, &t, &work, 10075.0).1);
     assert!(!on(&mut base, &t, &work, 10075.0).1);
@@ -1362,7 +1362,7 @@ fn keyed_run(
             };
             let mut tables = LaneTables::default();
             let recording = crate::probe::record();
-            let key = (OpKind::Gemm, |_: usize| [0; 3]);
+            let key = (OpKind::Gemm, |_: usize| [0; 4]);
             lanes::allocate(exec, &t, key, 10075.0, Some(grant), cache, &mut tables);
             let reads = recording.get(crate::probe::Event::PlacementCostRead);
             let a = read_back(exec, &t, 10075.0, &tables);
@@ -1449,7 +1449,7 @@ fn admission_respects_the_byte_budget() {
         .with_muladds_per_ns(1.0)
         .with_item_overhead_ns(0.0);
     let mut engine = flat(4, BatchPolicy::default().with_model(model), 100);
-    let keys = [[0; 3]; 4];
+    let keys = [[0; 4]; 4];
     let bounded = cache(4096);
     let tiny = cache(64);
     engine
@@ -1523,7 +1523,7 @@ fn a_racing_duplicate_search_counts_and_keeps_the_winner() {
         .with_item_overhead_ns(0.0);
     let policy = BatchPolicy::default().with_model(model);
     let t = nanos(&[100, 100, 1000, 2000]);
-    let keys = [[0; 3]; 4];
+    let keys = [[0; 4]; 4];
     let cache = cache(1 << 20);
     let both = std::sync::Barrier::new(2);
     let search = || {
