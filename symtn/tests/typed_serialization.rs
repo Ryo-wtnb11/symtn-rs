@@ -1891,3 +1891,51 @@ fn dual_diagonal_full_svd_s_roundtrip_preserves_bond_and_storage() {
     assert!(restored.dense_data().is_err());
     assert_eq!(restored.to_bytes_with(&codec).unwrap(), bytes);
 }
+
+#[test]
+fn dense_decode_on_a_team_engine_restores_the_serial_payload() {
+    // Purpose: a decoded payload first touched on the team holds bit for bit
+    // what the serial engine restores.
+    let provider = Arc::new(U1FusionRule);
+    let codec = U1Codec {
+        provider: Arc::clone(&provider),
+    };
+    let runtime = Runtime::new();
+    let leg = GradedSpace::try_new(
+        Arc::clone(&provider),
+        [
+            (U1Irrep::new(-1).unwrap(), 3),
+            (U1Irrep::new(0).unwrap(), 4),
+            (U1Irrep::new(1).unwrap(), 2),
+        ],
+    )
+    .unwrap();
+    let source = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+        &mut symtn_dense::CpuEngine::serial(),
+        &runtime,
+        [&leg, &leg],
+        [&leg],
+        |_, indices| indices.iter().fold(0.5, |acc, &i| acc * 3.0 - i as f64),
+    )
+    .unwrap();
+    let bytes = source.to_bytes_with(&codec).unwrap();
+    let decoded = |engine: &mut symtn_dense::CpuEngine| {
+        TensorMap::<U1FusionRule, f64>::from_bytes_with(
+            engine,
+            &runtime,
+            &bytes,
+            DecodeLimits::default(),
+            &codec,
+        )
+        .unwrap()
+        .dense_data()
+        .unwrap()
+        .iter()
+        .map(|value| value.to_bits())
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        decoded(&mut symtn_operations::host_pool::eager_test_engine(4)),
+        decoded(&mut symtn_dense::CpuEngine::serial())
+    );
+}

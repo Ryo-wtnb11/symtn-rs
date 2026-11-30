@@ -3,7 +3,9 @@
 //! kernels cannot fork, creates no ledger root on a team-backed engine,
 //! while an operation that forks on the same engine creates its one root,
 //! which the dependency kernels it calls share, and a stage with nothing to
-//! do adds none.
+//! do adds none. A vector operation decides its width before any token
+//! exists: it forks on one root when its payload pays for a section, and
+//! otherwise takes none.
 
 #![cfg(feature = "ledger-roots")]
 
@@ -42,6 +44,29 @@ fn roots_of<R>(engine: &mut CpuEngine, op: impl FnOnce(&mut CpuEngine) -> R) -> 
     engine.take_ledger_roots()
 }
 
+/// Calls of an operation over which [`forks_on_one_root`] looks for a fork.
+const ROUNDS: usize = 8;
+
+/// Whether `op` forks: every call creates exactly one root on `engine`, and
+/// in one of [`ROUNDS`] calls two of that root's tasks are live at once.
+///
+/// Why several calls: `max_live > 1` needs a member's task to overlap
+/// another's, and a member a busy or oversubscribed host (more participants
+/// than CPUs, whose members park at once) schedules late finds a short
+/// operation's other tasks already done. An operation that never forks
+/// fails every call.
+fn forks_on_one_root<R>(
+    engine: &mut CpuEngine,
+    what: &str,
+    mut op: impl FnMut(&mut CpuEngine) -> R,
+) -> bool {
+    (0..ROUNDS).any(|_| {
+        let roots = roots_of(engine, &mut op);
+        assert_eq!(roots.len(), 1, "{what}: one root");
+        ledger::max_live(roots[0]) > 1
+    })
+}
+
 macro_rules! no_decision_ops_create_no_root {
     ($name:ident, $d:ty) => {
         #[test]
@@ -51,35 +76,14 @@ macro_rules! no_decision_ops_create_no_root {
             let setup = &mut CpuEngine::serial();
             let x: TensorMap<U1FusionRule, $d> =
                 TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v], 11).unwrap();
-            let mut y = TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v], 12).unwrap();
             let physical = x.to_physical_dense(setup).unwrap();
             assert!(x.subblock_count() > 1, "a multi-block fixture");
-            let one = <$d>::from(1.0);
-            let zero = <$d>::from(0.0);
 
             let mut engine = team_engine();
             // Finish movement calibration before observing roots, so its
             // probes cannot stand in for the permute's own fork below.
             x.permute(&mut engine, &[2, 0], &[1]).unwrap();
-            let cases: [(&str, Vec<u64>); 7] = [
-                (
-                    "axpby_into",
-                    roots_of(&mut engine, |e| {
-                        x.axpby_into(e, Dest::scaled(&mut y, one, one)).unwrap()
-                    }),
-                ),
-                (
-                    "copy",
-                    roots_of(&mut engine, |e| {
-                        x.axpby_into(e, Dest::scaled(&mut y, one, zero)).unwrap()
-                    }),
-                ),
-                ("inner", roots_of(&mut engine, |e| x.inner(e, &y).unwrap())),
-                ("norm", roots_of(&mut engine, |e| x.norm(e, 2.0).unwrap())),
-                (
-                    "scale_in_place",
-                    roots_of(&mut engine, |e| y.scale_in_place(e, one).unwrap()),
-                ),
+            let cases: [(&str, Vec<u64>); 2] = [
                 (
                     "to_physical_dense",
                     roots_of(&mut engine, |e| x.to_physical_dense(e).unwrap()),
@@ -101,15 +105,129 @@ macro_rules! no_decision_ops_create_no_root {
             // Why the control: zero roots on an engine that never forks would
             // prove nothing. A nonidentity permute replays its blocks across
             // the team on this same engine.
-            let roots = roots_of(&mut engine, |e| x.permute(e, &[2, 0], &[1]).unwrap());
-            assert_eq!(roots.len(), 1, "one root for the forking permute");
-            assert!(ledger::max_live(roots[0]) > 1, "the permute forks");
+            assert!(
+                forks_on_one_root(&mut engine, "permute", |e| {
+                    x.permute(e, &[2, 0], &[1]).unwrap()
+                }),
+                "the permute forks"
+            );
         }
     };
 }
 
 no_decision_ops_create_no_root!(no_decision_ops_create_no_root_f64, f64);
 no_decision_ops_create_no_root!(no_decision_ops_create_no_root_c64, Complex64);
+
+/// A team engine of `THREADS` workers whose one-second dispatch cost no
+/// test payload pays for.
+fn never_paying_engine() -> CpuEngine {
+    use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+    let row = WidthCosts::flat(std::time::Duration::from_secs(1));
+    let engine = CpuEngine::new(
+        tenferro_cpu::Pool::builder()
+            .threads(THREADS)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .expect("test pool"),
+    );
+    assert!(engine.has_team(), "the engine holds a reserved team");
+    engine
+}
+
+macro_rules! vector_ops_fork_on_one_root_or_mint_none {
+    ($name:ident, $d:ty) => {
+        #[test]
+        fn $name() {
+            let runtime = Runtime::new();
+            let v = leg();
+            let setup = &mut CpuEngine::serial();
+            let x: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v], 51).unwrap();
+            let mut y = TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v], 52).unwrap();
+            let mut xa_dst: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&v], [&v, &v], 53).unwrap();
+            let (one, half, zero) = (<$d>::from(1.0), <$d>::from(0.5), <$d>::from(0.0));
+
+            let mut run = |engine: &mut CpuEngine| -> Vec<(&'static str, Vec<u64>)> {
+                vec![
+                    (
+                        "axpby_into",
+                        roots_of(engine, |e| {
+                            x.axpby_into(e, Dest::scaled(&mut y, half, one)).unwrap()
+                        }),
+                    ),
+                    (
+                        "copy",
+                        roots_of(engine, |e| {
+                            x.axpby_into(e, Dest::scaled(&mut y, one, zero)).unwrap()
+                        }),
+                    ),
+                    ("inner", roots_of(engine, |e| x.inner(e, &y).unwrap())),
+                    ("norm", roots_of(engine, |e| x.norm(e, 2.0).unwrap())),
+                    (
+                        "norm inf",
+                        roots_of(engine, |e| x.norm(e, f64::INFINITY).unwrap()),
+                    ),
+                    (
+                        "scale_in_place",
+                        roots_of(engine, |e| y.scale_in_place(e, half).unwrap()),
+                    ),
+                    ("scale", roots_of(engine, |e| x.scale(e, half).unwrap())),
+                    (
+                        "axpby",
+                        roots_of(engine, |e| x.axpby(e, half, &y, one).unwrap()),
+                    ),
+                ]
+            };
+            // `ROUNDS` rounds for the reason `forks_on_one_root` gives; one
+            // round runs every operation, as the engines below do.
+            let mut team = team_engine();
+            let mut forked = std::collections::BTreeSet::new();
+            let mut unforked = Vec::new();
+            for _ in 0..ROUNDS {
+                unforked.clear();
+                for (what, roots) in run(&mut team) {
+                    assert_eq!(roots.len(), 1, "{what}: one root on the zero-cost engine");
+                    if ledger::max_live(roots[0]) > 1 {
+                        forked.insert(what);
+                    }
+                    if !forked.contains(what) {
+                        unforked.push(what);
+                    }
+                }
+                if unforked.is_empty() {
+                    break;
+                }
+            }
+            assert!(unforked.is_empty(), "never forked: {unforked:?}");
+            drop(team);
+            let mut never_paying = never_paying_engine();
+            for (kind, engine) in [
+                ("never-paying", &mut never_paying),
+                ("serial", &mut CpuEngine::serial()),
+            ] {
+                let cases = run(engine);
+                let minted: Vec<_> = cases
+                    .iter()
+                    .filter(|(_, roots)| !roots.is_empty())
+                    .map(|(what, roots)| (*what, roots.len()))
+                    .collect();
+                assert!(minted.is_empty(), "{kind}: roots per operation: {minted:?}");
+            }
+            // The lazy plain copy is not gated: its copy plan prices its own
+            // runs, so it takes its token whatever the engine's costs.
+            let lazy_copy = roots_of(&mut never_paying, |e| {
+                let xa = x.adjoint(e).unwrap();
+                xa.axpby_into(e, Dest::scaled(&mut xa_dst, one, zero))
+                    .unwrap()
+            });
+            assert_eq!(lazy_copy.len(), 1, "adjoint copy: one root at any cost");
+        }
+    };
+}
+
+vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_none_f64, f64);
+vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_none_c64, Complex64);
 
 /// `x ∘ y` of two `[v] <- [v]` matrices, as a planar contraction into `out`.
 const COMPOSE: ContractSpec<'static> = ContractSpec {
@@ -136,13 +254,11 @@ fn forking_contraction_creates_one_root() {
     let mut engine = team_engine();
     x.permute(&mut engine, &[1], &[0]).unwrap();
     for beta in [0.0, 1.0] {
-        let roots = roots_of(&mut engine, |e| {
-            x.planar_contract_into(e, &y, &COMPOSE, Dest::scaled(&mut out, 1.0, beta))
-                .unwrap()
-        });
-        assert_eq!(roots.len(), 1, "one root at beta = {beta}");
         assert!(
-            ledger::max_live(roots[0]) > 1,
+            forks_on_one_root(&mut engine, "planar_contract_into", |e| {
+                x.planar_contract_into(e, &y, &COMPOSE, Dest::scaled(&mut out, 1.0, beta))
+                    .unwrap()
+            }),
             "the GEMMs fork at beta = {beta}"
         );
     }
@@ -308,26 +424,20 @@ fn plain_copy_actions_take_one_forking_root() {
 
     let mut engine = team_engine();
     x.permute(&mut engine, &[1], &[0]).unwrap();
-    let cases = [
-        (
-            "adjoint copy",
-            roots_of(&mut engine, |e| {
-                let xa = x.adjoint(e).unwrap();
-                xa.axpby_into(e, Dest::scaled(&mut x_dst, 1.0, 0.0))
-                    .unwrap()
-            }),
-        ),
-        (
-            "trace_pairs_into at beta = 0",
-            roots_of(&mut engine, |e| {
-                square
-                    .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
-                    .unwrap()
-            }),
-        ),
-    ];
-    for (what, roots) in &cases {
-        assert_eq!(roots.len(), 1, "{what}: one root");
-        assert!(ledger::max_live(roots[0]) > 1, "{what}: the copy forks");
-    }
+    assert!(
+        forks_on_one_root(&mut engine, "adjoint copy", |e| {
+            let xa = x.adjoint(e).unwrap();
+            xa.axpby_into(e, Dest::scaled(&mut x_dst, 1.0, 0.0))
+                .unwrap()
+        }),
+        "adjoint copy: the copy forks"
+    );
+    assert!(
+        forks_on_one_root(&mut engine, "trace_pairs_into at beta = 0", |e| {
+            square
+                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
+                .unwrap()
+        }),
+        "trace_pairs_into at beta = 0: the copy forks"
+    );
 }

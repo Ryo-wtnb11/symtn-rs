@@ -383,9 +383,9 @@ pub(crate) mod probe;
 pub(crate) use block_layout::{
     apply_fill, cat_homspace, check_flip_layout_identity, compile_cat_plan, flip_block_factor,
     flip_toggled_homspace, logical_adjoint_axes_to_parent, lower_adjoint_tree_transform_operation,
-    map_checked_unit_layout_error, oplus_sector_legs, scale_blocks_impl, twist_factor_with_inverse,
-    twist_is_identity_over_blocks, with_planar_axes, CatOperandData, CatOperandLayout, Fill,
-    PlanarRequestKind,
+    map_checked_unit_layout_error, oplus_sector_legs, placed_zeros, scale_blocks_impl,
+    twist_factor_with_inverse, twist_is_identity_over_blocks, with_planar_axes, CatOperandData,
+    CatOperandLayout, Fill, PlanarRequestKind,
 };
 use block_layout::{fuse_sector_content, uncoupled_sector_of_leg};
 pub use block_layout::{Direction, Duality, Side};

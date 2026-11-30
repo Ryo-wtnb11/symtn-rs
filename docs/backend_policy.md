@@ -362,7 +362,36 @@ Callers can still give each GEMM the whole pool with
 (or `CpuEngine::set_batch_policy`; `CpuBatchPolicy` and `CpuBatchStrategy`
 are in `tenferro_cpu`), or force lanes with `Outer` or `Split`. A backend-free Host region (plan compile, strided
 moves) takes the engine's placement token; a serial engine never forks.
-An entry whose arithmetic needs no token (vector arithmetic, the
+A Host vector operation on a dense payload (`axpby_into` and copy,
+`scale`, `scale_in_place`, `axpby`, `inner`, `norm`) decides its width
+before any token exists. It prices its n payload elements at Strided's
+`Copy` row and mints the engine's token only when that estimate forks at
+some width of the team under the engine's dispatch costs
+(`CpuEngine::dispatch_costs`, the rule Strided's replay applies to the same
+token); otherwise it runs today's calling-thread loop and takes no token.
+A forked call splits the flat payload into the chunks `[k c, (k+1) c)`,
+`c = ceil(n / w)`, that `Exec::for_ranges(n, 1)` gives its workers:
+element maps run Strided's fused raw replay with the arm's own per-element
+closure, so their bits do not depend on the width (the two-source owned
+`axpby` runs symtn's one-pass writer over the same chunks, since the replay
+takes one source), and reductions add one
+partial per chunk (coupled-region weights read on the calling thread
+first) in chunk order, so a forked result is bitwise reproducible for fixed
+inputs, width and build. On one engine at one width chunk k of every
+vector operation runs on the same team member, so pages a forked operation
+wrote first stay with that member. The Host constructors that fill a fresh
+dense payload on the calling thread (`zeros`, `zeros_like`, `rand_with_seed`,
+`from_subblock_fn`, `isomorphism`, `isometry`, dense `from_bytes_with`) take
+the same decision for their payload: when it forks, the team writes the
+zeros first along those chunks and the fill then runs on the calling thread
+in storage order, so the values are the serial ones and each chunk's pages
+are on the node of the member that reads it. The rate is per element whatever the
+dtype, and the decision reads the engine's construction-time single-node
+costs: a pool built with a multi-node term, or calibrated after the engine
+was built, may mint a token that does not fork or keep a forking call
+serial, with the same result. The batch policy does not apply: a vector
+operation is not a batch.
+An entry whose arithmetic needs no token (the
 physical-basis conversions, the up-front engine check of an owned
 contraction, and a stage with nothing to move: a contraction destination
 without inactive blocks to initialize, a transform without destination
@@ -373,7 +402,10 @@ accumulation), a contraction's inactive-block fill or scale, a transform's
 destination zero fill and scales, and a lazy-adjoint axpby or a
 `trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
 for the axpby, `beta = 0` for the trace's destination fill), the one
-action whose strided copy plan can fork. A tree-transform phase whose width
+action whose strided copy plan can fork. A lazy-adjoint plain copy keeps
+its token at every size: its permuted copy plan prices itself above the
+`Copy` row by its runs, a rate only Strided computes, so the vector rule
+above cannot decide for it. A tree-transform phase whose width
 is already one (a Sequential replay's direct items and member scatter, a
 one-thread pack, a failed-closed chunk scatter) takes no token either, but
 keeps the engine's guarded entry: a panic still breaks the engine.

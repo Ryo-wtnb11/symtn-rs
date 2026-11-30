@@ -79,6 +79,7 @@ mod typed_cuda_contract;
 mod typed_cuda_contract_batch;
 mod typed_diagonal_allocations;
 mod typed_otimes_allocations;
+mod vector_ops_team_allocations;
 
 #[path = "admission_modes/main.rs"]
 mod admission_modes;

@@ -330,6 +330,7 @@ pub fn symtn_operations::host_pool::take_host_pool_observations() -> alloc::vec:
 pub fn symtn_operations::host_pool::test_engine(usize) -> tenferro_cpu::engine::CpuEngine
 pub fn symtn_operations::host_pool::test_pool(usize) -> symtn_operations::host_pool::TestPool
 pub fn symtn_operations::host_pool::threads(&mut dyn tenferro_tensor::backend::Engine) -> usize
+pub fn symtn_operations::host_pool::vector_region<R>(&mut dyn tenferro_tensor::backend::Engine, usize, impl core::ops::function::FnOnce(threadteam::exec::Exec<'_>) -> R) -> core::result::Result<R, symtn_operations::OperationError>
 pub fn symtn_operations::host_pool::with_exec<R>(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnOnce(threadteam::exec::Exec<'_>) -> core::result::Result<R, symtn_operations::OperationError>) -> core::result::Result<R, symtn_operations::OperationError>
 pub mod symtn_operations::host_scratch
 pub struct symtn_operations::host_scratch::HostScratchBuffer<T>
@@ -357,6 +358,13 @@ pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::as_mut_slice(&mut s
 impl<T> symtn_core::storage::TensorStorage<T> for symtn_operations::host_scratch::HostScratchBuffer<T>
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::len(&self) -> usize
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::placement(&self) -> symtn_core::storage::Placement
+pub mod symtn_operations::host_vector
+pub fn symtn_operations::host_vector::fill_owned<D>(usize, D, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_operations::host_vector::map_in_place<D>(&mut [D], impl core::ops::function::Fn(&mut D) + core::marker::Send + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<(), symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_operations::host_vector::map_into<D>(&mut [D], &[D], impl core::ops::function::Fn(&mut D, D) + core::marker::Send + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<(), symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_operations::host_vector::map_owned<D>(&[D], impl core::ops::function::Fn(D) -> D + core::marker::Send + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_operations::host_vector::reduce_chunks<W>(usize, threadteam::exec::Exec<'_>, impl core::ops::function::Fn(core::ops::range::Range<usize>) -> W + core::marker::Sync) -> core::result::Result<alloc::vec::Vec<W>, symtn_operations::OperationError> where W: core::marker::Send
+pub fn symtn_operations::host_vector::zip_owned<D>(&[D], &[D], impl core::ops::function::Fn(D, D) -> D + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
 pub mod symtn_operations::kernel_adapter
 #[non_exhaustive] pub struct symtn_operations::kernel_adapter::BakedFusedLayout<'a>
 pub symtn_operations::kernel_adapter::BakedFusedLayout::dims: &'a [usize]

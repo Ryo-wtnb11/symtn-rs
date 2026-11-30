@@ -151,6 +151,64 @@ pub(crate) fn serial_lane_region_cpu<R>(
     .map_err(host_region_error)
 }
 
+/// [`region`] for a flat vector operation over `elements` payload elements
+/// on an engine the caller has admitted: the token is minted only when
+/// strided's flat `Copy` rule forks that many elements at some width of the
+/// engine's team, decided before any token exists from the engine's dispatch
+/// costs. Otherwise `op` runs on a serial token and the engine keeps every
+/// worker.
+///
+/// Why the engine's construction-time costs: they are what a token prices
+/// with on a default (single-node, uncalibrated) row. A pool built with a
+/// multi-node term, or calibrated after the engine was built, prices its
+/// tokens differently; the result is then unchanged, but a minted token may
+/// not fork, or a call that would fork stays serial.
+#[doc(hidden)]
+pub fn vector_region<R>(
+    engine: &mut dyn Engine,
+    elements: usize,
+    op: impl FnOnce(Exec<'_>) -> R,
+) -> Result<R, OperationError> {
+    if vector_forks(engine, elements) {
+        region(engine, HostPoolSite::Strided, op)
+    } else {
+        Ok(op(Exec::serial()))
+    }
+}
+
+/// Whether [`vector_region`] mints: `min(width, elements) >= 2` under the
+/// team row, after the O(1) rejection against its cheapest section.
+fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
+    #[cfg(feature = "tenferro")]
+    {
+        use core::num::NonZeroUsize;
+        use tenferro_cpu::threadteam::{pays_at, width_for_by, DispatchKind};
+        tenferro_cpu::with_cpu_engine(engine, |cpu| {
+            let Some(budget) = NonZeroUsize::new(cpu.num_threads()) else {
+                return false;
+            };
+            if !cpu.has_team() || budget.get() < 2 || elements < 2 {
+                return false;
+            }
+            let costs = cpu.dispatch_costs();
+            let estimate = strided_kernel::execution::KernelClass::Copy.estimate(elements);
+            if !pays_at(estimate, 1, costs.min_cost(DispatchKind::Team)) {
+                return false;
+            }
+            width_for_by(estimate, 1, budget, |k| costs.cost(DispatchKind::Team, k))
+                .get()
+                .min(elements)
+                >= 2
+        })
+        .unwrap_or(false)
+    }
+    #[cfg(not(feature = "tenferro"))]
+    {
+        let _ = (engine, elements);
+        false
+    }
+}
+
 /// Refuses `engine` exactly as a Host region does, without taking its token:
 /// the admission of an entry whose arithmetic needs no token.
 #[doc(hidden)]
