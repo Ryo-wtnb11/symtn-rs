@@ -39,6 +39,8 @@ pub mod fusion_replay;
 pub mod host_pool;
 mod host_scalar_kernels;
 pub mod host_scratch;
+#[doc(hidden)]
+pub mod host_vector;
 pub mod kernel_adapter;
 mod movement;
 mod placement;

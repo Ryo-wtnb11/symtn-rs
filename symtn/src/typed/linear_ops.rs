@@ -1,4 +1,6 @@
 use super::*;
+use symtn_operations::host_pool::{vector_region, Exec};
+use symtn_operations::host_vector;
 
 // The `re`/`im` gates are law checks (`re(t) + i·im(t)` rebuilds `t`).
 // TensorKit's real-input
@@ -215,6 +217,12 @@ where
     /// A lazy-adjoint `self` is read in its logical orientation without
     /// filling its cache; a compact diagonal `self` is added onto the
     /// diagonal after `destination` is scaled.
+    ///
+    /// For an owned dense or compact `self`, on a team engine whose dispatch
+    /// cost the payload pays for, the pass over `destination` is split across
+    /// the engine's team; each element is computed by the
+    /// same expression either way, so the result is bitwise independent of
+    /// the engine's width.
     ///
     /// # CUDA storage
     ///
@@ -490,11 +498,20 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                 .owned_body()
                 .expect("owned scale input")
                 .materialized_dense_data();
-            let scaled = if alpha.is_zero() {
-                vec![D::zero() * alpha; data.len()]
-            } else {
-                data.iter().map(|&value| alpha * value).collect()
-            };
+            let data: &[D] = &data;
+            let scaled = vector_region(engine, data.len(), |exec| {
+                if exec.is_serial() {
+                    Ok(if alpha.is_zero() {
+                        vec![D::zero() * alpha; data.len()]
+                    } else {
+                        data.iter().map(|&value| alpha * value).collect()
+                    })
+                } else if alpha.is_zero() {
+                    host_vector::fill_owned(data.len(), D::zero() * alpha, exec)
+                } else {
+                    host_vector::map_owned(data, move |value| alpha * value, exec)
+                }
+            })??;
             return Ok(x.with_data(scaled));
         };
         if matches!(&x.repr, TypedTensorRepr::Adjoint(_))
@@ -512,21 +529,24 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                 beta,
             )?));
         }
-        Ok(x.with_data(
-            x.owned_body()
-                .expect("owned add input")
-                .materialized_dense_data()
-                .as_ref()
-                .iter()
-                .zip(
-                    y.owned_body()
-                        .expect("owned add input")
-                        .materialized_dense_data()
-                        .as_ref(),
-                )
-                .map(|(&x, &y)| scale_value(x, alpha) + scale_value(y, beta))
-                .collect(),
-        ))
+        let lhs = x
+            .owned_body()
+            .expect("owned add input")
+            .materialized_dense_data();
+        let rhs = y
+            .owned_body()
+            .expect("owned add input")
+            .materialized_dense_data();
+        let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
+        let combine = move |x: D, y: D| scale_value(x, alpha) + scale_value(y, beta);
+        let sum = vector_region(engine, lhs.len(), |exec| {
+            if exec.is_serial() {
+                Ok(lhs.iter().zip(rhs).map(|(&x, &y)| combine(x, y)).collect())
+            } else {
+                host_vector::zip_owned(lhs, rhs, combine, exec)
+            }
+        })??;
+        Ok(x.with_data(sum))
     }
 
     fn axpby_into(
@@ -555,17 +575,15 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                             "tensors have different dense payload lengths",
                         ));
                     }
-                    axpby_slice(destination_data, source, alpha, beta);
+                    vector_region(engine, source.len(), |exec| {
+                        axpby_slice(destination_data, source, alpha, beta, exec)
+                    })??;
                 }
                 TypedData::Diagonal(spectrum) => {
                     let len = destination_data.len();
-                    symtn_operations::scale_raw_strided_kernel_trusted(
-                        destination_data,
-                        &[len],
-                        &[1],
-                        0,
-                        beta,
-                    )?;
+                    vector_region(engine, len, |exec| {
+                        scale_slice(destination_data, beta, exec)
+                    })??;
                     add_spectrum_into(
                         x.logical_space().space(),
                         destination_data,
@@ -590,7 +608,10 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                 // Why a token only for a plain copy: `alpha = 1, beta = 0`
                 // is the one action whose strided kernel (a copy plan) can
                 // fork; every other action runs on the calling thread, and
-                // the engine was admitted above.
+                // the engine was admitted above. Why not `vector_region`:
+                // a permuted copy plan prices itself above the Copy row by
+                // its runs, a rate only strided computes, so a Copy-row gate
+                // would skip forks the plan takes.
                 if alpha.is_one() && beta.is_zero() {
                     symtn_operations::host_pool::region(
                         engine,
@@ -617,24 +638,81 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 /// the compiler drop the multiplies that are exact. The arm takes a `beta`
 /// whose bits are the constant's, so `1 - 0i` stays on the general arm and
 /// keeps its zero signs.
-fn axpby_slice<D: TensorScalar>(dst: &mut [D], src: &[D], alpha: D, beta: D) {
-    fn each<D: Copy>(dst: &mut [D], src: &[D], f: impl Fn(D, D) -> D) {
-        for (value, &source) in dst.iter_mut().zip(src) {
-            *value = f(*value, source);
+fn axpby_slice<D: TensorScalar>(
+    dst: &mut [D],
+    src: &[D],
+    alpha: D,
+    beta: D,
+    exec: Exec<'_>,
+) -> Result<(), Error> {
+    fn each<D: TensorScalar>(
+        dst: &mut [D],
+        src: &[D],
+        f: impl Fn(D, D) -> D + Send + Sync,
+        exec: Exec<'_>,
+    ) -> Result<(), Error> {
+        if exec.is_serial() {
+            for (value, &source) in dst.iter_mut().zip(src) {
+                *value = f(*value, source);
+            }
+            return Ok(());
         }
+        Ok(host_vector::map_into(
+            dst,
+            src,
+            move |value, source| *value = f(*value, source),
+            exec,
+        )?)
     }
     let (zero_alpha, zero_beta) = (D::zero() * alpha, D::zero() * beta);
     match (alpha.is_zero(), beta.is_zero()) {
-        (true, true) => dst.fill(zero_beta + zero_alpha),
-        (true, false) => dst
-            .iter_mut()
-            .for_each(|value| *value = beta * *value + zero_alpha),
-        (false, true) => each(dst, src, |_, source| zero_beta + alpha * source),
+        (true, true) => update(dst, move |_| zero_beta + zero_alpha, exec),
+        (true, false) => update(dst, move |value| beta * value + zero_alpha, exec),
+        (false, true) => each(dst, src, move |_, source| zero_beta + alpha * source, exec),
         (false, false) if beta.is_exact_one() => {
             let one = D::one();
-            each(dst, src, |value, source| one * value + alpha * source)
+            each(
+                dst,
+                src,
+                move |value, source| one * value + alpha * source,
+                exec,
+            )
         }
-        (false, false) => each(dst, src, |value, source| beta * value + alpha * source),
+        (false, false) => each(
+            dst,
+            src,
+            move |value, source| beta * value + alpha * source,
+            exec,
+        ),
+    }
+}
+
+/// `dst[i] = f(dst[i])`: on the calling thread for a serial token, split
+/// across the token otherwise; the bits do not depend on which.
+fn update<D: TensorScalar>(
+    dst: &mut [D],
+    f: impl Fn(D) -> D + Send + Sync,
+    exec: Exec<'_>,
+) -> Result<(), Error> {
+    if exec.is_serial() {
+        dst.iter_mut().for_each(|value| *value = f(*value));
+        return Ok(());
+    }
+    Ok(host_vector::map_in_place(
+        dst,
+        move |value| *value = f(*value),
+        exec,
+    )?)
+}
+
+/// `dst = factor * dst` with VectorInterface's strong zero: a zero factor
+/// writes `0 * factor` without reading `dst`.
+fn scale_slice<D: TensorScalar>(dst: &mut [D], factor: D, exec: Exec<'_>) -> Result<(), Error> {
+    if factor.is_zero() {
+        let zero = D::zero() * factor;
+        update(dst, move |_| zero, exec)
+    } else {
+        update(dst, move |value| factor * value, exec)
     }
 }
 
@@ -703,24 +781,16 @@ where
         let data = body
             .and_then(|body| Arc::get_mut(&mut body.data))
             .ok_or(Error::DestinationShared)?;
-        if factor.is_zero() {
-            let zero = D::zero() * factor;
-            match data {
-                TypedData::Dense(data) => data.fill(zero),
-                TypedData::Diagonal(spectrum) => {
-                    spectrum
-                        .iter_mut()
-                        .for_each(|entry| entry.values.fill(zero));
-                }
+        match data {
+            TypedData::Dense(data) => {
+                let len = data.len();
+                vector_region(engine, len, |exec| scale_slice(data, factor, exec))
+                    .map_err(Error::from)??;
             }
-        } else {
-            let scale = |value: &mut D| *value = factor * *value;
-            match data {
-                TypedData::Dense(data) => data.iter_mut().for_each(scale),
-                TypedData::Diagonal(spectrum) => spectrum
-                    .iter_mut()
-                    .flat_map(|entry| entry.values.iter_mut())
-                    .for_each(scale),
+            TypedData::Diagonal(spectrum) => {
+                for entry in spectrum.iter_mut() {
+                    scale_slice(&mut entry.values, factor, Exec::serial())?;
+                }
             }
         }
         Ok(())

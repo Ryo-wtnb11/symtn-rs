@@ -38,8 +38,12 @@
 //! sector, so they are the Frobenius inner product and norm of the full
 //! tensor; `axpby` with `b = 0` overwrites without reading `self`, as krylov
 //! requires. Everything works in place on the reduced-block payload: only
-//! `similar` allocates (one payload). `norm` accumulates in `f64` and is
-//! narrowed once for `f32`/`Complex32`.
+//! `similar` allocates (one payload), except that on a team engine a forked
+//! `inner` or `norm` allocates its chunk partials (and, for a non-abelian
+//! rule, one weight per coupled sector), a count that does not grow with the
+//! payload. Each operation splits its payload across the engine's team when
+//! the payload pays for that section (see [`TensorMap::inner`]). `norm`
+//! accumulates in `f64` and is narrowed once for `f32`/`Complex32`.
 //!
 //! # Boundaries
 //!

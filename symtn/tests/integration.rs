@@ -160,4 +160,5 @@ mod typed_materialize;
 mod typed_serialization;
 mod typed_zero_scale;
 mod user_decomp;
+mod vector_ops_team;
 mod zeros_like_all_modes;

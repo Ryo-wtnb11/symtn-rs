@@ -1,4 +1,5 @@
 use super::*;
+use symtn_operations::host_pool::{vector_region, Exec};
 
 impl<R, D> TensorMap<R, D>
 where
@@ -106,6 +107,10 @@ where
 /// coupled buffer is a padding-free concatenation of the per-sector blocks, so
 /// the weighted per-block sum collapses to one whole-buffer conjugated dot
 /// (`vectorinterface.jl:124`, `linalg.jl:277`).
+///
+/// A serial `exec` reduces on the calling thread in the fixed
+/// multi-accumulator order; any other splits the flat payload across it
+/// (`numeric::chunked_conj_dot`, `numeric::chunked_region_sum`).
 fn dense_weighted_inner<D, E>(
     unique: bool,
     structure: &BlockStructure,
@@ -113,15 +118,38 @@ fn dense_weighted_inner<D, E>(
     a: &[D],
     b: &[D],
     weight_of: impl FnMut(SectorId) -> Result<f64, E>,
+    exec: Exec<'_>,
 ) -> Result<num_complex::Complex64, E>
 where
     D: TensorScalar,
     E: From<Error>,
 {
-    if unique {
-        return Ok(super::numeric::wide_conj_dot(a, b).widen_complex());
+    if exec.is_serial() {
+        if unique {
+            return Ok(super::numeric::wide_conj_dot(a, b).widen_complex());
+        }
+        return coupled_region_inner(structure, nout, a, b, weight_of);
     }
-    coupled_region_inner(structure, nout, a, b, weight_of)
+    if unique {
+        return Ok(super::numeric::chunked_conj_dot(a, b, exec)?.widen_complex());
+    }
+    if a.len() != b.len() {
+        return Err(internal_layout_error(
+            "coupled-sector regions do not cover the scalar buffers",
+        )
+        .into());
+    }
+    super::numeric::chunked_region_sum(
+        structure,
+        nout,
+        a.len(),
+        weight_of,
+        exec,
+        num_complex::Complex64::new(0.0, 0.0),
+        |piece, weight| {
+            super::numeric::wide_conj_dot(&a[piece.clone()], &b[piece]).widen_complex() * weight
+        },
+    )
 }
 
 /// `dim(c)` through the mode, evaluated in place with a one-entry run cache:
@@ -169,6 +197,9 @@ where
     /// dense input is one pass over the payload. Lazy adjoints read their
     /// parent orientation without materializing. Both admission modes share
     /// this one body; they differ only in how `dim(c)` is asked for.
+    ///
+    /// On a team engine the Host norm splits its passes across the team as
+    /// [`Self::inner`] does, with the same reproducibility.
     ///
     /// The Host norm does not overflow or underflow while the norm itself is
     /// representable: when the unscaled sum of squares leaves the `f64` range,
@@ -276,9 +307,13 @@ where
     /// [`Self::norm`] for the weighting, lazy behavior, and example.
     ///
     /// On Host storage owned dense sums use a fixed multi-accumulator order, widening
-    /// single-precision inputs to double precision before arithmetic. If an
-    /// intermediate partial sum overflows, the result is unspecified among
-    /// ±Inf/NaN.
+    /// single-precision inputs to double precision before arithmetic. On a
+    /// team engine whose dispatch cost the payload pays for, the sum is split
+    /// into fixed chunks of the flat payload across the engine's team and
+    /// the chunk partials are added in chunk order: the result is bitwise
+    /// reproducible for fixed inputs, engine width and build, and may differ
+    /// in rounding from a call on another width. If an intermediate partial
+    /// sum overflows, the result is unspecified among ±Inf/NaN.
     ///
     /// On CUDA storage the sum accumulates in `f64` within and across coupled
     /// sectors at every payload dtype and narrows to `D` once, as on the
@@ -311,6 +346,36 @@ where
         }
         S::dense_inner(engine, EXEC, self, other)
     }
+}
+
+/// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload: on the
+/// calling thread for a serial `exec` ([`coupled_region_weighted_sum`]),
+/// split across it otherwise.
+fn region_power_sum<R, D>(
+    structure: &BlockStructure,
+    nout: usize,
+    data: &[D],
+    provider: &R,
+    exec: Exec<'_>,
+    term: impl Fn(D) -> f64 + Sync,
+) -> Result<f64, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    if exec.is_serial() {
+        return coupled_region_weighted_sum(structure, nout, data, run_cached_dim(provider), term);
+    }
+    super::numeric::chunked_region_sum(
+        structure,
+        nout,
+        data.len(),
+        run_cached_dim(provider),
+        exec,
+        0.0,
+        |piece, weight| weight * data[piece].iter().map(|&value| term(value)).sum::<f64>(),
+    )
 }
 
 /// The compact arm of [`TensorMap::norm`] over a validated `p`: the stored
@@ -402,45 +467,77 @@ where
             .expect("owned norm input")
             .materialized_dense_data();
         let data: &[D] = &payload;
-        if p.is_infinite() {
-            return Ok(max_abs(data.iter().copied()));
-        }
         let structure = t.logical_space().space().structure();
         let nout = t.logical_space().space().nout();
-        let sum = if p == 2.0 {
-            let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
-                == symtn_core::FusionStyleKind::Unique;
-            // Why not `t.inner(t)`: it narrows the wide sum to `D`, which
-            // for `f32`/`Complex32` rounds `|t|²` to single precision and can
-            // leave it subnormal, above the rescaling threshold.
-            dense_weighted_inner(
-                unique,
-                structure,
-                nout,
-                data,
-                data,
-                run_cached_dim(provider),
-            )?
-            .re
-        } else {
-            coupled_region_weighted_sum(structure, nout, data, run_cached_dim(provider), |value| {
-                value.widen_complex().norm().powf(p)
-            })?
-        };
-        rescaled_power_norm(
-            sum,
-            p,
-            || max_abs(data.iter().copied()),
-            |max| {
-                coupled_region_weighted_sum(
+        let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
+            == symtn_core::FusionStyleKind::Unique;
+        // One token for every pass: the sum and, out of range, the rescue's
+        // maximum and scaled sum.
+        vector_region(engine, data.len(), |exec| {
+            let exec = std::cell::RefCell::new(exec);
+            let max = || -> Result<f64, Error> {
+                let mut exec = exec.borrow_mut();
+                if exec.is_serial() {
+                    Ok(max_abs(data.iter().copied()))
+                } else {
+                    super::numeric::chunked_max_abs(data, exec.reborrow())
+                }
+            };
+            let weighted_sum = |term: &dyn Fn(Exec<'_>) -> Result<f64, FacadeError<R>>| {
+                term(exec.borrow_mut().reborrow())
+            };
+            if p.is_infinite() {
+                return Ok(max()?);
+            }
+            let sum = if p == 2.0 {
+                // Why not `t.inner(t)`: it narrows the wide sum to `D`, which
+                // for `f32`/`Complex32` rounds `|t|²` to single precision and can
+                // leave it subnormal, above the rescaling threshold.
+                let mut exec = exec.borrow_mut();
+                dense_weighted_inner(
+                    unique,
                     structure,
                     nout,
                     data,
+                    data,
                     run_cached_dim(provider),
-                    |value| scaled_power(value, max, p),
-                )
-            },
-        )
+                    exec.reborrow(),
+                )?
+                .re
+            } else {
+                weighted_sum(&|exec| {
+                    region_power_sum(structure, nout, data, provider, exec, |value: D| {
+                        value.widen_complex().norm().powf(p)
+                    })
+                })?
+            };
+            // `rescaled_power_norm` takes an infallible scale; a failed
+            // maximum returns NaN there (which ends the rescue) and is
+            // reported here.
+            let mut failed = None;
+            let norm = rescaled_power_norm(
+                sum,
+                p,
+                || {
+                    max().unwrap_or_else(|error| {
+                        failed = Some(error);
+                        f64::NAN
+                    })
+                },
+                |max| {
+                    weighted_sum(&|exec| {
+                        region_power_sum(structure, nout, data, provider, exec, |value: D| {
+                            scaled_power(value, max, p)
+                        })
+                    })
+                },
+            )?;
+            match failed {
+                Some(error) => Err(error.into()),
+                None => Ok(norm),
+            }
+        })
+        .map_err(Error::from)?
     }
 
     fn dense_inner(
@@ -479,22 +576,32 @@ where
         }
         let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
             == symtn_core::FusionStyleKind::Unique;
+        let lhs = x
+            .owned_body()
+            .expect("owned inner input")
+            .materialized_dense_data();
+        let rhs = y
+            .owned_body()
+            .expect("owned inner input")
+            .materialized_dense_data();
+        let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
+        let structure = x.logical_space().space().structure();
+        let nout = x.logical_space().space().nout();
+        let value = vector_region(engine, lhs.len(), |exec| {
+            dense_weighted_inner(
+                unique,
+                structure,
+                nout,
+                lhs,
+                rhs,
+                run_cached_dim(provider),
+                exec,
+            )
+        })
+        .map_err(Error::from)??;
         // `D::from_complex64` is `.re` for the real scalar and the identity for
         // the complex one, so one static conversion covers both scalar types.
-        Ok(D::from_complex64(dense_weighted_inner(
-            unique,
-            x.logical_space().space().structure(),
-            x.logical_space().space().nout(),
-            x.owned_body()
-                .expect("owned inner input")
-                .materialized_dense_data()
-                .as_ref(),
-            y.owned_body()
-                .expect("owned inner input")
-                .materialized_dense_data()
-                .as_ref(),
-            run_cached_dim(provider),
-        )?))
+        Ok(D::from_complex64(value))
     }
 }
 

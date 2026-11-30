@@ -1,4 +1,7 @@
 use super::*;
+use std::ops::Range;
+use symtn_operations::host_pool::Exec;
+use symtn_operations::host_vector;
 
 impl ScalarOps for f64 {
     fn is_exact_one(self) -> bool {
@@ -325,6 +328,84 @@ pub(super) fn wide_conj_dot<D: ScalarOps>(a: &[D], b: &[D]) -> D::Wide {
         width /= 2;
     }
     sums[0]
+}
+
+/// [`wide_conj_dot`] split across `exec`: one partial per chunk of the flat
+/// payload (`symtn_operations::host_vector`'s chunk map), the partials added
+/// in chunk order, so the result depends only on the inputs and the width.
+pub(super) fn chunked_conj_dot<D: ScalarOps>(
+    a: &[D],
+    b: &[D],
+    exec: Exec<'_>,
+) -> Result<D::Wide, Error> {
+    let partials = host_vector::reduce_chunks(a.len().min(b.len()), exec, |chunk| {
+        wide_conj_dot(&a[chunk.clone()], &b[chunk])
+    })?;
+    Ok(partials
+        .into_iter()
+        .fold(D::Wide::from_real(0.0), |total, partial| total + partial))
+}
+
+/// `Σ_r dim(r) · contribution(piece)` over the coupled-sector regions of one
+/// `len`-element payload, split across `exec` on the flat chunk map: each
+/// chunk adds, in region order, `contribution(piece, dim(r))` for every piece
+/// of a region inside it, and the chunk totals are added in chunk order.
+///
+/// Every weight is read on the calling thread before the section, so a
+/// checked provider's `dim` never runs under the token or on a worker.
+pub(crate) fn chunked_region_sum<T, W, E>(
+    structure: &BlockStructure,
+    nout: usize,
+    len: usize,
+    mut weight_of: W,
+    exec: Exec<'_>,
+    zero: T,
+    contribution: impl Fn(Range<usize>, f64) -> T + Sync,
+) -> Result<T, E>
+where
+    T: Copy + Send + Sync + core::ops::Add<Output = T>,
+    W: FnMut(SectorId) -> Result<f64, E>,
+    E: From<Error>,
+{
+    let regions = sector_regions(structure, nout)?;
+    if len != structure.required_len().map_err(Error::from)? {
+        return Err(internal_layout_error(
+            "coupled-sector regions do not cover the scalar buffers",
+        )
+        .into());
+    }
+    let weights = regions
+        .iter()
+        .map(|region| weight_of(region.coupled()))
+        .collect::<Result<Vec<f64>, E>>()?;
+    let partials = host_vector::reduce_chunks(len, exec, |chunk| {
+        let first = regions.partition_point(|region| region.range().end <= chunk.start);
+        let mut total = zero;
+        for (region, &weight) in regions[first..].iter().zip(&weights[first..]) {
+            let range = region.range();
+            if range.start >= chunk.end {
+                break;
+            }
+            let piece = range.start.max(chunk.start)..range.end.min(chunk.end);
+            if !piece.is_empty() {
+                total = total + contribution(piece, weight);
+            }
+        }
+        total
+    })
+    .map_err(Error::from)?;
+    Ok(partials
+        .into_iter()
+        .fold(zero, |total, partial| total + partial))
+}
+
+/// The largest entry magnitude as [`max_abs`], split across `exec`; the
+/// NaN-propagating maximum is exact, so the value equals [`max_abs`]'s.
+pub(super) fn chunked_max_abs<D: ScalarOps>(data: &[D], exec: Exec<'_>) -> Result<f64, Error> {
+    let partials = host_vector::reduce_chunks(data.len(), exec, |chunk| {
+        max_abs(data[chunk].iter().copied())
+    })?;
+    Ok(partials.into_iter().fold(0.0, max_propagating_nan))
 }
 
 /// Quantum-dimension-weighted region inner product `sum_c dim(c) * <a_c, b_c>`
