@@ -167,18 +167,19 @@ its factorization (SVD or eigh) and each product, each its own serial time
 tcontract's GEMM rate) over its own provider's width plus its own dispatch
 cost, summed; its serial time is the stages' sum. On a one-thread context
 the driver prices every block by its kind's cost alone, since the placement
-is then one sequential lane. The granted width is an estimate composed from the provider's
-public decisions: for a GEMM the plan's own two decisions (its `width_for`
-narrowing, then a Faer plan's one-item batch decision with the token's team
-capability, or a Packed plan's balanced-lanes decision, an optimistic upper
-bound on its grid); for a factorization tlinalg's decision for one item
+is then one sequential lane. The granted width is the provider's own
+answer where it publishes one, otherwise composed from its public
+decisions: for a GEMM tcontract's `Plan::execution_width` on the lane's
+share (the whole share where the plan's route decides no width); for a
+factorization tlinalg's decision for one item
 under `Auto`, the engine's cost rule over the total work's time capped at
 the width the provider's payback work (`estimate_payback_work`) pays for,
 and one thread on a token without a team. The model has no sublinear
 speedup, so the choice is a scheduling estimate, not a promise of a faster
 run. The search queries the provider width of each group of blocks with the
-same estimated time and the same grant inputs (for GEMM, the plan's
-algorithm and the work; for a factorization, its total and payback work;
+same estimated time and the same grant inputs (for GEMM, the scalar, the
+call's ops, whether alpha is zero, the output contract and the extents,
+which fix the plan; for a factorization, its total and payback work;
 for a composite block, its op, scalar, extents and whether its plans
 resolved, which fix every stage) once, at the full thread count; only the groups the provider widens there
 are queried again, once per distinct share width during the sweep, since a

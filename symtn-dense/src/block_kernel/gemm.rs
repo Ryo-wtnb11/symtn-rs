@@ -18,9 +18,8 @@ use symtn_core::{
     ErasedStructureCacheControl, StructureCache, StructureCacheInfo, StructureCacheKind,
 };
 use tcontract::api::{CSpec, DType, Labels, LayoutSpec, Op, OperandSpec, Problem, Scalar};
-use tcontract::{Algorithm, Plan, PlanConfig, SliceAccumulationSource};
-use tcontract_exec::batch::batch_decision_within;
-use tcontract_exec::{BatchQuery, Exec};
+use tcontract::{OutputContract, Plan, PlanConfig, SliceAccumulationSource};
+use tcontract_exec::Exec;
 use tenferro_cpu::CpuEngine;
 
 use super::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
@@ -226,69 +225,67 @@ pub(crate) fn work<T: Scalar>(job: &DenseGemmBatchJob) -> f64 {
     job.rows as f64 * job.contracted as f64 * job.cols as f64 * complex
 }
 
-/// The width `plan` hands faer or its packed grid for a job of weighted work
-/// `work` and serial time `serial` on a lane of `budget` slots of `exec`.
-///
-/// Composed from the plan's own two public decisions: under Auto the plan
-/// first narrows its context to `width_for` over its serial estimate (one
-/// section); a Faer plan then limits faer to the batch decision of its one
-/// item (`count = 1`: a block plan is rank 2 with no batch mode), asked with
-/// the faer route's capabilities and the caller's work model. A Packed plan's
-/// final grid comes from a private partition, so its grant is the public
-/// balanced-lanes decision within the narrowed context, an upper bound on that
-/// grid. Faer's item work and its one section match this crate's `work` and
-/// `1` by value, not by an upstream contract; they are re-checked on each
-/// tcontract release. A forced strategy never reaches the scheduler's model.
-///
-/// Why the result is an estimate even where the composition matches the
-/// plan: `serial` is integer nanoseconds and the plan re-normalizes it from
-/// its own floating estimate, so near a payoff boundary of an extreme
-/// estimate the two may round to different sides.
-pub(crate) fn grant<T: Scalar>(
+/// The width `plan` takes on a lane of `budget` slots of `exec` for a call
+/// of `alpha` into an `output` destination: tcontract's own answer
+/// ([`Plan::execution_width`]), from the plan's own estimate and batch
+/// decision. Where the route decides no width from the plan (an inner
+/// product, an output-only pass) the lane is reserved, as tcontract asks of
+/// a scheduler; so is a forced strategy the plan cannot honour, which the
+/// placement never prices (it searches only under Auto) and the call itself
+/// reports.
+pub(crate) fn grant<T: Scalar + Default>(
     plan: &Plan<T>,
-    work: f64,
     exec: &Exec<'_>,
     budget: usize,
-    serial: Duration,
+    alpha: T,
+    output: OutputContract,
 ) -> usize {
-    let narrowed = exec.width_for_within(budget, serial.as_nanos() as f64, 1);
-    let query = BatchQuery::new(1, work);
-    let query = match plan.report().algorithm {
-        Algorithm::Faer => query
-            .with_item_parallel(exec.token_ref().carries_team())
-            .with_outer_only_when_item_serial(true)
-            .with_item_sections(1),
-        Algorithm::Packed => query.with_balanced_lanes(true).with_item_parallel(true),
-        // No rank-2 block plan is elementwise; the narrowed context bounds any
-        // other algorithm's width.
-        _ => return narrowed,
-    };
-    batch_decision_within(exec.batch_policy(), exec, narrowed, &query).item_threads
+    match plan.execution_width(exec, budget, alpha, output) {
+        Ok(Some(width)) => width.get(),
+        Ok(None) | Err(_) => budget,
+    }
 }
 
-/// The inputs of [`grant`] besides the serial time and the context: the
-/// plan's algorithm and the job's work (the time is derived from the work).
-fn grant_key<T: Scalar>(plan: &Plan<T>, work: f64) -> GrantKey {
-    let algorithm = match plan.report().algorithm {
-        Algorithm::Faer => 1,
-        Algorithm::Packed => 2,
+/// What [`grant`] depends on besides the context: the plan (its scalar and
+/// geometry, the geometry a function of the extents and the call's ops),
+/// whether `alpha` is zero and the output contract.
+fn grant_key<T: Scalar + Default>(
+    job: &DenseGemmBatchJob,
+    ops: [MatrixOp; 2],
+    alpha: T,
+    output: OutputContract,
+) -> GrantKey {
+    let op = |op: MatrixOp| match op {
+        MatrixOp::Identity => 0,
+        MatrixOp::Transpose => 1,
+        MatrixOp::Adjoint => 2,
+    };
+    let dtype = match T::STORAGE {
+        DType::F32 => 0,
+        DType::F64 => 1,
+        DType::C32 => 2,
         _ => 3,
     };
-    [algorithm, work.to_bits(), 0]
+    let tag = dtype
+        | op(ops[0]) << 2
+        | op(ops[1]) << 4
+        | u64::from(alpha == T::default()) << 6
+        | u64::from(output == OutputContract::Fresh) << 7;
+    [tag, job.rows as u64, job.contracted as u64, job.cols as u64]
 }
 
-/// [`grant`] of a plan from [`erased_plan`] at `T`.
-pub(crate) fn erased_grant<T: Scalar>(
+/// [`grant`] of a plan from [`erased_plan`] at `T` for `d = alpha a b`
+/// into an initialized destination, as [`execute_erased`] runs it.
+pub(crate) fn erased_grant<T: Scalar + Default>(
     plan: &ErasedPlan,
-    work: f64,
     exec: &Exec<'_>,
     budget: usize,
-    serial: Duration,
+    alpha: T,
 ) -> usize {
     let plan = plan
         .downcast_ref::<Plan<T>>()
         .unwrap_or_else(|| unreachable!("the caller resolved the plan at this scalar"));
-    grant(plan, work, exec, budget, serial)
+    grant(plan, exec, budget, alpha, OutputContract::Initialized)
 }
 
 fn plan_of<T: Scalar>(plans: &[Arc<ErasedPlan>], index: usize) -> &Plan<T> {
@@ -303,12 +300,13 @@ struct GemmBlocks<'a, T> {
     plans: &'a [Arc<ErasedPlan>],
     lhs: &'a [T],
     rhs: &'a [T],
+    ops: [MatrixOp; 2],
     alpha: T,
     beta: T,
     source: SliceAccumulationSource<'a, T>,
 }
 
-impl<'a, T: Scalar> BlockOp for GemmBlocks<'a, T> {
+impl<'a, T: Scalar + Default> BlockOp for GemmBlocks<'a, T> {
     /// The job's plan index and its destination slice.
     type Job = (usize, &'a mut [T]);
     const ENTRY: Entry = Entry::Contraction;
@@ -324,26 +322,28 @@ impl<'a, T: Scalar> BlockOp for GemmBlocks<'a, T> {
 
     fn grant(
         &self,
-        index: usize,
+        _: usize,
         (plan, _): &Self::Job,
         exec: &Exec<'_>,
         budget: usize,
-        serial: Duration,
+        _: Duration,
     ) -> Grant {
-        let work = work::<T>(&self.jobs[index]);
+        let plan = plan_of::<T>(self.plans, *plan);
         lanes::single(grant(
-            plan_of::<T>(self.plans, *plan),
-            work,
+            plan,
             exec,
             budget,
-            serial,
+            self.alpha,
+            OutputContract::Initialized,
         ))
     }
 
-    fn grant_key(&self, index: usize, (plan, _): &Self::Job) -> GrantKey {
+    fn grant_key(&self, index: usize, _: &Self::Job) -> GrantKey {
         grant_key(
-            plan_of::<T>(self.plans, *plan),
-            work::<T>(&self.jobs[index]),
+            &self.jobs[index],
+            self.ops,
+            self.alpha,
+            OutputContract::Initialized,
         )
     }
 
@@ -382,6 +382,7 @@ struct FreshGemmBlocks<'r, 'a, T> {
     plans: &'r [Arc<ErasedPlan>],
     lhs: &'r [T],
     rhs: &'r [T],
+    ops: [MatrixOp; 2],
     alpha: T,
     destination: PhantomData<&'a mut [T]>,
 }
@@ -403,26 +404,22 @@ impl<'a, T: Scalar + Default> BlockOp for FreshGemmBlocks<'_, 'a, T> {
 
     fn grant(
         &self,
-        index: usize,
+        _: usize,
         (plan, _, _): &Self::Job,
         exec: &Exec<'_>,
         budget: usize,
-        serial: Duration,
+        _: Duration,
     ) -> Grant {
-        let work = work::<T>(&self.jobs[index]);
-        lanes::single(grant(
-            plan_of::<T>(self.plans, *plan),
-            work,
-            exec,
-            budget,
-            serial,
-        ))
+        let plan = plan_of::<T>(self.plans, *plan);
+        lanes::single(grant(plan, exec, budget, self.alpha, OutputContract::Fresh))
     }
 
-    fn grant_key(&self, index: usize, (plan, _, _): &Self::Job) -> GrantKey {
+    fn grant_key(&self, index: usize, _: &Self::Job) -> GrantKey {
         grant_key(
-            plan_of::<T>(self.plans, *plan),
-            work::<T>(&self.jobs[index]),
+            &self.jobs[index],
+            self.ops,
+            self.alpha,
+            OutputContract::Fresh,
         )
     }
 
@@ -610,6 +607,7 @@ pub(crate) fn gemm_batch_into<T: Scalar + Default>(
         plans,
         lhs,
         rhs,
+        ops,
         alpha,
         beta,
         source,
@@ -709,6 +707,7 @@ pub(crate) fn gemm_batch_fresh<'a, T: Scalar + Default>(
         plans,
         lhs: &lhs.data()[lhs.offset()..lhs.offset() + lhs_len],
         rhs: &rhs.data()[rhs.offset()..rhs.offset() + rhs_len],
+        ops,
         alpha,
         destination: PhantomData,
     };

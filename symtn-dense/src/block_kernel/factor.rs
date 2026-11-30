@@ -844,16 +844,9 @@ pub(crate) trait Scalar:
     /// The geometry plan of `geometry` at this scalar.
     fn plan(geometry: Geometry) -> Result<Arc<ErasedPlan>, DenseError>;
 
-    /// `gemm::grant` of a product of weighted work `work` and serial time
-    /// `serial` with `plan` (from [`Self::plan`]) on a lane of `budget`
-    /// slots of `exec`.
-    fn product_grant(
-        plan: &ErasedPlan,
-        work: f64,
-        exec: &Exec<'_>,
-        budget: usize,
-        serial: Duration,
-    ) -> usize;
+    /// `gemm::grant` of a product with `plan` (from [`Self::plan`]) on a
+    /// lane of `budget` slots of `exec`.
+    fn product_grant(plan: &ErasedPlan, exec: &Exec<'_>, budget: usize) -> usize;
 
     /// `d = a b` with `plan` (from [`Self::plan`]) on `exec`.
     fn gemm(
@@ -912,14 +905,8 @@ macro_rules! scalar {
                 gemm::erased_plan::<$ty>(geometry)
             }
 
-            fn product_grant(
-                plan: &ErasedPlan,
-                work: f64,
-                exec: &Exec<'_>,
-                budget: usize,
-                serial: Duration,
-            ) -> usize {
-                gemm::erased_grant::<$ty>(plan, work, exec, budget, serial)
+            fn product_grant(plan: &ErasedPlan, exec: &Exec<'_>, budget: usize) -> usize {
+                gemm::erased_grant::<$ty>(plan, exec, budget, $one)
             }
 
             fn gemm(
@@ -2060,6 +2047,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                     m as u64,
                     n as u64,
                     (op << 3) | (dtype_tag(job.input) << 1) | complete,
+                    0,
                 ]
             }
         }
@@ -2629,11 +2617,11 @@ fn composite_estimates(stages: Option<([f64; 2], [f64; 2])>) -> [f64; 2] {
 }
 
 /// A single-stage factorization's grant key: its (total, payback) estimates
-/// by bits, zero for an input without one; the last word, zero, keeps it
+/// by bits, zero for an input without one; the third word, zero, keeps it
 /// apart from every composite key.
 fn item_key(item: Option<[f64; 2]>) -> GrantKey {
     let [total, payback] = item.map_or([0; 2], |item| item.map(f64::to_bits));
-    [total, payback, 0]
+    [total, payback, 0, 0]
 }
 
 /// `input`'s scalar, among the provider's.
@@ -2698,7 +2686,7 @@ fn stages_of<F: FactorInto, T: Scalar>(
         let time = driver::cost(OpKind::Gemm, work * items, model);
         let width = match (lane, plan) {
             (Some((exec, budget)), Some(plan)) if work > 0.0 => {
-                T::product_grant(plan.as_ref(), work, exec, budget, time)
+                T::product_grant(plan.as_ref(), exec, budget)
             }
             _ => 1,
         };
@@ -3765,7 +3753,7 @@ mod tests {
         }
 
         fn grant_key(&self, _: usize, _: &()) -> GrantKey {
-            [0; 3]
+            [0; 4]
         }
 
         fn lane(&self, _: &mut LaneMembers<'_, ()>, _: &Exec<'_>) {}

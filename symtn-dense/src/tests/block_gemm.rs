@@ -774,3 +774,57 @@ mod plan_cache {
         }
     }
 }
+
+/// Purpose: the lane model's GEMM width is tcontract's own answer for the
+/// plan and the share, with the whole share reserved where the plan's route
+/// decides none (an inner product, a zero alpha).
+#[test]
+fn a_gemm_grant_is_the_plans_execution_width() {
+    use crate::block_kernel::gemm::{grant, Geometry};
+    use tcontract::api::Scalar as PlanScalar;
+    use tcontract::{OutputContract, Plan};
+    use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+
+    fn check<T: PlanScalar + Default>(
+        exec: &tcontract_exec::Exec<'_>,
+        mkn: (usize, usize, usize),
+        alpha: T,
+    ) -> Vec<Option<usize>> {
+        let at = Geometry::new(&batch_job(mkn, (0, 0, 0)), [MatrixOp::Identity; 2]).unwrap();
+        let plan: Plan<T> = at.plan().unwrap();
+        let mut seen = Vec::new();
+        for output in [OutputContract::Initialized, OutputContract::Fresh] {
+            for budget in 1..=exec.budget() {
+                let want = plan.execution_width(exec, budget, alpha, output).unwrap();
+                let got = grant(&plan, exec, budget, alpha, output);
+                assert_eq!(got, want.map_or(budget, |w| w.get()), "{mkn:?} {budget}");
+                seen.push(want.map(|w| w.get()));
+            }
+        }
+        seen
+    }
+
+    let row = WidthCosts::flat(std::time::Duration::from_nanos(1));
+    let pool = crate::Pool::builder()
+        .threads(8)
+        .dispatch_costs(DispatchCosts::new(row, row, row))
+        .build()
+        .unwrap();
+    CpuEngine::new(pool)
+        .with_contraction_exec(|exec, _, _| {
+            let one = c64(1.0, 0.0);
+            let faer = check::<f64>(exec, (256, 256, 256), 1.0);
+            let packed = check::<Complex64>(exec, (64, 64, 64), one);
+            assert!(faer.iter().chain(&packed).all(Option::is_some), "premise");
+            assert!(
+                packed.iter().any(|w| *w > Some(1)),
+                "premise: a widened plan"
+            );
+            check::<f64>(exec, (3, 4, 2), 1.0);
+            let dot = check::<Complex64>(exec, (1, 4, 1), one);
+            let zero = check::<Complex64>(exec, (64, 64, 64), c64(0.0, 0.0));
+            assert!(dot.iter().chain(&zero).all(Option::is_none), "premise");
+            Ok(())
+        })
+        .unwrap();
+}

@@ -299,17 +299,22 @@ fn place(
 /// that searches), the mean work (the batch decision), the token's dispatch
 /// cost at every width `2..=B` (the slot count, the batch decision, every
 /// grant and every item time read only those), whether the token carries a
-/// team (the Faer GEMM and the factorization grants), the jobs' serial times
+/// team (the Faer GEMM and the factorization grants, and the Packed GEMM's
+/// barrier-free fallback, which follows the token's `can_broadcast`: an
+/// engine's token is a team or serial, and both can broadcast), the jobs' serial times
 /// in canonical order (the slot count, the order, the placements and the
 /// scores), their grant keys (every other input of a job's stage widths and
 /// item times) and the op kind, which fixes the model: every GEMM block op
-/// grants through `gemm::grant` (keys: the plan's algorithm and the work,
-/// last word zero); a single-stage factorization through `factor::grant`
-/// (keys: the item's total and payback work, last word zero), and a
+/// grants through `gemm::grant` (keys: a tag of the scalar, the call's ops,
+/// a zero alpha and the output contract, then the job's extents, which with
+/// the tag fix its plan); a single-stage factorization through
+/// `factor::grant` (keys: the item's total and payback work, last two words
+/// zero), and a
 /// composite factorization job per stage, its factorization through
 /// `factor::grant` and each product through `gemm::grant` on its plan (keys:
 /// its extents and a nonzero tag of its op, its scalar and whether its plans
-/// resolved, which fix its stages' work, geometries and plans), so equal keys
+/// resolved, which fix its stages' work, geometries and plans, last word
+/// zero), so equal keys
 /// of different kinds or models never share a placement. Floats are keyed by
 /// their bits, so equality is reflexive and a differently signed zero only
 /// searches again.
