@@ -435,43 +435,41 @@ where
             }
         }
         let dst_data = dst.storage.as_mut_slice();
-        // Nothing to fill opens no section, but the engine is still admitted
-        // with the entry's own refusals: a replay with no GEMM job and kept
-        // inactive layouts must refuse a broken or foreign engine too.
-        if matches!(inactive, Inactive::Kept) || self.inactive.is_empty() {
-            crate::host_pool::admit(engine)?;
-        } else {
+        // The fill and scale kernels never fork, so the engine is only
+        // admitted, with the entry's own refusals (a replay with no GEMM job
+        // must still refuse a broken or foreign engine), and the inactive
+        // layouts are filled on a serial token rather than one taken from it.
+        crate::host_pool::admit(engine)?;
+        if !matches!(inactive, Inactive::Kept) {
             let zero = [D::zero()];
-            crate::host_pool::with_exec(engine, |mut exec| {
-                for (shape, strides, offset) in &self.inactive {
-                    if let Inactive::Scaled(beta) = inactive {
-                        kernels.scale_strided(
-                            exec.reborrow(),
-                            dst_data,
-                            shape,
-                            strides,
-                            *offset,
-                            beta,
-                        )?;
-                        continue;
-                    }
-                    kernels.copy_scale_strided_baked(
+            let mut exec = crate::host_pool::Exec::serial();
+            for (shape, strides, offset) in &self.inactive {
+                if let Inactive::Scaled(beta) = inactive {
+                    kernels.scale_strided(
                         exec.reborrow(),
                         dst_data,
-                        &zero,
                         shape,
                         strides,
-                        &self.zero_strides[..shape.len()],
                         *offset,
-                        0,
-                        false,
-                        D::one(),
-                        None,
-                        None,
+                        beta,
                     )?;
+                    continue;
                 }
-                Ok(())
-            })?;
+                kernels.copy_scale_strided_baked(
+                    exec.reborrow(),
+                    dst_data,
+                    &zero,
+                    shape,
+                    strides,
+                    &self.zero_strides[..shape.len()],
+                    *offset,
+                    0,
+                    false,
+                    D::one(),
+                    None,
+                    None,
+                )?;
+            }
         }
         if !self.jobs.is_empty() {
             gemm.matmul_rank2_batch(

@@ -237,7 +237,6 @@ where
     )?;
     workspace.packed.source_mut().reserve_overwrite(source_len);
     workspace.prepare_packed_destination(destination_len, D::zero());
-    let slots = core::num::NonZeroUsize::MIN;
 
     for (block_index, job) in recoupling_plan.entries() {
         let TreeTransformBlock::Multi {
@@ -320,8 +319,7 @@ where
             fused_indices,
             ..
         } = &mut *workspace;
-        crate::host_pool::with_exec(engine, |exec| {
-            let mut exec = if sequential { exec.limit(slots) } else { exec };
+        let mut scatter = |mut exec: Exec<'_>| {
             for dst_index in 0..dst_count {
                 writer.scatter(
                     kernels,
@@ -337,7 +335,15 @@ where
                 )?;
             }
             Ok(())
-        })?;
+        };
+        // A Sequential replay scatters on one slot, so it takes no token:
+        // the engine is only admitted, as the region would refuse it.
+        if sequential {
+            crate::host_pool::admit(engine)?;
+            scatter(Exec::serial())?;
+        } else {
+            crate::host_pool::with_exec(engine, scatter)?;
+        }
         if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
             profile.scattered_columns += dst_count;
             profile.multi_scatter += start.elapsed();

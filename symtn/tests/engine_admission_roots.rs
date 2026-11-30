@@ -1,17 +1,22 @@
 //! Admitting the caller's engine takes no execution resource from it: a Host
-//! operation that decides no width and runs no parallel section creates no
-//! ledger root on a team-backed engine, while an operation that forks on the
-//! same engine creates its one root, which the dependency kernels it calls
-//! share, and a stage with nothing to do adds none.
+//! operation that decides no width and runs no parallel section, or whose
+//! kernels cannot fork, creates no ledger root on a team-backed engine,
+//! while an operation that forks on the same engine creates its one root,
+//! which the dependency kernels it calls share, and a stage with nothing to
+//! do adds none.
 
 #![cfg(feature = "ledger-roots")]
 
 use num_complex::Complex64;
-use symtn::sector::U1FusionRule;
+use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::Dest;
-use symtn::typed::{ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap};
-use symtn_operations::host_pool::eager_test_engine;
+use symtn::typed::{
+    ContractPlan, ContractSpec, CpuEngine, GradedSpace, LegSelection, Runtime, StackedTensorMap,
+    TensorMap,
+};
+use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use tenferro_cpu::threadteam::ledger;
+use tenferro_cpu::{CpuBatchPolicy, CpuBatchStrategy};
 
 use crate::legs::u1_leg;
 
@@ -140,5 +145,189 @@ fn forking_contraction_creates_one_root() {
             ledger::max_live(roots[0]) > 1,
             "the GEMMs fork at beta = {beta}"
         );
+    }
+}
+
+/// `[v] <- [v]` contracted over `[w]`, which shares no sector with `v`: every
+/// destination block is inactive, so the contraction runs no GEMM and only
+/// initializes the destination.
+fn unreachable_bond() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) {
+    (u1_leg(&[(-1, 5), (1, 4)]), u1_leg(&[(0, 3)]))
+}
+
+macro_rules! non_forking_ops_create_no_root {
+    ($name:ident, $d:ty) => {
+        // Why each case cannot fork: a `beta = 1` scatter, the inactive-block
+        // fill or scale, a Sequential replay at width one, and every axpby or
+        // trace action but a plain copy run on the calling thread. Both a
+        // real-cost and a zero-cost engine must take no token for them.
+        #[test]
+        fn $name() {
+            let runtime = Runtime::new();
+            let v = leg();
+            let setup = &mut CpuEngine::serial();
+            let x: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v], 31).unwrap();
+            let mut xa_dst: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&v], [&v, &v], 32).unwrap();
+            let square: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&v, &v], [&v, &v], 33).unwrap();
+            let pairs = [(0, 2)];
+            let mut traced = square.trace_pairs(setup, &pairs).unwrap();
+            let selection = LegSelection::try_new(
+                &v,
+                [
+                    (U1Irrep::new(0).unwrap(), 1..4),
+                    (U1Irrep::new(1).unwrap(), 0..2),
+                ],
+            )
+            .unwrap();
+            let restricted = x.restrict_leg(setup, &[(1, &selection)]).unwrap();
+
+            let (open, bond) = unreachable_bond();
+            let lhs: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&open], [&bond], 34).unwrap();
+            let rhs: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&bond], [&open], 35).unwrap();
+            let mut out = lhs.compose(setup, &rhs).unwrap();
+            assert!(
+                out.subblock_count() > 1,
+                "a multi-block inactive destination"
+            );
+            let stacked =
+                |t: &TensorMap<U1FusionRule, $d>| StackedTensorMap::pack(&[t, t]).unwrap();
+            let (left, right) = (stacked(&lhs), stacked(&rhs));
+            let plan = ContractPlan::new(setup, &left, &right, &COMPOSE).unwrap();
+            let mut workspace = plan.workspace().unwrap();
+            let mut stacked_out = stacked(&out);
+
+            let one = <$d>::from(1.0);
+            let half = <$d>::from(0.5);
+            let zero = <$d>::from(0.0);
+            for (kind, mut engine) in [
+                ("zero-cost", team_engine()),
+                ("real-cost", test_engine(THREADS)),
+            ] {
+                assert!(
+                    engine.has_team(),
+                    "{kind}: the engine holds a reserved team"
+                );
+                // Finish movement calibration first, so its probes cannot
+                // stand in for an operation's own root below.
+                x.permute(&mut engine, &[2, 0], &[1]).unwrap();
+                let mut cases = vec![
+                    (
+                        "embed_leg",
+                        roots_of(&mut engine, |e| {
+                            restricted.embed_leg(e, 1, &selection).unwrap()
+                        }),
+                    ),
+                    (
+                        "adjoint axpby",
+                        roots_of(&mut engine, |e| {
+                            let xa = x.adjoint(e).unwrap();
+                            xa.axpby_into(e, Dest::scaled(&mut xa_dst, one, half))
+                                .unwrap()
+                        }),
+                    ),
+                    (
+                        "trace_pairs_into",
+                        roots_of(&mut engine, |e| {
+                            square
+                                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, one, half))
+                                .unwrap()
+                        }),
+                    ),
+                ];
+                for beta in [zero, half] {
+                    cases.push((
+                        "inactive contraction",
+                        roots_of(&mut engine, |e| {
+                            lhs.planar_contract_into(
+                                e,
+                                &rhs,
+                                &COMPOSE,
+                                Dest::scaled(&mut out, one, beta),
+                            )
+                            .unwrap()
+                        }),
+                    ));
+                    cases.push((
+                        "inactive stacked contraction",
+                        roots_of(&mut engine, |e| {
+                            plan.execute_into(
+                                e,
+                                &left,
+                                &right,
+                                Dest::scaled(&mut stacked_out, one, beta),
+                                &mut workspace,
+                            )
+                            .unwrap()
+                        }),
+                    ));
+                }
+                let auto =
+                    engine.set_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Sequential));
+                cases.push((
+                    "Sequential permute",
+                    roots_of(&mut engine, |e| x.permute(e, &[2, 0], &[1]).unwrap()),
+                ));
+                engine.set_batch_policy(auto);
+                let minted: Vec<_> = cases
+                    .iter()
+                    .filter(|(_, roots)| !roots.is_empty())
+                    .map(|(what, roots)| (*what, roots.len()))
+                    .collect();
+                assert!(minted.is_empty(), "{kind}: roots per operation: {minted:?}");
+            }
+        }
+    };
+}
+
+non_forking_ops_create_no_root!(non_forking_ops_create_no_root_f64, f64);
+non_forking_ops_create_no_root!(non_forking_ops_create_no_root_c64, Complex64);
+
+// Why these two still take a token: a plain copy (`alpha = 1, beta = 0`)
+// runs Strided's copy plan, which forks whenever its estimate pays the
+// team's dispatch cost. On the zero-cost engine that is every nonempty
+// block (`estimate >= PAYS * 0`), and the widest width wins, so each
+// operation must create its one root and fork on it.
+#[test]
+fn plain_copy_actions_take_one_forking_root() {
+    let runtime = Runtime::new();
+    let v = u1_leg(&[(-1, 40), (0, 48), (1, 32)]);
+    let w = u1_leg(&[(0, 2)]);
+    let setup = &mut CpuEngine::serial();
+    let x: TensorMap<U1FusionRule, f64> =
+        TensorMap::rand_with_seed(setup, &runtime, [&v], [&v], 41).unwrap();
+    let mut x_dst = TensorMap::rand_with_seed(setup, &runtime, [&v], [&v], 42).unwrap();
+    let square: TensorMap<U1FusionRule, f64> =
+        TensorMap::rand_with_seed(setup, &runtime, [&v, &w], [&v, &w], 43).unwrap();
+    let pairs = [(1, 3)];
+    let mut traced = square.trace_pairs(setup, &pairs).unwrap();
+
+    let mut engine = team_engine();
+    x.permute(&mut engine, &[1], &[0]).unwrap();
+    let cases = [
+        (
+            "adjoint copy",
+            roots_of(&mut engine, |e| {
+                let xa = x.adjoint(e).unwrap();
+                xa.axpby_into(e, Dest::scaled(&mut x_dst, 1.0, 0.0))
+                    .unwrap()
+            }),
+        ),
+        (
+            "trace_pairs_into at beta = 0",
+            roots_of(&mut engine, |e| {
+                square
+                    .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
+                    .unwrap()
+            }),
+        ),
+    ];
+    for (what, roots) in &cases {
+        assert_eq!(roots.len(), 1, "{what}: one root");
+        assert!(ledger::max_live(roots[0]) > 1, "{what}: the copy forks");
     }
 }

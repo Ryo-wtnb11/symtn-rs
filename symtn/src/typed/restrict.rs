@@ -239,21 +239,18 @@ where
         let mut runs: Vec<symtn_tensors::SectorRunTable<'_>> = vec![None; self.rank()];
         runs[axis] = Some(selection.entries.as_slice());
         let (source, source_data) = self.fusion_operand_and_data();
-        symtn_operations::host_pool::region(
-            engine,
-            symtn_operations::host_pool::HostPoolSite::Strided,
-            |exec| {
-                symtn_tensors::fusion_scatter_add_assign(
-                    exec,
-                    destination.space().structure(),
-                    &mut data,
-                    self.logical_space().space().structure(),
-                    source,
-                    &source_data,
-                    &runs,
-                )
-            },
-        )?
+        // Why no token: the scatter is a `beta = 1` strided add, which runs
+        // on the calling thread whatever token it gets.
+        symtn_operations::host_pool::admit(engine)?;
+        symtn_tensors::fusion_scatter_add_assign(
+            symtn_operations::host_pool::Exec::serial(),
+            destination.space().structure(),
+            &mut data,
+            self.logical_space().space().structure(),
+            source,
+            &source_data,
+            &runs,
+        )
         .map_err(Error::from)?;
         Ok(Self {
             runtime: self.runtime.clone(),
