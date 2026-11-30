@@ -44,6 +44,23 @@ fn roots_of<R>(engine: &mut CpuEngine, op: impl FnOnce(&mut CpuEngine) -> R) -> 
     engine.take_ledger_roots()
 }
 
+/// Runs `permute` on `engine` until its movement calibration has settled
+/// (calibrated, or out of attempts).
+///
+/// Why: an `Auto` movement region whose calibration has not settled
+/// calibrates again, and its dispatch probes fork on that region's root, so
+/// they could stand in for an operation's own fork or give a root to an
+/// operation that takes none.
+fn settle_calibration(engine: &mut CpuEngine, mut permute: impl FnMut(&mut CpuEngine)) {
+    for _ in 0..8 {
+        if symtn_operations::movement_calibration_settled(engine) {
+            return;
+        }
+        permute(engine);
+    }
+    panic!("a movement calibration settles within its attempts");
+}
+
 /// Calls of an operation over which [`forks_on_one_root`] looks for a fork.
 const ROUNDS: usize = 8;
 
@@ -80,9 +97,9 @@ macro_rules! no_decision_ops_create_no_root {
             assert!(x.subblock_count() > 1, "a multi-block fixture");
 
             let mut engine = team_engine();
-            // Finish movement calibration before observing roots, so its
-            // probes cannot stand in for the permute's own fork below.
-            x.permute(&mut engine, &[2, 0], &[1]).unwrap();
+            settle_calibration(&mut engine, |e| {
+                x.permute(e, &[2, 0], &[1]).unwrap();
+            });
             let cases: [(&str, Vec<u64>); 2] = [
                 (
                     "to_physical_dense",
@@ -252,7 +269,9 @@ fn forking_contraction_creates_one_root() {
     assert!(out.subblock_count() > 1, "a multi-block product");
 
     let mut engine = team_engine();
-    x.permute(&mut engine, &[1], &[0]).unwrap();
+    settle_calibration(&mut engine, |e| {
+        x.permute(e, &[1], &[0]).unwrap();
+    });
     for beta in [0.0, 1.0] {
         assert!(
             forks_on_one_root(&mut engine, "planar_contract_into", |e| {
@@ -328,9 +347,9 @@ macro_rules! non_forking_ops_create_no_root {
                     engine.has_team(),
                     "{kind}: the engine holds a reserved team"
                 );
-                // Finish movement calibration first, so its probes cannot
-                // stand in for an operation's own root below.
-                x.permute(&mut engine, &[2, 0], &[1]).unwrap();
+                settle_calibration(&mut engine, |e| {
+                    x.permute(e, &[2, 0], &[1]).unwrap();
+                });
                 let mut cases = vec![
                     (
                         "embed_leg",
@@ -423,7 +442,9 @@ fn plain_copy_actions_take_one_forking_root() {
     let mut traced = square.trace_pairs(setup, &pairs).unwrap();
 
     let mut engine = team_engine();
-    x.permute(&mut engine, &[1], &[0]).unwrap();
+    settle_calibration(&mut engine, |e| {
+        x.permute(e, &[1], &[0]).unwrap();
+    });
     assert!(
         forks_on_one_root(&mut engine, "adjoint copy", |e| {
             let xa = x.adjoint(e).unwrap();
