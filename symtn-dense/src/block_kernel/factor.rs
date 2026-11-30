@@ -47,13 +47,14 @@
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
 use num_complex::{Complex32, Complex64};
 use strided_view::{RawStridedMut, RawStridedRef};
 use tcontract_exec::{Exec, WorkModel};
-use tenferro_cpu::{with_cpu_engine, CpuEngine};
+use tenferro_cpu::{threadteam, with_cpu_engine, CpuEngine};
 use tenferro_tensor::{ShapeVec, StrideVec, Tensor, TensorScalar};
 
 use super::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
@@ -1006,6 +1007,18 @@ impl<'a, F: Factor> BlockOp for Blocks<'a, F> {
 
     fn grant(&self, _: usize, job: &Job<'a>, exec: &Exec<'_>, budget: usize, _: Duration) -> Grant {
         lanes::single(single_item::<F>(job.input).map_or(1, |item| grant(exec, budget, item)))
+    }
+
+    fn grant_row(
+        &self,
+        _: usize,
+        job: &Job<'a>,
+        exec: &Exec<'_>,
+        _: Duration,
+        row: &mut [Grant],
+        scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        single_row(exec, single_item::<F>(job.input), row, scratch);
     }
 
     fn grant_key(&self, _: usize, job: &Job<'a>) -> GrantKey {
@@ -2006,11 +2019,34 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
         budget: usize,
         _: Duration,
     ) -> Grant {
-        match stages::<F>(job, &exec.batch_policy().model, Some((exec, budget))) {
+        match stages::<F>(job, &exec.batch_policy().model, Some((exec, budget, None))) {
             Some(stages) => stages.map(|(_, width)| width),
             None => lanes::single(
                 single_item::<F>(job.input).map_or(1, |item| grant(exec, budget, item)),
             ),
+        }
+    }
+
+    // Only the factorization stage has a profile: a product's grant ends in
+    // tcontract's one-item decision, queried at each width.
+    fn grant_row(
+        &self,
+        _: usize,
+        job: &Self::Job,
+        exec: &Exec<'_>,
+        _: Duration,
+        row: &mut [Grant],
+        scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        let Some(factorization) = factorization_item::<F>(job) else {
+            return single_row(exec, single_item::<F>(job.input), row, scratch);
+        };
+        grant_row(exec, factorization, row, scratch);
+        let model = &exec.batch_policy().model;
+        for (budget, cell) in (1..).zip(row) {
+            if let Some(stages) = stages::<F>(job, model, Some((exec, budget, Some(cell[0])))) {
+                *cell = stages.map(|(_, width)| width);
+            }
         }
     }
 
@@ -2604,6 +2640,62 @@ pub(crate) fn grant(exec: &Exec<'_>, budget: usize, [total, payback]: [f64; 2]) 
     width(total).min(width(payback))
 }
 
+/// [`grant`] at every lane width, into the first stage of `row`:
+/// `row[b - 1][0] == grant(exec, b, estimates)` for each `b` in
+/// `1..=row.len()`; the other stages are left alone. `scratch` holds the
+/// profiles.
+///
+/// Why exact: `width_for_within(b, ns, 1)` is threadteam's `width_for_by`
+/// over `ns_duration(ns)` (which [`driver::estimate`] mirrors), one section,
+/// the ceiling `min(b, B)` for the token's budget B and the token's dispatch
+/// cost, and `width_profile_by` returns that rule at every ceiling up to its
+/// own from one scan, so the ceilings above B read the profile at B. The
+/// minimum of the two widths is taken per ceiling, as [`grant`] takes it.
+/// Two scans of `min(len, B)` widths instead of `len` scans of up to `len`.
+pub(crate) fn grant_row(
+    exec: &Exec<'_>,
+    [total, payback]: [f64; 2],
+    row: &mut [Grant],
+    scratch: &mut Vec<NonZeroUsize>,
+) {
+    let token = exec.token_ref();
+    let Some(len) = NonZeroUsize::new(row.len()) else {
+        return;
+    };
+    if !token.carries_team() {
+        row.iter_mut().for_each(|cell| cell[0] = 1);
+        return;
+    }
+    let model = &exec.batch_policy().model;
+    let ceiling = len.min(token.budget());
+    let n = ceiling.get();
+    scratch.clear();
+    scratch.resize(2 * n, NonZeroUsize::MIN);
+    let (by_total, by_payback) = scratch.split_at_mut(n);
+    for (work, out) in [(total, &mut *by_total), (payback, &mut *by_payback)] {
+        let estimate = driver::estimate(driver::work_model_ns(model, work));
+        threadteam::width_profile_by(estimate, 1, ceiling, |k| token.dispatch_cost(k), out);
+    }
+    for (b, cell) in row.iter_mut().enumerate() {
+        let b = b.min(n - 1);
+        cell[0] = by_total[b].min(by_payback[b]).get();
+    }
+}
+
+/// A single-stage row: [`grant_row`] of `item`, or one slot at every width
+/// for an input without one; the other stages one slot.
+fn single_row(
+    exec: &Exec<'_>,
+    item: Option<[f64; 2]>,
+    row: &mut [Grant],
+    scratch: &mut Vec<NonZeroUsize>,
+) {
+    row.fill([1; STAGES]);
+    if let Some(item) = item {
+        grant_row(exec, item, row, scratch);
+    }
+}
+
 /// A composite job's whole (total, payback) estimates: its factorization's
 /// plus its products' weighted work, which a team inside the item can also
 /// use. The batch decision's query reads them; the lane model prices the
@@ -2644,13 +2736,15 @@ fn products<F: FactorInto>([m, n]: [usize; 2]) -> usize {
 /// `None` for a single-stage `F` or an input the provider refuses: its
 /// factorization, then each product, each with its serial time over every
 /// batch item under `model` and, given a `lane` of `budget` slots of
-/// `exec`, its provider's width there for one item (one slot otherwise). A
+/// `exec`, its provider's width there for one item (one slot otherwise; the
+/// factorization's width is the lane's third field when the caller already
+/// has it, see [`factorization_item`]). A
 /// product whose plan the batch did not resolve belongs to a job that runs no
 /// solve; it keeps its time and takes one slot.
 fn stages<F: FactorInto>(
     job: &IntoJob<'_, '_, '_>,
     model: &WorkModel,
-    lane: Option<(&Exec<'_>, usize)>,
+    lane: Option<(&Exec<'_>, usize, Option<usize>)>,
 ) -> Option<[(Duration, usize); STAGES]> {
     if F::COMPOSITE == 0 {
         return None;
@@ -2665,12 +2759,35 @@ fn stages<F: FactorInto>(
     }
 }
 
+/// The (total, payback) estimates of a composite job's factorization stage,
+/// whose [`grant`] is [`stages`]' first width; `None` exactly when
+/// [`stages`] is.
+fn factorization_item<F: FactorInto>(job: &IntoJob<'_, '_, '_>) -> Option<[f64; 2]> {
+    fn of<F: FactorInto, T: tlinalg::FaerScalar>(shape: &[usize]) -> Option<[f64; 2]> {
+        let [m, n, ..] = *shape else {
+            return None;
+        };
+        F::stage_works::<T>(m, n).map(|(factorization, _)| factorization)
+    }
+    if F::COMPOSITE == 0 {
+        return None;
+    }
+    let shape = job.input.shape();
+    match job.input {
+        DenseRead::F32(_) => of::<F, f32>(shape),
+        DenseRead::F64(_) => of::<F, f64>(shape),
+        DenseRead::C32(_) => of::<F, Complex32>(shape),
+        DenseRead::C64(_) => of::<F, Complex64>(shape),
+        _ => None,
+    }
+}
+
 /// [`stages`] at scalar `T`.
 fn stages_of<F: FactorInto, T: Scalar>(
     shape: &[usize],
     plans: &Plans,
     model: &WorkModel,
-    lane: Option<(&Exec<'_>, usize)>,
+    lane: Option<(&Exec<'_>, usize, Option<usize>)>,
 ) -> Option<[(Duration, usize); STAGES]> {
     let [m, n, ref batch @ ..] = *shape else {
         return None;
@@ -2680,12 +2797,14 @@ fn stages_of<F: FactorInto, T: Scalar>(
     let mut stages = [(Duration::ZERO, 1); STAGES];
     stages[0] = (
         driver::cost(OpKind::Factorization, factorization[0] * items, model),
-        lane.map_or(1, |(exec, budget)| grant(exec, budget, factorization)),
+        lane.map_or(1, |(exec, budget, known)| {
+            known.unwrap_or_else(|| grant(exec, budget, factorization))
+        }),
     );
     for ((stage, work), plan) in stages[1..].iter_mut().zip(products).zip(plans) {
         let time = driver::cost(OpKind::Gemm, work * items, model);
         let width = match (lane, plan) {
-            (Some((exec, budget)), Some(plan)) if work > 0.0 => {
+            (Some((exec, budget, _)), Some(plan)) if work > 0.0 => {
                 T::product_grant(plan.as_ref(), exec, budget)
             }
             _ => 1,
@@ -2893,6 +3012,18 @@ mod tests {
             serial: Duration,
         ) -> Grant {
             self.0.grant(index, job, exec, budget, serial)
+        }
+
+        fn grant_row(
+            &self,
+            index: usize,
+            job: &Job<'a>,
+            exec: &Exec<'_>,
+            serial: Duration,
+            row: &mut [Grant],
+            scratch: &mut Vec<NonZeroUsize>,
+        ) {
+            self.0.grant_row(index, job, exec, serial, row, scratch);
         }
 
         fn grant_key(&self, index: usize, job: &Job<'a>) -> GrantKey {
@@ -3782,5 +3913,128 @@ mod tests {
                 .unwrap();
             assert_eq!(op.0.load(Ordering::Relaxed), priced);
         }
+    }
+
+    /// Twelve slots whose dispatch cost rises faster than linearly past
+    /// eight (anchors 2: 300 ns, 4: 500 ns, 8: 3 us, 12: 12 us), at one
+    /// multiply-add per ns and no item overhead, so the best width of an
+    /// estimate moves inside the ceiling range.
+    fn rising_engine() -> CpuEngine {
+        use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+        let anchors = [(2, 300), (4, 500), (8, 3000), (12, 12000)]
+            .map(|(w, ns)| (w, Duration::from_nanos(ns)));
+        let row = WidthCosts::from_anchors(&anchors).unwrap();
+        let pool = Pool::builder()
+            .threads(12)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .unwrap();
+        let model = WorkModel::default()
+            .with_muladds_per_ns(1.0)
+            .with_item_overhead_ns(0.0);
+        CpuEngine::new(pool).with_batch_policy(BatchPolicy::default().with_model(model))
+    }
+
+    /// `op`'s row of `len` widths for block `job` equals its grant at every
+    /// lane width `1..=len`.
+    fn assert_row<B: BlockOp>(op: &B, job: &B::Job, exec: &Exec<'_>, len: usize, case: &str) {
+        let mut row = vec![[0; STAGES]; len];
+        op.grant_row(0, job, exec, Duration::ZERO, &mut row, &mut Vec::new());
+        let cells: Vec<Grant> = (1..=len)
+            .map(|width| op.grant(0, job, exec, width, Duration::ZERO))
+            .collect();
+        assert_eq!(row, cells, "{case} len {len}");
+    }
+
+    /// Purpose: a factorization block's grant row, filled from one width
+    /// profile per estimate, is its per-width grant (the oracle: tlinalg's
+    /// width rule queried at each ceiling) at every lane width up to the
+    /// budget and past it, for single-stage and composite blocks of real and
+    /// complex scalars over a ramp of shapes on a dispatch-cost row whose
+    /// best width moves; and one slot everywhere on a token without a team.
+    #[test]
+    fn grant_rows_equal_the_per_width_grants() {
+        fn single<F: Factor>(input: DenseRead<'_>, exec: &Exec<'_>, case: &str) {
+            let job = Job {
+                input,
+                strides: preflight::<F>(input).unwrap(),
+                outcome: None,
+            };
+            for len in [exec.budget(), exec.budget() + 2] {
+                assert_row(&Blocks::<F>(PhantomData), &job, exec, len, case);
+            }
+        }
+        fn composite<F: FactorInto>(input: DenseRead<'_>, exec: &Exec<'_>, case: &str) {
+            let mut dests = [FactorDest::new(
+                [None, None, None],
+                FactorPlacement::AsComputed,
+            )];
+            let jobs = into_jobs::<F>(&[input], &mut dests);
+            for len in [exec.budget(), exec.budget() + 2] {
+                assert_row(&IntoBlocks::<F>(PhantomData), &jobs[0], exec, len, case);
+            }
+        }
+        let real = vec![0.0_f64; 96 * 96];
+        let complex = vec![Complex64::new(0.0, 0.0); 96 * 96];
+        let check = |exec: &Exec<'_>| {
+            for (m, n) in [
+                (4, 4),
+                (8, 8),
+                (16, 16),
+                (24, 24),
+                (32, 32),
+                (48, 48),
+                (96, 96),
+            ] {
+                let (shape, strides) = ([m, n], [1, m]);
+                let f =
+                    DenseRead::F64(DenseView::new(&real[..m * n], &shape, &strides, 0).unwrap());
+                let c =
+                    DenseRead::C64(DenseView::new(&complex[..m * n], &shape, &strides, 0).unwrap());
+                for (input, dtype) in [(f, "f64"), (c, "c64")] {
+                    let case = format!("{dtype} {m}x{n}");
+                    single::<Svd>(input, exec, &case);
+                    single::<Eigh>(input, exec, &case);
+                    single::<Qr>(input, exec, &case);
+                    single::<EigVals>(input, exec, &case);
+                    composite::<ExpViaEigh>(input, exec, &case);
+                }
+            }
+            for (m, n) in [(64, 8), (96, 24), (8, 64), (24, 96)] {
+                let (shape, strides) = ([m, n], [1, m]);
+                let f =
+                    DenseRead::F64(DenseView::new(&real[..m * n], &shape, &strides, 0).unwrap());
+                let c =
+                    DenseRead::C64(DenseView::new(&complex[..m * n], &shape, &strides, 0).unwrap());
+                for (input, dtype) in [(f, "f64"), (c, "c64")] {
+                    let case = format!("{dtype} {m}x{n}");
+                    single::<Svd>(input, exec, &case);
+                    composite::<Polar<true>>(input, exec, &case);
+                    composite::<Polar<false>>(input, exec, &case);
+                }
+            }
+        };
+        let mut engine = rising_engine();
+        engine
+            .with_linalg_pool(|exec, _| {
+                assert!(exec.token_ref().carries_team());
+                check(exec);
+                Ok(())
+            })
+            .unwrap();
+        // The same costs through a plain token without the engine's team.
+        use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+        let row = WidthCosts::new([Duration::from_nanos(300); 3]);
+        let pool = Pool::builder()
+            .threads(4)
+            .dispatch_costs(DispatchCosts::new(row, row, row))
+            .build()
+            .unwrap();
+        let borrowed = tcontract_exec::Pool::borrow(&pool);
+        let plain = Exec::new(&borrowed, 4)
+            .unwrap()
+            .with_batch_policy(engine.batch_policy());
+        assert!(!plain.token_ref().carries_team());
+        check(&plain);
     }
 }

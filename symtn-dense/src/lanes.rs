@@ -54,8 +54,10 @@
 //! count for the J' widened jobs, the others entering it as one precomputed
 //! sum and maximum, and only the `P <= L0` counts whose bound is below the
 //! best score so far are placed, with one heap per width class. The
-//! reservations add, for the fewer than S jobs above the mean load, one
-//! query per width up to S (`O(S^3)` with the width scans), shared by both;
+//! reservations add, for the fewer than S jobs above the mean load, every
+//! width up to S, shared by both: a factorization stage from one width
+//! profile per estimate (`O(S^2)` in all), a product stage one query per
+//! width (`O(S^3)` with the width scans);
 //! an `O(J)` suffix of serial times; an `O(S^2 log S)` sort of the shared
 //! targets and one binary search of them per reservation; and one placement
 //! each of `O(J (R + log S))` steps for its R < S reserved lanes, querying
@@ -133,6 +135,22 @@ pub(crate) trait JobModel {
     /// `Plan::execution_width`) does not promise it, and none is known to
     /// break it.
     fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant;
+
+    /// [`grant`](Self::grant) at every lane width: `row[w - 1]` is job `j`'s
+    /// stage widths on a lane of `w` slots, for each `w` in `1..=row.len()`;
+    /// `scratch` is the caller's reusable buffer. One query per width unless
+    /// the model fills the row from width profiles (see `factor::grant_row`).
+    fn grant_row(
+        &self,
+        j: usize,
+        serial: Duration,
+        row: &mut [Grant],
+        _scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        for (width, cell) in (1..).zip(row) {
+            *cell = self.grant(j, serial, width);
+        }
+    }
 
     /// Job `j`'s modeled time on a lane of `exec` where its stages take
     /// `grant`: its serial time `serial` when every stage takes one slot.

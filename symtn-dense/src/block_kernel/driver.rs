@@ -6,11 +6,13 @@
 //! block on [`lanes::run_native`], returning the lowest-indexed failure.
 //!
 //! The model reaches the placement along one path: [`BlockOp::serial`] gives
-//! the per-block times, and [`BlockOp::grant`] with [`BlockOp::item`] the
-//! stage widths and the modeled time at every lane width, which every
+//! the per-block times, and [`BlockOp::grant`] (or [`BlockOp::grant_row`],
+//! its row at every width) with [`BlockOp::item`] the stage widths and the
+//! modeled time at every lane width, which every
 //! candidate scores with and the reservations widen by. The weighted work
 //! ([`BlockOp::work`]) feeds only the batch decision's query.
 
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use tcontract_exec::{BatchQuery, Exec, WorkModel};
@@ -132,6 +134,25 @@ pub(crate) trait BlockOp: Sync {
         budget: usize,
         serial: Duration,
     ) -> Grant;
+
+    /// [`grant`](Self::grant) at every lane width: `row[w - 1]` is block
+    /// `index`'s stage widths on a lane of `w` slots, for each `w` in
+    /// `1..=row.len()`; `scratch` is the caller's reusable buffer. One query
+    /// per width unless the kind fills the row from width profiles (see
+    /// `factor::grant_row`).
+    fn grant_row(
+        &self,
+        index: usize,
+        job: &Self::Job,
+        exec: &Exec<'_>,
+        serial: Duration,
+        row: &mut [Grant],
+        _scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        for (width, cell) in (1..).zip(row) {
+            *cell = self.grant(index, job, exec, width, serial);
+        }
+    }
 
     /// Block `index`'s modeled time on a lane of `exec` where its stages
     /// take `grant` (see [`lanes::item_time`]): a composite block sums its
@@ -274,6 +295,17 @@ struct Modeled<'a, 'e, B: BlockOp> {
 impl<B: BlockOp> JobModel for Modeled<'_, '_, B> {
     fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant {
         self.op.grant(j, &self.jobs[j], self.exec, width, serial)
+    }
+
+    fn grant_row(
+        &self,
+        j: usize,
+        serial: Duration,
+        row: &mut [Grant],
+        scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        self.op
+            .grant_row(j, &self.jobs[j], self.exec, serial, row, scratch);
     }
 
     fn item(&self, exec: &Exec<'_>, j: usize, serial: Duration, grant: Grant) -> Duration {

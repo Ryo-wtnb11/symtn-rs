@@ -14,6 +14,7 @@
 
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use num_complex::{Complex32, Complex64};
@@ -23,7 +24,7 @@ use tenferro_cpu::with_cpu_engine;
 use tenferro_tensor::StrideVec;
 
 use super::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
-use super::factor::{grant, linalg_error};
+use super::factor::{grant, grant_row, linalg_error};
 use crate::lanes::{self, Grant, GrantKey, LaneTables};
 use crate::layout::strides_to_isize;
 use crate::tenferro_adapter::{tenferro_solve_error, NOT_A_CPU_ENGINE};
@@ -170,6 +171,19 @@ impl<'a, 'x, 'w: 'x> BlockOp for SolveBlocks<'a, 'x, 'w> {
         _: Duration,
     ) -> Grant {
         lanes::single(grant(exec, budget, estimates(job)))
+    }
+
+    fn grant_row(
+        &self,
+        _: usize,
+        job: &Self::Job,
+        exec: &Exec<'_>,
+        _: Duration,
+        row: &mut [Grant],
+        scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        row.fill([1; lanes::STAGES]);
+        grant_row(exec, estimates(job), row, scratch);
     }
 
     fn grant_key(&self, _: usize, job: &Self::Job) -> GrantKey {
