@@ -145,7 +145,8 @@ pub(super) struct MovementConstants {
     /// serially.
     calibrated: bool,
     reserved_entries: usize,
-    attempted: bool,
+    /// Calibrations this entry has run, at most [`CALIBRATION_ATTEMPTS`].
+    attempts: usize,
 }
 
 pub(super) type Constants = MovementConstants;
@@ -166,7 +167,7 @@ impl MovementConstants {
             plan_dispatch: Vec::new(),
             calibrated: false,
             reserved_entries: 0,
-            attempted: false,
+            attempts: 0,
         }
     }
 
@@ -293,6 +294,8 @@ impl WidthMemo {
         }
         entry.key = None;
         entry.widths.clear();
+        #[cfg(any(test, feature = "testing"))]
+        crate::probe::add(crate::probe::Event::MovementDecisionBuild, 1);
         build(&mut entry.widths, &mut entry.chunks)?;
         entry.dispatch.clear();
         entry.dispatch.extend(dispatch);
@@ -366,9 +369,18 @@ pub(super) fn dispatch_key<'a>(
     })
 }
 
-/// The retained value itself records the attempt, including a failed one: a
-/// failed calibration keeps every modeled phase serial until this entry is
-/// evicted or trimmed.
+/// Calibrations one retained entry runs before it stays uncalibrated.
+///
+/// Why retry: a calibration fails on one unusable point, and on a host with
+/// noisy timing (preemption, a parked worker's wake-up quantum) that is a
+/// property of the moment, not of the host, so a later region measures
+/// again. Why bounded: each attempt costs one calibration inside a user
+/// operation, so after this many failures the entry keeps every modeled
+/// phase serial until it is evicted or trimmed, or the engine is dropped.
+const CALIBRATION_ATTEMPTS: usize = 3;
+
+/// The retained value itself records its attempts, failed ones included (see
+/// [`CALIBRATION_ATTEMPTS`]).
 pub(super) fn region<R>(
     engine: &mut dyn Engine,
     op: impl FnOnce(lanes::Exec<'_>, Option<&Constants>) -> R,
@@ -421,9 +433,10 @@ fn region_with<R>(
             engine,
             crate::host_pool::HostPoolSite::Replay,
             |mut exec| {
-                if let Some(constants) = retained.as_mut().filter(|constants| !constants.attempted)
-                {
-                    constants.attempted = true;
+                if let Some(constants) = retained.as_mut().filter(|constants| {
+                    !constants.calibrated && constants.attempts < CALIBRATION_ATTEMPTS
+                }) {
+                    constants.attempts += 1;
                     constants.bandwidth = vec![f64::INFINITY; constants.reserved_entries];
                     constants.item_dispatch = vec![f64::NAN; constants.reserved_entries];
                     constants.plan_dispatch = vec![f64::NAN; constants.reserved_entries];
@@ -705,8 +718,6 @@ fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
     if budget.min(jobs) <= 1 {
         return 1;
     }
-    #[cfg(any(test, feature = "testing"))]
-    crate::probe::add(crate::probe::Event::MovementModelEvaluation, 1);
     let bytes = bytes as f64;
     let working_set = working_set as f64 * bytes;
     let costs = core::array::from_fn(|c| {
@@ -1253,8 +1264,23 @@ pub(super) fn install_test_constants(engine: &mut dyn Engine, ns: Option<f64>) {
     constants.item_dispatch = vec![ns; threads + 1];
     constants.plan_dispatch = vec![ns; threads + 1];
     constants.calibrated = ns.is_finite();
-    constants.attempted = true;
+    constants.attempts = CALIBRATION_ATTEMPTS;
     symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
+}
+
+/// Test probe: whether `engine`'s movement calibration has settled
+/// (calibrated, or out of [`CALIBRATION_ATTEMPTS`]), so that no later region
+/// changes its constants and with them the retained decisions. An engine
+/// without a calibration entry (none yet, or serial) has not settled.
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)]
+pub fn movement_calibration_settled(engine: &mut dyn Engine) -> bool {
+    let Some(constants) = symtn_dense::engine_slot::checkout::<Constants>(engine) else {
+        return false;
+    };
+    let settled = constants.calibrated || constants.attempts >= CALIBRATION_ATTEMPTS;
+    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
+    settled
 }
 
 /// Every row once, with fixed sample counts and no deadline; `false` (the
@@ -2561,16 +2587,39 @@ mod tests {
         );
     }
 
-    /// Purpose: a failed attempt is retained as uncalibrated and not
-    /// repeated, and trimming enables a new attempt.
+    /// Purpose: a failed calibration is retried at each later region until
+    /// one succeeds, and a calibrated entry is not measured again.
     #[test]
-    fn failed_calibration_is_retained_until_trim() {
+    fn a_failed_calibration_is_retried_until_it_succeeds() {
         let mut engine =
             tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
         let calls = Cell::new(0);
-        for _ in 0..2 {
+        for expected in [false, true, true] {
             region_with(
                 &mut engine,
+                |_, _| {
+                    calls.set(calls.get() + 1);
+                    calls.get() == 2
+                },
+                |_, constants| assert_eq!(constants.unwrap().calibrated, expected),
+            )
+            .unwrap();
+        }
+        assert_eq!(calls.get(), 2);
+        assert!(movement_calibration_settled(&mut engine));
+    }
+
+    /// Purpose: an entry stops calibrating after its attempts and stays
+    /// uncalibrated until trimmed; the fresh entry after a trim calibrates
+    /// again.
+    #[test]
+    fn calibration_attempts_are_bounded_until_trim() {
+        let mut engine =
+            tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
+        let calls = Cell::new(0);
+        let failing_region = |engine: &mut tenferro_cpu::CpuEngine| {
+            region_with(
+                engine,
                 |_, _| {
                     calls.set(calls.get() + 1);
                     false
@@ -2578,19 +2627,17 @@ mod tests {
                 |_, constants| assert!(!constants.unwrap().calibrated),
             )
             .unwrap();
+        };
+        for _ in 0..CALIBRATION_ATTEMPTS {
+            assert!(!movement_calibration_settled(&mut engine));
+            failing_region(&mut engine);
         }
-        assert_eq!(calls.get(), 1);
+        assert!(movement_calibration_settled(&mut engine));
+        failing_region(&mut engine);
+        assert_eq!(calls.get(), CALIBRATION_ATTEMPTS);
         symtn_dense::engine_slot::clear(&mut engine);
-        region_with(
-            &mut engine,
-            |_, _| {
-                calls.set(calls.get() + 1);
-                false
-            },
-            |_, constants| assert!(constants.is_some()),
-        )
-        .unwrap();
-        assert_eq!(calls.get(), 2);
+        failing_region(&mut engine);
+        assert_eq!(calls.get(), CALIBRATION_ATTEMPTS + 1);
     }
 
     /// Purpose: every bandwidth width has its D_item measured (the ladder is

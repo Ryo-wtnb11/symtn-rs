@@ -573,9 +573,8 @@ extension store and fetched once per operation, before preparing all its
 movement decisions. Reference entry creation and completed online updates
 receive fresh process-wide generations, so a workspace cannot reuse widths
 from a different engine entry or an evicted entry's replacement.
-Online measurement is attempted once per retained entry and runs to
-completion: fixed sample counts, no deadline, and no row filled from another
-row. It measures, in order:
+Online measurement runs to completion: fixed sample counts, no deadline, and
+no row filled from another row. It measures, in order:
 
 - D_item(q) at every candidate width q <= p: the production `run_native` with
   a `Split` of q leaves over the whole token, as Singles, inactive fills,
@@ -608,7 +607,11 @@ planned role fans out inside it either; this is the replay's semantics on a
 one-slot engine.
 Pack columns run serial walks at width one, and plan groups keep their
 constant-free rule. Forced policies keep their widths and whole tokens.
-Failed entries are not retried before eviction or `scratch::trim`. An online
+A failed calibration is retried at a later movement region, at most three
+calibrations per retained entry (each costs one calibration's time, below,
+inside that region); after the third failure the entry stays uncalibrated
+until eviction, `scratch::trim` or the engine's drop. Each attempt gives the
+constants a fresh generation, so retained decisions rebuild. An online
 element row must be physical (a >= 0, r >= 0, e > 0). A negative fitted setup
 or per-run term means that term is below the measurement's resolution, not
 that the host differs: it is fixed at zero and each one-run sample's total is
@@ -638,11 +641,11 @@ below the smaller of the largest knee of the phase's active classes and the
 measured bandwidth fixture's working set: a mixed phase uses the memory cap
 only after every active curve has reached its plateau, unless a measured
 fixture already bounds its bandwidth. The knees are
-computed once per retained constants entry. Compiled counts supply the phase's
+computed once per calibration. Compiled counts supply the phase's
 class weights directly, including member and cold-fill element counts, without
 extra cost preparations or allocations.
 
-Each ladder knot is measured once per retained entry. Measurements below the
+Each ladder knot is measured once per calibration. Measurements below the
 fixture's single-thread memory rate or below the previous accepted knot are
 rejected before linear interpolation in q within the same row. Missing widths
 use the nearest accepted endpoint outside the measured range; no accepted
