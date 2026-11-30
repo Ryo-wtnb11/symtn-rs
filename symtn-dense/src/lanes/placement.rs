@@ -230,6 +230,9 @@ fn place(
         let grant = |j: usize, width: usize| model.grant(j, times[j], width);
         let item_of = |j: usize, grant: Grant| model.item(exec, j, times[j], grant);
         let fill = |j: usize, width: usize| item_of(j, grant(j, width));
+        let row = |j: usize, cells: &mut [Grant], scratch: &mut Vec<NonZeroUsize>| {
+            model.grant_row(j, times[j], cells, scratch);
+        };
         let mut columns = std::mem::take(&mut scratch.columns);
         let mut narrow = std::mem::take(&mut scratch.narrow);
         columns.begin(times, keys, |j| grows(grant(j, slots), [1; STAGES]));
@@ -258,7 +261,13 @@ fn place(
             }
         }
         let mut moldable = std::mem::take(&mut scratch.moldable);
-        let score = moldable.place((slots, lanes), &order, times, &columns, (&item_of, &grant));
+        let score = moldable.place(
+            (slots, lanes),
+            &order,
+            times,
+            &columns,
+            (&item_of, &grant, &row),
+        );
         // Ties keep the baseline and the equal shares.
         if score.is_some_and(|score| score < best.0) {
             best.1 = None;
@@ -772,6 +781,8 @@ struct Moldable {
 /// (representative, width), in dense tables, so their capacities are their
 /// whole allocation. A cell whose first stage is zero is not yet queried (no
 /// width rule grants zero slots; such a grant would only be queried again).
+/// A `heavy` row is read at every width, so it is filled whole on first use,
+/// by one row query.
 #[derive(Debug, Default)]
 struct Grants {
     /// S, the length of a `heavy` row.
@@ -787,6 +798,8 @@ struct Grants {
     column: Vec<usize>,
     /// The other widened jobs, column-major over the widths they meet.
     tail: Vec<Grant>,
+    /// The row queries' scratch.
+    profile: Vec<NonZeroUsize>,
 }
 
 impl Grants {
@@ -821,14 +834,15 @@ impl Grants {
 
     /// Job `j`'s stage widths at `width <= S`: one slot per stage for a job
     /// whose providers keep every stage serial at S (see [`Columns::begin`]),
-    /// otherwise its representative's, queried with `query(representative,
-    /// width)` on first use.
+    /// otherwise its representative's, queried on first use: a `heavy` row
+    /// whole with `fill(representative, row, scratch)`, a `tail` cell with
+    /// `query(representative, width)`.
     fn get(
         &mut self,
         columns: &Columns,
         j: usize,
         width: usize,
-        query: &impl Fn(usize, usize) -> Grant,
+        (query, fill): (&impl Fn(usize, usize) -> Grant, &impl RowQuery),
     ) -> Grant {
         if !columns.widens[j] {
             return [1; STAGES];
@@ -836,7 +850,11 @@ impl Grants {
         let r = columns.rep[j];
         let row = self.row[r];
         let cell = if row < self.heavy_rows {
-            &mut self.heavy[row * self.slots + width - 1]
+            let cells = &mut self.heavy[row * self.slots..(row + 1) * self.slots];
+            if cells[0][0] == 0 {
+                fill(r, cells, &mut self.profile);
+            }
+            return cells[width - 1];
         } else {
             if self.column[width] == usize::MAX {
                 self.column[width] = self.tail.len() / self.tail_rows;
@@ -852,14 +870,20 @@ impl Grants {
     }
 
     fn retained_bytes(&self) -> usize {
-        words(self.row.capacity() + self.column.capacity()).saturating_add(
-            self.heavy
-                .capacity()
-                .saturating_add(self.tail.capacity())
-                .saturating_mul(std::mem::size_of::<Grant>()),
-        )
+        words(self.row.capacity() + self.column.capacity() + self.profile.capacity())
+            .saturating_add(
+                self.heavy
+                    .capacity()
+                    .saturating_add(self.tail.capacity())
+                    .saturating_mul(std::mem::size_of::<Grant>()),
+            )
     }
 }
+
+/// A job model's [`JobModel::grant_row`] of representative `r`.
+trait RowQuery: Fn(usize, &mut [Grant], &mut Vec<NonZeroUsize>) {}
+
+impl<F: Fn(usize, &mut [Grant], &mut Vec<NonZeroUsize>)> RowQuery for F {}
 
 /// `n` nanoseconds as a duration, saturating.
 fn from_nanos(n: u128) -> Duration {
@@ -940,7 +964,9 @@ impl Moldable {
     /// more than `cap` lanes (the batch decision's lane count, which a
     /// candidate must not exceed). `query(r, w)` is representative job `r`'s
     /// stage widths (see `columns`) on a lane of `w` slots, queried at most
-    /// once per pair, and `item_of(j, q)` job `j`'s modeled time under stage
+    /// once per pair, `fill(r, ..)` the same at every width (see
+    /// [`JobModel::grant_row`]), which fills the rows of the jobs above the
+    /// mean load, and `item_of(j, q)` job `j`'s modeled time under stage
     /// widths `q`.
     ///
     /// 1. The target's lower bound is `LB = max(ceil(sum t / S), max_j
@@ -974,9 +1000,10 @@ impl Moldable {
         order: &[usize],
         times: &[Duration],
         columns: &Columns,
-        (item_of, query): (
+        (item_of, query, fill): (
             &impl Fn(usize, Grant) -> Duration,
             &impl Fn(usize, usize) -> Grant,
+            &impl RowQuery,
         ),
     ) -> Option<Duration> {
         let Self {
@@ -991,7 +1018,7 @@ impl Moldable {
             other_lane_of,
             grants,
         } = self;
-        let grant = |g: &mut Grants, j: usize, w: usize| g.get(columns, j, w, query);
+        let grant = |g: &mut Grants, j: usize, w: usize| g.get(columns, j, w, (query, fill));
         let item = |g: &mut Grants, j: usize, w: usize| item_of(j, grant(g, j, w));
         tail.clear();
         tail.resize(order.len() + 1, 0);

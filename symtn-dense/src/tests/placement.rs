@@ -13,7 +13,8 @@ use tenferro_cpu::{CpuEngine, Pool};
 use symtn_core::{ErasedStructureCacheControl, StructureCacheKind};
 
 use super::counting_alloc;
-use crate::block_kernel::driver::{estimate, work_model_ns, OpKind};
+use crate::block_kernel::driver::{cost, estimate, work_model_ns, OpKind};
+use crate::block_kernel::factor::{self, Factor};
 use crate::lanes::{
     self, item_time, run_native, GrantKey, LaneAllocationCache, LaneTables, Placed, Placement, Work,
 };
@@ -1572,4 +1573,123 @@ fn a_racing_duplicate_search_counts_and_keeps_the_winner() {
         })
         .unwrap();
     assert_eq!((again, cache.info().hits()), (a, hits + 1));
+}
+
+/// A factorization job model over each job's (total, payback) estimates:
+/// [`factor::grant`] at each width, and its row either from
+/// [`factor::grant_row`]'s width profiles (`profile`) or one grant per
+/// width, counting both kinds of query.
+struct Factorization<'a, 'e> {
+    exec: &'a Exec<'e>,
+    items: &'a [[f64; 2]],
+    profile: bool,
+    rows: std::cell::Cell<usize>,
+    cells: std::cell::Cell<usize>,
+}
+
+impl lanes::JobModel for &Factorization<'_, '_> {
+    fn grant(&self, j: usize, _: Duration, width: usize) -> lanes::Grant {
+        self.cells.set(self.cells.get() + 1);
+        lanes::single(factor::grant(self.exec, width, self.items[j]))
+    }
+
+    fn grant_row(
+        &self,
+        j: usize,
+        serial: Duration,
+        row: &mut [lanes::Grant],
+        scratch: &mut Vec<NonZeroUsize>,
+    ) {
+        if self.profile {
+            self.rows.set(self.rows.get() + 1);
+            row.fill([1; 3]);
+            factor::grant_row(self.exec, self.items[j], row, scratch);
+        } else {
+            for (width, cell) in (1..).zip(row) {
+                *cell = self.grant(j, serial, width);
+            }
+        }
+    }
+
+    fn item(&self, exec: &Exec<'_>, _: usize, serial: Duration, grant: lanes::Grant) -> Duration {
+        item_time(exec, serial, grant[0])
+    }
+}
+
+/// Purpose: a ramp of heavy factorization groups (one block of the largest
+/// size, two of the next, ... , then many small blocks) is placed exactly as
+/// with one grant query per width, on budgets 8 and 24 of a dispatch-cost row
+/// whose best width moves, for c64 SVD and Hermitian eigen estimates;
+/// and the reservation reads each heavy (time, key) group's row through one
+/// row query, in place of the S grant queries the per-width path makes for it.
+#[test]
+fn ramp_placement_from_grant_rows_equals_the_per_width_path() {
+    use num_complex::Complex64;
+    let ramp = [(96, 1), (80, 2), (64, 3), (48, 4), (32, 5), (8, 24)];
+    type Estimate = fn(usize, usize) -> [f64; 2];
+    let estimates: [(&str, Estimate); 2] = [
+        ("svd c64", factor::Svd::estimates::<Complex64>),
+        ("eigh c64", factor::Eigh::estimates::<Complex64>),
+    ];
+    let anchors = [(2, 300), (4, 500), (8, 3000), (16, 9000), (24, 20000)];
+    let mut uneven = false;
+    for threads in [8, 24] {
+        let mut engine = engine_with_anchors(threads, keyed_policy(), &anchors);
+        for (name, estimate) in estimates {
+            let items: Vec<[f64; 2]> = ramp
+                .iter()
+                .flat_map(|&(n, count)| std::iter::repeat_n(estimate(n, n), count))
+                .collect();
+            let (profiled, per_width, rows, saved, slots) = engine
+                .with_linalg_pool(|exec, _| {
+                    let exec: &Exec<'_> = exec;
+                    assert!(exec.token_ref().carries_team());
+                    let model = exec.batch_policy().model;
+                    let times: Vec<Duration> = items
+                        .iter()
+                        .map(|&[total, _]| cost(OpKind::Factorization, total, &model))
+                        .collect();
+                    let mean = items.iter().map(|i| i[0]).sum::<f64>() / items.len() as f64;
+                    let key = |j: usize| {
+                        let [total, payback] = items[j].map(f64::to_bits);
+                        [total, payback, 0, 0]
+                    };
+                    let run = |profile: bool| {
+                        let model = Factorization {
+                            exec,
+                            items: &items,
+                            profile,
+                            rows: Default::default(),
+                            cells: Default::default(),
+                        };
+                        let mut tables = LaneTables::default();
+                        let family = (OpKind::Factorization, key);
+                        lanes::allocate(
+                            exec,
+                            &times,
+                            family,
+                            mean,
+                            Some(&model),
+                            &uncached(),
+                            &mut tables,
+                        );
+                        let a = read_back(exec, &times, mean, &tables);
+                        (a, model.rows.get(), model.cells.get())
+                    };
+                    let (profiled, rows, few) = run(true);
+                    let (per_width, _, many) = run(false);
+                    let slots = profiled.slots;
+                    Ok((profiled, per_width, rows, many - few, slots))
+                })
+                .unwrap();
+            let case = format!("{name} on {threads}");
+            assert_eq!(profiled.placement, per_width.placement, "{case}");
+            assert!(rows > 0, "{case}");
+            assert_eq!(saved, rows * slots, "{case}");
+            let shares = budgets(&profiled);
+            uneven |= shares.iter().any(|&s| s != shares[0]);
+        }
+    }
+    // Some case is placed by a reservation, not an equal-share candidate.
+    assert!(uneven);
 }
