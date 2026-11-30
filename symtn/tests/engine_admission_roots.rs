@@ -44,6 +44,29 @@ fn roots_of<R>(engine: &mut CpuEngine, op: impl FnOnce(&mut CpuEngine) -> R) -> 
     engine.take_ledger_roots()
 }
 
+/// Calls of an operation over which [`forks_on_one_root`] looks for a fork.
+const ROUNDS: usize = 8;
+
+/// Whether `op` forks: every call creates exactly one root on `engine`, and
+/// in one of [`ROUNDS`] calls two of that root's tasks are live at once.
+///
+/// Why several calls: `max_live > 1` needs a member's task to overlap
+/// another's, and a member a busy or oversubscribed host (more participants
+/// than CPUs, whose members park at once) schedules late finds a short
+/// operation's other tasks already done. An operation that never forks
+/// fails every call.
+fn forks_on_one_root<R>(
+    engine: &mut CpuEngine,
+    what: &str,
+    mut op: impl FnMut(&mut CpuEngine) -> R,
+) -> bool {
+    (0..ROUNDS).any(|_| {
+        let roots = roots_of(engine, &mut op);
+        assert_eq!(roots.len(), 1, "{what}: one root");
+        ledger::max_live(roots[0]) > 1
+    })
+}
+
 macro_rules! no_decision_ops_create_no_root {
     ($name:ident, $d:ty) => {
         #[test]
@@ -82,9 +105,12 @@ macro_rules! no_decision_ops_create_no_root {
             // Why the control: zero roots on an engine that never forks would
             // prove nothing. A nonidentity permute replays its blocks across
             // the team on this same engine.
-            let roots = roots_of(&mut engine, |e| x.permute(e, &[2, 0], &[1]).unwrap());
-            assert_eq!(roots.len(), 1, "one root for the forking permute");
-            assert!(ledger::max_live(roots[0]) > 1, "the permute forks");
+            assert!(
+                forks_on_one_root(&mut engine, "permute", |e| {
+                    x.permute(e, &[2, 0], &[1]).unwrap()
+                }),
+                "the permute forks"
+            );
         }
     };
 }
@@ -153,13 +179,12 @@ macro_rules! vector_ops_fork_on_one_root_or_mint_none {
                     ),
                 ]
             };
-            // Why several rounds: `max_live > 1` needs a member's task to
-            // overlap another's, which a busy host can delay past a short
-            // chunk; an operation that never forks fails every round.
+            // `ROUNDS` rounds for the reason `forks_on_one_root` gives; one
+            // round runs every operation, as the engines below do.
             let mut team = team_engine();
             let mut forked = std::collections::BTreeSet::new();
             let mut unforked = Vec::new();
-            for _ in 0..8 {
+            for _ in 0..ROUNDS {
                 unforked.clear();
                 for (what, roots) in run(&mut team) {
                     assert_eq!(roots.len(), 1, "{what}: one root on the zero-cost engine");
@@ -229,13 +254,11 @@ fn forking_contraction_creates_one_root() {
     let mut engine = team_engine();
     x.permute(&mut engine, &[1], &[0]).unwrap();
     for beta in [0.0, 1.0] {
-        let roots = roots_of(&mut engine, |e| {
-            x.planar_contract_into(e, &y, &COMPOSE, Dest::scaled(&mut out, 1.0, beta))
-                .unwrap()
-        });
-        assert_eq!(roots.len(), 1, "one root at beta = {beta}");
         assert!(
-            ledger::max_live(roots[0]) > 1,
+            forks_on_one_root(&mut engine, "planar_contract_into", |e| {
+                x.planar_contract_into(e, &y, &COMPOSE, Dest::scaled(&mut out, 1.0, beta))
+                    .unwrap()
+            }),
             "the GEMMs fork at beta = {beta}"
         );
     }
@@ -401,26 +424,20 @@ fn plain_copy_actions_take_one_forking_root() {
 
     let mut engine = team_engine();
     x.permute(&mut engine, &[1], &[0]).unwrap();
-    let cases = [
-        (
-            "adjoint copy",
-            roots_of(&mut engine, |e| {
-                let xa = x.adjoint(e).unwrap();
-                xa.axpby_into(e, Dest::scaled(&mut x_dst, 1.0, 0.0))
-                    .unwrap()
-            }),
-        ),
-        (
-            "trace_pairs_into at beta = 0",
-            roots_of(&mut engine, |e| {
-                square
-                    .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
-                    .unwrap()
-            }),
-        ),
-    ];
-    for (what, roots) in &cases {
-        assert_eq!(roots.len(), 1, "{what}: one root");
-        assert!(ledger::max_live(roots[0]) > 1, "{what}: the copy forks");
-    }
+    assert!(
+        forks_on_one_root(&mut engine, "adjoint copy", |e| {
+            let xa = x.adjoint(e).unwrap();
+            xa.axpby_into(e, Dest::scaled(&mut x_dst, 1.0, 0.0))
+                .unwrap()
+        }),
+        "adjoint copy: the copy forks"
+    );
+    assert!(
+        forks_on_one_root(&mut engine, "trace_pairs_into at beta = 0", |e| {
+            square
+                .trace_pairs_into(e, &pairs, Dest::scaled(&mut traced, 1.0, 0.0))
+                .unwrap()
+        }),
+        "trace_pairs_into at beta = 0: the copy forks"
+    );
 }
