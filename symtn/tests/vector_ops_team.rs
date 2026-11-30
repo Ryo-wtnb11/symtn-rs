@@ -346,6 +346,39 @@ macro_rules! vector_matrix {
             }
 
             #[test]
+            fn constructors_on_a_team_engine_store_the_serial_values() {
+                // Purpose: the payload a constructor first touches on the
+                // team holds bit for bit what the serial engine stores.
+                let runtime = Runtime::new();
+                let (team, serial) = (&mut forked(), &mut CpuEngine::serial());
+                let v = $leg;
+                let built = |engine: &mut CpuEngine| -> Vec<TensorMap<Rule, D>> {
+                    let mut count = 0;
+                    let filled =
+                        TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v], |_, _| {
+                            count += 1;
+                            scalar(special(count, 3))
+                        })
+                        .unwrap();
+                    let zeros_like = filled.zeros_like(engine).unwrap();
+                    vec![
+                        filled,
+                        zeros_like,
+                        TensorMap::zeros(engine, &runtime, [&v, &v], [&v]).unwrap(),
+                        TensorMap::rand_with_seed(engine, &runtime, [&v, &v], [&v], 7).unwrap(),
+                        TensorMap::isomorphism(engine, &runtime, [&v], [&v]).unwrap(),
+                        TensorMap::isometry(engine, &runtime, [&v, &v], [&v]).unwrap(),
+                    ]
+                };
+                for (forked, reference) in built(team).iter().zip(built(serial)) {
+                    assert_eq!(
+                        bits(forked.dense_data().unwrap()),
+                        bits(reference.dense_data().unwrap())
+                    );
+                }
+            }
+
+            #[test]
             fn forked_norm_rescales_and_propagates_non_finite_values() {
                 let runtime = Runtime::new();
                 let team = &mut forked();

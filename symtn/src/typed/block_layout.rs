@@ -693,6 +693,37 @@ pub(crate) fn cat_homspace(
     }
 }
 
+/// A fresh payload of `len` exact positive zeros, first touched by the
+/// workers of `engine` along the Host vector chunk map
+/// (`symtn_operations::host_vector`): chunk `k` is written by the member that
+/// runs chunk `k` of every vector operation on this engine, so a later
+/// forked `inner`, `norm` or `axpby_into` reads each chunk from its own NUMA
+/// node. `serial` builds the payload when the engine (or the flat `Copy`
+/// rule at `len`) keeps the call on the calling thread.
+///
+/// Why not a plain zeroed `Vec` filled by the caller: first touch places a
+/// page on the node of the thread that writes it, so a payload a serial
+/// producer writes lands on one node, and every forked reader beyond that
+/// node's memory controller then streams it remotely, which can be slower
+/// than the serial loop.
+pub(crate) fn placed_zeros<D: ScalarOps>(
+    engine: &mut dyn Engine,
+    len: usize,
+    serial: impl FnOnce() -> Vec<D>,
+) -> Result<Vec<D>, Error> {
+    Ok(symtn_operations::host_pool::vector_region(
+        engine,
+        len,
+        |exec| {
+            if exec.is_serial() {
+                Ok(serial())
+            } else {
+                symtn_operations::host_vector::fill_owned(len, D::from_real(0.0), exec)
+            }
+        },
+    )??)
+}
+
 /// How a freshly built tensor is filled.
 pub(crate) enum Fill<'f, D> {
     Zeros,
@@ -711,12 +742,17 @@ pub(crate) fn map_checked_unit_layout_error(error: symtn_core::CheckedFusionSpac
 }
 
 /// Fills a freshly-built coupled space without inspecting its provider.
+///
+/// The payload is first touched by `engine`'s team ([`placed_zeros`]); the
+/// fill itself still runs in storage order on the calling thread, so the
+/// values do not depend on the engine.
 pub(crate) fn apply_fill<S: ScalarOps>(
+    engine: &mut dyn Engine,
     space: &DynamicFusionMapSpace,
     fill: Fill<'_, S>,
 ) -> Result<Vec<S>, Error> {
     let len = space.required_len()?;
-    let mut data = vec![S::from_real(0.0); len];
+    let mut data = placed_zeros(engine, len, || vec![S::from_real(0.0); len])?;
     match fill {
         Fill::Zeros => {}
         Fill::Rand(seed) => {

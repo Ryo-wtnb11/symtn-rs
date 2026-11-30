@@ -46,11 +46,12 @@ where
     /// Payload half of [`Self::build`]: fills only a fully admitted layout and
     /// validates its final data length before publication.
     fn fill_space(
+        engine: &mut dyn Engine,
         runtime: &Runtime,
         space: BoundDynamicFusionMapSpace<R>,
         fill: Fill<'_, D>,
     ) -> Result<Self, FacadeError<R>> {
-        let data = apply_fill(space.space(), fill).map_err(FacadeError::<R>::from)?;
+        let data = apply_fill(engine, space.space(), fill).map_err(FacadeError::<R>::from)?;
         BoundDynamicTensorRef::try_new(&space, &data)
             .map_err(Error::from)
             .map_err(FacadeError::<R>::from)?;
@@ -61,6 +62,7 @@ where
     }
 
     fn build(
+        engine: &mut dyn Engine,
         runtime: &Runtime,
         provider: Arc<R>,
         codomain: &[&GradedSpace<R>],
@@ -68,7 +70,7 @@ where
         fill: Fill<'_, D>,
     ) -> Result<Self, FacadeError<R>> {
         let space = Self::build_space(provider, codomain, domain)?;
-        Self::fill_space(runtime, space, fill)
+        Self::fill_space(engine, runtime, space, fill)
     }
 
     /// Zero tensor map on `codomain <- domain` (TensorKit `zeros(T, W <- V)`).
@@ -139,7 +141,7 @@ where
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
-        Self::build(runtime, provider, &codomain, &domain, Fill::Zeros)
+        Self::build(engine, runtime, provider, &codomain, &domain, Fill::Zeros)
     }
 
     /// Tensor map whose every symmetry-allowed element is produced by
@@ -215,7 +217,7 @@ where
                 indices,
             )
         };
-        Self::fill_space(runtime, space, Fill::BlockFn(&mut callback))
+        Self::fill_space(engine, runtime, space, Fill::BlockFn(&mut callback))
     }
 
     /// Random tensor map using an explicit deterministic splitmix64 seed.
@@ -269,7 +271,14 @@ where
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
-        Self::build(runtime, provider, &codomain, &domain, Fill::Rand(seed))
+        Self::build(
+            engine,
+            runtime,
+            provider,
+            &codomain,
+            &domain,
+            Fill::Rand(seed),
+        )
     }
 }
 
@@ -305,6 +314,7 @@ where
     /// builds zeros and writes the (partial) identity into every
     /// coupled-sector matrix.
     fn structural<'a, C, M>(
+        engine: &mut dyn Engine,
         runtime: &Runtime,
         codomain: C,
         domain: M,
@@ -343,6 +353,7 @@ where
             .into());
         }
         let mut tensor = Self::build(
+            engine,
             runtime,
             Arc::clone(&provider),
             &codomain,
@@ -416,7 +427,7 @@ where
         R: 'a,
     {
         admit_host_engine(engine)?;
-        Self::structural(runtime, codomain, domain, false)
+        Self::structural(engine, runtime, codomain, domain, false)
     }
 
     /// The canonical isometry `codomain <- domain` (TensorKit
@@ -468,7 +479,7 @@ where
         R: 'a,
     {
         admit_host_engine(engine)?;
-        Self::structural(runtime, codomain, domain, true)
+        Self::structural(engine, runtime, codomain, domain, true)
     }
 }
 

@@ -476,13 +476,15 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
         t: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D>, Error> {
         admit_host_engine(engine)?;
-        Ok(t.with_data(symtn_tensors::zeroed_payload(
-            t.owned_body()
-                .expect("owned zero input")
-                .materialized_dense_data()
-                .as_ref()
-                .len(),
-        )))
+        let len = t
+            .owned_body()
+            .expect("owned zero input")
+            .materialized_dense_data()
+            .as_ref()
+            .len();
+        Ok(t.with_data(super::placed_zeros(engine, len, || {
+            symtn_tensors::zeroed_payload(len)
+        })?))
     }
 
     fn combine(

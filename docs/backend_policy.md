@@ -379,7 +379,13 @@ partial per chunk (coupled-region weights read on the calling thread
 first) in chunk order, so a forked result is bitwise reproducible for fixed
 inputs, width and build. On one engine at one width chunk k of every
 vector operation runs on the same team member, so pages a forked operation
-wrote first stay with that member. The rate is per element whatever the
+wrote first stay with that member. The Host constructors that fill a fresh
+dense payload on the calling thread (`zeros`, `zeros_like`, `rand_with_seed`,
+`from_subblock_fn`, `isomorphism`, `isometry`, dense `from_bytes_with`) take
+the same decision for their payload: when it forks, the team writes the
+zeros first along those chunks and the fill then runs on the calling thread
+in storage order, so the values are the serial ones and each chunk's pages
+are on the node of the member that reads it. The rate is per element whatever the
 dtype, and the decision reads the engine's construction-time single-node
 costs: a pool built with a multi-node term, or calibrated after the engine
 was built, may mint a token that does not fork or keep a forking call

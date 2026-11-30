@@ -1485,6 +1485,7 @@ fn copy_logical_values<D: Copy, C, F>(
 }
 
 fn build_dense<R, D, C>(
+    engine: &mut dyn Engine,
     runtime: &Runtime,
     provider: &Arc<R>,
     record: SpaceRecord<R::Sector>,
@@ -1516,7 +1517,8 @@ where
             ));
         }
     }
-    let mut data = vec![D::from_real(0.0); required];
+    let mut data = super::placed_zeros(engine, required, || vec![D::from_real(0.0); required])
+        .map_err(|error| DecodeError::Facade(error.into()))?;
     for index in 0..structure.block_count() {
         let block = structure
             .block(index)
@@ -1681,7 +1683,7 @@ where
     reader.finish().map_err(DecodeError::InvalidFormat)?;
     match record {
         TensorRecord::Dense { space, blocks } => {
-            build_dense(runtime, &provider, space, blocks, limits)
+            build_dense(engine, runtime, &provider, space, blocks, limits)
         }
         TensorRecord::Diagonal { space, spectrum } => {
             build_diagonal(runtime, &provider, space, spectrum, limits)
@@ -1690,7 +1692,14 @@ where
             parent_space,
             parent_blocks,
         } => {
-            let parent = build_dense(runtime, &provider, parent_space, parent_blocks, limits)?;
+            let parent = build_dense(
+                &mut *engine,
+                runtime,
+                &provider,
+                parent_space,
+                parent_blocks,
+                limits,
+            )?;
             build_adjoint(engine, parent)
         }
     }
