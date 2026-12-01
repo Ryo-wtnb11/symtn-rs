@@ -787,7 +787,9 @@ mod allocation_replay_tests {
             .unwrap();
         };
 
-        pool.install(&mut replay);
+        pool.install(|engine| {
+            super::super::movement::settle_movement_calibration(engine, &mut replay)
+        });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
         assert_eq!(allocations.calls, 0);
@@ -843,7 +845,9 @@ mod allocation_replay_tests {
             .unwrap();
         };
 
-        pool.install(&mut replay);
+        pool.install(|engine| {
+            super::super::movement::settle_movement_calibration(engine, &mut replay)
+        });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
         assert_eq!(allocations.calls, 0);
@@ -904,7 +908,9 @@ mod allocation_replay_tests {
             .unwrap();
         };
 
-        pool.install(&mut replay);
+        pool.install(|engine| {
+            super::super::movement::settle_movement_calibration(engine, &mut replay)
+        });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
         assert_eq!(allocations.calls, 0);
@@ -979,20 +985,22 @@ mod allocation_replay_tests {
         let mut workspace = TreeTransformWorkspace::default();
         let mut pool = crate::host_pool::test_pool(3);
         pool.install(|engine| {
-            tree_transform_structure_with_structural_recoupling_raw(
-                engine,
-                &mut kernels,
-                &mut dense,
-                &mut workspace,
-                &structure,
-                &block_structure,
-                &block_structure,
-                &mut threaded,
-                &src,
-                1.0,
-                0.0,
-            )
-            .unwrap();
+            super::super::movement::settle_movement_calibration(engine, |engine| {
+                tree_transform_structure_with_structural_recoupling_raw(
+                    engine,
+                    &mut kernels,
+                    &mut dense,
+                    &mut workspace,
+                    &structure,
+                    &block_structure,
+                    &block_structure,
+                    &mut threaded,
+                    &src,
+                    1.0,
+                    0.0,
+                )
+                .unwrap();
+            })
         });
 
         assert_eq!(threaded, expected);

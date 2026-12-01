@@ -215,7 +215,7 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
         vec![0.0; small.0.required_len().unwrap()],
         vec![0.0; large.0.required_len().unwrap()],
     ];
-    let mut call = |which: usize| {
+    let mut call = |auto: &mut dyn Engine, which: usize| {
         let (structure, transform, source) = if which == 0 { &small } else { &large };
         let destination = &mut destinations[which];
         counting_alloc::measure_process(|| {
@@ -235,12 +235,14 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
         })
         .1
     };
-    call(0);
-    let warm = call(0);
-    call(1);
-    let after_large = call(0);
+    symtn_operations::settle_movement_calibration(auto, |auto| {
+        call(auto, 0);
+    });
+    let warm = call(auto, 0);
+    call(auto, 1);
+    let after_large = call(auto, 0);
     if cfg!(target_vendor = "apple") {
-        assert_eq!(call(0), warm, "warm custom-executor calls grow");
+        assert_eq!(call(auto, 0), warm, "warm custom-executor calls grow");
         assert_eq!(
             after_large, warm,
             "a large custom-executor call grows the small one's"

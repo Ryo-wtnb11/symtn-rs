@@ -702,23 +702,6 @@ fn unique_planning_scratch_is_charged_and_released() {
     assert!(ledger(missed).0 > 0);
 }
 
-/// Drives movement regions through `region` until `engine`'s calibration
-/// has settled (calibrated, or out of attempts), so no later region changes
-/// its constants and rebuilds retained decisions.
-#[cfg(feature = "cpu-faer")]
-fn settle_calibration(
-    engine: &mut symtn_dense::CpuEngine,
-    mut region: impl FnMut(&mut symtn_dense::CpuEngine),
-) {
-    for _ in 0..8 {
-        if symtn_operations::movement_calibration_settled(engine) {
-            return;
-        }
-        region(engine);
-    }
-    panic!("a movement calibration settles within its attempts");
-}
-
 /// Purpose: alternating public permutes retain both movement decisions;
 /// trimming the engine forces fresh decisions.
 #[cfg(feature = "cpu-faer")]
@@ -747,10 +730,10 @@ fn repeated_permute_reuses_movement_decisions() {
     .unwrap();
     // A third structure settles the calibration, so the two observed ones
     // stay cold until their first permute.
-    let settle = |engine: &mut symtn_dense::CpuEngine| {
+    let settle = |engine: &mut dyn symtn_dense::Engine| {
         drop(source.permute(engine, &[0, 3], &[1, 2]).unwrap());
     };
-    settle_calibration(&mut engine, settle);
+    symtn_operations::settle_movement_calibration(&mut engine, settle);
     let take = symtn_operations::take_movement_decision_builds;
     take();
     for (codomain, domain) in [([0, 2], [1, 3]), ([1, 3], [0, 2])] {
@@ -762,7 +745,7 @@ fn repeated_permute_reuses_movement_decisions() {
         assert_eq!(take(), 0, "alternating warm structures");
     }
     crate::scratch::trim(&mut engine);
-    settle_calibration(&mut engine, settle);
+    symtn_operations::settle_movement_calibration(&mut engine, settle);
     take();
     drop(source.permute(&mut engine, &[0, 2], &[1, 3]).unwrap());
     assert!(take() > 0, "trim invalidates retained decisions");
@@ -797,7 +780,7 @@ fn movement_decisions_evict_the_least_recently_used_structure() {
     let mut engine = symtn_operations::host_pool::eager_test_engine(2);
     // A structure outside the observed ones settles the calibration; as the
     // least recently used entry it is the first evicted.
-    settle_calibration(&mut engine, |engine| {
+    symtn_operations::settle_movement_calibration(&mut engine, |engine| {
         drop(sources[0].permute(engine, &[0, 3], &[1, 2]).unwrap());
     });
     let take = symtn_operations::take_movement_decision_builds;

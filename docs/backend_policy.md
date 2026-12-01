@@ -611,7 +611,11 @@ A failed calibration is retried at a later movement region, at most three
 calibrations per retained entry (each costs one calibration's time, below,
 inside that region); after the third failure the entry stays uncalibrated
 until eviction, `scratch::trim` or the engine's drop. Each attempt gives the
-constants a fresh generation, so retained decisions rebuild. An online
+constants a fresh generation, so retained decisions rebuild. A calibrating
+region allocates its fixtures and ladders as well, so on an Auto team engine
+a repeated call is allocation-free only once the entry has calibrated or
+used its three attempts: at most two regions after the first carry that cost.
+An online
 element row must be physical (a >= 0, r >= 0, e > 0). A negative fitted setup
 or per-run term means that term is below the measurement's resolution, not
 that the host differs: it is fixed at zero and each one-run sample's total is
