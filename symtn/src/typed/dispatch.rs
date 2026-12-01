@@ -475,9 +475,10 @@ where
     /// `destination = alpha · contract(lhs, rhs) + beta · destination` on
     /// the dense route (a lazy adjoint read through its parent's payload, a
     /// compact operand densified) for a `destination` that passed
-    /// [`destination_precheck`]: one lease, [`Self::contract`]'s staging, the
+    /// [`destination_precheck`]: [`Self::contract`]'s staging, the
     /// staged space against the destination's, [`destination_storage_mut`],
-    /// planning, the storage's write, then the same commit.
+    /// planning and the storage's write on the engine's context, then the
+    /// same commit.
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,

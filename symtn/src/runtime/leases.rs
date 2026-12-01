@@ -12,8 +12,8 @@ pub(crate) struct ContextLease(TensorExecutionContext);
 
 /// A transform or contraction lease, as the caller's CPU engine keeps it.
 ///
-/// Why boxed: the context is about 9.7 KB inline, and checkout, check-in and
-/// every hand-off between them move the lease by value; inline, those moves
+/// Why boxed: the context is about 9.7 KB inline, and checkout and check-in
+/// move the lease by value through the engine's store; inline, those moves
 /// cost more per small operation than the warm lease saves. A warm engine
 /// allocates the box once, not per call.
 pub(crate) type EngineLease = Box<ContextLease>;
@@ -50,7 +50,8 @@ impl ContextLease {
     /// Runs `f` on the lease of `engine` ([`Self::checkout`]) and checks the
     /// lease back in when `f` returns, whatever it returns: an operation that
     /// failed leaves only scratch behind, never results. A panic in `f` drops
-    /// the lease, and the next call builds a fresh one.
+    /// the lease, and the next call builds a fresh one. Every eager transform
+    /// and contraction takes its context through this scope.
     pub(crate) fn with_engine<T>(
         engine: &mut dyn Engine,
         f: impl FnOnce(&mut dyn Engine, &mut Self) -> T,

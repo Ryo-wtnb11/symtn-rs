@@ -1106,20 +1106,19 @@ where
         .map_err(TransformExecError::Replay)
 }
 
-/// One planned contraction route, handed to the storage kernel by value: the
-/// execution context it was planned under (`None` when the lock-free core
-/// answered and none was built), the route, and the staged destination and
-/// stored operand block structures it maps between.
+/// One planned contraction route, handed to the storage kernel by value: a
+/// borrow of the execution context the call checked out of the caller's
+/// engine, the route, and the staged destination and stored operand block
+/// structures it maps between.
 ///
-/// Host replays in that context, checking one out of the caller's CPU engine
-/// only when planning took none, and checks it back in afterwards; CUDA drops
-/// it before taking the device lease. The Host replay of the staging mode's
-/// lane is bound here, where that lane's scalar bounds are proved.
+/// Host replays in that context; CUDA does not use it. The Host replay of the
+/// staging mode's lane is bound here, where that lane's scalar bounds are
+/// proved.
 ///
 /// Internal and unstable despite being public for [`ContractExec`].
 #[doc(hidden)]
 pub struct ContractReplay<'a, D, C> {
-    pub(super) lease: Option<crate::runtime::EngineLease>,
+    pub(super) lease: &'a mut crate::runtime::ContextLease,
     execute: RouteReplay<D, C>,
     execute_owned: OwnedRouteReplay<D, C>,
     pub(super) resolution: &'a symtn_tensors::StorageContractResolution<C>,
@@ -1142,7 +1141,7 @@ where
     /// The replay of `resolution` on lane `L` into `destination`
     /// (`destination_len` elements) from the stored `operands`.
     pub(super) fn new<L: HostTreeLane<D, C>>(
-        lease: Option<crate::runtime::EngineLease>,
+        lease: &'a mut crate::runtime::ContextLease,
         resolution: &'a symtn_tensors::StorageContractResolution<C>,
         (destination, destination_len): (&'a DynamicFusionMapSpace, usize),
         (lhs, rhs): (
@@ -1346,20 +1345,17 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
             rhs: rhs_structure,
             ..
         } = replay;
-        let mut lease = lease.unwrap_or_else(|| crate::runtime::ContextLease::checkout(engine));
         host_contract_probe(resolution);
         let (_, lhs_data) = lhs.fusion_operand_and_data();
         let (_, rhs_data) = rhs.fusion_operand_and_data();
-        let result = execute_owned(
+        execute_owned(
             engine,
             lease.context(),
             resolution,
             destination,
             (lhs_structure, &lhs_data),
             (rhs_structure, &rhs_data),
-        );
-        lease.checkin(engine);
-        result
+        )
     }
 
     fn contract_into<C: symtn_tensors::DenseBlockScalar>(
@@ -1415,11 +1411,10 @@ fn host_contract<R, D: TensorScalar, C: symtn_tensors::DenseBlockScalar>(
         rhs: rhs_structure,
         ..
     } = replay;
-    let mut lease = lease.unwrap_or_else(|| crate::runtime::ContextLease::checkout(engine));
     host_contract_probe(resolution);
     let (_, lhs_data) = lhs.fusion_operand_and_data();
     let (_, rhs_data) = rhs.fusion_operand_and_data();
-    let result = execute(
+    execute(
         engine,
         lease.context(),
         resolution,
@@ -1428,7 +1423,5 @@ fn host_contract<R, D: TensorScalar, C: symtn_tensors::DenseBlockScalar>(
         (rhs_structure, &rhs_data),
         alpha,
         init,
-    );
-    lease.checkin(engine);
-    result
+    )
 }

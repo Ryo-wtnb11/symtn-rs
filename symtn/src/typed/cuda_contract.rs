@@ -202,7 +202,6 @@ where
     {
         let (lhs, rhs) = (cuda_contract_operand(lhs)?, cuda_contract_operand(rhs)?);
         let ContractReplay {
-            lease,
             resolution,
             destination,
             destination_len,
@@ -210,7 +209,6 @@ where
             rhs: rhs_structure,
             ..
         } = replay;
-        drop(lease);
         let mut lease = crate::runtime::cuda_call(engine)?;
         let (cuda, transforms, scratch) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract", &[&lhs.0, &rhs.0])?;
@@ -251,14 +249,12 @@ where
     {
         let (lhs, rhs) = (cuda_contract_operand(lhs)?, cuda_contract_operand(rhs)?);
         let ContractReplay {
-            lease,
             resolution,
             destination: destination_structure,
             lhs: lhs_structure,
             rhs: rhs_structure,
             ..
         } = replay;
-        drop(lease);
         let mut lease = crate::runtime::cuda_call(engine)?;
         let (cuda, transforms, scratch) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract_into", &[&lhs.0, &rhs.0, &destination.0])?;

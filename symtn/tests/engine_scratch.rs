@@ -260,6 +260,66 @@ fn warm_checked_generic_contract_allocates_no_route_scratch() {
     assert_eq!(sized_allocs(&sizes, Some(engine), &mut call), 0, "warm");
 }
 
+#[test]
+fn refused_contract_into_keeps_the_engine_scratch() {
+    let _serial = counting_alloc::serial();
+    // What: a contraction refused for its destination leaves the engine's
+    // kept scratch as it was, so the next call is as warm as the last one.
+    for_each_case!(|name, a, b, spec, op, out, one, zero| {
+        let engine = &mut CpuEngine::serial();
+        let mut dst = a.contract(engine, &b, &spec).unwrap();
+        let into = |engine: &mut CpuEngine, dst: &mut _| {
+            a.contract_into(engine, &b, &spec, Dest::scaled(dst, one, zero))
+        };
+        into(engine, &mut dst).unwrap();
+        let kept = symtn::scratch::retained_bytes(engine);
+        // Not the result's space: an operand's own.
+        let mut other = a.materialize(engine).unwrap();
+        assert!(into(engine, &mut other).is_err(), "{name}: refused");
+        assert_eq!(symtn::scratch::retained_bytes(engine), kept, "{name}");
+        let warm = sized_allocs(&[op[0], op[1], out], Some(engine), |engine| {
+            into(engine, &mut dst).unwrap()
+        });
+        assert_eq!(warm, 0, "{name}: warm after the refusal");
+    });
+    // The checked Generic route, over SU(3) with fusion multiplicity.
+    #[cfg(feature = "cgc-gen")]
+    {
+        let runtime = Runtime::new();
+        let engine = &mut CpuEngine::serial();
+        let leg = |n| {
+            GradedSpace::try_new(
+                Arc::new(
+                    symtn::sector::LieGroupFusionRule::<
+                        symtn::sector::CheckedGenericAdmissionMode,
+                    >::new(fusion_symbols::lie::GroupId::su(3).unwrap())
+                    .unwrap(),
+                ),
+                [(su_irrep(&[1i64, 1]), n)],
+            )
+            .unwrap()
+        };
+        let (c, p, q, r, s) = (leg(3), leg(5), leg(7), leg(4), leg(6));
+        let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c, &q], [&p], 1).unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&r], [&c, &s], 2).unwrap();
+        let spec = ContractSpec {
+            lhs: &[0],
+            rhs: &[1],
+            codomain: &[0, 1],
+            domain: &[2, 3],
+        };
+        let mut dst = a.contract(engine, &b, &spec).unwrap();
+        a.contract_into(engine, &b, &spec, Dest::overwrite(&mut dst))
+            .unwrap();
+        let kept = symtn::scratch::retained_bytes(engine);
+        let mut other = a.materialize(engine).unwrap();
+        assert!(a
+            .contract_into(engine, &b, &spec, Dest::overwrite(&mut other))
+            .is_err());
+        assert_eq!(symtn::scratch::retained_bytes(engine), kept, "checked");
+    }
+}
+
 /// Caller-thread bytes one warm `call` allocates on `engine`, after two
 /// warm-up calls.
 fn warm_bytes(engine: &mut CpuEngine, mut call: impl FnMut(&mut CpuEngine)) -> u64 {
@@ -461,22 +521,6 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
         cold.matched_calls >= 2,
         "output and core destination: {cold:?}"
     );
-
-    // What: a call that fails after taking the scratch leaves only the
-    // empty slot charged, which trim releases.
-    let warm = symtn::scratch::retained_bytes(engine);
-    let mut wrong = small.0.contract(engine, &small.1, &dynamic_tree).unwrap();
-    assert!(large
-        .0
-        .contract_into(engine, &large.1, &dynamic_tree, Dest::overwrite(&mut wrong))
-        .is_err());
-    let empty = symtn::scratch::retained_bytes(engine);
-    assert!(
-        empty > 0 && empty < warm,
-        "empty slot {empty} vs warm {warm}"
-    );
-    symtn::scratch::trim(engine);
-    assert_eq!(symtn::scratch::retained_bytes(engine), 0);
 }
 
 /// Sets the engine's extension-store byte limit through tenferro's own
