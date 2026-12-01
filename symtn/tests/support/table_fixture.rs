@@ -27,23 +27,28 @@ pub fn unit_interval(hash: u64) -> f64 {
     (hash >> 11) as f64 / (1u64 << 53) as f64 - 0.5
 }
 
-pub fn labels(sectors: &[TableObject]) -> String {
+pub fn labels(rule: &TableCategoryRule, sectors: &[TableObject]) -> String {
     sectors
         .iter()
-        .map(|sector| sector.index().to_string())
+        .map(|sector| table_label(rule, sector).to_string())
         .collect::<Vec<_>>()
         .join(",")
 }
 
 /// The fixture's `entry`: AnyonWiki labels, zero-based indices.
-pub fn entry(tag: &str, trees: &BlockFusionTrees<TableObject>, index: &[usize]) -> Complex64 {
+pub fn entry(
+    rule: &TableCategoryRule,
+    tag: &str,
+    trees: &BlockFusionTrees<TableObject>,
+    index: &[usize],
+) -> Complex64 {
     let key = format!(
         "{tag}|{}|{}|{}|{}|{}|{}",
-        trees.coupled().index(),
-        labels(trees.codomain_uncoupled()),
-        labels(trees.codomain_innerlines()),
-        labels(trees.domain_uncoupled()),
-        labels(trees.domain_innerlines()),
+        table_label(rule, trees.coupled()),
+        labels(rule, trees.codomain_uncoupled()),
+        labels(rule, trees.codomain_innerlines()),
+        labels(rule, trees.domain_uncoupled()),
+        labels(rule, trees.domain_innerlines()),
         index
             .iter()
             .map(|i| i.to_string())

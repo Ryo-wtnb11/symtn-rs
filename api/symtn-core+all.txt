@@ -31,6 +31,7 @@ pub use symtn_core::GenericFusionSymbols
 pub use symtn_core::GenericRMatrix
 pub use symtn_core::GenericRigidSymbols
 pub use symtn_core::GroupId
+pub use symtn_core::HalfInt
 pub use symtn_core::InfallibleGeneric
 pub use symtn_core::LieGroupFusionRule
 pub use symtn_core::LieGroupFusionRuleError

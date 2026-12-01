@@ -380,9 +380,18 @@ fn public_multiplicity_free_linalg_conformance() {
         "CU1 vacuum/pseudo/charged",
         symtn::sector::CU1FusionRule::new(),
         [
-            (symtn::sector::CU1Irrep::VACUUM, 2),
-            (symtn::sector::CU1Irrep::PSEUDOSCALAR, 2),
-            (symtn::sector::CU1Irrep::from_twice_charge(1), 2),
+            (
+                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 0).unwrap(),
+                2
+            ),
+            (
+                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(0), 1).unwrap(),
+                2
+            ),
+            (
+                symtn::sector::CU1Irrep::new(symtn::sector::HalfInt::from_doubled(1), 2).unwrap(),
+                2
+            ),
         ]
     );
     factor_conformance!(

@@ -557,18 +557,22 @@ where
     ///
     /// ```
     /// use std::sync::Arc;
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+    /// use symtn::sector::{
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     TableCategory,
+    /// };
     /// use symtn::typed::{Complex64, GradedSpace, Runtime, Svd, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
     /// let category = TableCategory::fibonacci();
-    /// let (one, tau) = (category.object(1).unwrap(), category.object(2).unwrap());
     /// let rule = CategoryRule::try_new(
     ///     category,
     ///     EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
     /// )
     /// .unwrap();
+    /// // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
+    /// let [one, tau] = [0, 1].map(|id| rule.decode_sector(SectorId::new(id)).unwrap());
     /// let v = GradedSpace::try_new(
     ///     Arc::new(rule),
     ///     [(one, 1), (tau, 2)],

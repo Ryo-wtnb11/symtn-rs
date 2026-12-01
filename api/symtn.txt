@@ -54,6 +54,7 @@ pub use symtn::sector::FusionStyleKind
 pub use symtn::sector::GenericFArray
 pub use symtn::sector::GenericRMatrix
 pub use symtn::sector::GroupId
+pub use symtn::sector::HalfInt
 pub use symtn::sector::LieGroupFusionRule
 pub use symtn::sector::LieGroupFusionRuleError
 pub use symtn::sector::LieIrrep

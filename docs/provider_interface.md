@@ -96,7 +96,8 @@ fusion-symbols' `ZNIrrep`, `FermionParityIrrep` and `CU1Irrep`, an id is the
 object's enumeration index, and the identity is the category value. Labels
 come from fusion-symbols' constructors: `ZNIrrep::new(charge, modulus)` (the
 modulus is `rule.category().modulus()`), `FermionParityIrrep::{EVEN, ODD}` and
-`CU1Irrep::{VACUUM, PSEUDOSCALAR, from_twice_charge}`. Checked queries validate
+`CU1Irrep::new(HalfInt, s)` (`s = 0` for `0+`, `1` for `0-`, `2` for a charge
+`j > 0` given as `HalfInt::from_doubled(2j)`). Checked queries validate
 ids in argument order (for `N`: left, right, then coupled). A CU(1) fusion
 channel past fusion-symbols' `u32` twice charge is `FusionNotRepresentable`;
 `N` is the exact category value there, as in TensorKit. `U1FusionRule` keeps
@@ -116,7 +117,7 @@ category's `frobenius_schur_phase`.
 
 | Lie wrapper | symtn codec and admission | mathematical authority |
 | --- | --- | --- |
-| `LieGroupFusionRule<M>` | graded-lexicographic ids over Dynkin labels then zigzag torus charges, TensorKit `ProductSector` order keys per factor, channels sorted by encoded id, fusion-symbols' `LieIrrep` as the typed label, labels as representable as fusion-symbols makes them; `M` = checked `Generic` at every rank (the default) or multiplicity-free for a `Unique`/`Simple` group; in multiplicity-free mode, physical indices are the Kronecker product of the rank-one factors' descending-`m` carriers in Dynkin-label order (first factor most significant, as TensorKit's `ProductSector` `fusiontensor`), tori one-dimensional, and a doubled spin beyond `i32` is `PhysicalBasisError::Unsupported` | every `GroupId` that `LieGroup::new` executes (every simple type A–G, semisimple products, tori, U(n) and central quotients), with full character-lattice admission; exact A1/B1/C1 symbols; each physical entry is a product of fusion-symbols' scalar `clebsch_gordan` per rank-one factor, after validating admission, multiplicity and carrier indices |
+| `LieGroupFusionRule<M>` | graded-lexicographic ids over Dynkin labels then zigzag torus charges, TensorKit `ProductSector` order keys per factor, channels sorted by encoded id, fusion-symbols' `LieIrrep` as the typed label, labels as representable as fusion-symbols makes them; `M` = checked `Generic` at every rank (the default) or multiplicity-free for a `Unique`/`Simple` group; in multiplicity-free mode, physical indices are the Kronecker product of the rank-one factors' descending-`m` carriers in Dynkin-label order (first factor most significant, as TensorKit's `ProductSector` `fusiontensor`), tori one-dimensional, and a doubled spin beyond `i32` is `PhysicalBasisError::Unsupported` | every `GroupId` that `LieGroup::new` executes (every simple type A–G, semisimple products, tori, U(n) and central quotients), with full character-lattice admission; exact A1/B1/C1 symbols; each physical entry is read from fusion-symbols' CGC block of the group (`GroupRepresentations::cgc`; a composite group's entries are the exact products of its factors' entries, rounded once), after validating admission, multiplicity and carrier indices |
 
 The rule keeps its identity, sector order, typed errors and validation order.
 `LieGroupFusionRule` keeps shaped empty F/R blocks for absent channels and rejects

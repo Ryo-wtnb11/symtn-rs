@@ -1,7 +1,7 @@
 use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
-use symtn_core::ZNIrrep;
+use symtn_core::{HalfInt, ZNIrrep};
 
 fn poison_destination<R, D>(destination: &mut TensorMap<R, D>)
 where
@@ -618,7 +618,7 @@ fn typed_contract_overwrite_matches_provider_scalar_and_order_matrix() {
 
     let q = GradedSpace::try_new(
         Arc::new(CU1FusionRule::new()),
-        [(CU1Irrep::from_twice_charge(1), 1)],
+        [(CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 1)],
     )
     .unwrap();
     let cu1 =
@@ -1123,7 +1123,11 @@ fn typed_contract_overwrite_handles_unmatched_sectors_and_reuses_runtime_cache()
     }
 
     let provider = Arc::new(CU1FusionRule::new());
-    let q = GradedSpace::try_new(provider, [(CU1Irrep::from_twice_charge(1), 1)]).unwrap();
+    let q = GradedSpace::try_new(
+        provider,
+        [(CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 1)],
+    )
+    .unwrap();
     let source =
         TensorMap::from_subblock_fn(engine, &runtime, [&q, &q, &q], [&q], |_, _| 1.0).unwrap();
     let axes = [5, 1, 3, 0, 4, 2];

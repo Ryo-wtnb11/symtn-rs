@@ -2,6 +2,7 @@ pub mod symtn_sectors
 pub use symtn_sectors::CU1Irrep
 pub use symtn_sectors::FermionParityIrrep
 pub use symtn_sectors::GroupId
+pub use symtn_sectors::HalfInt
 pub use symtn_sectors::LieIrrep
 pub use symtn_sectors::TableCategory
 pub use symtn_sectors::TableError

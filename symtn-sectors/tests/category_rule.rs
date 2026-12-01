@@ -88,7 +88,7 @@ impl FusionCategory for Z4Anyons {
     type Scalar = Complex64;
     type FSymbol = Complex64;
     type RSymbol = Complex64;
-    type Fusion<'a> = std::iter::Once<Z4>;
+    type Fusion<'a> = std::iter::Once<(Z4, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -115,11 +115,11 @@ impl FusionCategory for Z4Anyons {
     fn frobenius_schur_indicator(&self, a: &Z4) -> Complex64 {
         Complex64::new(f64::from(u8::from(a.0.is_multiple_of(2))), 0.0)
     }
-    fn twist(&self, a: &Z4) -> Complex64 {
-        i_power(u32::from(a.0) * u32::from(a.0))
+    fn twist(&self, a: &Z4) -> Result<Complex64, Self::Error> {
+        Ok(i_power(u32::from(a.0) * u32::from(a.0)))
     }
     fn fusion<'a>(&'a self, a: &Z4, b: &Z4) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(Z4((a.0 + b.0) % 4)))
+        Ok(std::iter::once((Z4((a.0 + b.0) % 4), 1)))
     }
     fn nsymbol(&self, a: &Z4, b: &Z4, c: &Z4) -> Result<u32, Self::Error> {
         Ok(u32::from((a.0 + b.0) % 4 == c.0))
@@ -276,7 +276,7 @@ impl FusionCategory for ClaimsGeneric {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -303,11 +303,11 @@ impl FusionCategory for ClaimsGeneric {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(0))
+        Ok(std::iter::once((0, 1)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         Ok(1)
@@ -581,7 +581,7 @@ impl FusionCategory for Tracked {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -608,11 +608,11 @@ impl FusionCategory for Tracked {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(0))
+        Ok(std::iter::once((0, 1)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         Ok(1)
@@ -1030,7 +1030,7 @@ impl FusionCategory for StorageProbe {
     type Scalar = f64;
     type FSymbol = ProbeBlock<4>;
     type RSymbol = ProbeBlock<2>;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -1061,11 +1061,11 @@ impl FusionCategory for StorageProbe {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(0))
+        Ok(std::iter::once((0, self.n)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         STORAGE_N_CALLS.with(|n| n.set(n.get() + 1));
@@ -1111,7 +1111,7 @@ impl FusionCategory for MisshapedAb {
     type Scalar = f64;
     type FSymbol = ProbeBlock<4>;
     type RSymbol = ProbeBlock<2>;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -1138,7 +1138,7 @@ impl FusionCategory for MisshapedAb {
     fn frobenius_schur_indicator(&self, a: &u8) -> f64 {
         self.0.frobenius_schur_indicator(a)
     }
-    fn twist(&self, a: &u8) -> f64 {
+    fn twist(&self, a: &u8) -> Result<f64, Self::Error> {
         self.0.twist(a)
     }
     fn fusion<'a>(&'a self, a: &u8, b: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
@@ -1430,7 +1430,7 @@ fn adapter_n_query_budgets_cover_leaf_and_both_product_nestings() {
             leaf.clone(),
         )),
         s(7),
-        [36, 18, 21, 21],
+        [24, 12, 15, 15],
     );
     check(
         fusion_symbols::product::Product::new((
@@ -1438,7 +1438,7 @@ fn adapter_n_query_budgets_cover_leaf_and_both_product_nestings() {
             fusion_symbols::product::Product::new((leaf.clone(), leaf)),
         )),
         s(7),
-        [36, 18, 21, 21],
+        [24, 12, 15, 15],
     );
 }
 
@@ -1485,7 +1485,7 @@ impl FusionCategory for Faulty {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = AuthorityFailed;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -1516,15 +1516,15 @@ impl FusionCategory for Faulty {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, a: &u8, _: &u8) -> Result<Self::Fusion<'a>, AuthorityFailed> {
         match a {
             1 => Err(AuthorityFailed),
             // An outcome outside the category.
-            2 => Ok(std::iter::once(7)),
-            _ => Ok(std::iter::once(0)),
+            2 => Ok(std::iter::once((7, 1))),
+            _ => Ok(std::iter::once((0, 1))),
         }
     }
     fn nsymbol(&self, a: &u8, b: &u8, c: &u8) -> Result<u32, Self::Error> {
@@ -1694,7 +1694,7 @@ impl FusionCategory for ForeignUnit {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -1721,11 +1721,11 @@ impl FusionCategory for ForeignUnit {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(1))
+        Ok(std::iter::once((1, 1)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         Ok(1)
@@ -2034,7 +2034,7 @@ impl FusionCategory for Watched {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -2062,11 +2062,11 @@ impl FusionCategory for Watched {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(0))
+        Ok(std::iter::once((0, 1)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         Ok(1)

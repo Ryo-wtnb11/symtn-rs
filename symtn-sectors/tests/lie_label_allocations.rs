@@ -56,7 +56,7 @@ fn warm_lie_group_channel_coordinate_encoding_does_not_allocate() {
         let channel_labels: Vec<_> = category
             .fusion(&adjoint, &adjoint)
             .unwrap()
-            .map(|channel| {
+            .map(|(channel, _)| {
                 (
                     channel.dynkin().collect::<Vec<_>>(),
                     channel.charges().collect::<Vec<_>>(),

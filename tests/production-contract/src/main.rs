@@ -26,7 +26,7 @@ impl FusionCategory for Probe {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = std::iter::Once<u8>;
+    type Fusion<'a> = std::iter::Once<(u8, u32)>;
     type Error = std::io::Error;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -54,14 +54,14 @@ impl FusionCategory for Probe {
     fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
         1.0
     }
-    fn twist(&self, _: &u8) -> f64 {
-        1.0
+    fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn has_canonical_unit(&self) -> bool {
         true
     }
     fn fusion<'a>(&'a self, _: &u8, _: &u8) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(std::iter::once(0))
+        Ok(std::iter::once((0, 1)))
     }
     fn nsymbol(&self, _: &u8, _: &u8, _: &u8) -> Result<u32, Self::Error> {
         Ok(1)

@@ -10,8 +10,9 @@
 
 use symtn_sectors::{
     CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionAlgebraError, FusionRule, MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols,
-    SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    FusionAlgebraError, FusionRule, HalfInt, MultiplicityFreeFusionSymbols,
+    MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
+    ZNIrrep,
 };
 
 use crate::numerics;
@@ -95,7 +96,14 @@ fn check_abelian<R: Rule>(
 #[test]
 fn abelian_values_are_the_tensorkitsectors_closed_forms() {
     let z2 = |p: i64| ZNIrrep::new(p, 2).unwrap().into();
-    let parity = |p: i64| FermionParityIrrep::new(p == 1).into();
+    let parity = |p: i64| {
+        if p == 1 {
+            FermionParityIrrep::ODD
+        } else {
+            FermionParityIrrep::EVEN
+        }
+        .into()
+    };
     let xor = |a: i64, b: i64| a ^ b;
     check_abelian(
         &ZNFusionRule::new(2).unwrap(),
@@ -165,20 +173,24 @@ fn u1_fusion_leaving_the_charge_range_is_an_error() {
     }
 }
 
-const OP: CU1Irrep = CU1Irrep::VACUUM;
-const OM: CU1Irrep = CU1Irrep::PSEUDOSCALAR;
+fn op() -> CU1Irrep {
+    CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap()
+}
+fn om() -> CU1Irrep {
+    CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap()
+}
 
 fn j(twice_charge: u32) -> CU1Irrep {
-    CU1Irrep::from_twice_charge(twice_charge)
+    CU1Irrep::new(HalfInt::from_doubled(twice_charge), 2).unwrap()
 }
 
 /// `0+`, `0-`, `2j = 1..=5`.
 fn cu1_labels() -> Vec<CU1Irrep> {
-    [OP, OM].into_iter().chain((1..=5).map(j)).collect()
+    [op(), om()].into_iter().chain((1..=5).map(j)).collect()
 }
 
 fn cu1_dim(a: CU1Irrep) -> usize {
-    if a.twice_charge() == 0 {
+    if a.charge().doubled() == 0 {
         1
     } else {
         2
@@ -191,9 +203,9 @@ fn cu1_dim(a: CU1Irrep) -> usize {
 fn fusion_tensor(a: CU1Irrep, b: CU1Irrep, c: CU1Irrep) -> [[[f64; 2]; 2]; 2] {
     let mut t = [[[0.0; 2]; 2]; 2];
     let (qa, qb, qc) = (
-        i64::from(a.twice_charge()),
-        i64::from(b.twice_charge()),
-        i64::from(c.twice_charge()),
+        i64::from(a.charge().doubled()),
+        i64::from(b.charge().doubled()),
+        i64::from(c.charge().doubled()),
     );
     let r = std::f64::consts::FRAC_1_SQRT_2;
     let sign = |x: CU1Irrep| {
@@ -315,12 +327,13 @@ fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
     let wide = [j(1 << 31), j(u32::MAX)];
     for a in cu1_labels().into_iter().chain(wide) {
         let dim = cu1_dim(a) as f64;
-        assert_eq!(rule.vacuum(), id(OP));
+        assert_eq!(rule.vacuum(), id(op()));
         assert_eq!(rule.try_dual_sector(id(a)), Ok(id(a)));
         assert_eq!(rule.dim_scalar(id(a)), dim, "{a:?}");
         assert_eq!(rule.inv_dim_scalar(id(a)), 1.0 / dim, "{a:?}");
         assert_eq!(rule.sqrt_dim_scalar(id(a)), dim.sqrt(), "{a:?}");
-        assert_eq!(rule.inv_sqrt_dim_scalar(id(a)), 1.0 / dim.sqrt(), "{a:?}");
+        // `1 / dim` is exact for dim 1 and 2, so its root is `1/√dim` rounded once.
+        assert_eq!(rule.inv_sqrt_dim_scalar(id(a)), (1.0 / dim).sqrt(), "{a:?}");
         assert_eq!(rule.frobenius_schur_phase_scalar(id(a)), 1.0, "{a:?}");
         assert_eq!(rule.twist_scalar(id(a)), 1.0, "{a:?}");
     }
@@ -329,13 +342,13 @@ fn cu1_unary_data_and_fusion_order_follow_tensorkitsectors() {
     let all = cu1_labels();
     for &a in &all {
         for &b in &all {
-            let (qa, qb) = (a.twice_charge(), b.twice_charge());
+            let (qa, qb) = (a.charge().doubled(), b.charge().doubled());
             let want = match (qa, qb) {
-                (0, 0) if a.s() == b.s() => vec![OP],
-                (0, 0) => vec![OM],
+                (0, 0) if a.s() == b.s() => vec![op()],
+                (0, 0) => vec![om()],
                 (0, _) => vec![b],
                 (_, 0) => vec![a],
-                _ if qa == qb => vec![OP, OM, j(2 * qa)],
+                _ if qa == qb => vec![op(), om(), j(2 * qa)],
                 _ => vec![j(qa.abs_diff(qb)), j(qa + qb)],
             };
             let want: Vec<SectorId> = want.into_iter().map(id).collect();
@@ -363,7 +376,7 @@ fn cu1_fusion_leaving_the_charge_range_is_an_error() {
         rule.try_fusion_channels(id(j(half)), id(j(half)))
             .unwrap()
             .as_slice(),
-        &[id(OP), id(OM), id(j(max - 1))]
+        &[id(op()), id(om()), id(j(max - 1))]
     );
     for (a, b) in [(1, max), (max, 1), (half + 1, half + 1), (max, max)] {
         assert_eq!(
@@ -374,8 +387,8 @@ fn cu1_fusion_leaving_the_charge_range_is_an_error() {
             }),
             "{a} ⊗ {b}"
         );
-        for c in [OP, OM, j(1), j(max)] {
-            let exact = usize::from(a == b && c.twice_charge() == 0);
+        for c in [op(), om(), j(1), j(max)] {
+            let exact = usize::from(a == b && c.charge().doubled() == 0);
             assert_eq!(
                 rule.try_nsymbol(id(j(a)), id(j(b)), id(c)),
                 Ok(exact),

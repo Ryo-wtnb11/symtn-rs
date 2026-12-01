@@ -1,5 +1,5 @@
 use fusion_symbols::{
-    category::{FusionCategory, FusionStyle},
+    category::{CgcBlock, FusionCategory, FusionStyle, GroupRepresentations},
     lie::{GroupId, LieError, LieGroup, LieIrrep, RootSystem},
 };
 use std::borrow::Cow;
@@ -1095,11 +1095,14 @@ crate::category_rule::multiplicity_free_adapter_impls!(
 /// ascending `GroupRepresentations::cgc`; reversing every factor reverses the
 /// whole Kronecker index.
 ///
-/// Each element is a product of fusion-symbols' scalar `clebsch_gordan`
-/// values, one per rank-one factor, after symtn checks admission,
-/// multiplicity and carrier indices; no CGC block is built. A sector with a
-/// doubled spin beyond `i32` (fusion-symbols' projection range) or a carrier
-/// dimension beyond `usize` returns [`PhysicalBasisError::Unsupported`].
+/// Each element is read from fusion-symbols' CGC block of the whole group
+/// ([`GroupRepresentations::cgc`]), whose composite entries are the exact
+/// product of the factors' entries rounded once, after symtn checks
+/// admission, multiplicity and carrier indices. The block is fusion-symbols'
+/// cached channel; a failure to produce it is the rule's `CategoryFailure`.
+/// A sector with a doubled spin beyond `i32` (fusion-symbols' projection
+/// range) or a carrier dimension beyond `usize` returns
+/// [`PhysicalBasisError::Unsupported`].
 impl PhysicalFusionBasis for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
     type Scalar = f64;
     type Error = PhysicalBasisError<std::convert::Infallible>;
@@ -1133,26 +1136,20 @@ impl PhysicalFusionBasis for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
             self.checked_carrier(right, right_basis)?,
             self.checked_carrier(coupled, coupled_basis)?,
         ];
-        let mut remaining = [da, db, dc];
-        let mut index = [left_basis, right_basis, coupled_basis];
-        let mut element = 1.0;
-        for ((ja, jb), jc) in a.dynkin().zip(b.dynkin()).zip(c.dynkin()) {
-            let dj = [ja, jb, jc];
-            let dm: [i32; 3] = std::array::from_fn(|axis| {
-                remaining[axis] /= dj[axis] as usize + 1;
-                let k = index[axis] / remaining[axis];
-                index[axis] %= remaining[axis];
-                // `checked_carrier` bounds `dj` by `i32::MAX`, and `|dj - 2k| <= dj`.
-                (dj[axis] - 2 * k as i64) as i32
-            });
-            // Admitted N and carrier bounds leave only a projection-sum
-            // mismatch, where fusion-symbols returns exact zero.
-            element *= fusion_symbols::lie::su2::clebsch_gordan(
-                ja as u32, dm[0], jb as u32, dm[1], jc as u32, dm[2],
+        let block = self.category().cgc(&a, &b, &c).map_err(|error| {
+            self.codec.map_error(
+                &[left, right, coupled],
+                CategoryAdapterError::Provider(error),
             )
-            .to_f64();
-        }
-        Ok(element)
+        })?;
+        // Both orders put the first factor most significant; descending `m`
+        // per factor is the reversal of the whole ascending index.
+        Ok(block.get([
+            da - 1 - left_basis,
+            db - 1 - right_basis,
+            dc - 1 - coupled_basis,
+            multiplicity,
+        ]))
     }
 }
 
@@ -1822,8 +1819,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rule.rule_identity(), quotient.rule_identity());
-        let psu3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(GroupId::psu(3).unwrap())
-            .unwrap();
+        let psu3 = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
+            GroupId::su_quotient(3, 3).unwrap(),
+        )
+        .unwrap();
         assert_ne!(psu3.rule_identity(), rule.rule_identity());
     }
 
@@ -2090,7 +2089,7 @@ mod tests {
         labels[36] = 19;
         let sector = rule.encode_irrep_with_charges(&labels, &[]).unwrap();
         assert!(matches!(
-            rule.try_sqrt_dim_scalar(sector),
+            rule.try_dim_scalar(sector),
             Err(LieGroupFusionRuleError::DimensionNotRepresentable { .. })
         ));
     }

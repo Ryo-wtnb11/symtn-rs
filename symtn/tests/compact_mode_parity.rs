@@ -279,7 +279,11 @@ impl TypedSectorAdmission for CheckedZ2 {
     }
 
     fn try_decode_label(&self, sector: SectorId) -> Result<FermionParityIrrep, Self::Error> {
-        Ok(FermionParityIrrep::new(checked_z2(sector)?.id() == 1))
+        Ok(if checked_z2(sector)?.id() == 1 {
+            FermionParityIrrep::ODD
+        } else {
+            FermionParityIrrep::EVEN
+        })
     }
 
     fn try_dual_id(&self, sector: SectorId) -> Result<SectorId, Self::Error> {
@@ -295,7 +299,11 @@ trait Parity: Copy {
 
 impl Parity for FermionParityIrrep {
     fn of(parity: u8) -> Self {
-        Self::new(parity == 1)
+        if parity == 1 {
+            Self::ODD
+        } else {
+            Self::EVEN
+        }
     }
     fn parity(&self) -> u8 {
         u8::from(self.is_odd())

@@ -7,9 +7,9 @@ use crate::product_codec::ParityProductCodec;
 use crate::tables::*;
 use symtn_sectors::{
     BraidingStyleKind, CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule,
-    FermionParityIrrep, FusionAlgebraError, FusionRule, FusionStyleKind, ProductFusionRule,
-    ProductSector, ProductSectorCodecError, RuleIdentity, SectorCodec, SectorId, SectorVec,
-    U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    FermionParityIrrep, FusionAlgebraError, FusionRule, FusionStyleKind, HalfInt,
+    ProductFusionRule, ProductSector, ProductSectorCodecError, RuleIdentity, SectorCodec, SectorId,
+    SectorVec, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
 
 #[test]
@@ -152,10 +152,10 @@ fn builtin_codecs_decode_every_id_their_own_algebra_reaches() {
     assert_decode_total(
         &CU1FusionRule::new(),
         [
-            CU1Irrep::VACUUM,
-            CU1Irrep::PSEUDOSCALAR,
-            CU1Irrep::from_twice_charge(1),
-            CU1Irrep::from_twice_charge(u32::MAX),
+            CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap(),
         ],
         2,
     );
@@ -184,14 +184,14 @@ fn cu1_codec_and_checked_overflow_preserve_the_tensor_kit_boundary() {
     assert_round_trip(
         &rule,
         [
-            CU1Irrep::VACUUM,
-            CU1Irrep::PSEUDOSCALAR,
-            CU1Irrep::from_twice_charge(1),
-            CU1Irrep::from_twice_charge(u32::MAX),
+            CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
+            CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap(),
         ],
     );
     let edge = rule
-        .encode_sector(&CU1Irrep::from_twice_charge(u32::MAX))
+        .encode_sector(&CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap())
         .unwrap();
     assert_eq!(
         rule.try_fusion_channels(edge, edge),

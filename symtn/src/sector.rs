@@ -13,17 +13,21 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+//! use symtn::sector::{
+//!     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+//!     TableCategory,
+//! };
 //! use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let engine = &mut symtn::typed::CpuEngine::serial();
 //! let category = TableCategory::fibonacci();
-//! let tau = category.object(2)?;
 //! let rule = CategoryRule::try_new(
 //!     category,
 //!     EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
 //! )?;
+//! // Ids enumerate the table's objects: 0 is the unit, 1 is τ.
+//! let tau = rule.decode_sector(SectorId::new(1))?;
 //! let v = GradedSpace::try_new(Arc::new(rule), [(tau, 2)])?;
 //! let runtime = Runtime::new();
 //! let tensor: TensorMap<_, Complex64> = TensorMap::zeros(engine, &runtime, [&v], [&v])?;
@@ -38,9 +42,9 @@ pub use symtn_core::{
 };
 /// Built-in fusion rules, their sector labels, and product constructors.
 pub use symtn_core::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductAdmission,
-    ProductFusionRule, ProductFusionRuleError, ProductSector, SectorId, TableCategory, TableError,
-    TableObject, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
+    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt,
+    ProductAdmission, ProductFusionRule, ProductFusionRuleError, ProductSector, SectorId,
+    TableCategory, TableError, TableObject, U1FusionRule, U1Irrep, ZNFusionRule, ZNIrrep,
 };
 /// The fusion rule of a `fusion_symbols` category: the extension point for a
 /// category defined outside symtn, with its codec and admission vocabulary.

@@ -51,7 +51,7 @@ symtn-tensors = { version = "0.1.1", path = "../symtn-tensors", default-features
 # the `symtn::scratch` example; the version tenferro-cpu 0.13.0 resolves.
 tenferro-runtime = "=0.13.0"
 # External categories of the typed-facade extension tests.
-fusion-symbols = { version = "0.11.0", default-features = false }
+fusion-symbols = { version = "0.13.0", default-features = false }
 rayon = "1.10"
 # The table-backed Fibonacci provider of the planar workflow test.
 symtn-sectors = { version = "0.1.1", path = "../symtn-sectors" }

@@ -5,7 +5,7 @@
 use crate::counting_alloc;
 
 use symtn_sectors::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep,
+    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt,
     MultiplicityFreeRigidSymbols, SectorCodec, SectorId, U1FusionRule, U1Irrep, ZNFusionRule,
     ZNIrrep,
 };
@@ -59,10 +59,13 @@ fn symbols_do_not_allocate() {
         .collect();
     assert_no_allocation(&U1FusionRule, &u1);
     let cu1_rule = CU1FusionRule::new();
-    let cu1: Vec<SectorId> = [CU1Irrep::VACUUM, CU1Irrep::PSEUDOSCALAR]
-        .into_iter()
-        .chain((1..=3).map(CU1Irrep::from_twice_charge))
-        .map(|label| cu1_rule.encode_sector(&label).unwrap())
-        .collect();
+    let cu1: Vec<SectorId> = [
+        CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(),
+        CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(),
+    ]
+    .into_iter()
+    .chain((1..=3).map(|q| CU1Irrep::new(HalfInt::from_doubled(q), 2).unwrap()))
+    .map(|label| cu1_rule.encode_sector(&label).unwrap())
+    .collect();
     assert_no_allocation(&cu1_rule, &cu1);
 }

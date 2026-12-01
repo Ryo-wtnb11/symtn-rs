@@ -97,11 +97,14 @@ fn u1_small_charges_interleave_by_sign() {
 fn cu1_ids_place_the_two_zero_charge_sectors_first() {
     let rule = CU1FusionRule::new();
     for (label, id) in [
-        (CU1Irrep::VACUUM, 0),
-        (CU1Irrep::PSEUDOSCALAR, 1),
-        (CU1Irrep::from_twice_charge(1), 2),
-        (CU1Irrep::from_twice_charge(2), 3),
-        (CU1Irrep::from_twice_charge(u32::MAX), u32::MAX as usize + 1),
+        (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
+        (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),
+        (CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 2),
+        (CU1Irrep::new(HalfInt::from_doubled(2), 2).unwrap(), 3),
+        (
+            CU1Irrep::new(HalfInt::from_doubled(u32::MAX), 2).unwrap(),
+            u32::MAX as usize + 1,
+        ),
     ] {
         assert_eq!(rule.encode_sector(&label), Ok(s(id)));
         assert_eq!(rule.decode_sector(s(id)), Ok(label));
@@ -156,9 +159,16 @@ fn lie_group_ids_are_graded_then_lexicographic_through_the_typed_path() {
 
 #[test]
 fn table_encode_rejection_names_the_rule() {
+    use fusion_symbols::category::FusionCategory;
     let fib = table_fibonacci();
-    assert_eq!(fib.encode_sector(&fib_object(1)), Ok(s(0)));
-    assert_eq!(fib.encode_sector(&fib_object(2)), Ok(s(1)));
+    assert_eq!(
+        fib.encode_sector(&fib.category().object_at(0).unwrap()),
+        Ok(s(0))
+    );
+    assert_eq!(
+        fib.encode_sector(&fib.category().object_at(1).unwrap()),
+        Ok(s(1))
+    );
     assert!(matches!(
         fib.encode_sector(&ising_object(3)),
         Err(FusionAlgebraError::UnrepresentableSectorLabel { rule, .. })

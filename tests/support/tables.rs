@@ -4,7 +4,9 @@
 
 use std::sync::OnceLock;
 
-use crate::sector_types::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode};
+use crate::sector_types::{
+    CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+};
 pub use crate::sector_types::{TableCategory, TableObject};
 
 pub type TableCategoryRule =
@@ -26,24 +28,32 @@ pub fn table_by_uuid(uuid: &str) -> TableCategoryRule {
     table_rule(TableCategory::by_uuid(uuid).unwrap())
 }
 
-/// The object with one-based AnyonWiki label `label` of `rule`'s table.
+/// The object with one-based AnyonWiki label `label` of `rule`'s table: the
+/// enumerated codec's id is the zero-based table position.
 pub fn table_object(rule: &TableCategoryRule, label: u16) -> TableObject {
-    rule.category().object(label).unwrap()
+    rule.decode_sector(SectorId::new(usize::from(label) - 1))
+        .unwrap()
+}
+
+/// The one-based AnyonWiki label of `object` in `rule`'s table.
+pub fn table_label(rule: &TableCategoryRule, object: &TableObject) -> u16 {
+    u16::try_from(rule.encode_sector(object).unwrap().id() + 1).unwrap()
 }
 
 /// Fibonacci's object `label`: `1` = 𝟙, `2` = τ.
 pub fn fib_object(label: u16) -> TableObject {
-    static FIB: OnceLock<TableCategory> = OnceLock::new();
-    FIB.get_or_init(TableCategory::fibonacci)
-        .object(label)
-        .unwrap()
+    static FIB: OnceLock<TableCategoryRule> = OnceLock::new();
+    table_object(FIB.get_or_init(table_fibonacci), label)
+}
+
+/// Fibonacci's label of `object`.
+pub fn fib_label(object: &TableObject) -> u16 {
+    static FIB: OnceLock<TableCategoryRule> = OnceLock::new();
+    table_label(FIB.get_or_init(table_fibonacci), object)
 }
 
 /// Ising's object `label`: `1` = 𝟙, `2` = ψ, `3` = σ.
 pub fn ising_object(label: u16) -> TableObject {
-    static ISING: OnceLock<TableCategory> = OnceLock::new();
-    ISING
-        .get_or_init(TableCategory::ising)
-        .object(label)
-        .unwrap()
+    static ISING: OnceLock<TableCategoryRule> = OnceLock::new();
+    table_object(ISING.get_or_init(table_ising), label)
 }

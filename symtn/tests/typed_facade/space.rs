@@ -13,7 +13,7 @@ fn tau_object() -> TableObject {
 }
 
 fn labels(sectors: &[TableObject]) -> Vec<u16> {
-    sectors.iter().map(|sector| sector.index()).collect()
+    sectors.iter().map(fib_label).collect()
 }
 
 #[test]
@@ -382,7 +382,7 @@ fn fibonacci_otimes_matches_the_nontrivial_tensorkit_fixture() {
 }
 
 fn fibonacci_matrix_entry(seed: f64, sector: &TableObject, row: usize, column: usize) -> Complex64 {
-    let channel = match sector.index() {
+    let channel = match fib_label(sector) {
         VACUUM => 0.0,
         TAU => 7.0,
         other => panic!("not a Fibonacci sector: {other:?}"),
@@ -441,7 +441,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     let warm = lhs.compose(engine, &rhs).unwrap();
     let expected: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&columns], |trees, indices| {
-            let inner = match trees.coupled().index() {
+            let inner = match fib_label(trees.coupled()) {
                 VACUUM => 2,
                 TAU => 3,
                 other => panic!("not a Fibonacci sector: {other:?}"),

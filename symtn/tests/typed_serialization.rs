@@ -1333,7 +1333,11 @@ impl TypedPersistenceCodec<FermionParityFusionRule> for FermionCodec {
         bytes: &[u8],
     ) -> Result<FermionParityIrrep, Self::Error> {
         match bytes {
-            [parity @ (0 | 1)] => Ok(FermionParityIrrep::new(*parity == 1)),
+            [parity @ (0 | 1)] => Ok(if *parity == 1 {
+                FermionParityIrrep::ODD
+            } else {
+                FermionParityIrrep::EVEN
+            }),
             _ => Err(CodecError::InvalidSector),
         }
     }

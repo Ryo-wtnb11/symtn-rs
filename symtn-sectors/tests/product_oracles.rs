@@ -408,8 +408,8 @@ mod generated {
         fn frobenius_schur_indicator(&self, a: &LieIrrep) -> Complex64 {
             self.group.frobenius_schur_indicator(a).into()
         }
-        fn twist(&self, a: &LieIrrep) -> Complex64 {
-            self.group.twist(a).into()
+        fn twist(&self, a: &LieIrrep) -> Result<Complex64, Self::Error> {
+            Ok(self.group.twist(a)?.into())
         }
         fn fusion<'a>(&'a self, a: &LieIrrep, b: &LieIrrep) -> Result<Self::Fusion<'a>, LieError> {
             self.group.fusion(a, b)
@@ -1192,7 +1192,7 @@ mod storage {
         type Scalar = f64;
         type FSymbol = Block<4>;
         type RSymbol = f64;
-        type Fusion<'a> = std::vec::IntoIter<u8>;
+        type Fusion<'a> = std::vec::IntoIter<(u8, u32)>;
         type Error = Infallible;
 
         fn fusion_style(&self) -> FusionStyle {
@@ -1219,19 +1219,19 @@ mod storage {
         fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
             1.0
         }
-        fn twist(&self, _: &u8) -> f64 {
-            1.0
+        fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+            Ok(1.0)
         }
         fn has_canonical_unit(&self) -> bool {
             self.1
         }
         fn fusion<'a>(&'a self, a: &u8, b: &u8) -> Result<Self::Fusion<'a>, Infallible> {
             Ok(if *a == 0 {
-                vec![*b]
+                vec![(*b, 1)]
             } else if *b == 0 {
-                vec![*a]
+                vec![(*a, 1)]
             } else {
-                vec![0, 1]
+                vec![(0, 1), (1, self.0)]
             }
             .into_iter())
         }
@@ -1446,7 +1446,7 @@ mod storage {
         type Scalar = f64;
         type FSymbol = Block<4>;
         type RSymbol = f64;
-        type Fusion<'a> = std::vec::IntoIter<u8>;
+        type Fusion<'a> = std::vec::IntoIter<(u8, u32)>;
         type Error = Infallible;
 
         fn fusion_style(&self) -> FusionStyle {
@@ -1473,8 +1473,8 @@ mod storage {
         fn frobenius_schur_indicator(&self, _: &u8) -> f64 {
             1.0
         }
-        fn twist(&self, _: &u8) -> f64 {
-            1.0
+        fn twist(&self, _: &u8) -> Result<f64, Self::Error> {
+            Ok(1.0)
         }
         fn has_canonical_unit(&self) -> bool {
             true
