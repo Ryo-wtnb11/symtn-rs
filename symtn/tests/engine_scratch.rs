@@ -346,6 +346,74 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
 
 /// Sets the engine's extension-store byte limit through tenferro's own
 /// procedure (the one `symtn::scratch` documents).
+/// One warm owned `permute` on `engine`: its caller-thread allocations of
+/// exactly the result's payload size, and the bytes of all the others.
+macro_rules! warm_owned_permute {
+    ($engine:expr, $x:expr, $out:expr) => {{
+        let out = $out;
+        let all = counting_alloc::measure(|| $x.permute($engine, &[0, 3], &[2, 1]).unwrap())
+            .1
+            .bytes;
+        let (_, payload) = counting_alloc::measure_matching(out..=out, || {
+            $x.permute($engine, &[0, 3], &[2, 1]).unwrap()
+        });
+        (payload.matched_calls, all - out as u64)
+    }};
+}
+
+#[test]
+fn warm_tree_transform_allocates_no_scratch() {
+    let _serial = counting_alloc::serial();
+    // What: a tree transform takes its staging and replay scratch from the
+    // engine it ran on before, at every engine width: a repeated `_into`
+    // allocates nothing, and a repeated owned transform allocates its one
+    // payload plus bytes that do not depend on the degeneracies (a pack
+    // buffer or converted coefficient would grow with them).
+    let setup = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    macro_rules! row {
+        ($leg:ident, $d:ty, $width:expr) => {{
+            let name = format!("{} {} width {}", stringify!($leg), stringify!($d), $width);
+            let mut engine = match $width {
+                1 => CpuEngine::serial(),
+                width => symtn_operations::host_pool::eager_test_engine(width),
+            };
+            let engine = &mut engine;
+            let tensor = |setup: &mut CpuEngine, base: usize| {
+                let (v, p) = ($leg(base), $leg(1));
+                TensorMap::<_, $d>::rand_with_seed(setup, &runtime, [&v, &p], [&p, &v], 7).unwrap()
+            };
+            let (small, large) = (tensor(setup, 2), tensor(setup, 5));
+            if $width > 1 {
+                symtn_operations::settle_movement_calibration(engine, |e| {
+                    large.permute(e, &[0, 3], &[2, 1]).unwrap();
+                });
+            }
+            let mut rest = Vec::new();
+            for x in [&small, &large] {
+                let mut dst = x.permute(engine, &[0, 3], &[2, 1]).unwrap();
+                let mut into = |engine: &mut CpuEngine| {
+                    x.permute_into(engine, &[0, 3], &[2, 1], Dest::overwrite(&mut dst))
+                        .unwrap()
+                };
+                into(engine);
+                let ((), cost) = counting_alloc::measure(|| into(engine));
+                assert_eq!((cost.calls, cost.bytes), (0, 0), "{name}: into");
+                let (payloads, other) = warm_owned_permute!(engine, x, payload_bytes(&dst));
+                assert_eq!(payloads, 1, "{name}: owned payload");
+                rest.push(other);
+            }
+            assert_eq!(rest[0], rest[1], "{name}: owned scratch");
+        }};
+    }
+    for width in [1, 3] {
+        row!(u1, f64, width);
+        row!(u1, Complex64, width);
+        row!(su2, f64, width);
+        row!(su2, Complex64, width);
+    }
+}
+
 fn set_byte_limit(engine: &mut CpuEngine, bytes: usize) {
     let mut store = engine.take_extension_caches();
     store.set_limits(

@@ -2,22 +2,20 @@ use super::*;
 use symtn_dense::Engine;
 
 /// The execution scratch of one operation (tree-transform and contraction
-/// lanes): built for staging or a serial transform and dropped when it returns,
-/// kept by a prepared workspace for its replays, or checked out of the caller's
-/// CPU engine for a multithreaded Host transform replay or eager contraction
-/// and checked back in ([`crate::scratch`]).
+/// lanes): kept by a prepared workspace for its replays, or checked out of the
+/// caller's CPU engine for an eager transform or contraction and checked back
+/// in ([`crate::scratch`]).
 /// It holds only the lanes the operation used (the first inline, any later
 /// one boxed; see [`Ctxs`]), structural state and scratch; the operation runs
 /// on the caller's engine.
 pub(crate) struct ContextLease(TensorExecutionContext);
 
-/// A replay or contraction lease, as the caller's CPU engine keeps it.
+/// A transform or contraction lease, as the caller's CPU engine keeps it.
 ///
 /// Why boxed: the context is about 9.7 KB inline, and checkout, check-in and
 /// every hand-off between them move the lease by value; inline, those moves
-/// cost more per small contraction than the warm lease saves
-/// (`reviews/symtn-2516-overhead.md`). Serial transforms keep a local context
-/// to avoid the box and extension-store access on that path.
+/// cost more per small operation than the warm lease saves. A warm engine
+/// allocates the box once, not per call.
 pub(crate) type EngineLease = Box<ContextLease>;
 
 // The engine's extension store keeps only `Send` values, and an engine lease
@@ -34,9 +32,9 @@ impl ContextLease {
     }
 
     /// The lease the caller's CPU engine keeps from an earlier eager
-    /// contraction or multithreaded Host replay, else a fresh one (one allocation,
-    /// its box). The engine
-    /// keeps an empty slot meanwhile, so a nested call builds its own.
+    /// transform or contraction, else a fresh one (one allocation, its box).
+    /// The engine keeps an empty slot meanwhile, so a nested call builds its
+    /// own.
     pub(crate) fn checkout(engine: &mut dyn Engine) -> EngineLease {
         symtn_dense::engine_slot::checkout::<EngineLease>(engine)
             .unwrap_or_else(|| Box::new(Self::new()))
@@ -47,6 +45,20 @@ impl ContextLease {
     /// limits next to every other entry, and drops it otherwise.
     pub(crate) fn checkin(self: EngineLease, engine: &mut dyn Engine) {
         symtn_dense::engine_slot::checkin(engine, self, Self::engine_charge);
+    }
+
+    /// Runs `f` on the lease of `engine` ([`Self::checkout`]) and checks the
+    /// lease back in when `f` returns, whatever it returns: an operation that
+    /// failed leaves only scratch behind, never results. A panic in `f` drops
+    /// the lease, and the next call builds a fresh one.
+    pub(crate) fn with_engine<T>(
+        engine: &mut dyn Engine,
+        f: impl FnOnce(&mut dyn Engine, &mut Self) -> T,
+    ) -> T {
+        let mut lease = Self::checkout(engine);
+        let result = f(engine, &mut lease);
+        lease.checkin(engine);
+        result
     }
 
     #[allow(
