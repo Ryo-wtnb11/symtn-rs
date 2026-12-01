@@ -758,7 +758,7 @@ fn cu1_typed_rank_three_permutation_pins_the_gauge_contract_and_recoupling_value
     let runtime = runtime();
     let rule = Arc::new(CU1FusionRule::new());
     assert!(!rule.has_trivial_associator_gauge());
-    let q = CU1Irrep::from_twice_charge(1);
+    let q = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
     let leg = GradedSpace::try_new(Arc::clone(&rule), [(q, 1)]).unwrap();
     let tensor: TensorMap<CU1FusionRule, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg, &leg], [&leg], |_, _| 1.0)

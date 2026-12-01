@@ -39,7 +39,7 @@ fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
 }
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, LieIrrep};
-use symtn::sector::{CU1FusionRule, CU1Irrep, SectorId};
+use symtn::sector::{CU1FusionRule, CU1Irrep, HalfInt, SectorId};
 use symtn::sector::{
     CanonicalUnitAdmission, CategoryAdapterError, CategoryCodec, CategoryFailure,
     CategoryOperation, CategoryRule, CheckedFusionAlgebra, FusionRule,
@@ -134,7 +134,7 @@ impl FusionCategory for ExternalZ3 {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = core::iter::Once<Z3Charge>;
+    type Fusion<'a> = core::iter::Once<(Z3Charge, u32)>;
     type Error = core::convert::Infallible;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -165,11 +165,11 @@ impl FusionCategory for ExternalZ3 {
             0.0
         }
     }
-    fn twist(&self, _: &Z3Charge) -> f64 {
-        1.0
+    fn twist(&self, _: &Z3Charge) -> Result<f64, Self::Error> {
+        Ok(1.0)
     }
     fn fusion<'a>(&'a self, a: &Z3Charge, b: &Z3Charge) -> Result<Self::Fusion<'a>, Self::Error> {
-        Ok(core::iter::once(Z3Charge((a.0 + b.0) % 3)))
+        Ok(core::iter::once((Z3Charge((a.0 + b.0) % 3), 1)))
     }
     fn nsymbol(&self, a: &Z3Charge, b: &Z3Charge, c: &Z3Charge) -> Result<u32, Self::Error> {
         Ok(u32::from((a.0 + b.0) % 3 == c.0))
@@ -392,7 +392,7 @@ impl FusionCategory for ExternalSu2 {
     fn frobenius_schur_indicator(&self, a: &LieIrrep) -> f64 {
         self.0.frobenius_schur_indicator(a)
     }
-    fn twist(&self, a: &LieIrrep) -> f64 {
+    fn twist(&self, a: &LieIrrep) -> Result<f64, Self::Error> {
         self.0.twist(a)
     }
     fn fusion<'a>(&'a self, a: &LieIrrep, b: &LieIrrep) -> Result<Self::Fusion<'a>, LieError> {
@@ -702,7 +702,7 @@ impl FusionCategory for PlanarTrivial {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = core::iter::Once<PlanarTrivialSector>;
+    type Fusion<'a> = core::iter::Once<(PlanarTrivialSector, u32)>;
     type Error = NoBraiding;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -726,15 +726,15 @@ impl FusionCategory for PlanarTrivial {
     fn frobenius_schur_indicator(&self, _: &PlanarTrivialSector) -> f64 {
         1.0
     }
-    fn twist(&self, _: &PlanarTrivialSector) -> f64 {
-        panic!("PlanarTrivial has no twist")
+    fn twist(&self, _: &PlanarTrivialSector) -> Result<f64, Self::Error> {
+        Err(NoBraiding)
     }
     fn fusion<'a>(
         &'a self,
         _: &PlanarTrivialSector,
         _: &PlanarTrivialSector,
     ) -> Result<Self::Fusion<'a>, NoBraiding> {
-        Ok(core::iter::once(PlanarTrivialSector))
+        Ok(core::iter::once((PlanarTrivialSector, 1)))
     }
     fn nsymbol(
         &self,
@@ -1384,7 +1384,7 @@ impl FusionCategory for PlanarZ2 {
     type Scalar = f64;
     type FSymbol = f64;
     type RSymbol = f64;
-    type Fusion<'a> = core::iter::Once<PlanarParity>;
+    type Fusion<'a> = core::iter::Once<(PlanarParity, u32)>;
     type Error = NoBraiding;
 
     fn fusion_style(&self) -> FusionStyle {
@@ -1411,15 +1411,15 @@ impl FusionCategory for PlanarZ2 {
     fn frobenius_schur_indicator(&self, _: &PlanarParity) -> f64 {
         1.0
     }
-    fn twist(&self, _: &PlanarParity) -> f64 {
-        panic!("PlanarZ2 has no twist")
+    fn twist(&self, _: &PlanarParity) -> Result<f64, Self::Error> {
+        Err(NoBraiding)
     }
     fn fusion<'a>(
         &'a self,
         a: &PlanarParity,
         b: &PlanarParity,
     ) -> Result<Self::Fusion<'a>, NoBraiding> {
-        Ok(core::iter::once(PlanarParity(a.0 ^ b.0)))
+        Ok(core::iter::once((PlanarParity(a.0 ^ b.0), 1)))
     }
     fn nsymbol(
         &self,

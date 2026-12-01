@@ -316,7 +316,11 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
     let sector = |parity: u8, charge: i32, twice_spin: usize| {
         TensorKitProductCodec::encode(
             TensorKitProductCodec::encode(
-                SectorId::from(FermionParityIrrep::new(parity == 1)),
+                SectorId::from(if parity == 1 {
+                    FermionParityIrrep::ODD
+                } else {
+                    FermionParityIrrep::EVEN
+                }),
                 SectorId::from(U1Irrep::new(charge).unwrap()),
             ),
             symtn_core::SectorId::new(twice_spin),

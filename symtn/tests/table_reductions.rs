@@ -68,7 +68,7 @@ fn check_closed_forms(
                 &runtime,
                 codomain,
                 domain,
-                |trees, index| entry(tag, trees, index),
+                |trees, index| entry(&rule, tag, trees, index),
             )
             .unwrap()
         };
@@ -77,7 +77,7 @@ fn check_closed_forms(
     let x = filled("x", vec![], vec![&v]);
     let y = filled("y", vec![&v], vec![]);
 
-    let weight = |trees: &BlockFusionTrees<TableObject>| d(trees.coupled().index());
+    let weight = |trees: &BlockFusionTrees<TableObject>| d(table_label(&rule, trees.coupled()));
     let (mut tr, mut inner) = (Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0));
     let (mut norm1, mut norm2, mut norminf) = (0.0_f64, 0.0_f64, 0.0_f64);
     let mut traced = 0;
@@ -281,7 +281,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
         GradedSpace::try_new(Arc::new(table_ising()), [(unit, 1), (psi, 1), (sigma, 2)]).unwrap();
     let t: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v, &v], |trees, index| {
-            entry("t", trees, index)
+            entry(v.provider(), "t", trees, index)
         })
         .unwrap();
 
@@ -314,7 +314,10 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
             if leg0 == sigma {
                 parent[0] = 1;
             }
-            assert_eq!(*block.get(&index).unwrap(), entry("t", &trees, &parent));
+            assert_eq!(
+                *block.get(&index).unwrap(),
+                entry(v.provider(), "t", &trees, &parent)
+            );
             seen += 1;
         }
     }
@@ -325,7 +328,7 @@ fn ising_unit_legs_restriction_and_diagonality_follow_the_hand_oracle() {
     assert!(symtn::expert::is_diagonal(engine, &identity, 0.0).unwrap());
     let full: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
-            entry("d", trees, index)
+            entry(v.provider(), "d", trees, index)
         })
         .unwrap();
     assert!(!symtn::expert::is_diagonal(engine, &full, 0.0).unwrap());
@@ -366,7 +369,7 @@ fn ising_compact_diagonal_agrees_with_its_dense_twin() {
     let dense = compact.materialize(engine).unwrap();
     let x: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&v], [&v], |trees, index| {
-            entry("x", trees, index)
+            entry(v.provider(), "x", trees, index)
         })
         .unwrap();
 

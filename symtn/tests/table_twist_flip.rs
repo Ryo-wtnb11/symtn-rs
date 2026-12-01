@@ -96,8 +96,9 @@ fn filled(
     domain: &[GradedSpace<TableCategoryRule>],
 ) -> Table {
     let engine = &mut symtn_dense::CpuEngine::serial();
+    let rule = codomain[0].provider();
     TensorMap::from_subblock_fn(engine, runtime, codomain, domain, |trees, index| {
-        entry(tag, trees, index)
+        entry(rule, tag, trees, index)
     })
     .unwrap()
 }
@@ -207,7 +208,9 @@ fn twist_scales_every_block_by_the_closed_form_theta() {
                 let uncoupled = [trees.codomain_uncoupled(), trees.domain_uncoupled()].concat();
                 let theta: Complex64 = legs
                     .iter()
-                    .map(|&leg| (category.theta)(uncoupled[leg].index()))
+                    .map(|&leg| {
+                        (category.theta)(table_label(category.v.provider(), &uncoupled[leg]))
+                    })
                     .product();
                 let factor = if inverse { theta.conj() } else { theta };
                 nontrivial |= factor.im.abs() > 0.1;
@@ -225,7 +228,7 @@ fn twist_scales_every_block_by_the_closed_form_theta() {
                     assert_close(
                         &format!("{} twist {inverse} {legs:?} {trees:?}", category.name),
                         *block.get(&index).unwrap(),
-                        entry("t", &trees, &index) * factor,
+                        entry(category.v.provider(), "t", &trees, &index) * factor,
                     );
                 }
             }
@@ -330,7 +333,12 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
             .map(|&sector| SectorSpectrum {
                 sector,
                 values: (0..category.v.degeneracy(&sector).unwrap())
-                    .map(|i| Complex64::new(1.0 + i as f64, 0.25 * f64::from(sector.index())))
+                    .map(|i| {
+                        Complex64::new(
+                            1.0 + i as f64,
+                            0.25 * f64::from(table_label(category.v.provider(), &sector)),
+                        )
+                    })
                     .collect(),
             })
             .collect::<Vec<_>>();
@@ -343,7 +351,9 @@ fn compact_diagonal_twist_scales_its_spectrum_by_complex_theta() {
                 assert!(twisted.dense_data().is_err(), "{what}: stays compact");
                 for (got, source) in twisted.diagview(engine).unwrap().iter().zip(&spectrum) {
                     assert_eq!(got.sector, source.sector);
-                    let theta = (category.theta)(source.sector.index()).powi(legs.len() as i32);
+                    let theta =
+                        (category.theta)(table_label(category.v.provider(), &source.sector))
+                            .powi(legs.len() as i32);
                     let factor = if inverse { theta.conj() } else { theta };
                     for (&x, &y) in got.values.iter().zip(&source.values) {
                         assert_close(&what, x, y * factor);

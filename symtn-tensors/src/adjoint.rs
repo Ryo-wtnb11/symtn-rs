@@ -666,7 +666,11 @@ mod cache_tests {
     fn triple_sector(parity: u8, charge: i32, twice_spin: usize) -> SectorId {
         TensorKitProductCodec::encode(
             TensorKitProductCodec::encode(
-                SectorId::from(FermionParityIrrep::new(parity == 1)),
+                SectorId::from(if parity == 1 {
+                    FermionParityIrrep::ODD
+                } else {
+                    FermionParityIrrep::EVEN
+                }),
                 SectorId::from(U1Irrep::new(charge).unwrap()),
             ),
             symtn_core::SectorId::new(twice_spin),

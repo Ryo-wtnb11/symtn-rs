@@ -36,7 +36,11 @@ fn constructor_global_form_matrix_and_all_codec_routes() {
             vec![0, 1, 0],
             vec![vec![1, 0, 0]],
         ),
-        (GroupId::psu(3).unwrap(), vec![1, 1], vec![vec![1, 0]]),
+        (
+            GroupId::su_quotient(3, 3).unwrap(),
+            vec![1, 1],
+            vec![vec![1, 0]],
+        ),
         (GroupId::sp(4).unwrap(), vec![1, 0], vec![]),
         (GroupId::psp(4).unwrap(), vec![0, 1], vec![vec![1, 0]]),
         (GroupId::spin(5).unwrap(), vec![0, 1], vec![]),
@@ -44,7 +48,7 @@ fn constructor_global_form_matrix_and_all_codec_routes() {
         (GroupId::pso(5).unwrap(), vec![1, 0], vec![vec![0, 1]]),
         (GroupId::so(3).unwrap(), vec![2], vec![vec![1]]),
         (GroupId::psp(2).unwrap(), vec![2], vec![vec![1]]),
-        (GroupId::psu(2).unwrap(), vec![2], vec![vec![1]]),
+        (GroupId::su_quotient(2, 2).unwrap(), vec![2], vec![vec![1]]),
         (
             GroupId::so(6).unwrap(),
             vec![1, 0, 0],
@@ -406,7 +410,7 @@ fn codec_holes_width_foreign_objects_and_full_group_identity() {
             Err(LieGroupFusionRuleError::UnrepresentableLabel { .. })
         ));
     }
-    let quotient = rule(GroupId::psu(2).unwrap());
+    let quotient = rule(GroupId::su_quotient(2, 2).unwrap());
     assert_eq!(
         quotient.encode_irrep_with_charges(&[2], &[]).unwrap(),
         SectorId::new(2)
@@ -879,8 +883,11 @@ fn multi_factor_and_torus_queries_forward_to_fusion_symbols() {
             );
             for &b in &sectors {
                 let ob = object(b);
-                let mut expected: Vec<_> =
-                    fs.fusion(&oa, &ob).unwrap().map(|c| labels(&c)).collect();
+                let mut expected: Vec<_> = fs
+                    .fusion(&oa, &ob)
+                    .unwrap()
+                    .map(|(c, _)| labels(&c))
+                    .collect();
                 expected.sort();
                 let channels = r.try_fusion_channels(a, b).unwrap();
                 let mut decoded: Vec<_> = channels

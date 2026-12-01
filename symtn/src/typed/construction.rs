@@ -93,15 +93,18 @@ where
     ///
     /// ```compile_fail
     /// use std::sync::Arc;
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+    /// use symtn::sector::{
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     TableCategory,
+    /// };
     /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
     /// use symtn::typed::{GradedSpace, Runtime, TensorMap};
     /// let runtime = Runtime::new();
     /// # let engine = &mut symtn::typed::CpuEngine::serial();
     /// let category = TableCategory::fibonacci();
-    /// let tau_label = category.object(2).unwrap();
     /// let rule: Table =
     ///     CategoryRule::try_new(category, EnumeratedCodec::new()).unwrap();
+    /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();
     /// let tau = GradedSpace::try_new(
     ///     Arc::new(rule),
     ///     [(tau_label, 1)],

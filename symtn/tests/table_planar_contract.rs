@@ -124,7 +124,7 @@ impl Case {
             &self.runtime,
             vec![v; codomain],
             vec![v; domain],
-            |t, i| entry(tag, t, i),
+            |t, i| entry(self.v.provider(), tag, t, i),
         )
         .unwrap()
     }
@@ -137,7 +137,7 @@ impl Case {
             &self.runtime,
             &like.codomain(),
             &like.domain(),
-            |t, i| entry(tag, t, i),
+            |t, i| entry(self.v.provider(), tag, t, i),
         )
         .unwrap()
     }

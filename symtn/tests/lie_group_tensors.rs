@@ -29,7 +29,11 @@ fn graded_space_preserves_typed_global_form_rejections() {
             vec![0, 1, 0],
             vec![vec![1, 0, 0]],
         ),
-        (GroupId::psu(3).unwrap(), vec![1, 1], vec![vec![1, 0]]),
+        (
+            GroupId::su_quotient(3, 3).unwrap(),
+            vec![1, 1],
+            vec![vec![1, 0]],
+        ),
         (GroupId::sp(4).unwrap(), vec![1, 0], vec![]),
         (GroupId::psp(4).unwrap(), vec![0, 1], vec![vec![1, 0]]),
         (GroupId::spin(5).unwrap(), vec![0, 1], vec![]),
@@ -37,7 +41,7 @@ fn graded_space_preserves_typed_global_form_rejections() {
         (GroupId::pso(5).unwrap(), vec![1, 0], vec![vec![0, 1]]),
         (GroupId::so(3).unwrap(), vec![2], vec![vec![1]]),
         (GroupId::psp(2).unwrap(), vec![2], vec![vec![1]]),
-        (GroupId::psu(2).unwrap(), vec![2], vec![vec![1]]),
+        (GroupId::su_quotient(2, 2).unwrap(), vec![2], vec![vec![1]]),
         (
             GroupId::so(6).unwrap(),
             vec![1, 0, 0],

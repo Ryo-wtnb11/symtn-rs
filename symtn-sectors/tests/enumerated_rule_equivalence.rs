@@ -5,11 +5,14 @@
 //! Why recorded values rather than an independent oracle: this is a
 //! representation change with no intended semantic change, so the contract is
 //! bitwise agreement with the previous rules. The values were recorded from
-//! those rules; the suite goes once the SU(2) rule is migrated as well.
+//! those rules, except CU(1)'s `1/√d`, A and B, recorded from fusion-symbols'
+//! exact values rounded once; the suite goes once the SU(2) rule is migrated
+//! as well.
 
 use symtn_sectors::{
     CU1FusionRule, CU1Irrep, CheckedFusionAlgebra, FermionParityFusionRule, FermionParityIrrep,
-    FusionRule, MultiplicityFreeRigidSymbols, SectorCodec, SectorId, ZNFusionRule, ZNIrrep,
+    FusionRule, HalfInt, MultiplicityFreeRigidSymbols, SectorCodec, SectorId, ZNFusionRule,
+    ZNIrrep,
 };
 
 /// FNV-1a 64 over a stream of words.
@@ -129,10 +132,10 @@ znmax symbols [bda4cf873c3e01e4, 3e7d900a672e2a78, 3e7d900a672e2a78, 3e7d900a672
 fz2 unary Unique Fermionic true v0|0:d0 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 t3ff0000000000000 fs3ff0000000000000 k[0]|1:d1 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 tbff0000000000000 fs3ff0000000000000 k[1]
 fz2 channels |0x0=[0]|0x1=[1]|1x0=[1]|1x1=[0]
 fz2 symbols [7208d241c34e0fa5, 6c93f89768a12125, b76949cd1b2617a5, b76949cd1b2617a5, 71ea9aba57cb7325]
-cu1 unary Simple Bosonic false v0|0:d0 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 t3ff0000000000000 fs3ff0000000000000 k[0]|1:d1 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 t3ff0000000000000 fs3ff0000000000000 k[1]|2:d2 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[2]|3:d3 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[3]|4:d4 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[4]|5:d5 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[5]|6:d6 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[6]
+cu1 unary Simple Bosonic false v0|0:d0 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 t3ff0000000000000 fs3ff0000000000000 k[0]|1:d1 3ff0000000000000 3ff0000000000000 3ff0000000000000 3ff0000000000000 t3ff0000000000000 fs3ff0000000000000 k[1]|2:d2 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[2]|3:d3 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[3]|4:d4 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[4]|5:d5 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[5]|6:d6 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[6]
 cu1 channels |0x0=[0]|0x1=[1]|0x2=[2]|0x3=[3]|0x4=[4]|0x5=[5]|0x6=[6]|1x0=[1]|1x1=[0]|1x2=[2]|1x3=[3]|1x4=[4]|1x5=[5]|1x6=[6]|2x0=[2]|2x1=[2]|2x2=[0, 1, 3]|2x3=[2, 4]|2x4=[3, 5]|2x5=[4, 6]|2x6=[5, 7]|3x0=[3]|3x1=[3]|3x2=[2, 4]|3x3=[0, 1, 5]|3x4=[2, 6]|3x5=[3, 7]|3x6=[4, 8]|4x0=[4]|4x1=[4]|4x2=[3, 5]|4x3=[2, 6]|4x4=[0, 1, 7]|4x5=[2, 8]|4x6=[3, 9]|5x0=[5]|5x1=[5]|5x2=[4, 6]|5x3=[3, 7]|5x4=[2, 8]|5x5=[0, 1, 9]|5x6=[2, 10]|6x0=[6]|6x1=[6]|6x2=[5, 7]|6x3=[4, 8]|6x4=[3, 9]|6x5=[2, 10]|6x6=[0, 1, 11]
-cu1 symbols [791ac13a13029325, 95da423ca53de425, b5284d578b497205, 91324f2019764505, bc62c3935d04fed]
-cu1wide unary Simple Bosonic false v0|2147483649:d2147483649 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[2147483649]|4294967295:d4294967295 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcc t3ff0000000000000 fs3ff0000000000000 k[4294967295]
+cu1 symbols [791ac13a13029325, 95da423ca53de425, d3406cd43b2ad4a5, 6ff4beca092caea5, bc62c3935d04fed]
+cu1wide unary Simple Bosonic false v0|2147483649:d2147483649 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[2147483649]|4294967295:d4294967295 4000000000000000 3fe0000000000000 3ff6a09e667f3bcd 3fe6a09e667f3bcd t3ff0000000000000 fs3ff0000000000000 k[4294967295]
 cu1wide channels |2147483648x2147483648=[0, 1, 4294967295]
 "#;
 
@@ -176,10 +179,13 @@ fn fusion_symbols_labels_encode_to_the_recorded_ids() {
     assert_eq!(fz2.encode_sector(&FermionParityIrrep::ODD), Ok(s(1)));
     let cu1 = CU1FusionRule::new();
     for (label, id) in [
-        (CU1Irrep::VACUUM, 0),
-        (CU1Irrep::PSEUDOSCALAR, 1),
-        (CU1Irrep::from_twice_charge(1), 2),
-        (CU1Irrep::from_twice_charge(u32::MAX - 1), u32::MAX as usize),
+        (CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap(), 0),
+        (CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1),
+        (CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(), 2),
+        (
+            CU1Irrep::new(HalfInt::from_doubled(u32::MAX - 1), 2).unwrap(),
+            u32::MAX as usize,
+        ),
     ] {
         assert_eq!(cu1.encode_sector(&label), Ok(s(id)));
         assert_eq!(cu1.decode_sector(s(id)), Ok(label));

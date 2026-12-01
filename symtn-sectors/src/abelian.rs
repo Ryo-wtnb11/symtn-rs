@@ -178,7 +178,7 @@ impl AdapterAccess for U1FusionRule {
         &U1_IDENTITY
     }
     fn vacuum_id(&self) -> SectorId {
-        SectorId::from(U1Irrep::UNIT)
+        SectorId::from(U1.unit())
     }
 }
 

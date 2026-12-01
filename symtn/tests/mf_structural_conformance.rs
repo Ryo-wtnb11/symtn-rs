@@ -8,7 +8,7 @@ use std::sync::Arc;
 use symtn::typed::{ContractSpec, Direction, Duality, Side};
 
 use symtn::sector::{
-    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, ProductSector,
+    CU1FusionRule, CU1Irrep, FermionParityFusionRule, FermionParityIrrep, HalfInt, ProductSector,
     U1FusionRule, U1Irrep, ZNFusionRule,
 };
 use symtn::typed::{Complex64, GradedSpace, TensorMap};
@@ -325,7 +325,7 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = host_runtime();
     let provider = Arc::new(CU1FusionRule::new());
-    let charged = CU1Irrep::from_twice_charge(1);
+    let charged = CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap();
     let leg = GradedSpace::try_new(Arc::clone(&provider), [(charged, 1)]).unwrap();
     let source: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, _| {
@@ -372,8 +372,11 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
             .unwrap(),
         source.dense_data().unwrap()
     );
-    let pseudo =
-        GradedSpace::try_new(Arc::clone(&provider), [(CU1Irrep::PSEUDOSCALAR, 1)]).unwrap();
+    let pseudo = GradedSpace::try_new(
+        Arc::clone(&provider),
+        [(CU1Irrep::new(HalfInt::from_doubled(0), 1).unwrap(), 1)],
+    )
+    .unwrap();
     let braid_source: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &leg], [&pseudo], |_, _| 1.0).unwrap();
     let permuted = braid_source.permute(engine, &[1, 0], &[2]).unwrap();
@@ -393,7 +396,8 @@ fn cu1_charged_structural_paths_keep_the_original_arc() {
         .codomain()
         .into_iter()
         .chain(inserted.domain())
-        .any(|leg| leg.sectors().unwrap() == vec![CU1Irrep::VACUUM]));
+        .any(|leg| leg.sectors().unwrap()
+            == vec![CU1Irrep::new(HalfInt::from_doubled(0), 0).unwrap()]));
 }
 
 #[test]
@@ -544,7 +548,11 @@ fn covered_builtin_multiplicity_free_providers_have_cat_and_absorb_execution() {
         ZNFusionRule::new(3).unwrap(),
         ZNIrrep::new(1, 3).unwrap()
     );
-    check!(engine, CU1FusionRule::new(), CU1Irrep::from_twice_charge(1));
+    check!(
+        engine,
+        CU1FusionRule::new(),
+        CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap()
+    );
     check!(
         engine,
         FermionParityFusionRule::new(),
@@ -641,7 +649,7 @@ fn zn3_and_cu1_arithmetic_contraction_and_reductions_have_scalar_oracles() {
     check!(
         engine,
         CU1FusionRule::new(),
-        CU1Irrep::from_twice_charge(1),
+        CU1Irrep::new(HalfInt::from_doubled(1), 2).unwrap(),
         2.0
     );
 

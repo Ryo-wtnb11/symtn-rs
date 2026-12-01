@@ -1198,7 +1198,8 @@ pub(crate) mod forward {
         let outcomes = rule
             .category()
             .fusion(&a, &b)
-            .map_err(provider(rule, [left, right]))?;
+            .map_err(provider(rule, [left, right]))?
+            .map(|(outcome, _)| outcome);
         rule.codec()
             .encode_channels(rule.category(), rule.identity(), [left, right], outcomes)
     }
@@ -1268,7 +1269,9 @@ pub(crate) mod forward {
     ) -> Result<Value<A>, Error<A>> {
         let object = member(rule, sector)?;
         require_braiding(rule, &[sector])?;
-        Ok(rule.category().twist(&object))
+        rule.category()
+            .twist(&object)
+            .map_err(provider(rule, [sector]))
     }
 
     /// The one logical entry of a multiplicity-free block, without allocating.

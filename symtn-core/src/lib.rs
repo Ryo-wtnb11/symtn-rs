@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock, Weak};
 #[cfg(test)]
 use symtn_core as sector_types;
 #[cfg(test)]
-#[path = "../../tests/support/tables.rs"]
+#[path = "../../tests/support/table_rules.rs"]
 mod tables;
 
 #[cfg(test)]
@@ -36,7 +36,7 @@ pub use symtn_sectors::{
     CheckedCanonicalUnitFusionRule, CheckedFusionAlgebra, CheckedGenericFusion,
     CheckedGenericPivotal, CheckedGenericRigidSymbols, CoupledSectorFold, CoupledSectorFoldBuilder,
     EnumeratedCodec, FermionParityFusionRule, FermionParityIrrep, FusionAlgebraError, FusionRule,
-    FusionStyleKind, GenericFArray, GenericRMatrix, InfallibleGeneric,
+    FusionStyleKind, GenericFArray, GenericRMatrix, HalfInt, InfallibleGeneric,
     MultiplicityFreeAdmissionMode, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
     MultiplicityFreeRigidSymbols, PhysicalBasisError, PhysicalFusionBasis, ProductAdmission,
     ProductFusionRule, ProductFusionRuleError, ProductSector, ProductSectorCodec,

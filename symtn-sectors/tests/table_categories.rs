@@ -16,7 +16,7 @@ use symtn_sectors::{
     MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, SectorCodec, SectorId,
 };
 
-use crate::tables::{ising_object, table_by_uuid, table_ising, table_object, TableCategoryRule};
+use crate::tables::{ising_object, table_by_uuid, table_ising, TableCategoryRule};
 
 /// Rep(S₃), `anyonwiki_code [3,1,0,2,2,0,1]`: fusion only, non-Abelian.
 const REP_S3: &str = "37fa4e9c-97c6-11f1-8ce9-19309dfc597c";
@@ -105,11 +105,14 @@ fn codec_round_trips_and_rejects_objects_of_another_table() {
     assert_eq!(rep_s3.vacuum(), SectorId::new(0));
     assert_eq!(
         rep_s3.decode_sector(rep_s3.vacuum()),
-        Ok(table_object(&rep_s3, 1))
+        Ok(rep_s3.category().unit())
     );
     for sector in ids(&rep_s3) {
         let label = rep_s3.decode_sector(sector).unwrap();
-        assert_eq!(usize::from(label.index()), sector.id() + 1);
+        assert_eq!(
+            rep_s3.category().object_index(&label),
+            Ok(sector.id() as u64)
+        );
         assert_eq!(rep_s3.encode_sector(&label), Ok(sector));
         for right in ids(&rep_s3) {
             for coupled in rep_s3.fusion_channels(sector, right) {

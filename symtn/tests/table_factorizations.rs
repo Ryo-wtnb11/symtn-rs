@@ -86,7 +86,12 @@ fn degeneracies(leg: &GradedSpace<TableCategoryRule>) -> Vec<(u16, usize)> {
     leg.sectors()
         .unwrap()
         .into_iter()
-        .map(|sector| (sector.index(), leg.degeneracy(&sector).unwrap()))
+        .map(|sector| {
+            (
+                table_label(leg.provider(), &sector),
+                leg.degeneracy(&sector).unwrap(),
+            )
+        })
         .filter(|&(_, n)| n > 0)
         .collect()
 }
@@ -158,7 +163,7 @@ impl Case {
             &self.runtime,
             vec![v; codomain],
             vec![v; domain],
-            |trees, index| entry(tag, trees, index),
+            |trees, index| entry(v.provider(), tag, trees, index),
         )
         .unwrap()
     }
@@ -172,7 +177,8 @@ impl Case {
         spectra
             .iter()
             .map(|entry| {
-                entry.values.iter().map(|&x| f(x)).sum::<S>() * (self.dim)(entry.sector.index())
+                entry.values.iter().map(|&x| f(x)).sum::<S>()
+                    * (self.dim)(table_label(self.v.provider(), &entry.sector))
             })
             .sum()
     }
@@ -181,7 +187,12 @@ impl Case {
     fn assert_pair_blocks<V>(&self, what: &str, spectra: &[SectorSpectrum<TableObject, V>]) {
         let sizes: Vec<(u16, usize)> = spectra
             .iter()
-            .map(|entry| (entry.sector.index(), entry.values.len()))
+            .map(|entry| {
+                (
+                    table_label(self.v.provider(), &entry.sector),
+                    entry.values.len(),
+                )
+            })
             .collect();
         assert_eq!(sizes, self.pair_blocks, "{what}: block sizes");
     }
@@ -299,7 +310,7 @@ fn assert_rank_nullity(
         .map(|&(label, states)| {
             let rank = spectra
                 .iter()
-                .filter(|entry| entry.sector.index() == label)
+                .filter(|entry| table_label(case.v.provider(), &entry.sector) == label)
                 .flat_map(|entry| entry.values.iter())
                 .filter(|&&s| s > 1.0e-12 * largest)
                 .count();
@@ -550,7 +561,12 @@ fn truncate_by_hand(
 ) -> (Vec<(u16, usize)>, f64) {
     let mut flat: Vec<(f64, u16)> = spectra
         .iter()
-        .flat_map(|entry| entry.values.iter().map(|&s| (s, entry.sector.index())))
+        .flat_map(|entry| {
+            entry
+                .values
+                .iter()
+                .map(|&s| (s, table_label(case.v.provider(), &entry.sector)))
+        })
         .collect();
     flat.sort_by(|x, y| y.0.total_cmp(&x.0));
     let d = |label: u16| (case.dim)(label);
@@ -901,7 +917,10 @@ fn projector_chain(runtime: &Runtime, w: &GradedSpace<TableCategoryRule>, length
     // AnyonWiki label 1 is every table's unit.
     let projector: Table =
         TensorMap::from_subblock_fn(engine, runtime, [w, w], [w, w], |trees, _| {
-            Complex64::new((trees.coupled().index() == 1) as u8 as f64, 0.0)
+            Complex64::new(
+                (table_label(w.provider(), trees.coupled()) == 1) as u8 as f64,
+                0.0,
+            )
         })
         .unwrap();
     let identity = |engine: &mut dyn Engine, n: usize| -> Table {
@@ -1050,7 +1069,7 @@ fn golden_chain_spectra_match_the_fusion_path_hamiltonian() {
         if let Some((_, want)) = tensorkit.iter().find(|(l, _)| *l == length) {
             let got: Vec<(u16, &[f64])> = built
                 .iter()
-                .map(|entry| (entry.sector.index(), entry.values.as_slice()))
+                .map(|entry| (fib_label(&entry.sector), entry.values.as_slice()))
                 .collect();
             assert_eq!(got.len(), want.len(), "L = {length}");
             for ((label, values), (want_label, want)) in got.iter().zip(want.iter()) {
@@ -1107,7 +1126,12 @@ fn ising_sigma_chain_matches_free_fermions() {
         let closed_form = free_fermion_spectrum(length);
         let got: Vec<(u16, &[f64])> = built
             .iter()
-            .map(|entry| (entry.sector.index(), entry.values.as_slice()))
+            .map(|entry| {
+                (
+                    table_label(sigma.provider(), &entry.sector),
+                    entry.values.as_slice(),
+                )
+            })
             .collect();
         assert_eq!(got.len(), closed_form.len(), "{quantity}");
         for ((label, values), (want_label, want)) in got.iter().zip(&closed_form) {

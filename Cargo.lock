@@ -451,16 +451,17 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "fusion-symbols"
-version = "0.11.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b7738b6afda981e2cc166accfabb6c6f6e52cbc741b155f76cf3be9abfbf61f"
+checksum = "994c819adb592d3f878e18b92e04366d2dcccd2190a1f27efed6eb87c8f4493f"
 dependencies = [
  "malachite-base",
  "malachite-nz",
  "malachite-q",
  "num-complex",
  "num-traits",
- "quick_cache",
+ "seize",
+ "threadteam",
 ]
 
 [[package]]
@@ -969,7 +970,6 @@ checksum = "403c1a912fec895cafb223201e368234842acb9220aaf08ab042ae89ba5f135c"
 dependencies = [
  "crossbeam-utils",
  "equivalent",
- "foldhash 0.2.0",
  "hashbrown 0.17.1",
 ]
 
@@ -1122,6 +1122,12 @@ name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
+
+[[package]]
+name = "seize"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b55fb86dfd3a2f5f76ea78310a88f96c4ea21a3031f8d212443d56123fd0521"
 
 [[package]]
 name = "seq-macro"

@@ -737,18 +737,21 @@ where
     ///
     /// ```
     /// use std::sync::Arc;
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+    /// use symtn::sector::{
+    ///     CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, SectorCodec, SectorId,
+    ///     TableCategory,
+    /// };
     /// use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
     ///
     /// let engine = &mut symtn::typed::CpuEngine::serial();
     /// let runtime = Runtime::new();
     /// let category = TableCategory::fibonacci();
-    /// let tau_label = category.object(2).unwrap();
     /// let rule = CategoryRule::try_new(
     ///     category,
     ///     EnumeratedCodec::<MultiplicityFreeAdmissionMode>::new(),
     /// )
     /// .unwrap();
+    /// let tau_label = rule.decode_sector(SectorId::new(1)).unwrap();
     /// let tau = GradedSpace::try_new(
     ///     Arc::new(rule),
     ///     [(tau_label, 1)],
