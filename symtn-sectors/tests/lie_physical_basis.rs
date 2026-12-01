@@ -300,3 +300,27 @@ fn spins_beyond_the_i32_projection_range_are_unsupported() {
         Err(PhysicalBasisError::Unsupported { sector: beyond })
     );
 }
+
+#[test]
+fn carriers_beyond_the_u32_block_axis_are_unsupported() {
+    // Spin(4) carriers are (dj1 + 1)(dj2 + 1): 65535 * 65537 = u32::MAX is
+    // the last supported one, 65536 * 65537 the first refused.
+    let rule = rule(GroupId::spin(4).unwrap());
+    let last = rule
+        .encode_irrep_with_charges(&[65534, 65536], &[])
+        .unwrap();
+    let beyond = rule
+        .encode_irrep_with_charges(&[65535, 65536], &[])
+        .unwrap();
+    assert_eq!(rule.try_carrier_dimension(last), Ok(u32::MAX as usize));
+    assert_eq!(
+        rule.try_carrier_dimension(beyond),
+        Err(PhysicalBasisError::Unsupported { sector: beyond })
+    );
+    // The vertex is admitted; the basis is refused before any CGC block.
+    assert_eq!(rule.try_nsymbol(beyond, rule.vacuum(), beyond), Ok(1));
+    assert_eq!(
+        rule.try_fusion_tensor_element(beyond, rule.vacuum(), beyond, 0, 0, 0, 0),
+        Err(PhysicalBasisError::Unsupported { sector: beyond })
+    );
+}

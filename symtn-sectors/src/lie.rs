@@ -1099,10 +1099,12 @@ crate::category_rule::multiplicity_free_adapter_impls!(
 /// ([`GroupRepresentations::cgc`]), whose composite entries are the exact
 /// product of the factors' entries rounded once, after symtn checks
 /// admission, multiplicity and carrier indices. The block is fusion-symbols'
-/// cached channel; a failure to produce it is the rule's `CategoryFailure`.
+/// cached channel, so the first element of a channel generates and caches
+/// the whole block; a failure to produce it is the rule's `CategoryFailure`.
 /// A sector with a doubled spin beyond `i32` (fusion-symbols' projection
-/// range) or a carrier dimension beyond `usize` returns
-/// [`PhysicalBasisError::Unsupported`].
+/// range) or a carrier dimension beyond `u32::MAX` (the largest axis of a
+/// fusion-symbols CGC block) returns [`PhysicalBasisError::Unsupported`],
+/// before any block is requested.
 impl PhysicalFusionBasis for LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
     type Scalar = f64;
     type Error = PhysicalBasisError<std::convert::Infallible>;
@@ -1177,6 +1179,8 @@ impl LieGroupFusionRule<MultiplicityFreeAdmissionMode> {
 /// Product of the rank-one carrier dimensions `dj + 1`. Why per Dynkin label:
 /// multiplicity-free admission leaves only rank-one simple factors (D2 as two
 /// A1) and tori, so every Dynkin label is one SU(2) factor.
+/// Why not up to `usize`: fusion-symbols indexes a CGC axis by `u32`, so a
+/// larger carrier has no block to read.
 fn carrier_dimension(
     sector: SectorId,
     irrep: &LieIrrep,
@@ -1187,6 +1191,7 @@ fn carrier_dimension(
             let dj = i32::try_from(dj).ok()?;
             dimension.checked_mul(usize::try_from(dj).ok()?.checked_add(1)?)
         })
+        .filter(|&dimension| u32::try_from(dimension).is_ok())
         .ok_or(PhysicalBasisError::Unsupported { sector })
 }
 

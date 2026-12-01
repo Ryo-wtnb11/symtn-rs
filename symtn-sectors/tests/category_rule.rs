@@ -1363,83 +1363,76 @@ fn adapter_n_query_budgets_cover_leaf_and_both_product_nestings() {
         query();
         STORAGE_N_CALLS.with(std::cell::Cell::get)
     }
-    fn check<C>(category: C, id: SectorId, expected: [usize; 4])
+    /// The N queries of F, R, A and B at `id`, the same in both modes.
+    fn counts<C>(category: C, id: SectorId) -> [usize; 4]
     where
         C: FusionCategory<Scalar = f64> + Send + Sync + 'static,
         C::Error: Send + Sync + 'static,
     {
         let generic = cg(category.clone());
         let scalar = mf(category);
-        assert_eq!(
-            [
-                count(|| {
-                    assert_eq!(
-                        generic
-                            .try_f_symbol_generic(id, id, id, id, id, id)
-                            .unwrap()
-                            .data(),
-                        &[1.0]
-                    );
-                }),
-                count(|| {
-                    assert_eq!(
-                        generic.try_r_symbol_generic(id, id, id).unwrap().data(),
-                        &[1.0]
-                    );
-                }),
-                count(|| {
-                    assert_eq!(
-                        generic.try_a_symbol_generic(id, id, id).unwrap().data(),
-                        &[1.0]
-                    );
-                }),
-                count(|| {
-                    assert_eq!(
-                        generic.try_b_symbol_generic(id, id, id).unwrap().data(),
-                        &[1.0]
-                    );
-                }),
-            ],
-            expected
-        );
-        assert_eq!(
-            [
-                count(|| {
-                    assert_eq!(scalar.f_symbol_scalar(id, id, id, id, id, id), 1.0);
-                }),
-                count(|| {
-                    assert_eq!(scalar.r_symbol_scalar(id, id, id), 1.0);
-                }),
-                count(|| {
-                    assert_eq!(scalar.a_symbol_scalar(id, id, id), 1.0);
-                }),
-                count(|| {
-                    assert_eq!(scalar.b_symbol_scalar(id, id, id), 1.0);
-                }),
-            ],
-            expected
-        );
+        let generic_counts = [
+            count(|| {
+                assert_eq!(
+                    generic
+                        .try_f_symbol_generic(id, id, id, id, id, id)
+                        .unwrap()
+                        .data(),
+                    &[1.0]
+                );
+            }),
+            count(|| {
+                assert_eq!(
+                    generic.try_r_symbol_generic(id, id, id).unwrap().data(),
+                    &[1.0]
+                );
+            }),
+            count(|| {
+                assert_eq!(
+                    generic.try_a_symbol_generic(id, id, id).unwrap().data(),
+                    &[1.0]
+                );
+            }),
+            count(|| {
+                assert_eq!(
+                    generic.try_b_symbol_generic(id, id, id).unwrap().data(),
+                    &[1.0]
+                );
+            }),
+        ];
+        let scalar_counts = [
+            count(|| {
+                assert_eq!(scalar.f_symbol_scalar(id, id, id, id, id, id), 1.0);
+            }),
+            count(|| {
+                assert_eq!(scalar.r_symbol_scalar(id, id, id), 1.0);
+            }),
+            count(|| {
+                assert_eq!(scalar.a_symbol_scalar(id, id, id), 1.0);
+            }),
+            count(|| {
+                assert_eq!(scalar.b_symbol_scalar(id, id, id), 1.0);
+            }),
+        ];
+        assert_eq!(generic_counts, scalar_counts);
+        generic_counts
     }
     let leaf = StorageProbe::new(1, &[1.0]);
-    check(leaf.clone(), s(1), [4, 2, 3, 3]);
-    // fs checks product construction and leaf outputs; the adapter adds one
-    // logical-axis pass. Nesting does not multiply the number of leaf queries.
-    check(
-        fusion_symbols::product::Product::new((
-            fusion_symbols::product::Product::new((leaf.clone(), leaf.clone())),
-            leaf.clone(),
-        )),
-        s(7),
-        [24, 12, 15, 15],
-    );
-    check(
-        fusion_symbols::product::Product::new((
-            leaf.clone(),
-            fusion_symbols::product::Product::new((leaf.clone(), leaf)),
-        )),
-        s(7),
-        [24, 12, 15, 15],
-    );
+    // Over a leaf the adapter reads each vertex's N once: four for F, two
+    // for R, three for A and B.
+    assert_eq!(counts(leaf.clone(), s(1)), [4, 2, 3, 3]);
+    // Over a product the count includes fusion-symbols' own factor queries,
+    // so only the adapter's promise is asserted: nesting the same factors
+    // differently does not change the number of leaf queries.
+    let left_nested = fusion_symbols::product::Product::new((
+        fusion_symbols::product::Product::new((leaf.clone(), leaf.clone())),
+        leaf.clone(),
+    ));
+    let right_nested = fusion_symbols::product::Product::new((
+        leaf.clone(),
+        fusion_symbols::product::Product::new((leaf.clone(), leaf)),
+    ));
+    assert_eq!(counts(left_nested, s(7)), counts(right_nested, s(7)));
 }
 
 #[test]

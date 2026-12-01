@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock, Weak};
 #[cfg(test)]
 use symtn_core as sector_types;
 #[cfg(test)]
-#[path = "../../tests/support/tables.rs"]
+#[path = "../../tests/support/table_rules.rs"]
 mod tables;
 
 #[cfg(test)]
