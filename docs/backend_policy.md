@@ -691,11 +691,12 @@ reduce in another order at another width (faer's matrix-vector route splits
 the contraction over its threads), so results agree within rounding.
 
 [`Runtime`](../symtn/src/runtime.rs) holds prepared structural state only.
-Serial Host transforms, transform staging and factorizations build execution
+Factorizations build execution
 scratch for the call and drop it on return; a prepared plan's workspace keeps
 its scratch for its replays. Eager Host contractions
 (`contract`, `contract_into`, `compose`, the planar contractions and every
-network step) and multithreaded Host transform replays use one shared context
+network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
+`repartition` and their `_into` forms, at every engine width) use one shared context
 entry of the caller's `CpuEngine` extension store, kept between calls under that
 store's entry and byte limits (64 MiB by default) and released by
 [`symtn::scratch::trim`](../symtn/src/scratch.rs); a ledger that does not

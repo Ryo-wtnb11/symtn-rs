@@ -69,8 +69,6 @@ where
         },
         TypedTensorRepr::Adjoint(_) => None,
     };
-    let mut lease = crate::runtime::ContextLease::new();
-    D::lane(lease.context())?;
     // A destination proved once to be this operation's result space of
     // this source hits the completed transformer directly: the owned
     // operation and the result space are not rebuilt.
@@ -88,47 +86,54 @@ where
     if let (Some(structure), Some((_, body, data))) = (exact_layout_hit, direct) {
         let destination_structure = Arc::clone(destination.logical_space().space().structure());
         let nout = destination.codomain_rank();
-        let replay = TreeReplay::new::<MultiplicityFreeTreeLane>(
-            &mut lease,
-            &structure,
-            &destination_structure,
-            body.space.space().structure(),
-            nout,
-        );
-        return Ok(S::replay_into(
-            engine,
-            EXEC,
-            replay,
-            TransformIntoSource::Stored(data),
-            destination_storage_mut(destination)?,
-            alpha,
-            beta,
-        )?);
+        let destination_data = destination_storage_mut(destination)?;
+        return crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+            let replay = TreeReplay::new::<MultiplicityFreeTreeLane>(
+                lease,
+                &structure,
+                &destination_structure,
+                body.space.space().structure(),
+                nout,
+            );
+            Ok(S::replay_into(
+                engine,
+                EXEC,
+                replay,
+                TransformIntoSource::Stored(data),
+                destination_data,
+                alpha,
+                beta,
+            )?)
+        });
     }
     let operation = operation()?;
     let destination_space = destination.logical_space().space().clone();
-    let staged = D::lane(lease.context())?
-        .tree_context_mut()
-        .stage_tree_transform_into_multiplicity_free_in(
-            engine,
-            source.fusion_source(),
-            transform_source_len(source.storage_body())?,
-            &operation,
-            &destination_space,
-        )?;
-    let destination_data = destination_storage_mut(destination)?;
-    with_transform_into_source(source, &operation, alpha, beta, |input| {
-        S::replay_into(
-            engine,
-            EXEC,
-            TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(&mut lease, &staged),
-            input,
-            destination_data,
-            alpha,
-            beta,
-        )
+    let source_len = transform_source_len(source.storage_body())?;
+    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        let staged = D::lane(lease.context())?
+            .tree_context_mut()
+            .stage_tree_transform_into_multiplicity_free_in(
+                engine,
+                source.fusion_source(),
+                source_len,
+                &operation,
+                &destination_space,
+            )?;
+        let destination_data = destination_storage_mut(destination)?;
+        with_transform_into_source(source, &operation, alpha, beta, |input| {
+            S::replay_into(
+                engine,
+                EXEC,
+                TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
+                input,
+                destination_data,
+                alpha,
+                beta,
+            )
+        })?;
+        staged.commit()?;
+        Ok::<_, Error>(())
     })?;
-    staged.commit()?;
     if let Some((identity, body, _)) = direct {
         // Retention is an optimization: a lookup-only key keeps no proof.
         let _ = crate::runtime::Runtime::admit_exact_tree_pair_layout_of::<
@@ -162,9 +167,6 @@ where
         >,
     S: TransformExec<R, D>,
 {
-    // Leasing rather than locking: independent operations on one runtime
-    // must not serialize behind each other.
-    let mut lease = crate::runtime::ContextLease::new();
     // Why owned: a lazy adjoint input already took the mode's lazy-adjoint
     // arm (`try_lazy_adjoint`), for every coefficient scalar.
     let body = tensor
@@ -173,22 +175,24 @@ where
     let src_len = transform_source_len(body)?;
     #[cfg(test)]
     super::probe::hit(super::probe::Event::TreeTransformSeamCall);
-    let staged = D::lane(lease.context())?
-        .tree_context_mut()
-        .stage_tree_transform_multiplicity_free_in(
+    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        let staged = D::lane(lease.context())?
+            .tree_context_mut()
+            .stage_tree_transform_multiplicity_free_in(
+                engine,
+                symtn_tensors::FusionSource::Direct(&body.space),
+                src_len,
+                &operation,
+            )?;
+        let data = S::replay_owned(
             engine,
-            symtn_tensors::FusionSource::Direct(&body.space),
-            src_len,
-            &operation,
+            EXEC,
+            TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
+            tensor,
+            D::from_real(1.0),
         )?;
-    let data = S::replay_owned(
-        engine,
-        EXEC,
-        TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(&mut lease, &staged),
-        tensor,
-        D::from_real(1.0),
-    )?;
-    Ok((staged.commit()?, data))
+        Ok((staged.commit()?, data))
+    })
 }
 
 /// The multiplicity-free [`TypedTensorTransformDispatch::transform_bond_spectrum`]
@@ -211,24 +215,33 @@ where
         >,
 {
     let source = tensor.logical_space();
-    let mut lease = crate::runtime::ContextLease::new();
-    let (destination, outcome) = D::lane(lease.context())?
-        .tree_context_mut()
-        .tree_transform_structure_multiplicity_free_in(
-            engine,
-            source,
-            operation,
-            |structure, preview| {
-                crate::tensor_product::bond_spectrum(
-                    source.space().structure(),
-                    preview,
-                    structure,
-                    spectrum,
-                    require_representable,
+    let (destination, outcome) =
+        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+            D::lane(lease.context())?
+                .tree_context_mut()
+                .tree_transform_structure_multiplicity_free_in(
+                    engine,
+                    source,
+                    operation,
+                    |structure, preview| {
+                        crate::tensor_product::bond_spectrum(
+                            source.space().structure(),
+                            preview,
+                            structure,
+                            spectrum,
+                            require_representable,
+                        )
+                    },
+                    || {
+                        symtn_matrixalgebra::seam::diagonal_bond_data(
+                            source.space(),
+                            spectrum,
+                            &|v| v,
+                        )
+                    },
                 )
-            },
-            || symtn_matrixalgebra::seam::diagonal_bond_data(source.space(), spectrum, &|v| v),
-        )?;
+                .map_err(Error::from)
+        })?;
     Ok(BondTransform::from_outcome(destination, outcome))
 }
 

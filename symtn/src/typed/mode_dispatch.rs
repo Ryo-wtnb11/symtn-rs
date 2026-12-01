@@ -450,26 +450,35 @@ where
         require_representable: bool,
     ) -> Result<BondTransform<R, D>, Self::FacadeError> {
         let source = tensor.logical_space();
-        let mut lease = crate::runtime::ContextLease::new();
-        let (destination, outcome) = lease
-            .context()
-            .generic_lane::<D>()?
-            .tree_context_mut()
-            .tree_transform_structure_checked_generic_in(
-                engine,
-                source,
-                operation,
-                |structure, preview| {
-                    crate::tensor_product::bond_spectrum(
-                        source.space().structure(),
-                        preview,
-                        structure,
-                        spectrum,
-                        require_representable,
-                    )
-                },
-                || symtn_matrixalgebra::seam::diagonal_bond_data(source.space(), spectrum, &|v| v),
-            )?;
+        let (destination, outcome) =
+            crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+                let outcome = lease
+                    .context()
+                    .generic_lane::<D>()?
+                    .tree_context_mut()
+                    .tree_transform_structure_checked_generic_in(
+                        engine,
+                        source,
+                        operation,
+                        |structure, preview| {
+                            crate::tensor_product::bond_spectrum(
+                                source.space().structure(),
+                                preview,
+                                structure,
+                                spectrum,
+                                require_representable,
+                            )
+                        },
+                        || {
+                            symtn_matrixalgebra::seam::diagonal_bond_data(
+                                source.space(),
+                                spectrum,
+                                &|v| v,
+                            )
+                        },
+                    )?;
+                Ok::<_, Self::FacadeError>(outcome)
+            })?;
         Ok(BondTransform::from_outcome(destination, outcome))
     }
 
@@ -494,26 +503,27 @@ where
             .owned_body()
             .ok_or_else(|| internal_layout_error("checked Generic transform input is owned"))?;
         let src_len = transform_source_len(body)?;
-        let mut lease = crate::runtime::ContextLease::new();
-        let staged = lease
-            .context()
-            .generic_lane::<D>()?
-            .tree_context_mut()
-            .stage_tree_transform_checked_generic_in(
+        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+            let staged = lease
+                .context()
+                .generic_lane::<D>()?
+                .tree_context_mut()
+                .stage_tree_transform_checked_generic_in(
+                    engine,
+                    symtn_tensors::FusionSource::Direct(&body.space),
+                    src_len,
+                    &operation,
+                )?;
+            let data = S::replay_owned(
                 engine,
-                symtn_tensors::FusionSource::Direct(&body.space),
-                src_len,
-                &operation,
-            )?;
-        let data = S::replay_owned(
-            engine,
-            EXEC,
-            TreeReplay::staged::<CheckedGenericTreeLane, _, _>(&mut lease, &staged),
-            tensor,
-            D::from_real(1.0),
-        )
-        .map_err(checked_generic_exec_error)?;
-        Ok((staged.commit()?, data))
+                EXEC,
+                TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
+                tensor,
+                D::from_real(1.0),
+            )
+            .map_err(checked_generic_exec_error)?;
+            Ok((staged.commit()?, data))
+        })
     }
 
     /// No exact-layout probe: its key family is multiplicity-free direct
@@ -528,35 +538,37 @@ where
         operation: impl FnOnce() -> Result<TreeTransformOperation, Error>,
         _exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Self::FacadeError> {
-        let mut lease = crate::runtime::ContextLease::new();
         let operation = operation()?;
         let destination_space = destination.logical_space().space().clone();
-        let staged = lease
-            .context()
-            .generic_lane::<D>()?
-            .tree_context_mut()
-            .stage_tree_transform_into_checked_generic_in::<R, Self::FacadeError>(
+        let source_len = transform_source_len(source.storage_body())?;
+        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+            let staged = lease
+                .context()
+                .generic_lane::<D>()?
+                .tree_context_mut()
+                .stage_tree_transform_into_checked_generic_in::<R, Self::FacadeError>(
                 engine,
                 source.fusion_source(),
-                transform_source_len(source.storage_body())?,
+                source_len,
                 &operation,
                 &destination_space,
             )?;
-        let destination_data = destination_storage_mut(destination)?;
-        with_transform_into_source(source, &operation, alpha, beta, |input| {
-            S::replay_into(
-                engine,
-                EXEC,
-                TreeReplay::staged::<CheckedGenericTreeLane, _, _>(&mut lease, &staged),
-                input,
-                destination_data,
-                alpha,
-                beta,
-            )
+            let destination_data = destination_storage_mut(destination)?;
+            with_transform_into_source(source, &operation, alpha, beta, |input| {
+                S::replay_into(
+                    engine,
+                    EXEC,
+                    TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
+                    input,
+                    destination_data,
+                    alpha,
+                    beta,
+                )
+            })
+            .map_err(checked_generic_exec_error)?;
+            staged.commit()?;
+            Ok(())
         })
-        .map_err(checked_generic_exec_error)?;
-        staged.commit()?;
-        Ok(())
     }
 }
 
