@@ -1268,19 +1268,50 @@ pub(super) fn install_test_constants(engine: &mut dyn Engine, ns: Option<f64>) {
     symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
 }
 
-/// Test probe: whether `engine`'s movement calibration has settled
-/// (calibrated, or out of [`CALIBRATION_ATTEMPTS`]), so that no later region
-/// changes its constants and with them the retained decisions. An engine
-/// without a calibration entry (none yet, or serial) has not settled.
+/// Whether `engine`'s movement calibration has settled (calibrated, or out
+/// of [`CALIBRATION_ATTEMPTS`]). An engine without a calibration entry (none
+/// yet, or serial) has not settled.
 #[cfg(any(test, feature = "testing"))]
-#[doc(hidden)]
-pub fn movement_calibration_settled(engine: &mut dyn Engine) -> bool {
+fn movement_calibration_settled(engine: &mut dyn Engine) -> bool {
     let Some(constants) = symtn_dense::engine_slot::checkout::<Constants>(engine) else {
         return false;
     };
     let settled = constants.calibrated || constants.attempts >= CALIBRATION_ATTEMPTS;
     symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
     settled
+}
+
+/// Test support: runs `region`, an operation that opens an `Auto` movement
+/// region on `engine`, until the engine's movement calibration has settled
+/// (calibrated, or out of [`CALIBRATION_ATTEMPTS`]). A fresh engine has not
+/// settled, so `region` runs at least once.
+///
+/// Why: a region whose calibration has not settled calibrates again. That
+/// allocates, forks its dispatch probes on the region's root and gives the
+/// constants a fresh generation, so retained decisions rebuild; a test that
+/// observes a later call as warm settles first, since one earlier call is
+/// warm only when its calibration happened to succeed.
+///
+/// # Panics
+///
+/// When `region` opens no calibrating movement region (a serial engine, a
+/// forced policy), as the calibration then never settles.
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)]
+pub fn settle_movement_calibration(
+    engine: &mut dyn Engine,
+    mut region: impl FnMut(&mut dyn Engine),
+) {
+    for _ in 0..CALIBRATION_ATTEMPTS {
+        if movement_calibration_settled(engine) {
+            return;
+        }
+        region(engine);
+    }
+    assert!(
+        movement_calibration_settled(engine),
+        "a movement calibration settles within its attempts"
+    );
 }
 
 /// Every row once, with fixed sample counts and no deadline; `false` (the
