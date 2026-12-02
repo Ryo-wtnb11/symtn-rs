@@ -13,6 +13,13 @@ pub trait Work: Sync {
     /// The number of jobs J.
     fn count(&self) -> usize;
 
+    /// The weight of jobs `0..end`, nondecreasing in `end` and zero at zero:
+    /// [`Split`] cuts its leaves at equal shares of it. Every job weighs one
+    /// unless the work says otherwise.
+    fn prefix_weight(&self, end: usize) -> u64 {
+        end as u64
+    }
+
     /// Runs `job` on `exec`, whose budget is its lane's share under
     /// `Placed` and the job's own token under the other assignments: a
     /// movement body dispatches at most that many participants and checks,
@@ -66,12 +73,10 @@ mod sealed {
     }
 }
 
-/// The jobs split over at most `threads` leaves, all forked at once. Leaf
-/// job ranges and slot shares are those of a recursive halving: `threads`
-/// logical threads split their jobs at `parallel_split` and their slots in
-/// proportion (the remainder to the lower half) until a part has one thread
-/// or one job, so there are `min(threads, jobs)` leaves and the whole token
-/// is shared. Each leaf runs its jobs in order on its share.
+/// The jobs split over `min(threads, jobs)` leaves, all forked at once:
+/// [`split_leaves`] over the work's [`Work::prefix_weight`] gives each leaf
+/// its job range and slot share, and the whole token is shared. Each leaf
+/// runs its jobs in order on its share.
 ///
 /// The call lends its one lane state (`lanes[0]`) to the first leaf and
 /// divides it before the fork, left to right: for each leaf but the last,
@@ -156,28 +161,71 @@ struct Leaf<'a, J, L, E> {
     failure: &'a mut Option<(usize, E)>,
 }
 
-/// Fills `ends` and `shares` with the leaves of [`Split`] over `items >= 1`
-/// jobs from `first`, `threads` logical threads and `budget >= threads`
-/// slots: each leaf's end job and slot share, in job order.
-pub(crate) fn split_leaves(
-    first: usize,
+/// Visits the leaves of [`Split`] over `items` jobs, `threads` logical
+/// threads and `budget >= threads` slots, in job order: each leaf's job
+/// range and slot share. `weight(end)` is the weight of jobs `0..end`
+/// ([`Work::prefix_weight`]); without weight (all jobs zero) jobs count one.
+///
+/// There are `q = min(threads, items)` leaves (one empty leaf for no job),
+/// each with at least one job, and leaf `l` has `budget / q` slots
+/// plus one for `l < budget % q`. Cut `k` is the job boundary whose weight
+/// is nearest `k * W / q` for the total weight `W` (the upper one on a
+/// tie), moved only as far as each leaf needs to keep a job. A cut moved
+/// off its nearest boundary leaves a one-job leaf beside it; every other cut
+/// lies within half a job of its target. So every leaf weighs at most
+/// `W / q + w_max` for the heaviest job `w_max`.
+///
+/// Why weight, not job count: a job is a unit of movement whose size the
+/// structure fixes (a destination hull run, a pack column), and one run can
+/// hold many times another's elements; equal counts then leave the lanes of
+/// light jobs idle while one lane moves most of the data.
+///
+/// O(q log items) calls of `weight`; nothing is allocated.
+pub fn split_leaves(
     items: usize,
     threads: usize,
     budget: usize,
-    ends: &mut Vec<usize>,
-    shares: &mut Vec<usize>,
+    weight: &impl Fn(usize) -> u64,
+    leaf: &mut impl FnMut(core::ops::Range<usize>, usize),
 ) {
-    if threads <= 1 || items <= 1 {
-        ends.push(first + items);
-        shares.push(budget);
-        return;
+    let q = threads.min(items).max(1);
+    let total = weight(items);
+    let at = |end: usize| -> u128 {
+        if total == 0 {
+            end as u128
+        } else {
+            u128::from(weight(end))
+        }
+    };
+    let total = at(items);
+    let mut start = 0;
+    for l in 0..q {
+        let end = if l + 1 == q {
+            items
+        } else {
+            // Scaled by q: cut k = l + 1 targets k * total.
+            let target = (l as u128 + 1) * total;
+            let scaled = |end: usize| at(end) * q as u128;
+            let (lo, hi) = (start + 1, items - (q - l - 1));
+            // The first boundary in lo..=hi reaching the target, or hi.
+            let (mut a, mut b) = (lo, hi);
+            while a < b {
+                let mid = a + (b - a) / 2;
+                if scaled(mid) >= target {
+                    b = mid;
+                } else {
+                    a = mid + 1;
+                }
+            }
+            if a > lo && target - scaled(a - 1) < scaled(a).saturating_sub(target) {
+                a - 1
+            } else {
+                a
+            }
+        };
+        leaf(start..end, budget / q + usize::from(l < budget % q));
+        start = end;
     }
-    let middle = parallel_split(items, threads);
-    let left = threads / 2;
-    let left_slots = (budget / threads) * left + (budget % threads).min(left);
-    split_leaves(first, middle, left, left_slots, ends, shares);
-    let rest = (items - middle, threads - left, budget - left_slots);
-    split_leaves(first + middle, rest.0, rest.1, rest.2, ends, shares);
 }
 
 /// The lanes of `tables`' placement, each one `fork_sized` child of exactly
@@ -345,7 +393,16 @@ where
         } = self.tables;
         ends.clear();
         shares.clear();
-        split_leaves(0, jobs, threads, exec.budget(), ends, shares);
+        split_leaves(
+            jobs,
+            threads,
+            exec.budget(),
+            &|end| work.prefix_weight(end),
+            &mut |range, share| {
+                ends.push(range.end);
+                shares.push(share);
+            },
+        );
         let descent = Descent {
             work,
             divide: &self.split,

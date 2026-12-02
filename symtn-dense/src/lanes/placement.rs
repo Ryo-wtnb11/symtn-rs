@@ -1278,17 +1278,6 @@ fn equal_shares(
     score
 }
 
-/// The job count of the left half of a split of `items >= 2` jobs over
-/// `threads >= 2` logical threads: the left threads' proportional share,
-/// rounded up, keeping at least one job on each side.
-pub(super) fn parallel_split(items: usize, threads: usize) -> usize {
-    let left_threads = threads / 2;
-    items
-        .saturating_mul(left_threads)
-        .div_ceil(threads)
-        .clamp(1, items - 1)
-}
-
 /// Drops the empty lanes of `placement.shares`, renumbering the others in
 /// order, and builds each lane's ascending job list from
 /// `placement.lane_of`, with `count` as scratch.

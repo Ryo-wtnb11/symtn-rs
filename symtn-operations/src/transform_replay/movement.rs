@@ -739,10 +739,13 @@ impl Prices<'_> {
     }
 }
 
-/// Mirrors lanes::Split: its recursive job rounding and slot shares, and
-/// the pack fill its left-to-right cuts give each of its `min(q, jobs)`
-/// leaves (the remainder's floor share for each leaf, the rest to the last).
+/// The slowest leaf of `lanes::Split` over jobs `first..first + jobs` of
+/// `prefix` on `q` threads and `slots` slots: the runner's own
+/// [`lanes::split_leaves`] over the jobs' elements, with the pack fill its
+/// left-to-right cuts give each leaf (the remainder's floor share over the
+/// leaves left, the rest to the last).
 fn leaf_max(
+    prefix: &[Job],
     first: usize,
     jobs: usize,
     slots: usize,
@@ -750,37 +753,15 @@ fn leaf_max(
     fill: usize,
     leaf: &impl Fn(core::ops::Range<usize>, usize, usize) -> f64,
 ) -> f64 {
+    let weight = |end| crate::movement::prefix_elements(prefix, first, end);
     let mut rest = (fill, q.min(jobs).max(1));
-    leaf_halves(first, jobs, slots, q, &mut rest, leaf)
-}
-
-/// [`leaf_max`] over one part, with the fill and leaves not yet given out.
-fn leaf_halves(
-    first: usize,
-    jobs: usize,
-    slots: usize,
-    q: usize,
-    rest: &mut (usize, usize),
-    leaf: &impl Fn(core::ops::Range<usize>, usize, usize) -> f64,
-) -> f64 {
-    if q <= 1 || jobs <= 1 {
+    let mut max = f64::NEG_INFINITY;
+    lanes::split_leaves(jobs, q, slots, &weight, &mut |range, share| {
         let fill = rest.0 / rest.1.max(1);
-        *rest = (rest.0 - fill, rest.1.saturating_sub(1));
-        return leaf(first..first + jobs, slots, fill);
-    }
-    let left = q / 2;
-    let middle = jobs.saturating_mul(left).div_ceil(q).clamp(1, jobs - 1);
-    let left_slots = slots / q * left + (slots % q).min(left);
-    let left_max = leaf_halves(first, middle, left_slots, left, rest, leaf);
-    let right = (jobs - middle, slots - left_slots, q - left);
-    left_max.max(leaf_halves(
-        first + middle,
-        right.0,
-        right.1,
-        right.2,
-        rest,
-        leaf,
-    ))
+        rest = (rest.0 - fill, rest.1.saturating_sub(1));
+        max = max.max(leaf(first + range.start..first + range.end, share, fill));
+    });
+    max
 }
 
 pub(super) fn fixed<'a>(
@@ -810,6 +791,7 @@ pub(super) fn prefix_phase<'a>(
     let costs = *costs;
     move |q, p, prices| {
         leaf_max(
+            prefix,
             first,
             jobs,
             p,
@@ -2029,7 +2011,8 @@ mod tests {
     }
 
     /// Purpose: large admitted roles keep leaves with inner fan-out; withholding
-    /// that credit is the serial-item control that exhausts the outer slots.
+    /// that credit is the serial-item control that splits into outer leaves
+    /// instead, as far as the heaviest job (216 elements) allows.
     #[test]
     fn large_planned_roles_choose_leaves_with_inner_fanout() {
         let phase = compiled_jobs(&[1, 4, 9, 4, 1].map(|items| uniform_job(items, 24, 0, true)));
@@ -2044,7 +2027,7 @@ mod tests {
                 vec![
                     19.0 + 456.0 / 4.0,
                     1.0 + 14.0 + 336.0 / 2.0,
-                    1.0 + 312.0,
+                    1.0 + 216.0,
                     1.0 + 216.0
                 ]
             )
@@ -2055,7 +2038,7 @@ mod tests {
         );
         assert_eq!(
             synthetic_choice(&phase, 4, false),
-            (4, vec![456.0, 1.0 + 336.0, 1.0 + 312.0, 1.0 + 216.0])
+            (3, vec![456.0, 1.0 + 336.0, 1.0 + 216.0, 1.0 + 216.0])
         );
     }
 
@@ -2100,23 +2083,23 @@ mod tests {
         let phase = compiled_jobs(&jobs);
         assert_eq!(
             synthetic_choice(&phase, 2, true),
-            (1, vec![12.0 + 320.0 / 2.0, 1.0 + 200.0])
+            (2, vec![12.0 + 320.0 / 2.0, 1.0 + 160.0])
         );
         assert_eq!(
             synthetic_choice(&phase, 4, true),
             (
-                3,
+                2,
                 vec![
                     12.0 + 320.0 / 4.0,
-                    1.0 + 6.0 + 200.0 / 2.0,
-                    1.0 + (4.0_f64 + 160.0 / 2.0).max(80.0),
-                    1.0 + 140.0
+                    1.0 + 8.0 + 160.0 / 2.0,
+                    1.0 + 120.0,
+                    1.0 + 100.0
                 ]
             )
         );
         assert_eq!(
             synthetic_choice(&phase, 4, false),
-            (4, vec![320.0, 1.0 + 200.0, 1.0 + 160.0, 1.0 + 140.0])
+            (4, vec![320.0, 1.0 + 160.0, 1.0 + 120.0, 1.0 + 100.0])
         );
     }
 
@@ -2155,7 +2138,9 @@ mod tests {
     /// role among many small ones keeps a leaf of at least two slots when that
     /// is predicted faster than the budget's one-slot leaves. Admitting no
     /// role (what gating on the phase's smallest role gave here) is the
-    /// control that strands the large role on one slot.
+    /// control: job 0 (589,824 of 1,050,624 elements) is alone in leaf 0 at
+    /// every q >= 2 and runs serially there, so the phase time is constant in
+    /// q while dispatch grows with q, and the narrowest split, 2, is chosen.
     #[test]
     fn a_dominant_admitted_role_among_small_roles_keeps_inner_fanout() {
         let mut jobs = vec![uniform_job(1, 2304, 1, true); 201];
@@ -2185,18 +2170,26 @@ mod tests {
                     dispatch,
                     bandwidth,
                 );
-                let dominant = Cell::new(0);
-                leaf_max(0, jobs.len(), budget, chosen, 0, &|range, slots, _| {
-                    if range.contains(&0) {
-                        dominant.set(slots);
-                    }
-                    0.0
-                });
-                assert_eq!(dominant.get() >= 2, fans_out);
                 if fans_out {
+                    let dominant = Cell::new(0);
+                    leaf_max(
+                        &phase.prefix,
+                        0,
+                        jobs.len(),
+                        budget,
+                        chosen,
+                        0,
+                        &|range, slots, _| {
+                            if range.contains(&0) {
+                                dominant.set(slots);
+                            }
+                            0.0
+                        },
+                    );
+                    assert!(dominant.get() >= 2);
                     assert!(time(chosen) < time(budget));
                 } else {
-                    assert_eq!(chosen, budget);
+                    assert_eq!(chosen, 2);
                 }
             }
         }
@@ -2267,7 +2260,7 @@ mod tests {
             };
             for q in 1..=len.min(8) {
                 let (actual_sum, expected_sum) = (Cell::new(0.0), Cell::new(0.0));
-                leaf_max(0, len, 8, q, 0, &|range, slots, _| {
+                leaf_max(&phase.prefix, 0, len, 8, q, 0, &|range, slots, _| {
                     let mut expected = Job::default();
                     for job in &jobs[range.clone()] {
                         for (left, right) in expected.counts.iter_mut().zip(job.counts) {
@@ -2383,7 +2376,7 @@ mod tests {
                     .unwrap();
                     observed.dedup();
                     let modeled = std::cell::RefCell::new(Vec::new());
-                    leaf_max(0, jobs, p, q, 0, &|range, slots, _| {
+                    leaf_max(&[], 0, jobs, p, q, 0, &|range, slots, _| {
                         modeled.borrow_mut().push((range, slots));
                         0.0
                     });
@@ -2462,15 +2455,15 @@ mod tests {
             10.0
         );
         let tiny = std::cell::RefCell::new(Vec::new());
-        leaf_max(0, 4, 4, 4, 1, &|_, _, fill| {
+        leaf_max(&[], 0, 4, 4, 4, 1, &|_, _, fill| {
             tiny.borrow_mut().push(fill);
             0.0
         });
         assert_eq!(*tiny.borrow(), [0, 0, 0, 1]);
         // The split cuts the fill left to right: each leaf the floor of the
-        // remainder over the leaves left, not the halving's 2, 3, 2, 3.
+        // remainder over the leaves left, so the remainder goes to the last.
         let fills = std::cell::RefCell::new(Vec::new());
-        leaf_max(0, 4, 4, 4, 10, &|_, _, fill| {
+        leaf_max(&[], 0, 4, 4, 4, 10, &|_, _, fill| {
             fills.borrow_mut().push(fill);
             0.0
         });
@@ -3037,7 +3030,7 @@ mod tests {
     fn measured_leaf_shares_cover_every_candidate_split() {
         for budget in 2..=97 {
             for q in core::iter::once(1).chain(dispatch_ladder(budget)) {
-                leaf_max(0, budget, budget, q, 0, &|_, slots, _| {
+                leaf_max(&[], 0, budget, budget, q, 0, &|_, slots, _| {
                     assert!(
                         slots < 2 || leaf_share(budget, slots),
                         "p={budget}, q={q}, s={slots}"

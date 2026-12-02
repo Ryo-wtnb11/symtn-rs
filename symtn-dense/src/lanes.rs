@@ -87,13 +87,13 @@ mod runner;
 
 pub(crate) use placement::item_time;
 pub(crate) use placement::{allocate, lane_allocations, searchable, slots, LaneAllocationCache};
-use placement::{parallel_split, words, PlaceScratch};
+use placement::{words, PlaceScratch};
 pub(crate) use runner::recycle;
-#[cfg(test)]
-pub(crate) use runner::split_leaves;
 use runner::Arena;
 pub(crate) use runner::Placed;
-pub use runner::{run_native, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work};
+pub use runner::{
+    run_native, split_leaves, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work,
+};
 
 /// The forced policy's executed-job leaves, capped by the token and jobs.
 /// `Auto` leaves width selection to the caller's model.

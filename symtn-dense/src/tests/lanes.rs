@@ -553,58 +553,169 @@ fn split<E>(threads: usize, tables: &mut SplitTables) -> Split<'_, UnitCut<E>> {
     }
 }
 
-/// The leaves of the recursive two-way split `Split` replaced, written out
-/// independently: each leaf's job range and slot share, left to right.
-fn recursive_leaves(
-    first: usize,
-    jobs: usize,
+/// `split_leaves`' leaves over the cumulative `weights` (one entry per job
+/// boundary, the first zero): each leaf's job range and slot share.
+fn leaves_of(
+    weights: &[u64],
     threads: usize,
     budget: usize,
 ) -> Vec<(std::ops::Range<usize>, usize)> {
-    if threads <= 1 || jobs <= 1 {
-        return vec![(first..first + jobs, budget)];
-    }
-    let left_threads = threads / 2;
-    let middle = (jobs * left_threads).div_ceil(threads).clamp(1, jobs - 1);
-    let left_slots = budget / threads * left_threads + (budget % threads).min(left_threads);
-    let mut leaves = recursive_leaves(first, middle, left_threads, left_slots);
-    leaves.extend(recursive_leaves(
-        first + middle,
-        jobs - middle,
-        threads - left_threads,
-        budget - left_slots,
-    ));
+    let mut leaves = vec![];
+    split_leaves(
+        weights.len() - 1,
+        threads,
+        budget,
+        &|end| weights[end],
+        &mut |range, share| leaves.push((range, share)),
+    );
     leaves
 }
 
-/// The flat fork keeps the recursive split's leaves: `min(threads, jobs)`
-/// leaves with the same job ranges and slot shares, uneven shares included
-/// when jobs are fewer than threads.
+fn cumulative(jobs: &[u64]) -> Vec<u64> {
+    std::iter::once(0)
+        .chain(jobs.iter().scan(0, |sum, &w| {
+            *sum += w;
+            Some(*sum)
+        }))
+        .collect()
+}
+
+/// Purpose: equal jobs (or jobs without weight) split into `min(threads,
+/// jobs)` leaves whose job counts differ by at most one, covering the jobs
+/// in order, with the slots dealt `budget / q` each and one more to the
+/// first `budget % q` leaves.
 #[test]
-fn split_leaves_are_the_recursive_halving_leaves() {
-    let (mut ends, mut shares) = (vec![], vec![]);
+fn equal_jobs_split_into_near_equal_leaves_and_balanced_shares() {
     for budget in [1, 2, 5, 7, 12, 96] {
         for threads in 1..=budget {
             for jobs in (1..=20).chain([95, 96, 97, 200]) {
-                ends.clear();
-                shares.clear();
-                split_leaves(0, jobs, threads, budget, &mut ends, &mut shares);
-                let starts = std::iter::once(0).chain(ends.iter().copied());
-                let flat: Vec<_> = starts
-                    .zip(&ends)
-                    .map(|(start, &end)| start..end)
-                    .zip(shares.iter().copied())
-                    .collect();
-                let case = format!("budget {budget}, threads {threads}, jobs {jobs}");
-                assert_eq!(flat, recursive_leaves(0, jobs, threads, budget), "{case}");
-                assert_eq!(flat.len(), threads.min(jobs), "{case}");
+                for weight in [0, 1, 3] {
+                    let leaves = leaves_of(&cumulative(&vec![weight; jobs]), threads, budget);
+                    let q = threads.min(jobs);
+                    let case = format!("budget {budget}, threads {threads}, jobs {jobs}");
+                    assert_eq!(leaves.len(), q, "{case}");
+                    let ends: Vec<_> = leaves.iter().map(|(range, _)| range.end).collect();
+                    let starts: Vec<_> = leaves.iter().map(|(range, _)| range.start).collect();
+                    assert_eq!(starts[0], 0, "{case}");
+                    assert_eq!(starts[1..], ends[..q - 1], "{case}");
+                    assert_eq!(ends[q - 1], jobs, "{case}");
+                    let sizes = leaves.iter().map(|(range, _)| range.len());
+                    let (min, max) = (sizes.clone().min().unwrap(), sizes.max().unwrap());
+                    assert!(min >= 1 && max - min <= 1, "{case}");
+                    let shares: Vec<_> = leaves.iter().map(|&(_, share)| share).collect();
+                    let expected: Vec<_> = (0..q)
+                        .map(|l| budget / q + usize::from(l < budget % q))
+                        .collect();
+                    assert_eq!(shares, expected, "{case}");
+                }
             }
         }
     }
-    ends.clear();
-    shares.clear();
-    split_leaves(0, 2, 3, 3, &mut ends, &mut shares);
-    assert_eq!((ends, shares), (vec![1, 2], vec![1, 2]));
+}
+
+/// Purpose: leaves are cut at equal shares of weight, not of job count.
+/// Jobs 8, 2, 2, 2, 1, 1 on two threads: a count cut gives 12 and 4; the
+/// cut at half the weight gives 8 and 8. On three threads the targets 16/3
+/// and 32/3 are nearest the boundaries of weight 8 and 10: leaves 8, 2 and
+/// 6 (the job of 8 alone is the heaviest any cut can leave).
+#[test]
+fn split_leaves_cut_at_equal_shares_of_weight() {
+    let weights = cumulative(&[8, 2, 2, 2, 1, 1]);
+    assert_eq!(leaves_of(&weights, 2, 2), [(0..1, 1), (1..6, 1)]);
+    assert_eq!(leaves_of(&weights, 3, 4), [(0..1, 2), (1..2, 1), (2..6, 1)]);
+}
+
+/// Jobs of the given weights, each checking that its lane holds it.
+struct Weighted(Vec<u64>);
+
+impl Work for Weighted {
+    type Job = ();
+    type Lane = std::ops::Range<usize>;
+    type Error = usize;
+    fn count(&self) -> usize {
+        self.0.len() - 1
+    }
+    fn prefix_weight(&self, end: usize) -> u64 {
+        self.0[end]
+    }
+    fn run(&self, job: usize, _: &mut (), lane: &mut Self::Lane, _: Exec<'_>) -> Result<(), usize> {
+        if lane.contains(&job) {
+            Ok(())
+        } else {
+            Err(job)
+        }
+    }
+}
+
+/// Purpose: `Split` cuts its lane where `split_leaves` puts the work's
+/// weighted leaves: jobs 8, 2, 2, 2, 1, 1 on two threads are cut once, at
+/// job 1, not at the count cut's job 3.
+#[test]
+fn a_split_cuts_at_the_works_weights() {
+    let work = Weighted(cumulative(&[8, 2, 2, 2, 1, 1]));
+    let mut engine = engine(2, BatchPolicy::default(), row(60));
+    let cuts = std::sync::Mutex::new(vec![]);
+    let outcome = on(&mut engine, 2, |exec| {
+        let divide = |lane: &mut std::ops::Range<usize>, cut: Cut| {
+            cuts.lock().unwrap().push(cut.job);
+            let right = cut.job..lane.end;
+            lane.end = cut.job;
+            Ok(right)
+        };
+        let split = Split {
+            threads: 2,
+            split: divide,
+            tables: &mut SplitTables::default(),
+        };
+        run_native(
+            exec,
+            &work,
+            split,
+            &mut [(); 6],
+            std::slice::from_mut(&mut (0..6)),
+        )
+        .unwrap()
+    });
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(cuts.into_inner().unwrap(), [1]);
+}
+
+/// Purpose: the leaves are nonempty, contiguous and cover every job, and
+/// every leaf weighs at most `W / q + w_max` (`q` leaves, total
+/// `W`, heaviest job `w_max`), over every job list of up to seven jobs with
+/// weights from {0, 1, 2, 7} and two to seven threads.
+#[test]
+fn a_weighted_leaf_weighs_at_most_a_share_plus_the_heaviest_job() {
+    let choices = [0u64, 1, 2, 7];
+    for jobs in 1..=7usize {
+        for code in 0..choices.len().pow(jobs as u32) {
+            let list: Vec<u64> = (0..jobs)
+                .map(|i| choices[code / choices.len().pow(i as u32) % choices.len()])
+                .collect();
+            let (total, heaviest) = (list.iter().sum::<u64>(), *list.iter().max().unwrap());
+            let weights = cumulative(&list);
+            for threads in 2..=7 {
+                let q = threads.min(jobs) as u64;
+                let leaves = leaves_of(&weights, threads, threads);
+                let mut next = 0;
+                for (range, _) in &leaves {
+                    assert!(
+                        range.start == next && range.end > range.start,
+                        "{list:?} on {threads}: {leaves:?}"
+                    );
+                    next = range.end;
+                }
+                assert_eq!(next, jobs, "{list:?} on {threads}: {leaves:?}");
+                for (range, _) in leaves {
+                    let leaf = weights[range.end] - weights[range.start];
+                    assert!(
+                        leaf * q <= total + heaviest * q,
+                        "{list:?} on {threads}: {range:?} weighs {leaf}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Each selected width forks the whole token into balanced shares; one
