@@ -286,10 +286,19 @@ macro_rules! non_forking_ops_create_no_root {
         // fill or scale, a Sequential replay at width one, and every axpby or trace
         // action but a plain copy run on the calling thread. Both a
         // real-cost and a zero-cost engine must take no token for them. On
-        // the real-cost engine a permute of a tiny tensor, accumulating or
-        // overwriting, neither splits nor pays for a plan's fan-out, so it
-        // takes none either; a larger one on the zero-cost engine forks (the
-        // control in `no_decision_ops_create_no_root`).
+        // the real-cost engine a permute of a one-block tensor (one
+        // destination run of 8 elements), accumulating or overwriting, has
+        // no split to choose and a role too small to pay for a plan's
+        // fan-out, so it takes none either; a larger one on the zero-cost
+        // engine forks (the control in `no_decision_ops_create_no_root`).
+        //
+        // Why one run: whether a tensor of several runs splits compares the
+        // calibration's measured dispatch with the modeled saving, and for a
+        // tiny tensor the two are of the same size (five runs of 12, 2, 2, 2
+        // and 2 elements save about 0.9 us, against a measured two-way
+        // dispatch of 0.9 to 1.8 us), so the outcome would follow the host's
+        // timing. The split decision itself is tested with explicit
+        // constants in symtn-operations.
         #[test]
         fn $name() {
             let runtime = Runtime::new();
@@ -312,7 +321,7 @@ macro_rules! non_forking_ops_create_no_root {
             )
             .unwrap();
             let restricted = x.restrict_leg(setup, &[(1, &selection)]).unwrap();
-            let tiny_leg = u1_leg(&[(-1, 1), (0, 2), (1, 1)]);
+            let tiny_leg = u1_leg(&[(0, 2)]);
             let tiny: TensorMap<U1FusionRule, $d> =
                 TensorMap::rand_with_seed(setup, &runtime, [&tiny_leg, &tiny_leg], [&tiny_leg], 36)
                     .unwrap();
