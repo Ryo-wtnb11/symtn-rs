@@ -1714,35 +1714,73 @@ pub(crate) fn positive_diagonal_gauge<D: FactorScalar>(
     r_rows: usize,
     r_cols: usize,
 ) {
-    positive_diagonal_gauge_strided(q, q_rows, q_rows, r, r_rows, r_rows, r_cols);
+    gauge_rows(r, r_rows, r_cols, 0..r_rows.min(r_cols), |r, tile, out| {
+        for j in tile {
+            if let Some(phase) = diagonal_phase(r, r_rows, j) {
+                scale_col(q, q_rows, q_rows, j, phase);
+                out.push(j, FactorScalar::adjoint(phase));
+            }
+        }
+    });
 }
 
-pub(super) fn positive_diagonal_gauge_strided<D: FactorScalar>(
-    q: &mut [D],
-    q_rows: usize,
-    q_leading: usize,
-    r: &mut [D],
-    r_rows: usize,
-    r_leading: usize,
-    r_cols: usize,
+/// Rows gauged per column sweep. The tile's phases live on the stack, so a
+/// gauge allocates nothing. Why tile at all: the phases of every row at once
+/// would need a heap buffer, which the gauges' no-allocation contract rules
+/// out. The value only bounds that stack array; results do not depend on it.
+const ROW_TILE: usize = 64;
+
+/// The `(row, phase)` pairs of one tile of rows to scale.
+pub(super) struct RowPhases<D> {
+    len: usize,
+    items: [(usize, D); ROW_TILE],
+}
+
+impl<D> RowPhases<D> {
+    pub(super) fn push(&mut self, row: usize, phase: D) {
+        self.items[self.len] = (row, phase);
+        self.len += 1;
+    }
+}
+
+/// Scales the rows `rows` of the column-major `data` (`cols` columns) by
+/// their phases, one tile of at most [`ROW_TILE`] rows at a time:
+/// `phases(data, tile, out)` pushes `(row, phase)` for every row of `tile`
+/// to scale, then one sweep over the columns applies them. Why not row by
+/// row: a row of a column-major matrix is strided by `leading`, one cache
+/// line per element, while the sweep reads each column's tile contiguously.
+pub(super) fn gauge_rows<D: FactorScalar>(
+    data: &mut [D],
+    leading: usize,
+    cols: usize,
+    rows: std::ops::Range<usize>,
+    mut phases: impl FnMut(&[D], std::ops::Range<usize>, &mut RowPhases<D>),
 ) {
-    for j in 0..r_rows.min(r_cols) {
-        let z = r[j + r_leading * j].widen_complex();
-        let norm = z.norm();
-        if norm == 0.0 {
-            continue; // phase 1: nothing to scale
+    for start in rows.clone().step_by(ROW_TILE) {
+        let mut tile = RowPhases {
+            len: 0,
+            items: [(0, D::from_real(0.0)); ROW_TILE],
+        };
+        phases(data, start..rows.end.min(start + ROW_TILE), &mut tile);
+        let tile = &tile.items[..tile.len];
+        if tile.is_empty() {
+            continue;
         }
-        let phase = D::from_complex64(z / norm);
-        let conj_phase = FactorScalar::adjoint(phase);
-        for row in 0..q_rows {
-            let index = row + q_leading * j;
-            q[index] = q[index] * phase;
-        }
-        for col in 0..r_cols {
-            let index = j + r_leading * col;
-            r[index] = conj_phase * r[index];
+        for col in 0..cols {
+            let column = &mut data[leading * col..];
+            for &(row, phase) in tile {
+                column[row] = column[row] * phase;
+            }
         }
     }
+}
+
+/// `phase(data_jj)` of the column-major `data`, or `None` for a zero entry,
+/// which keeps phase `1`.
+pub(super) fn diagonal_phase<D: FactorScalar>(data: &[D], leading: usize, j: usize) -> Option<D> {
+    let z = data[j + leading * j].widen_complex();
+    let norm = z.norm();
+    (norm != 0.0).then(|| D::from_complex64(z / norm))
 }
 
 pub(crate) fn svd_compact_gauge<D: FactorScalar>(
@@ -1754,13 +1792,13 @@ pub(crate) fn svd_compact_gauge<D: FactorScalar>(
     vh_cols: usize,
     vh_leading: usize,
 ) {
-    for j in 0..vh_rows {
-        let (phase, needs_scaling) = phase_of_largest_abs_col(u, u_rows, u_leading, j);
-        if needs_scaling {
-            scale_col(u, u_rows, u_leading, j, FactorScalar::adjoint(phase));
-            scale_row(vh, vh_cols, vh_leading, j, phase);
+    gauge_rows(vh, vh_leading, vh_cols, 0..vh_rows, |_, tile, out| {
+        for j in tile {
+            if let Some(phase) = gauge_left_col(u, u_rows, u_leading, j) {
+                out.push(j, phase);
+            }
         }
-    }
+    });
 }
 
 pub(crate) fn svd_compact_adjoint_gauge<D: FactorScalar>(
@@ -1772,13 +1810,12 @@ pub(crate) fn svd_compact_adjoint_gauge<D: FactorScalar>(
     vh_cols: usize,
     vh_leading: usize,
 ) {
-    for j in 0..vh_rows {
-        let (phase, needs_scaling) = phase_of_largest_abs_row(vh, vh_cols, vh_leading, j);
-        if needs_scaling {
+    gauge_rows(vh, vh_leading, vh_cols, 0..vh_rows, |vh, tile, out| {
+        for (j, phase) in largest_abs_row_phases(vh, vh_leading, vh_cols, tile) {
             scale_col(u, u_rows, u_leading, j, phase);
-            scale_row(vh, vh_cols, vh_leading, j, FactorScalar::adjoint(phase));
+            out.push(j, FactorScalar::adjoint(phase));
         }
-    }
+    });
 }
 
 pub(crate) fn svd_full_gauge<D: FactorScalar>(
@@ -1789,26 +1826,39 @@ pub(crate) fn svd_full_gauge<D: FactorScalar>(
     vh_rows: usize,
     vh_cols: usize,
 ) {
+    // `U` columns past `Vh`'s rows pair with no row; `Vh` rows past `U`'s
+    // columns are gauged by their own first largest entry.
     let paired = u_leading.min(vh_rows);
-    for j in 0..u_leading.max(vh_rows) {
-        if j < paired {
-            let (phase, needs_scaling) = phase_of_largest_abs_col(u, u_rows, u_leading, j);
-            if needs_scaling {
-                scale_col(u, u_rows, u_leading, j, FactorScalar::adjoint(phase));
-                scale_row(vh, vh_cols, vh_rows, j, phase);
-            }
-        } else if j < u_leading {
-            let (phase, needs_scaling) = phase_of_largest_abs_col(u, u_rows, u_leading, j);
-            if needs_scaling {
-                scale_col(u, u_rows, u_leading, j, FactorScalar::adjoint(phase));
-            }
-        } else {
-            let (phase, needs_scaling) = phase_of_largest_abs_row(vh, vh_cols, vh_rows, j);
-            if needs_scaling {
-                scale_row(vh, vh_cols, vh_rows, j, FactorScalar::adjoint(phase));
+    for j in paired..u_leading {
+        gauge_left_col(u, u_rows, u_leading, j);
+    }
+    gauge_rows(vh, vh_rows, vh_cols, 0..vh_rows, |vh, tile, out| {
+        for j in tile.start..tile.end.min(paired) {
+            if let Some(phase) = gauge_left_col(u, u_rows, u_leading, j) {
+                out.push(j, phase);
             }
         }
-    }
+        let own = tile.start.max(paired)..tile.end;
+        for (j, phase) in largest_abs_row_phases(vh, vh_rows, vh_cols, own) {
+            out.push(j, FactorScalar::adjoint(phase));
+        }
+    });
+}
+
+/// Makes the first largest-magnitude entry of `U` column `j` real
+/// non-negative (`U_j -> U_j conj(phase)`) and returns `phase`, or `None`
+/// when it already is.
+fn gauge_left_col<D: FactorScalar>(
+    u: &mut [D],
+    rows: usize,
+    leading: usize,
+    j: usize,
+) -> Option<D> {
+    let (phase, needs_scaling) = phase_of_largest_abs_col(u, rows, leading, j);
+    needs_scaling.then(|| {
+        scale_col(u, rows, leading, j, FactorScalar::adjoint(phase));
+        phase
+    })
 }
 
 pub(super) fn phase_of_largest_abs_col<D: FactorScalar>(
@@ -1830,23 +1880,33 @@ pub(super) fn phase_of_largest_abs_col<D: FactorScalar>(
     unit_phase(best, best_norm_sqr)
 }
 
-pub(super) fn phase_of_largest_abs_row<D: FactorScalar>(
+/// `(row, phase)` of every row of the tile `rows` (at most [`ROW_TILE`]) of
+/// the column-major `data` whose first largest-magnitude entry is not real
+/// non-negative, found in one sweep over the columns in storage order.
+fn largest_abs_row_phases<D: FactorScalar>(
     data: &[D],
-    cols: usize,
     leading: usize,
-    row: usize,
-) -> (D, bool) {
-    let mut best = Complex64::new(0.0, 0.0);
-    let mut best_norm_sqr = 0.0;
-    for col in 0..cols {
-        let value = data[row + leading * col].widen_complex();
-        let norm_sqr = value.norm_sqr();
-        if best_norm_sqr < norm_sqr {
-            best = value;
-            best_norm_sqr = norm_sqr;
+    cols: usize,
+    rows: std::ops::Range<usize>,
+) -> impl Iterator<Item = (usize, D)> {
+    let mut best = [(Complex64::new(0.0, 0.0), 0.0); ROW_TILE];
+    if !rows.is_empty() {
+        for col in 0..cols {
+            let column = &data[rows.start + leading * col..][..rows.len()];
+            for (value, (best, best_norm_sqr)) in column.iter().zip(&mut best) {
+                let value = value.widen_complex();
+                let norm_sqr = value.norm_sqr();
+                if *best_norm_sqr < norm_sqr {
+                    *best = value;
+                    *best_norm_sqr = norm_sqr;
+                }
+            }
         }
     }
-    unit_phase(best, best_norm_sqr)
+    rows.zip(best).filter_map(|(j, (value, norm_sqr))| {
+        let (phase, needs_scaling) = unit_phase(value, norm_sqr);
+        needs_scaling.then_some((j, phase))
+    })
 }
 
 pub(super) fn unit_phase<D: FactorScalar>(value: Complex64, norm_sqr: f64) -> (D, bool) {
