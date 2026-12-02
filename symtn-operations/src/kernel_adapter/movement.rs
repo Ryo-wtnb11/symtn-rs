@@ -181,6 +181,48 @@ pub(crate) fn span<S, A, T>(
     S: Store<T>,
     A: Action<S, T>,
 {
+    walk::<S, A, T, false>(dst, src, layout, dst_offset, src_offset, index, action);
+}
+
+/// [`span`] for a caller that has proved every destination slot `layout`
+/// addresses distinct, so the visit order is unobservable and a run whose
+/// source lines conflict in L1 may be walked in [`set_conflict_pieces`].
+///
+/// # Panics
+///
+/// As [`span`].
+#[inline(always)]
+pub(crate) fn span_injective_dst<S, A, T>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    layout: BakedFusedLayout<'_>,
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    walk::<S, A, T, true>(dst, src, layout, dst_offset, src_offset, index, action);
+}
+
+/// The body of [`span`]; `INJECTIVE_DST` is [`span_injective_dst`]'s proof.
+#[inline(always)]
+fn walk<S, A, T, const INJECTIVE_DST: bool>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    layout: BakedFusedLayout<'_>,
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
     let (dims, dst_strides, src_strides) =
         (layout.dims(), layout.dst_strides(), layout.src_strides());
     let rank = dims.len();
@@ -277,73 +319,47 @@ pub(crate) fn span<S, A, T>(
         );
         return;
     }
-    // Each operand's run lies in a window of `(len - 1) * |stride| + 1`
-    // slots: a layout property, so it is checked once per call (a size that
-    // overflows has no slice to address). A run starts at its window's
-    // first slot, or its last when the stride is negative.
-    let last = len - 1;
-    let size = |stride: isize| {
-        last.checked_mul(stride.unsigned_abs())
-            .and_then(|extent| extent.checked_add(1))
-            .expect("run extent overflows usize")
-    };
-    let (dst_size, src_size) = (size(inner_dst), size(inner_src));
-    let first = |stride: isize, size: usize| if stride < 0 { size - 1 } else { 0 };
-    let (dst_first, src_first) = (first(inner_dst, dst_size), first(inner_src, src_size));
-    // Why wrapping arithmetic: a slice of sized elements holds at most
-    // `isize::MAX` of them, so a negative base (at least `2^(BITS-1)` as
-    // `usize`) or a wrapped bound yields a range no such slice satisfies
-    // (`start > end` or `end > len`), and slicing panics.
-    let window = |base: isize, first: usize, size: usize| {
-        let low = (base as usize).wrapping_sub(first);
-        low..low.wrapping_add(size)
-    };
-    // Why not strided's `replay_map_raw[_uninit]`: it requires `Send + Sync`
-    // scalars and allocates above fused rank 8; see #2519.
     if inner_dst == 1 && inner_src != 0 {
-        let step = inner_src.unsigned_abs();
-        // Why `chunks_exact`, not `step_by`: zipping two TrustedRandomAccess
-        // iterators gives one counted exit test per element; `step_by` keeps
-        // a second remaining-length test per element.
-        if inner_src > 0 {
-            odometer!(
-                dims,
-                dst_strides,
-                src_strides,
-                dst_offset,
-                src_offset,
-                index,
-                |dst_base, src_base| {
-                    let slots = &mut dst[window(dst_base, dst_first, dst_size)];
-                    let values = &src[window(src_base, src_first, src_size)];
-                    let (body, tail) = slots.split_at_mut(last);
-                    for (slot, chunk) in body.iter_mut().zip(values.chunks_exact(step)) {
-                        action.element(slot, chunk[0]);
-                    }
-                    action.element(&mut tail[0], values[src_size - 1]);
-                }
-            );
-        } else {
-            odometer!(
-                dims,
-                dst_strides,
-                src_strides,
-                dst_offset,
-                src_offset,
-                index,
-                |dst_base, src_base| {
-                    let slots = &mut dst[window(dst_base, dst_first, dst_size)];
-                    let values = &src[window(src_base, src_first, src_size)];
-                    let (body, tail) = slots.split_at_mut(last);
-                    for (slot, chunk) in body.iter_mut().zip(values.rchunks_exact(step)) {
-                        action.element(slot, chunk[step - 1]);
-                    }
-                    action.element(&mut tail[0], values[0]);
-                }
-            );
+        if INJECTIVE_DST {
+            if let Some(piece) = SET_CONFLICT_RULE
+                .as_ref()
+                .and_then(|rule| set_conflict::<T>(rule, dims, src_strides))
+            {
+                set_conflict_pieces::<S, A, T>(
+                    dst,
+                    src,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                    piece,
+                );
+                return;
+            }
         }
+        unit_dst_runs::<S, A, T>(
+            dst,
+            src,
+            len,
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            action,
+        );
         return;
     }
+    let last = len - 1;
+    let (dst_size, src_size) = (run_size(last, inner_dst), run_size(last, inner_src));
+    let (dst_first, src_first) = (
+        run_first(inner_dst, dst_size),
+        run_first(inner_src, src_size),
+    );
     // Why the run is walked by two in-window positions rather than by
     // `step_by` or `base + position * stride`: both bounds are validated
     // once per run by slicing its windows, after which the loop condition
@@ -365,8 +381,8 @@ pub(crate) fn span<S, A, T>(
         src_offset,
         index,
         |dst_base, src_base| {
-            let slots = &mut dst[window(dst_base, dst_first, dst_size)];
-            let values = &src[window(src_base, src_first, src_size)];
+            let slots = &mut dst[run_window(dst_base, dst_first, dst_size)];
+            let values = &src[run_window(src_base, src_first, src_size)];
             let (mut slot, mut value) = (dst_first, src_first);
             while slot < slots.len() && value < values.len() {
                 action.element(&mut slots[slot], values[value]);
@@ -375,6 +391,261 @@ pub(crate) fn span<S, A, T>(
             }
         }
     );
+}
+
+/// Each operand's run lies in a window of `(len - 1) * |stride| + 1` slots
+/// (`last = len - 1`): a layout property, so it is checked once per call (a
+/// size that overflows has no slice to address).
+#[inline(always)]
+fn run_size(last: usize, stride: isize) -> usize {
+    last.checked_mul(stride.unsigned_abs())
+        .and_then(|extent| extent.checked_add(1))
+        .expect("run extent overflows usize")
+}
+
+/// A run starts at its window's first slot, or its last when the stride is
+/// negative.
+#[inline(always)]
+fn run_first(stride: isize, size: usize) -> usize {
+    if stride < 0 {
+        size - 1
+    } else {
+        0
+    }
+}
+
+/// The window of the run based at `base`.
+///
+/// Why wrapping arithmetic: a slice of sized elements holds at most
+/// `isize::MAX` of them, so a negative base (at least `2^(BITS-1)` as
+/// `usize`) or a wrapped bound yields a range no such slice satisfies
+/// (`start > end` or `end > len`), and slicing panics.
+#[inline(always)]
+fn run_window(base: isize, first: usize, size: usize) -> core::ops::Range<usize> {
+    let low = (base as usize).wrapping_sub(first);
+    low..low.wrapping_add(size)
+}
+
+/// [`span`]'s walk of runs that step by one in the destination and by
+/// `src_strides[0] != 0` in a sized source, each run `len` positions long.
+///
+/// Why not strided's serial replay (`replay_map_raw_serial`): it takes these
+/// scalars without `Send + Sync` and without allocating, but is 1.1 to 1.3
+/// times slower than this walk on runs whose source lines do not conflict.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn unit_dst_runs<S, A, T>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    len: usize,
+    dims: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    let (last, inner_src) = (len - 1, src_strides[0]);
+    let src_size = run_size(last, inner_src);
+    let step = inner_src.unsigned_abs();
+    // Why `chunks_exact`, not `step_by`: zipping two TrustedRandomAccess
+    // iterators gives one counted exit test per element; `step_by` keeps
+    // a second remaining-length test per element.
+    if inner_src > 0 {
+        odometer!(
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            |dst_base, src_base| {
+                let slots = &mut dst[run_window(dst_base, 0, len)];
+                let values = &src[run_window(src_base, 0, src_size)];
+                let (body, tail) = slots.split_at_mut(last);
+                for (slot, chunk) in body.iter_mut().zip(values.chunks_exact(step)) {
+                    action.element(slot, chunk[0]);
+                }
+                action.element(&mut tail[0], values[src_size - 1]);
+            }
+        );
+    } else {
+        odometer!(
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            |dst_base, src_base| {
+                let slots = &mut dst[run_window(dst_base, 0, len)];
+                let values = &src[run_window(src_base, src_size - 1, src_size)];
+                let (body, tail) = slots.split_at_mut(last);
+                for (slot, chunk) in body.iter_mut().zip(values.rchunks_exact(step)) {
+                    action.element(slot, chunk[step - 1]);
+                }
+                action.element(&mut tail[0], values[0]);
+            }
+        );
+    }
+}
+
+/// One target's L1d set-conflict rule for [`span_injective_dst`]: the
+/// cache geometry plus the onsets and piece sizes fitted on that geometry.
+///
+/// Lines whose addresses differ by a multiple of the way size share a set,
+/// so a run stepping `b` bytes puts its lines in
+/// `way_bytes / clamp(gcd(b, way_bytes), line, way_bytes)` sets.
+// A target without a measured rule constructs none.
+#[cfg_attr(
+    not(all(target_arch = "aarch64", target_vendor = "apple")),
+    allow(dead_code)
+)]
+struct SetConflictRule {
+    /// Hardware: the bytes of one L1d way.
+    way_bytes: usize,
+    /// Hardware: the L1d associativity, used as the set capacity: a run
+    /// conflicts once it puts more than this many lines in one set.
+    ways: usize,
+    /// Fitted: a run whose byte stride is not a power of two conflicts once
+    /// `len^2` exceeds this many times its sets (see [`set_conflict`]).
+    spread_onset: usize,
+    /// Fitted: the source lines per set one piece keeps live.
+    piece_lines_per_set: usize,
+    /// Fitted: the shortest piece, below which the per-run cost of the walk
+    /// outweighs the set fit.
+    min_piece: usize,
+}
+
+/// Apple P-core L1d: 128 KiB, 8-way, so a 16 KiB way. The fitted values
+/// come from run-length and source-stride scans (`f64` and `c64`, 128
+/// columns, source strides of 64 to 520 elements) and were checked on
+/// `D x D` transposes for `D` from 32 to 320.
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+const SET_CONFLICT_RULE: Option<SetConflictRule> = Some(SetConflictRule {
+    way_bytes: 16 << 10,
+    ways: 8,
+    spread_onset: 400,
+    piece_lines_per_set: 2,
+    min_piece: 8,
+});
+/// Why no rule here: the onsets and pieces are fitted per L1 geometry, and
+/// no other geometry has been measured; a guessed rule could cut runs that
+/// do not conflict. A measured target adds its own constant above.
+#[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+const SET_CONFLICT_RULE: Option<SetConflictRule> = None;
+
+/// The piece length when the source run of a unit-destination layout
+/// evicts its own lines before the next step of axis 1 reuses them, else
+/// `None`. That reuse needs axis 1 to be the source's reuse axis: the run
+/// steps at least one line per position and axis 1 less than one.
+///
+/// The onset was measured separately for two regimes. A power-of-two byte
+/// stride shows a sharp onset at the set capacity, `ways * sets` positions,
+/// and cutting below it measured slower. Any other stride shows an earlier,
+/// gradual onset near `sqrt(spread_onset * sets)` positions, capped by the
+/// set capacity when the stride is a multiple of a line.
+///
+/// Why only axis 1: when the reuse axis lies further out, the lines of the
+/// axes between it and the run are live too, and cutting the run alone is
+/// not shown to fit them; such layouts keep the plain walk.
+#[inline(always)]
+fn set_conflict<T>(rule: &SetConflictRule, dims: &[usize], src_strides: &[isize]) -> Option<usize> {
+    let line = strided_kernel::CACHE_LINE_SIZE;
+    let step_bytes = src_strides[0].unsigned_abs().checked_mul(size_of::<T>())?;
+    if dims.len() < 2 || step_bytes < line || src_strides[1].unsigned_abs() >= line / size_of::<T>()
+    {
+        return None;
+    }
+    let twos = step_bytes.trailing_zeros();
+    // `gcd(step_bytes, way_bytes)` is at least a line: the run revisits each
+    // of its `sets` sets every `sets` positions, so it fills one after
+    // `ways * sets` positions.
+    let aligned = twos >= line.trailing_zeros();
+    let power_of_two = step_bytes.is_power_of_two();
+    let sets = rule.way_bytes >> twos.clamp(line.trailing_zeros(), rule.way_bytes.trailing_zeros());
+    let len = dims[0];
+    // `len > onset` below, without the square root on the plain path.
+    let conflicts = (aligned && len > rule.ways * sets)
+        || (!power_of_two
+            && len
+                .checked_mul(len)
+                .is_none_or(|square| square > rule.spread_onset * sets));
+    if !conflicts {
+        return None;
+    }
+    let onset = if power_of_two {
+        rule.ways * sets
+    } else {
+        let spread = (rule.spread_onset * sets).isqrt();
+        if aligned {
+            spread.min(rule.ways * sets)
+        } else {
+            spread
+        }
+    };
+    Some(
+        (rule.piece_lines_per_set * sets)
+            .min(onset / 2)
+            .max(rule.min_piece),
+    )
+}
+
+/// [`span_injective_dst`] of a layout whose source runs conflict in L1 (see
+/// [`set_conflict`]): the inner run is cut into runs of `piece` positions
+/// (the last one shorter), and each piece is walked over all outer axes
+/// before the next, so a piece's source lines stay resident while the
+/// following outer positions reuse them.
+///
+/// Why only for an injective destination: two pieces visit the outer axes
+/// in turn, so a slot reached from two inner positions would be updated in
+/// another order than [`span`]'s source order.
+///
+/// Why out of line, called once per call: the plain walk keeps only the
+/// structural test.
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn set_conflict_pieces<S, A, T>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    dims: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+    piece: usize,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    let (len, inner_src) = (dims[0], src_strides[0]);
+    let mut start = 0;
+    while start < len {
+        let piece_len = piece.min(len - start);
+        // Each piece base is a position of the first run; a wrapped one
+        // fails the window check as the plain walk would.
+        unit_dst_runs::<S, A, T>(
+            dst,
+            src,
+            piece_len,
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset.wrapping_add(start as isize),
+            src_offset.wrapping_add((start as isize).wrapping_mul(inner_src)),
+            index,
+            action,
+        );
+        start += piece_len;
+    }
 }
 
 /// The most bytes of one contiguous run [`span`] walks as one element loop; a
@@ -676,6 +947,121 @@ mod tests {
         assert_eq!(take_pieces(), (4, piece));
         assert_eq!(dst[..len], src[..len]);
         assert_eq!(dst[len + 2..2 * len + 2], src[len + 7..2 * len + 7]);
+    }
+
+    /// Walks `dims` through [`set_conflict_pieces`] in pieces of `PIECE`
+    /// positions from a source whose axis 1 is unit-strided and whose inner
+    /// stride is `way` elements, in both signs, into the dense column-major
+    /// destination; each slot must hold `map` of the source element its
+    /// multi-index addresses.
+    fn assert_pieces_match_formula<T: Copy + PartialEq + core::fmt::Debug>(
+        dims: &[usize],
+        fill: impl Fn(usize) -> T,
+        map: impl Fn(T) -> T + Copy,
+    ) {
+        const PIECE: usize = 8;
+        let way = (16 << 10) / size_of::<T>();
+        let len = dims[0];
+        assert!(len > PIECE && !len.is_multiple_of(PIECE));
+        let outer: Vec<isize> = (1..dims.len())
+            .map(|axis| 1 + 2 * (axis as isize - 1))
+            .collect();
+        let src_len = (len - 1) * way
+            + dims[1..]
+                .iter()
+                .zip(&outer)
+                .map(|(&d, &s)| (d - 1) * s as usize)
+                .sum::<usize>()
+            + 1;
+        let src: Vec<T> = (0..src_len).map(&fill).collect();
+        let count: usize = dims.iter().product();
+        let mut dst_strides = vec![1isize; dims.len()];
+        for axis in 1..dims.len() {
+            dst_strides[axis] = dst_strides[axis - 1] * dims[axis - 1] as isize;
+        }
+        for sign in [1isize, -1] {
+            let mut src_strides = vec![sign * way as isize];
+            src_strides.extend(&outer);
+            let src_offset = if sign < 0 {
+                ((len - 1) * way) as isize
+            } else {
+                0
+            };
+            let mut dst = vec![fill(usize::MAX); count];
+            let mut index = vec![0; dims.len()];
+            set_conflict_pieces::<Init, _, T>(
+                &mut dst,
+                &src,
+                dims,
+                &dst_strides,
+                &src_strides,
+                0,
+                src_offset,
+                &mut index,
+                &Write(map),
+                PIECE,
+            );
+            for (slot, &value) in dst.iter().enumerate() {
+                let (mut rest, mut position) = (slot, src_offset);
+                for (&extent, &stride) in dims.iter().zip(&src_strides) {
+                    position += (rest % extent) as isize * stride;
+                    rest /= extent;
+                }
+                assert_eq!(
+                    value,
+                    map(src[position as usize]),
+                    "slot {slot}, sign {sign}"
+                );
+            }
+        }
+    }
+
+    /// What: the piecewise walk writes every slot of an injective
+    /// destination exactly the value its multi-index addresses, for rank 2
+    /// and 3, both source stride signs, a run that is not a whole number of
+    /// pieces, and real and conjugated complex scalars.
+    #[test]
+    fn set_conflict_pieces_write_every_slot_from_its_source() {
+        use num_complex::Complex64;
+        let real = |i: usize| (i % 1009) as f64 + 0.25;
+        let complex = |i: usize| Complex64::new((i % 1009) as f64, -((i % 31) as f64) - 0.5);
+        for dims in [&[21, 3][..], &[21, 3, 2]] {
+            assert_pieces_match_formula(dims, real, |v| v);
+            assert_pieces_match_formula(dims, complex, |v: Complex64| v.conj());
+        }
+    }
+
+    /// What: [`span`] keeps source order on a repeated destination whose
+    /// run conflicts in L1: slot `s` is reached from `(s, 0)` and then
+    /// `(s - 1, 1)`, and keeps the later; a walk cut into pieces would leave
+    /// slot 8 (a piece start) with `(8, 0)`.
+    #[test]
+    fn span_updates_a_repeated_conflicting_destination_in_source_order() {
+        let way = (16 << 10) / size_of::<f64>();
+        let len = 21;
+        let src: Vec<f64> = (0..(len - 1) * way + 2).map(|i| i as f64).collect();
+        let mut dst = vec![-1.0; len + 1];
+        span::<Init, _, f64>(
+            &mut dst,
+            &src,
+            BakedFusedLayout::from_compiled_normalized_slices(
+                &[len, 2],
+                &[1, 1],
+                &[way as isize, 1],
+                None,
+            ),
+            0,
+            0,
+            &mut [0; 2],
+            &Write(|value: f64| value),
+        );
+        let expected: Vec<f64> = (0..=len)
+            .map(|slot| match slot {
+                0 => 0.0,
+                slot => ((slot - 1) * way + 1) as f64,
+            })
+            .collect();
+        assert_eq!(dst, expected);
     }
 
     /// Stops the traversal at its first element.
