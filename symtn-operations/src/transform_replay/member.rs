@@ -766,6 +766,8 @@ where
         member_scratch,
         #[cfg(feature = "tenferro")]
         movement_memo,
+        #[cfg(feature = "tenferro")]
+        split_tables,
         ..
     } = &mut *workspace;
     let lens = MemberLens {
@@ -791,6 +793,8 @@ where
         #[cfg(feature = "tenferro")]
         movement_memo,
         #[cfg(feature = "tenferro")]
+        split_tables,
+        #[cfg(feature = "tenferro")]
         task.admission_identity(),
     )?;
     if !workspace.chunk_jobs.is_empty() {
@@ -811,6 +815,8 @@ where
         member_scratch,
         #[cfg(feature = "tenferro")]
         movement_memo,
+        #[cfg(feature = "tenferro")]
+        split_tables,
         ..
     } = &mut *workspace;
     member_moves(
@@ -831,6 +837,8 @@ where
         &structure.parallel_schedule().member_pack_movement,
         #[cfg(feature = "tenferro")]
         movement_memo,
+        #[cfg(feature = "tenferro")]
+        split_tables,
         #[cfg(feature = "tenferro")]
         task.admission_identity(),
     )?;
@@ -862,6 +870,7 @@ fn member_moves<A, D, C>(
     summary: &crate::movement::Summary,
     other_summary: &crate::movement::Summary,
     #[cfg(feature = "tenferro")] memo: &mut super::movement::WidthMemo,
+    #[cfg(feature = "tenferro")] split_tables: &mut symtn_dense::lanes::SplitTables,
     #[cfg(feature = "tenferro")] identity: Weak<()>,
 ) -> Result<usize, OperationError>
 where
@@ -951,7 +960,7 @@ where
             super::chunk::outcome(lanes::run_native(
                 exec,
                 &work,
-                super::chunk::split(width, |lane, cut| work.cut(lane, cut)),
+                super::chunk::split(width, |lane, cut| work.cut(lane, cut), split_tables),
                 &mut states,
                 core::slice::from_mut(&mut lane),
             ))

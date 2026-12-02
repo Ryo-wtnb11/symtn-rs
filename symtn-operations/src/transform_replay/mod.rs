@@ -184,6 +184,9 @@ pub struct HostTreeTransformWorkspace<T> {
     movement_phases: usize,
     #[cfg(feature = "tenferro")]
     movement_memo: movement::WidthMemo,
+    // The leaf tables of the replay's split movement phases.
+    #[cfg(feature = "tenferro")]
+    split_tables: symtn_dense::lanes::SplitTables,
     chunk_jobs: Vec<DenseGemmBatchJob>,
     chunk_runs: Vec<usize>,
     // The call's prepared gate cost keys, shared by its split leaves.
@@ -217,6 +220,8 @@ impl<T> Default for HostTreeTransformWorkspace<T> {
             movement_phases: 0,
             #[cfg(feature = "tenferro")]
             movement_memo: movement::WidthMemo::default(),
+            #[cfg(feature = "tenferro")]
+            split_tables: symtn_dense::lanes::SplitTables::default(),
             chunk_jobs: Vec::new(),
             chunk_runs: Vec::new(),
             gate_keys: GateKeys::default(),
@@ -269,7 +274,9 @@ impl<T> HostTreeTransformWorkspace<T> {
     fn movement_retained_bytes(&self) -> usize {
         #[cfg(feature = "tenferro")]
         {
-            self.movement_memo.retained_bytes()
+            self.movement_memo
+                .retained_bytes()
+                .saturating_add(self.split_tables.retained_bytes())
         }
         #[cfg(not(feature = "tenferro"))]
         {

@@ -1,9 +1,6 @@
 //! A reused executor's warm grouped GEMM batch on four lanes, counted on
-//! every thread of the process: on a target whose std mutex locks without
-//! allocating it allocates nothing; on Apple targets, where each lane's fresh
-//! std mutex allocates its pthread mutex on first lock (one per lane per
-//! call, the disclosed runner residual until threadteam#37 offers a
-//! mutable-share fork), repeated warm calls allocate the same and no more.
+//! every thread of the process, allocates nothing: each lane is an exclusive
+//! slot of one fork, with no lock to create.
 //!
 //! Its own test binary, so the shared counting allocator's process-wide
 //! measurement sees only this test.
@@ -30,7 +27,7 @@ mod warm_lanes;
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
 
 #[test]
-fn warm_multi_lane_grouped_batch_allocates_nothing_but_the_lane_locks() {
+fn warm_multi_lane_grouped_batch_allocates_nothing() {
     // Every worker has started, so no worker start-up lands in a window.
     let pool = started_pool::started_pool(warm_lanes::THREADS);
     // `Outer` places the nonzero-estimate jobs on one-slot lanes.
@@ -64,9 +61,5 @@ fn warm_multi_lane_grouped_batch_allocates_nothing_but_the_lane_locks() {
     };
     call();
     let warm = call();
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(call(), warm, "warm calls grow");
-    } else {
-        assert_eq!(warm, 0);
-    }
+    assert_eq!(warm, 0);
 }

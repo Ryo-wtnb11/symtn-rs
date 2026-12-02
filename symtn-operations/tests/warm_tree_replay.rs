@@ -1,12 +1,7 @@
 //! A reused workspace's warm tree replays on four workers, counted on every
-//! thread of the process: on a target whose std mutex locks without
-//! allocating they allocate nothing; on Apple targets, where a fresh std
-//! mutex allocates its pthread mutex on first lock (the native provider's
-//! grouped GEMM lanes take such locks), repeated warm calls allocate the
-//! same and no more, a large call does not make a later small call allocate
-//! more, and an overwrite of many high-rank inactive blocks allocates no
-//! more than one of few, as does a general-`beta` update of many such
-//! blocks in Multi groups. A custom executor, under `Auto` since it honors
+//! thread of the process, allocate nothing, also after a large call, and so
+//! do an overwrite of many high-rank inactive blocks and a general-`beta`
+//! update of many such blocks in Multi groups. A custom executor, under `Auto` since it honors
 //! no forced policy, keeps the same contract, as do member batches of
 //! several members, whose moves split into contiguous member ranges on the
 //! four workers around one dense submission (including a five-member batch
@@ -160,7 +155,7 @@ impl DenseExecutor for Forwarding {
 }
 
 #[test]
-fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
+fn warm_parallel_tree_replay_allocates_nothing() {
     // Every worker has started, so no worker start-up lands in a window.
     let pool = started_pool::started_pool(warm_tree_replay::THREADS);
     // `Outer` admits the replay on all four workers.
@@ -198,13 +193,8 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
     let warm = call(0);
     call(1);
     let after_large = call(0);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(call(0), warm, "warm calls grow");
-        assert_eq!(after_large, warm, "a large call grows the small one's");
-    } else {
-        assert_eq!(warm, 0);
-        assert_eq!(after_large, 0);
-    }
+    assert_eq!(warm, 0);
+    assert_eq!(after_large, 0);
 
     // The custom executor honors no forced policy, so it replays under
     // `Auto` on the same four workers: small, large, small.
@@ -241,16 +231,8 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
     let warm = call(auto, 0);
     call(auto, 1);
     let after_large = call(auto, 0);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(call(auto, 0), warm, "warm custom-executor calls grow");
-        assert_eq!(
-            after_large, warm,
-            "a large custom-executor call grows the small one's"
-        );
-    } else {
-        assert_eq!(warm, 0);
-        assert_eq!(after_large, 0);
-    }
+    assert_eq!(warm, 0);
+    assert_eq!(after_large, 0);
 
     // Member batches on the same four workers: three members of the small
     // fixture, two of the large, three of the small; then five of the small,
@@ -296,23 +278,11 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
     let warm = members(0);
     members(1);
     let after_large = members(0);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(members(0), warm, "warm member calls grow");
-        assert_eq!(
-            after_large, warm,
-            "a large member call grows the small one's"
-        );
-    } else {
-        assert_eq!(warm, 0);
-        assert_eq!(after_large, 0);
-    }
+    assert_eq!(warm, 0);
+    assert_eq!(after_large, 0);
     members(2);
     let warm = members(2);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(members(2), warm, "warm uneven member-range calls grow");
-    } else {
-        assert_eq!(warm, 0);
-    }
+    assert_eq!(warm, 0);
 
     // High-rank inactive overwrites: four and eight blocks on the same four
     // workers.
@@ -348,12 +318,8 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
     overwrite(1);
     let few = overwrite(0);
     let many = overwrite(1);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(many, few, "inactive overwrites allocate per block");
-    } else {
-        assert_eq!(few, 0);
-        assert_eq!(many, 0);
-    }
+    assert_eq!(few, 0);
+    assert_eq!(many, 0);
 
     // High-rank Multi groups at `alpha = 1, beta = 2`: four and eight
     // groups on the same four workers.
@@ -415,10 +381,6 @@ fn warm_parallel_tree_replay_allocates_nothing_but_provider_locks() {
     update(1, &mut large[0]);
     let few = update(0, &mut small[0]);
     let many = update(1, &mut large[0]);
-    if cfg!(target_vendor = "apple") {
-        assert_eq!(many, few, "general-beta scatters allocate per column");
-    } else {
-        assert_eq!(few, 0);
-        assert_eq!(many, 0);
-    }
+    assert_eq!(few, 0);
+    assert_eq!(many, 0);
 }

@@ -2,10 +2,11 @@
 //! jobs on one engine's execution context.
 //!
 //! A job owns an exclusive destination and is one body ([`Work::run`]).
-//! [`run_native`] runs a batch without a placement, split in two
-//! recursively over a count of logical threads ([`Split`]) or each job alone
-//! on one slot ([`Each`]), or on the lanes the block kernels' placement
-//! chose (`Placed`, crate-private).
+//! [`run_native`] runs a batch without a placement, split into leaves over a
+//! count of logical threads ([`Split`]) or each job alone on one slot
+//! ([`Each`]), or on the lanes the block kernels' placement chose (`Placed`,
+//! crate-private). Each assignment forks once, every child with exclusive
+//! slot state.
 //!
 //! # Placement
 //!
@@ -74,7 +75,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::num::NonZeroUsize;
-use std::sync::{Mutex, PoisonError, RwLock};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 pub use tcontract_exec::{BatchPolicy, Exec};
@@ -88,9 +89,11 @@ pub(crate) use placement::item_time;
 pub(crate) use placement::{allocate, lane_allocations, searchable, slots, LaneAllocationCache};
 use placement::{parallel_split, words, PlaceScratch};
 pub(crate) use runner::recycle;
+#[cfg(test)]
+pub(crate) use runner::split_leaves;
 use runner::Arena;
 pub(crate) use runner::Placed;
-pub use runner::{run_native, Assignment, Cut, Each, Outcome, Refusal, Split, Work};
+pub use runner::{run_native, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work};
 
 /// The forced policy's executed-job leaves, capped by the token and jobs.
 /// `Auto` leaves width selection to the caller's model.

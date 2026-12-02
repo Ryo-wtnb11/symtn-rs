@@ -4,7 +4,7 @@
 //! overlapping destination hull run to one writer; the width is capped by
 //! those runnable ownership jobs.
 
-use symtn_dense::lanes::{self, Cut, Split, Work};
+use symtn_dense::lanes::{self, Cut, Split, SplitTables, Work};
 
 use super::writers::{scheduled_single, DestinationWriter};
 use super::*;
@@ -109,6 +109,7 @@ where
             zero_strides,
             fused_indices,
             gate_keys,
+            split_tables,
             ..
         } = &mut *workspace;
         if split_inactive {
@@ -129,6 +130,7 @@ where
                 inactive_width,
                 dst,
                 fused_indices,
+                split_tables,
             )?;
         }
         let token = exec.reborrow().into_token();
@@ -173,6 +175,7 @@ where
                 singles_width,
                 dst,
                 fused_indices,
+                split_tables,
             )?;
         }
         Ok::<_, OperationError>((threads, false, split_inactive || split_singles, modeled))
@@ -489,6 +492,7 @@ where
             fused_indices,
             gate_keys,
             movement_memo,
+            split_tables,
             ..
         } = &mut *workspace;
         let packed = &packed.destination().as_slice()[..destination_len];
@@ -513,6 +517,7 @@ where
                 width,
                 dst,
                 fused_indices,
+                split_tables,
             )
         };
         // A failed-closed region runs its scatter on one slot, so it takes
@@ -616,6 +621,7 @@ where
     let HostTreeTransformWorkspace {
         packed,
         fused_indices,
+        split_tables,
         ..
     } = &mut *workspace;
     let (source, destination) = packed.split_mut();
@@ -663,7 +669,7 @@ where
                 end: columns.len(),
             };
             let mut states = vec![(); columns.len()];
-            let split = split(threads, |lane, cut| work.cut(lane, cut));
+            let split = split(threads, |lane, cut| work.cut(lane, cut), split_tables);
             let lanes = core::slice::from_mut(&mut lane);
             let ran = lanes::run_native(exec, &work, split, &mut states, lanes);
             // A chunk without columns runs no leaf, which would have filled.
@@ -782,6 +788,7 @@ fn run_moves<W, T, D>(
     threads: usize,
     dst: &mut [T],
     fused_indices: &mut [usize],
+    tables: &mut SplitTables,
 ) -> Result<(), OperationError>
 where
     W: DestinationWriter<T, D>,
@@ -801,7 +808,7 @@ where
     };
     let mut lane = work.lane(dst, 0, LaneIndex::Shared(fused_indices));
     let mut states = vec![(); work.count()];
-    let split = split(threads, |lane, cut| work.cut(lane, cut));
+    let split = split(threads, |lane, cut| work.cut(lane, cut), tables);
     outcome(lanes::run_native(
         exec,
         &work,
@@ -811,15 +818,16 @@ where
     ))
 }
 
-/// A [`Split`] over `threads` logical threads whose cut is `cut`; the
-/// signature makes the closure generic over its lane borrow.
-pub(super) fn split<L, E, F>(threads: usize, cut: F) -> Split<F>
+/// A [`Split`] over `threads` logical threads whose cut is `cut`, on
+/// `tables`; the signature makes the closure generic over its lane borrow.
+pub(super) fn split<L, E, F>(threads: usize, cut: F, tables: &mut SplitTables) -> Split<'_, F>
 where
     F: Fn(&mut L, Cut) -> Result<L, E> + Sync,
 {
     Split {
         threads,
         split: cut,
+        tables,
     }
 }
 

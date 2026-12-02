@@ -566,7 +566,9 @@ impl Prices<'_> {
     }
 }
 
-/// Mirrors lanes::Split, including its recursive job rounding and slot shares.
+/// Mirrors lanes::Split: its recursive job rounding and slot shares, and
+/// the pack fill its left-to-right cuts give each of its `min(q, jobs)`
+/// leaves (the remainder's floor share for each leaf, the rest to the last).
 fn leaf_max(
     first: usize,
     jobs: usize,
@@ -575,19 +577,35 @@ fn leaf_max(
     fill: usize,
     leaf: &impl Fn(core::ops::Range<usize>, usize, usize) -> f64,
 ) -> f64 {
+    let mut rest = (fill, q.min(jobs).max(1));
+    leaf_halves(first, jobs, slots, q, &mut rest, leaf)
+}
+
+/// [`leaf_max`] over one part, with the fill and leaves not yet given out.
+fn leaf_halves(
+    first: usize,
+    jobs: usize,
+    slots: usize,
+    q: usize,
+    rest: &mut (usize, usize),
+    leaf: &impl Fn(core::ops::Range<usize>, usize, usize) -> f64,
+) -> f64 {
     if q <= 1 || jobs <= 1 {
+        let fill = rest.0 / rest.1.max(1);
+        *rest = (rest.0 - fill, rest.1.saturating_sub(1));
         return leaf(first..first + jobs, slots, fill);
     }
     let left = q / 2;
     let middle = jobs.saturating_mul(left).div_ceil(q).clamp(1, jobs - 1);
     let left_slots = slots / q * left + (slots % q).min(left);
-    let left_fill = fill / q * left + (fill % q) * left / q;
-    leaf_max(first, middle, left_slots, left, left_fill, leaf).max(leaf_max(
+    let left_max = leaf_halves(first, middle, left_slots, left, rest, leaf);
+    let right = (jobs - middle, slots - left_slots, q - left);
+    left_max.max(leaf_halves(
         first + middle,
-        jobs - middle,
-        slots - left_slots,
-        q - left,
-        fill - left_fill,
+        right.0,
+        right.1,
+        right.2,
+        rest,
         leaf,
     ))
 }
@@ -1071,10 +1089,11 @@ impl lanes::Work for EmptyLeaves {
 /// `Split` of q leaves over the whole token (as `run_moves`, `pack_chunk`
 /// and the member phase run it), with empty leaves.
 fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) -> bool {
+    let mut tables = lanes::SplitTables::default();
     for q in dispatch_ladder(exec.budget()) {
         let mut states = vec![(); q];
         let measured = median_ns(|| {
-            let split = super::chunk::split(q, |_: &mut (), _| Ok::<(), ()>(()));
+            let split = super::chunk::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
             matches!(
                 lanes::run_native(
                     exec.reborrow(),
@@ -1192,6 +1211,7 @@ fn measure_bandwidth(
     let p = exec.budget();
     let elements = source.len().min(destination.len()).saturating_sub(p);
     let pair = 2 * std::mem::size_of::<f64>();
+    let mut tables = lanes::SplitTables::default();
     for q in bandwidth_ladder(p) {
         let part = elements / q;
         let Ok(fixture) = Fixture::new(part, 1, 0) else {
@@ -1210,7 +1230,7 @@ fn measure_bandwidth(
             };
             let mut lane = (0, parts);
             let mut states = vec![(); q];
-            let split = super::chunk::split(q, |lane, cut| work.cut(lane, cut));
+            let split = super::chunk::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
             let start = Instant::now();
             let ran = lanes::run_native(
                 exec.reborrow(),
@@ -2162,6 +2182,7 @@ mod tests {
                                         left.end = cut.job;
                                         Ok(right)
                                     },
+                                    tables: &mut lanes::SplitTables::default(),
                                 },
                                 &mut observed,
                                 core::slice::from_mut(&mut (0..jobs)),
@@ -2257,6 +2278,14 @@ mod tests {
             0.0
         });
         assert_eq!(*tiny.borrow(), [0, 0, 0, 1]);
+        // The split cuts the fill left to right: each leaf the floor of the
+        // remainder over the leaves left, not the halving's 2, 3, 2, 3.
+        let fills = std::cell::RefCell::new(Vec::new());
+        leaf_max(0, 4, 4, 4, 10, &|_, _, fill| {
+            fills.borrow_mut().push(fill);
+            0.0
+        });
+        assert_eq!(*fills.borrow(), [2, 2, 3, 3]);
     }
 
     /// Purpose: fused member ranges pay setup once per role and range; the
