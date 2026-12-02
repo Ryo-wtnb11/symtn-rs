@@ -283,9 +283,13 @@ fn unreachable_bond() -> (GradedSpace<U1FusionRule>, GradedSpace<U1FusionRule>) 
 macro_rules! non_forking_ops_create_no_root {
     ($name:ident, $d:ty) => {
         // Why each case cannot fork: a `beta = 1` scatter, the inactive-block
-        // fill or scale, a Sequential replay at width one, and every axpby or
-        // trace action but a plain copy run on the calling thread. Both a
-        // real-cost and a zero-cost engine must take no token for them.
+        // fill or scale, a Sequential replay at width one, and every axpby or trace
+        // action but a plain copy run on the calling thread. Both a
+        // real-cost and a zero-cost engine must take no token for them. On
+        // the real-cost engine a permute of a tiny tensor, accumulating or
+        // overwriting, neither splits nor pays for a plan's fan-out, so it
+        // takes none either; a larger one on the zero-cost engine forks (the
+        // control in `no_decision_ops_create_no_root`).
         #[test]
         fn $name() {
             let runtime = Runtime::new();
@@ -308,6 +312,11 @@ macro_rules! non_forking_ops_create_no_root {
             )
             .unwrap();
             let restricted = x.restrict_leg(setup, &[(1, &selection)]).unwrap();
+            let tiny_leg = u1_leg(&[(-1, 1), (0, 2), (1, 1)]);
+            let tiny: TensorMap<U1FusionRule, $d> =
+                TensorMap::rand_with_seed(setup, &runtime, [&tiny_leg, &tiny_leg], [&tiny_leg], 36)
+                    .unwrap();
+            let mut permuted = tiny.permute(setup, &[2, 0], &[1]).unwrap();
 
             let (open, bond) = unreachable_bond();
             let lhs: TensorMap<U1FusionRule, $d> =
@@ -364,6 +373,24 @@ macro_rules! non_forking_ops_create_no_root {
                         }),
                     ),
                 ];
+                if kind == "real-cost" {
+                    cases.push((
+                        "accumulating permute_into",
+                        roots_of(&mut engine, |e| {
+                            tiny.permute_into(
+                                e,
+                                &[2, 0],
+                                &[1],
+                                Dest::scaled(&mut permuted, one, half),
+                            )
+                            .unwrap()
+                        }),
+                    ));
+                    cases.push((
+                        "permute",
+                        roots_of(&mut engine, |e| tiny.permute(e, &[2, 0], &[1]).unwrap()),
+                    ));
+                }
                 for beta in [zero, half] {
                     cases.push((
                         "inactive contraction",

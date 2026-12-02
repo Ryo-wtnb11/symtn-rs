@@ -407,8 +407,26 @@ its token at every size: its permuted copy plan prices itself above the
 `Copy` row by its runs, a rate only Strided computes, so the vector rule
 above cannot decide for it. A tree-transform phase whose width
 is already one (a Sequential replay's direct items and member scatter, a
-one-thread pack, a failed-closed chunk scatter) takes no token either, but
-keeps the engine's guarded entry: a panic still breaks the engine.
+one-thread pack) takes no token either, but keeps the engine's guarded entry: a panic still breaks
+the engine. An `Auto` replay on a team engine decides its movement widths
+before any token exists, from the engine's width, policy and
+`CpuEngine::dispatch_costs` and its retained movement constants, and mints
+the token only for a phase that forks: a split at width above one, or a
+phase whose planned roles a leaf gate could widen (the largest planned role
+pays at the cheapest width of the whole team). A direct region (inactive
+fills and Singles), a member pack and a chunk scatter that do not fork run
+on the guarded entry's serial context, as does a member scatter at width one
+that overwrites or whose `beta` is zero or one; a member scatter with
+another `beta` combines through kernels that may fork and keeps its token.
+The engine's decision and its token's are one retained decision: a token
+prices the same key and dispatch row, so a forking call decides once. A pool
+calibrated through a token after the engine was built may price its tokens
+below the engine's copy of the row; a phase that would then fork stays
+serial, with the same result. A pool with a multi-node term prices its
+tokens above that copy, so the engine takes a decision its token built for
+the same key as its own: the token's row is the one its leaves price with.
+Until the movement constants have settled (calibrated, or out of attempts),
+the region mints and calibrates on its token first.
 A Sequential replay's serial plan-group scatter, an unguarded region, is
 only admitted and runs on a serial token.
 
@@ -605,10 +623,11 @@ supply, an element row stays non-physical after the refit below, or a
 bandwidth point's time less its D_item is not finite and positive. Any
 failure leaves the entry uncalibrated. An Auto region of more than one slot
 without calibrated constants fails closed: every modeled phase takes width
-one, and its movement runs on one slot (inline Singles and inactive fills
-on a token limited to one slot, each chunk's scatter on no token), so no
-planned role fans out inside it either; this is the replay's semantics on a
-one-slot engine.
+one, so no planned role fans out inside it either; this is the replay's
+semantics on a one-slot engine. Its direct region, chunk scatters and member
+pack run on one slot without a token (the guarded entry's serial context).
+A member scatter whose `beta` is not zero or one keeps the whole token at
+width one under `Auto`, since its combine kernels may fork.
 Pack columns run serial walks at width one, and plan groups keep their
 constant-free rule. Forced policies keep their widths and whole tokens.
 A failed calibration is retried at a later movement region, at most three

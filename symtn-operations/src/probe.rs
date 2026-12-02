@@ -23,9 +23,11 @@ pub(crate) enum Event {
     /// A replay built its movement decisions (a decision-memo miss), whether
     /// or not the movement model is calibrated.
     MovementDecisionBuild,
+    /// A replay prepared its gate cost keys.
+    GateKeysPrepare,
 }
 
-const EVENTS: usize = Event::MovementDecisionBuild as usize + 1;
+const EVENTS: usize = Event::GateKeysPrepare as usize + 1;
 
 struct Probe {
     counts: [usize; EVENTS],

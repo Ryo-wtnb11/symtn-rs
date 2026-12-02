@@ -204,6 +204,9 @@ pub(crate) mod sealed {
         /// Direct budget-to-slot indices; usize::MAX marks an unprepared budget.
         budgets: Vec<usize>,
         slots: Vec<(core::time::Duration, std::sync::OnceLock<Option<usize>>)>,
+        /// Whether the keys were prepared since the last
+        /// [`clear`](Self::clear).
+        prepared: bool,
         /// Whether the call that prepared the keys is watched.
         #[cfg(test)]
         watched: bool,
@@ -239,26 +242,36 @@ pub(crate) mod sealed {
     }
 
     impl GateKeys {
-        /// Prepares keys for every balanced split's leaf budgets for gates of
-        /// `bound`, or none when no role is planned (`bound` zero) or
-        /// `exec` carries no team.
-        pub(crate) fn prepare(&mut self, exec: &mut crate::host_pool::Exec<'_>, bound: usize) {
+        /// Prepares keys for every balanced split's leaf budgets of a root
+        /// token of `budget` slots, which carries a team when `team` and
+        /// prices a section of `w` participants at `cost(w)`, for gates of
+        /// `bound`; none when no role is planned (`bound` zero) or the token
+        /// is serial or carries no team.
+        pub(crate) fn prepare(
+            &mut self,
+            budget: usize,
+            team: bool,
+            cost: impl Fn(core::num::NonZeroUsize) -> core::time::Duration,
+            bound: usize,
+        ) {
+            #[cfg(any(test, feature = "testing"))]
+            crate::probe::add(crate::probe::Event::GateKeysPrepare, 1);
+            self.clear();
             self.bound = bound;
-            self.budgets.clear();
-            self.slots.clear();
-            if bound == 0 || exec.is_serial() || !exec.carries_team() {
+            self.prepared = true;
+            if bound == 0 || budget <= 1 || !team {
                 return;
             }
             // A balanced q-way split grants floor(root/q) or ceil(root/q).
             // Prefix dispatch minima price all reachable budgets in one O(root)
             // pass; direct budget indices make every leaf lookup O(1), while
             // only O(sqrt(root)) distinct quotient budgets/cost keys need slots.
-            let root = exec.budget().get();
+            let root = budget;
             self.budgets.resize(root + 1, usize::MAX);
             let mut cheapest = core::time::Duration::MAX;
             for budget in 2..=root {
                 let width = core::num::NonZeroUsize::new(budget).expect("budget >= 2");
-                cheapest = cheapest.min(exec.dispatch_cost(width));
+                cheapest = cheapest.min(cost(width));
                 if cheapest == core::time::Duration::MAX || !balanced_budget(root, budget) {
                     continue;
                 }
@@ -281,6 +294,37 @@ pub(crate) mod sealed {
                 && self
                     .slot(budget)
                     .is_some_and(|(cost, _)| tenferro_cpu::threadteam::pays_at(estimate, 1, *cost))
+        }
+
+        /// Drops the prepared keys; the next token of the call prepares them
+        /// again.
+        pub(crate) fn clear(&mut self) {
+            self.budgets.clear();
+            self.slots.clear();
+            self.prepared = false;
+        }
+
+        /// Whether the keys were prepared since the last clear.
+        pub(crate) fn is_prepared(&self) -> bool {
+            self.prepared
+        }
+
+        /// Whether any gate of these keys can widen a role: the largest one
+        /// pays at the root budget's cheapest width, exactly the first
+        /// question [`LeafGate`]'s scan asks. Admission is monotone in the
+        /// element count and in the budget, so when it does not, no gate of
+        /// the call widens anything.
+        #[cfg(feature = "tenferro")]
+        pub(crate) fn widens(&self) -> bool {
+            self.budgets.len().checked_sub(1).is_some_and(|root| {
+                self.slot(root).is_some_and(|(cost, _)| {
+                    tenferro_cpu::threadteam::pays_at(
+                        execution::KernelClass::Copy.estimate(self.bound),
+                        1,
+                        *cost,
+                    )
+                })
+            })
         }
 
         /// Marks the keys as `gate`'s call's, for the gates shared from them.

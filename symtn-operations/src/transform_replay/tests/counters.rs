@@ -60,37 +60,213 @@ fn overwrite_counts(
     watch.take()
 }
 
+/// `groups` Multi groups of two planned `[7, 11]` columns each.
+fn planned_groups(groups: usize) -> (Arc<BlockStructure>, TreeTransformStructure<f64>) {
+    let structure =
+        Arc::new(BlockStructure::packed_column_major(2, vec![vec![7, 11]; 2 * groups]).unwrap());
+    let specs = (0..groups)
+        .map(|g| {
+            TreeTransformBlockSpec::multi(
+                vec![2 * g, 2 * g + 1],
+                vec![2 * g, 2 * g + 1],
+                vec![1.0, 0.0, 0.0, 1.0],
+            )
+        })
+        .collect::<Vec<_>>();
+    let transform =
+        TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
+    assert_eq!(transform.layouts().retained_plan_count(), 2 * groups);
+    (structure, transform)
+}
+
 /// What (caller-scan trace): `G` Multi groups of planned `[7, 11]` columns
 /// on a four-worker engine whose dispatch never pays replay serially, and
-/// the one caller gate serves every role: one scan of one `pays` query,
-/// which rejects them all without a width search, for `G` 8, 32 and 128.
+/// the engine's own costs reject every role before any token exists, so no
+/// gate scans, for `G` 8, 32 and 128.
 #[test]
-fn the_caller_gate_scans_once_whatever_the_group_count() {
+fn a_never_paying_engine_scans_no_gate_whatever_the_group_count() {
     for groups in [8, 32, 128] {
-        let structure = Arc::new(
-            BlockStructure::packed_column_major(2, vec![vec![7, 11]; 2 * groups]).unwrap(),
-        );
-        let specs = (0..groups)
-            .map(|g| {
-                TreeTransformBlockSpec::multi(
-                    vec![2 * g, 2 * g + 1],
-                    vec![2 * g, 2 * g + 1],
-                    vec![1.0, 0.0, 0.0, 1.0],
-                )
-            })
-            .collect::<Vec<_>>();
-        let transform =
-            TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-        assert_eq!(transform.layouts().retained_plan_count(), 2 * groups);
+        let (structure, transform) = planned_groups(groups);
         let mut engine = flat_engine(4, 1_000_000_000, CpuBatchStrategy::Auto);
         let counts = overwrite_counts(&mut engine, &transform, &structure, &structure);
-        let expected = Counts {
-            scans: 1,
-            pays: 1,
-            widths: 0,
-        };
-        assert_eq!(counts, expected, "{groups} groups");
+        assert_eq!(counts, Counts::default(), "{groups} groups");
     }
+}
+
+/// Purpose: movement that cannot fork takes no token. On a four-worker
+/// engine whose dispatch never pays, a planned multi-group overwrite and a
+/// two-member pack of it enter no host-pool region, and every recorded
+/// item is offered one slot; free dispatch is the control whose calls enter
+/// regions on the whole token and admit a plan.
+#[test]
+fn movement_that_cannot_fork_takes_no_token() {
+    let (structure, transform) = planned_groups(8);
+    let len = structure.required_len().unwrap();
+    let source = (0..2 * len).map(|v| v as f64).collect::<Vec<_>>();
+    let observed = |engine: &mut CpuEngine, op: &dyn Fn(&mut CpuEngine)| {
+        crate::host_pool::take_host_pool_observations();
+        crate::host_pool::observe_host_pools(true);
+        op(engine);
+        crate::host_pool::observe_host_pools(false);
+        crate::host_pool::take_host_pool_observations()
+    };
+    for (ns, forks) in [(1_000_000_000, false), (0, true)] {
+        let mut engine = flat_engine(4, ns, CpuBatchStrategy::Auto);
+        let counts = std::cell::Cell::new(Counts::default());
+        let overwrite = observed(&mut engine, &|engine| {
+            counts.set(overwrite_counts(engine, &transform, &structure, &structure));
+        });
+        let members = observed(&mut engine, &|engine| {
+            let mut out = vec![f64::NAN; 2 * len];
+            tree_transform_members_raw(
+                engine,
+                &mut StridedHostKernelAdapter::default(),
+                &mut DefaultDenseExecutor::new(),
+                &mut TreeTransformWorkspace::default(),
+                &transform,
+                &structure,
+                &structure,
+                &mut out,
+                &source,
+                2,
+                &[],
+                1.0,
+                0.0,
+            )
+            .unwrap();
+        });
+        if forks {
+            for (what, observations) in [("overwrite", &overwrite), ("members", &members)] {
+                assert!(
+                    observations.iter().any(|o| o.token_budget == 4),
+                    "{what}: {observations:?}"
+                );
+            }
+            assert!(counts.get().widths > 0, "{:?}", counts.get());
+        } else {
+            assert_eq!((overwrite, members), (vec![], vec![]));
+            let (offers, _) = recorded(&mut engine, &transform, &structure, &structure);
+            assert!(offers.iter().all(|&offer| offer == 1), "{offers:?}");
+        }
+    }
+}
+
+/// Purpose: a call's engine view and its token share one width decision: a
+/// cold call builds it once and a warm call not at all, on an engine whose
+/// replay forks (free dispatch) and on one whose replay cannot (dispatch
+/// that never pays). A warm call that cannot fork prepares no gate keys;
+/// the forking one's token prepares its leaves' keys once, the control.
+#[test]
+fn the_engine_view_and_the_token_share_one_decision() {
+    use crate::probe::{take, Event};
+    let (structure, transform) = planned_groups(8);
+    let source = (0..structure.required_len().unwrap())
+        .map(|v| v as f64)
+        .collect::<Vec<_>>();
+    for (ns, warm_prepares) in [(0, 1), (1_000_000_000, 0)] {
+        let mut engine = flat_engine(4, ns, CpuBatchStrategy::Auto);
+        let mut workspace = TreeTransformWorkspace::default();
+        crate::probe::take_movement_decision_builds();
+        for builds in [1, 0] {
+            take(Event::GateKeysPrepare);
+            let mut out = vec![f64::NAN; source.len()];
+            tree_transform_structure_overwrite_with_structural_recoupling_raw(
+                &mut engine,
+                &mut StridedHostKernelAdapter::default(),
+                &mut DefaultDenseExecutor::new(),
+                &mut workspace,
+                &transform,
+                &structure,
+                &structure,
+                &mut out,
+                &source,
+                1.0,
+                &[],
+            )
+            .unwrap();
+            assert_eq!(
+                crate::probe::take_movement_decision_builds(),
+                builds,
+                "dispatch {ns} ns"
+            );
+        }
+        assert_eq!(
+            take(Event::GateKeysPrepare),
+            warm_prepares,
+            "dispatch {ns} ns"
+        );
+    }
+}
+
+/// Purpose: a replay that takes no token writes what a width-one replay
+/// writes: on a four-worker engine whose dispatch never pays, overwrite and
+/// `beta = 0.5` replays of Singles and Multi groups over several blocks
+/// equal the serial engine's bit for bit, real and complex.
+#[test]
+fn a_replay_without_a_token_writes_what_width_one_writes() {
+    fn check<D>(value: impl Fn(usize) -> D, half: D, bits: impl Fn(&D) -> [u64; 2])
+    where
+        D: DenseRecouplingScalar + RecouplingCoefficientAction<f64> + ConjugateValue,
+    {
+        let (dst, src, transform) = super::threaded::joint_fixture();
+        let source = (0..src.required_len().unwrap())
+            .map(&value)
+            .collect::<Vec<_>>();
+        for beta in [None, Some(half)] {
+            let run = |engine: &mut CpuEngine| {
+                let mut out = (0..dst.required_len().unwrap())
+                    .map(|i| value(i + 100))
+                    .collect::<Vec<_>>();
+                let (kernels, dense, workspace) = (
+                    &mut StridedHostKernelAdapter::default(),
+                    &mut DefaultDenseExecutor::new(),
+                    &mut TreeTransformWorkspace::default(),
+                );
+                match beta {
+                    None => tree_transform_structure_overwrite_with_structural_recoupling_raw(
+                        engine,
+                        kernels,
+                        dense,
+                        workspace,
+                        &transform,
+                        &dst,
+                        &src,
+                        &mut out,
+                        &source,
+                        D::one(),
+                        &[],
+                    ),
+                    Some(beta) => tree_transform_structure_with_structural_recoupling_raw(
+                        engine,
+                        kernels,
+                        dense,
+                        workspace,
+                        &transform,
+                        &dst,
+                        &src,
+                        &mut out,
+                        &source,
+                        D::one(),
+                        beta,
+                    ),
+                }
+                .unwrap();
+                out.iter().map(&bits).collect::<Vec<_>>()
+            };
+            assert_eq!(
+                run(&mut flat_engine(4, 1_000_000_000, CpuBatchStrategy::Auto)),
+                run(&mut CpuEngine::serial()),
+                "beta {}",
+                beta.is_some()
+            );
+        }
+    }
+    check(|i| i as f64 * 0.375 - 7.0, 0.5, |x| [x.to_bits(), 0]);
+    check(
+        |i| num_complex::Complex64::new(i as f64 * 0.375 - 7.0, 1.0 - i as f64 * 0.25),
+        num_complex::Complex64::new(0.5, 0.0),
+        |x| [x.re.to_bits(), x.im.to_bits()],
+    );
 }
 
 /// What (serial token): one planned `[2, m]` transposing Single replays on
@@ -734,51 +910,75 @@ fn overlapping_group_chain(
     (dst, src, transform)
 }
 
-/// Purpose: one transitive group ownership run keeps the whole token. Pairs of `[1, 2]` destinations of stride 2 interleave
+/// Purpose: one transitive group ownership run is not split. Pairs of `[1, 2]` destinations of stride 2 interleave
 /// at `4 i` and `4 i + 1`, and group `i` writes the second block of pair
 /// `i` and the first of pair `i + 1`, so neighbouring group hulls overlap
 /// and every chunk of four groups is one hull run: each scatter column
-/// stays inline on the caller's whole four-slot token.
+/// stays inline on the calling thread, and, too small to widen, takes no
+/// token (one slot).
 #[test]
 fn a_chain_of_overlapping_groups_scatters_inline() {
     let groups = 12;
     let (dst, src, transform) = overlapping_group_chain(groups);
     let mut engine = flat_engine(4, 1, CpuBatchStrategy::Auto);
-    let (offers, _) = recorded(&mut engine, &transform, &dst, &src);
+    let (offers, marks) = recorded(&mut engine, &transform, &dst, &src);
     // The two Singles first and last in address order; every scatter
     // column between them inline.
     assert_eq!(offers.len(), 2 * groups + 2);
     assert!(
-        offers[1..offers.len() - 1].iter().all(|&offer| offer == 4),
+        offers[1..offers.len() - 1].iter().all(|&offer| offer == 1),
         "{offers:?}"
     );
+    // Every scatter element (all but the Singles' `0, 2` and
+    // `4 G + 1, 4 G + 3`) is written on the calling thread.
+    let caller = std::thread::current().id();
+    let singles = [0, 2, 4 * groups + 1, 4 * groups + 3];
+    assert!(marks
+        .iter()
+        .enumerate()
+        .filter(|(element, _)| !singles.contains(element))
+        .all(|(_, mark)| mark.worker.is_none_or(|worker| worker == caller)));
 }
 
 /// Purpose: an Auto engine whose calibration failed fails closed in
-/// execution: a planned Single and every scatter column are offered one slot,
-/// so nothing forks inside a modeled phase and no plan is widened; the same
-/// engine with calibrated constants is the control that offers the whole
-/// four-slot token and widens the planned Single.
+/// execution without a token: a planned Single is offered one slot, and
+/// neither it nor planned scatter columns on a zero-cost engine (whose gates
+/// would widen them) widen a plan or enter a host-pool region; the same
+/// engines with calibrated constants are the control that takes the whole
+/// four-slot token and widens.
 #[test]
 fn a_failed_calibration_runs_modeled_movement_on_one_slot() {
     let (single_dst, single_src, single) = interleaved_single_pairs(1, 8250);
-    let (chain_dst, chain_src, chain) = overlapping_group_chain(12);
+    let (groups_structure, groups) = planned_groups(8);
     for calibrated in [true, false] {
+        let mut free = flat_engine(4, 0, CpuBatchStrategy::Auto);
+        if !calibrated {
+            symtn_dense::engine_slot::clear(&mut free);
+            super::super::movement::install_test_constants(&mut free, None);
+        }
+        crate::host_pool::take_host_pool_observations();
+        crate::host_pool::observe_host_pools(true);
+        let counts = overwrite_counts(&mut free, &groups, &groups_structure, &groups_structure);
+        crate::host_pool::observe_host_pools(false);
+        let observations = crate::host_pool::take_host_pool_observations();
+        assert_eq!(observations.is_empty(), !calibrated, "{observations:?}");
+        assert_eq!(counts.widths > 0, calibrated, "{counts:?}");
+
         let mut engine = flat_engine(4, 100, CpuBatchStrategy::Auto);
         if !calibrated {
             symtn_dense::engine_slot::clear(&mut engine);
             super::super::movement::install_test_constants(&mut engine, None);
         }
         let offer = if calibrated { 4 } else { 1 };
+        crate::host_pool::take_host_pool_observations();
+        crate::host_pool::observe_host_pools(true);
         let (offers, _) = recorded(&mut engine, &single, &single_dst, &single_src);
+        crate::host_pool::observe_host_pools(false);
         assert_eq!(offers, [offer; 2], "calibrated: {calibrated}");
+        let observations = crate::host_pool::take_host_pool_observations();
+        assert_eq!(observations.is_empty(), !calibrated, "{observations:?}");
         let counts = overwrite_counts(&mut engine, &single, &single_dst, &single_src);
         assert_eq!(counts.widths > 0, calibrated, "{counts:?}");
-        let (offers, _) = recorded(&mut engine, &chain, &chain_dst, &chain_src);
-        assert!(
-            offers[1..offers.len() - 1].iter().all(|&o| o == offer),
-            "calibrated: {calibrated}, {offers:?}"
-        );
     }
 }
 

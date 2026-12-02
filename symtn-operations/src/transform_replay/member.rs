@@ -880,45 +880,41 @@ where
 {
     #[cfg(feature = "tenferro")]
     {
+        use super::movement::{self, Pricing};
         use symtn_dense::lanes;
-        // The pack's decision already fixed the scatter's width; at one
-        // under Sequential the scatter runs on one slot, so it takes no
-        // token, only the guarded entry.
-        let serial_scatter = scatter
-            && memo.current().widths[1] <= 1
-            && crate::host_pool::batch_policy(engine).strategy
-                == tenferro_cpu::CpuBatchStrategy::Sequential;
-        let run = |exec: lanes::Exec<'_>, constants: Option<&super::movement::Constants>| {
-            if !scatter {
-                let key = super::movement::decision_key::<D>(
-                    &exec, constants, false, false, 0, 0, members,
-                );
-                memo.update(
-                    key,
-                    identity,
-                    super::movement::dispatch_key(&exec),
-                    |widths, _| {
-                        for summary in [summary, other_summary] {
-                            widths.push(super::movement::width::<D, _>(
-                                &exec,
-                                constants,
-                                members,
-                                summary.working_set as u128 * members as u128,
-                                summary.traffic as u128 * members as u128,
-                                || {
-                                    summary
-                                        .counts
-                                        .map(|count| count.elements as f64 * members as f64)
-                                },
-                                |_, _| false,
-                                |costs| super::movement::member_phase(summary, costs, members),
-                            ));
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-            let width = memo.current().widths[usize::from(scatter)];
+        // The pack decides both phases' widths (`widths[0]` pack,
+        // `widths[1]` scatter), from member ranges that never plan.
+        let decide = |memo: &mut movement::WidthMemo,
+                      pricing: &Pricing<'_>,
+                      constants: Option<&movement::Constants>| {
+            let key = movement::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
+            memo.update(
+                key,
+                identity.clone(),
+                movement::dispatch_key(pricing),
+                pricing.is_token(),
+                |widths, _| {
+                    for summary in [summary, other_summary] {
+                        widths.push(movement::width::<D, _>(
+                            pricing,
+                            constants,
+                            members,
+                            summary.working_set as u128 * members as u128,
+                            summary.traffic as u128 * members as u128,
+                            || {
+                                summary
+                                    .counts
+                                    .map(|count| count.elements as f64 * members as f64)
+                            },
+                            |_, _| false,
+                            |costs| movement::member_phase(summary, costs, members),
+                        ));
+                    }
+                    Ok(())
+                },
+            )
+        };
+        let mut run = |exec: lanes::Exec<'_>, width: usize| {
             if width <= 1 {
                 let sequential =
                     exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Sequential;
@@ -966,15 +962,46 @@ where
             ))
             .map(|()| width)
         };
-        if serial_scatter {
-            crate::host_pool::serial_lane_region(engine, |exec| run(exec, None))?
-        } else if scatter {
-            crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
-                run(exec, None)
-            })?
-        } else {
-            super::movement::region(engine, run)?
+        if scatter {
+            let width = memo.current().widths[1];
+            // Why no token at width one: an overwrite, or a `beta` of zero or
+            // one, walks every column on the calling thread; another `beta`
+            // combines through kernels that may fork, so only Sequential's
+            // one slot keeps it off a token.
+            let walks = moves
+                .beta
+                .is_none_or(|beta| beta.is_zero() || beta.is_one());
+            return if width <= 1
+                && (walks
+                    || crate::host_pool::batch_policy(engine).strategy
+                        == tenferro_cpu::CpuBatchStrategy::Sequential)
+            {
+                crate::host_pool::serial_lane_region(engine, |exec| run(exec, width))?
+            } else {
+                crate::host_pool::lane_region(
+                    engine,
+                    crate::host_pool::HostPoolSite::Replay,
+                    |exec| run(exec, width),
+                )?
+            };
         }
+        // A pack at width one walks its members on the calling thread, so it
+        // forks, and takes a token, only when the decision splits it.
+        movement::region(engine, |entry| {
+            let fork = match entry.view() {
+                Some((view, constants)) => {
+                    decide(memo, &view, constants)?;
+                    memo.current().widths[0] > 1
+                }
+                None => true,
+            };
+            entry.enter(fork, |exec, constants| {
+                if fork {
+                    decide(memo, &Pricing::token(&exec), constants)?;
+                }
+                run(exec, memo.current().widths[0])
+            })
+        })
     }
     #[cfg(not(feature = "tenferro"))]
     {

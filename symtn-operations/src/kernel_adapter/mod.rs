@@ -49,7 +49,12 @@ mod tests {
                     #[cfg(feature = "tenferro")]
                     let mut keys = sealed::GateKeys::default();
                     #[cfg(feature = "tenferro")]
-                    keys.prepare(&mut exec, usize::MAX);
+                    keys.prepare(
+                        exec.budget().get(),
+                        exec.carries_team(),
+                        |width| exec.dispatch_cost(width),
+                        usize::MAX,
+                    );
                     let mut gate = sealed::LeafGate::new(usize::MAX);
                     let widens = |n| parallel_width(&exec, KernelClass::Copy, n).get() > 1;
                     // The first widened count, by bisection on Strided's own

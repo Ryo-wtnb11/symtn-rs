@@ -16,10 +16,12 @@ use crate::transform_structure::{
 };
 
 /// One-slot, Sequential and Inner replays use the serial item loop without the
-/// movement model; only Sequential runs without a token. Wider Auto replays price
-/// direct fills and Singles, and chunk plan groups by the token's width. Other
-/// forced policies keep
-/// their widths, and execution gates decide whether one inline item fans out.
+/// movement model; of them only Sequential runs without a token. Wider Auto
+/// replays price direct fills and Singles, and chunk plan groups by the
+/// engine's width; when the engine's view decides that none of them splits
+/// and no planned role can widen, the region runs without a token. Other
+/// forced policies keep their widths, and execution gates decide whether one
+/// inline item fans out.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn direct<W, T, D, C>(
     engine: &mut dyn Engine,
@@ -47,12 +49,10 @@ where
         {
             return None;
         }
-        let replay = |mut exec: lanes::Exec<'_>| {
+        let replay = |exec: lanes::Exec<'_>| {
             workspace.prepare_fused_indices(1, rank)?;
-            workspace.gate_keys.prepare(
-                &mut exec.reborrow().into_token(),
-                layouts.max_planned_elements(),
-            );
+            movement::Pricing::token(&exec)
+                .prepare_keys(&mut workspace.gate_keys, layouts.max_planned_elements());
             #[cfg(test)]
             workspace.gate_keys.watch_as(gate);
             let HostTreeTransformWorkspace {
@@ -87,99 +87,120 @@ where
     if let Some(serial) = serial {
         return serial?;
     }
-    let admitted = movement::region(engine, |mut exec, constants| {
-        let modeled = exec.budget() > 1
-            && exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto;
-        workspace.gate_keys.prepare(
-            &mut exec.reborrow().into_token(),
-            layouts.max_planned_elements(),
-        );
-        #[cfg(test)]
-        workspace.gate_keys.watch_as(gate);
-        prepare_decisions::<W, T, D, C>(workspace, task, schedule, writer, &exec, constants)?;
-        let [threads, singles_width, inactive_width] = workspace.movement_memo.current().widths
-            [..3]
-            .try_into()
-            .expect("direct phases");
-        let serial = workspace.movement_memo.current().serial;
-        workspace.prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
-        let split_inactive = inactive_width > 1;
-        let split_singles = singles_width > 1;
-        let HostTreeTransformWorkspace {
-            zero_strides,
-            fused_indices,
-            gate_keys,
-            split_tables,
-            ..
-        } = &mut *workspace;
-        if split_inactive {
-            let items = Items::Direct {
-                list: &schedule.inactive,
-                runs: &schedule.inactive_runs,
-                singles: false,
-                blocks: task.blocks(),
-                src,
-            };
-            run_moves(
-                exec.reborrow(),
-                writer,
-                layouts,
-                schedule,
-                gate_keys,
-                items,
-                inactive_width,
-                dst,
-                fused_indices,
-                split_tables,
-            )?;
-        }
-        let token = exec.reborrow().into_token();
-        let token = if serial {
-            token.limit(core::num::NonZeroUsize::MIN)
-        } else {
-            token
+    let bound = layouts.max_planned_elements();
+    let admitted = movement::region(engine, |entry| {
+        // Keys a view prepares (on a memo miss) only price the decision; a
+        // forking body prepares the leaves' keys on its token.
+        let fork = match entry.view() {
+            Some((view, constants)) => {
+                prepare_decisions::<W, T, D, C>(
+                    workspace, task, schedule, writer, &view, constants, bound,
+                )?;
+                workspace.gate_keys.clear();
+                workspace.movement_memo.current().direct_forks()
+            }
+            None => true,
         };
-        let inline = if split_singles {
-            InlineSingles::None
-        } else {
-            InlineSingles::ordered(W::FIRST_TOUCH, task, singles_width)
-        };
-        inline_direct(
-            token,
-            schedule,
-            !split_inactive,
-            inline,
-            dst,
-            src,
-            writer,
-            kernels,
-            zero_strides,
-            fused_indices,
-            gate,
-        )?;
-        if split_singles {
-            let items = Items::Direct {
-                list: &schedule.singles,
-                runs: &schedule.single_runs,
-                singles: true,
-                blocks: task.blocks(),
-                src,
-            };
-            run_moves(
-                exec,
-                writer,
-                layouts,
-                schedule,
-                gate_keys,
-                items,
-                singles_width,
-                dst,
+        entry.enter(fork, |mut exec, constants| {
+            // A decision of the engine's view is a modeled one (an `Auto` engine
+            // of more than one worker), whatever the serial context it runs on.
+            let modeled = !fork
+                || (exec.budget() > 1
+                    && exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto);
+            if fork {
+                let pricing = movement::Pricing::token(&exec);
+                pricing.prepare_keys(&mut workspace.gate_keys, bound);
+                prepare_decisions::<W, T, D, C>(
+                    workspace, task, schedule, writer, &pricing, constants, bound,
+                )?;
+            }
+            #[cfg(test)]
+            workspace.gate_keys.watch_as(gate);
+            let [threads, singles_width, inactive_width] = workspace.movement_memo.current().widths
+                [..3]
+                .try_into()
+                .expect("direct phases");
+            let serial = workspace.movement_memo.current().serial;
+            workspace
+                .prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
+            let split_inactive = inactive_width > 1;
+            let split_singles = singles_width > 1;
+            let HostTreeTransformWorkspace {
+                zero_strides,
                 fused_indices,
+                gate_keys,
                 split_tables,
+                ..
+            } = &mut *workspace;
+            if split_inactive {
+                let items = Items::Direct {
+                    list: &schedule.inactive,
+                    runs: &schedule.inactive_runs,
+                    singles: false,
+                    blocks: task.blocks(),
+                    src,
+                };
+                run_moves(
+                    exec.reborrow(),
+                    writer,
+                    layouts,
+                    schedule,
+                    gate_keys,
+                    items,
+                    inactive_width,
+                    dst,
+                    fused_indices,
+                    split_tables,
+                )?;
+            }
+            let token = exec.reborrow().into_token();
+            let token = if serial {
+                token.limit(core::num::NonZeroUsize::MIN)
+            } else {
+                token
+            };
+            let inline = if split_singles {
+                InlineSingles::None
+            } else {
+                InlineSingles::ordered(W::FIRST_TOUCH, task, singles_width)
+            };
+            inline_direct(
+                token,
+                schedule,
+                !split_inactive,
+                inline,
+                dst,
+                src,
+                writer,
+                kernels,
+                zero_strides,
+                fused_indices,
+                gate,
             )?;
-        }
-        Ok::<_, OperationError>((threads, false, split_inactive || split_singles, modeled))
-    })??;
+            if split_singles {
+                let items = Items::Direct {
+                    list: &schedule.singles,
+                    runs: &schedule.single_runs,
+                    singles: true,
+                    blocks: task.blocks(),
+                    src,
+                };
+                run_moves(
+                    exec,
+                    writer,
+                    layouts,
+                    schedule,
+                    gate_keys,
+                    items,
+                    singles_width,
+                    dst,
+                    fused_indices,
+                    split_tables,
+                )?;
+            }
+            Ok((threads, false, split_inactive || split_singles, modeled))
+        })
+    })?;
     #[cfg(any(test, feature = "testing"))]
     if admitted.0 > 1 || admitted.2 {
         workspace.movement_phases += 1;
@@ -207,13 +228,19 @@ impl ChunkMovement {
     }
 }
 
+/// The call's widths under `pricing`, current in the memo. `bound` is the
+/// largest planned role. A token prepares the gate keys before the call; an
+/// engine view prepares them only to build a decision, since a retained
+/// decision already holds what they decide (`serial`, `widens` and the
+/// widths are functions of its key, its dispatch row and the structure).
 fn prepare_decisions<W, T, D, C>(
     workspace: &mut TreeTransformWorkspace<D>,
     task: TreeTransformTaskView<'_, C>,
     schedule: &TreeTransformParallelSchedule,
     writer: &W,
-    exec: &lanes::Exec<'_>,
+    pricing: &movement::Pricing<'_>,
     constants: Option<&movement::Constants>,
+    bound: usize,
 ) -> Result<(), OperationError>
 where
     W: DestinationWriter<T, D>,
@@ -222,7 +249,7 @@ where
     C: Copy + Sync,
 {
     let key = movement::decision_key::<D>(
-        exec,
+        pricing,
         constants,
         writer.reads_destination(),
         writer.replays_plans(),
@@ -235,14 +262,21 @@ where
         gate_keys,
         ..
     } = workspace;
+    let mut built = false;
     movement_memo.update(
         key,
         task.admission_identity(),
-        movement::dispatch_key(exec),
+        movement::dispatch_key(pricing),
+        pricing.is_token(),
         |widths, movement_chunks| {
+            built = true;
+            if !pricing.is_token() {
+                pricing.prepare_keys(gate_keys, bound);
+            }
+            let gate_keys = &*gate_keys;
             let fixed = |summary: &crate::movement::Summary| {
                 movement::width::<D, _>(
-                    exec,
+                    pricing,
                     constants,
                     summary.prefix.len(),
                     summary.working_set as u128,
@@ -261,8 +295,9 @@ where
             // region nor duplicates. Only the token's width bounds a chunk,
             // as on main; a wider chunk needs only larger packed scratch
             // (`chunk_scratch`).
-            let threads = lanes::forced_width(exec, jobs.len())
-                .unwrap_or_else(|| exec.budget().min(jobs.len()))
+            let threads = pricing
+                .forced_width(jobs.len())
+                .unwrap_or_else(|| key.budget.min(jobs.len()))
                 .max(1);
             widths.extend([
                 threads,
@@ -285,7 +320,7 @@ where
                 )?;
                 let pack_width = |extra: Option<usize>| {
                     movement::width::<D, _>(
-                        exec,
+                        pricing,
                         constants,
                         columns,
                         summary.working_set as u128 + extra.unwrap_or(0) as u128,
@@ -352,7 +387,7 @@ where
                 }
                 crate::movement::planned_tree(&prefix[..], planned);
                 let scatter_width = movement::width::<D, _>(
-                    exec,
+                    pricing,
                     constants,
                     runs.len(),
                     summary.working_set as u128,
@@ -366,7 +401,11 @@ where
             Ok(())
         },
     )?;
-    movement_memo.current_mut().serial = movement::fails_closed(exec, constants);
+    if built {
+        let current = movement_memo.current_mut();
+        current.serial = movement::fails_closed(pricing, constants);
+        current.widens = pricing.widens(gate_keys, key.replays_plans, bound);
+    }
     Ok(())
 }
 
@@ -500,7 +539,7 @@ where
         let groups = &movement.chunks[index].groups[..];
         let runs = &movement.chunks[index].runs[..];
         let width = movement.widths[4 + index * 2];
-        let scatter = |exec: lanes::Exec<'_>| {
+        let mut scatter = |exec: lanes::Exec<'_>, gate_keys: &GateKeys| {
             let items = Items::Groups {
                 groups,
                 runs,
@@ -520,12 +559,21 @@ where
                 split_tables,
             )
         };
-        // A failed-closed region runs its scatter on one slot, so it takes
-        // no token: the guarded entry's serial context is that slot.
-        if movement.serial {
-            crate::host_pool::serial_lane_region(engine, scatter)
+        // A failed-closed region runs its scatter on one slot, and a scatter
+        // at width one whose gate widens nothing walks every column on the
+        // calling thread, so neither takes a token: the guarded entry's
+        // serial context is that slot. A scatter that mints prepares the
+        // leaves' keys on its token when the direct region took none.
+        if movement.serial || (width <= 1 && !movement.widens) {
+            crate::host_pool::serial_lane_region(engine, |exec| scatter(exec, gate_keys))
         } else {
-            crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, scatter)
+            crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
+                if !gate_keys.is_prepared() {
+                    movement::Pricing::token(&exec)
+                        .prepare_keys(gate_keys, layouts.max_planned_elements());
+                }
+                scatter(exec, gate_keys)
+            })
         }??;
         #[cfg(any(test, feature = "testing"))]
         {
@@ -1120,6 +1168,7 @@ mod memo_capacity_tests {
                 key,
                 Arc::downgrade(identity),
                 core::iter::once(std::time::Duration::ZERO),
+                false,
                 build,
             )
             .unwrap();
@@ -1130,6 +1179,7 @@ mod memo_capacity_tests {
                 key,
                 Arc::downgrade(identities.last().unwrap()),
                 core::iter::once(std::time::Duration::ZERO),
+                false,
                 build,
             )
             .unwrap();
