@@ -570,8 +570,8 @@ On a key hit each phase reads its width in O(1), without model evaluation,
 summary construction, sorting or an engine-extension lookup. The operation's
 structure lookup checks at most 16 Weak identities; its exact dispatch-key
 comparison costs O(p) under Auto and O(1) under forced policies. On a miss,
-a fixed chooser costs O(sum_candidate q), with constant-size class arithmetic per leaf and O(log q)
-recursion depth. The plan-group width costs O(1), and each chunk combines t
+a fixed chooser costs O(sum_candidate q log jobs): constant-size class arithmetic per leaf and
+one binary search of the cumulative elements per cut. The plan-group width costs O(1), and each chunk combines t
 group summaries once in O(t). One effective width returns before cost preparation or element-count
 reads.
 
@@ -581,10 +581,13 @@ the whole token for inline kernels. Wider Auto replays retain independently
 priced pack and scatter phases even when group chunk width is one.
 A q-way split runs `min(q, jobs)` leaves as one fork over the whole token,
 with nonzero leaf shares summing to p (differing by at most one, remainder to
-the first leaves, when the jobs are at least q). Job boundaries and slot shares follow the
-runner's recursive halving (`parallel_split`), computed before the fork,
-rather than flat equal-sized job chunks; the lane is cut left to right
-before any job runs, and a refused cut runs no job.
+the first leaves). Job boundaries follow the jobs' payload elements, not
+their count (`lanes::split_leaves`, computed before the fork in O(q log jobs)
+from the phase's compiled cumulative counts): cut k is the job boundary
+nearest k/q of the phase's elements, kept far enough apart that each leaf
+holds a job, so a leaf moves at most 1/q of the elements plus its heaviest
+job. The width model prices exactly these leaves. The lane is cut left to
+right before any job runs, and a refused cut runs no job.
 Each destination ownership run (a maximal address-ordered stretch of
 transitively overlapping hulls) stays with one writer; width cannot exceed
 the number of runs. A leaf stops at its first error; the lowest failing job

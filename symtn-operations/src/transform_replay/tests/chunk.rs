@@ -585,3 +585,70 @@ fn inline_pack_and_scatter_keep_their_item_paths() {
         assert!(moves > 0, "scatter enters the movement runner");
     }
 }
+
+/// Purpose: a replay's split phases cut at equal shares of their jobs'
+/// elements, read from the right part of the compiled prefix. Singles of
+/// 8, 2, 2, 2, 1 and 1 elements (one hull run each) on two lanes are cut
+/// before run 1 (8 against 8), where a count cut would take run 3. Four
+/// recoupling groups (two pairs of 1-element columns, a pair of 6-element
+/// columns, four 1-element columns) on two lanes make two chunks in plan
+/// order (by element count): the first packs four 1-element columns, cut
+/// at column 2; the second packs columns 4 to 9 of the plan, weighing 1, 1,
+/// 1, 1, 6, 6, and is cut before its column 5 (10 against 6), where a count
+/// cut, or weights read from the plan's first columns (all 1), would take
+/// column 3.
+#[test]
+fn replay_splits_cut_at_equal_shares_of_their_elements() {
+    use super::super::chunk::replay_paths::{self, Phase};
+    let lanes = CpuBatchStrategy::Split {
+        lanes: core::num::NonZeroUsize::new(2).unwrap(),
+    };
+    let replay = |sizes: &[usize], specs: &[TreeTransformBlockSpec<f64>]| {
+        let blocks = Arc::new(
+            BlockStructure::packed_column_major(1, sizes.iter().map(|&n| vec![n])).unwrap(),
+        );
+        let transform =
+            TreeTransformStructure::compile_structures(&blocks, &blocks, specs).unwrap();
+        let len = sizes.iter().sum::<usize>();
+        let source = (0..len).map(|v| v as f64).collect::<Vec<_>>();
+        replay_paths::record_cuts();
+        let out = update(
+            &mut DefaultDenseExecutor::new(),
+            2,
+            lanes,
+            &transform,
+            &blocks,
+            &blocks,
+            &vec![0.0; len],
+            &source,
+        );
+        (out, source, replay_paths::take_cuts())
+    };
+
+    let singles = [8, 2, 2, 2, 1, 1];
+    let specs = (0..singles.len())
+        .map(|b| TreeTransformBlockSpec::single(b, b, 1.0))
+        .collect::<Vec<_>>();
+    let (out, source, cuts) = replay(&singles, &specs);
+    assert_eq!(out, source.iter().map(|v| 1.25 * v).collect::<Vec<_>>());
+    assert_eq!(cuts, [(Phase::Moves, 1)]);
+
+    let grouped = [1, 1, 1, 1, 6, 6, 1, 1, 1, 1];
+    let pair = vec![2.0, 1.0, 1.0, -1.0];
+    let specs = [
+        TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], pair.clone()),
+        TreeTransformBlockSpec::multi(vec![2, 3], vec![2, 3], pair.clone()),
+        TreeTransformBlockSpec::multi(vec![4, 5], vec![4, 5], pair),
+        TreeTransformBlockSpec::multi(
+            (6..10).collect(),
+            (6..10).collect(),
+            (1..=16).map(f64::from).collect(),
+        ),
+    ];
+    let packs = replay(&grouped, &specs)
+        .2
+        .into_iter()
+        .filter(|&(phase, _)| phase == Phase::Pack)
+        .collect::<Vec<_>>();
+    assert_eq!(packs, [(Phase::Pack, 2), (Phase::Pack, 5)]);
+}

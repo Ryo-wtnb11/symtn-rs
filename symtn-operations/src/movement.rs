@@ -167,6 +167,25 @@ pub(crate) fn planned_range(
     result
 }
 
+/// The payload elements of jobs `first..first + end` of a phase whose
+/// cumulative jobs are `prefix`: the weight its split cuts at
+/// (symtn-dense's `lanes::split_leaves`). Zero at `end` zero and
+/// nondecreasing in `end` (sums saturate).
+pub(crate) fn prefix_elements(prefix: &[Job], first: usize, end: usize) -> u64 {
+    let elements = |job: Option<&Job>| {
+        job.map_or(0, |job| {
+            job.counts
+                .iter()
+                .fold(0u64, |sum, count| sum.saturating_add(count.elements))
+        })
+    };
+    if end == 0 {
+        return 0;
+    }
+    let before = first.checked_sub(1).and_then(|i| prefix.get(i));
+    elements(prefix.get(first + end - 1)).saturating_sub(elements(before))
+}
+
 /// Saturated metadata stays conservative when subtracting cumulative counts.
 pub(crate) fn job_range(prefix: &[Job], range: core::ops::Range<usize>) -> Job {
     let end = prefix[range.end - 1];

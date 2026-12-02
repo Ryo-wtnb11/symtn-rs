@@ -147,6 +147,7 @@ where
                     schedule,
                     gate_keys,
                     items,
+                    &schedule.inactive_movement.prefix,
                     inactive_width,
                     dst,
                     fused_indices,
@@ -192,6 +193,7 @@ where
                     schedule,
                     gate_keys,
                     items,
+                    &schedule.single_movement.prefix,
                     singles_width,
                     dst,
                     fused_indices,
@@ -481,14 +483,17 @@ where
         strided_batch_runs_into(&workspace.chunk_jobs, &mut workspace.chunk_runs);
 
         let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let pack = &schedule.pack_columns[schedule.scatter_groups[first_group].pack.start
-            ..schedule.scatter_groups[last_group].pack.end];
+        let first_column = schedule.scatter_groups[first_group].pack.start;
+        let pack =
+            &schedule.pack_columns[first_column..schedule.scatter_groups[last_group].pack.end];
         let filled = (fill && !pack.is_empty()).then_some(scratch_destination);
         let pack_width = workspace.movement_memo.current().widths[3 + index * 2];
         pack_chunk(
             engine,
             workspace,
             task,
+            schedule,
+            first_column,
             pack,
             source_start,
             source_len,
@@ -538,6 +543,7 @@ where
         let movement = movement_memo.current();
         let groups = &movement.chunks[index].groups[..];
         let runs = &movement.chunks[index].runs[..];
+        let prefix = &movement.chunks[index].prefix[..];
         let width = movement.widths[4 + index * 2];
         let mut scatter = |exec: lanes::Exec<'_>, gate_keys: &GateKeys| {
             let items = Items::Groups {
@@ -553,6 +559,7 @@ where
                 schedule,
                 gate_keys,
                 items,
+                prefix,
                 width,
                 dst,
                 fused_indices,
@@ -644,7 +651,8 @@ fn chunk_scratch(
     Ok((source_len, destination_len))
 }
 
-/// One chunk's pack phase in one engine entry: `columns` packed into the
+/// One chunk's pack phase in one engine entry: `columns` (from column
+/// `first` of `schedule`'s pack columns) packed into the
 /// source scratch (`source_len` elements from packed offset `source_start`),
 /// split at the model's selected width; with `fill`, the packed destination is
 /// initialized to `fill` zeros alongside, each split part its own range.
@@ -653,6 +661,8 @@ fn pack_chunk<D, C>(
     engine: &mut dyn Engine,
     workspace: &mut TreeTransformWorkspace<D>,
     task: TreeTransformTaskView<'_, C>,
+    schedule: &TreeTransformParallelSchedule,
+    first: usize,
     columns: &[TreeTransformPackReplay],
     source_start: usize,
     source_len: usize,
@@ -702,6 +712,8 @@ where
             replay_paths::pack_runner();
             let work = Pack {
                 columns,
+                prefix: &schedule.pack_prefix,
+                first,
                 layouts,
                 src,
                 conjugate,
@@ -808,6 +820,9 @@ struct Moves<'a, 'd, W, T, D> {
     schedule: &'a TreeTransformParallelSchedule,
     keys: &'d GateKeys,
     items: Items<'a, D>,
+    /// The cumulative movement of the phase's jobs, one per run: the split's
+    /// weights.
+    prefix: &'a [crate::movement::Job],
     rank: usize,
     target: core::marker::PhantomData<fn(&'d mut [T])>,
 }
@@ -833,6 +848,7 @@ fn run_moves<W, T, D>(
     schedule: &TreeTransformParallelSchedule,
     keys: &GateKeys,
     items: Items<'_, D>,
+    prefix: &[crate::movement::Job],
     threads: usize,
     dst: &mut [T],
     fused_indices: &mut [usize],
@@ -851,6 +867,7 @@ where
         schedule,
         keys,
         items,
+        prefix,
         rank: layouts.max_fused_rank(),
         target: core::marker::PhantomData,
     };
@@ -926,6 +943,8 @@ where
         lane: &mut MoveLane<'d, T, W::Kernels>,
         cut: Cut,
     ) -> Result<MoveLane<'d, T, W::Kernels>, OperationError> {
+        #[cfg(test)]
+        replay_paths::cut(replay_paths::Phase::Moves, cut.job);
         let boundary = self.lo(cut.job)?;
         let at = boundary
             .checked_sub(lane.dst_start)
@@ -951,6 +970,10 @@ where
 
     fn count(&self) -> usize {
         self.items.runs().0.len()
+    }
+
+    fn prefix_weight(&self, end: usize) -> u64 {
+        crate::movement::prefix_elements(self.prefix, 0, end)
     }
 
     fn run(
@@ -1022,6 +1045,10 @@ where
 /// A split pack phase: each column written through its part's writer.
 struct Pack<'a, 'l, D> {
     columns: &'a [TreeTransformPackReplay],
+    /// The cumulative movement of every pack column, and the index of this
+    /// pack's first: the split's weights.
+    prefix: &'a [crate::movement::Job],
+    first: usize,
     layouts: &'a TreeTransformLayoutTable,
     src: &'a [D],
     conjugate: bool,
@@ -1045,6 +1072,8 @@ impl<'l, D: Copy> Pack<'_, 'l, D> {
     /// Cuts `lane` before column `cut.job`: the pack scratch at the column's
     /// packed offset, the destination fill in proportion to active leaves.
     fn cut(&self, lane: &mut PackLane<'l, D>, cut: Cut) -> Result<PackLane<'l, D>, OperationError> {
+        #[cfg(test)]
+        replay_paths::cut(replay_paths::Phase::Pack, cut.job);
         let boundary = self.columns[cut.job].packed_offset;
         let writer = lane.writer.split_off(boundary - lane.start)?;
         let fill = match lane.fill.as_mut() {
@@ -1080,6 +1109,10 @@ where
 
     fn count(&self) -> usize {
         self.columns.len()
+    }
+
+    fn prefix_weight(&self, end: usize) -> u64 {
+        crate::movement::prefix_elements(self.prefix, self.first, end)
     }
 
     fn run(
@@ -1123,6 +1156,39 @@ pub(super) mod replay_paths {
 
     pub fn take() -> (usize, usize) {
         COUNTS.with(|counts| counts.replace((0, 0)))
+    }
+
+    /// The split phase whose lane a recorded cut divides.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Phase {
+        Moves,
+        Pack,
+    }
+
+    std::thread_local! {
+        static CUTS: std::cell::RefCell<Option<Vec<(Phase, usize)>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Starts recording this thread's split cuts; unrecorded threads
+    /// allocate nothing, so allocation tests stay exact.
+    pub fn record_cuts() {
+        CUTS.with(|cuts| *cuts.borrow_mut() = Some(Vec::new()));
+    }
+
+    /// Records a split's cut before `job` of its phase when recording; the
+    /// cut descent runs on the calling thread, before the fork.
+    pub fn cut(phase: Phase, job: usize) {
+        CUTS.with(|cuts| {
+            if let Some(cuts) = cuts.borrow_mut().as_mut() {
+                cuts.push((phase, job));
+            }
+        });
+    }
+
+    /// The cuts recorded since [`record_cuts`], ending the recording.
+    pub fn take_cuts() -> Vec<(Phase, usize)> {
+        CUTS.with(|cuts| cuts.take().unwrap_or_default())
     }
 }
 
