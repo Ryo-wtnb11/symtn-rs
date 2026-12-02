@@ -20,9 +20,7 @@
 //! typed error before the region runs.
 
 #[cfg(any(test, feature = "testing"))]
-use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(test, feature = "testing"))]
-use std::sync::Mutex;
+use std::cell::{Cell, RefCell};
 
 pub use strided_kernel::Exec;
 use symtn_dense::{DenseError, Engine};
@@ -311,30 +309,29 @@ pub struct HostPoolObservation {
     pub token_budget: usize,
 }
 
+// Why per thread: a region is entered on its caller's thread, so a test
+// observes exactly its own regions while other tests run beside it.
 #[cfg(any(test, feature = "testing"))]
-static OBSERVING: AtomicBool = AtomicBool::new(false);
-#[cfg(any(test, feature = "testing"))]
-static OBSERVATIONS: Mutex<Vec<HostPoolObservation>> = Mutex::new(Vec::new());
+std::thread_local! {
+    static OBSERVING: Cell<bool> = const { Cell::new(false) };
+    static OBSERVATIONS: RefCell<Vec<HostPoolObservation>> = const { RefCell::new(Vec::new()) };
+}
 
-/// Test hook: starts or stops recording [`HostPoolObservation`]s. Off by
-/// default; when off a site pays one relaxed atomic load. Only test builds
+/// Test hook: starts or stops recording the [`HostPoolObservation`]s of the
+/// regions this thread enters. Off by default. Only test builds
 /// (`cfg(test)` or the `testing` feature) record; others compile the sites
 /// to nothing.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn observe_host_pools(enabled: bool) {
-    OBSERVING.store(enabled, Ordering::Relaxed);
+    OBSERVING.with(|observing| observing.set(enabled));
 }
 
-/// Test hook: drains the recorded observations.
+/// Test hook: drains this thread's recorded observations.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn take_host_pool_observations() -> Vec<HostPoolObservation> {
-    std::mem::take(
-        &mut *OBSERVATIONS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
+    OBSERVATIONS.with(|observations| observations.take())
 }
 
 #[cfg(not(any(test, feature = "testing")))]
@@ -343,13 +340,13 @@ fn observe(_site: HostPoolSite, _budget: usize) {}
 
 #[cfg(any(test, feature = "testing"))]
 fn observe(site: HostPoolSite, token_budget: usize) {
-    if !OBSERVING.load(Ordering::Relaxed) {
-        return;
+    if OBSERVING.with(Cell::get) {
+        OBSERVATIONS.with(|observations| {
+            observations
+                .borrow_mut()
+                .push(HostPoolObservation { site, token_budget })
+        });
     }
-    OBSERVATIONS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(HostPoolObservation { site, token_budget });
 }
 
 /// Test support: a caller-owned CPU engine of `threads` workers.

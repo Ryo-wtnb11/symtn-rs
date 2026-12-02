@@ -242,6 +242,21 @@ pub(super) struct WidthDecision {
     /// Whether the decision [`fails_closed`]: then every modeled phase's
     /// movement runs on one slot.
     pub serial: bool,
+    /// Whether a leaf gate of the call can widen a planned role
+    /// ([`GateKeys::widens`](crate::kernel_adapter::sealed::GateKeys::widens)):
+    /// a phase at width one still forks when it can.
+    pub widens: bool,
+    /// Whether a token's pricing built the decision.
+    minted: bool,
+}
+
+impl WidthDecision {
+    /// Whether the direct region forks: a Singles or inactive split, or a
+    /// planned role its gate may widen. The chunk width (`widths[0]`) bounds
+    /// plan-group chunks and forks nothing itself.
+    pub fn direct_forks(&self) -> bool {
+        !self.serial && (self.widths[1] > 1 || self.widths[2] > 1 || self.widens)
+    }
 }
 
 impl WidthMemo {
@@ -253,11 +268,24 @@ impl WidthMemo {
         &mut self.entries[0]
     }
 
+    /// Makes `identity`'s decision for `key` and `dispatch` current,
+    /// building it when it is not; `minted` when a token prices it.
+    ///
+    /// An engine view (`!minted`) also takes the token-built decision of
+    /// the same key under another dispatch row as current.
+    ///
+    /// Why: a pool with a multi-node term prices its team's tokens above
+    /// the engine's construction-time row, so the view and the token would
+    /// otherwise rebuild the structure in turn on every call. The token's
+    /// row is the one its leaves price with, so its decision is the
+    /// authority: when it forks, the forking body's token hits it, and when
+    /// it does not, the view runs it without a token.
     pub fn update(
         &mut self,
         key: DecisionKey,
         identity: Weak<()>,
         dispatch: impl Iterator<Item = Duration> + Clone,
+        minted: bool,
         build: impl FnOnce(
             &mut Vec<usize>,
             &mut Vec<chunk::ChunkMovement>,
@@ -288,7 +316,7 @@ impl WidthMemo {
         let entry = self.current_mut();
         if entry.key == Some(key)
             && entry.identity.ptr_eq(&identity)
-            && entry.dispatch.iter().copied().eq(dispatch.clone())
+            && ((entry.minted && !minted) || entry.dispatch.iter().copied().eq(dispatch.clone()))
         {
             return Ok(());
         }
@@ -301,6 +329,7 @@ impl WidthMemo {
         entry.dispatch.extend(dispatch);
         entry.identity = identity;
         entry.key = Some(key);
+        entry.minted = minted;
         Ok(())
     }
 
@@ -332,8 +361,102 @@ impl WidthMemo {
     }
 }
 
+/// What a width decision reads from its execution context: a minted
+/// token's budget, team authority, policy and dispatch row, or, before any
+/// token exists, the same values from the engine.
+///
+/// Why both describe one decision: a team engine mints tokens of its whole
+/// team (`budget = num_threads`, team authority) under its own batch policy,
+/// priced by the row `CpuEngine::dispatch_costs` copies, so the engine's
+/// [`DecisionKey`] and dispatch key equal its token's and the two share one
+/// retained decision. Two cases price the token higher: a pool with a
+/// multi-node term (see [`WidthMemo::update`]), and a pool calibrated
+/// through a token after the engine was built, whose row may also be lower.
+/// Width never changes values, so a view that misses a fork the token would
+/// take loses parallelism only.
+#[derive(Clone, Copy)]
+pub(super) struct Pricing<'a> {
+    budget: usize,
+    carries_team: bool,
+    strategy: tenferro_cpu::CpuBatchStrategy,
+    row: CostRow<'a>,
+}
+
+// Why the engine's row inline: a pricing lives on the stack for one call,
+// and boxing it would allocate on every call.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Copy)]
+enum CostRow<'a> {
+    Token(&'a lanes::Exec<'a>),
+    Engine(tenferro_cpu::threadteam::DispatchCosts),
+}
+
+impl<'a> Pricing<'a> {
+    /// A minted token's pricing.
+    pub fn token(exec: &'a lanes::Exec<'a>) -> Self {
+        Self {
+            budget: exec.budget(),
+            carries_team: exec.token_ref().carries_team(),
+            strategy: exec.batch_policy().strategy,
+            row: CostRow::Token(exec),
+        }
+    }
+
+    /// The pricing a token of `cpu`'s team would have.
+    fn engine(cpu: &tenferro_cpu::CpuEngine) -> Pricing<'static> {
+        Pricing {
+            budget: cpu.num_threads(),
+            carries_team: cpu.has_team(),
+            strategy: cpu.batch_policy().strategy,
+            row: CostRow::Engine(*cpu.dispatch_costs()),
+        }
+    }
+
+    pub fn is_token(&self) -> bool {
+        matches!(self.row, CostRow::Token(_))
+    }
+
+    fn dispatch_cost(&self, width: NonZeroUsize) -> Duration {
+        match self.row {
+            CostRow::Token(exec) => exec.token_ref().dispatch_cost(width),
+            CostRow::Engine(costs) => {
+                costs.cost(tenferro_cpu::threadteam::DispatchKind::Team, width)
+            }
+        }
+    }
+
+    /// A forced policy's width; an engine view only exists under `Auto`.
+    pub fn forced_width(&self, jobs: usize) -> Option<usize> {
+        match self.row {
+            CostRow::Token(exec) => lanes::forced_width(exec, jobs),
+            CostRow::Engine(_) => None,
+        }
+    }
+
+    /// The call's gate keys for planned roles of at most `bound` elements.
+    pub fn prepare_keys(&self, keys: &mut crate::kernel_adapter::sealed::GateKeys, bound: usize) {
+        keys.prepare(
+            self.budget,
+            self.carries_team,
+            |width| self.dispatch_cost(width),
+            bound,
+        );
+    }
+
+    /// Whether a gate of these keys can widen a planned role. A token
+    /// without team authority prepares no keys, so it is assumed to.
+    pub fn widens(
+        &self,
+        keys: &crate::kernel_adapter::sealed::GateKeys,
+        replays_plans: bool,
+        bound: usize,
+    ) -> bool {
+        replays_plans && bound > 0 && self.budget > 1 && (!self.carries_team || keys.widens())
+    }
+}
+
 pub(super) fn decision_key<D>(
-    exec: &lanes::Exec<'_>,
+    pricing: &Pricing<'_>,
     constants: Option<&Constants>,
     reads_destination: bool,
     replays_plans: bool,
@@ -342,10 +465,10 @@ pub(super) fn decision_key<D>(
     members: usize,
 ) -> DecisionKey {
     DecisionKey {
-        budget: exec.budget(),
-        carries_team: exec.token_ref().carries_team(),
+        budget: pricing.budget,
+        carries_team: pricing.carries_team,
         generation: constants.map_or(0, |constants| constants.generation),
-        strategy: exec.batch_policy().strategy,
+        strategy: pricing.strategy,
         bytes: core::mem::size_of::<D>(),
         reads_destination,
         replays_plans,
@@ -356,17 +479,14 @@ pub(super) fn decision_key<D>(
 }
 
 pub(super) fn dispatch_key<'a>(
-    exec: &'a lanes::Exec<'_>,
+    pricing: &'a Pricing<'_>,
 ) -> impl Iterator<Item = Duration> + Clone + 'a {
-    let budget = if exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto {
-        exec.budget()
+    let budget = if pricing.strategy == tenferro_cpu::CpuBatchStrategy::Auto {
+        pricing.budget
     } else {
         1
     };
-    (2..=budget).map(|q| {
-        exec.token_ref()
-            .dispatch_cost(NonZeroUsize::new(q).unwrap())
-    })
+    (2..=budget).map(|q| pricing.dispatch_cost(NonZeroUsize::new(q).unwrap()))
 }
 
 /// Calibrations one retained entry runs before it stays uncalibrated.
@@ -379,47 +499,41 @@ pub(super) fn dispatch_key<'a>(
 /// phase serial until it is evicted or trimmed, or the engine is dropped.
 const CALIBRATION_ATTEMPTS: usize = 3;
 
+/// A movement region before its token: `op` decides from [`Entry::view`]
+/// whether it forks, then runs through [`Entry::enter`], which mints the
+/// engine's token only for a region that forks or must calibrate.
+///
 /// The retained value itself records its attempts, failed ones included (see
 /// [`CALIBRATION_ATTEMPTS`]).
 pub(super) fn region<R>(
     engine: &mut dyn Engine,
-    op: impl FnOnce(lanes::Exec<'_>, Option<&Constants>) -> R,
+    op: impl FnOnce(Entry<'_>) -> Result<R, OperationError>,
 ) -> Result<R, OperationError> {
     region_with(engine, calibrate, op)
 }
 
 fn region_with<R>(
     engine: &mut dyn Engine,
-    measure: impl FnOnce(&mut lanes::Exec<'_>, &mut Constants) -> bool,
-    op: impl FnOnce(lanes::Exec<'_>, Option<&Constants>) -> R,
+    mut measure: impl FnMut(&mut lanes::Exec<'_>, &mut Constants) -> bool,
+    op: impl FnOnce(Entry<'_>) -> Result<R, OperationError>,
 ) -> Result<R, OperationError> {
-    let mut op = Some(op);
-    let mut serial = None;
-    let budget = tenferro_cpu::with_cpu_engine(engine, |cpu| {
-        if cpu.num_threads() == 1 {
-            serial = Some(crate::host_pool::enter_cpu(
-                cpu,
-                crate::host_pool::HostPoolSite::Replay,
-                true,
-                |exec| op.take().expect("region body runs once")(exec, None),
-            ));
-            return None;
-        }
+    let modeled = tenferro_cpu::with_cpu_engine(engine, |cpu| {
         (!cpu.is_broken()
             && cpu.num_threads() > 1
             && cpu.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto)
-            .then(|| cpu.num_threads())
+            .then(|| {
+                (
+                    cpu.num_threads(),
+                    cpu.has_team().then(|| Pricing::engine(cpu)),
+                )
+            })
     })
     .flatten();
-    if let Some(result) = serial {
-        return result;
-    }
-    let Some(budget) = budget else {
-        return crate::host_pool::lane_region(
+    let Some((budget, view)) = modeled else {
+        return op(Entry {
             engine,
-            crate::host_pool::HostPoolSite::Replay,
-            |exec| op.take().expect("region body runs once")(exec, None),
-        );
+            model: None,
+        });
     };
     let mut retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     if retained.is_none() {
@@ -429,31 +543,18 @@ fn region_with<R>(
         retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::host_pool::lane_region(
-            engine,
-            crate::host_pool::HostPoolSite::Replay,
-            |mut exec| {
-                if let Some(constants) = retained.as_mut().filter(|constants| {
-                    !constants.calibrated && constants.attempts < CALIBRATION_ATTEMPTS
-                }) {
-                    constants.attempts += 1;
-                    constants.bandwidth = vec![f64::INFINITY; constants.reserved_entries];
-                    constants.item_dispatch = vec![f64::NAN; constants.reserved_entries];
-                    constants.plan_dispatch = vec![f64::NAN; constants.reserved_entries];
-                    constants.calibrated = measure(&mut exec, constants);
-                    constants.memory_knees =
-                        core::array::from_fn(|c| constants.rows[c].e.memory_knee());
-                    validate_bandwidth(
-                        &mut constants.bandwidth,
-                        (2 * std::mem::size_of::<f64>()) as f64
-                            / constants.rows[0].e.at(f64::INFINITY),
-                    );
-                    interpolate_bandwidth(&mut constants.bandwidth);
-                    constants.generation = next_generation();
-                }
-                op.take().expect("region body runs once")(exec, retained.as_ref())
-            },
-        )
+        let pending = retained.as_ref().is_none_or(|constants| {
+            !constants.calibrated && constants.attempts < CALIBRATION_ATTEMPTS
+        });
+        op(Entry {
+            engine: &mut *engine,
+            model: Some(Model {
+                view,
+                constants: retained.as_mut(),
+                pending,
+                measure: &mut measure,
+            }),
+        })
     }));
     if let Some(constants) = retained {
         symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
@@ -461,6 +562,78 @@ fn region_with<R>(
     match result {
         Ok(result) => result,
         Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+/// A movement region's engine before any token: see [`region`].
+pub(super) struct Entry<'a> {
+    engine: &'a mut dyn Engine,
+    /// `None` for a region the model does not price: a one-worker, broken
+    /// or forced-policy engine, or not a CPU engine.
+    model: Option<Model<'a>>,
+}
+
+struct Model<'a> {
+    /// The engine's pricing; `None` without a team.
+    view: Option<Pricing<'static>>,
+    constants: Option<&'a mut Constants>,
+    /// Whether the constants are absent or still calibrate: only a token
+    /// measures them.
+    pending: bool,
+    measure: &'a mut dyn FnMut(&mut lanes::Exec<'_>, &mut Constants) -> bool,
+}
+
+impl Entry<'_> {
+    /// The engine's pricing and settled constants, or `None` when only a
+    /// token can decide.
+    pub fn view(&self) -> Option<(Pricing<'static>, Option<&Constants>)> {
+        let model = self.model.as_ref().filter(|model| !model.pending)?;
+        Some((model.view?, model.constants.as_deref()))
+    }
+
+    /// Runs `body` on the engine's token, calibrating a pending entry
+    /// first. A region whose [`view`](Self::view) decided not to `fork`
+    /// runs instead on the guarded entry's serial context, which reserves
+    /// no worker: its panic still breaks the engine, and the engine still
+    /// bounds its retained scratch.
+    pub fn enter<R>(
+        self,
+        fork: bool,
+        body: impl FnOnce(lanes::Exec<'_>, Option<&Constants>) -> Result<R, OperationError>,
+    ) -> Result<R, OperationError> {
+        let site = crate::host_pool::HostPoolSite::Replay;
+        let Some(model) = self.model else {
+            return crate::host_pool::lane_region(self.engine, site, |exec| body(exec, None))?;
+        };
+        let Model {
+            view,
+            mut constants,
+            pending,
+            measure,
+        } = model;
+        if !pending && view.is_some() && !fork {
+            return crate::host_pool::serial_lane_region(self.engine, |exec| {
+                body(exec, constants.as_deref())
+            })?;
+        }
+        crate::host_pool::lane_region(self.engine, site, |mut exec| {
+            if let Some(constants) = constants.as_deref_mut().filter(|_| pending) {
+                constants.attempts += 1;
+                constants.bandwidth = vec![f64::INFINITY; constants.reserved_entries];
+                constants.item_dispatch = vec![f64::NAN; constants.reserved_entries];
+                constants.plan_dispatch = vec![f64::NAN; constants.reserved_entries];
+                constants.calibrated = measure(&mut exec, constants);
+                constants.memory_knees =
+                    core::array::from_fn(|c| constants.rows[c].e.memory_knee());
+                validate_bandwidth(
+                    &mut constants.bandwidth,
+                    (2 * std::mem::size_of::<f64>()) as f64 / constants.rows[0].e.at(f64::INFINITY),
+                );
+                interpolate_bandwidth(&mut constants.bandwidth);
+                constants.generation = next_generation();
+            }
+            body(exec, constants.as_deref())
+        })?
     }
 }
 
@@ -671,12 +844,12 @@ pub(super) fn member_phase(
 
 /// Whether the model is unavailable to an `Auto` region of more than one
 /// slot (no calibrated constants). Such a region fails closed: every modeled
-/// phase takes width one, and its movement runs on one slot of the token, so
+/// phase takes width one, and its movement runs on one slot, so
 /// no planned role fans out inside it either. Forced policies keep their
 /// widths and whole tokens.
-pub(super) fn fails_closed(exec: &lanes::Exec<'_>, constants: Option<&Constants>) -> bool {
-    exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto
-        && exec.budget() > 1
+pub(super) fn fails_closed(pricing: &Pricing<'_>, constants: Option<&Constants>) -> bool {
+    pricing.strategy == tenferro_cpu::CpuBatchStrategy::Auto
+        && pricing.budget > 1
         && !constants.is_some_and(|constants| constants.calibrated)
 }
 
@@ -685,7 +858,7 @@ pub(super) fn fails_closed(exec: &lanes::Exec<'_>, constants: Option<&Constants>
 /// D_plan. Without calibrated constants every modeled phase runs serially.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
-    exec: &lanes::Exec<'_>,
+    pricing: &Pricing<'_>,
     constants: Option<&Constants>,
     jobs: usize,
     working_set: u128,
@@ -694,14 +867,14 @@ pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -
     admits: impl Fn(usize, usize) -> bool,
     prepare: impl Fn(&Costs) -> F,
 ) -> usize {
-    let budget = exec.budget();
+    let budget = pricing.budget;
     if budget.min(jobs) <= 1 {
         return 1;
     }
-    if let Some(width) = lanes::forced_width(exec, jobs) {
+    if let Some(width) = pricing.forced_width(jobs) {
         return width;
     }
-    let Some(constants) = constants.filter(|_| !fails_closed(exec, constants)) else {
+    let Some(constants) = constants.filter(|_| !fails_closed(pricing, constants)) else {
         return 1;
     };
     width_with(
@@ -1498,6 +1671,7 @@ mod tests {
                     key,
                     Arc::downgrade(&identity),
                     core::iter::once(Duration::ZERO),
+                    false,
                     |widths, _| {
                         widths.extend(
                             phases
@@ -1557,6 +1731,7 @@ mod tests {
                     key,
                     Arc::downgrade(&identity),
                     core::iter::once(Duration::ZERO),
+                    false,
                     |widths, _| {
                         for phase in &phases {
                             evaluations.set(evaluations.get() + 1);
@@ -1637,6 +1812,7 @@ mod tests {
                 base,
                 Arc::downgrade(&identity),
                 core::iter::once(Duration::ZERO),
+                false,
                 |widths, _| {
                     widths.push(1);
                     Ok(())
@@ -1647,6 +1823,7 @@ mod tests {
                 key,
                 Arc::downgrade(id),
                 core::iter::once(cost),
+                false,
                 |widths, _| {
                     widths.push(2);
                     Ok(())
@@ -1654,9 +1831,13 @@ mod tests {
             )
             .unwrap();
             assert_eq!(memo.current().widths, [2]);
-            memo.update(key, Arc::downgrade(id), core::iter::once(cost), |_, _| {
-                panic!("warm key rebuilt")
-            })
+            memo.update(
+                key,
+                Arc::downgrade(id),
+                core::iter::once(cost),
+                false,
+                |_, _| panic!("warm key rebuilt"),
+            )
             .unwrap();
         }
     }
@@ -1673,6 +1854,7 @@ mod tests {
                 key,
                 Arc::downgrade(identity),
                 core::iter::empty(),
+                false,
                 |widths, _| {
                     widths.push(index);
                     Ok(())
@@ -1684,6 +1866,7 @@ mod tests {
             key,
             Arc::downgrade(&identities[0]),
             core::iter::empty(),
+            false,
             |_, _| panic!("live structure rebuilt"),
         )
         .unwrap();
@@ -1691,6 +1874,7 @@ mod tests {
             key,
             Arc::downgrade(&identities[MAX_DECISIONS]),
             core::iter::empty(),
+            false,
             |widths, _| {
                 widths.push(MAX_DECISIONS);
                 Ok(())
@@ -1702,6 +1886,7 @@ mod tests {
             key,
             Arc::downgrade(&identities[0]),
             core::iter::empty(),
+            false,
             |_, _| panic!("promoted structure evicted"),
         )
         .unwrap();
@@ -1710,6 +1895,7 @@ mod tests {
             key,
             Arc::downgrade(&identities[1]),
             core::iter::empty(),
+            false,
             |_, _| {
                 rebuilt.set(true);
                 Ok(())
@@ -1730,6 +1916,7 @@ mod tests {
                 key,
                 Arc::downgrade(identity.as_ref().unwrap()),
                 core::iter::empty(),
+                false,
                 |widths, _| {
                     widths.push(1);
                     Ok(())
@@ -1743,6 +1930,7 @@ mod tests {
             key,
             Arc::downgrade(&replacement),
             core::iter::empty(),
+            false,
             |widths, _| {
                 widths.push(1);
                 Ok(())
@@ -1754,6 +1942,7 @@ mod tests {
             key,
             Arc::downgrade(identities[0].as_ref().unwrap()),
             core::iter::empty(),
+            false,
             |_, _| panic!("live LRU evicted before dead structure"),
         )
         .unwrap();
@@ -2305,6 +2494,121 @@ mod tests {
         assert_ne!(member_phase(&phase, &costs, 4)(2, 4, &prices), 8.0);
     }
 
+    /// Purpose: an engine view takes a token-built decision of its key under
+    /// another dispatch row as current, without a rebuild, and the token's
+    /// own row hits it; a token under another row is the control that
+    /// rebuilds.
+    #[test]
+    fn a_view_takes_the_token_built_decision_of_its_key() {
+        let constants = Constants::reference(HostClass::Generic);
+        let key = memo_key(&constants);
+        let identity = Arc::new(());
+        let (token_row, view_row) = (Duration::from_nanos(200), Duration::from_nanos(100));
+        let mut memo = WidthMemo::default();
+        let update = |memo: &mut WidthMemo, row, minted, rebuild: Option<usize>| {
+            memo.update(
+                key,
+                Arc::downgrade(&identity),
+                core::iter::once(row),
+                minted,
+                |widths, _| {
+                    widths.push(rebuild.expect("no rebuild"));
+                    Ok(())
+                },
+            )
+            .unwrap();
+            memo.current().widths.clone()
+        };
+        assert_eq!(update(&mut memo, token_row, true, Some(1)), [1]);
+        assert_eq!(update(&mut memo, view_row, false, None), [1]);
+        assert_eq!(update(&mut memo, token_row, true, None), [1]);
+        assert_eq!(update(&mut memo, view_row, true, Some(2)), [2]);
+    }
+
+    /// Purpose: an engine view priced no higher than its token never hides
+    /// a fork: over random phases and planned roles, whenever the cheaper of
+    /// two dispatch rows decides that nothing forks (every width one, no
+    /// gate widens), the dearer row decides the same widths and no fork
+    /// either. Both outcomes occur.
+    #[test]
+    fn a_cheaper_view_never_suppresses_a_fork() {
+        use crate::kernel_adapter::sealed::GateKeys;
+        use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+        let mut seed = 47u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            seed >> 33
+        };
+        let decide = |phases: &[Summary], constants: &Constants, budget, bound, ns| {
+            let row = WidthCosts::flat(Duration::from_nanos(ns));
+            let pricing = Pricing {
+                budget,
+                carries_team: true,
+                strategy: tenferro_cpu::CpuBatchStrategy::Auto,
+                row: CostRow::Engine(DispatchCosts::new(row, row, row)),
+            };
+            let mut keys = GateKeys::default();
+            pricing.prepare_keys(&mut keys, bound);
+            let widths: Vec<_> = phases
+                .iter()
+                .map(|phase| {
+                    width::<f64, _>(
+                        &pricing,
+                        Some(constants),
+                        phase.prefix.len(),
+                        phase.working_set as u128,
+                        phase.traffic as u128,
+                        || phase.counts.map(|count| count.elements as f64),
+                        |slots, elements| keys.admits(slots, elements),
+                        |costs| fixed(phase, costs),
+                    )
+                })
+                .collect();
+            let forks = widths.iter().any(|&width| width > 1) || pricing.widens(&keys, true, bound);
+            (widths, forks)
+        };
+        let mut seen = [false; 2];
+        for _ in 0..256 {
+            let mut constants = Constants::reference(HostClass::Generic);
+            let scale = [1.0, 1e3, 1e6][next() as usize % 3];
+            constants.item_dispatch = (0..=8).map(|_| (next() % 1000) as f64 * scale).collect();
+            constants.plan_dispatch = (0..=8).map(|_| (next() % 1000) as f64 * scale).collect();
+            constants.calibrated = true;
+            let budget = next() as usize % 7 + 2;
+            let mut bound = 0;
+            let phases: Vec<_> = (0..next() as usize % 3 + 1)
+                .map(|_| {
+                    let jobs: Vec<_> = (0..next() as usize % 8 + 1)
+                        .map(|_| {
+                            let items = next() % 3 + 1;
+                            let elements = items * (next() % 100_000 + 1);
+                            let job =
+                                uniform_job(items, elements / items, next() % 4, next() % 2 == 0);
+                            if job.planned[0].items > 0 {
+                                bound = bound.max((elements / items) as usize);
+                            }
+                            job
+                        })
+                        .collect();
+                    let mut phase = compiled_jobs(&jobs);
+                    phase.traffic = phase.counts.iter().map(|count| count.elements * 2).sum();
+                    phase.working_set = phase.traffic;
+                    phase
+                })
+                .collect();
+            let view = next() % 20_000;
+            let token = view + next() % 20_000;
+            let (view_widths, view_forks) = decide(&phases, &constants, budget, bound, view);
+            let (token_widths, token_forks) = decide(&phases, &constants, budget, bound, token);
+            seen[usize::from(view_forks)] = true;
+            if !view_forks {
+                assert!(!token_forks, "view {view} ns, token {token} ns");
+                assert_eq!(view_widths, token_widths);
+            }
+        }
+        assert_eq!(seen, [true, true]);
+    }
+
     /// Purpose: one runnable job bypasses preparation even on a wider token;
     /// one slot is the matching control for a phase with multiple jobs.
     #[test]
@@ -2322,7 +2626,7 @@ mod tests {
                 |exec| {
                     assert_eq!(
                         width::<f64, _>(
-                            &exec,
+                            &Pricing::token(&exec),
                             None,
                             jobs,
                             0,
@@ -2661,7 +2965,12 @@ mod tests {
                     calls.set(calls.get() + 1);
                     calls.get() == 2
                 },
-                |_, constants| assert_eq!(constants.unwrap().calibrated, expected),
+                |entry| {
+                    entry.enter(true, |_, constants| {
+                        assert_eq!(constants.unwrap().calibrated, expected);
+                        Ok(())
+                    })
+                },
             )
             .unwrap();
         }
@@ -2684,7 +2993,12 @@ mod tests {
                     calls.set(calls.get() + 1);
                     false
                 },
-                |_, constants| assert!(!constants.unwrap().calibrated),
+                |entry| {
+                    entry.enter(true, |_, constants| {
+                        assert!(!constants.unwrap().calibrated);
+                        Ok(())
+                    })
+                },
             )
             .unwrap();
         };
@@ -2750,14 +3064,17 @@ mod tests {
                     constants.item_dispatch[2] = 110.0;
                     true
                 },
-                |_, constants| {
-                    let constants = constants.unwrap();
-                    let rows = constants.rows;
-                    assert_eq!(rows[0].a, CI_ROWS[0].a + 1.0);
-                    assert_ne!(rows[0].a, CI_ROWS[0].a);
-                    assert_eq!(rows[1], CI_ROWS[1]);
-                    assert!(constants.calibrated);
-                    assert_eq!(constants.item_cost(2), 110.0);
+                |entry| {
+                    entry.enter(true, |_, constants| {
+                        let constants = constants.unwrap();
+                        let rows = constants.rows;
+                        assert_eq!(rows[0].a, CI_ROWS[0].a + 1.0);
+                        assert_ne!(rows[0].a, CI_ROWS[0].a);
+                        assert_eq!(rows[1], CI_ROWS[1]);
+                        assert!(constants.calibrated);
+                        assert_eq!(constants.item_cost(2), 110.0);
+                        Ok(())
+                    })
                 },
             )
             .unwrap();
@@ -2772,7 +3089,12 @@ mod tests {
         region_with(
             &mut engine,
             |_, _| panic!("serial calibration"),
-            |_, constants| assert!(constants.is_none()),
+            |entry| {
+                entry.enter(true, |_, constants| {
+                    assert!(constants.is_none());
+                    Ok(())
+                })
+            },
         )
         .unwrap();
         assert_eq!(symtn_dense::engine_slot::retained_bytes(&mut engine), 0);

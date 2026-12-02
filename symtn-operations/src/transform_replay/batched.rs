@@ -6,9 +6,10 @@ use crate::transform_structure::TreeTransformDirectItem;
 /// Replay direct fills and Singles, then plan groups. One-slot, Sequential and
 /// Inner replays use the serial sequence. Wider Auto replays price every
 /// movement phase with the same chooser and run plan groups in chunks of as
-/// many groups as the token has slots. Inline items keep the caller's
-/// whole token (one slot under Sequential), and split leaves get balanced
-/// shares of that whole token. The first failure stops replay.
+/// many groups as the engine has workers. Inline items keep the caller's
+/// whole token (one slot under Sequential, none when the phase cannot
+/// fork), and split leaves get balanced shares of that whole token. The
+/// first failure stops replay.
 /// Callers first refuse a forced policy their executor cannot honor.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn replay<E, W, T, D, C>(
