@@ -242,19 +242,6 @@ pub(super) fn scale_col<D: FactorScalar>(
     }
 }
 
-pub(super) fn scale_row<D: FactorScalar>(
-    data: &mut [D],
-    cols: usize,
-    leading: usize,
-    row: usize,
-    phase: D,
-) {
-    for col in 0..cols {
-        let index = row + leading * col;
-        data[index] = data[index] * phase;
-    }
-}
-
 #[cfg(test)]
 /// Full QR `t = Q * R` (MatrixAlgebraKit `qr_full`): per sector `Q` is the
 /// square `m x m` unitary and `R` the upper-trapezoidal `m x n`, from one
@@ -653,16 +640,14 @@ fn positive_diagonal_gauge_lq<D: FactorScalar>(
     rank: usize,
     cols: usize,
 ) {
-    for j in 0..rank {
-        let z = l[j + rows * j].widen_complex();
-        let norm = z.norm();
-        if norm == 0.0 {
-            continue;
+    gauge_rows(q, rank, cols, 0..rank, |_, tile, out| {
+        for j in tile {
+            if let Some(phase) = diagonal_phase(l, rows, j) {
+                scale_col(l, rows, rows, j, FactorScalar::adjoint(phase));
+                out.push(j, phase);
+            }
         }
-        let phase = D::from_complex64(z / norm);
-        scale_col(l, rows, rows, j, FactorScalar::adjoint(phase));
-        scale_row(q, cols, rank, j, phase);
-    }
+    });
 }
 
 /// Compact LQ of every coupled-sector matrix in one batched dense call (see
@@ -1352,12 +1337,10 @@ where
             let (_, rows, cols) = blocks[index];
             let rank = rows.min(cols);
             let [q, r, _] = dest.outputs_mut();
-            positive_diagonal_gauge_strided(
+            positive_diagonal_gauge(
                 dest_data::<D>(q, "qr_into")?,
                 rows,
-                rows,
                 dest_data::<D>(r, "qr_into")?,
-                rank,
                 rank,
                 cols,
             );

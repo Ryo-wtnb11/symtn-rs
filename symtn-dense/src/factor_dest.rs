@@ -989,10 +989,10 @@ pub(crate) fn scale_polar_factor<T: Element>(
     for item in 0..items {
         if left {
             let vh = &mut vh[item * k * n..][..k * n];
-            for row in 0..k {
-                let sigma = sigma(item * k + row);
-                for col in 0..n {
-                    vh[row + k * col] = vh[row + k * col].scale_by_sqrt(sigma);
+            // Column by column: a `Vh` row is strided by `k`.
+            for col in 0..n {
+                for row in 0..k {
+                    vh[row + k * col] = vh[row + k * col].scale_by_sqrt(sigma(item * k + row));
                 }
             }
         } else {
