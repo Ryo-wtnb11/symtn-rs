@@ -431,8 +431,10 @@ where
     let rank = |&(_, rows, cols): &(&[D], usize, usize)| rows.min(cols);
     let left_ranges = packed_ranges(blocks.iter().map(|block| block.1 * rank(block)));
     let right_ranges = packed_ranges(blocks.iter().map(|block| rank(block) * block.2));
-    let mut left = vec![D::zero(); left_ranges.last().map_or(0, |range| range.end)];
-    let mut right = vec![D::zero(); right_ranges.last().map_or(0, |range| range.end)];
+    // Why allocator zeroing rather than uninitialized outputs: see
+    // `exp_via_eigh_dyn_into`.
+    let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
+    let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
     compact_qr_into_batch(
         engine,
         dense,
@@ -475,8 +477,8 @@ where
     let (sectors, blocks) = sector_blocks(matrices)?;
     let left_ranges = packed_ranges(blocks.iter().map(|&(_, rows, _)| rows * rows));
     let right_ranges = packed_ranges(blocks.iter().map(|&(_, rows, cols)| rows * cols));
-    let mut left = vec![D::zero(); left_ranges.last().map_or(0, |range| range.end)];
-    let mut right = vec![D::zero(); right_ranges.last().map_or(0, |range| range.end)];
+    let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
+    let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
     let mut read_layouts = Vec::new();
     let inputs = col_major_reads(&blocks, &mut read_layouts)?;
     let layouts = blocks
@@ -691,8 +693,8 @@ where
         let (rows, cols) = lq_dims(block);
         rows.min(cols) * cols
     }));
-    let mut left = vec![D::zero(); left_ranges.last().map_or(0, |range| range.end)];
-    let mut right = vec![D::zero(); right_ranges.last().map_or(0, |range| range.end)];
+    let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
+    let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
     compact_lq_into_batch(
         engine,
         dense,
@@ -761,9 +763,9 @@ where
         let (_, cols) = lq_dims(block);
         cols * cols
     }));
-    let mut left = vec![D::zero(); left_ranges.last().map_or(0, |range| range.end)];
-    let mut right = vec![D::zero(); right_ranges.last().map_or(0, |range| range.end)];
-    let mut r_prime = vec![D::zero(); left.len()];
+    let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
+    let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
+    let mut r_prime = zeroed_payload::<D>(left.len());
     let mut read_layouts = Vec::new();
     let transposed = matches!(placement, FactorPlacement::Direct);
     let inputs = block_reads(&blocks, &mut read_layouts, transposed)?;
@@ -1083,8 +1085,8 @@ where
     debug_assert_eq!(plan.source_layout, input.space().validated_layout());
     let left_space = input.space().rebind_validated(&plan.left_layout)?;
     let right_space = input.space().rebind_validated(&plan.right_layout)?;
-    let mut left_data = vec![D::zero(); plan.left_layout.required_len()?];
-    let mut right_data = vec![D::zero(); plan.right_layout.required_len()?];
+    let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len()?);
+    let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len()?);
 
     let routes = plan
         .routes
@@ -1195,8 +1197,8 @@ where
     debug_assert_eq!(plan.source_layout, input_space.validated_layout());
     let left_space = input_space.rebind_validated(&plan.left_layout)?;
     let right_space = input_space.rebind_validated(&plan.right_layout)?;
-    let mut left_data = vec![D::zero(); plan.left_layout.required_len()?];
-    let mut right_data = vec![D::zero(); plan.right_layout.required_len()?];
+    let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len()?);
+    let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len()?);
     let routes = plan
         .routes
         .iter()
