@@ -253,7 +253,9 @@ where
             values: Vec::new(),
         })
         .collect::<Vec<_>>();
-    let mut v_data = vec![D::zero(); v_len];
+    // Why allocator zeroing rather than uninitialized outputs: see
+    // `exp_via_eigh_dyn_into`.
+    let mut v_data = zeroed_payload::<D>(v_len);
 
     let data = input.data();
     in_linalg_scope(engine, dense, |dense, engine| {
@@ -1618,7 +1620,7 @@ where
         // Every sector's eigenvectors written once into one buffer in
         // matrix order, published as it is when the output is canonical.
         let ranges = packed_ranges(blocks.iter().map(|&(_, n, _)| n * n));
-        packed = vec![D::zero(); ranges.last().map_or(0, |range| range.end)];
+        packed = zeroed_payload::<D>(ranges.last().map_or(0, |range| range.end));
         eigh_sectors_staged(
             engine,
             dense,

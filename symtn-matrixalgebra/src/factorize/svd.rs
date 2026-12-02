@@ -853,8 +853,10 @@ where
     }
     let s_ranges = packed_ranges((0..blocks.len()).map(rank_of));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
-    let mut u = vec![D::zero(); end(&u_ranges)];
-    let mut vt = vec![D::zero(); end(&vt_ranges)];
+    // Why allocator zeroing rather than uninitialized outputs: see
+    // `exp_via_eigh_dyn_into`.
+    let mut u = zeroed_payload::<D>(end(&u_ranges));
+    let mut vt = zeroed_payload::<D>(end(&vt_ranges));
     let mut s = vec![D::Real::zero(); end(&s_ranges)];
     let dest_layouts = solved_blocks
         .iter()
@@ -1031,8 +1033,8 @@ where
             (&input.data()[region.range()], region.rows(), region.cols())
         })
         .collect::<Vec<_>>();
-    let mut u_data = vec![D::zero(); left_space.space().required_len()?];
-    let mut vh_data = vec![D::zero(); right_space.space().required_len()?];
+    let mut u_data = zeroed_payload::<D>(left_space.space().required_len()?);
+    let mut vh_data = zeroed_payload::<D>(right_space.space().required_len()?);
 
     // Where each solved route's factors land: the final regions, as computed
     // or as the adjoint problem's factors in the adjoint's regions.
@@ -1416,8 +1418,8 @@ where
     let right_ranges = packed_ranges(blocks.iter().map(|block| dims(block).1.pow(2)));
     let s_ranges = packed_ranges(blocks.iter().map(|&(_, rows, cols)| rows.min(cols)));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
-    let mut left = vec![D::zero(); end(&left_ranges)];
-    let mut right = vec![D::zero(); end(&right_ranges)];
+    let mut left = zeroed_payload::<D>(end(&left_ranges));
+    let mut right = zeroed_payload::<D>(end(&right_ranges));
     let mut s = vec![D::Real::zero(); end(&s_ranges)];
     let mut read_layouts = Vec::new();
     let inputs = col_major_reads(&blocks, &mut read_layouts)?;
