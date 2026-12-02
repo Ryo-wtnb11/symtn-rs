@@ -1945,7 +1945,7 @@ dependencies = [
 [[package]]
 name = "threadteam"
 version = "0.6.1"
-source = "git+https://github.com/tensor4all/threadteam-rs?rev=1e6a9ce8c963510ad18111b7d3c2b7cec94e8002#1e6a9ce8c963510ad18111b7d3c2b7cec94e8002"
+source = "git+https://github.com/tensor4all/threadteam-rs?rev=218dfad62f7d3758676693671eb28cc51f7e215c#218dfad62f7d3758676693671eb28cc51f7e215c"
 dependencies = [
  "libc",
  "loom",

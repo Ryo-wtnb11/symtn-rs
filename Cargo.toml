@@ -20,7 +20,7 @@ tenferro-gpu = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f
 tenferro-linalg = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
 tenferro-runtime = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
 tenferro-tensor = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
-threadteam = { git = "https://github.com/tensor4all/threadteam-rs", rev = "1e6a9ce8c963510ad18111b7d3c2b7cec94e8002" }
+threadteam = { git = "https://github.com/tensor4all/threadteam-rs", rev = "218dfad62f7d3758676693671eb28cc51f7e215c" }
 
 [profile.dev]
 debug = "line-tables-only"
