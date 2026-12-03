@@ -3,6 +3,7 @@ pub use symtn_dense::CpuEngine
 pub use symtn_dense::CudaDeviceId
 pub use symtn_dense::CudaEngine
 pub use symtn_dense::Engine
+pub use symtn_dense::PinStrategy
 pub use symtn_dense::Pool
 pub mod symtn_dense::engine_slot
 pub fn symtn_dense::engine_slot::checkin<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, T, fn(&T) -> usize)

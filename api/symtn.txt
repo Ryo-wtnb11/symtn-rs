@@ -112,6 +112,7 @@ pub use symtn::typed::Lq
 pub use symtn::typed::MultiplicityIndex
 pub use symtn::typed::OpaqueBlockKey
 pub use symtn::typed::OperationError
+pub use symtn::typed::PinStrategy
 pub use symtn::typed::Pool
 pub use symtn::typed::Qr
 pub use symtn::typed::RecouplingCoefficientAction
