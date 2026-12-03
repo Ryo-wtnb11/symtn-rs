@@ -88,10 +88,10 @@ pub use tenferro_adapter::DefaultDenseExecutor;
 pub use tenferro_tensor::Engine;
 
 /// The caller-owned CPU engine ([`CpuEngine::serial`], or
-/// [`CpuEngine::new`] over a [`Pool`]) and its thread pool, re-exported from
-/// tenferro.
+/// [`CpuEngine::new`] over a [`Pool`]), its thread pool and the pool's thread
+/// placement ([`PinStrategy`]), re-exported from tenferro.
 #[cfg(feature = "tenferro")]
-pub use tenferro_cpu::{CpuEngine, Pool};
+pub use tenferro_cpu::{threadteam::PinStrategy, CpuEngine, Pool};
 
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{

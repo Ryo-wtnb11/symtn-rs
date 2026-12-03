@@ -280,7 +280,8 @@ pub use symtn_core::{
 };
 /// The caller-owned execution resources every numerical operation takes as
 /// its first argument (any [`ExecContext`], which every engine is):
-/// tenferro's engine trait, its CPU engine and the CPU engine's thread pool.
+/// tenferro's engine trait, its CPU engine, the CPU engine's thread pool and
+/// the pool's thread placement.
 ///
 /// How grouped dense blocks (the recoupling and contraction GEMM batches and
 /// the sector-block factorizations) use a pooled `CpuEngine`'s threads is the
@@ -297,7 +298,7 @@ pub use symtn_core::{
 /// `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`,
 /// or `set_batch_policy` on an existing engine, with `CpuBatchPolicy` and
 /// `CpuBatchStrategy` from `tenferro_cpu`.
-pub use symtn_dense::{CpuEngine, Engine, Pool};
+pub use symtn_dense::{CpuEngine, Engine, PinStrategy, Pool};
 mod exec_context;
 pub use exec_context::ExecContext;
 /// The caller-owned CUDA engine every device operation borrows, and the
