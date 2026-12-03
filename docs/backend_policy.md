@@ -126,6 +126,20 @@ and `reset_buffer_pool` bound, report and release what it retains. The
 process allocator (glibc malloc or a replacement on Linux) is the
 application's choice; symtn does not install or tune one.
 
+On a multi-socket or NUMA host, thread placement is the pool's setting.
+`symtn::typed::Pool` is threadteam's pool, whose default `PinStrategy::Spread`
+deals participants round-robin over the NUMA nodes of the affinity mask;
+`Pool::builder().threads(n).pin_strategy(PinStrategy::Pack).build()?` fills one
+node first (symtn does not re-export `PinStrategy`; import
+`tenferro_cpu::threadteam::PinStrategy`). On one 2-socket, 4-node, 96-core Xeon
+host, Pack ran symmetric-tensor permute, contraction and SVD 8–32 % faster than
+Spread at 2–16 threads and a large-block contraction several times faster at 96
+threads (complex128 GEMM 2302 vs 361 GFLOP/s at n = 4900), while some
+bandwidth-bound operations at 16–48 threads were slightly faster with Spread;
+measure both on your host. An operand's pages live on the node of the thread
+that first touched them, so a tensor built by one thread sits on one node,
+which matters most at high thread counts.
+
 Host parallelism is the engine's own decision. Dense kernels split work by
 Tenferro's batch policy on the engine, an engine-owned setting symtn never
 overrides. Under the default policy (`CpuBatchStrategy::Auto`) the native
