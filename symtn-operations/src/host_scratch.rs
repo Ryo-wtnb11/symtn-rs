@@ -1,7 +1,7 @@
 use core::mem::MaybeUninit;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::kernel_adapter::movement::{span, Uninit, Write};
+use crate::kernel_adapter::movement::{span_injective_dst, Uninit, Write};
 use crate::kernel_adapter::BakedFusedLayout;
 use crate::storage_scratch::SamePlacementScratchAllocator;
 use crate::{zeroed_payload, OperationError, ZeroBytes};
@@ -213,7 +213,9 @@ impl<T: Copy> PackColumnWriter<'_, T> {
                 message: "fused traversal scratch is shorter than the normalized rank",
             });
         };
-        span::<Uninit, _, T>(
+        // `dense_run_len` above proved the destination a bijection onto
+        // `cursor..end`.
+        span_injective_dst::<Uninit, _, T>(
             &mut self.slots[self.cursor..end],
             src,
             layout,
