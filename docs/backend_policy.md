@@ -114,6 +114,18 @@ panic is refused with a typed error instead of a serial fallback. To run
 operations concurrently, hold one engine per thread and share the tensors and
 the `Runtime`.
 
+An owned output (`permute`, `contract`, a factorization's factors) is a new
+allocation on every call. To repeat an operation of the same shape, use its
+destination form (`permute_into`, `braid_into`, `transpose_into`,
+`repartition_into`, `contract_into`, `planar_contract_into`, `trace_pairs_into`,
+`axpby_into`, or a prepared plan's `execute_into`) with a destination kept
+between calls. symtn's owned outputs come from the process allocator, not
+from the engine's buffer pool; that pool holds Tenferro's own recycled
+buffers and contraction scratch, and `CpuEngine::set_buffer_pool_limit_bytes`, `buffer_pool_stats`
+and `reset_buffer_pool` bound, report and release what it retains. The
+process allocator (glibc malloc or a replacement on Linux) is the
+application's choice; symtn does not install or tune one.
+
 Host parallelism is the engine's own decision. Dense kernels split work by
 Tenferro's batch policy on the engine, an engine-owned setting symtn never
 overrides. Under the default policy (`CpuBatchStrategy::Auto`) the native
