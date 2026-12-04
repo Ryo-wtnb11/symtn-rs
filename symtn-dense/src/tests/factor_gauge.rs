@@ -269,14 +269,14 @@ fn sweeps_at_every_width_match_the_reference<T: GaugeTestScalar>() {
                 for width in [1, 2, 3, 4, 8] {
                     let [mut c, mut r] = solved.clone();
                     let mut multipliers = vec![T::NO_PHASE; item.r_rows];
-                    let token = exec.reborrow().limit(NonZeroUsize::new(width).unwrap());
+                    let mut token = exec.reborrow().limit(NonZeroUsize::new(width).unwrap());
                     gauge_item(
                         kind,
                         item,
                         &mut c,
                         &mut r,
                         &mut multipliers,
-                        &mut Sweep::Team(token),
+                        &mut Sweep::Team(&mut token),
                         width,
                     );
                     let what = format!(

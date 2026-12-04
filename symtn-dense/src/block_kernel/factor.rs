@@ -2461,7 +2461,7 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
                 kind,
                 &mut dest.outputs,
                 multipliers,
-                &mut Sweep::Team(exec.reborrow()),
+                &mut Sweep::Team(&mut *exec),
             );
         }
         Ok(solved.map_err(|error| match error {

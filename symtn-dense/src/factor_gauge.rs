@@ -142,18 +142,18 @@ pub(crate) fn multipliers_len(m: usize, n: usize) -> usize {
 }
 
 /// Where a gauge's sweeps run.
-pub(crate) enum Sweep<'e> {
+pub(crate) enum Sweep<'s, 'e> {
     /// On the calling thread.
     Serial,
-    /// Split over the team of a lane's item token.
+    /// Split over the team of a lane's item token, borrowed from the lane.
     #[cfg(feature = "cpu-faer")]
-    Team(tcontract_exec::Exec<'e>),
+    Team(&'s mut tcontract_exec::Exec<'e>),
     #[cfg(not(feature = "cpu-faer"))]
     #[allow(dead_code)]
-    Unused(std::marker::PhantomData<&'e ()>),
+    Unused(std::marker::PhantomData<(&'s (), &'e ())>),
 }
 
-impl Sweep<'_> {
+impl Sweep<'_, '_> {
     /// The workers a sweep over `entries` scaled entries of `T` takes: the
     /// token's width rule over that work in the engine's work model.
     fn width<T: GaugeScalar>(&self, entries: usize) -> usize {
@@ -259,7 +259,7 @@ pub(crate) fn gauge_into<T: GaugeScalar>(
     kind: Kind,
     outputs: &mut [Option<DenseWrite<'_>>; 3],
     multipliers: &mut [T],
-    sweep: &mut Sweep<'_>,
+    sweep: &mut Sweep<'_, '_>,
 ) {
     let [first, second, third] = outputs;
     let row_factor = if kind.row_factor() == 1 {
@@ -313,7 +313,7 @@ pub(crate) fn gauge_item<T: GaugeScalar>(
     c: &mut [T],
     r: &mut [T],
     multipliers: &mut [T],
-    sweep: &mut Sweep<'_>,
+    sweep: &mut Sweep<'_, '_>,
     width: usize,
 ) {
     let Item {
