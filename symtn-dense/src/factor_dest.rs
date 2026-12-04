@@ -30,6 +30,30 @@ pub enum FactorPlacement {
     Adjoint,
 }
 
+/// The gauge a [`FactorDest`]'s factors are brought to after its input is
+/// solved, applied to the placed outputs by the executor before the
+/// destination is delivered (MatrixAlgebraKit's `gaugefix!` conventions).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FactorGauge {
+    /// The factors as the solver returns them.
+    #[default]
+    AsSolved,
+    /// QR, full QR and LQ (a QR placed `Adjoint` is an LQ): with
+    /// `D = diag(phase(T_jj))` of the triangular factor `T`, `Q -> Q D`,
+    /// `R -> D^H R` (LQ: `L -> L D^H`, `Q -> D Q`), so `T`'s diagonal is
+    /// real non-negative; a zero diagonal entry keeps phase one
+    /// (MatrixAlgebraKit's `positive = true` and `sign_safe`).
+    PositiveDiagonal,
+    /// Compact and full SVD: the first largest-magnitude entry of each `U`
+    /// column made real non-negative, `U_j -> U_j conj(s)`,
+    /// `Vh_j -> s Vh_j`; full SVD's `Vh` rows past `U`'s columns use their
+    /// own first largest entry (`Vh_j -> conj(s) Vh_j`).
+    LargestInLeft,
+    /// Compact SVD: the first largest-magnitude entry of each `Vh` row made
+    /// real non-negative, `Vh_j -> conj(s) Vh_j`, `U_j -> U_j s`.
+    LargestInRight,
+}
+
 /// Why one input's factorization failed, kept apart so a caller applies its
 /// own precedence between solver failures and malformed outputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,15 +123,30 @@ impl FactorFailure {
 pub struct FactorDest<'a> {
     pub(crate) outputs: [Option<DenseWrite<'a>>; 3],
     placement: FactorPlacement,
+    gauge: FactorGauge,
 }
 
 impl<'a> FactorDest<'a> {
     pub fn new(outputs: [Option<DenseWrite<'a>>; 3], placement: FactorPlacement) -> Self {
-        Self { outputs, placement }
+        Self {
+            outputs,
+            placement,
+            gauge: FactorGauge::AsSolved,
+        }
+    }
+
+    /// This destination brought to `gauge` before delivery; an op the gauge
+    /// does not apply to is refused by the batch's validation.
+    pub fn with_gauge(self, gauge: FactorGauge) -> Self {
+        Self { gauge, ..self }
     }
 
     pub fn placement(&self) -> FactorPlacement {
         self.placement
+    }
+
+    pub fn gauge(&self) -> FactorGauge {
+        self.gauge
     }
 
     /// The outputs in the op's owned order, `None` past the op's arity.
@@ -302,6 +341,14 @@ pub(crate) fn validate(
             return Err(DenseError::Unsupported {
                 op: ENTRY,
                 message: format!("{op:?} has no adjoint placement"),
+            });
+        }
+        if dest.gauge != FactorGauge::AsSolved
+            && crate::factor_gauge::kind(op, dest.placement, dest.gauge).is_none()
+        {
+            return Err(DenseError::Unsupported {
+                op: ENTRY,
+                message: format!("{op:?} has no {:?} gauge", dest.gauge),
             });
         }
         let dtype = input.dtype();
@@ -656,7 +703,9 @@ fn factorize_batch_into_owned<E: DenseExecutor + ?Sized>(
         let dest = &mut dests[index];
         let result = match outcome {
             Err(error) => Err(FactorFailure::Solver(error)),
-            Ok(tensors) => place_owned(op, tensors, dest).map_err(FactorFailure::Output),
+            Ok(tensors) => place_owned(op, tensors, dest)
+                .map(|()| crate::factor_gauge::gauge_serial(op, dest))
+                .map_err(FactorFailure::Output),
         };
         sink(index, dest, result)
     });

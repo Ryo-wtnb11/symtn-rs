@@ -63,6 +63,7 @@ use crate::factor_dest::{
     adjoint_items, compact_mut, copytri_items, map_transposed_items, polar_direction,
     project_hermitian_items, scale_exp_factor, scale_polar_factor, Element, FactorSink,
 };
+use crate::factor_gauge::{self, GaugeScalar, Sweep};
 use crate::lanes::{self, Grant, GrantKey, LaneTables, STAGES};
 use crate::layout::strides_to_isize;
 use crate::tenferro_adapter::{
@@ -830,6 +831,7 @@ pub(crate) trait Scalar:
     tlinalg::FaerScalar<Real = <Self as Element>::Spectrum>
     + TensorScalar<Real = <Self as Element>::Spectrum>
     + Element
+    + GaugeScalar
 {
     /// The complex counterpart, in which the general eigenvalues are
     /// published.
@@ -1958,6 +1960,8 @@ pub(crate) struct IntoJob<'a, 'd, 'w> {
     dest: &'d mut FactorDest<'w>,
     plans: Plans,
     sizing: Option<DenseError>,
+    /// The gauge the solved block is brought to on its lane.
+    gauge: Option<factor_gauge::Kind>,
     outcome: Option<Result<(), FactorFailure>>,
     /// The id, workspace length and setup thread of the lane setup this
     /// block ran with, and the thread of its solve.
@@ -1983,7 +1987,10 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
         let mut remaining = 0;
         jobs(&mut |job| {
             remaining += 1;
-            if let Err(error) = needs_of::<F>(job.input, job.dest.placement(), exec, &mut needs) {
+            let gauged = job.gauge.is_some();
+            if let Err(error) =
+                needs_of::<F>(job.input, job.dest.placement(), gauged, exec, &mut needs)
+            {
                 job.sizing = Some(error);
             }
         });
@@ -2113,6 +2120,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
         #[cfg(test)]
         let (setup, id, input) = (lane.setup_allocs, lane.id, owners::address(job.input));
         let plans = &job.plans;
+        let gauge = job.gauge;
         let solve = || match job.input {
             DenseRead::F32(view) => factor_into_typed::<F, _>(
                 view,
@@ -2120,6 +2128,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                 job.dest,
                 plans,
                 sizing,
+                gauge,
                 lane,
                 &mut exec,
             ),
@@ -2129,6 +2138,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                 job.dest,
                 plans,
                 sizing,
+                gauge,
                 lane,
                 &mut exec,
             ),
@@ -2138,6 +2148,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                 job.dest,
                 plans,
                 sizing,
+                gauge,
                 lane,
                 &mut exec,
             ),
@@ -2147,6 +2158,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                 job.dest,
                 plans,
                 sizing,
+                gauge,
                 lane,
                 &mut exec,
             ),
@@ -2342,12 +2354,14 @@ pub(crate) mod owners {
 fn needs_of<F: FactorInto>(
     input: DenseRead<'_>,
     placement: FactorPlacement,
+    gauged: bool,
     exec: &Exec<'_>,
     needs: &mut Needs,
 ) -> Result<(), DenseError> {
     fn of<F: FactorInto, T: Scalar>(
         shape: &[usize],
         placement: FactorPlacement,
+        gauged: bool,
         exec: &Exec<'_>,
         slot: usize,
         needs: &mut Needs,
@@ -2363,16 +2377,22 @@ fn needs_of<F: FactorInto>(
         let bytes = F::workspace::<T>([*m, *n], items, exec)
             .map_err(|err| F::provider_failure(err, shape))?;
         needs.bytes = needs.bytes.max(bytes);
-        needs.typed[slot] = needs.typed[slot].max(F::scratch_len::<T>([*m, *n], items, placement));
+        let gauge = if gauged {
+            factor_gauge::multipliers_len(*m, *n)
+        } else {
+            0
+        };
+        needs.typed[slot] =
+            needs.typed[slot].max(F::scratch_len::<T>([*m, *n], items, placement) + gauge);
         needs.spectrum[slot] = needs.spectrum[slot].max(F::spectrum_len([*m, *n], items));
         needs.coeff[slot] = needs.coeff[slot].max(F::coeff_len([*m, *n], items));
         Ok(())
     }
     match input {
-        DenseRead::F32(view) => of::<F, f32>(view.shape(), placement, exec, 0, needs),
-        DenseRead::F64(view) => of::<F, f64>(view.shape(), placement, exec, 1, needs),
-        DenseRead::C32(view) => of::<F, Complex32>(view.shape(), placement, exec, 2, needs),
-        DenseRead::C64(view) => of::<F, Complex64>(view.shape(), placement, exec, 3, needs),
+        DenseRead::F32(view) => of::<F, f32>(view.shape(), placement, gauged, exec, 0, needs),
+        DenseRead::F64(view) => of::<F, f64>(view.shape(), placement, gauged, exec, 1, needs),
+        DenseRead::C32(view) => of::<F, Complex32>(view.shape(), placement, gauged, exec, 2, needs),
+        DenseRead::C64(view) => of::<F, Complex64>(view.shape(), placement, gauged, exec, 3, needs),
         _ => Ok(()),
     }
 }
@@ -2389,6 +2409,7 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
     dest: &mut FactorDest<'_>,
     plans: &Plans,
     sizing: Option<DenseError>,
+    gauge: Option<factor_gauge::Kind>,
     lane: &mut LaneBuffers,
     exec: &mut Exec<'_>,
 ) -> Result<(), FactorFailure> {
@@ -2419,6 +2440,8 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
         }
         let placement = dest.placement();
         let scratch = T::scratch(&mut lane.typed);
+        let factor_len = F::scratch_len::<T>([*m, *n], items, placement);
+        let (values, multipliers) = scratch.values.split_at_mut(factor_len);
         let solved = F::factor_into::<T>(
             raw,
             [*m, *n],
@@ -2426,12 +2449,21 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
             &mut dest.outputs,
             placement,
             &mut lane.workspace,
-            &mut scratch.values,
+            values,
             &mut scratch.spectrum,
             &mut scratch.coeff,
             plans,
             exec,
         );
+        // The gauge runs on the lane that solved the block, on its team.
+        if let (Ok(()), Some(kind)) = (&solved, gauge) {
+            factor_gauge::gauge_into::<T>(
+                kind,
+                &mut dest.outputs,
+                multipliers,
+                &mut Sweep::Team(&mut *exec),
+            );
+        }
         Ok(solved.map_err(|error| match error {
             JobError::Provider(err) => FactorFailure::Solver(F::provider_failure(err, shape)),
             JobError::Gemm(err) => FactorFailure::Solver(err),
@@ -2452,35 +2484,37 @@ pub(crate) fn factorize_into(
 ) -> Result<(), DenseError> {
     use crate::DenseFactorization as Op;
     match op {
-        Op::Svd => factorize_into_batch::<Svd>(engine, inputs, dests, sink),
-        Op::SvdFull => factorize_into_batch::<SvdFull>(engine, inputs, dests, sink),
-        Op::Qr => factorize_into_batch::<Qr>(engine, inputs, dests, sink),
-        Op::Eigh => factorize_into_batch::<Eigh>(engine, inputs, dests, sink),
-        Op::Lq => factorize_into_batch::<Lq>(engine, inputs, dests, sink),
-        Op::QrFull => factorize_into_batch::<QrFull>(engine, inputs, dests, sink),
-        Op::QrNull => factorize_into_batch::<QrNull>(engine, inputs, dests, sink),
-        Op::LeftPolar => factorize_into_batch::<Polar<true>>(engine, inputs, dests, sink),
-        Op::RightPolar => factorize_into_batch::<Polar<false>>(engine, inputs, dests, sink),
-        Op::ExpViaEigh => factorize_into_batch::<ExpViaEigh>(engine, inputs, dests, sink),
-        Op::Inv => factorize_into_batch::<Inv>(engine, inputs, dests, sink),
+        Op::Svd => factorize_into_batch::<Svd>(engine, op, inputs, dests, sink),
+        Op::SvdFull => factorize_into_batch::<SvdFull>(engine, op, inputs, dests, sink),
+        Op::Qr => factorize_into_batch::<Qr>(engine, op, inputs, dests, sink),
+        Op::Eigh => factorize_into_batch::<Eigh>(engine, op, inputs, dests, sink),
+        Op::Lq => factorize_into_batch::<Lq>(engine, op, inputs, dests, sink),
+        Op::QrFull => factorize_into_batch::<QrFull>(engine, op, inputs, dests, sink),
+        Op::QrNull => factorize_into_batch::<QrNull>(engine, op, inputs, dests, sink),
+        Op::LeftPolar => factorize_into_batch::<Polar<true>>(engine, op, inputs, dests, sink),
+        Op::RightPolar => factorize_into_batch::<Polar<false>>(engine, op, inputs, dests, sink),
+        Op::ExpViaEigh => factorize_into_batch::<ExpViaEigh>(engine, op, inputs, dests, sink),
+        Op::Inv => factorize_into_batch::<Inv>(engine, op, inputs, dests, sink),
         _ => unreachable!("validation admits the ops with a destination form only"),
     }
 }
 
 fn factorize_into_batch<F: FactorInto>(
     engine: &mut dyn tenferro_tensor::Engine,
+    op: crate::DenseFactorization,
     inputs: &[DenseRead<'_>],
     dests: &mut [FactorDest<'_>],
     sink: &mut FactorSink<'_>,
 ) -> Result<(), DenseError> {
-    with_cpu_engine(engine, |cpu| batch_into_on::<F>(cpu, inputs, dests, sink)).unwrap_or_else(
-        || {
-            Err(tenferro_error(
-                F::ENTRY,
-                tenferro_tensor::Error::unsupported(F::ENTRY, NOT_A_CPU_ENGINE),
-            ))
-        },
-    )
+    with_cpu_engine(engine, |cpu| {
+        batch_into_on::<F>(cpu, op, inputs, dests, sink)
+    })
+    .unwrap_or_else(|| {
+        Err(tenferro_error(
+            F::ENTRY,
+            tenferro_tensor::Error::unsupported(F::ENTRY, NOT_A_CPU_ENGINE),
+        ))
+    })
 }
 
 /// [`batch_on`] into destinations: the same preflight, admission, lanes and
@@ -2488,6 +2522,7 @@ fn factorize_into_batch<F: FactorInto>(
 /// `Result<(), FactorFailure>` instead of its factors.
 fn batch_into_on<F: FactorInto>(
     cpu: &mut CpuEngine,
+    op: crate::DenseFactorization,
     inputs: &[DenseRead<'_>],
     dests: &mut [FactorDest<'_>],
     sink: &mut FactorSink<'_>,
@@ -2500,6 +2535,7 @@ fn batch_into_on<F: FactorInto>(
             Ok(strides) => jobs.push(IntoJob {
                 input,
                 strides,
+                gauge: factor_gauge::kind(op, dest.placement(), dest.gauge()),
                 dest,
                 plans: [None, None],
                 sizing: None,
@@ -3337,6 +3373,7 @@ mod tests {
                     dest,
                     plans: [None, None],
                     sizing: None,
+                    gauge: None,
                     outcome: None,
                     lane_seen: None,
                 })
@@ -3445,6 +3482,7 @@ mod tests {
                 dest,
                 plans: [None, None],
                 sizing: None,
+                gauge: None,
                 outcome: None,
                 lane_seen: None,
             })

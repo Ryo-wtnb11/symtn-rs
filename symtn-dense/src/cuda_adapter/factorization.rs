@@ -205,8 +205,9 @@ impl CudaSvdGaugeWeights {
 ///
 /// Applying them (`U diag(conj(phase))`, `diag(phase) Vh`) leaves
 /// `U diag(s) Vh` unchanged and makes the first largest-magnitude entry of
-/// every `U` column real and non-negative: the Host `svd_compact_gauge`
-/// (symtn-matrixalgebra) and MatrixAlgebraKit's `gaugefix!(svd_compact!)`.
+/// every `U` column real and non-negative: the Host
+/// [`crate::FactorGauge::LargestInLeft`] and MatrixAlgebraKit's
+/// `gaugefix!(svd_compact!)`.
 pub struct CudaSvdPhases {
     phase: Tensor,
     k: usize,

@@ -264,6 +264,25 @@ pub fn symtn_dense::FactorFailure::eq(&self, &symtn_dense::FactorFailure) -> boo
 impl core::fmt::Debug for symtn_dense::FactorFailure
 pub fn symtn_dense::FactorFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::FactorFailure
+pub enum symtn_dense::FactorGauge
+pub symtn_dense::FactorGauge::AsSolved
+pub symtn_dense::FactorGauge::LargestInLeft
+pub symtn_dense::FactorGauge::LargestInRight
+pub symtn_dense::FactorGauge::PositiveDiagonal
+impl core::clone::Clone for symtn_dense::FactorGauge
+pub fn symtn_dense::FactorGauge::clone(&self) -> symtn_dense::FactorGauge
+impl core::clone::TrivialClone for symtn_dense::FactorGauge
+impl core::cmp::Eq for symtn_dense::FactorGauge
+impl core::cmp::PartialEq for symtn_dense::FactorGauge
+pub fn symtn_dense::FactorGauge::eq(&self, &symtn_dense::FactorGauge) -> bool
+impl core::default::Default for symtn_dense::FactorGauge
+pub fn symtn_dense::FactorGauge::default() -> symtn_dense::FactorGauge
+impl core::fmt::Debug for symtn_dense::FactorGauge
+pub fn symtn_dense::FactorGauge::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for symtn_dense::FactorGauge
+pub fn symtn_dense::FactorGauge::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for symtn_dense::FactorGauge
+impl core::marker::StructuralPartialEq for symtn_dense::FactorGauge
 pub enum symtn_dense::FactorPlacement
 pub symtn_dense::FactorPlacement::Adjoint
 pub symtn_dense::FactorPlacement::AsComputed
@@ -407,9 +426,11 @@ impl<'a, T: core::fmt::Debug> core::fmt::Debug for symtn_dense::DenseViewMut<'a,
 pub fn symtn_dense::DenseViewMut<'a, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::FactorDest<'a>
 impl<'a> symtn_dense::FactorDest<'a>
+pub fn symtn_dense::FactorDest<'a>::gauge(&self) -> symtn_dense::FactorGauge
 pub fn symtn_dense::FactorDest<'a>::new([core::option::Option<symtn_dense::DenseWrite<'a>>; 3], symtn_dense::FactorPlacement) -> Self
 pub fn symtn_dense::FactorDest<'a>::outputs_mut(&mut self) -> &mut [core::option::Option<symtn_dense::DenseWrite<'a>>; 3]
 pub fn symtn_dense::FactorDest<'a>::placement(&self) -> symtn_dense::FactorPlacement
+pub fn symtn_dense::FactorDest<'a>::with_gauge(self, symtn_dense::FactorGauge) -> Self
 impl<'a> core::fmt::Debug for symtn_dense::FactorDest<'a>
 pub fn symtn_dense::FactorDest<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const symtn_dense::EIGH_EIGENVALUE_CHECK: &str

@@ -756,104 +756,6 @@ fn assert_zero_axis_svd_compact(rows: usize, cols: usize) {
     }
 }
 
-#[test]
-fn svd_compact_gauge_matches_matrixalgebrakit_phase_rule() {
-    use num_complex::Complex64;
-    let c = Complex64::new;
-    let mut u = vec![
-        c(3.0, 4.0),
-        c(1.0, -1.0),
-        c(-2.0, 0.5),
-        c(0.25, -0.5),
-        c(-4.0, 0.0),
-        c(1.0, 2.0),
-    ];
-    let mut vh = vec![
-        c(0.5, -1.0),
-        c(-0.25, 0.75),
-        c(1.0, 0.0),
-        c(0.0, -2.0),
-        c(-1.5, 0.25),
-        c(0.75, -0.5),
-    ];
-    let sigma = [2.0, 0.75];
-    let product = |u: &[Complex64], vh: &[Complex64]| -> Vec<Complex64> {
-        let mut out = vec![c(0.0, 0.0); 9];
-        for col in 0..3 {
-            for row in 0..3 {
-                for k in 0..2 {
-                    out[row + 3 * col] += u[row + 3 * k] * sigma[k] * vh[k + 2 * col];
-                }
-            }
-        }
-        out
-    };
-    let before = product(&u, &vh);
-    crate::factorize::svd_compact_gauge(&mut u, 3, 3, &mut vh, 2, 3, 2);
-    for &(row, col) in &[(0, 0), (1, 1)] {
-        let pivot = u[row + 3 * col];
-        assert!(pivot.im.abs() < 1e-14, "pivot {pivot} not real");
-        assert!(pivot.re >= 0.0, "pivot {pivot} negative");
-    }
-    let after = product(&u, &vh);
-    for (lhs, rhs) in after.iter().zip(&before) {
-        assert!(
-            (lhs - rhs).norm() < 1e-13,
-            "product changed: {lhs} vs {rhs}"
-        );
-    }
-}
-
-#[test]
-fn svd_compact_adjoint_gauge_fixes_final_left_factor() {
-    use num_complex::Complex64;
-    let c = Complex64::new;
-    let mut u = vec![
-        c(3.0, 4.0),
-        c(1.0, -1.0),
-        c(-2.0, 0.5),
-        c(0.25, -0.5),
-        c(-4.0, 0.0),
-        c(1.0, 2.0),
-    ];
-    let mut vh = vec![
-        c(0.5, -1.0),
-        c(-0.25, 0.75),
-        c(1.0, 0.0),
-        c(0.0, -2.0),
-        c(-0.5, 1.0),
-        c(0.75, -0.5),
-    ];
-    let sigma = [2.0, 0.75];
-    let product = |u: &[Complex64], vh: &[Complex64]| -> Vec<Complex64> {
-        let mut out = vec![c(0.0, 0.0); 9];
-        for col in 0..3 {
-            for row in 0..3 {
-                for k in 0..2 {
-                    out[row + 3 * col] += u[row + 3 * k] * sigma[k] * vh[k + 2 * col];
-                }
-            }
-        }
-        out
-    };
-    let before = product(&u, &vh);
-    crate::factorize::svd_compact_adjoint_gauge(&mut u, 3, 3, &mut vh, 2, 3, 2);
-
-    // These rows become the columns of final U = V after adjointing Vh.
-    for &(row, col) in &[(0, 0), (1, 1)] {
-        let pivot = vh[row + 2 * col];
-        assert!(pivot.im.abs() < 1e-14, "pivot {pivot} not real");
-        assert!(pivot.re >= 0.0, "pivot {pivot} negative");
-    }
-    let after = product(&u, &vh);
-    for (lhs, rhs) in after.iter().zip(&before) {
-        assert!(
-            (lhs - rhs).norm() < 1e-13,
-            "product changed: {lhs} vs {rhs}"
-        );
-    }
-}
-
 /// Runs `pinv` of the two-sector fixture on `dense`.
 fn pinv_outcome<O: Observer>(mut dense: ScriptedExecutor<O>) -> Result<(), OperationError> {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -982,8 +884,8 @@ fn pinv_and_compact_svd_report_the_first_sector_failure_over_later_batch_outcome
 fn compact_svd_adjoint_direct_factors_follow_the_parent_row_gauge() {
     // What: the direct adjoint-left SVD of a complex two-sector input equals
     // the reference steps per sector: the per-matrix compact SVD of the
-    // parent block `A = U S Vh`, the parent-row gauge
-    // (`svd_compact_adjoint_gauge`), then `u = Vh^H` and `vh = U^H`
+    // parent block `A = U S Vh`, the parent-row gauge, then `u = Vh^H` and
+    // `vh = U^H`
     // concatenated in sector order.
     let engine = &mut symtn_dense::CpuEngine::serial();
     let source = mixed_rectangular_c32_tensor();
@@ -1012,15 +914,29 @@ fn compact_svd_adjoint_direct_factors_follow_the_parent_row_gauge() {
         let outputs = dense.svd(engine, read).unwrap();
         let mut parent_u = outputs[0].as_c64_slice().unwrap().to_vec();
         let mut parent_vh = outputs[2].as_c64_slice().unwrap().to_vec();
-        crate::factorize::svd_compact_adjoint_gauge(
-            &mut parent_u,
-            rows,
-            rows,
-            &mut parent_vh,
-            rank,
-            cols,
-            rank,
-        );
+        // The parent-row gauge: the first largest-magnitude entry of each
+        // `Vh` row made real non-negative, `Vh_j -> conj(s) Vh_j`,
+        // `U_j -> U_j s`.
+        for j in 0..rank {
+            let mut best = Complex64::new(0.0, 0.0);
+            for col in 0..cols {
+                let value = parent_vh[j + rank * col];
+                if best.norm_sqr() < value.norm_sqr() {
+                    best = value;
+                }
+            }
+            if best.norm_sqr() != 0.0 && !(best.im == 0.0 && best.re >= 0.0) {
+                let s = best / best.norm_sqr().sqrt();
+                parent_vh
+                    .iter_mut()
+                    .skip(j)
+                    .step_by(rank)
+                    .for_each(|v| *v *= s.conj());
+                parent_u[rows * j..][..rows]
+                    .iter_mut()
+                    .for_each(|v| *v *= s);
+            }
+        }
         // Column-major `u` (`cols x rank`) and `vh` (`rank x rows`).
         for row in 0..rank {
             for col in 0..cols {

@@ -327,7 +327,6 @@ where
             engine,
             dense,
             &blocks,
-            None,
             SvdStorage::PerSector,
             |_, _| {},
             |_, stage| {

@@ -503,7 +503,8 @@ where
                     None,
                 ],
                 symtn_dense::FactorPlacement::AsComputed,
-            ))
+            )
+            .with_gauge(FactorGauge::PositiveDiagonal))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
     factorize_into_solver_first(
@@ -512,18 +513,7 @@ where
         DenseFactorization::QrFull,
         &inputs,
         &mut dests,
-        |index, dest| {
-            let (_, rows, cols) = blocks[index];
-            let [q, r, _] = dest.outputs_mut();
-            positive_diagonal_gauge(
-                dest_data::<D>(q, "qr_into")?,
-                rows,
-                dest_data::<D>(r, "qr_into")?,
-                rows,
-                cols,
-            );
-            Ok(())
-        },
+        |_, _| Ok(()),
     )?;
     let pairs = blocks
         .iter()
@@ -608,48 +598,16 @@ where
                     None,
                 ],
                 dense_placement,
-            ))
+            )
+            .with_gauge(FactorGauge::PositiveDiagonal))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
     // One executor scope around the batch, as compact LQ has always run:
     // the scope's own admission and its refusal take precedence over the
     // batch's outcome.
     in_linalg_scope(engine, dense, |dense, engine| {
-        factorize_into_solver_first(engine, dense, op, &inputs, &mut dests, |index, dest| {
-            let (rows, cols) = lq_dims(&blocks[index]);
-            let [l, q, _] = dest.outputs_mut();
-            positive_diagonal_gauge_lq(
-                dest_data::<D>(l, "lq")?,
-                rows,
-                dest_data::<D>(q, "lq")?,
-                rows.min(cols),
-                cols,
-            );
-            Ok(())
-        })
+        factorize_into_solver_first(engine, dense, op, &inputs, &mut dests, |_, _| Ok(()))
     })
-}
-
-/// [`positive_diagonal_gauge`] of an LQ pair: absorbs `D = diag(phase(L_jj))`
-/// as `L -> L D^H`, `Q -> D Q`, leaving `L Q` unchanged with real
-/// non-negative `L_jj`; zero diagonal entries keep phase `1`. It is the QR
-/// gauge of `X^H = Q^H L^H`, adjointed. `l` is column-major `rows x rank`,
-/// `q` column-major `rank x cols`.
-fn positive_diagonal_gauge_lq<D: FactorScalar>(
-    l: &mut [D],
-    rows: usize,
-    q: &mut [D],
-    rank: usize,
-    cols: usize,
-) {
-    gauge_rows(q, rank, cols, 0..rank, |_, tile, out| {
-        for j in tile {
-            if let Some(phase) = diagonal_phase(l, rows, j) {
-                scale_col(l, rows, rows, j, FactorScalar::adjoint(phase));
-                out.push(j, phase);
-            }
-        }
-    });
 }
 
 /// Compact LQ of every coupled-sector matrix in one batched dense call (see
@@ -792,7 +750,8 @@ where
                     None,
                 ],
                 symtn_dense::FactorPlacement::AsComputed,
-            ))
+            )
+            .with_gauge(FactorGauge::PositiveDiagonal))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
     factorize_into_solver_first(
@@ -801,18 +760,7 @@ where
         DenseFactorization::QrFull,
         &inputs,
         &mut dests,
-        |index, dest| {
-            let (rows, cols) = lq_dims(&blocks[index]);
-            let [q, r, _] = dest.outputs_mut();
-            positive_diagonal_gauge(
-                dest_data::<D>(q, "qr_into")?,
-                cols,
-                dest_data::<D>(r, "qr_into")?,
-                cols,
-                rows,
-            );
-            Ok(())
-        },
+        |_, _| Ok(()),
     )?;
     let map: fn(D) -> D = match placement {
         FactorPlacement::Direct => |value| value,
@@ -1326,7 +1274,8 @@ where
                     None,
                 ],
                 symtn_dense::FactorPlacement::AsComputed,
-            ))
+            )
+            .with_gauge(FactorGauge::PositiveDiagonal))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
     factorize_into_solver_first(
@@ -1335,19 +1284,7 @@ where
         DenseFactorization::Qr,
         &inputs,
         &mut dests,
-        |index, dest| {
-            let (_, rows, cols) = blocks[index];
-            let rank = rows.min(cols);
-            let [q, r, _] = dest.outputs_mut();
-            positive_diagonal_gauge(
-                dest_data::<D>(q, "qr_into")?,
-                rows,
-                dest_data::<D>(r, "qr_into")?,
-                rank,
-                cols,
-            );
-            Ok(())
-        },
+        |_, _| Ok(()),
     )
 }
 

@@ -14,6 +14,8 @@ mod block_svd;
 pub(crate) mod counting_alloc;
 mod dot;
 mod executor;
+#[cfg(feature = "cpu-faer")]
+mod factor_gauge;
 #[cfg(feature = "tenferro")]
 mod factor_into;
 #[cfg(feature = "cpu-faer")]

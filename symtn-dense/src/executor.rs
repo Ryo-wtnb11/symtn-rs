@@ -303,11 +303,13 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     /// Every destination is validated before any input is solved or any
     /// destination written: the count, each destination's outputs, then
     /// each output's dtype ([`DenseError::DTypeMismatch`]), shape and
-    /// compact column-major layout ([`DenseError::ShapeMismatch`]); a
+    /// compact column-major layout ([`DenseError::ShapeMismatch`]), and its
+    /// [`crate::FactorGauge`] against `op` ([`DenseError::Unsupported`]); a
     /// rejected batch leaves every destination untouched.
     ///
     /// `sink(i, &mut dests[i], outcome)` is called once per delivered input,
-    /// in ascending input order, after that input's solve has completed; it
+    /// in ascending input order, after that input's solve has completed and
+    /// a solved destination has been brought to its gauge; it
     /// may read and rewrite that destination in place. A solver failure is
     /// [`FactorFailure::Solver`], outputs that do not fit the destination
     /// [`FactorFailure::Output`]; after either, that destination's contents
@@ -316,7 +318,8 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     ///
     /// The default runs [`Self::factorize_batch`] and copies each delivered
     /// `Ok` outcome into its destination (after the output checks the
-    /// matrix-algebra caller makes) before calling `sink`, so an executor
+    /// matrix-algebra caller makes) and gauges it on the calling thread
+    /// before calling `sink`, so an executor
     /// keeps exactly its own owned calls, scopes and stopping points. The
     /// polar decompositions, which have no owned form, instead run per
     /// input [`Self::svd`] (its outputs checked as `svd_into` checks them, a
