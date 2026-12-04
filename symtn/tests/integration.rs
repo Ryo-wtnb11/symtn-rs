@@ -42,7 +42,6 @@ mod stacked_fixtures;
 #[path = "support/table_fixture.rs"]
 mod table_fixture;
 mod engine_admission_roots;
-mod engine_ownership;
 #[path = "engine_suites/main.rs"]
 mod engine_suites;
 #[path = "../../tests/support/toy_rules.rs"]
@@ -111,7 +110,6 @@ mod restrict_embed_leg;
 mod restrict_leg_checked_generic;
 mod scaled_complex64_reciprocal;
 mod semantic_suite;
-mod shared_runtime_parallel;
 mod side_only_factor_publication;
 mod single_precision_advanced_linalg;
 mod single_precision_base;

@@ -79,14 +79,16 @@ fn fixture(runtime: &Runtime) -> TensorMap<U1Su2, f64> {
 
 #[test]
 fn one_configuration_repeats_its_bits_at_every_width() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let t = fixture(&runtime);
     let serial = workload(&mut CpuEngine::serial(), &t);
     for threads in [1, 4, 8] {
         let what = format!("width {threads}");
-        let mut repeated = engine(threads);
-        let first = workload(&mut repeated, &t);
-        let second = workload(&mut repeated, &t);
+        let (first, second) = {
+            let mut repeated = engine(threads);
+            (workload(&mut repeated, &t), workload(&mut repeated, &t))
+        };
         let fresh = workload(&mut engine(threads), &t);
         assert_eq!(bits(&first), bits(&second), "{what}: repeated call");
         assert_eq!(bits(&first), bits(&fresh), "{what}: fresh engine");
@@ -217,6 +219,7 @@ fn other_ops(engine: &mut dyn Engine, t: &TensorMap<U1Su2, f64>) -> [Vec<f64>; 1
 
 #[test]
 fn factorizations_and_trace_agree_across_widths() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     // Unequal blocks, small enough for the debug-build gram eigendecomposition.
     let v = space_with([5, 4, 4, 3]);
@@ -249,6 +252,7 @@ fn factorizations_and_trace_agree_across_widths() {
 /// (`permute`'s Multi recoupling), with the plain engine's results.
 #[test]
 fn erased_engines_with_auto_trait_bounds_are_contexts() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let t = fixture(&runtime);
     let reference = &mut CpuEngine::serial();
@@ -285,6 +289,7 @@ fn erased_engines_with_auto_trait_bounds_are_contexts() {
 
 #[test]
 fn two_engines_on_two_threads_share_one_runtime() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let t = fixture(&runtime);
     let alone = workload(&mut engine(4), &t);
@@ -310,6 +315,7 @@ fn two_engines_on_two_threads_share_one_runtime() {
 
 #[test]
 fn a_broken_engine_is_refused_with_a_typed_error() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let t = fixture(&runtime);
     for threads in [1, 4] {
@@ -454,6 +460,7 @@ fn a_broken_engine_is_refused_with_a_typed_error() {
 /// reported through the conversion error.
 #[test]
 fn physical_conversions_refuse_a_broken_engine() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let leg = GradedSpace::try_new(
         Arc::new(U1FusionRule),
@@ -503,6 +510,7 @@ fn physical_conversions_refuse_a_broken_engine() {
 /// `/private/tmp/symtn-l1-rereview-probe`.)
 #[test]
 fn compact_arms_refuse_a_broken_engine_before_any_write() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
@@ -579,6 +587,7 @@ fn compact_arms_refuse_a_broken_engine_before_any_write() {
 /// composition does, and a broken one is refused before any write.
 #[test]
 fn prepared_empty_product_accumulate_refuses_a_broken_engine() {
+    let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let good = &mut CpuEngine::serial();
     let u1 = |charge| {

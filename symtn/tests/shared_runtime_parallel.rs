@@ -57,6 +57,7 @@ fn work(rt: &Runtime, seed: u64) -> (f64, f64) {
 
 #[test]
 fn shared_runtime_concurrent_ops_match_serial_bit_for_bit() {
+    let _serial = crate::counting_alloc::serial();
     let rt = Runtime::new();
 
     // Single-threaded references, one per distinct seed.
