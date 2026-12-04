@@ -168,7 +168,7 @@ where
     match source {
         FactorSource::Dense(input) => {
             if let Some(family) = dense_finite {
-                require_finite_factor_input(input.data().iter().copied(), family)?;
+                require_finite_factor_input(input.data(), family)?;
             }
             lease.run(|executor| dense(engine, executor, &input))
         }
@@ -178,7 +178,7 @@ where
                 return Err(no_adjoint_route().into());
             };
             if let Some(family) = dense_finite {
-                require_finite_factor_input(parent.data().iter().copied(), family)?;
+                require_finite_factor_input(parent.data(), family)?;
             }
             lease.run(|executor| adjoint(engine, executor, &parent))
         }

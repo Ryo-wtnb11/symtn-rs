@@ -211,7 +211,7 @@ where
     EndomorphismFamily::EighFull.require_endomorphism(space.homspace())?;
     let plan = compact_factor_plan(input.space())?;
     // The plan proves the stacking.
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Eigh)?;
+    require_finite_factor_input(input.data(), FactorFamily::Eigh)?;
     eigh_full_direct_regions(engine, dense, input, &plan, hermitian_tol)
 }
 
@@ -535,7 +535,7 @@ where
         EndomorphismFamily::EigFull,
         input_matricizations,
     )?;
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Eig)?;
+    require_finite_factor_input(input.data(), FactorFamily::Eig)?;
 
     let mut pairs: Vec<FactorPair<D::Eig>> = Vec::with_capacity(matricizations.len());
     let mut eigenvalues = Vec::with_capacity(matricizations.len());
@@ -861,7 +861,7 @@ where
         EndomorphismFamily::EighVals,
         input_matricizations,
     )?;
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Eigh)?;
+    require_finite_factor_input(input.data(), FactorFamily::Eigh)?;
     matricizations.validate_hermitian(hermitian_tol)?;
     eigh_vals_spectra(engine, dense, &matricizations)
 }
@@ -903,7 +903,7 @@ where
         EndomorphismFamily::EigVals,
         input_matricizations,
     )?;
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Eig)?;
+    require_finite_factor_input(input.data(), FactorFamily::Eig)?;
     eig_vals_spectra(engine, dense, &matricizations)
 }
 
@@ -1072,7 +1072,7 @@ where
 /// The finite-input admission of [`op::EighFull`](super::op::EighFull), for a prepared caller.
 #[doc(hidden)]
 pub fn require_finite_eigh_input<D: FactorScalar>(data: &[D]) -> Result<(), OperationError> {
-    require_finite_factor_input(data.iter().copied(), FactorFamily::Eigh)
+    require_finite_factor_input(data, FactorFamily::Eigh)
 }
 
 /// General eigendecompositions of the `n x n` column-major endomorphism
@@ -1629,7 +1629,7 @@ where
         input_matricizations,
     )
     .map_err(CheckedGenericFactorPlanError::from)?;
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Eigh)?;
+    require_finite_factor_input(input.data(), FactorFamily::Eigh)?;
     matrices
         .validate_hermitian(hermitian_tol)
         .map_err(CheckedGenericFactorPlanError::from)?;
@@ -1736,7 +1736,7 @@ where
             .get(index)
             .map_err(CheckedGenericFactorPlanError::from)?;
         if finite.is_ok() {
-            finite = require_finite_factor_input(matrix.data.iter().copied(), FactorFamily::Eig);
+            finite = require_finite_factor_input(matrix.data, FactorFamily::Eig);
         }
     }
     finite.map_err(CheckedGenericFactorPlanError::from)?;

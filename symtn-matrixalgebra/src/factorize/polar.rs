@@ -357,7 +357,7 @@ where
             })
         }
     }?;
-    require_finite_factor_input(input.data().iter().copied(), FactorFamily::Polar)?;
+    require_finite_factor_input(input.data(), FactorFamily::Polar)?;
 
     // Every sector with a nonzero rank is one input of one destination
     // batch; a sector of rank zero has empty factors and is not solved.
