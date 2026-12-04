@@ -89,12 +89,9 @@ where
     D: FactorScalar,
 {
     let bond = admit_diagonal_bond(authority, space, spectrum)?;
-    require_finite_factor_input(
-        spectrum
-            .iter()
-            .flat_map(|entry| entry.values.iter().copied()),
-        family,
-    )?;
+    for entry in spectrum {
+        require_finite_factor_input(&entry.values, family)?;
+    }
     Ok(bond)
 }
 
