@@ -340,6 +340,36 @@ fn walk<S, A, T, const INJECTIVE_DST: bool>(
                 return;
             }
         }
+        if INJECTIVE_DST && INJECTIVE_GROUP_WALK {
+            if len <= 4 {
+                short_injective_unit_dst_runs::<S, A, T>(
+                    dst,
+                    src,
+                    len,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                );
+            } else {
+                injective_unit_dst_runs::<S, A, T>(
+                    dst,
+                    src,
+                    len,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                );
+            }
+            return;
+        }
         unit_dst_runs::<S, A, T>(
             dst,
             src,
@@ -493,6 +523,175 @@ fn unit_dst_runs<S, A, T>(
             }
         );
     }
+}
+
+/// Whether [`span_injective_dst`] walks unit-destination runs with
+/// [`injective_unit_dst_runs`]; elsewhere it keeps [`unit_dst_runs`].
+///
+/// Why only Apple cores: the walk is enabled per core where it was measured
+/// to pay. On an x86_64 core (Cascade Lake) the pack path already ran the
+/// four-way interleave of [`unit_dst_runs`], and the four-wide walk cost
+/// short runs up to about 1.2 times its time. Adding a core takes a
+/// measurement there.
+const INJECTIVE_GROUP_WALK: bool = cfg!(all(target_arch = "aarch64", target_vendor = "apple"));
+
+/// [`span_injective_dst`]'s walk of the runs [`unit_dst_runs`] walks for
+/// [`span`], four positions per iteration.
+///
+/// Why not [`unit_dst_runs`]' one loop for both: its machine form is the
+/// vectorizer's choice per caller, the four-way interleave in [`span`]'s
+/// callers but, in the pack writer, a loop versioned on a unit source
+/// stride (dead here) whose general stride runs one element per taken
+/// branch. This walk fixes four strided loads per iteration, but its group
+/// setup and call cost [`span`]'s short runs about a nanosecond each
+/// (measured on Apple M4 Max).
+///
+/// Why out of line, called once per walk of runs longer than four: inlined,
+/// the four loads and stores were scheduled in each caller's context, and
+/// in the pack writer every store went next to its load, so no two stores
+/// were paired. As one function taking both slices, every caller runs one
+/// schedule. Shorter runs take [`short_injective_unit_dst_runs`].
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn injective_unit_dst_runs<S, A, T>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    len: usize,
+    dims: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    let (last, inner_src) = (len - 1, src_strides[0]);
+    let src_size = run_size(last, inner_src);
+    let step = inner_src.unsigned_abs();
+    // The `quads = last / 4` groups of `4 * step` source slots fit the
+    // window of `last * step + 1` slots, so `4 * step` does not wrap when
+    // there is a group; without one, the chunk size need only be nonzero.
+    // Why not `saturating_mul`: its result is opaque to LLVM, which then
+    // versions the group loop on a group of one slot.
+    let quads = last / 4;
+    let group = step.wrapping_mul(4).max(4);
+    // Why `chunks_exact`, not `step_by`: zipping two TrustedRandomAccess
+    // iterators gives one counted exit test per iteration; `step_by` keeps
+    // a second remaining-length test per element. The at most four
+    // positions after the groups are indexed.
+    if inner_src > 0 {
+        odometer!(
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            |dst_base, src_base| {
+                let slots = &mut dst[run_window(dst_base, 0, len)];
+                let values = &src[run_window(src_base, 0, src_size)];
+                let (body, rest) = slots.split_at_mut(4 * quads);
+                for ([s0, s1, s2, s3], chunk) in body
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(values.chunks_exact(group))
+                {
+                    action.element(s0, chunk[0]);
+                    action.element(s1, chunk[step]);
+                    action.element(s2, chunk[2 * step]);
+                    action.element(s3, chunk[3 * step]);
+                }
+                for (position, slot) in (4 * quads..).zip(rest) {
+                    action.element(slot, values[position * step]);
+                }
+            }
+        );
+    } else {
+        let top = group - 1;
+        odometer!(
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            |dst_base, src_base| {
+                let slots = &mut dst[run_window(dst_base, 0, len)];
+                let values = &src[run_window(src_base, src_size - 1, src_size)];
+                let (body, rest) = slots.split_at_mut(4 * quads);
+                for ([s0, s1, s2, s3], chunk) in body
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(values.rchunks_exact(group))
+                {
+                    action.element(s0, chunk[top]);
+                    action.element(s1, chunk[top - step]);
+                    action.element(s2, chunk[top - 2 * step]);
+                    action.element(s3, chunk[top - 3 * step]);
+                }
+                for (position, slot) in (4 * quads..).zip(rest) {
+                    action.element(slot, values[last * step - position * step]);
+                }
+            }
+        );
+    }
+}
+
+/// [`injective_unit_dst_runs`] for runs of at most four positions, which have no
+/// group of four: each position is indexed in its run's source window.
+///
+/// Why inline: a walk of such runs is typically a whole small block, so
+/// the out-of-line call and the group setup of [`injective_unit_dst_runs`] would be
+/// a large share of it, and with no group there is no store pairing for
+/// the call to protect.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn short_injective_unit_dst_runs<S, A, T>(
+    dst: &mut [S::Slot],
+    src: &[T],
+    len: usize,
+    dims: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    let (last, inner_src) = (len - 1, src_strides[0]);
+    let src_size = run_size(last, inner_src);
+    let (step, src_first) = (inner_src.unsigned_abs(), run_first(inner_src, src_size));
+    odometer!(
+        dims,
+        dst_strides,
+        src_strides,
+        dst_offset,
+        src_offset,
+        index,
+        |dst_base, src_base| {
+            let slots = &mut dst[run_window(dst_base, 0, len)];
+            let values = &src[run_window(src_base, src_first, src_size)];
+            for (position, slot) in (0..).zip(slots) {
+                // `src_first` is 0 or `last * step`; the position's slot lies between.
+                let at = if inner_src > 0 {
+                    position * step
+                } else {
+                    src_first - position * step
+                };
+                action.element(slot, values[at]);
+            }
+        }
+    );
 }
 
 /// One target's L1d geometry and the piece sizes measured on it, for
@@ -689,7 +888,7 @@ fn set_conflict_pieces<S, A, T>(
         let piece_len = piece.min(len - start);
         // Each piece base is a position of the first run; a wrapped one
         // fails the window check as the plain walk would.
-        unit_dst_runs::<S, A, T>(
+        injective_unit_dst_runs::<S, A, T>(
             dst,
             src,
             piece_len,
@@ -1298,6 +1497,56 @@ mod tests {
             &Record(&visits),
         );
         assert_eq!(*visits.borrow(), [(0, 4), (1, 2), (2, 0)]);
+    }
+
+    /// What: a unit-stride destination run of every length around the
+    /// four-position source groups reads each position `p` of every run
+    /// from `src_base + p * stride`, for both stride signs, through `span`
+    /// and through `span_injective_dst`.
+    #[test]
+    fn unit_destination_runs_read_every_strided_position() {
+        let src: Vec<f64> = (0..200).map(|i| i as f64).collect();
+        for len in 1..=9 {
+            for stride in [3isize, -3, -1] {
+                let dst_stride = len as isize + 2;
+                let src_offset: isize = if stride < 0 { 120 } else { 5 };
+                let (dims, dst_strides, src_strides) = ([len, 2], [1, dst_stride], [stride, 40]);
+                let layout = BakedFusedLayout::from_compiled_normalized_slices(
+                    &dims,
+                    &dst_strides,
+                    &src_strides,
+                    None,
+                );
+                for injective in [false, true] {
+                    let mut dst = vec![-1.0; 2 * dst_stride as usize];
+                    let walk = if injective {
+                        span_injective_dst::<Init, Write<fn(f64) -> f64>, f64>
+                    } else {
+                        span::<Init, Write<fn(f64) -> f64>, f64>
+                    };
+                    let copy: fn(f64) -> f64 = |value| value;
+                    walk(
+                        &mut dst,
+                        &src,
+                        layout,
+                        1,
+                        src_offset,
+                        &mut [0; 2],
+                        &Write(copy),
+                    );
+                    for column in 0..2 {
+                        let run = 1 + column * dst_stride as usize;
+                        for p in 0..len {
+                            let want =
+                                (src_offset + 40 * column as isize + p as isize * stride) as f64;
+                            assert_eq!(dst[run + p], want, "len {len} stride {stride} {injective}");
+                        }
+                        assert_eq!(dst[run - 1], -1.0);
+                        assert_eq!(dst[run + len], -1.0);
+                    }
+                }
+            }
+        }
     }
 
     /// What: a repeated destination with a negative source stride is
