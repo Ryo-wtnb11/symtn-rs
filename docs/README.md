@@ -30,7 +30,7 @@ revision, provider, build, thread count, workload and raw results.
 coverage tests, doctests, examples and rustdoc on ready PRs and main pushes.
 Engine ownership (the caller's engine runs every numerical step; a broken or
 wrong-backend engine is refused) is covered by the `engine_ownership` and
-`cuda_engine_ownership` integration tests. The lint job also runs `cargo run -p symtn-production-contract`,
+`cuda_engine_ownership` tests. The lint job also runs `cargo run -p symtn-production-contract`,
 a [normal-dependency consumer](../tests/production-contract/src/main.rs) that
 checks category A/B forwarding and query costs with `testing` disabled.
 The full default-provider macOS suite runs on main nightly at
@@ -48,9 +48,11 @@ integration tests into explicit `integration` and `serial` targets per crate.
 `integration` members neither observe nor reset process-global state and run
 concurrently without serial guards. Whole files that install the counting
 allocator, assert on process-global counters or cache state, or reset that
-observed state belong to `serial`. Its root installs the counting allocator
-once, and every test takes [the shared serial guard](../tests/support/counting_alloc.rs)
-first. Cold-cache tests establish their preconditions through public clear/reset
+observed state belong to `serial`, as do files whose tests run GEMMs on many
+pool threads at once: each such thread can retain a large per-thread GEMM
+buffer on Linux x86_64, and overlapping those tests exceeds the CI memory cap.
+Its root installs the counting allocator once, and every test takes
+[the shared serial guard](../tests/support/counting_alloc.rs) first. Cold-cache tests establish their preconditions through public clear/reset
 APIs. Runtime-local caches and thread-local CUDA transfer counters do not require
 serialization. Tests requiring set-once process state keep separate targets:
 `intermediate_allocations`. Run a member with a module filter, for example

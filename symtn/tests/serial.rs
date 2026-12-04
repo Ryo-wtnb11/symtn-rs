@@ -1,4 +1,5 @@
-//! Global-state and allocation tests each take the shared serial guard first.
+//! Global-state, allocation and pool-heavy GEMM tests each take the shared
+//! serial guard first.
 
 #[path = "../../tests/support/su2.rs"]
 mod su2;
@@ -51,6 +52,7 @@ mod contract_route_host_allocations;
 mod contraction_output_allocations;
 mod direct_factor_publication;
 mod eager_copy_c_pool;
+mod engine_ownership;
 mod engine_scratch;
 mod exp_pade_allocations;
 mod factorization_leg_roles;
@@ -68,6 +70,7 @@ mod prepared_eigh_allocations;
 mod prepared_member1_core_reuse;
 mod repartition_allocations;
 mod restrict_leg_allocations;
+mod shared_runtime_parallel;
 mod single_precision_allocations;
 mod structure_signature;
 mod trace_compiled_cache;
