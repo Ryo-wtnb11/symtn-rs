@@ -264,8 +264,14 @@ each block's transpose in place (a strided view, no adjoint copy), solves
 `X^T = Q' R'` into the lane scratch and writes `L = R'^T`, `Q = Q'^T` into
 the destination in one plain transpose pass; LQ of a lazy adjoint `A^H`
 solves the parent blocks `A` by QR placed as the adjoint problem
-(`l = R^H`, `q = Q^H`). The positive-diagonal and phase gauges run in place
-on the delivered destination, and each sector's public `f64` spectrum is
+(`l = R^H`, `q = Q^H`). The positive-diagonal and phase gauges
+(`FactorGauge`) run in place on the lane that solved the block, right after
+its solve, split over that lane's team: one sweep over the gauged indices
+finds each phase, scales the column-scaled factor and records the row
+multipliers in the lane's typed scratch (`max(m, n)` elements per call),
+and one sweep over the row-scaled factor's columns applies them, skipping
+the structural zeros of `R` and `L`; other executors gauge each delivered
+destination on the calling thread. Each sector's public `f64` spectrum is
 still its own allocation. The positive-diagonal LQ is unique only when a
 sector's leading `k x k` triangular factor is nonsingular; otherwise the
 native transpose route, the default's adjoint route and the lazy parent's
@@ -298,7 +304,7 @@ destination `U` (`m x m`), `S` and `Vh` (`n x n`), as tenferro's
 `Vh`); a lazy adjoint's parent blocks are solved into the lane scratch
 (`m^2 + n^2` elements of `T` per item) and placed as the adjoint problem
 (`u = Vh^H`, `vh = U^H`), so no adjoint input is staged. The phase gauge
-then runs in place on the delivered destination. Other executors solve each
+then runs on the lane as above. Other executors solve each
 sector with `svd_full_owned` of a compact copy when they support it, and
 otherwise solve the compact SVD with their `svd_into` and complete its `U`
 and `V` from `[U1 | I]` with `qr_into`; the columns of `U` and rows of `Vh` past `min(m, n)` may differ

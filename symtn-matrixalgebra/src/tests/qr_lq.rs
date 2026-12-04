@@ -758,44 +758,6 @@ fn null_qr_failure_preserves_input_and_builds_no_factor() {
 }
 
 #[test]
-fn positive_diagonal_gauge_matches_tensorkit_qr_reference() {
-    // TensorKit 0.17.0 / MatrixAlgebraKit 0.6.8 crosscheck:
-    //   A = [-1 2; 3 4; 5 -6]; Q, R = MatrixAlgebraKit.qr_compact(A)
-    // (default `positive = true` since MAK 0.6.8). Column-major reference:
-    let q_ref = [
-        -0.16903085094570325,
-        0.50709255283711,
-        0.8451542547285166,
-        0.21398024625545642,
-        0.8559209850218259,
-        -0.4707565417620042,
-    ];
-    let r_ref = [
-        5.916079783099615,
-        0.0,
-        -3.380617018914066,
-        6.676183683170241,
-    ];
-    // Start from the equally valid un-gauged QR with both diagonal signs
-    // flipped (Q -> -Q, R -> -R); the gauge must restore the reference.
-    let mut q: Vec<f64> = q_ref.iter().map(|v| -v).collect();
-    let mut r: Vec<f64> = r_ref.iter().map(|v| -v).collect();
-    crate::factorize::positive_diagonal_gauge(&mut q, 3, &mut r, 2, 2);
-    for (value, reference) in q.iter().zip(&q_ref) {
-        assert!(
-            (value - reference).abs() < 1e-14,
-            "Q {value} != {reference}"
-        );
-    }
-    for (value, reference) in r.iter().zip(&r_ref) {
-        assert!(
-            (value - reference).abs() < 1e-14,
-            "R {value} != {reference}"
-        );
-    }
-}
-
-#[test]
 fn qr_compact_positive_gauge_idempotent_on_isometry() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     for rule_case in [0usize, 1usize] {
@@ -1040,7 +1002,19 @@ fn lazy_adjoint_compact_lq_is_the_gauged_parent_qr_adjointed() {
             q.as_c64_slice().unwrap().to_vec(),
             r.as_c64_slice().unwrap().to_vec(),
         );
-        crate::factorize::positive_diagonal_gauge(&mut q, rows, &mut r, rank, cols);
+        // MatrixAlgebraKit's positive gauge: `Q_j -> Q_j s`, `R_j -> conj(s) R_j`
+        // with `s = R_jj / |R_jj|` (one for zero).
+        for j in 0..rank {
+            let diagonal = r[j + rank * j];
+            if diagonal.norm() != 0.0 {
+                let s = diagonal / diagonal.norm();
+                q[rows * j..][..rows].iter_mut().for_each(|v| *v *= s);
+                r.iter_mut()
+                    .skip(j)
+                    .step_by(rank)
+                    .for_each(|v| *v *= s.conj());
+            }
+        }
         want_l.insert(region.coupled(), adjoint(&r, rank, cols));
         want_q.insert(region.coupled(), adjoint(&q, rows, rank));
     }
@@ -1223,65 +1197,6 @@ fn checked_compact_lq_adds_no_per_sector_allocation_over_the_multiplicity_free_r
     }
     check::<f64>();
     check::<Complex64>();
-}
-
-#[test]
-fn positive_diagonal_gauge_complex_phase_and_zero_diagonal() {
-    use num_complex::Complex64;
-    let c = Complex64::new;
-    // q: 3 x 3, r: 3 x 3 upper triangular with complex diagonal phases and a
-    // zero diagonal entry (row 1), column-major.
-    let q: Vec<Complex64> = (0..9)
-        .map(|i| c((i as f64 * 0.7 - 2.0).sin(), (i as f64 * 1.3 + 0.5).cos()))
-        .collect();
-    let r = vec![
-        c(-3.0, 4.0),
-        c(0.0, 0.0),
-        c(0.0, 0.0),
-        c(1.0, -2.0),
-        c(0.0, 0.0),
-        c(0.0, 0.0),
-        c(0.5, 0.25),
-        c(2.0, 1.0),
-        c(0.0, -7.0),
-    ];
-    let product = |q: &[Complex64], r: &[Complex64]| -> Vec<Complex64> {
-        let mut out = vec![c(0.0, 0.0); 9];
-        for col in 0..3 {
-            for row in 0..3 {
-                for k in 0..3 {
-                    out[row + 3 * col] += q[row + 3 * k] * r[k + 3 * col];
-                }
-            }
-        }
-        out
-    };
-    let before = product(&q, &r);
-    let mut q_gauged = q.clone();
-    let mut r_gauged = r.clone();
-    crate::factorize::positive_diagonal_gauge(&mut q_gauged, 3, &mut r_gauged, 3, 3);
-    // Diagonal of R is real non-negative; the zero entry keeps phase 1.
-    for j in 0..3 {
-        let diagonal = r_gauged[j + 3 * j];
-        assert!(
-            diagonal.im.abs() < 1e-14,
-            "R[{j},{j}] = {diagonal} not real"
-        );
-        assert!(diagonal.re >= 0.0, "R[{j},{j}] = {diagonal} negative");
-    }
-    let zero_diagonal_row = 1;
-    let leading_dimension = 3;
-    let zero_diagonal_index = zero_diagonal_row + leading_dimension * zero_diagonal_row;
-    assert_eq!(r_gauged[zero_diagonal_index], c(0.0, 0.0));
-    assert_eq!(q_gauged[3], q[3], "zero diagonal must not rescale Q column");
-    // Q * R is unchanged.
-    let after = product(&q_gauged, &r_gauged);
-    for (lhs, rhs) in after.iter().zip(&before) {
-        assert!(
-            (lhs - rhs).norm() < 1e-13,
-            "product changed: {lhs} vs {rhs}"
-        );
-    }
 }
 
 /// Each coupled sector's `(sector, rows, cols, column-major entries)` of a

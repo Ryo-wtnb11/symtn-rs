@@ -701,12 +701,13 @@ pub(super) struct CompactSvdSector<'s, D> {
 /// Where [`compact_svd_sectors_staged`] keeps the solved factors.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SvdStorage {
-    /// One packed transient per factor, written by the destination batch:
-    /// for a caller that scatters or publishes the factors, where it
-    /// replaces the per-sector owners and their copy.
-    Packed,
+    /// One packed transient per factor, written by the destination batch in
+    /// the given gauge: for a caller that scatters or publishes the factors,
+    /// where it replaces the per-sector owners and their copy.
+    Packed(CompactSvdGauge),
     /// The owned batch's per-sector factors, as the executor publishes
-    /// them: for a caller that only reads the factors in place. Why not
+    /// them, in the solver's gauge: for a gauge-invariant caller that only
+    /// reads the factors in place. Why not
     /// packed there: the transient must be zero-initialized before the
     /// destination entry overwrites it, a serial pass the owned batch's
     /// provider-published outputs do not pay and that such a caller never
@@ -743,9 +744,8 @@ impl<D> StagedSvdFactors<D> {
 }
 
 /// Compact SVDs of the column-major sectors `blocks` (`(data, rows, cols)`)
-/// as one executor batch, the factors kept as `storage` says: `stage`
-/// receives every sector in sector order, each solved sector gauged in place
-/// (`None` keeps the solver's gauge) and a zero-rank sector as an empty
+/// as one executor batch, the factors kept (and gauged) as `storage` says:
+/// `stage` receives every sector in sector order, and a zero-rank sector as an empty
 /// sector that makes no dense call. Each zero-rank sector is staged as soon
 /// as every sector before it has been, so a per-matrix executor sees the
 /// same call sequence as a sector loop. Either failure of a sector stops the
@@ -755,7 +755,6 @@ pub(super) fn compact_svd_sectors_staged<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     blocks: &[(&[D], usize, usize)],
-    gauge: Option<CompactSvdGauge>,
     storage: SvdStorage,
     mut observe: impl FnMut(&[D], &[D]),
     mut stage: impl FnMut(usize, CompactSvdSector<'_, D>) -> Result<(), OperationError>,
@@ -798,13 +797,6 @@ where
      -> Result<(), OperationError> {
         let (_, rows, cols) = blocks[position];
         let rank = rows.min(cols);
-        match gauge {
-            Some(CompactSvdGauge::Left) => svd_compact_gauge(u, rows, rows, vt, rank, cols, rank),
-            Some(CompactSvdGauge::AdjointLeft) => {
-                svd_compact_adjoint_gauge(u, rows, rows, vt, rank, cols, rank)
-            }
-            None => {}
-        }
         observe(u, vt);
         let [u_range, vt_range] = ranges;
         stage(
@@ -827,30 +819,39 @@ where
         }
         Ok(())
     };
-    if storage == SvdStorage::PerSector {
-        let mut sectors = (0..blocks.len())
-            .map(|_| (Vec::new(), Vec::new()))
-            .collect::<Vec<_>>();
-        if !inputs.is_empty() {
-            factorize_batch_staged(
-                engine,
-                dense,
-                DenseFactorization::Svd,
-                &inputs,
-                |index, outcome| {
-                    let position = solved[index];
-                    let (_, rows, cols) = blocks[position];
-                    let (mut u, singular_values, mut vt) =
-                        compact_svd_outputs(outcome.map_err(OperationError::Dense)?, rows, cols)?;
-                    let ranges = [0..u.len(), 0..vt.len()];
-                    deliver(position, &mut u, singular_values, &mut vt, ranges)?;
-                    sectors[position] = (u, vt);
-                    Ok(())
-                },
-            )?;
+    let gauge = match storage {
+        SvdStorage::Packed(CompactSvdGauge::Left) => symtn_dense::FactorGauge::LargestInLeft,
+        SvdStorage::Packed(CompactSvdGauge::AdjointLeft) => {
+            symtn_dense::FactorGauge::LargestInRight
         }
-        return Ok(StagedSvdFactors::PerSector(sectors));
-    }
+        SvdStorage::PerSector => {
+            let mut sectors = (0..blocks.len())
+                .map(|_| (Vec::new(), Vec::new()))
+                .collect::<Vec<_>>();
+            if !inputs.is_empty() {
+                factorize_batch_staged(
+                    engine,
+                    dense,
+                    DenseFactorization::Svd,
+                    &inputs,
+                    |index, outcome| {
+                        let position = solved[index];
+                        let (_, rows, cols) = blocks[position];
+                        let (mut u, singular_values, mut vt) = compact_svd_outputs(
+                            outcome.map_err(OperationError::Dense)?,
+                            rows,
+                            cols,
+                        )?;
+                        let ranges = [0..u.len(), 0..vt.len()];
+                        deliver(position, &mut u, singular_values, &mut vt, ranges)?;
+                        sectors[position] = (u, vt);
+                        Ok(())
+                    },
+                )?;
+            }
+            return Ok(StagedSvdFactors::PerSector(sectors));
+        }
+    };
     let s_ranges = packed_ranges((0..blocks.len()).map(rank_of));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
     // Why allocator zeroing rather than uninitialized outputs: see
@@ -893,7 +894,8 @@ where
                         )?),
                     ],
                     symtn_dense::FactorPlacement::AsComputed,
-                ))
+                )
+                .with_gauge(gauge))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         if !inputs.is_empty() {
@@ -921,7 +923,7 @@ where
     Ok(StagedSvdFactors::Packed { u, vt })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CompactSvdGauge {
     Left,
     AdjointLeft,
@@ -1104,7 +1106,10 @@ where
                         Some(dest_write(vh, &layout[2])?),
                     ],
                     placement,
-                ))
+                )
+                // The adjoint's `u` columns are the conjugated parent `Vh`
+                // rows, so its left gauge is the parent-row gauge.
+                .with_gauge(symtn_dense::FactorGauge::LargestInLeft))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         let mut layouts = Vec::new();
@@ -1118,23 +1123,7 @@ where
                 &mut dests,
                 |index, dest, outcome| {
                     outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
-                    let (_, rows, cols) = blocks[index];
-                    let rank = rows.min(cols);
-                    let [u, s, vh] = dest.outputs_mut();
-                    let (u, vh) = (
-                        dest_data::<D>(u, "svd_into")?,
-                        dest_data::<D>(vh, "svd_into")?,
-                    );
-                    match gauge {
-                        CompactSvdGauge::Left => {
-                            svd_compact_gauge(u, rows, rows, vh, rank, cols, rank)
-                        }
-                        // The adjoint's `u` columns are the conjugated parent `Vh`
-                        // rows, so its left gauge is the parent-row gauge.
-                        CompactSvdGauge::AdjointLeft => {
-                            svd_compact_gauge(u, cols, cols, vh, rank, rows, rank)
-                        }
-                    }
+                    let [_, s, _] = dest.outputs_mut();
                     singular_values[solved[index]].values =
                         widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
                     Ok(())
@@ -1388,9 +1377,10 @@ where
 }
 
 /// Full SVD of every coupled-sector matrix in one solver-first executor
-/// batch ([`DenseFactorization::SvdFull`]), each solved block gauged in
-/// place ([`svd_full_gauge`]), as square `u` (left) and `vh` (right) factors
-/// written once into one buffer per side in matrix order, laid out from the
+/// batch ([`DenseFactorization::SvdFull`]), each solved block gauged on
+/// its lane ([`FactorGauge::LargestInLeft`]), as square `u` (left) and `vh`
+/// (right) factors written once into one buffer per side in matrix order,
+/// laid out from the
 /// matrix shapes before the dense call, as TensorKit's `svd_full!` writes
 /// each block of its preallocated `U`/`Vᴴ` in place; plus each sector's
 /// spectrum. Under [`FactorPlacement::Adjoint`] the matrices are the parent
@@ -1459,7 +1449,8 @@ where
                         Some(dest_write(vh, &layout[2])?),
                     ],
                     dense_placement,
-                ))
+                )
+                .with_gauge(symtn_dense::FactorGauge::LargestInLeft))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         factorize_into_solver_first(
@@ -1469,16 +1460,7 @@ where
             &inputs,
             &mut dests,
             |index, dest| {
-                let (rows, cols) = dims(&blocks[index]);
-                let [u, s, vh] = dest.outputs_mut();
-                svd_full_gauge(
-                    dest_data::<D>(u, "svd_into")?,
-                    rows,
-                    rows,
-                    dest_data::<D>(vh, "svd_into")?,
-                    cols,
-                    cols,
-                );
+                let [_, s, _] = dest.outputs_mut();
                 singular_values[index].values =
                     widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
                 Ok(())
@@ -1700,225 +1682,6 @@ where
     Ok(BoundDynFactor::from_bound(space, data, 1, 1)?)
 }
 
-/// Positive-diagonal gauge (MatrixAlgebraKit `positive = true`, the default
-/// of the Householder QR/LQ algorithms since MAK 0.6.8 / TensorKit 0.17):
-/// absorbs the unitary phase `D = diag(phase(R_jj))` into `Q`, i.e.
-/// `Q -> Q * D`, `R -> D^H * R`, leaving `Q * R` unchanged with real
-/// non-negative `R_jj`. Zero diagonal entries keep phase `1`, exactly like
-/// MAK `sign_safe` (no epsilon threshold).
-///
-/// `q` is column-major `q_rows x nq` (`nq >= min(r_rows, r_cols)`), `r` is
-/// column-major `r_rows x r_cols`.
-pub(crate) fn positive_diagonal_gauge<D: FactorScalar>(
-    q: &mut [D],
-    q_rows: usize,
-    r: &mut [D],
-    r_rows: usize,
-    r_cols: usize,
-) {
-    gauge_rows(r, r_rows, r_cols, 0..r_rows.min(r_cols), |r, tile, out| {
-        for j in tile {
-            if let Some(phase) = diagonal_phase(r, r_rows, j) {
-                scale_col(q, q_rows, q_rows, j, phase);
-                out.push(j, FactorScalar::adjoint(phase));
-            }
-        }
-    });
-}
-
-/// Rows gauged per column sweep. The tile's phases live on the stack, so a
-/// gauge allocates nothing. Why tile at all: the phases of every row at once
-/// would need a heap buffer, which the gauges' no-allocation contract rules
-/// out. The value only bounds that stack array; results do not depend on it.
-const ROW_TILE: usize = 64;
-
-/// The `(row, phase)` pairs of one tile of rows to scale.
-pub(super) struct RowPhases<D> {
-    len: usize,
-    items: [(usize, D); ROW_TILE],
-}
-
-impl<D> RowPhases<D> {
-    pub(super) fn push(&mut self, row: usize, phase: D) {
-        self.items[self.len] = (row, phase);
-        self.len += 1;
-    }
-}
-
-/// Scales the rows `rows` of the column-major `data` (`cols` columns) by
-/// their phases, one tile of at most [`ROW_TILE`] rows at a time:
-/// `phases(data, tile, out)` pushes `(row, phase)` for every row of `tile`
-/// to scale, then one sweep over the columns applies them. Why not row by
-/// row: a row of a column-major matrix is strided by `leading`, one cache
-/// line per element, while the sweep reads each column's tile contiguously.
-pub(super) fn gauge_rows<D: FactorScalar>(
-    data: &mut [D],
-    leading: usize,
-    cols: usize,
-    rows: std::ops::Range<usize>,
-    mut phases: impl FnMut(&[D], std::ops::Range<usize>, &mut RowPhases<D>),
-) {
-    for start in rows.clone().step_by(ROW_TILE) {
-        let mut tile = RowPhases {
-            len: 0,
-            items: [(0, D::from_real(0.0)); ROW_TILE],
-        };
-        phases(data, start..rows.end.min(start + ROW_TILE), &mut tile);
-        let tile = &tile.items[..tile.len];
-        if tile.is_empty() {
-            continue;
-        }
-        for col in 0..cols {
-            let column = &mut data[leading * col..];
-            for &(row, phase) in tile {
-                column[row] = column[row] * phase;
-            }
-        }
-    }
-}
-
-/// `phase(data_jj)` of the column-major `data`, or `None` for a zero entry,
-/// which keeps phase `1`.
-pub(super) fn diagonal_phase<D: FactorScalar>(data: &[D], leading: usize, j: usize) -> Option<D> {
-    let z = data[j + leading * j].widen_complex();
-    let norm = z.norm();
-    (norm != 0.0).then(|| D::from_complex64(z / norm))
-}
-
-pub(crate) fn svd_compact_gauge<D: FactorScalar>(
-    u: &mut [D],
-    u_rows: usize,
-    u_leading: usize,
-    vh: &mut [D],
-    vh_rows: usize,
-    vh_cols: usize,
-    vh_leading: usize,
-) {
-    gauge_rows(vh, vh_leading, vh_cols, 0..vh_rows, |_, tile, out| {
-        for j in tile {
-            if let Some(phase) = gauge_left_col(u, u_rows, u_leading, j) {
-                out.push(j, phase);
-            }
-        }
-    });
-}
-
-pub(crate) fn svd_compact_adjoint_gauge<D: FactorScalar>(
-    u: &mut [D],
-    u_rows: usize,
-    u_leading: usize,
-    vh: &mut [D],
-    vh_rows: usize,
-    vh_cols: usize,
-    vh_leading: usize,
-) {
-    gauge_rows(vh, vh_leading, vh_cols, 0..vh_rows, |vh, tile, out| {
-        for (j, phase) in largest_abs_row_phases(vh, vh_leading, vh_cols, tile) {
-            scale_col(u, u_rows, u_leading, j, phase);
-            out.push(j, FactorScalar::adjoint(phase));
-        }
-    });
-}
-
-pub(crate) fn svd_full_gauge<D: FactorScalar>(
-    u: &mut [D],
-    u_rows: usize,
-    u_leading: usize,
-    vh: &mut [D],
-    vh_rows: usize,
-    vh_cols: usize,
-) {
-    // `U` columns past `Vh`'s rows pair with no row; `Vh` rows past `U`'s
-    // columns are gauged by their own first largest entry.
-    let paired = u_leading.min(vh_rows);
-    for j in paired..u_leading {
-        gauge_left_col(u, u_rows, u_leading, j);
-    }
-    gauge_rows(vh, vh_rows, vh_cols, 0..vh_rows, |vh, tile, out| {
-        for j in tile.start..tile.end.min(paired) {
-            if let Some(phase) = gauge_left_col(u, u_rows, u_leading, j) {
-                out.push(j, phase);
-            }
-        }
-        let own = tile.start.max(paired)..tile.end;
-        for (j, phase) in largest_abs_row_phases(vh, vh_rows, vh_cols, own) {
-            out.push(j, FactorScalar::adjoint(phase));
-        }
-    });
-}
-
-/// Makes the first largest-magnitude entry of `U` column `j` real
-/// non-negative (`U_j -> U_j conj(phase)`) and returns `phase`, or `None`
-/// when it already is.
-fn gauge_left_col<D: FactorScalar>(
-    u: &mut [D],
-    rows: usize,
-    leading: usize,
-    j: usize,
-) -> Option<D> {
-    let (phase, needs_scaling) = phase_of_largest_abs_col(u, rows, leading, j);
-    needs_scaling.then(|| {
-        scale_col(u, rows, leading, j, FactorScalar::adjoint(phase));
-        phase
-    })
-}
-
-pub(super) fn phase_of_largest_abs_col<D: FactorScalar>(
-    data: &[D],
-    rows: usize,
-    leading: usize,
-    col: usize,
-) -> (D, bool) {
-    let mut best = Complex64::new(0.0, 0.0);
-    let mut best_norm_sqr = 0.0;
-    for row in 0..rows {
-        let value = data[row + leading * col].widen_complex();
-        let norm_sqr = value.norm_sqr();
-        if best_norm_sqr < norm_sqr {
-            best = value;
-            best_norm_sqr = norm_sqr;
-        }
-    }
-    unit_phase(best, best_norm_sqr)
-}
-
-/// `(row, phase)` of every row of the tile `rows` (at most [`ROW_TILE`]) of
-/// the column-major `data` whose first largest-magnitude entry is not real
-/// non-negative, found in one sweep over the columns in storage order.
-fn largest_abs_row_phases<D: FactorScalar>(
-    data: &[D],
-    leading: usize,
-    cols: usize,
-    rows: std::ops::Range<usize>,
-) -> impl Iterator<Item = (usize, D)> {
-    let mut best = [(Complex64::new(0.0, 0.0), 0.0); ROW_TILE];
-    if !rows.is_empty() {
-        for col in 0..cols {
-            let column = &data[rows.start + leading * col..][..rows.len()];
-            for (value, (best, best_norm_sqr)) in column.iter().zip(&mut best) {
-                let value = value.widen_complex();
-                let norm_sqr = value.norm_sqr();
-                if *best_norm_sqr < norm_sqr {
-                    *best = value;
-                    *best_norm_sqr = norm_sqr;
-                }
-            }
-        }
-    }
-    rows.zip(best).filter_map(|(j, (value, norm_sqr))| {
-        let (phase, needs_scaling) = unit_phase(value, norm_sqr);
-        needs_scaling.then_some((j, phase))
-    })
-}
-
-pub(super) fn unit_phase<D: FactorScalar>(value: Complex64, norm_sqr: f64) -> (D, bool) {
-    if norm_sqr == 0.0 || (value.im == 0.0 && value.re >= 0.0) {
-        (D::from_real(1.0), false)
-    } else {
-        (D::from_complex64(value / norm_sqr.sqrt()), true)
-    }
-}
-
 #[expect(
     clippy::type_complexity,
     reason = "the dense SVD ownership boundary returns its documented U, S, Vt tuple"
@@ -2078,8 +1841,7 @@ where
             engine,
             dense,
             &blocks,
-            Some(gauge),
-            SvdStorage::Packed,
+            SvdStorage::Packed(gauge),
             |_u, _vt| {
                 #[cfg(test)]
                 if matches!(gauge, CompactSvdGauge::Left) {

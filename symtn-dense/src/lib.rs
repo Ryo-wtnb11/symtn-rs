@@ -15,6 +15,7 @@ mod dtype;
 mod error;
 mod executor;
 mod factor_dest;
+mod factor_gauge;
 mod fresh;
 mod layout;
 mod scalar;
@@ -71,7 +72,7 @@ pub use executor::{
 };
 #[doc(hidden)]
 pub use factor_dest::{finite_eigenvalues, EIGH_EIGENVALUE_CHECK};
-pub use factor_dest::{FactorDest, FactorFailure, FactorPlacement};
+pub use factor_dest::{FactorDest, FactorFailure, FactorGauge, FactorPlacement};
 #[doc(hidden)]
 pub use fresh::DenseFreshSegments;
 pub use scalar::DenseScalar;

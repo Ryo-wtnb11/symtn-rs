@@ -429,6 +429,33 @@ pub(crate) fn eigenvector_gauge<D: FactorScalar>(
     }
 }
 
+pub(super) fn phase_of_largest_abs_col<D: FactorScalar>(
+    data: &[D],
+    rows: usize,
+    leading: usize,
+    col: usize,
+) -> (D, bool) {
+    let mut best = Complex64::new(0.0, 0.0);
+    let mut best_norm_sqr = 0.0;
+    for row in 0..rows {
+        let value = data[row + leading * col].widen_complex();
+        let norm_sqr = value.norm_sqr();
+        if best_norm_sqr < norm_sqr {
+            best = value;
+            best_norm_sqr = norm_sqr;
+        }
+    }
+    unit_phase(best, best_norm_sqr)
+}
+
+pub(super) fn unit_phase<D: FactorScalar>(value: Complex64, norm_sqr: f64) -> (D, bool) {
+    if norm_sqr == 0.0 || (value.im == 0.0 && value.re >= 0.0) {
+        (D::from_real(1.0), false)
+    } else {
+        (D::from_complex64(value / norm_sqr.sqrt()), true)
+    }
+}
+
 #[cfg(test)]
 /// Full general eigendecomposition `t = V * D * V^-1` (MatrixAlgebraKit
 /// `eig_full`): always complex, requires an endomorphism. Bond states are
