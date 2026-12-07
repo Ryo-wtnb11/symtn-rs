@@ -374,22 +374,30 @@ pub fn test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
 
 /// Test support: a `threads`-worker engine whose pool declares zero dispatch
 /// cost, so its own cost rule admits every parallel section and small
-/// fixtures take the parallel replay (serial at one).
+/// fixtures take the parallel replay (serial at one). Every worker has run a
+/// job before the engine takes the pool, so no worker start-up (its job
+/// queues, its epoch registration) lands in a later allocation window; the
+/// broadcast of `tests/support/started_pool.rs`, which this library cannot
+/// include.
 #[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
 #[doc(hidden)]
 pub fn eager_test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
-    use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+    use tenferro_cpu::threadteam::{DispatchCosts, Exec, WidthCosts};
     if threads <= 1 {
         return tenferro_cpu::CpuEngine::serial();
     }
     let free = WidthCosts::flat(std::time::Duration::ZERO);
-    tenferro_cpu::CpuEngine::new(
-        tenferro_cpu::Pool::builder()
-            .threads(threads)
-            .dispatch_costs(DispatchCosts::new(free, free, free))
-            .build()
-            .expect("test pool"),
-    )
+    let pool = tenferro_cpu::Pool::builder()
+        .threads(threads)
+        .dispatch_costs(DispatchCosts::new(free, free, free))
+        .build()
+        .expect("test pool");
+    // A plain token, not a team: it reaches every pool worker.
+    Exec::new(&pool, threads)
+        .expect("test pool token")
+        .broadcast(|_| {})
+        .expect("a plain thread broadcasts on a root token");
+    tenferro_cpu::CpuEngine::new(pool)
 }
 
 /// Test support: [`eager_test_engine`] as a [`TestPool`].

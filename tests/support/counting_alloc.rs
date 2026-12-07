@@ -16,9 +16,11 @@
 //! `eager_overhead_ledger` bench) a measurement gates only the calling
 //! thread's allocations, not those made on worker threads.
 //!
-//! [`measure_process`] is the one opt-in exception: it counts the allocating
-//! calls of every thread, so only a test binary that runs nothing else
-//! concurrently may use it.
+//! Two opt-in exceptions count other threads' allocating calls too:
+//! [`measure_joined`] counts the threads that [`join`]ed it (for example the
+//! members of the engine team that runs the measured sections), and
+//! [`measure_process`] counts every thread, so only a test binary that runs
+//! nothing else concurrently may use it.
 
 #![allow(dead_code)]
 
@@ -74,6 +76,8 @@ struct State {
     enabled: Cell<bool>,
     matching: Cell<(usize, usize)>,
     counts: Cell<Allocs>,
+    /// Charges this thread's allocating calls to [`WINDOW_CALLS`].
+    joined: Cell<bool>,
 }
 
 thread_local! {
@@ -84,19 +88,25 @@ thread_local! {
             enabled: Cell::new(false),
             matching: Cell::new(NO_MATCH),
             counts: Cell::new(Allocs::ZERO),
+            joined: Cell::new(false),
         }
     };
 }
 
 static PROCESS_ENABLED: AtomicBool = AtomicBool::new(false);
-static PROCESS_CALLS: AtomicU64 = AtomicU64::new(0);
+/// Allocating calls of the open [`measure_joined`] or [`measure_process`]
+/// window.
+static WINDOW_CALLS: AtomicU64 = AtomicU64::new(0);
 
 /// One hook: the `(size, zeroed)` it requested and the size it released.
 fn record(allocated: Option<(usize, bool)>, freed: Option<usize>) {
     if allocated.is_some() && PROCESS_ENABLED.load(Ordering::Relaxed) {
-        PROCESS_CALLS.fetch_add(1, Ordering::Relaxed);
+        WINDOW_CALLS.fetch_add(1, Ordering::Relaxed);
     }
     let _ = STATE.try_with(|state| {
+        if allocated.is_some() && state.joined.get() {
+            WINDOW_CALLS.fetch_add(1, Ordering::Relaxed);
+        }
         if !state.enabled.get() {
             return;
         }
@@ -180,11 +190,35 @@ pub fn measure_matching<T>(sizes: RangeInclusive<usize>, f: impl FnOnce() -> T) 
 /// For a test binary that runs nothing else concurrently: another test's
 /// allocations would count too.
 pub fn measure_process<T>(f: impl FnOnce() -> T) -> (T, u64) {
-    PROCESS_CALLS.store(0, Ordering::SeqCst);
+    WINDOW_CALLS.store(0, Ordering::SeqCst);
     PROCESS_ENABLED.store(true, Ordering::SeqCst);
     let value = f();
     PROCESS_ENABLED.store(false, Ordering::SeqCst);
-    (value, PROCESS_CALLS.load(Ordering::SeqCst))
+    (value, WINDOW_CALLS.load(Ordering::SeqCst))
+}
+
+/// Runs `f` and returns its value with the allocating calls made meanwhile
+/// on this thread and on every thread joined by [`join`]. Join the threads
+/// that run `f`'s parallel sections and no others: a pool worker outside
+/// them still runs its own first-use initialization (its job queues, its
+/// first sleep), at times no warm-up can pin down.
+pub fn measure_joined<T>(f: impl FnOnce() -> T) -> (T, u64) {
+    WINDOW_CALLS.store(0, Ordering::SeqCst);
+    join();
+    let value = f();
+    leave();
+    (value, WINDOW_CALLS.load(Ordering::SeqCst))
+}
+
+/// Charges the calling thread's allocating calls to the [`measure_joined`]
+/// window until [`leave`].
+pub fn join() {
+    STATE.with(|state| state.joined.set(true));
+}
+
+/// Undoes [`join`] on the calling thread.
+pub fn leave() {
+    STATE.with(|state| state.joined.set(false));
 }
 
 /// Starts counting this thread's allocations; [`stop`] returns them. For

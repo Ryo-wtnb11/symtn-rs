@@ -7,14 +7,31 @@ use std::hint::black_box;
 
 use num_complex::Complex64;
 use symtn::typed::{CpuEngine, Dest, Runtime, TensorMap};
-use symtn_operations::host_pool::eager_test_engine;
+use symtn_operations::host_pool::{eager_test_engine, region, HostPoolSite};
 
 use crate::counting_alloc;
 use crate::legs::{su2_leg, u1_leg};
 
-fn calls<T>(operation: impl FnOnce() -> T) -> u64 {
-    let (value, calls) = counting_alloc::measure_process(operation);
+/// Allocating calls of `operation` on the calling thread and on the members
+/// of `engine`'s team, the threads that run its sections (none of these
+/// operations lends the whole pool to a library through `Exec::external`).
+///
+/// Why not every thread of the process: the pool's worker outside the team
+/// and other tests' threads allocate on their own schedule (a worker's first
+/// sleep boxes its lock on Apple targets), which no warm-up can order before
+/// the window.
+fn calls<T>(engine: &mut CpuEngine, operation: impl FnOnce(&mut CpuEngine) -> T) -> u64 {
+    let members = |engine: &mut CpuEngine, set: fn()| {
+        region(engine, HostPoolSite::Replay, |exec| {
+            exec.broadcast(|_| set())
+        })
+        .unwrap()
+        .unwrap()
+    };
+    members(engine, counting_alloc::join);
+    let (value, calls) = counting_alloc::measure_joined(|| operation(engine));
     black_box(value);
+    members(engine, counting_alloc::leave);
     calls
 }
 
@@ -32,7 +49,7 @@ macro_rules! op_calls {
         let mut rows = Vec::new();
         let mut row = |what: &'static str, op: &mut dyn FnMut(&mut CpuEngine)| {
             op(engine);
-            rows.push((what, calls(|| op(engine))));
+            rows.push((what, calls(engine, |e| op(e))));
         };
         row("axpby_into", &mut |e| {
             x.axpby_into(e, Dest::scaled(&mut y, scale, one)).unwrap()
