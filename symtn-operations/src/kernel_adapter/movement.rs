@@ -4,6 +4,14 @@
 //! through [`span`], generic over the destination [`Store`] and the
 //! per-element [`Action`].
 //!
+//! [`span`] (any destination) and [`span_injective_dst`] (a destination
+//! proved injective) share one walk: one odometer over the outer axes, with
+//! the run kernel chosen once per call by the inner strides. Runs that step
+//! by one in the destination and stride through the source take one walk,
+//! [`unit_dst_runs`], whose strategy ([`UnitDstWalk`]: the inner loop form
+//! and whether a run is cut by an L1 set-conflict rule) is a per-target
+//! constant for each of the two proofs.
+//!
 //! The element map is chosen once per role, outside the element loop, by
 //! [`with_conjugation!`], [`with_payload_map!`] or [`with_transform_map!`]
 //! (the only places that decide identity, zero and scale arms), and each arm
@@ -186,8 +194,8 @@ pub(crate) fn span<S, A, T>(
 }
 
 /// [`span`] for a caller that has proved every destination slot `layout`
-/// addresses distinct, so the visit order is unobservable and a run whose
-/// source lines conflict in L1 may be walked in [`set_conflict_pieces`].
+/// addresses distinct, so the visit order is unobservable and the target's
+/// [`INJECTIVE_UNIT_DST_WALK`] may cut and regroup unit-destination runs.
 ///
 /// # Panics
 ///
@@ -321,60 +329,15 @@ fn walk<S, A, T, const INJECTIVE_DST: bool>(
         return;
     }
     if inner_dst == 1 && inner_src != 0 {
-        if INJECTIVE_DST {
-            if let Some(piece) = SET_CONFLICT_RULE
-                .as_ref()
-                .and_then(|rule| set_conflict::<T>(rule, dims, src_strides))
-            {
-                set_conflict_pieces::<S, A, T>(
-                    dst,
-                    src,
-                    dims,
-                    dst_strides,
-                    src_strides,
-                    dst_offset,
-                    src_offset,
-                    index,
-                    action,
-                    piece,
-                );
-                return;
-            }
-        }
-        if INJECTIVE_DST && INJECTIVE_GROUP_WALK {
-            if len <= 4 {
-                short_injective_unit_dst_runs::<S, A, T>(
-                    dst,
-                    src,
-                    len,
-                    dims,
-                    dst_strides,
-                    src_strides,
-                    dst_offset,
-                    src_offset,
-                    index,
-                    action,
-                );
-            } else {
-                injective_unit_dst_runs::<S, A, T>(
-                    dst,
-                    src,
-                    len,
-                    dims,
-                    dst_strides,
-                    src_strides,
-                    dst_offset,
-                    src_offset,
-                    index,
-                    action,
-                );
-            }
-            return;
-        }
+        let strategy = if INJECTIVE_DST {
+            INJECTIVE_UNIT_DST_WALK
+        } else {
+            UnitDstWalk::Plain
+        };
         unit_dst_runs::<S, A, T>(
+            strategy,
             dst,
             src,
-            len,
             dims,
             dst_strides,
             src_strides,
@@ -457,15 +420,162 @@ fn run_window(base: isize, first: usize, size: usize) -> core::ops::Range<usize>
     low..low.wrapping_add(size)
 }
 
-/// [`span`]'s walk of runs that step by one in the destination and by
-/// `src_strides[0] != 0` in a sized source, each run `len` positions long.
+/// How a walk steps through unit-destination runs: runs that step by one in
+/// the destination and by `src_strides[0] != 0` in a sized source, each
+/// `dims[0]` positions long. Every strategy addresses the same `(dst, src)`
+/// pairs; they differ in the inner loop form and in whether a run is cut,
+/// which changes the visit order and so needs an injective destination.
+///
+/// Why two loop forms rather than one: the machine form of the plain loop
+/// is the vectorizer's choice per caller. In [`span`]'s callers it is a
+/// four-way interleave; in the pack writer it is a loop versioned on a unit
+/// source stride (dead here) whose general stride runs one element per
+/// taken branch. The four-wide form fixes four strided loads per iteration,
+/// but its group setup and call cost short runs about a nanosecond each
+/// (measured on Apple M4 Max), and on x86_64 it cost them up to about 1.2
+/// times the plain loop's time. Each caller proof therefore names its form
+/// per target ([`span`]: always [`UnitDstWalk::Plain`];
+/// [`span_injective_dst`]: [`INJECTIVE_UNIT_DST_WALK`]).
+#[derive(Clone, Copy)]
+enum UnitDstWalk {
+    /// [`plain_runs`]: one position per iteration, every run whole and in
+    /// source order, so a repeated destination keeps [`span`]'s order.
+    Plain,
+    /// [`four_wide_runs`], four positions per iteration ([`short_runs`] for
+    /// runs of at most four positions, which have no group), with runs whose
+    /// source lines conflict in L1 under the rule cut by
+    /// [`set_conflict_pieces`]. Only for an injective destination.
+    // A target whose injective walk is plain constructs none outside tests.
+    #[cfg_attr(
+        not(all(target_arch = "aarch64", target_vendor = "apple")),
+        allow(dead_code)
+    )]
+    FourWide(Option<SetConflictRule>),
+}
+
+/// [`span_injective_dst`]'s walk on Apple cores, where both the four-wide
+/// form and the cut were measured to pay: the four-wide form in the pack
+/// writer, and the cut by the P-core L1d. That L1d is 128 KiB, 8 ways of
+/// 16 KiB, 64 B lines (8 ways and the way size measured by dependent-load
+/// cycles; the line size is the one the measured onsets follow). Once source
+/// lines are refetched, strides that are not a power of two lose from 3 to 4
+/// lines of one pass per set, for a cause not identified; 2 is inside every
+/// measured tolerance. Powers of two tolerate 8 alone, but pieces of 8
+/// measured slower than pieces of 2 on `D x D` transposes, so one value
+/// serves both. For strides of 4 to 32 KiB (4 to 1 sets reached) pieces of 8
+/// positions were the fastest of 2 to 32, except `f64` at 4 KiB, where 16
+/// was 10 to 14 % faster; shorter pieces lose to the per-run cost, longer
+/// ones to the sets.
+#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+const INJECTIVE_UNIT_DST_WALK: UnitDstWalk = UnitDstWalk::FourWide(Some(SetConflictRule {
+    line_bytes: 64,
+    way_bytes: 16 << 10,
+    ways: 8,
+    piece_lines_per_set: 2,
+    min_piece: 8,
+}));
+/// [`span_injective_dst`]'s walk elsewhere: plain, as [`span`]'s. Each
+/// strategy is enabled per core where it was measured to pay. On an x86_64
+/// core with a 32 KiB 8-way L1d (Cascade Lake), the pack path already ran
+/// the plain loop's four-way interleave and the four-wide form cost short
+/// runs up to about 1.2 times its time; the plain walk did not show the
+/// conflict loss, and cutting by the rule with that core's geometry took
+/// 0.92 to 1.39 times the plain walk's time. Adding a core takes its
+/// geometry constants plus a measurement there.
+#[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+const INJECTIVE_UNIT_DST_WALK: UnitDstWalk = UnitDstWalk::Plain;
+
+/// The walk of unit-destination runs (see [`UnitDstWalk`]) under
+/// `strategy`, a constant at every call, so each caller keeps only its own
+/// form.
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn unit_dst_runs<S, A, T>(
+    strategy: UnitDstWalk,
+    dst: &mut [S::Slot],
+    src: &[T],
+    dims: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut [usize],
+    action: &A,
+) where
+    T: Copy,
+    S: Store<T>,
+    A: Action<S, T>,
+{
+    let len = dims[0];
+    match strategy {
+        UnitDstWalk::Plain => plain_runs::<S, A, T>(
+            dst,
+            src,
+            len,
+            dims,
+            dst_strides,
+            src_strides,
+            dst_offset,
+            src_offset,
+            index,
+            action,
+        ),
+        UnitDstWalk::FourWide(rule) => {
+            if let Some(piece) = rule
+                .as_ref()
+                .and_then(|rule| set_conflict::<T>(rule, dims, src_strides))
+            {
+                set_conflict_pieces::<S, A, T>(
+                    dst,
+                    src,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                    piece,
+                );
+            } else if len <= 4 {
+                short_runs::<S, A, T>(
+                    dst,
+                    src,
+                    len,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                );
+            } else {
+                four_wide_runs::<S, A, T>(
+                    dst,
+                    src,
+                    len,
+                    dims,
+                    dst_strides,
+                    src_strides,
+                    dst_offset,
+                    src_offset,
+                    index,
+                    action,
+                );
+            }
+        }
+    }
+}
+
+/// [`UnitDstWalk::Plain`]'s loop over runs of `len` positions.
 ///
 /// Why not strided's serial replay (`replay_map_raw_serial`): it takes these
 /// scalars without `Send + Sync` and without allocating, but is 1.1 to 1.3
 /// times slower than this walk on runs whose source lines do not conflict.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn unit_dst_runs<S, A, T>(
+fn plain_runs<S, A, T>(
     dst: &mut [S::Slot],
     src: &[T],
     len: usize,
@@ -526,35 +636,16 @@ fn unit_dst_runs<S, A, T>(
     }
 }
 
-/// Whether [`span_injective_dst`] walks unit-destination runs with
-/// [`injective_unit_dst_runs`]; elsewhere it keeps [`unit_dst_runs`].
+/// [`UnitDstWalk::FourWide`]'s loop over runs of `len > 4` positions, four
+/// positions per iteration.
 ///
-/// Why only Apple cores: the walk is enabled per core where it was measured
-/// to pay. On an x86_64 core (Cascade Lake) the pack path already ran the
-/// four-way interleave of [`unit_dst_runs`], and the four-wide walk cost
-/// short runs up to about 1.2 times its time. Adding a core takes a
-/// measurement there.
-const INJECTIVE_GROUP_WALK: bool = cfg!(all(target_arch = "aarch64", target_vendor = "apple"));
-
-/// [`span_injective_dst`]'s walk of the runs [`unit_dst_runs`] walks for
-/// [`span`], four positions per iteration.
-///
-/// Why not [`unit_dst_runs`]' one loop for both: its machine form is the
-/// vectorizer's choice per caller, the four-way interleave in [`span`]'s
-/// callers but, in the pack writer, a loop versioned on a unit source
-/// stride (dead here) whose general stride runs one element per taken
-/// branch. This walk fixes four strided loads per iteration, but its group
-/// setup and call cost [`span`]'s short runs about a nanosecond each
-/// (measured on Apple M4 Max).
-///
-/// Why out of line, called once per walk of runs longer than four: inlined,
-/// the four loads and stores were scheduled in each caller's context, and
-/// in the pack writer every store went next to its load, so no two stores
-/// were paired. As one function taking both slices, every caller runs one
-/// schedule. Shorter runs take [`short_injective_unit_dst_runs`].
+/// Why out of line, called once per walk: inlined, the four loads and stores
+/// were scheduled in each caller's context, and in the pack writer every
+/// store went next to its load, so no two stores were paired. As one
+/// function taking both slices, every caller runs one schedule.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
-fn injective_unit_dst_runs<S, A, T>(
+fn four_wide_runs<S, A, T>(
     dst: &mut [S::Slot],
     src: &[T],
     len: usize,
@@ -644,16 +735,17 @@ fn injective_unit_dst_runs<S, A, T>(
     }
 }
 
-/// [`injective_unit_dst_runs`] for runs of at most four positions, which have no
-/// group of four: each position is indexed in its run's source window.
+/// [`UnitDstWalk::FourWide`]'s loop over runs of at most four positions,
+/// which have no group of four: each position is indexed in its run's
+/// source window.
 ///
 /// Why inline: a walk of such runs is typically a whole small block, so
-/// the out-of-line call and the group setup of [`injective_unit_dst_runs`] would be
+/// the out-of-line call and the group setup of [`four_wide_runs`] would be
 /// a large share of it, and with no group there is no store pairing for
 /// the call to protect.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
-fn short_injective_unit_dst_runs<S, A, T>(
+fn short_runs<S, A, T>(
     dst: &mut [S::Slot],
     src: &[T],
     len: usize,
@@ -696,12 +788,13 @@ fn short_injective_unit_dst_runs<S, A, T>(
 }
 
 /// One target's L1d geometry and the piece sizes measured on it, for
-/// [`span_injective_dst`].
-// A target without a measured rule constructs none.
+/// [`UnitDstWalk::FourWide`].
+// A target whose injective walk is plain constructs none outside tests.
 #[cfg_attr(
     not(all(target_arch = "aarch64", target_vendor = "apple")),
     allow(dead_code)
 )]
+#[derive(Clone, Copy)]
 struct SetConflictRule {
     /// Hardware: the bytes of one L1d line.
     line_bytes: usize,
@@ -722,38 +815,13 @@ struct SetConflictRule {
 /// stack scratch.
 const MAX_SETS: usize = 256;
 
-/// Apple P-core L1d: 128 KiB, 8 ways of 16 KiB, 64 B lines (8 ways and the
-/// way size measured by dependent-load cycles; the line size is the one the
-/// measured onsets follow). Once source lines are refetched, strides that
-/// are not a power of two lose from 3 to 4 lines of one pass per set, for a
-/// cause not identified; 2 is inside every measured tolerance. Powers of two
-/// tolerate 8 alone, but pieces of 8 measured slower than pieces of 2 on
-/// `D x D` transposes, so one value serves both. For strides of 4 to 32 KiB
-/// (4 to 1 sets reached) pieces of 8 positions were the fastest of 2 to 32,
-/// except `f64` at 4 KiB, where 16 was 10 to 14 % faster; shorter pieces
-/// lose to the per-run cost, longer ones to the sets.
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-const SET_CONFLICT_RULE: Option<SetConflictRule> = Some(SetConflictRule {
-    line_bytes: 64,
-    way_bytes: 16 << 10,
-    ways: 8,
-    piece_lines_per_set: 2,
-    min_piece: 8,
-});
 // [`max_lines_per_set`] takes the set count to be a power of two that fits
 // its scratch.
-const _: () = if let Some(rule) = SET_CONFLICT_RULE {
+const _: () = if let UnitDstWalk::FourWide(Some(rule)) = INJECTIVE_UNIT_DST_WALK {
     let sets = rule.way_bytes / rule.line_bytes;
     assert!(rule.line_bytes.is_power_of_two() && rule.way_bytes.is_multiple_of(rule.line_bytes));
     assert!(sets.is_power_of_two() && sets <= MAX_SETS);
 };
-/// Why no rule here: the rule is enabled per core where cutting was measured
-/// to pay. On an x86_64 core with a 32 KiB 8-way L1d (Cascade Lake), the
-/// plain walk did not show the conflict loss, and cutting by this rule with
-/// that core's geometry took 0.92 to 1.39 times the plain walk's time.
-/// Adding a core takes its geometry constants plus a measurement there.
-#[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
-const SET_CONFLICT_RULE: Option<SetConflictRule> = None;
 
 /// The piece length when the source lines one sweep of axis 1 reads put more
 /// than `ways` distinct lines into some L1 set, so that lines are evicted
@@ -853,11 +921,12 @@ fn max_lines_per_set(stride_lines: usize, len: usize, groups: usize, sets: usize
     whole + most
 }
 
-/// [`span_injective_dst`] of a layout whose source runs conflict in L1 (see
-/// [`set_conflict`]): the inner run is cut into runs of `piece` positions
-/// (the last one shorter), and each piece is walked over all outer axes
-/// before the next, so a piece's source lines stay resident while the
-/// following outer positions reuse them.
+/// [`UnitDstWalk::FourWide`] of a layout whose source runs conflict in L1
+/// (see [`set_conflict`]): the inner run is cut into runs of `piece`
+/// positions (the last one shorter), and each piece is walked by
+/// [`four_wide_runs`] over all outer axes before the next, so a piece's
+/// source lines stay resident while the following outer positions reuse
+/// them.
 ///
 /// Why only for an injective destination: two pieces visit the outer axes
 /// in turn, so a slot reached from two inner positions would be updated in
@@ -889,7 +958,7 @@ fn set_conflict_pieces<S, A, T>(
         let piece_len = piece.min(len - start);
         // Each piece base is a position of the first run; a wrapped one
         // fails the window check as the plain walk would.
-        injective_unit_dst_runs::<S, A, T>(
+        four_wide_runs::<S, A, T>(
             dst,
             src,
             piece_len,
@@ -1502,8 +1571,9 @@ mod tests {
 
     /// What: a unit-stride destination run of every length around the
     /// four-position source groups reads each position `p` of every run
-    /// from `src_base + p * stride`, for both stride signs, through `span`
-    /// and through `span_injective_dst`.
+    /// from `src_base + p * stride`, for both stride signs, through `span`,
+    /// through `span_injective_dst` and through every [`UnitDstWalk`] on
+    /// any target.
     #[test]
     fn unit_destination_runs_read_every_strided_position() {
         let src: Vec<f64> = (0..200).map(|i| i as f64).collect();
@@ -1518,29 +1588,36 @@ mod tests {
                     &src_strides,
                     None,
                 );
-                for injective in [false, true] {
+                for walk in 0..4 {
                     let mut dst = vec![-1.0; 2 * dst_stride as usize];
-                    let walk = if injective {
-                        span_injective_dst::<Init, Write<fn(f64) -> f64>, f64>
-                    } else {
-                        span::<Init, Write<fn(f64) -> f64>, f64>
-                    };
-                    let copy: fn(f64) -> f64 = |value| value;
-                    walk(
-                        &mut dst,
-                        &src,
-                        layout,
-                        1,
-                        src_offset,
-                        &mut [0; 2],
-                        &Write(copy),
-                    );
+                    let copy = Write(|value: f64| value);
+                    let mut index = [0; 2];
+                    match walk {
+                        0 => span::<Init, _, f64>(
+                            &mut dst, &src, layout, 1, src_offset, &mut index, &copy,
+                        ),
+                        1 => span_injective_dst::<Init, _, f64>(
+                            &mut dst, &src, layout, 1, src_offset, &mut index, &copy,
+                        ),
+                        _ => unit_dst_runs::<Init, _, f64>(
+                            [UnitDstWalk::Plain, UnitDstWalk::FourWide(None)][walk - 2],
+                            &mut dst,
+                            &src,
+                            &dims,
+                            &dst_strides,
+                            &src_strides,
+                            1,
+                            src_offset,
+                            &mut index,
+                            &copy,
+                        ),
+                    }
                     for column in 0..2 {
                         let run = 1 + column * dst_stride as usize;
                         for p in 0..len {
                             let want =
                                 (src_offset + 40 * column as isize + p as isize * stride) as f64;
-                            assert_eq!(dst[run + p], want, "len {len} stride {stride} {injective}");
+                            assert_eq!(dst[run + p], want, "len {len} stride {stride} walk {walk}");
                         }
                         assert_eq!(dst[run - 1], -1.0);
                         assert_eq!(dst[run + len], -1.0);

@@ -279,6 +279,29 @@ pub(crate) fn normalize_fused_layout(
     src_strides: &[isize],
     scratch: &mut FusedLayoutScratch,
 ) -> Result<(), OperationError> {
+    fuse_layout(shape, dst_strides, src_strides, scratch, true)
+}
+
+/// [`normalize_fused_layout`] without the reorder: unit axes dropped and
+/// neighbouring axes contiguous in both operands merged, the axis order
+/// kept, so a walk of the result visits the elements in the column-major
+/// order of `shape`.
+pub(crate) fn fuse_layout_in_order(
+    shape: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    scratch: &mut FusedLayoutScratch,
+) -> Result<(), OperationError> {
+    fuse_layout(shape, dst_strides, src_strides, scratch, false)
+}
+
+fn fuse_layout(
+    shape: &[usize],
+    dst_strides: &[isize],
+    src_strides: &[isize],
+    scratch: &mut FusedLayoutScratch,
+    order_by_dst_stride: bool,
+) -> Result<(), OperationError> {
     validate_strided_ranks(shape, dst_strides, src_strides)?;
     scratch.dims.clear();
     scratch.dst_strides.clear();
@@ -297,7 +320,10 @@ pub(crate) fn normalize_fused_layout(
             continue;
         }
         let mut position = scratch.dims.len();
-        while position > 0 && scratch.dst_strides[position - 1] > dst_strides[axis] {
+        while order_by_dst_stride
+            && position > 0
+            && scratch.dst_strides[position - 1] > dst_strides[axis]
+        {
             position -= 1;
         }
         scratch.dims.insert(position, shape[axis]);
