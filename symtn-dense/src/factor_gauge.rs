@@ -19,13 +19,16 @@
 //!
 //! The structural zeros of a triangular factor (below `R`'s diagonal, above
 //! `L`'s) are not touched.
+//!
+//! Eigenvectors have only a column-scaled factor (`V`, each column by its own
+//! largest entry's phase), so their gauge is the first sweep alone.
 
 use std::ops::Range;
 
 use num_complex::{Complex32, Complex64};
 
-use crate::factor_dest::{Element, FactorDest, FactorGauge};
-use crate::{DenseFactorization, DenseWrite, FactorPlacement};
+use crate::factor_dest::{compact_mut, Element, FactorDest, FactorGauge};
+use crate::{DenseError, DenseFactorization, DenseViewMut, DenseWrite, FactorPlacement};
 
 /// A scalar the gauges scale: the phases are computed in `Complex64`, as
 /// MatrixAlgebraKit's `sign_safe` / `sign` of the widened entry, and
@@ -100,15 +103,26 @@ pub(crate) enum Kind {
     SvdRight,
     /// Full `[u, s, vh]`: `U`'s columns, then `Vh`'s unpaired rows.
     SvdFull,
+    /// `[values, vectors]`: phases of the eigenvector columns; no
+    /// row-scaled factor.
+    Eigh,
 }
 
 impl Kind {
-    /// The output index of the row-scaled factor; the column-scaled factor
-    /// is output 0.
-    fn row_factor(self) -> usize {
+    /// The output index of the column-scaled factor.
+    fn column_factor(self) -> usize {
         match self {
-            Kind::Qr | Kind::Lq => 1,
-            Kind::SvdLeft | Kind::SvdRight | Kind::SvdFull => 2,
+            Kind::Eigh => 1,
+            _ => 0,
+        }
+    }
+
+    /// The output index of the row-scaled factor, if the gauge has one.
+    fn row_factor(self) -> Option<usize> {
+        match self {
+            Kind::Qr | Kind::Lq => Some(1),
+            Kind::SvdLeft | Kind::SvdRight | Kind::SvdFull => Some(2),
+            Kind::Eigh => None,
         }
     }
 }
@@ -130,15 +144,19 @@ pub(crate) fn kind(
         (FactorGauge::LargestInLeft, Op::Svd) => Some(Kind::SvdLeft),
         (FactorGauge::LargestInLeft, Op::SvdFull) => Some(Kind::SvdFull),
         (FactorGauge::LargestInRight, Op::Svd) => Some(Kind::SvdRight),
+        (FactorGauge::LargestInLeft, Op::Eigh) => Some(Kind::Eigh),
         _ => None,
     }
 }
 
-/// The row multipliers one gauged input of `m x n` needs: at most the
-/// row-scaled factor's rows.
+/// The row multipliers one input of `m x n` gauged by `kind` needs: at most
+/// the row-scaled factor's rows.
 #[cfg_attr(not(feature = "cpu-faer"), allow(dead_code))]
-pub(crate) fn multipliers_len(m: usize, n: usize) -> usize {
-    m.max(n)
+pub(crate) fn multipliers_len(kind: Kind, m: usize, n: usize) -> usize {
+    match kind.row_factor() {
+        Some(_) => m.max(n),
+        None => 0,
+    }
 }
 
 /// Where a gauge's sweeps run.
@@ -239,11 +257,11 @@ pub(crate) fn gauge_serial(op: DenseFactorization, dest: &mut FactorDest<'_>) {
     };
     fn typed<T: GaugeScalar>(kind: Kind, outputs: &mut [Option<DenseWrite<'_>>; 3]) {
         let rows = |output: &Option<DenseWrite<'_>>| output.as_ref().map_or(0, |o| o.shape()[0]);
-        let len = rows(&outputs[kind.row_factor()]);
+        let len = kind.row_factor().map_or(0, |index| rows(&outputs[index]));
         let mut multipliers = vec![T::NO_PHASE; len];
         gauge_into::<T>(kind, outputs, &mut multipliers, &mut Sweep::Serial);
     }
-    match dest.outputs[0] {
+    match dest.outputs[kind.column_factor()] {
         Some(DenseWrite::F32(_)) => typed::<f32>(kind, &mut dest.outputs),
         Some(DenseWrite::F64(_)) => typed::<f64>(kind, &mut dest.outputs),
         Some(DenseWrite::C32(_)) => typed::<Complex32>(kind, &mut dest.outputs),
@@ -251,6 +269,48 @@ pub(crate) fn gauge_serial(op: DenseFactorization, dest: &mut FactorDest<'_>) {
         _ => {}
     }
 }
+
+/// [`FactorGauge::LargestInLeft`] of Hermitian or general eigenvectors
+/// outside a factorization batch, on the calling thread: the first
+/// largest-magnitude entry of every column of the compact column-major
+/// `vectors` (`[rows, cols, batch..]`) made real non-negative, a zero column
+/// kept (MatrixAlgebraKit `gaugefix!(eigh_full!)` / `gaugefix!(eig_full!)`).
+/// The rule a destination batch applies on its lanes.
+///
+/// # Errors
+///
+/// [`DenseError::Unsupported`] for a non-floating dtype,
+/// [`DenseError::ShapeMismatch`] for a rank below two or a layout that is not
+/// compact column-major.
+#[doc(hidden)]
+pub fn gauge_eigenvectors(vectors: &mut DenseWrite<'_>) -> Result<(), DenseError> {
+    fn typed<T: GaugeScalar>(view: &mut DenseViewMut<'_, T>) -> Result<(), DenseError> {
+        let shape = view.shape();
+        if shape.len() < 2 {
+            return Err(DenseError::ShapeMismatch {
+                op: GAUGE_EIGENVECTORS,
+                expected: vec![2],
+                actual: vec![shape.len()],
+            });
+        }
+        crate::factor_dest::check_compact(shape, view.strides())?;
+        let [rows, cols] = head(shape);
+        gauge_columns(rows, cols, compact_mut(view), &mut Sweep::Serial);
+        Ok(())
+    }
+    match vectors {
+        DenseWrite::F32(view) => typed(view),
+        DenseWrite::F64(view) => typed(view),
+        DenseWrite::C32(view) => typed(view),
+        DenseWrite::C64(view) => typed(view),
+        other => Err(DenseError::Unsupported {
+            op: GAUGE_EIGENVECTORS,
+            message: format!("eigenvectors of dtype {:?}", other.dtype()),
+        }),
+    }
+}
+
+const GAUGE_EIGENVECTORS: &str = "gauge_eigenvectors";
 
 /// Brings the validated compact column-major `outputs` (`[rows, cols,
 /// batch..]` each) of one input to `kind`, item by item; `multipliers` holds
@@ -262,12 +322,22 @@ pub(crate) fn gauge_into<T: GaugeScalar>(
     sweep: &mut Sweep<'_, '_>,
 ) {
     let [first, second, third] = outputs;
-    let row_factor = if kind.row_factor() == 1 {
-        second
-    } else {
-        third
+    let (c, r) = match kind.row_factor() {
+        None => {
+            let Some(c) = second.as_mut() else {
+                return;
+            };
+            let [rows, cols] = head(c.shape());
+            let Some(c) = T::compact(c) else {
+                debug_assert!(false, "validation checked the outputs' dtype");
+                return;
+            };
+            return gauge_columns(rows, cols, c, sweep);
+        }
+        Some(1) => (first, second),
+        Some(_) => (first, third),
     };
-    let (Some(c), Some(r)) = (first.as_mut(), row_factor.as_mut()) else {
+    let (Some(c), Some(r)) = (c.as_mut(), r.as_mut()) else {
         return;
     };
     let ([c_rows, c_cols], [r_rows, r_cols]) = (head(c.shape()), head(r.shape()));
@@ -289,6 +359,30 @@ pub(crate) fn gauge_into<T: GaugeScalar>(
             r_cols,
         };
         gauge_item(kind, item, c, r, multipliers, sweep, width);
+    }
+}
+
+/// [`Kind::Eigh`] of the compact `rows x cols` items of `vectors`: one sweep
+/// over each item's columns, nothing recorded for a second.
+fn gauge_columns<T: GaugeScalar>(
+    rows: usize,
+    cols: usize,
+    vectors: &mut [T],
+    sweep: &mut Sweep<'_, '_>,
+) {
+    let item_len = rows * cols;
+    if item_len == 0 {
+        return;
+    }
+    let width = sweep.width::<T>(item_len);
+    let item = Item {
+        c_rows: rows,
+        c_cols: cols,
+        r_rows: 0,
+        r_cols: 0,
+    };
+    for vectors in vectors.chunks_exact_mut(item_len) {
+        gauge_item(Kind::Eigh, item, vectors, &mut [], &mut [], sweep, width);
     }
 }
 
@@ -326,7 +420,7 @@ pub(crate) fn gauge_item<T: GaugeScalar>(
     let (gauged, c_used) = match kind {
         Kind::Qr => (r_rows.min(r_cols), r_rows.min(r_cols)),
         Kind::Lq => (c_rows.min(c_cols), c_rows.min(c_cols)),
-        Kind::SvdLeft | Kind::SvdRight => (c_cols, c_cols),
+        Kind::SvdLeft | Kind::SvdRight | Kind::Eigh => (c_cols, c_cols),
         Kind::SvdFull => (c_cols.max(r_rows), c_cols),
     };
     let c = &mut c[..c_rows * c_used];
@@ -353,6 +447,10 @@ pub(crate) fn gauge_item<T: GaugeScalar>(
             },
             &|indices, (c, m)| phases.sweep(indices, c, m),
         );
+    }
+    if r_rows == 0 {
+        // No row-scaled factor (eigenvectors), or none with rows to scale.
+        return;
     }
     let multipliers = &*multipliers;
     // `R` is upper trapezoidal: column `col` has no entry below row `col`.
@@ -443,6 +541,11 @@ impl<T: GaugeScalar> Phases<'_, T> {
                 }
                 let own = start.max(self.paired)..indices.end.min(self.r_rows);
                 self.row_phases(own, |j, phase| m[j - start] = phase.conj());
+            }
+            Kind::Eigh => {
+                for j in start..indices.end.min(self.gauged) {
+                    gauge_left_column(column(c, rows, j - start));
+                }
             }
         }
     }

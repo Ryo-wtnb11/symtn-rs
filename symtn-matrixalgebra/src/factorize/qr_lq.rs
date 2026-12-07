@@ -229,19 +229,6 @@ impl<R, D: FactorScalar> Run<R, D> for op::LqFull {
     }
 }
 
-pub(super) fn scale_col<D: FactorScalar>(
-    data: &mut [D],
-    rows: usize,
-    leading: usize,
-    col: usize,
-    phase: D,
-) {
-    for row in 0..rows {
-        let index = row + leading * col;
-        data[index] = data[index] * phase;
-    }
-}
-
 #[cfg(test)]
 /// Full QR `t = Q * R` (MatrixAlgebraKit `qr_full`): per sector `Q` is the
 /// square `m x m` unitary and `R` the upper-trapezoidal `m x n`, from one

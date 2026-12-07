@@ -16,8 +16,24 @@ trait GaugeTestScalar: crate::factor_gauge::GaugeScalar + std::fmt::Debug + 'sta
     fn wide(self) -> Complex64;
     fn bits(self) -> (u64, u64);
     /// The real scalar of a spectrum.
-    type Real: Copy + Default + 'static;
+    type Real: Copy + Default + Into<f64> + 'static;
     fn spectrum_write(view: DenseViewMut<'_, Self::Real>) -> DenseWrite<'_>;
+}
+
+impl GaugeTestScalar for f32 {
+    fn make(value: Complex64) -> Self {
+        value.re as f32
+    }
+    fn wide(self) -> Complex64 {
+        Complex64::new(self as f64, 0.0)
+    }
+    fn bits(self) -> (u64, u64) {
+        (self.to_bits().into(), 0)
+    }
+    type Real = f32;
+    fn spectrum_write(view: DenseViewMut<'_, f32>) -> DenseWrite<'_> {
+        DenseWrite::F32(view)
+    }
 }
 
 impl GaugeTestScalar for f64 {
@@ -128,7 +144,9 @@ fn reference<T: GaugeTestScalar>(kind: Kind, item: Item, c: &mut [T], r: &mut [T
                 }
             }
         }
-        Kind::SvdLeft | Kind::SvdFull => {
+        // Eigh: `c` is `V`, `r` empty (`r_rows == 0`): MatrixAlgebraKit
+        // `gaugefix!(eigh_full!, V)`, `V[:, j] .*= conj(sign(_argmaxabs(V[:, j])))`.
+        Kind::SvdLeft | Kind::SvdFull | Kind::Eigh => {
             for j in 0..c_cols.max(r_rows) {
                 if j < c_cols {
                     let column = c[c_rows * j..][..c_rows].iter().copied();
@@ -228,6 +246,7 @@ fn fixture<T: GaugeTestScalar>(kind: Kind, item: Item) -> [Vec<T>; 2] {
     match kind {
         Kind::Qr => r[3 + item.r_rows * 3] = zero,
         Kind::Lq => c[3 + item.c_rows * 3] = zero,
+        Kind::Eigh => c[item.c_rows * 2..][..item.c_rows].fill(zero),
         _ => {
             c[item.c_rows * 2..][..item.c_rows].fill(zero);
             r.iter_mut()
@@ -256,6 +275,9 @@ fn cases() -> Vec<(Kind, Item)> {
         }
         cases.push((Kind::Qr, item([m, m], [m, n])));
         cases.push((Kind::SvdFull, item([m, m], [n, n])));
+    }
+    for n in [70, 90] {
+        cases.push((Kind::Eigh, item([n, n], [0, 0])));
     }
     cases
 }
@@ -299,6 +321,16 @@ fn sweeps_at_every_width_match_the_reference_f64() {
 #[test]
 fn sweeps_at_every_width_match_the_reference_c64() {
     sweeps_at_every_width_match_the_reference::<Complex64>();
+}
+
+#[test]
+fn sweeps_at_every_width_match_the_reference_f32() {
+    sweeps_at_every_width_match_the_reference::<f32>();
+}
+
+#[test]
+fn sweeps_at_every_width_match_the_reference_c32() {
+    sweeps_at_every_width_match_the_reference::<Complex32>();
 }
 
 /// The owned compatibility route: [`DenseExecutor`]'s defaults over the
@@ -659,4 +691,248 @@ fn positive_diagonal_qr_matches_tensorkit() {
     for (value, reference) in q.iter().chain(&r).zip(q_ref.iter().chain(&r_ref)) {
         assert!((value - reference).abs() < 1e-14, "{value} != {reference}");
     }
+}
+
+/// Hermitian blocks of one eigh batch: `1 x 1`, a `40 x 40`, a `24 x 24`
+/// with a degenerate spectrum (`V_jk = e^{i(t_j - t_k)}`, of rank at most
+/// two, so zero is an eigenvalue of multiplicity at least 22) and a rank-three
+/// block of three `30 x 30` items.
+fn hermitian_blocks<T: GaugeTestScalar>() -> Vec<Input<T>> {
+    let general = |n: usize, batch: usize, salt: f64| {
+        let mut data = Vec::with_capacity(n * n * batch);
+        for item in 0..batch {
+            for col in 0..n {
+                for row in 0..n {
+                    let e = |i: usize, j: usize| entry(item * n * n + i + n * j, salt);
+                    data.push(T::make(e(row, col) + e(col, row).conj()));
+                }
+            }
+        }
+        (data, [n, n], batch)
+    };
+    let degenerate = |n: usize| {
+        let t = |j: usize| 0.7 * j as f64;
+        let data = (0..n * n)
+            .map(|i| T::make(Complex64::from_polar(1.0, t(i % n) - t(i / n))))
+            .collect();
+        (data, [n, n], 1)
+    };
+    vec![
+        general(1, 1, 0.2),
+        general(40, 1, 0.9),
+        degenerate(24),
+        general(30, 3, 1.7),
+    ]
+}
+
+/// One eigh batch of `inputs` into fresh destinations brought to `gauge`:
+/// each input's values and vectors, items consecutive.
+fn solve_eigh<T: GaugeTestScalar>(
+    dense: &mut dyn DenseExecutor,
+    engine: &mut dyn Engine,
+    gauge: FactorGauge,
+    inputs: &[Input<T>],
+) -> Vec<(Vec<T::Real>, Vec<T>)> {
+    let shapes = inputs
+        .iter()
+        .map(|(_, [n, _], batch)| {
+            [
+                batched(&[*n, *n], *batch),
+                batched(&[*n], *batch),
+                batched(&[*n, *n], *batch),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let strides = shapes
+        .iter()
+        .map(|shapes| shapes.clone().map(|shape| col_major(&shape)))
+        .collect::<Vec<_>>();
+    let len = |shape: &Vec<usize>| shape.iter().product::<usize>();
+    let mut outputs = shapes
+        .iter()
+        .map(|s| {
+            let zero = T::make(Complex64::new(0.0, 0.0));
+            (vec![T::Real::default(); len(&s[1])], vec![zero; len(&s[2])])
+        })
+        .collect::<Vec<_>>();
+    let reads = inputs
+        .iter()
+        .zip(shapes.iter().zip(&strides))
+        .map(|((data, _, _), (shape, strides))| {
+            T::read(DenseView::new(data, &shape[0], &strides[0], 0).unwrap())
+        })
+        .collect::<Vec<_>>();
+    {
+        let mut dests = outputs
+            .iter_mut()
+            .zip(shapes.iter().zip(&strides))
+            .map(|((values, vectors), (shape, strides))| {
+                let values = DenseViewMut::new(values, &shape[1], &strides[1], 0).unwrap();
+                let vectors = DenseViewMut::new(vectors, &shape[2], &strides[2], 0).unwrap();
+                FactorDest::new(
+                    [
+                        Some(T::spectrum_write(values)),
+                        Some(T::write(vectors)),
+                        None,
+                    ],
+                    FactorPlacement::AsComputed,
+                )
+                .with_gauge(gauge)
+            })
+            .collect::<Vec<_>>();
+        dense
+            .factorize_batch_into(
+                engine,
+                DenseFactorization::Eigh,
+                &reads,
+                &mut dests,
+                &mut |_, _, outcome| outcome.map_err(FactorFailure::into_error),
+            )
+            .unwrap();
+    }
+    outputs
+}
+
+/// Eigh brought to [`FactorGauge::LargestInLeft`] on the lanes (every
+/// width, with and without splitting the gauge over the block's team) and on
+/// the owned route: the eigenvalues are the solver's, bit for bit, and each
+/// eigenvector column is MatrixAlgebraKit's `gaugefix!(eigh_full!)` of the
+/// same solve's column, bit for bit.
+fn eigh_lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
+    let mut model = WorkModel::default();
+    model.muladds_per_ns = 1e-6;
+    let slow = BatchPolicy::new(BatchStrategy::Inner).with_model(model);
+    let mut routes: Vec<(String, Box<dyn DenseExecutor>, CpuEngine)> = Vec::new();
+    for threads in [1, 2, 4, 8] {
+        let engine = || CpuEngine::new(Pool::builder().threads(threads).build().unwrap());
+        routes.push((
+            format!("lanes p={threads}"),
+            Box::new(DefaultDenseExecutor::new()),
+            engine(),
+        ));
+        routes.push((
+            format!("lanes p={threads} split"),
+            Box::new(DefaultDenseExecutor::new()),
+            engine().with_batch_policy(slow),
+        ));
+    }
+    routes.push(("owned".into(), Box::new(OwnedOnly), CpuEngine::serial()));
+    let inputs = hermitian_blocks::<T>();
+    for (route, dense, engine) in &mut routes {
+        let solved = solve_eigh(&mut **dense, engine, FactorGauge::AsSolved, &inputs);
+        let gauged = solve_eigh(&mut **dense, engine, FactorGauge::LargestInLeft, &inputs);
+        for (block, ((solved, gauged), (_, [n, _], batch))) in
+            solved.iter().zip(&gauged).zip(&inputs).enumerate()
+        {
+            let what = format!("{route} eigh block {block}");
+            let bits = |values: &[T::Real]| {
+                values
+                    .iter()
+                    .map(|&v| Into::<f64>::into(v).to_bits())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(bits(&solved.0), bits(&gauged.0), "{what}: values");
+            let item = Item {
+                c_rows: *n,
+                c_cols: *n,
+                r_rows: 0,
+                r_cols: 0,
+            };
+            for index in 0..*batch {
+                let v = index * n * n..(index + 1) * n * n;
+                assert_gauged(
+                    Kind::Eigh,
+                    item,
+                    [&solved.1[v.clone()], &[]],
+                    [&gauged.1[v], &[]],
+                    &format!("{what} item {index}"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn eigh_lanes_and_owned_route_match_the_reference_f64() {
+    eigh_lanes_and_owned_route_match_the_reference::<f64>();
+}
+
+#[test]
+fn eigh_lanes_and_owned_route_match_the_reference_c64() {
+    eigh_lanes_and_owned_route_match_the_reference::<Complex64>();
+}
+
+#[test]
+fn eigh_lanes_and_owned_route_match_the_reference_f32() {
+    eigh_lanes_and_owned_route_match_the_reference::<f32>();
+}
+
+#[test]
+fn eigh_lanes_and_owned_route_match_the_reference_c32() {
+    eigh_lanes_and_owned_route_match_the_reference::<Complex32>();
+}
+
+/// [`crate::gauge_eigenvectors`], the entry for eigenvectors solved outside a
+/// destination batch: every item of a rank-three compact input (one with a
+/// zero column) as the reference; a strided view and a vector are refused as
+/// malformed shapes.
+fn gauge_eigenvectors_matches_the_reference<T: GaugeTestScalar>() {
+    let (rows, cols, batch) = (5, 4, 3);
+    let item = Item {
+        c_rows: rows,
+        c_cols: cols,
+        r_rows: 0,
+        r_cols: 0,
+    };
+    let mut solved = (0..rows * cols * batch)
+        .map(|i| T::make(entry(i, 2.3)))
+        .collect::<Vec<_>>();
+    solved[rows * cols + rows..][..rows].fill(T::make(Complex64::new(0.0, 0.0)));
+    let mut gauged = solved.clone();
+    let shape = [rows, cols, batch];
+    let strides = col_major(&shape);
+    let mut write = T::write(DenseViewMut::new(&mut gauged, &shape, &strides, 0).unwrap());
+    crate::gauge_eigenvectors(&mut write).unwrap();
+    for index in 0..batch {
+        let v = index * rows * cols..(index + 1) * rows * cols;
+        let what = format!("item {index}");
+        assert_gauged(
+            Kind::Eigh,
+            item,
+            [&solved[v.clone()], &[]],
+            [&gauged[v], &[]],
+            &what,
+        );
+    }
+    let mut data = solved.clone();
+    let (shape, strides) = ([rows, cols], [2, 2 * rows]);
+    let mut strided = T::write(DenseViewMut::new(&mut data, &shape, &strides, 0).unwrap());
+    assert!(matches!(
+        crate::gauge_eigenvectors(&mut strided),
+        Err(DenseError::ShapeMismatch { .. })
+    ));
+    let (shape, strides) = ([rows], [1]);
+    let mut vector = T::write(DenseViewMut::new(&mut data, &shape, &strides, 0).unwrap());
+    assert!(matches!(
+        crate::gauge_eigenvectors(&mut vector),
+        Err(DenseError::ShapeMismatch { .. })
+    ));
+}
+
+#[test]
+fn gauge_eigenvectors_refuses_a_non_floating_dtype() {
+    let mut data = [1i64, -2, 3, -4];
+    let mut write = DenseWrite::I64(DenseViewMut::new(&mut data, &[2, 2], &[1, 2], 0).unwrap());
+    assert!(matches!(
+        crate::gauge_eigenvectors(&mut write),
+        Err(DenseError::Unsupported { .. })
+    ));
+}
+
+#[test]
+fn gauge_eigenvectors_matches_the_reference_all_dtypes() {
+    gauge_eigenvectors_matches_the_reference::<f32>();
+    gauge_eigenvectors_matches_the_reference::<f64>();
+    gauge_eigenvectors_matches_the_reference::<Complex32>();
+    gauge_eigenvectors_matches_the_reference::<Complex64>();
 }

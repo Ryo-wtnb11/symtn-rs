@@ -1215,28 +1215,6 @@ fn eigenvalue_order_authority_is_stable_and_skips_sorted_input() {
     assert_eq!(order, [0, 1, 2]);
 }
 
-#[test]
-fn eigenvector_gauge_matches_matrixalgebrakit_phase_rule() {
-    use num_complex::Complex64;
-    let c = Complex64::new;
-    let mut vectors = vec![
-        c(3.0, 4.0),
-        c(1.0, -1.0),
-        c(-2.0, 0.5),
-        c(0.25, -0.5),
-        c(-4.0, 0.0),
-        c(1.0, 2.0),
-    ];
-
-    crate::factorize::eigenvector_gauge(&mut vectors, 3, 3, 2);
-
-    for &(row, col) in &[(0, 0), (1, 1)] {
-        let pivot = vectors[row + 3 * col];
-        assert!(pivot.im.abs() < 1e-14, "pivot {pivot} not real");
-        assert!(pivot.re >= 0.0, "pivot {pivot} negative");
-    }
-}
-
 /// A correctly shaped `order x order` f64 EIGH output whose largest
 /// eigenvalue overflows to a non-finite value.
 fn overflowing_eigh_outputs(order: usize) -> Vec<DenseTensor> {
@@ -1466,4 +1444,195 @@ fn eig_full_and_eig_vals_report_the_first_sector_failure_over_a_later_solver_fai
         .map(|_| ())
         .unwrap_err();
     assert_eq!(error, short);
+}
+
+/// Eager eigh is, bit for bit, the per-sector formula it always computed:
+/// the solver's eigenpairs, stably reordered to ascending values, then each
+/// eigenvector column scaled by `conj(s)`, `s` the phase of its first
+/// largest-magnitude entry (MatrixAlgebraKit `gaugefix!(eigh_full!)`,
+/// written out here). The first sector's block, `e^{i(t_r - t_c)}` (its
+/// real part for a real payload), has rank at most two, so a degenerate
+/// (numerically clustered) zero eigenvalue.
+fn assert_eigh_is_solve_reorder_then_gauge<D: FactorScalar>(
+    tensor: &TestTensor<D>,
+    read: impl for<'a> Fn(&'a [D], &'a [usize; 2], &'a [usize; 2]) -> DenseRead<'a>,
+    vectors_of: impl Fn(&DenseTensor) -> Vec<D>,
+) {
+    let rule = ZNFusionRule::new(2).unwrap();
+    let mut engine =
+        symtn_dense::CpuEngine::new(symtn_dense::Pool::builder().threads(4).build().unwrap());
+    let mut dense = symtn_dense::DefaultDenseExecutor::new();
+    let eigh = eigh_full(
+        &mut engine,
+        &mut dense,
+        &bound_tensor_ref!(Arc::new(rule), tensor),
+    )
+    .unwrap();
+    let regions = tensor
+        .structure()
+        .coupled_sector_regions(2)
+        .unwrap()
+        .unwrap();
+    let vector_regions = eigh
+        .v
+        .structure()
+        .coupled_sector_regions(2)
+        .unwrap()
+        .unwrap();
+    let mut degenerate = false;
+    for region in regions.iter() {
+        let n = region.rows();
+        let block = tensor.data()[region.range()].to_vec();
+        let outputs = symtn_dense::DefaultDenseExecutor::new()
+            .eigh(
+                &mut symtn_dense::CpuEngine::serial(),
+                read(&block, &[n, n], &[1, n]),
+            )
+            .unwrap();
+        let values = outputs[0]
+            .as_f64_slice()
+            .map(<[f64]>::to_vec)
+            .unwrap_or_else(|_| {
+                outputs[0]
+                    .as_f32_slice()
+                    .unwrap()
+                    .iter()
+                    .map(|&v| v as f64)
+                    .collect()
+            });
+        let solved = vectors_of(&outputs[1]);
+        let mut order = (0..n).collect::<Vec<_>>();
+        order.sort_by(|&a, &b| values[a].total_cmp(&values[b]));
+        degenerate |= order
+            .windows(2)
+            .any(|w| (values[w[1]] - values[w[0]]).abs() < 1e-12);
+        let mut expected = Vec::with_capacity(n * n);
+        for &source in &order {
+            let column = &solved[source * n..][..n];
+            let (mut best, mut best_norm) = (Complex64::new(0.0, 0.0), 0.0);
+            for value in column {
+                let value = value.widen_complex();
+                if best_norm < value.norm_sqr() {
+                    (best, best_norm) = (value, value.norm_sqr());
+                }
+            }
+            let fixed = best_norm == 0.0 || (best.im == 0.0 && best.re >= 0.0);
+            let s = D::from_complex64(best / best_norm.sqrt());
+            expected.extend(column.iter().map(|&v| {
+                if fixed {
+                    v
+                } else {
+                    v * FactorScalar::adjoint(s)
+                }
+            }));
+        }
+        let sector = region.coupled();
+        let got_values = &eigh
+            .eigenvalues
+            .iter()
+            .find(|e| e.sector == sector)
+            .unwrap()
+            .values;
+        let want_values = order.iter().map(|&i| values[i]).collect::<Vec<_>>();
+        assert_eq!(
+            got_values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            want_values.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            "sector {sector:?} values"
+        );
+        let target = vector_regions
+            .iter()
+            .find(|r| r.coupled() == sector)
+            .unwrap();
+        let got = &eigh.v.data()[target.range()];
+        for (index, (&g, &w)) in got.iter().zip(&expected).enumerate() {
+            let (g, w) = (g.widen_complex(), w.widen_complex());
+            assert_eq!(
+                (g.re.to_bits(), g.im.to_bits()),
+                (w.re.to_bits(), w.im.to_bits()),
+                "sector {sector:?} entry {index}: {g} != {w}"
+            );
+        }
+    }
+    assert!(degenerate, "the fixture has a degenerate spectrum");
+}
+
+/// `data` with its first coupled sector's block replaced by `e^{i(t_r - t_c)}`
+/// through `make`.
+fn with_degenerate_first_sector<D: Copy>(
+    tensor: &TestTensor<f64>,
+    mut data: Vec<D>,
+    make: impl Fn(Complex64) -> D,
+) -> Vec<D> {
+    let regions = tensor
+        .structure()
+        .coupled_sector_regions(2)
+        .unwrap()
+        .unwrap();
+    let region = regions.iter().next().unwrap();
+    let n = region.rows();
+    let t = |j: usize| 0.7 * j as f64;
+    for (index, value) in data[region.range()].iter_mut().enumerate() {
+        *value = make(Complex64::from_polar(1.0, t(index % n) - t(index / n)));
+    }
+    data
+}
+
+#[test]
+fn eigh_f64_is_solve_reorder_then_gauge() {
+    let real = hermitian_test_tensor(
+        &ZNFusionRule::new(2).unwrap(),
+        &[SectorId::new(0), SectorId::new(1)],
+    );
+    let data = with_degenerate_first_sector(&real, real.data().to_vec(), |z| z.re);
+    let tensor =
+        TestTensor::<f64>::from_vec_with_fusion_space(data, real.fusion_space().clone()).unwrap();
+    assert_eigh_is_solve_reorder_then_gauge(
+        &tensor,
+        |data, shape, strides| {
+            DenseRead::F64(symtn_dense::DenseView::new(data, shape, strides, 0).unwrap())
+        },
+        |tensor| tensor.as_f64_slice().unwrap().to_vec(),
+    );
+}
+
+#[test]
+fn eigh_c64_is_solve_reorder_then_gauge() {
+    // A complex Hermitian input: the real fixture plus `i (K - K^T)` per
+    // coupled sector.
+    let real = hermitian_test_tensor(
+        &ZNFusionRule::new(2).unwrap(),
+        &[SectorId::new(0), SectorId::new(1)],
+    );
+    let mut data = real
+        .data()
+        .iter()
+        .map(|&value| Complex64::new(value, 0.0))
+        .collect::<Vec<_>>();
+    for region in real
+        .structure()
+        .coupled_sector_regions(2)
+        .unwrap()
+        .unwrap()
+        .iter()
+    {
+        let n = region.rows();
+        let block = &mut data[region.range()];
+        let k = |i: usize, j: usize| ((3 * i + 5 * j) % 7) as f64 * 0.25;
+        for col in 0..n {
+            for row in 0..n {
+                block[row + n * col].im = k(row, col) - k(col, row);
+            }
+        }
+    }
+    let data = with_degenerate_first_sector(&real, data, |z| z);
+    let tensor =
+        TestTensor::<Complex64>::from_vec_with_fusion_space(data, real.fusion_space().clone())
+            .unwrap();
+    assert_eigh_is_solve_reorder_then_gauge(
+        &tensor,
+        |data, shape, strides| {
+            DenseRead::C64(symtn_dense::DenseView::new(data, shape, strides, 0).unwrap())
+        },
+        |tensor| tensor.as_c64_slice().unwrap().to_vec(),
+    );
 }

@@ -1987,9 +1987,8 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
         let mut remaining = 0;
         jobs(&mut |job| {
             remaining += 1;
-            let gauged = job.gauge.is_some();
             if let Err(error) =
-                needs_of::<F>(job.input, job.dest.placement(), gauged, exec, &mut needs)
+                needs_of::<F>(job.input, job.dest.placement(), job.gauge, exec, &mut needs)
             {
                 job.sizing = Some(error);
             }
@@ -2354,14 +2353,14 @@ pub(crate) mod owners {
 fn needs_of<F: FactorInto>(
     input: DenseRead<'_>,
     placement: FactorPlacement,
-    gauged: bool,
+    gauge: Option<factor_gauge::Kind>,
     exec: &Exec<'_>,
     needs: &mut Needs,
 ) -> Result<(), DenseError> {
     fn of<F: FactorInto, T: Scalar>(
         shape: &[usize],
         placement: FactorPlacement,
-        gauged: bool,
+        gauge: Option<factor_gauge::Kind>,
         exec: &Exec<'_>,
         slot: usize,
         needs: &mut Needs,
@@ -2377,11 +2376,7 @@ fn needs_of<F: FactorInto>(
         let bytes = F::workspace::<T>([*m, *n], items, exec)
             .map_err(|err| F::provider_failure(err, shape))?;
         needs.bytes = needs.bytes.max(bytes);
-        let gauge = if gauged {
-            factor_gauge::multipliers_len(*m, *n)
-        } else {
-            0
-        };
+        let gauge = gauge.map_or(0, |kind| factor_gauge::multipliers_len(kind, *m, *n));
         needs.typed[slot] =
             needs.typed[slot].max(F::scratch_len::<T>([*m, *n], items, placement) + gauge);
         needs.spectrum[slot] = needs.spectrum[slot].max(F::spectrum_len([*m, *n], items));
@@ -2389,10 +2384,10 @@ fn needs_of<F: FactorInto>(
         Ok(())
     }
     match input {
-        DenseRead::F32(view) => of::<F, f32>(view.shape(), placement, gauged, exec, 0, needs),
-        DenseRead::F64(view) => of::<F, f64>(view.shape(), placement, gauged, exec, 1, needs),
-        DenseRead::C32(view) => of::<F, Complex32>(view.shape(), placement, gauged, exec, 2, needs),
-        DenseRead::C64(view) => of::<F, Complex64>(view.shape(), placement, gauged, exec, 3, needs),
+        DenseRead::F32(view) => of::<F, f32>(view.shape(), placement, gauge, exec, 0, needs),
+        DenseRead::F64(view) => of::<F, f64>(view.shape(), placement, gauge, exec, 1, needs),
+        DenseRead::C32(view) => of::<F, Complex32>(view.shape(), placement, gauge, exec, 2, needs),
+        DenseRead::C64(view) => of::<F, Complex64>(view.shape(), placement, gauge, exec, 3, needs),
         _ => Ok(()),
     }
 }
