@@ -5,20 +5,20 @@ use num_complex::{Complex32, Complex64};
 
 #[cfg(feature = "tenferro")]
 mod block_gemm;
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 mod block_qr;
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 mod block_svd;
 #[allow(unsafe_code)]
 #[path = "../../../tests/support/counting_alloc.rs"]
 pub(crate) mod counting_alloc;
 mod dot;
 mod executor;
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 mod factor_gauge;
 #[cfg(feature = "tenferro")]
 mod factor_into;
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 mod factor_properties;
 mod fresh;
 #[cfg(feature = "tenferro")]
@@ -354,7 +354,7 @@ fn diag_c64_from_real(values: &[f64]) -> Vec<Complex64> {
     }
     out
 }
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 fn assert_values_only_for_compiled_cpu_provider() {
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();

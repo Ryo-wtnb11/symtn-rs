@@ -543,17 +543,10 @@ impl Default for DefaultDenseExecutor {
 
 impl DenseExecutor for DefaultDenseExecutor {
     fn supports_svd_full(&self) -> bool {
-        #[cfg(feature = "cpu-faer")]
-        {
-            // The faer provider factorizes the full matrices natively (its
-            // `SvdFull` batch on the lanes), so it never reaches the
-            // `[U1 | I]` QR completion.
-            true
-        }
-        #[cfg(not(feature = "cpu-faer"))]
-        {
-            false
-        }
+        // The faer provider factorizes the full matrices natively (its
+        // `SvdFull` batch on the lanes), so it never reaches the
+        // `[U1 | I]` QR completion.
+        true
     }
 
     fn svd_full_owned(
@@ -606,7 +599,7 @@ impl DenseExecutor for DefaultDenseExecutor {
             }
         }
         .map_err(|err| tenferro_error("svd_full_owned", err))?;
-        #[cfg(all(test, feature = "cpu-faer"))]
+        #[cfg(test)]
         {
             fn slice_ptr<T: tenferro_tensor::TensorScalar>(
                 input: &tenferro_tensor::Tensor,
@@ -695,8 +688,7 @@ impl DenseExecutor for DefaultDenseExecutor {
     }
 
     // The native provider's factorizations run the blocks on the lane driver
-    // (`block_kernel::factor`); a build without `cpu-faer` runs them one
-    // after another (`factorize_batch_serial`).
+    // (`block_kernel::factor`).
     fn factorize_batch(
         &mut self,
         engine: &mut dyn Engine,
@@ -708,60 +700,11 @@ impl DenseExecutor for DefaultDenseExecutor {
         if inputs.is_empty() {
             return Ok(());
         }
-        #[cfg(feature = "cpu-faer")]
-        return crate::block_kernel::factor::factorize(engine, op, inputs, sink);
-        #[cfg(not(feature = "cpu-faer"))]
-        {
-            if matches!(
-                op,
-                crate::DenseFactorization::QrFull | crate::DenseFactorization::QrNull
-            ) {
-                // Without `cpu-faer`: the executor default's `[X I]` augmentation
-                // through this executor's own `qr_into`, one input after
-                // another.
-                let null = op == crate::DenseFactorization::QrNull;
-                for (index, &input) in inputs.iter().enumerate() {
-                    let outcome = crate::executor::full_qr_by_qr_into(self, engine, input, null);
-                    sink(index, outcome)?;
-                }
-                return Ok(());
-            }
-            if op == crate::DenseFactorization::SvdFull {
-                // Without `cpu-faer`: the executor default's per-matrix
-                // `svd_full_owned`, one input after another.
-                for (index, &input) in inputs.iter().enumerate() {
-                    let outcome = crate::executor::full_svd_by_entries(self, engine, input);
-                    sink(index, outcome)?;
-                }
-                return Ok(());
-            }
-            factorize_batch_serial(engine, op, inputs, sink)
-        }
-    }
-
-    // Without `cpu-faer`, the trait default's routes (the owned
-    // `factorize_batch`, and the polar and exponential composites of
-    // per-matrix calls).
-    #[cfg(not(feature = "cpu-faer"))]
-    fn factorize_batch_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        op: crate::DenseFactorization,
-        inputs: &[DenseRead<'_>],
-        dests: &mut [crate::FactorDest<'_>],
-        sink: &mut dyn FnMut(
-            usize,
-            &mut crate::FactorDest<'_>,
-            Result<(), crate::FactorFailure>,
-        ) -> Result<(), DenseError>,
-    ) -> Result<(), DenseError> {
-        crate::factor_dest::validate(op, inputs, dests)?;
-        crate::factor_dest::factorize_batch_into_validated(self, engine, op, inputs, dests, sink)
+        crate::block_kernel::factor::factorize(engine, op, inputs, sink)
     }
 
     // The native provider writes each block's factors into its destination
     // on the lanes.
-    #[cfg(feature = "cpu-faer")]
     fn factorize_batch_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -783,7 +726,6 @@ impl DenseExecutor for DefaultDenseExecutor {
 
     // The native provider solves the valid compact rank-two systems on the
     // lanes.
-    #[cfg(feature = "cpu-faer")]
     fn solve_batch_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -1322,97 +1264,4 @@ pub(crate) fn eig_read(
             .map(DenseTensor::from_tenferro)
             .collect()
     })
-}
-
-/// A batch of per-matrix factorizations under one engine lock: the
-/// per-matrix calls the per-call entries make, in the same order, each
-/// input's outcome delivered to `sink` before the next input is solved.
-#[cfg(not(feature = "cpu-faer"))]
-fn factorize_batch_serial(
-    engine: &mut dyn Engine,
-    op: crate::DenseFactorization,
-    inputs: &[DenseRead<'_>],
-    sink: &mut dyn FnMut(usize, Result<Vec<DenseTensor>, DenseError>) -> Result<(), DenseError>,
-) -> Result<(), DenseError> {
-    use crate::DenseFactorization;
-    let entry = match op {
-        DenseFactorization::Svd => "svd_read",
-        DenseFactorization::Qr => "qr_read",
-        DenseFactorization::Eigh => "eigh_read",
-        DenseFactorization::EighVals => "eigh_values",
-        DenseFactorization::SvdVals => "svd_values",
-        DenseFactorization::Eig => "eig_read",
-        DenseFactorization::EigVals => "eig_values",
-        DenseFactorization::Lq => "qr_read",
-        DenseFactorization::QrFull | DenseFactorization::QrNull => {
-            unreachable!("full QR and its null basis run through `qr_into` (`factorize_batch`)")
-        }
-        DenseFactorization::SvdFull => {
-            unreachable!("full SVD runs through `svd_full_owned` (`factorize_batch`)")
-        }
-        DenseFactorization::LeftPolar
-        | DenseFactorization::RightPolar
-        | DenseFactorization::ExpViaEigh
-        | DenseFactorization::Inv => {
-            unreachable!("`factorize_batch` refuses the destination-only ops")
-        }
-    };
-    let mut lq = crate::executor::AdjointQrLq::for_inputs(inputs);
-    let solve =
-        |exec: &mut dyn Engine, input: DenseRead<'_>| -> Result<Vec<DenseTensor>, DenseError> {
-            let input = TensorRead::from_view(tenferro_view(input)?);
-            let tensors = match op {
-                DenseFactorization::Svd => input.svd(exec).map(|svd| vec![svd.u, svd.s, svd.vh]),
-                // LQ reaches this only with its staged adjoint (below); full
-                // QR never reaches it (see `entry`).
-                DenseFactorization::Qr
-                | DenseFactorization::Lq
-                | DenseFactorization::QrFull
-                | DenseFactorization::QrNull => input.qr(exec).map(|qr| vec![qr.q, qr.r]),
-                DenseFactorization::SvdFull => {
-                    unreachable!("full SVD never reaches the serial entries (see `entry`)")
-                }
-                DenseFactorization::LeftPolar
-                | DenseFactorization::RightPolar
-                | DenseFactorization::ExpViaEigh
-                | DenseFactorization::Inv => {
-                    unreachable!("`factorize_batch` refuses the destination-only ops")
-                }
-                DenseFactorization::Eigh => {
-                    input.eigh(exec).map(|eigh| vec![eigh.values, eigh.vectors])
-                }
-                DenseFactorization::EighVals => input.eigvalsh(exec).map(|w| vec![w]),
-                DenseFactorization::SvdVals => input.svdvals(exec).map(|s| vec![s]),
-                DenseFactorization::Eig => input.eig(exec).map(|eig| vec![eig.values, eig.vectors]),
-                // The per-matrix `eig_vals` route: a contiguity pre-pass, then
-                // the owned values call.
-                DenseFactorization::EigVals => exec
-                    .to_contiguous_read(input)
-                    .and_then(|owned| owned.eigvals(exec))
-                    .map(|w| vec![w]),
-            }
-            .map_err(|err| tenferro_error(entry, err))?;
-            tensors
-                .into_iter()
-                .map(DenseTensor::from_tenferro)
-                .collect()
-        };
-    with_cpu_linalg(engine, entry, |exec| {
-        let mut run = || -> Result<(), DenseError> {
-            for (index, &input) in inputs.iter().enumerate() {
-                // LQ as the executor default runs it: QR of the staged
-                // adjoint.
-                let outcome = match op {
-                    DenseFactorization::Lq => {
-                        lq.factor(input, |adjoint| solve(&mut *exec, adjoint))
-                    }
-                    _ => solve(&mut *exec, input),
-                };
-                sink(index, outcome)?;
-            }
-            Ok(())
-        };
-        Ok(run())
-    })
-    .map_err(|err| tenferro_error(entry, err))?
 }
