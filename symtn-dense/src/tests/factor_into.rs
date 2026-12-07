@@ -873,7 +873,7 @@ mod native {
     /// for every scalar, op, and the adjoint placement. A polar or
     /// exponential job's products allocate nothing either where tcontract has its native GEMM
     /// kernels; elsewhere faer may allocate a packing buffer per product
-    /// (tcontract-rs#162), which is the dependency's, not a symtn owner.
+    /// (tensor4all/faer#402), which is the dependency's, not a symtn owner.
     fn owners_do_not_grow<T: Elem>() {
         let cases = [
             (DenseFactorization::Qr, FactorPlacement::AsComputed),

@@ -9,17 +9,14 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/Ryo-wtnb11/symtn-rs"
 
 [workspace.dependencies]
-strided-kernel = { version = "0.15.0", features = ["parallel"] }
+strided-kernel = { version = "0.18.0", features = ["parallel"] }
 
-# Why: tenferro-rs main (0.13.0) and threadteam main are ahead of their
-# crates.io releases. One git revision each keeps one tenferro build and one
-# threadteam crate (so one `Exec` type) for every crate in the graph.
+# Why: threadteam's two-level wide sections (threadteam-rs#99) are released
+# only in 0.7.0, while tenferro, tcontract, tlinalg, strided and
+# fusion-symbols all require threadteam ^0.6. This 0.6-line revision carries
+# them, and one revision keeps one threadteam crate (so one `Exec` type) in the
+# graph. Drop it when the ecosystem moves to threadteam 0.7.
 [patch.crates-io]
-tenferro-cpu = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
-tenferro-gpu = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
-tenferro-linalg = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
-tenferro-runtime = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
-tenferro-tensor = { git = "https://github.com/tensor4all/tenferro-rs", rev = "57a6f31f308adcf4fad78cb705fbc0083be31b13" }
 threadteam = { git = "https://github.com/tensor4all/threadteam-rs", rev = "218dfad62f7d3758676693671eb28cc51f7e215c" }
 
 [profile.dev]
