@@ -415,47 +415,6 @@ where
     Ok(EighFullDyn { v, eigenvalues })
 }
 
-pub(crate) fn eigenvector_gauge<D: FactorScalar>(
-    vectors: &mut [D],
-    rows: usize,
-    leading: usize,
-    cols: usize,
-) {
-    for j in 0..cols {
-        let (phase, needs_scaling) = phase_of_largest_abs_col(vectors, rows, leading, j);
-        if needs_scaling {
-            scale_col(vectors, rows, leading, j, FactorScalar::adjoint(phase));
-        }
-    }
-}
-
-pub(super) fn phase_of_largest_abs_col<D: FactorScalar>(
-    data: &[D],
-    rows: usize,
-    leading: usize,
-    col: usize,
-) -> (D, bool) {
-    let mut best = Complex64::new(0.0, 0.0);
-    let mut best_norm_sqr = 0.0;
-    for row in 0..rows {
-        let value = data[row + leading * col].widen_complex();
-        let norm_sqr = value.norm_sqr();
-        if best_norm_sqr < norm_sqr {
-            best = value;
-            best_norm_sqr = norm_sqr;
-        }
-    }
-    unit_phase(best, best_norm_sqr)
-}
-
-pub(super) fn unit_phase<D: FactorScalar>(value: Complex64, norm_sqr: f64) -> (D, bool) {
-    if norm_sqr == 0.0 || (value.im == 0.0 && value.re >= 0.0) {
-        (D::from_real(1.0), false)
-    } else {
-        (D::from_complex64(value / norm_sqr.sqrt()), true)
-    }
-}
-
 #[cfg(test)]
 /// Full general eigendecomposition `t = V * D * V^-1` (MatrixAlgebraKit
 /// `eig_full`): always complex, requires an endomorphism. Bond states are
@@ -929,10 +888,15 @@ impl<D: FactorScalar> EighScratch<D> {
     }
 }
 
-/// Orders one solved sector: validates the solver's `real_values`, reorders
-/// the `n x n` eigenvectors to [`ascending_eigh_order`] (only when the
-/// solver's order is not already ascending) and phase-gauges them. Returns
-/// whether `scratch.order` holds a reordering.
+/// Orders one solved sector: validates the solver's `real_values` and
+/// reorders the `n x n` eigenvectors to [`ascending_eigh_order`] (only when
+/// the solver's order is not already ascending: tlinalg's and every
+/// LAPACK-family solver's is, so this is an O(n) check). Returns whether
+/// `scratch.order` holds a reordering.
+///
+/// The phase gauge is not applied here: each column's phase depends only on
+/// that column, so it commutes with the reorder and runs where the sector was
+/// solved ([`FactorGauge::LargestInLeft`]).
 #[inline]
 fn order_eigh_sector<D: FactorScalar>(
     real_values: &[f64],
@@ -953,7 +917,6 @@ fn order_eigh_sector<D: FactorScalar>(
     if reordered {
         reorder_columns_in_place(vectors, n, order, visited, column);
     }
-    eigenvector_gauge(vectors, n, n, n);
     Ok(reordered)
 }
 
@@ -961,8 +924,9 @@ fn order_eigh_sector<D: FactorScalar>(
 /// `blocks` (`(data, n, n)`) as one executor batch writing each sector's
 /// eigenvectors into its `n x n` destination `vectors[i]`: `stage`
 /// receives, in sector order, each sector's values in
-/// [`ascending_eigh_order`] and its eigenvectors, reordered in place to
-/// match and phase-gauged ([`order_eigh_sector`]). Either failure of a
+/// [`ascending_eigh_order`] and its eigenvectors, phase-gauged by the
+/// executor where the sector was solved ([`FactorGauge::LargestInLeft`]) and
+/// reordered in place to match ([`order_eigh_sector`]). Either failure of a
 /// sector stops the batch.
 fn eigh_sectors_staged<E, D>(
     engine: &mut dyn Engine,
@@ -996,7 +960,8 @@ where
                     None,
                 ],
                 FactorPlacement::AsComputed,
-            ))
+            )
+            .with_gauge(FactorGauge::LargestInLeft))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
     factorize_batch_into_staged(
@@ -1028,8 +993,9 @@ where
 /// One sector of [`eigh_sectors_staged`] for a prepared caller: the ascending values land in
 /// `values` (length `n`) and the ordered, gauge-fixed eigenvectors
 /// (column-major `n x n`) are returned in the solver's own output buffer for
-/// the caller to place. Same solver, order and gauge as eager, and no
-/// allocation beyond the executor's outputs. The input must already be
+/// the caller to place. Same solver, order and gauge as eager (the gauge
+/// through [`symtn_dense::gauge_eigenvectors`], the rule eager's executor
+/// applies), and no allocation beyond the executor's outputs. The input must already be
 /// admitted (endomorphism stacking, finite, Hermitian).
 ///
 /// Why not the executor's `eigh_into`: its default copies the owned outputs
@@ -1063,6 +1029,7 @@ where
         } else {
             values.copy_from_slice(&real);
         }
+        gauge_eigenvectors(&mut vectors, n)?;
         Ok(vectors)
     })();
     scratch.real = real;
@@ -1145,10 +1112,17 @@ where
                     &mut sorted_vectors[position * n..(position + 1) * n],
                 );
             }
-            eigenvector_gauge(&mut sorted_vectors, n, n, n);
+            gauge_eigenvectors(&mut sorted_vectors, n)?;
             stage(index, sorted_values, sorted_vectors)
         },
     )
+}
+
+/// [`symtn_dense::gauge_eigenvectors`] of the compact column-major `n x n`
+/// `vectors`: MatrixAlgebraKit `gaugefix!(eigh_full!)` / `gaugefix!(eig_full!)`.
+fn gauge_eigenvectors<D: FactorScalar>(vectors: &mut [D], n: usize) -> Result<(), OperationError> {
+    symtn_dense::gauge_eigenvectors(&mut dest_write(vectors, &matrix_layout(n, n))?)
+        .map_err(OperationError::Dense)
 }
 
 /// Writes `source / ‖source‖₂` into `dest`: LAPACK `geev`'s unit 2-norm

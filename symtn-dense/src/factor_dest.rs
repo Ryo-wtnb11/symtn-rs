@@ -47,7 +47,9 @@ pub enum FactorGauge {
     /// Compact and full SVD: the first largest-magnitude entry of each `U`
     /// column made real non-negative, `U_j -> U_j conj(s)`,
     /// `Vh_j -> s Vh_j`; full SVD's `Vh` rows past `U`'s columns use their
-    /// own first largest entry (`Vh_j -> conj(s) Vh_j`).
+    /// own first largest entry (`Vh_j -> conj(s) Vh_j`). Eigh: the same
+    /// rule on each eigenvector column, `V_j -> V_j conj(s)`; a zero column
+    /// is kept.
     LargestInLeft,
     /// Compact SVD: the first largest-magnitude entry of each `Vh` row made
     /// real non-negative, `Vh_j -> conj(s) Vh_j`, `U_j -> U_j s`.
@@ -275,7 +277,7 @@ fn check_shape(actual: &[usize], head: &[usize], batch: &[usize]) -> Result<(), 
 
 /// Checks that a view of `shape` is compact column-major, returning its
 /// element count.
-fn check_compact(shape: &[usize], strides: &[usize]) -> Result<usize, DenseError> {
+pub(crate) fn check_compact(shape: &[usize], strides: &[usize]) -> Result<usize, DenseError> {
     let len = shape
         .iter()
         .try_fold(1usize, |acc, &dim| acc.checked_mul(dim))

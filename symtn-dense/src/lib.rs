@@ -74,6 +74,8 @@ pub use executor::{
 pub use factor_dest::{finite_eigenvalues, EIGH_EIGENVALUE_CHECK};
 pub use factor_dest::{FactorDest, FactorFailure, FactorGauge, FactorPlacement};
 #[doc(hidden)]
+pub use factor_gauge::gauge_eigenvectors;
+#[doc(hidden)]
 pub use fresh::DenseFreshSegments;
 pub use scalar::DenseScalar;
 pub use tensor::DenseTensor;

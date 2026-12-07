@@ -487,6 +487,7 @@ pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn 
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::strided_batch_runs(&[symtn_dense::DenseGemmBatchJob]) -> alloc::vec::Vec<usize>
 pub fn symtn_dense::strided_batch_runs_into(&[symtn_dense::DenseGemmBatchJob], &mut alloc::vec::Vec<usize>)
 pub type symtn_dense::DenseLinalgScopeBody<'a> = (dyn core::ops::function::FnMut(&mut dyn symtn_dense::DenseExecutor, &mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<(), symtn_dense::DenseError> + core::marker::Send + 'a)
