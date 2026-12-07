@@ -147,7 +147,10 @@ the widths a unit of work's stages take on a place and its time there, in
 the model's own unit. Each model stays with its owner: a block's grant is
 its provider's (tcontract's `Plan::execution_width` for a GEMM, tlinalg's
 public width rule for a factorization), and the placement's search stays
-in the lanes. A block's model is a provider query on its lane context, so
+in the lanes. The movement width below is a `CostModel` of the same
+interface: its grant is the candidate argmin over its `f64` phase time,
+while the forced policy and the uncalibrated fallback are answered before a
+phase is priced. A block's model is a provider query on its lane context, so
 the block kernels, the lanes' slot count and the gauge sweep's width
 (threadteam's `width_for` over the engine work model) still read that
 context's budget, team, batch policy and work model directly.

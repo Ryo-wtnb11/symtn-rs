@@ -3,6 +3,38 @@ use super::calibrate::{
 };
 use super::*;
 use std::cell::Cell;
+use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
+
+/// An `Auto` team engine's place of `budget` slots; the movement model reads
+/// only its budget.
+fn place(budget: usize) -> Place<'static> {
+    let row = WidthCosts::flat(Duration::ZERO);
+    Place::Engine {
+        budget,
+        team: true,
+        strategy: tenferro_cpu::CpuBatchStrategy::Auto,
+        row: DispatchCosts::new(row, row, row),
+    }
+}
+
+/// The movement width of one phase on `p` slots.
+fn choose(
+    p: usize,
+    jobs: usize,
+    traffic: f64,
+    phase: impl Fn(usize) -> f64,
+    dispatch: impl Fn(usize) -> f64,
+    bandwidth: impl Fn(usize) -> f64,
+) -> usize {
+    MovementPhase {
+        jobs,
+        traffic,
+        phase,
+        dispatch,
+        bandwidth,
+    }
+    .grant(place(p), p)[0]
+}
 
 /// Purpose: tied candidates retain the smaller width; a strict improvement changes it.
 #[test]
@@ -61,7 +93,7 @@ fn memo_key(constants: &Constants) -> DecisionKey {
 
 fn direct_phase_width(phase: &Summary, constants: &Constants, key: DecisionKey) -> usize {
     width_with(
-        key.budget,
+        place(key.budget),
         constants,
         key.bytes,
         phase.prefix.len(),
@@ -1016,7 +1048,6 @@ fn a_view_takes_the_token_built_decision_of_its_key() {
 #[test]
 fn a_cheaper_view_never_suppresses_a_fork() {
     use crate::kernel_adapter::sealed::GateKeys;
-    use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
     let mut seed = 47u64;
     let mut next = || {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
