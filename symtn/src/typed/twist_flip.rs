@@ -36,14 +36,15 @@ where
     /// own scale: for every provider the device admits (`Scalar = f64`) a
     /// ribbon twist is a real sign, never zero, so the descriptor cannot let
     /// CUDA skip a source read: NaN and real infinities propagate as on Host.
-    /// An infinite *complex* entry instead becomes NaN in both components,
-    /// because the device always multiplies where Host copies a factor-1 block
-    /// (the deviation `cuda_region_axpby` discloses); `f64` and every
-    /// finite payload are exact. No θ table is uploaded. An eager call keeps
-    /// no device state between calls, so every call transfers the zero output
-    /// initialisation (one H2D of the output bytes) and the region's
-    /// one-element `1` template (one H2D of one element): two H2D, two device
-    /// allocations, no download, and one strided move per non-empty block. Residual: a whole-buffer bitwise device copy followed
+    /// A factor-1 block is a bit-exact copy, as on Host; under a factor -1 an
+    /// infinite *complex* entry can gain a NaN component through the device
+    /// multiply (the deviation `cuda_region_axpby` discloses); `f64` and
+    /// every finite payload are exact. No θ table is uploaded. An eager call
+    /// keeps no device state between calls, so every call transfers the zero
+    /// output initialisation (one H2D of the output bytes) and, when some
+    /// block's factor is not 1, the region's one-element `1` template (one H2D
+    /// of one element): at most two H2D and two device allocations, no
+    /// download, and one strided move per non-empty block. Residual: a whole-buffer bitwise device copy followed
     /// by in-place per-block scaling would submit fewer kernels, but Tenferro
     /// has no in-place strided scale (`cuda_region_axpby` cannot alias its
     /// source and destination), so it is not expressible.

@@ -349,8 +349,8 @@ where
     }
 
     /// `beta = 0` never reads the destination, and a zero `alpha` does not
-    /// read `x` (the destination becomes `beta * destination` through a
-    /// zero-source move).
+    /// read `x` (the destination becomes `beta * destination`, a zero fill
+    /// for `beta = 0`).
     fn axpby_into(
         engine: &mut dyn Engine,
         _: ExecToken,

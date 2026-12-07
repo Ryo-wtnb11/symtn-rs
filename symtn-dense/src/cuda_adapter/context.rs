@@ -1,16 +1,18 @@
 use super::*;
 
 /// The device operands a region call needs but never varies: the ones
-/// template, whose first element is the one-element coefficient of an unscaled move
-/// and whose packed prefix a trace contracts its diagonal against, and the
-/// zero template read as the packed source of a region fill, plus the scaled
-/// template a trace with a non-unit scale contracts its diagonal against.
+/// template, whose first element is the one-element coefficient of an unscaled
+/// contraction-route move and whose packed prefix a trace contracts its
+/// diagonal against, and the zero template, whose first element a zero fill
+/// copies through zero strides and whose packed prefix a `beta` scaling reads,
+/// plus the scaled template a trace with a non-unit scale contracts its
+/// diagonal against.
 ///
 /// One pair per payload dtype, created on first use of that dtype rather than
 /// at [`CudaDenseContext::warm_up`], so the warm-up's documented fixed cost
 /// and its counter deltas are unchanged. Each template grows monotonically to
 /// the longest region it has served; it is bounded by the largest single
-/// region (fill, or traced extent `prod t_k`) a caller has submitted, not by
+/// region (scaled region, or traced extent `prod t_k`) a caller has submitted, not by
 /// the number of calls.
 ///
 /// The operands are payload-typed, so the slot is keyed by the dtype
@@ -306,18 +308,19 @@ impl<'e> CudaDenseContext<'e> {
 
     /// Sizes this dtype's zero template for `len` elements up front.
     ///
-    /// [`cuda_region_zero`] grows the template to the fill it is given, so a
+    /// A [`cuda_region_scale`] with a `beta` other than 0 and 1 reads the
+    /// template packed over its region and grows it to that length, so a
     /// caller that visits `k` regions in ascending size pays `k` uploads for
-    /// what is one buffer. A caller that knows its largest region — a device
-    /// transform knows the largest inactive destination layout of its
+    /// what is one buffer. A caller that knows its largest scaled region — a
+    /// device transform knows the largest inactive destination layout of its
     /// structure on the host, before any replay — reserves once here and pays
-    /// none. It never shrinks an already longer template.
+    /// none. A zero fill ([`cuda_region_zero`]) and an exact-zero coefficient
+    /// read only the first element, so `len = 1` serves them. It never
+    /// shrinks an already longer template.
     ///
     /// The bytes it pins stay resident until [`Self::release_scalar_operands`]
     /// or the context is dropped, and are reported by
-    /// [`Self::scalar_operand_bytes`]. It is the only device zero source:
-    /// Tenferro's `Engine` surface has no fill of an existing `TensorWrite`
-    /// region, so a zero is a region move from this template.
+    /// [`Self::scalar_operand_bytes`].
     pub fn reserve_zero_template<D: CudaScalar>(&mut self, len: usize) -> Result<(), DenseError> {
         if len == 0 {
             return Ok(());

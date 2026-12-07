@@ -19,9 +19,9 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
-    cuda_region_axpby, cuda_region_zero, cuda_transfer_stats, reset_cuda_transfer_stats,
-    CudaDenseContext, CudaDenseStorage, CudaRegion, CudaRegionBeta, CudaRegionCoefficient,
-    CudaScalar, DenseError,
+    cuda_region_axpby, cuda_region_scale, cuda_region_zero, cuda_transfer_stats,
+    reset_cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaRegion, CudaRegionBeta,
+    CudaRegionCoefficient, CudaScalar, DenseError,
 };
 
 /// Payload dtypes under test, with the host arithmetic their oracle needs.
@@ -484,11 +484,10 @@ fn overwrite_is_independent_of_a_nan_poisoned_destination() {
     poisoned_destination_case::<Complex64>(&mut ctx);
 }
 
-/// Non-finite payloads are accepted and propagated, never erased: the
-/// structural coefficient is a data operand, so an infinity stays non-finite
-/// through a coefficient of 1, and a real infinity keeps its value. Which
-/// non-finite value a complex infinity becomes (the backend multiplies where
-/// the host copies) is the dense backend's arithmetic, not asserted here.
+/// Non-finite payloads are accepted and propagated, never erased: an
+/// infinity stays non-finite through a coefficient of 1, and a real infinity
+/// keeps its value. The bit-exact contract of the unscaled copy is pinned by
+/// the tree-transform tests.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn non_finite_payloads_are_accepted_and_propagated() {
@@ -597,14 +596,16 @@ fn the_context_zero_template_overwrites_exactly_its_region() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn the_zero_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
+fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
 
-    // First fill of this dtype: the `1` operand and a 16-element template.
+    // A `beta` other than 0 and 1 reads the zero template packed over its
+    // region. First scaling of this dtype: the `1` operand and a 16-element
+    // template.
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[4, 4], &[1, 4], 0)).expect("first");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[4, 4], &[1, 4], 0), 2.0).expect("first");
     let first = cuda_transfer_stats();
     assert_eq!(first.h2d_calls, 2, "ones plus the zero template");
     assert_eq!(first.d2h_calls, 0);
@@ -612,15 +613,18 @@ fn the_zero_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     // A shorter region is a prefix of the same template, and the `1` operand
     // is already resident: no transfer at all.
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 16)).expect("shorter");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 16), 2.0)
+        .expect("shorter");
     assert_eq!(cuda_transfer_stats().h2d_calls, 0);
 
     // A longer region replaces the template exactly once.
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32)).expect("longer");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
+        .expect("longer");
     assert_eq!(cuda_transfer_stats().h2d_calls, 1);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32)).expect("again");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
+        .expect("again");
     assert_eq!(cuda_transfer_stats().h2d_calls, 0);
 
     // Every *other* dtype has its own pair, and taking one does not disturb
@@ -631,15 +635,17 @@ fn the_zero_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     // throughout.
     let mut single_dst = upload::<f32>(&ctx, &[1.0f32; 64]);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f32>(&mut ctx, &mut single_dst, &region(&[4, 4], &[1, 4], 0)).expect("f32");
+    cuda_region_scale::<f32>(&mut ctx, &mut single_dst, &region(&[4, 4], &[1, 4], 0), 2.0)
+        .expect("f32");
     assert_eq!(cuda_transfer_stats().h2d_calls, 2, "f32 owns its own pair");
 
     let mut single_complex_dst = upload::<Complex32>(&ctx, &[Complex32::new(1.0, 1.0); 64]);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<Complex32>(
+    cuda_region_scale::<Complex32>(
         &mut ctx,
         &mut single_complex_dst,
         &region(&[4, 4], &[1, 4], 0),
+        Complex32::new(2.0, 0.0),
     )
     .expect("Complex32");
     assert_eq!(
@@ -650,11 +656,17 @@ fn the_zero_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
 
     let mut complex_dst = upload::<Complex64>(&ctx, &[Complex64::new(1.0, 1.0); 64]);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<Complex64>(&mut ctx, &mut complex_dst, &region(&[4, 4], &[1, 4], 0))
-        .expect("complex");
+    cuda_region_scale::<Complex64>(
+        &mut ctx,
+        &mut complex_dst,
+        &region(&[4, 4], &[1, 4], 0),
+        Complex64::new(2.0, 0.0),
+    )
+    .expect("complex");
     assert_eq!(cuda_transfer_stats().h2d_calls, 2);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32)).expect("f64 again");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
+        .expect("f64 again");
     assert_eq!(cuda_transfer_stats().h2d_calls, 0);
     reset_cuda_transfer_stats();
 
@@ -667,6 +679,34 @@ fn the_zero_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     assert_eq!(ctx.scalar_operand_bytes(), expected_bytes);
     ctx.release_scalar_operands();
     assert_eq!(ctx.scalar_operand_bytes(), 0);
+}
+
+/// Purpose: a zero fill reads one resident zero through zero strides, so it
+/// uploads that element once per dtype and nothing for any later region,
+/// whatever its length, and is one copy rather than a contraction.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_zero_fill_uploads_one_element_once_whatever_the_region_length() {
+    let mut engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
+
+    reset_cuda_transfer_stats();
+    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0)).expect("first");
+    assert_eq!(cuda_transfer_stats().h2d_calls, 1, "the one-element zero");
+    assert_eq!(ctx.scalar_operand_bytes(), std::mem::size_of::<f64>());
+
+    reset_cuda_transfer_stats();
+    let fills = [[8usize, 4], [2, 2], [4, 8]];
+    for dims in fills {
+        cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&dims, &[1, 8], 0)).expect("fill");
+    }
+    let stats = cuda_transfer_stats();
+    assert_eq!(stats.h2d_calls, 0, "{stats:?}");
+    assert_eq!(stats.gemm_calls, 0, "{stats:?}");
+    assert_eq!(stats.copy_calls, fills.len() as u64, "{stats:?}");
+    assert_eq!(ctx.scalar_operand_bytes(), std::mem::size_of::<f64>());
+    reset_cuda_transfer_stats();
 }
 
 // ---------------------------------------------------------------------------
@@ -827,24 +867,24 @@ fn gapped_and_interleaved_destinations_are_accepted() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_reserved_zero_template_makes_every_later_fill_transfer_free() {
+fn a_reserved_zero_template_makes_every_later_scale_transfer_free() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     assert_eq!(ctx.scalar_operand_bytes(), 0);
     let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
 
-    // Size once from what the caller knows, then fill in any order.
+    // Size once from what the caller knows, then scale in any order.
     ctx.reserve_zero_template::<f64>(32).expect("reserve");
     let reserved = ctx.scalar_operand_bytes();
     assert_eq!(reserved, 32 * std::mem::size_of::<f64>());
 
     reset_cuda_transfer_stats();
     for region_dims in [[8usize, 4], [2, 2], [4, 4]] {
-        cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&region_dims, &[1, 8], 0))
+        cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&region_dims, &[1, 8], 0), 2.0)
             .expect("fill");
     }
     // Only the one-element `1` is still missing; the template is never
-    // re-uploaded, where ascending fills without the reservation would have
+    // re-uploaded, where ascending scalings without the reservation would have
     // paid one upload each.
     let stats = cuda_transfer_stats();
     assert_eq!(stats.h2d_calls, 1, "{stats:?}");
@@ -857,7 +897,7 @@ fn a_reserved_zero_template_makes_every_later_fill_transfer_free() {
     ctx.release_scalar_operands();
     assert_eq!(ctx.scalar_operand_bytes(), 0);
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0))
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0), 2.0)
         .expect("after release");
     assert_eq!(cuda_transfer_stats().h2d_calls, 2);
     reset_cuda_transfer_stats();
@@ -1086,7 +1126,12 @@ fn the_call_phase_moves_nothing_across_the_host_boundary() {
     assert_eq!(stats.h2d_bytes, 0, "{stats:?}");
     assert_eq!(stats.d2h_calls, 0, "{stats:?}");
     assert_eq!(stats.device_allocs, 0, "{stats:?}");
-    assert_eq!(stats.gemm_calls, 16, "one submission per region call");
+    // The accumulating moves are contractions and the zero fills copies.
+    assert_eq!(
+        (stats.gemm_calls, stats.copy_calls),
+        (8, 8),
+        "one submission per region call"
+    );
     reset_cuda_transfer_stats();
 }
 

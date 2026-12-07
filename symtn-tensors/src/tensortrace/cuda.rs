@@ -136,8 +136,12 @@ where
         }
     }
 
-    ctx.reserve_zero_template::<D>(largest_layout)
-        .map_err(OperationError::Dense)?;
+    // A `beta = 0` region is a zero fill, which reads one resident zero; only
+    // a `beta` other than 0 and 1 reads the zero template packed over it.
+    if beta != D::ZERO {
+        ctx.reserve_zero_template::<D>(largest_layout)
+            .map_err(OperationError::Dense)?;
+    }
     ctx.reserve_ones_template::<D>(largest_unit)
         .map_err(OperationError::Dense)?;
     ctx.reserve_scaled_template::<D>(largest_scaled)

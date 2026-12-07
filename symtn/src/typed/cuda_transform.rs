@@ -186,9 +186,9 @@ where
             // A ribbon twist is never zero, so the factor rides the descriptor
             // scale: no coefficient buffer, and CUDA still has to read the
             // source rather than skipping it as it may for a zero alpha. That
-            // keeps NaN and real infinities propagating as on Host; an infinite
-            // complex entry is a disclosed difference, because Host
-            // bit-copies a factor-1 block where this always multiplies.
+            // keeps NaN and real infinities propagating as on Host. A factor-1
+            // block is the primitive's bit-exact copy, as on Host; a complex
+            // infinity under a factor -1 follows the device multiply.
             symtn_dense::cuda_region_axpby::<D>(
                 cuda,
                 &src.0,

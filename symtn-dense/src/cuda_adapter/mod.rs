@@ -283,6 +283,7 @@ std::thread_local! {
             gemm_calls: 0,
             solver_calls: 0,
             copy_calls: 0,
+            elementwise_calls: 0,
             gauge_ops: 0,
         })
     };
@@ -315,11 +316,14 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   visible as buffers here and are therefore not counted.
 ///   Nor are the solvers' device spectra ([`CudaSpectrum`]) or the
 ///   `concatenate` output that [`cuda_download_spectra`] gathers them into.
-/// - `gemm_calls`: `dot_general` submissions, from
-///   `cuda_gemm_region_strided_into` and from the region primitives
-///   ([`cuda_region_axpby`], [`cuda_region_zero`]) alike.
+/// - `gemm_calls`: `dot_general` submissions, from the region GEMMs and from
+///   the contraction route of the region primitives ([`cuda_region_axpby`],
+///   [`cuda_region_scale`], [`cuda_region_trace_accumulate`]).
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH).
-/// - `copy_calls`: `cuda_copy_region_into` calls that move data.
+/// - `copy_calls`: copies and gathers that move data unchanged, including the
+///   copy route of [`cuda_region_axpby`] and every [`cuda_region_zero`].
+/// - `elementwise_calls`: in-place elementwise submissions, the multiply route
+///   of [`cuda_region_axpby`].
 /// - `gauge_ops`: Tenferro op submissions of the compact-SVD sign/phase
 ///   gauge ([`cuda_svd_gauge_phases`] and [`CudaSvdPhases`]).
 ///
@@ -338,6 +342,7 @@ pub struct CudaTransferStats {
     pub gemm_calls: u64,
     pub solver_calls: u64,
     pub copy_calls: u64,
+    pub elementwise_calls: u64,
     pub gauge_ops: u64,
 }
 /// Reads the calling thread's CUDA boundary observation counters. See

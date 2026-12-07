@@ -226,14 +226,15 @@ where
     ///
     /// # CUDA storage
     ///
-    /// One `dot_general` over the whole payload with `alpha` as its
+    /// One region move over the whole payload: an in-place copy for
+    /// `alpha = 1`, `beta = 0`, otherwise one `dot_general` with `alpha` as its
     /// descriptor scale and `beta` in its epilogue. A lazy-adjoint `self` is
     /// read from its parent with one conjugating strided `dot_general` per
     /// block. No payload is uploaded or downloaded, but an eager call
     /// keeps no device state between calls: the scalar templates its regions
-    /// read (the one-element `1` coefficient, and the zero template of a
-    /// zero-scale fill) are uploaded, each one H2D and one device allocation,
-    /// by every call. A payload of another device or engine returns
+    /// read (the one-element `1` of a `dot_general`, the one-element zero of
+    /// a zero-scale fill, and the zero template of a zero-scale scaling) are
+    /// uploaded, each one H2D and one device allocation, by every call. A payload of another device or engine returns
     /// [`Error::PlacementMismatch`] before any upload.
     ///
     /// # Errors

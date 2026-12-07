@@ -82,6 +82,7 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
             gemm_calls: after.gemm_calls - before.gemm_calls,
             solver_calls: after.solver_calls - before.solver_calls,
             copy_calls: after.copy_calls - before.copy_calls,
+            elementwise_calls: after.elementwise_calls - before.elementwise_calls,
             gauge_ops: after.gauge_ops - before.gauge_ops,
         },
     )
@@ -645,7 +646,7 @@ fn device_twist_short_circuits_do_no_device_work() {
             .unwrap()
     });
     assert_eq!(
-        counters.gemm_calls,
+        counters.gemm_calls + counters.copy_calls + counters.elementwise_calls,
         fermionic_host.subblock_count() as u64,
         "one submission per block, as for any other twist: {counters:?}"
     );

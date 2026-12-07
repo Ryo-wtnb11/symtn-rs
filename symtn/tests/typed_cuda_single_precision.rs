@@ -1480,7 +1480,8 @@ fn device_transforms_match_the_host_at_every_payload() {
 /// over a caller-owned destination downloads nothing at single precision
 /// either. An eager `permute_into` has no workspace, so its device state —
 /// the transform coefficients and the call's scalar operands (the payload's
-/// `1` and, on the zero-scale route, its zero template) — is uploaded by
+/// `1` where a move contracts, and the zero or zero template its fills or
+/// scalings read) — is uploaded by
 /// every call: a repeated call costs exactly what the previous one did, each
 /// upload a fresh allocation.
 #[test]

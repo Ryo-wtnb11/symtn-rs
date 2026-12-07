@@ -680,6 +680,7 @@ fn warm_up_costs_one_gemm_one_solver_call_and_a_bounded_fixed_traffic() {
             gemm_calls: 1,
             solver_calls: 1,
             copy_calls: 0,
+            elementwise_calls: 0,
             gauge_ops: 0,
         }
     );
