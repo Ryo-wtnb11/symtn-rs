@@ -183,7 +183,7 @@ fn typed_cuda_factorizations_reject_compact_lazy_and_truncation_before_runtime_w
         device_diagonal.eigh_full(cpu, &codomain_axes(&device_diagonal), &domain_axes(&device_diagonal), HermitianTol::DEFAULT),
         Err(Error::UnsupportedOnDevice(message)) if message.contains("dense CUDA storage")
     ));
-    // #1452: the adjoint of a compact diagonal is the owned (conjugated)
+    // The adjoint of a compact diagonal is the owned (conjugated)
     // diagonal on every storage, never a lazy view, so it is rejected as
     // compact storage. The lazy-operand rejection needs a dense device
     // parent and is covered by
@@ -805,7 +805,7 @@ where
         .unwrap()
 }
 
-/// Consistency contract of #1552, Host SVD as the oracle: (1) singular
+/// Device SVD consistency contract, Host SVD as the oracle: (1) singular
 /// values agree; (2) a vector of a non-degenerate singular value with a
 /// clear pivot agrees entrywise (same sign/phase gauge); (3) a degenerate
 /// group, or a vector whose pivot is ambiguous at solver rounding, agrees
@@ -966,7 +966,7 @@ where
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_follows_the_host_gauge_with_and_without_degenerate_spectra() {
-    // What: #1552's three-part consistency contract against the Host SVD
+    // What: the three-part consistency contract against the Host SVD
     // over U(1) and SU(2), f64 and c64, generic and exactly degenerate
     // spectra.
     let runtime = Runtime::new();
@@ -1131,7 +1131,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         let (_, _, selector_uploads, _, _, _, _) = qr_counts(&recording);
         assert_eq!(selector_uploads, 0);
         assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
-        // The finite-input scan's one scalar (#2038); nothing else.
+        // The finite-input scan's one scalar; nothing else.
         assert_eq!(after.d2h_calls - before.d2h_calls, 1);
         assert_eq!(after.h2d_calls - before.h2d_calls, 4);
         let len = |t: &TensorMap<U1FusionRule, D, CudaStorage<D>>| {
@@ -1147,7 +1147,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
     check::<Complex64>(&runtime, &leg, 32);
 }
 
-/// An independent reference for `s` (#1536): each nonempty
+/// An independent reference for `s`: each nonempty
 /// sector's cuSOLVER spectrum, downloaded and placed on a host zero
 /// buffer by [`fill_diagonal_values`]. Returned as widened bits.
 fn downloaded_svd_diagonal_bits<R, D>(
@@ -1516,7 +1516,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
     ];
     if <D as symtn_dense::CudaScalar>::IS_COMPLEX && <D as FactorScalar>::epsilon() < 1e-10 {
         // Above 1024 rows cuSOLVER's SVD is `gesvd`, which returns NaN
-        // factors for a nonfinite input unless symtn rejects it first (#2038).
+        // factors for a nonfinite input unless symtn rejects it first.
         cases.push((FiniteInputOp::Svd, 1100, 4));
     }
     for (op, rows, cols) in cases {
@@ -1578,7 +1578,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_factorizations_refuse_nonfinite_input_with_the_host_error() {
     // What: eager device QR, SVD and EIGH refuse a NaN or infinite real or
-    // imaginary component with the Host's error (#1986, #2038), before any
+    // imaginary component with the Host's error, before any
     // solver call or output upload; EIGH reports it ahead of Hermiticity.
     let runtime = Runtime::new();
     assert_device_refuses_nonfinite_input_like_the_host::<f32>(&runtime);

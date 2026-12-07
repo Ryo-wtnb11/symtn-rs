@@ -429,7 +429,7 @@ where
         .map(scatter_compact_tree_pair_block)
 }
 
-/// [`multiplicity_free_braid_tree_pair_block_validated`] as present
+/// `multiplicity_free_braid_tree_pair_block_validated` as present
 /// per-source columns, each column in ascending destination row as the rows
 /// form lists them, so lowering visits the same rows in the same order.
 fn multiplicity_free_braid_tree_pair_block_columns_validated<R>(
@@ -690,7 +690,7 @@ where
 /// Style-admitted seam of the `symtn-tensors` oriented tree-transform miss
 /// path: the caller has already rejected the rule's fusion style with its own
 /// `OperationError::UnsupportedFusionStyle` gate, so this checks the style
-/// only in debug builds (#1950).
+/// only in debug builds.
 #[doc(hidden)]
 pub fn multiplicity_free_braid_tree_pair_block_ordered_indexed<R>(
     rule: &R,
@@ -720,7 +720,7 @@ where
 /// Style-admitted seam of the `symtn-tensors` oriented tree-transform miss
 /// path: the caller has already rejected the rule's fusion style with its own
 /// `OperationError::UnsupportedFusionStyle` gate, so this checks the style
-/// only in debug builds (#1950).
+/// only in debug builds.
 #[doc(hidden)]
 pub fn multiplicity_free_transpose_tree_pair_block_ordered_indexed<R>(
     rule: &R,
@@ -1134,7 +1134,7 @@ where
     ) -> Result<Self::State, CoreError> {
         // Why a plain loop over a monomorphic move, not `run_artin_steps` with
         // a step closure: the closure form measured ~1-3% slower on the cold
-        // braid plan build (#1852).
+        // braid plan build.
         let (mut basis, mut columns) = state;
         for step in steps {
             let (next_basis, next_columns) = compact_codomain_artin_block(

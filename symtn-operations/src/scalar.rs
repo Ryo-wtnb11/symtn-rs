@@ -193,7 +193,7 @@ impl RecouplingCoefficientAction<f64> for Complex64 {
 pub enum TransformScale<D, C> {
     /// `α == 1`: the structural coefficient acts on the payload directly.
     Structural(C),
-    /// `α != 1`: the coefficient is folded into the payload type, as before.
+    /// `α != 1`: the coefficient is folded into the payload type.
     Data(D),
 }
 

@@ -1,7 +1,7 @@
 //! Device probe for the mode count the strided region accumulation behind
 //! symtn's basic device operations (`cuda_region_axpby`) hands to cuTENSOR.
 //!
-//! `cuda_region_axpby` imposes no rank limit of its own; Tenferro 0.8 serves a
+//! `cuda_region_axpby` imposes no rank limit of its own; Tenferro serves a
 //! destination view of at most 8 modes. No adapter-level test can reach a rank
 //! that high (a realizable tensor needs extents of at least 2 on every
 //! non-unit mode), so this file drives Tenferro directly with unit-padded

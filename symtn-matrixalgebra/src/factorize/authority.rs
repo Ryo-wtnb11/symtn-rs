@@ -11,13 +11,13 @@ mod sealed {
     pub trait Sealed {}
 
     /// The dense and diagonal stages of a fusion mode's factorizations. Only
-    /// [`factor`](super::factor) runs them (the [`Token`] proves it); they are
+    /// [`factor`] runs them (the [`Token`] proves it); they are
     /// unnameable outside the crate.
     pub trait Stages<R> {
         // The dense QR/LQ stages publish through this mode's own factor-space
-        // builders. Why not one builder generic over the authority: #1830
-        // measured it and kept publication mode-specific (the multiplicity-free
-        // one-sided pair is cheaper; checked has no direct-region plan, #1960).
+        // builders. Why not one builder generic over the authority: publication
+        // is mode-specific (the multiplicity-free one-sided pair is cheaper;
+        // checked has no direct-region plan).
         fn qr_compact_dense<E, D>(
             _: Token,
             engine: &mut dyn Engine,
@@ -63,7 +63,7 @@ mod sealed {
             D: FactorScalar;
 
         /// LQ of the lazy adjoint of `parent`, whose own layout is
-        /// `adjoint_space`, read in place (#2070).
+        /// `adjoint_space`, read in place.
         fn lq_compact_adjoint_dense<E, D>(
             _: Token,
             engine: &mut dyn Engine,
@@ -689,7 +689,7 @@ where
 ///
 /// Why one rule rather than a bond per storage route: the input bond of a
 /// dual diagonal is not `fuse(V)`, and choosing by route made the bond depend
-/// on storage and mode (#1994).
+/// on storage and mode.
 #[doc(hidden)]
 pub fn spectrum_bond<M, R, V>(
     space: &BoundDynamicFusionMapSpace<R>,

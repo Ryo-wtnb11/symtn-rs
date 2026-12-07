@@ -1,6 +1,5 @@
 //! Provider and braiding admission shared by every entry that accepts a
-//! checked-Generic provider or whose admission depends on the braiding style
-//! (#1840).
+//! checked-Generic provider or whose admission depends on the braiding style.
 //!
 //! The facade, the network preflight and the tensor engines all route through
 //! this one owner, which keeps the checks, their order and the public

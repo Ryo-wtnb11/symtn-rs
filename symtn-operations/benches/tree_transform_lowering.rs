@@ -1,6 +1,6 @@
 //! Measurement of the existing borrowed tree-transform admission seam.
-//! Tenferro 0.3 exposes no cache statistics here, so fresh versus reused
-//! `DenseTreeTransformOperations` is the recorded GEMM-analysis proxy.
+//! Fresh versus reused `DenseTreeTransformOperations` is the recorded
+//! GEMM-analysis proxy: the seam exposes no cache statistics.
 
 use std::mem::size_of;
 use std::sync::Arc;

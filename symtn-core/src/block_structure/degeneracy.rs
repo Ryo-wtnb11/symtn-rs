@@ -91,7 +91,7 @@ impl<'a> DegeneracyBlockRef<'a> {
 
 /// The degeneracy layouts of a block structure's blocks.
 ///
-/// Why one flat arena rather than a [`DegeneracyBlock`] per block (#1998):
+/// Why one flat arena rather than a [`DegeneracyBlock`] per block:
 /// each block's two inline `DimVec`s cost 144 bytes at any rank and spill to
 /// the heap above rank 8, while a block's shape and strides are `2 * rank`
 /// words. TensorKit's `DegeneracyStructure` likewise stores one
@@ -182,7 +182,7 @@ impl DegeneracyStructure {
     ///
     /// Why the builder writes into the arena rather than handing over a
     /// [`DegeneracyBlock`]: that block owns two rank-sized `DimVec`s, which
-    /// spill to the heap per block above rank 8 (#2012).
+    /// spill to the heap per block above rank 8.
     pub(crate) fn push_block_with(
         &mut self,
         write: impl FnOnce(&mut Vec<usize>) -> Result<usize, CoreError>,

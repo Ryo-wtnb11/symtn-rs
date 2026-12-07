@@ -26,7 +26,7 @@ where
             // dense arm asks about hermiticity: the dense question picks an
             // algorithm (spectral or Padé), not a domain, and a diagonal is
             // already in its eigenbasis so neither answer would change what
-            // happens here. TensorKit splits the same way (#576, #578).
+            // happens here. TensorKit splits the same way.
             self.admit_compact(spectrum)?;
             return Ok(self.with_spectrum(exp_spectrum(spectrum)?));
         }
@@ -55,7 +55,7 @@ where
     /// The one body of `self \ rhs`, solved sector by sector without forming
     /// an inverse.
     ///
-    /// One preflight in every mode (#1995): after the caller's
+    /// One preflight in every mode: after the caller's
     /// [`Self::require_solve_operands`] (runtime, rule), codomain equality,
     /// the divisor's isomorphism, then the borrowed-view admission, before
     /// any representation work. The result is

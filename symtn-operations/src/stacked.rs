@@ -1,5 +1,5 @@
 //! Member-strided storage views and the Host replay of one fully-direct
-//! coupled-block plan over `B` stacked members (#1287).
+//! coupled-block plan over `B` stacked members.
 //!
 //! The member axis exists only here, as a dense stride: the plan's jobs
 //! address one member, and a member `i` of an operand sits `i` strides later.

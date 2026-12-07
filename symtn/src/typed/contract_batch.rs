@@ -46,8 +46,8 @@ pub struct ContractPlan<R, D, S = Vec<D>> {
 /// Caller-owned output and execution resources for a [`ContractPlan`].
 ///
 /// The workspace-owned output's inactive blocks (those no core GEMM writes)
-/// are zero for the buffer's whole life, so `execute` never refills them
-/// (#2123). This is a Rust-specific deviation: TensorKit `mul!` rescales
+/// are zero for the buffer's whole life, so `execute` never refills them.
+/// This is a Rust-specific deviation: TensorKit `mul!` rescales
 /// every block with no product by `β` on each call, because its destination
 /// is the caller's; here the workspace owns the buffer, and its inactive
 /// blocks are provably zero: the buffer is born zero, and a changed member
@@ -197,7 +197,7 @@ where
             }
             None => {
                 // The composition's core needs no context state, so planning
-                // it builds no execution context (#1531).
+                // it builds no execution context.
                 let (left, right) = (lhs.space.space(), rhs.space.space());
                 let lhs_axes: Vec<usize> = (left.nout()..left.nout() + left.nin()).collect();
                 let rhs_axes: Vec<usize> = (0..right.nout()).collect();
@@ -351,7 +351,7 @@ where
     /// (see [`ContractWorkspace`]).
     ///
     /// On CUDA a new member count, or an engine other than the one the
-    /// retained output belongs to, uploads one zeroed output buffer (#740);
+    /// retained output belongs to, uploads one zeroed output buffer;
     /// an output of another engine is dropped, never written or kept. A
     /// reused buffer, including one kept after a failed call, transfers no
     /// payload. Operands of another engine are refused

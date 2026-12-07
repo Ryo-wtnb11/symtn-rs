@@ -140,7 +140,7 @@ fn checked_compact_diagonal_svd_vals_skips_materialization_and_solver() {
     assert_eq!(solver_calls.total(), 0);
 }
 
-/// #1729: an admitted checked-Generic dual diagonal (non-self-dual SU(3)
+/// An admitted checked-Generic dual diagonal (non-self-dual SU(3)
 /// labels) runs all four QR/LQ methods on `W = V` without materializing the
 /// input or calling the dense QR kernel (the polar spy panics on QR).
 #[cfg(feature = "cgc-gen")]
@@ -718,7 +718,7 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
     };
     // A spectrum that does not cover its bond (missing, duplicate or short
     // sector) is misuse, refused by the shared admission before any value
-    // is read (#1994).
+    // is read.
     let admit = |spectrum: &[symtn_matrixalgebra::SectorSpectrum<f64>]| {
         symtn_matrixalgebra::seam::admit_compact_diagonal::<CheckedGenericAdmissionMode, _, _>(
             &owned(&input).space,
@@ -743,7 +743,7 @@ fn checked_compact_diagonal_pinv_does_not_materialize_the_input() {
     }
 }
 
-/// #1735: checked `inv`/`exp`/`solve` of a compact diagonal map the spectrum
+/// Checked `inv`/`exp`/`solve` of a compact diagonal map the spectrum
 /// elementwise (TensorKit `inv`/`exp`/`\` on `DiagonalTensorMap`) and never
 /// densify it; hand-computed values and a dense LU oracle are independent.
 #[cfg(feature = "cgc-gen")]
@@ -926,7 +926,7 @@ fn checked_compact_diagonal_inv_exp_solve_stay_compact() {
     }
 }
 
-/// #1735: checked and multiplicity-free compact arms share one spectrum map,
+/// Checked and multiplicity-free compact arms share one spectrum map,
 /// so the same spectrum gives bitwise-equal values and equal errors.
 #[cfg(feature = "cgc-gen")]
 #[test]
@@ -1029,7 +1029,7 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
     }
 }
 
-// Publication contract (#1478): polar runs each sector's GEMMs straight into
+// Publication contract: polar runs each sector's GEMMs straight into
 // the published W and P storage, and P's GEMM reads the `sqrt(S)` scaled
 // factor in place, the same buffer W's GEMM read. A per-sector W or P
 // temporary would put a GEMM destination outside the published buffers; a

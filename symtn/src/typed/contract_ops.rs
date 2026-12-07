@@ -274,7 +274,7 @@ where
     /// and QSpace's `contract` dataflow. A contraction whose canonical core
     /// resolves from the operands alone builds no Host execution context.
     ///
-    /// **Cost.** The output initialisation (#740) is one H2D of
+    /// **Cost.** The output initialisation is one H2D of
     /// `required_len * size_of::<D>()` bytes, from one host `Vec` of that
     /// size; nothing is downloaded. The device execution scratch belongs to
     /// the call on the caller's engine: each call uploads the coefficient
@@ -501,7 +501,7 @@ where
         }
         self.admit_braiding(BraidingOp::Contraction)?;
         // The held admitted identities: provider-free, and the provider's
-        // own by #2046.
+        // own.
         let identity = self.logical_space().space().admission().rule_identity();
         if identity != other.logical_space().space().admission().rule_identity()
             || identity

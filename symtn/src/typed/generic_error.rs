@@ -54,10 +54,10 @@ impl<E> From<symtn_tensors::OperationError> for GenericTensorError<E> {
 /// Whether an error is an axis misuse, a braiding-style refusal or a broken
 /// internal invariant, which the facade reports in
 /// [`GenericTensorError::Facade`] exactly as the multiplicity-free mode
-/// reports them in its [`Error`] (#1873): the first is an argument error,
+/// reports them in its [`Error`]: the first is an argument error,
 /// the second a capability boundary of the request and the third a symtn
 /// bug ([`Error::Internal`]), none a plan failure. Below the facade each has
-/// one variant per kind (#1989).
+/// one variant per kind.
 fn reported_at_facade(error: &OperationError) -> bool {
     matches!(
         error,

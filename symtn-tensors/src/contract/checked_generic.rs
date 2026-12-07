@@ -49,7 +49,7 @@ type CheckedContractResult<P, D> = Result<
 ///
 /// Why the answer and the logical spaces travel here rather than being
 /// derived where the planner asks: a provider read inside the planner would
-/// follow the destination's staging (#2046). A lazy adjoint's canonical
+/// follow the destination's staging. A lazy adjoint's canonical
 /// logical layout is the space its view already holds; re-enumerating it
 /// needs the provider, and the multiplicity-free layout primer that derives
 /// it there has no checked counterpart.
@@ -179,14 +179,14 @@ impl<'a, P: CheckedGenericFusion> PlanTarget<'a, P, CheckedAuthority<'a, P>> {
     }
 }
 
-/// One checked contraction's transaction (#2063): its staged intermediate
+/// One checked contraction's transaction: its staged intermediate
 /// spaces and its staged coefficients and transformers. Nothing staged is
 /// published before [`Self::commit`]; dropping it publishes nothing.
 pub(crate) struct CheckedContractTxn {
     coefficients: CheckedPendingCoefficients,
     // Why inline three: a contraction stages at most its two sources and its
     // core destination, or one copyC temporary. A derived source permute
-    // carries its destination-memo publication (#2157).
+    // carries its destination-memo publication.
     staged: smallvec::SmallVec<[StagedSpace; 3]>,
 }
 
@@ -226,7 +226,7 @@ impl CheckedContractTxn {
     /// its preview and committed structures): commits only the staged
     /// intermediates `resolution` replays over, in staging order, then
     /// flushes coefficients and transformers keyed by committed ids, then
-    /// the committed source permutes' destination memos (#2157). A stage
+    /// the committed source permutes' destination memos. A stage
     /// the planner declined is dropped unpublished.
     pub(crate) fn commit(
         self,
@@ -509,7 +509,7 @@ where
     }
 
     /// Commits the staged destination after the replay of `resolution`, then
-    /// the intermediates and transformers that route used (#2063).
+    /// the intermediates and transformers that route used.
     pub fn commit(
         self,
         resolution: &StorageContractResolution<f64>,
@@ -544,7 +544,7 @@ where
     /// artifact) and replays on the Host route executor. The destination and
     /// every intermediate are staged and planned over as previews; only after
     /// the replay succeeds is the destination committed, then the
-    /// intermediates the route used, then the staged transformers (#2063).
+    /// intermediates the route used, then the staged transformers.
     ///
     ///
     /// [`plan_contract`]: TensorContractFusionExecutionContext::plan_contract
@@ -581,7 +581,7 @@ where
     /// coefficient-free block GEMM per coupled sector. No leg crosses another,
     /// hence no braiding style is required. The destination is staged,
     /// planned over as a preview, and committed only after the replay
-    /// succeeds (#2063).
+    /// succeeds.
     #[allow(clippy::type_complexity)]
     pub(crate) fn tensorcompose_checked_generic_in<P>(
         &mut self,

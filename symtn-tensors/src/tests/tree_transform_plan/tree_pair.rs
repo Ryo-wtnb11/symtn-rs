@@ -1090,7 +1090,7 @@ fn recoupling_threads_do_not_change_cached_tree_transform_result() {
     )
     .unwrap();
 
-    // What: `recoupling_threads` schedules plan compilation only; omitting it
+    // What: the recoupling thread count schedules plan compilation only; omitting it
     // from the cache key must not change the compiled transform or replay bits.
     assert_eq!(
         cached_dst

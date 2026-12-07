@@ -1,4 +1,4 @@
-//! #1800 + #1994: a compact diagonal is admitted, and its S/D bond built,
+//! A compact diagonal is admitted, and its S/D bond built,
 //! through one matrix-algebra authority in both fusion modes.
 //!
 //! The same spectra run on a multiplicity-free U(1) and SU(2) rule and on
@@ -64,7 +64,7 @@ macro_rules! row {
     ($result:expr, $map:expr) => {
         match $result {
             Ok(value) => $map(value),
-            // The facade error type is per mode by design (#1862); the
+            // The facade error type is per mode by design; the
             // root cause is what both must agree on.
             Err(error) => Route::Failed(super::root_cause(&error)),
         }
@@ -287,7 +287,7 @@ fn finite_compact_diagonals_route_alike_on_every_rule_and_layout() {
 #[test]
 fn retained_subnormals_stay_compact_with_ieee_reciprocals() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    // MF semantics (#1800, TensorKit `pinv(::DiagonalTensorMap)`): a
+    // MF semantics (TensorKit `pinv(::DiagonalTensorMap)`): a
     // retained subnormal is inverted to `Inf`, not sent to a dense SVD.
     let rows = agreed_matrix(engine, [5e-324_f64, 1.0], [2.0, 1e-310, -1.0], 0.0);
     assert_eq!(
@@ -314,7 +314,7 @@ fn nonfinite_compact_values_fail_or_map_through_alike() {
         get(&rows, "eig_full.d"),
         &failed("eig input components must be finite")
     );
-    // #1986 covers factorizations only; the elementwise matrix functions map
+    // Only the factorizations reject nonfinite input; the elementwise matrix functions map
     // nonfinite entries through, as TensorKit's `inv.`/`exp.` do.
     assert_eq!(
         get(&rows, "inv"),

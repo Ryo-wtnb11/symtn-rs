@@ -1,5 +1,5 @@
 //! Sealed storage execution traits: one typed operation body per family,
-//! with each storage supplying only its kernels (#1756).
+//! with each storage supplying only its kernels.
 
 use super::*;
 

@@ -33,7 +33,7 @@ struct TreeRow {
 
 type TreeRows = SmallVec<[TreeRow; 2]>;
 
-/// Immutable storage of every fusion tree one holder owns (#2192).
+/// Immutable storage of every fusion tree one holder owns.
 ///
 /// Why typed buffers and not one word buffer: symtn-core forbids `unsafe`,
 /// so the `&[bool]` and `&[MultiplicityIndex]` accessors need their own

@@ -3,7 +3,7 @@
 //! v0.6.8, reached through TensorKit `src/factorizations/diagonal.jl`).
 //!
 //! Every spectrum takes the direct route. A nonfinite value is refused by the
-//! shared finite-input stage, as symtn's dense routes refuse it (#1986). Why
+//! shared finite-input stage, as symtn's dense routes refuse it. Why
 //! no dense fallback: `DiagonalAlgorithm` has none.
 //!
 //! Every family admits its input through [`diagonal_bond`] and then reads one
@@ -20,8 +20,8 @@
 //! The elementwise matrix functions of a compact diagonal (TensorKit
 //! `inv`/`pinv`/`exp`/`\\` on `DiagonalTensorMap`, `src/tensors/diagonal.jl`)
 //! admit it through [`admit_compact_diagonal`], the structural half of
-//! [`diagonal_bond`]: they map nonfinite values through (#1986 covers
-//! factorizations only), and the pseudo-inverse refuses them in its own
+//! [`diagonal_bond`]: they map nonfinite values through (only the
+//! factorizations reject them), and the pseudo-inverse refuses them in its own
 //! cutoff (the [`op::Pinv`] diagonal arm of
 //! [`matrix_function`](crate::seam::matrix_function)).
 

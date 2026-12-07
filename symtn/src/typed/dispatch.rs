@@ -18,8 +18,8 @@ pub type FacadeError<R> =
 ///
 /// It holds for every rule, multiplicity-free or checked Generic, that has all
 /// the bundled capabilities, including canonical-unit admission
-/// ([`CanonicalUnitFusionRule`](crate::sector::CanonicalUnitFusionRule), or
-/// [`CheckedCanonicalUnitFusionRule`](crate::sector::CheckedCanonicalUnitFusionRule)
+/// ([`CanonicalUnitFusionRule`], or
+/// [`CheckedCanonicalUnitFusionRule`]
 /// for a checked Generic rule); an adapted rule whose codec uses
 /// [`UncertifiedUnitAdmission`](crate::sector::UncertifiedUnitAdmission)
 /// does not. It is blanket-implemented from the crate's sealed mode traits, so
@@ -28,7 +28,7 @@ pub type FacadeError<R> =
 /// factorizations need `D: FactorizationScalar`,
 /// [`TensorMap::convert`] needs `D: PayloadConversion<To>`, and
 /// [`TensorMap::to_physical_dense`] needs a multiplicity-free rule with a
-/// [`PhysicalFusionBasis`](crate::sector::PhysicalFusionBasis).
+/// [`PhysicalFusionBasis`].
 ///
 /// ```
 /// use std::sync::Arc;

@@ -219,7 +219,7 @@ where
     /// and across coupled sectors, like the Host norm: an `f32`/`Complex32`
     /// payload is widened on the device by one cast (one device allocation
     /// of twice the payload bytes and one elementwise pass), because
-    /// Tenferro 0.11.0 offers no widening reduction (#1344). Unlike the Host
+    /// Tenferro offers no widening reduction. Unlike the Host
     /// norm, an `f64`/`Complex64` device sum is not rescaled: it returns
     /// `inf` once the squared norm exceeds `f64::MAX` and loses accuracy
     /// below `f64::MIN_POSITIVE`.
@@ -236,7 +236,7 @@ where
     /// - A multiplicity-free provider whose `Complex64` quantum dimension has
     ///   a nonzero imaginary part (no unitary category has one) is refused
     ///   with [`Error::Operation`] wrapping
-    ///   [`OperationError::InvalidArgument`](crate::typed::OperationError::InvalidArgument).
+    ///   [`OperationError::InvalidArgument`].
     ///   Unique-fusion providers never read the dimension here, as TensorKit's
     ///   `norm` and `inner` do not.
     ///   [`Self::inner`] and [`Self::tr`] report the same refusal (`tr` also
@@ -318,7 +318,7 @@ where
     /// On CUDA storage the sum accumulates in `f64` within and across coupled
     /// sectors at every payload dtype and narrows to `D` once, as on the
     /// Host; a single-precision call widens each distinct operand on the
-    /// device first (#1383). A lazy adjoint CUDA operand returns
+    /// device first. A lazy adjoint CUDA operand returns
     /// [`Error::UnsupportedOnDevice`].
     #[doc(alias = "dot")]
     pub fn inner(
@@ -418,7 +418,7 @@ where
     )
 }
 
-/// The dense kernels of `norm` and `inner` for one storage (#1756).
+/// The dense kernels of `norm` and `inner` for one storage.
 ///
 /// [`TensorMap::norm`] and [`TensorMap::inner`] own admission, the compact
 /// arms and the lazy-adjoint redirect of `norm`; each calls exactly one of

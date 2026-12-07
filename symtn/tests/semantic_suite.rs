@@ -719,15 +719,13 @@ fn contraction_order_independence() {
     for_each_space!(engine, case);
 }
 
-/// Regression test: SU(2) with non-uniform sector
-/// degeneracies (SU(2) sectors `[(0, 2), (1, 2), (2, 1)]`) used to fail every
-/// contract route that needs source tree transforms with
-/// `Operation(ShapeMismatch { dst: [2, 2, 2, 2], src: [2, 1, 1, 2] })` —
-/// `infer_core_dst_shapes` keyed inferred shapes by
-/// `(lhs codomain tree, rhs domain tree)`, which is only the destination key
-/// when the contracted axes are exactly lhs-domain x rhs-codomain (compose);
-/// for crossed axes the open-axis shapes of unrelated sector combinations
-/// collided under one key. Asserts contraction-order independence between
+/// Regression test: SU(2) with non-uniform sector degeneracies (SU(2) sectors
+/// `[(0, 2), (1, 2), (2, 1)]`) on every contract route that needs source tree
+/// transforms. Inferred core shapes keyed by `(lhs codomain tree, rhs domain
+/// tree)` match the destination key only when the contracted axes are exactly
+/// lhs-domain x rhs-codomain (compose); for crossed axes the open-axis shapes
+/// of unrelated sector combinations would collide under one key and fail with
+/// `Operation(ShapeMismatch { dst: [2, 2, 2, 2], src: [2, 1, 1, 2] })`. Asserts contraction-order independence between
 /// the two explicit crossed-contract routes.
 #[test]
 fn su2_nonuniform_degeneracy_crossed_contract() {

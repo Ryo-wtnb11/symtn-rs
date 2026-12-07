@@ -30,7 +30,7 @@ use crate::{
 ///   [`LieGroupFusionRuleError`];
 /// - multiplicity-free admits a group whose fusion-symbols fusion style is
 ///   `Unique` or `Simple` (tori, rank-one groups, D(2), U(2), and their
-///   products), with [`FusionAlgebraError`](crate::FusionAlgebraError) and the
+///   products), with [`FusionAlgebraError`] and the
 ///   multiplicity-free provider traits. [`Self::new`] refuses a `Generic`
 ///   group such as SU(3) with
 ///   [`LieGroupFusionRuleError::IncompatibleFusionStyle`].
@@ -61,7 +61,7 @@ use crate::{
 /// simple factor's key is therefore its id.
 ///
 /// Multiplicity-free mode implements
-/// [`PhysicalFusionBasis`](crate::PhysicalFusionBasis) (see that impl); the
+/// [`PhysicalFusionBasis`] (see that impl); the
 /// checked Generic mode provides no physical expansion.
 ///
 /// The rule's [`RuleIdentity`] is its mode and [`GroupId`] value: rules over
@@ -490,7 +490,7 @@ impl<M: LieAdmissionMode> LieGroupFusionRule<M> {
     /// once (its root systems, torus rank and sparse lattice basis) and
     /// compares it in full, without materializing the character lattice; the
     /// fusion-symbols category's own construction cost for a large rank is
-    /// fusion-symbols' (fusion-symbols#187).
+    /// fusion-symbols'.
     pub fn new(group: GroupId) -> Result<Self, LieGroupFusionRuleError> {
         let rank = group.semisimple_rank().saturating_add(group.torus_rank());
         if rank > isize::MAX as usize / size_of::<i64>() {

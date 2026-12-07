@@ -23,7 +23,7 @@ impl HermitianReal for f64 {
 ///
 /// MAK uses an absolute `atol`, defaulting to `eps(norm(A, Inf))^(3/4)`
 /// (`common/defaults.jl:default_hermitian_tol`). symtn keeps a relative
-/// threshold so admission is invariant under rescaling `A` (#1983, #1987).
+/// threshold so admission is invariant under rescaling `A`.
 /// The defaults agree for a scalar of unit magnitude, not at arbitrary scales.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HermitianTol {
@@ -65,7 +65,7 @@ impl HermitianTol {
 /// sending additional nearly-Hermitian inputs from Padé to that spectral route.
 pub(crate) const EXP_SPECTRAL_ROUTE_EPSILONS: f64 = 64.0;
 
-/// symtn's EIGH value order within one coupled sector (#1985): ascending.
+/// symtn's EIGH value order within one coupled sector: ascending.
 ///
 /// Writes into `order` (`order.len() == values.len()`) the stable permutation
 /// with `values[order[k]]` ascending, and returns whether it is not the
@@ -81,15 +81,15 @@ pub fn ascending_eigh_order(values: &[f64], order: &mut [usize]) -> bool {
     stable_ascending_order(values, order, f64::total_cmp)
 }
 
-/// symtn's EIG value order within one coupled sector (#1985): ascending
-/// lexicographic `(real(λ), imag(λ))`, approved 2026-10-07 for every route.
+/// symtn's EIG value order within one coupled sector: ascending
+/// lexicographic `(real(λ), imag(λ))`, on every route.
 ///
 /// Same contract as [`ascending_eigh_order`]. Reference: MatrixAlgebraKit
 /// v0.6.8 `eig_sortby` for `DiagonalAlgorithm`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eig.jl#L162>).
 /// Why symtn also sorts dense sectors, where MAK `eig_full_qr_iteration!`
 /// keeps `geev`'s unspecified order: one representation-independent public
-/// order (a deliberate deviation from MatrixAlgebraKit, #1985), at O(n log n) per sector next to the
+/// order (a deliberate deviation from MatrixAlgebraKit), at O(n log n) per sector next to the
 /// O(n³) solver.
 pub fn lexicographic_eig_order(values: &[Complex64], order: &mut [usize]) -> bool {
     stable_ascending_order(values, order, lexicographic_eig_cmp)
@@ -1096,7 +1096,7 @@ pub fn require_finite_eigh_input<D: FactorScalar>(data: &[D]) -> Result<(), Oper
 /// `V` neither detects every defective input nor changes the eigenpair
 /// equation, and `V^-1` reconstruction is promised only for diagonalizable
 /// inputs. The callers' strict finite-input stage is symtn's approved
-/// deviation (#1983); MAK passes non-finite input to LAPACK.
+/// deviation; MAK passes non-finite input to LAPACK.
 fn eig_sectors_staged<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1153,7 +1153,7 @@ where
 
 /// Writes `source / ‖source‖₂` into `dest`: LAPACK `geev`'s unit 2-norm
 /// eigenvector columns, which MAK `eig_full_qr_iteration!` publishes before
-/// `gaugefix!` (#2073). Providers that already normalize (LAPACK) are
+/// `gaugefix!`. Providers that already normalize (LAPACK) are
 /// unchanged up to rounding; faer does not normalize. The phase gauge runs
 /// after, as in MAK; it is a unit-modulus scaling, so the two commute.
 ///
@@ -1443,7 +1443,7 @@ pub(super) fn validate_hermitian_matrix_shape<D>(
 /// `D`, with relative tolerance `tol`.
 ///
 /// Extracted from [`validate_hermitian_matrix_contents`] so the `exp` dispatch
-/// (issue #577) can ask the question without provoking — and then having to
+/// can ask the question without provoking — and then having to
 /// interpret — an EIGH failure. Same measure; `exp` passes its own route
 /// threshold ([`EXP_SPECTRAL_ROUTE_EPSILONS`]).
 pub(super) fn hermitian_matrix_contents<D: FactorScalar>(data: &[D], n: usize, tol: f64) -> bool {
@@ -1500,7 +1500,7 @@ pub fn validate_hermitian_regions<D: FactorScalar>(
 
 /// Is this an endomorphism whose coupled-sector blocks are all Hermitian?
 ///
-/// The `exp` dispatch (issue #577) needs the Hermitian question answered
+/// The `exp` dispatch needs the Hermitian question answered
 /// *separately* from the eigendecomposition: the spectral route stays for
 /// Hermitian input, and everything else goes to blockwise Padé. Inferring it
 /// from a failed EIGH would conflate hermiticity with a backend failure, so

@@ -130,7 +130,7 @@ where
     }
 }
 
-/// The materialize kernel for one storage (#1756): [`TensorMap::materialize`]
+/// The materialize kernel for one storage: [`TensorMap::materialize`]
 /// owns the representation arms and the adjoint block map, and calls this
 /// once, last.
 #[doc(hidden)]
@@ -174,7 +174,7 @@ where
     /// The payload a space-only rewrite (unit-leg insert/remove) may install
     /// in its new body: a dense payload is shared at pointer cost; a lazy
     /// adjoint or a compact spectrum goes through [`Self::materialize`] into
-    /// a **fresh** dense payload (one copy) — the unit-leg payload contract (#613).
+    /// a **fresh** dense payload (one copy) — the unit-leg payload contract.
     ///
     /// Infallible for the reason [`TypedTensorBody::materialized_dense_data`]
     /// is: the diagonal fill is total on a bond space this module built from
@@ -264,7 +264,7 @@ where
     /// densified into an operation-local buffer for a compact diagonal.
     ///
     /// Why not cached in the body: a retained densification is an implicit
-    /// receiver-sized copy the caller never asked for (#1548). Every caller
+    /// receiver-sized copy the caller never asked for. Every caller
     /// that reaches the compact arm documents the copy as part of its cost.
     pub(super) fn materialized_dense_data(&self) -> std::borrow::Cow<'_, [D]> {
         match &*self.data {

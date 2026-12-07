@@ -239,7 +239,7 @@ fn device_into_admits_the_exact_layout_on_the_shared_runtime_store() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let _cache = cache_exclusive();
-    // Host `overwrite_tree_transform` admits the source/destination layout
+    // The Host tree transform into a destination admits the source/destination layout
     // pair after a successful replay, so a second call resolves the operation
     // out of the store instead of deriving it. The store is the Runtime's own
     // Host store — the device path must feed and reuse exactly that one.

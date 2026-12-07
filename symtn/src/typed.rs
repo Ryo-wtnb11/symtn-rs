@@ -508,7 +508,7 @@ pub use twist_flip::TwistExec;
 ///
 /// These live inside the module on purpose: they assert what `tests/` cannot
 /// see without accessors the facade does not otherwise need — which `Arc`
-/// holds what ([`TypedTensorBody`], #580), dense-kernel and solver call
+/// holds what ([`TypedTensorBody`]), dense-kernel and solver call
 /// counts, cache warmth, and device call counts. The module itself keeps the
 /// representation gates and the shared fixtures; its children group the
 /// remaining gates by operation family: multiplicity-free and checked

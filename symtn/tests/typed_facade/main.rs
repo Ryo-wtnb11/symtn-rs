@@ -1033,7 +1033,7 @@ macro_rules! truncated_svd {
 ///
 /// Why this fixture exists at all, next to the Z2 one: SU(2) is the only
 /// non-abelian rule here, so it is the only one whose coupled sectors have
-/// `dim(c) != 1`. Z2 is abelian and takes `weighted_inner`'s `Unique` fast
+/// `dim(c) != 1`. Z2 is abelian and takes the inner product's `Unique` fast
 /// path, where the quantum-dimension weights are all one and therefore
 /// invisible — every dimension-weighted operation needs this fixture as well.
 ///

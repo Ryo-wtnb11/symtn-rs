@@ -1,5 +1,4 @@
-//! Real-device gates for `twist` in both directions on CUDA tensors
-//!.
+//! Real-device gates for `twist` in both directions on CUDA tensors.
 //!
 //! A twist is not a tree transform: the Host builds a per-block ribbon-twist
 //! factor at call time and scales a copy, so the evidence chain is not the

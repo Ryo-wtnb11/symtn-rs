@@ -193,7 +193,7 @@ where
     Ok((scratch.materialize(), coefficient))
 }
 
-/// One bend of a cycle step, as [`unique_rigid_bend_tree_pair`] applies it:
+/// One bend of a cycle step, as `unique_rigid_bend_tree_pair` applies it:
 /// the projection gate, the bend, then every vertex label one.
 fn unique_rigid_cycle_bend_in_place<R>(
     rule: &R,
@@ -210,7 +210,7 @@ where
     Ok(coefficient)
 }
 
-/// [`unique_rigid_foldright_tree_pair`] on the scratch pair, in place, with
+/// `unique_rigid_foldright_tree_pair` on the scratch pair, in place, with
 /// the same steps and coefficient association: `multi_Fmove` of the codomain
 /// into the spare tree, then `multi_Fmove_inv` of the domain into it.
 fn unique_rigid_foldright_in_place<R>(

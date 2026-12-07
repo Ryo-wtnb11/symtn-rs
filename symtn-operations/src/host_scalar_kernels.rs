@@ -1322,11 +1322,10 @@ where
 /// Fieldless on purpose: these helpers run once per element on the
 /// non-contiguous combine/scale recurse path, where returning
 /// `Result<_, OperationError>` (536 bytes) forced a per-element sret move +
-/// drop that dominated the profile (issue #230). This ZST-sized error keeps
+/// drop that dominated the profile. This ZST-sized error keeps
 /// the hot `Result` pointer-small.
 ///
-/// Why-not shrink `OperationError` itself: that is issue #231 (parked) and
-/// would ripple through every operation call site; a local error confined to
+/// Why-not shrink `OperationError` itself: that would ripple through every operation call site; a local error confined to
 /// this helper family fixes the hot path without touching the shared enum.
 #[derive(Clone, Copy, Debug)]
 enum OffsetError {

@@ -294,8 +294,8 @@ where
             // pack, one dense batch call and scatter, so fewer chunks never
             // add symtn-side cost; how the batch call runs its jobs is the
             // dense backend's decision, which symtn neither sees from a
-            // region nor duplicates. Only the token's width bounds a chunk,
-            // as on main; a wider chunk needs only larger packed scratch
+            // region nor duplicates. Only the token's width bounds a chunk;
+            // a wider chunk needs only larger packed scratch
             // (`chunk_scratch`).
             let threads = pricing
                 .forced_width(jobs.len())
@@ -622,7 +622,7 @@ fn group_runs(ordered: &[usize], spans: &[TreeTransformGroupSpan], runs: &mut Ve
 }
 
 /// The largest chunk's packed source and destination lengths over chunks
-/// of `threads` consecutive jobs (main's `reserve_multi_chunk_scratch`).
+/// of `threads` consecutive jobs.
 ///
 /// Why sized once: chunks are visited in GEMM-run order, not by size, so
 /// growing per chunk would reallocate once per larger chunk.

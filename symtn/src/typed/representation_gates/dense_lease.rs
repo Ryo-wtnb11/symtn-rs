@@ -1,4 +1,4 @@
-//! #1996: every factorization takes its dense executor once, only on the
+//! Every factorization takes its dense executor once, only on the
 //! dense route, the same way in both fusion modes. A compact diagonal and
 //! every error raised before the dense stage (preflight, leg roles, the shared
 //! finite-input stage) take none. The routes that must materialize a lazy
@@ -289,8 +289,8 @@ fn factorizations_lease_once_on_the_dense_route_in_both_modes() {
     }
 }
 
-/// #1866: a checked Generic compact full trace reads the spectrum, as the
-/// multiplicity-free one does, so it materializes nothing (#2142).
+/// A checked Generic compact full trace reads the spectrum, as the
+/// multiplicity-free one does, so it materializes nothing.
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_compact_trace_reads_the_spectrum_without_materializing() {

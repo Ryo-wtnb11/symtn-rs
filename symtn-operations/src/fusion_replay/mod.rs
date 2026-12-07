@@ -115,7 +115,7 @@ pub struct FusionBlockContractPlan<C = f64> {
     inactive_dst_scale_blocks: Vec<FusionScaleBlockLayout>,
     direct_batch: Vec<Rank2GemmBatchJob>,
     direct_batch_alpha: Vec<C>,
-    // Plan-time run partition of `direct_batch` (see issue #103): the backend
+    // Plan-time run partition of `direct_batch`: the backend
     // reads it to route each run without recomputing the partition per replay.
     // A backend-agnostic shape fact, so it lives in this operations-layer plan
     // while the route choice (strided seam vs grouped) stays at the

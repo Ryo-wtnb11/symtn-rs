@@ -930,8 +930,7 @@ fn build_generic_tree_pair_plan_matches_core_rows_and_guards_style() {
     let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
 
     // The plan's single group spec must reproduce the per-source core rows for
-    // each operation kind (exercises every `transformed_generic_tree_pair_rows`
-    // arm). cod [1,1]->0 with an empty domain stays a pure 1×1 R braid, so the
+    // each operation kind (exercises every operation arm). cod [1,1]->0 with an empty domain stays a pure 1×1 R braid, so the
     // codomain permute/braid and the cyclic transpose all resolve numerically.
     let assert_plan_matches =
         |operation: TreeTransformOperation, core_rows: Vec<(FusionTreePairKey, f64)>| {

@@ -528,7 +528,7 @@ fn a_reserved_template_makes_every_trace_upload_free_and_rejections_do_nothing()
     assert_eq!(counters, CudaTransferStats::default());
 }
 
-/// A rank-8 destination, the largest write view Tenferro 0.8 serves, is
+/// A rank-8 destination, the largest write view Tenferro serves, is
 /// traced in place: the template is contracted over the traced mode and the
 /// destination keeps its own rank. The fixture is a ten-leg block of extent 2
 /// traced over its last pair, read as nine modes with the merged diagonal

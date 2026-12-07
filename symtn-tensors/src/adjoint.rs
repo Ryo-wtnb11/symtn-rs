@@ -272,14 +272,14 @@ where
         validate_adjoint_source_structure(rule, space.homspace(), space.structure()).is_ok()
     );
     // Uncached build: the eager adjoint (SVD/eigh consumers) is a separate,
-    // out-of-scope path from the cached lazy `adjoint_space_dyn` (#118),
+    // out-of-scope path from the cached lazy `adjoint_space_dyn`,
     // and routing it here keeps the replay-cache-key bound off matrix algebra.
     let adjoint_space = build_adjoint_target_space_with_primer(rule, space.homspace(), primer)?;
     let result = materialize_adjoint_data_dyn(space, &adjoint_space, data)?;
     Ok((adjoint_space, result))
 }
 
-/// The adjoint block map (#1839 item 4): for every block of an adjoint
+/// The adjoint block map: for every block of an adjoint
 /// layout, the parent block it conjugate-transposes, or none for a block that
 /// reads as zero. Every storage materializes a lazy adjoint from this one map
 /// and owns only its lowering (Host: the `overwrite_owned_blocks` writer;
@@ -373,8 +373,7 @@ impl AdjointBlockSource<'_> {
 /// parent block that [`AdjointBlockMap`] names, through the same owner
 /// (`overwrite_owned_blocks`, layout normalized and bounds checked once per
 /// block, output left unfilled when its blocks tile it) that the oriented add
-/// path uses. The receiver-sized output copy itself is the retained limitation
-/// recorded on #1177.
+/// path uses. The receiver-sized output copy itself is a retained limitation.
 ///
 /// This contains no provider work: callers must derive and admit
 /// `adjoint_space` transactionally before publishing a lazy view.
@@ -546,8 +545,8 @@ where
         .map_err(OperationError::from_core_preserving_context)?;
     for key in keys.iter() {
         // Why not rely only on the bound source proof: the cold generic
-        // adjoint has historically reported its target-ordered missing key
-        // before constructing the target layout.
+        // adjoint reports its target-ordered missing key before constructing
+        // the target layout.
         let source_key = BlockKey::FusionTree(FusionTreePairKey::pair(
             key.domain_tree().clone(),
             key.codomain_tree().clone(),

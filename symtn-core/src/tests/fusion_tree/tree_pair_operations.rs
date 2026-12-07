@@ -31,11 +31,9 @@ fn identity_braid_tree_pair_skips_symbols_and_repartition() {
         FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [false], [], [], [], [])
             .unwrap();
 
-    // Not covered here: the deleted execute_unique_pivotal route's own
-    // identity-braid shortcut (`unique_braid_tree_pair`). Its no-op
-    // symbol-free contract is already covered below by
-    // multiplicity_free_braid_tree_pair and its block variant, which are
-    // the live entry points for this behavior.
+    // The no-op symbol-free contract of an identity braid is covered by
+    // multiplicity_free_braid_tree_pair and its block variant, the entry
+    // points for this behavior.
     let multiplicity_free = multiplicity_free_braid_tree_pair(
         &IdentitySymbolPanicRule,
         &source,

@@ -19,8 +19,8 @@ use crate::{OperationError, TreeTransformOperation};
 /// Naming note: `prelowered` in the `*_prelowered_*` contraction entry
 /// points names THIS lazy-adjoint operand split — logical geometry prepared
 /// separately from parent storage before plan compilation. It is unrelated to
-/// the `*_lowered` layout-staging family (`prepare_fusion_tree_layout_lowered`
-/// cold sector enumeration); the two families collide only in name.
+/// the `*_lowered` staging family (`prepare_braid_lowered`,
+/// `prepare_permute_lowered`); the two families collide only in name.
 ///
 /// The parent space defines physical storage; orientation derives the logical
 /// HomSpace and user-axis view. Why not retain a logical adjoint space: it is
@@ -439,7 +439,7 @@ impl<'a> FusionOperand<'a> {
 
     /// This operand's layout in its parent's block order, read from the
     /// stored keys alone: no provider is consulted, so a checked planner
-    /// may build it after its destination is staged (#2046). The caller
+    /// may build it after its destination is staged. The caller
     /// has checked the storage space against its rule.
     pub(crate) fn storage_ordered_layout(self) -> Result<FusionOperandLayout<'a>, OperationError> {
         let storage_space = self.storage_space;

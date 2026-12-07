@@ -183,7 +183,7 @@ pub trait FusionRule: crate::seal::Provider + 'static {
     ///
     /// A provider that also implements [`CheckedFusionAlgebra`] must override
     /// this with a forward to [`CheckedFusionAlgebra::dual_or_panic`]. Keeping
-    /// the default there is the #971 defect: the checked entry point rejects an
+    /// the default there is a defect: the checked entry point rejects an
     /// out-of-domain sector while this one silently accepts it.
     fn dual(&self, sector: SectorId) -> SectorId {
         sector
@@ -201,7 +201,7 @@ pub trait FusionRule: crate::seal::Provider + 'static {
     ///
     /// A provider that also implements [`CheckedFusionAlgebra`] must override
     /// this with a forward to [`CheckedFusionAlgebra::nsymbol_or_panic`], so
-    /// that the two entry points agree on which sectors exist (#971).
+    /// that the two entry points agree on which sectors exist.
     fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
         usize::from(self.fusion_channels(left, right).contains(&coupled))
     }
@@ -380,7 +380,7 @@ impl From<ProductSectorCodecError> for FusionAlgebraError {
 /// and [`Self::nsymbol_or_panic`] apply that precondition exactly once, so a
 /// provider's [`FusionRule::dual`] / [`FusionRule::fusion_channels`] /
 /// [`FusionRule::nsymbol`] implementation forwards to them instead of
-/// restating the check next to an `expect` (issue #971: the two entry points
+/// restating the check next to an `expect` (the two entry points
 /// must not carry two independent copies of the same algebra).
 pub trait CheckedFusionAlgebra: FusionRule {
     /// Return the exact dual when both the input and output are representable
@@ -621,7 +621,7 @@ pub trait MultiplicityFreeFusionSymbols: MultiplicityFreeFusionRule {
     // Send + Sync because cached recoupling coefficients are shared across
     // tree-transform replay workers (TensorKit sectorscalartype parity: the
     // concrete scalar is a plain number type). `CategoricalScalar` supplies
-    // the unit and conjugation every provider needs (issue #972: those two
+    // the unit and conjugation every provider needs (those two
     // operations never depend on the provider, so they are not provider
     // methods).
     type Scalar: CategoricalScalar + Send + Sync;
@@ -1282,7 +1282,7 @@ pub trait GenericFusionSymbols: FusionRule {
 /// an additive identity and an exact-zero test.
 ///
 /// [`MultiplicityFreeFusionSymbols::Scalar`] and `CheckedGenericRigidSymbols::Scalar`
-/// both bound on this one trait (issue #972). The unit and conjugate live
+/// both bound on this one trait. The unit and conjugate live
 /// here rather than on the provider because they cannot depend on the
 /// provider; `zero`/`is_zero` serve the Generic Artin braid's `coeff += Rmat1[ν,ρ] * conj(Fmat[κ,λ,μ,ρ]) *
 /// conj(Rmat2[σ,κ])` accumulation and its `iszero(...) && continue` prune

@@ -1,9 +1,8 @@
-//! Test probes of symtn-network (#2221): one thread-local ledger of
+//! Test probes of symtn-network: one thread-local ledger of
 //! [`Event`] counts, read through [`record`].
 //!
 //! All three events fire on the calling thread (steps and slice jobs run
-//! sequentially there), so a concurrent test cannot perturb the count
-//! (#1568).
+//! sequentially there), so a concurrent test cannot perturb the count.
 
 use std::cell::Cell;
 

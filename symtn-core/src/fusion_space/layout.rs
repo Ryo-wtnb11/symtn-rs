@@ -22,7 +22,7 @@ pub(crate) struct FusionTreeHomSpaceLayoutData {
     /// and shared by every block structure over it, whatever its
     /// degeneracies (TensorKit `sectorstructure`, `structure.jl:41`). An
     /// error (duplicate keys from a provider with repeated fusion channels)
-    /// is reported where a block structure is built, as before.
+    /// is reported where a block structure is built.
     pub(crate) sector: Result<Arc<SectorStructure>, CoreError>,
 }
 

@@ -449,12 +449,12 @@ where
 ///
 /// Before the walk, the clean classification folds every uncoupled tuple:
 /// `P = ∏ (sectors of each leg)` calls of the provider's
-/// `coupled_sector_fold`, each costing that provider's per-tuple fold. The
+/// `try_coupled_sector_fold`, each costing that provider's per-tuple fold. The
 /// walk itself, restricted to the clean sectors, has the
 /// [`SpaceFusionSteps`] cost.
 ///
-/// Escape semantics (Option A, refute/b3b-verify): the coupled candidates of
-/// each leg tuple are classified by [`FusionRule::coupled_sector_fold`]. Trees
+/// Escape semantics: the coupled candidates of each leg tuple are classified
+/// by [`CheckedGenericFusion::try_coupled_sector_fold`]. Trees
 /// are enumerated for CLEAN sectors only (their tree set is exactly the
 /// provider's complete set); tainted / escaped / poisoned candidates are reported in the
 /// returned aggregate so the caller can refuse construction with an `Err` —
@@ -505,7 +505,7 @@ where
     // Tainted-anywhere beats clean-somewhere, and an unknown split anywhere
     // demotes every candidate; both live in the builder's seal.
     let aggregate = aggregate.seal();
-    // `fusion_channels_in_table`: a clean sector has no tree through a
+    // `try_fusion_channels_in_table`: a clean sector has no tree through a
     // frontier inner line, so skipping frontier channels drops only branches
     // that never reach a walked sector.
     let steps = SpaceFusionSteps::try_new(

@@ -4,14 +4,14 @@ use super::*;
 /// device-resident in the payload's real lane.
 ///
 /// Why not downloaded by the factorization itself: every download blocks the
-/// host (a D2H plus a CubeCL flush), so a per-block download made a
-/// block-sparse factorization pay one host sync per coupled sector (#1484).
+/// host until the stream drains, so a per-block download would make a
+/// block-sparse factorization pay one host sync per coupled sector.
 /// Callers collect the spectra of all their blocks and read them with one
 /// [`cuda_download_spectra`].
 ///
 /// It records the device of the context whose solver produced it, as
 /// [`CudaDenseStorage`] does, and every consumer rejects a context on another
-/// device before any submission (#1766). Reference provenance — TensorKit,
+/// device before any submission. Reference provenance — TensorKit,
 /// TensorOperations and QSpace have no explicit device-admission path to
 /// port — is recorded in `docs/backend_policy.md#device-validation`.
 pub struct CudaSpectrum {
@@ -175,7 +175,7 @@ pub fn cuda_svd_region<D: CudaScalar>(
 /// maxima" a device reduction for [`cuda_svd_gauge_phases`]. One upload of
 /// `N` `i64`s per `svd_compact` call, shared by every route with at most `N`
 /// rows. Integer weights are exact at any row count and independent of the
-/// payload lane; every op on them is native for `i64` in Tenferro 0.7.1.
+/// payload lane; every op on them is native for `i64` in Tenferro.
 #[doc(hidden)]
 pub struct CudaSvdGaugeWeights {
     tensor: Tensor,
@@ -223,7 +223,7 @@ fn gauge_op<T>(result: tenferro_tensor::Result<T>) -> Result<T, DenseError> {
 /// (`rows, k > 0`), computed on the device: nothing is downloaded and no host
 /// barrier is taken.
 ///
-/// Tenferro 0.7.1 has no arg-max reduction, so the pivot is composed from 13
+/// Tenferro has no arg-max reduction, so the pivot is composed from 13
 /// ops (each counted in `gauge_ops`): `abs`, column `reduce_max`, broadcast,
 /// `compare` (every maximum), `cast` to `i64`, weight broadcast, `mul`, column
 /// `reduce_max`, broadcast, `compare` (the first maximum: the weights are
@@ -327,9 +327,8 @@ pub fn cuda_svd_gauge_phases<D: CudaScalar>(
     drop(score);
     let first = gauge_op(backend.cast(&first_hit, D::dtype()))?;
     drop(first_hit);
-    // Why a batched dot rather than `mul` + `reduce_sum`: Tenferro 0.7.1's
-    // complex warp-plane `reduce_sum` kernel fails NVRTC compilation
-    // (`__shfl_xor_sync` has no `cuDoubleComplex` overload).
+    // Why a batched dot rather than `mul` + `reduce_sum`: the dot forms the
+    // pivot in one op, without a full-size product intermediate.
     let column_dot = DotGeneralConfig {
         lhs_contracting_dims: [0].into_iter().collect(),
         rhs_contracting_dims: [0].into_iter().collect(),
@@ -659,7 +658,7 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
 /// Why not a selector GEMM, as eager's rank-2 assembly uses: over a member
 /// axis the selector is `members · n · kept` values uploaded per call and
 /// `2 n² kept` FLOPs per member, against `2 · members · kept` indices and
-/// `n · kept` moves here; the A100 measurement of #1499 found the GEMM up to
+/// `n · kept` moves here; on an A100 the GEMM measured up to
 /// 53x slower at 1024 members and at most 0.3 ms faster at 16. The values
 /// are moved, not recomputed, so the result is the source bits (a NaN
 /// payload may be canonicalized by the copy).

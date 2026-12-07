@@ -23,7 +23,7 @@ mod sealed {
 /// differs. Multiplicity-free moves enumerate complete `fusion_channels`
 /// (grouped and prefix-filtered in the multi-F-move), while Generic moves
 /// visit only channels inside the provider's checked table
-/// (`fusion_channels_in_table`), whose frontier channels are provably dead on
+/// (`try_fusion_channels_in_table`), whose frontier channels are provably dead on
 /// admitted structures. Channel enumeration is therefore part of emission.
 pub(crate) trait StyleKernel: sealed::Sealed {
     type S: CategoricalScalar;
@@ -711,7 +711,7 @@ where
 
     // case i > 1 (braiding_manipulations.jl:151-187): for c′ in
     // intersect(a ⊗ d, e ⊗ conj(b)), coeff[σ, λ] = Σ_{ρ,κ} Rmat1[ν,ρ] ·
-    // conj(Fmat[κ,λ,μ,ρ]) · conj(Rmat2[σ,κ]). `fusion_channels_in_table`:
+    // conj(Fmat[κ,λ,μ,ρ]) · conj(Rmat2[σ,κ]). `try_fusion_channels_in_table`:
     // frontier c′ of a bounded table are provably dead on admitted structures.
     fn artin_general<T: TreeView, W: ArtinWriter<Self::S, Self::E>>(
         &self,

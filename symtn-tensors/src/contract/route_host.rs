@@ -1,5 +1,5 @@
 //! The one Host executor of every contraction route — Core, CopyC and
-//! DynamicTree (#1859).
+//! DynamicTree.
 //!
 //! Eager and member replays run the same stage sequence: install the core
 //! slot, source transforms, core GEMMs, output transform. An eager call is a
@@ -182,8 +182,8 @@ const EAGER_IS_ONE_MEMBER: OperationError = OperationError::Internal {
 /// stage does, so a warm call finds each stage's coefficient pack installed.
 ///
 /// Why not one shared workspace: its pack is keyed by one structure identity,
-/// so the lhs, rhs and output stages would evict each other every call
-/// (#2101). Why not a structure cache: the pack is the completed
+/// so the lhs, rhs and output stages would evict each other every call.
+/// Why not a structure cache: the pack is the completed
 /// transformer's matrices converted to the payload scalar `D` in its
 /// layout-ordered job order; the composed-coefficient key has no layout, and
 /// the transformer entry is typed by the coefficient scalar only.
@@ -432,7 +432,7 @@ impl<C: Copy + PartialEq + One> CoreReplay<C> {
 }
 
 /// A caller-owned core replay and the proof that its workspace core
-/// destination's inactive blocks are zero (#1747).
+/// destination's inactive blocks are zero.
 ///
 /// `inactive_zero` holds the core-destination length the proof covers. It is
 /// cleared whenever a different replay is installed and set only after a

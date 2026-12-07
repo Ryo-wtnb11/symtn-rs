@@ -1,4 +1,4 @@
-//! The one trace compile pipeline (#1856): a shared preflight (pair
+//! The one trace compile pipeline: a shared preflight (pair
 //! duality, selected HomSpace) and a shared term builder (split, trace
 //! channel match, channel factor, destination lookup), with the admission
 //! mode supplying only its symbol access and errors.
@@ -12,7 +12,7 @@
 //! Why hook traits rather than one generic body: the multiplicity-free and
 //! checked Generic modes keep different symbol access and error types; the
 //! hooks are the narrowest layer that owns those differences. Both modes
-//! detect the same misuses in TensorKit's order (#1872): braiding, axes,
+//! detect the same misuses in TensorKit's order: braiding, axes,
 //! selection, destination space (when there is one), pair duality.
 
 use super::*;
@@ -261,7 +261,7 @@ pub(super) trait TraceTermMode<R> {
     fn operation(error: OperationError) -> Self::Error;
 
     /// Hands every source block's permuted tree-pair rows, in source block
-    /// order, to [`TraceLowering::lower`]; returns the permutation groups it
+    /// order, to [`TraceLowering::lower_rows`]; returns the permutation groups it
     /// built, for the caller to publish once its whole call succeeded.
     fn lower_source_rows(
         rule: &R,
@@ -424,7 +424,7 @@ impl TraceLowering<'_> {
 }
 
 /// The one trace term builder: TensorKit's `(p…, q…)` permutation, then each
-/// source block's rows lowered by [`TraceLowering::lower`]. Returns the
+/// source block's rows lowered by [`TraceLowering::lower_rows`]. Returns the
 /// terms and the permutation groups built on a cache-4 miss; the caller
 /// publishes them only after its whole call succeeded, or drops them.
 #[allow(clippy::type_complexity)]
@@ -482,7 +482,7 @@ where
 /// The current group stays atomic, composed and lowered whole, as TensorKit
 /// `_trace_permute!` lowers each fusion block's `U` right after permuting
 /// it; per-source replay would repeat its F/R traversal. So provider
-/// errors can change order only between members of one group (#2054).
+/// errors can change order only between members of one group.
 fn lower_by_fusion_group<M, R>(
     rule: &R,
     lowering: &TraceLowering<'_>,
@@ -616,7 +616,7 @@ where
             .map_err(OperationError::from_core_preserving_context)?;
             // Every intermediate and split tree lives in these two scratches,
             // as TensorKit's isbits trees do on the stack: no allocation per
-            // tree (#2192).
+            // tree.
             let rank = source_codomain_rank + source_domain_rank;
             let mut permuted = UniqueTreePairScratch::with_rank(rank);
             let mut split = TreeScratch::with_rank(rank);
@@ -733,7 +733,7 @@ where
     }
 
     /// TensorKit's Generic dispatch: one whole-basis checked permute per
-    /// fusion group, admitting each member once (#2054).
+    /// fusion group, admitting each member once.
     fn lower_source_rows(
         rule: &R,
         lowering: &TraceLowering<'_>,

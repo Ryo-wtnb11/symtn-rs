@@ -131,7 +131,7 @@ impl<R> BoundDynamicFusionMapSpace<R> {
     /// Why not `self.provider.rule_identity()`: `FusionRule::rule_identity`
     /// (and `CheckedGenericFusion`'s, under the same contract) is stable, so
     /// the recorded identity is the provider's; rebuilding a content identity
-    /// would only repeat its allocation (#2046).
+    /// would only repeat its allocation.
     fn held_rule_identity(&self) -> &RuleIdentity {
         self.space
             .admission()

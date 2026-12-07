@@ -38,9 +38,9 @@ where
     /// CUDA skip a source read: NaN and real infinities propagate as on Host.
     /// An infinite *complex* entry instead becomes NaN in both components,
     /// because the device always multiplies where Host copies a factor-1 block
-    /// (the #1301 deviation, disclosed by `cuda_region_axpby`); `f64` and every
+    /// (the deviation `cuda_region_axpby` discloses); `f64` and every
     /// finite payload are exact. No θ table is uploaded. An eager call keeps
-    /// no device state between calls, so every call transfers the #740 output
+    /// no device state between calls, so every call transfers the zero output
     /// initialisation (one H2D of the output bytes) and the region's
     /// one-element `1` template (one H2D of one element): two H2D, two device
     /// allocations, no download, and one strided move per non-empty block. Residual: a whole-buffer bitwise device copy followed
@@ -189,7 +189,7 @@ pub(super) fn twist_block_factor<'a, C: CategoricalScalar + Copy>(
     }
 }
 
-/// The twist kernel for one storage (#1756): [`TensorMap::twist`] owns
+/// The twist kernel for one storage: [`TensorMap::twist`] owns
 /// admission, the representation arms and the θ authority, and calls this
 /// once, last, with the per-block factor.
 #[doc(hidden)]

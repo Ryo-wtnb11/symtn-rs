@@ -1,4 +1,4 @@
-//! The failure rule of the batched Host eigh plan (#1757) under an injected
+//! The failure rule of the batched Host eigh plan under an injected
 //! dense fault: a failed `execute` leaves `take_output() == None`, and the
 //! next valid call on the same workspace succeeds and equals eager per
 //! member. The oracle is eager per member without injection, over the same
@@ -90,7 +90,7 @@ fn assert_members(label: &str, stack: &StackedTensorMap<U1FusionRule, f64>, expe
 
 /// An executor's own `NumericalFailure` is an operation error of the batch,
 /// not a member fault: only symtn's nonfinite-eigenvalue check names a
-/// member (#1765).
+/// member.
 #[test]
 fn an_executor_numerical_failure_is_not_a_member_fault() {
     let engine = &mut crate::typed::CpuEngine::serial();

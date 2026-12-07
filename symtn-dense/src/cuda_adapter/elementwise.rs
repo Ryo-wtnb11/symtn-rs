@@ -90,7 +90,7 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
     })?;
 
     // The coefficient is rank 1 and fully contracted, so the destination
-    // keeps the region's own rank: Tenferro 0.8 serves a destination view of
+    // keeps the region's own rank: Tenferro serves a destination view of
     // at most `t4a_cuda_kernels::MAX_RANK` (8) modes, and a trailing unit
     // mode there would cost a rank-8 region its place under that limit.
     let lhs = src.region_view_nd::<D>(&view_dims, &src_strides, src_region.offset_isize()?)?;
@@ -111,7 +111,7 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
     // as the zero *operand* instead ([`CudaRegionCoefficient::Zero`]) for the
     // same reason.
     let accumulation = DotGeneralAccumulation {
-        // Conjugation is the identity on a real payload, and Tenferro 0.8's
+        // Conjugation is the identity on a real payload, and Tenferro's
         // cuTENSOR plan refuses a conjugate operator on a real dtype.
         lhs_conj: conj && D::IS_COMPLEX,
         rhs_conj: false,
@@ -192,7 +192,7 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
 /// refcounted, so a shared and an exclusive borrow of one buffer cannot
 /// coexist. An in-place strided transform is therefore inexpressible here.
 ///
-/// symtn imposes no rank limit of its own. Tenferro 0.8 serves a destination
+/// symtn imposes no rank limit of its own. Tenferro serves a destination
 /// view of at most 8 modes and answers a wider region with a typed
 /// `Unsupported` backend error, which the probe
 /// `tests/cuda_strided_region_probe.rs` records.
@@ -342,8 +342,8 @@ pub fn cuda_region_zero<D: CudaScalar>(
 /// `dst_region = beta * dst_region`: the destination rule of a
 /// beta-accumulating write for a region no source move writes.
 ///
-/// Why not a scale kernel: Tenferro has no in-place strided scale, so this is
-/// the [`cuda_region_zero`] move — the context zero template times the
+/// Why not Tenferro's `axpby_read_into_accum`: it uploads its two
+/// coefficients on every call, while this is the [`cuda_region_zero`] move — the context zero template times the
 /// context `1` — with `beta` in its `dot_general` epilogue, `0 + beta * dst`.
 /// A zero `beta` is exactly [`cuda_region_zero`] (the destination is not
 /// read); a unit `beta` submits nothing. Transfer contract and validation are
@@ -413,8 +413,8 @@ fn zero_source_move<D: CudaScalar>(
 /// trailing axes are contracted jointly against the packed first `prod t_k`
 /// elements of the context's ones template, one `dot_general` in all
 /// (TensorOperations' cuTENSOR trace builds the same diagonal-stride
-/// descriptor and hands it to a reduction, which Tenferro did not expose on
-/// views when this route was written against 0.5.0). Pairs are never merged
+/// descriptor and hands it to a reduction; here the reduction is that
+/// contraction against the resident template). Pairs are never merged
 /// with one another, so no pair needs a stride commensurate with another's.
 ///
 /// `alpha` scales every traced element before the sum, as TensorOperations'
@@ -493,7 +493,7 @@ pub fn cuda_region_trace_accumulate<D: CudaScalar>(
     };
 
     // The template is contracted over every traced mode and the destination
-    // keeps its own rank, as in `submit_region_axpby`: Tenferro 0.8 writes a
+    // keeps its own rank, as in `submit_region_axpby`: Tenferro writes a
     // view of at most `t4a_cuda_kernels::MAX_RANK` (8) modes, and a trailing
     // free unit mode would refuse a rank-8 destination. With no traced mode
     // the source takes that unit mode instead, against a one-element template.
@@ -546,21 +546,17 @@ pub fn cuda_region_trace_accumulate<D: CudaScalar>(
 /// packed sub-region of `dst`.
 ///
 /// The source is passed to tenferro's `copy_read_into` as a compact view at
-/// offset 0 (strided sources, tenferro-rs#1836, are not used here), so it is
-/// read from its start; the caller owns the proof that the destination region's tree layout
+/// offset 0, so it is read from its start; the caller owns the proof that the destination region's tree layout
 /// is identical to what it reads (see `CompactFactorPlan::left_preserves_trees`). A source longer
 /// than the region is accepted because contiguity is a layout predicate: the
 /// leading `rows * cols` elements of a compact buffer are themselves compact,
 /// so one maximum-length buffer can serve every shorter region.
 ///
-/// One `cutensorPermute` through `copy_read_into` at every destination
-/// offset: Tenferro 0.6.0 advertises the shifted operand address's true
-/// alignment to cuTENSOR (`device_address_alignment`, tenferro-gpu
-/// `cubecl/permutation.rs:771`, tensor4all/tenferro-rs#1836), so an offset view
-/// never selects a vectorized kernel its pointer cannot satisfy (#1320). It
-/// counts one `copy_calls` and transfers nothing.
+/// One `copy_read_into` at every destination offset: tenferro writes the
+/// destination view in place with its strided copy. It counts one
+/// `copy_calls` and transfers nothing.
 ///
-/// Values pass through cuTENSOR's `alpha = 1` scaling: non-NaN real values
+/// Values are promised only as an `alpha = 1` scaling delivers them: non-NaN real values
 /// (signed zeros, infinities and subnormals included) and finite complex
 /// values with no negative-zero component arrive bit-exact. NaN payloads may
 /// be canonicalized, and a complex value with a negative-zero or non-finite
@@ -600,9 +596,9 @@ pub fn cuda_copy_region_into<D: CudaScalar>(
 }
 /// Widens a single-precision device buffer to its double-precision lane,
 /// `f32 -> f64` or `Complex32 -> Complex64`, with one device cast
-/// (tenferro-gpu 0.11.0 `TensorStructural::cast`, `cuda/structural.rs`).
+/// (tenferro-gpu `TensorStructural::cast`, `cuda/structural.rs`).
 ///
-/// Why: Tenferro 0.11.0 has no reduction that accumulates wider than its
+/// Why: Tenferro has no reduction that accumulates wider than its
 /// operands — the GEMM, `vdot_read` and `norm_squared_read` (an elementwise
 /// product folded by the shared reduce kernel) and `reduce_sum_squares` all
 /// sum in the payload dtype — so a
@@ -682,7 +678,7 @@ pub fn cuda_gather_members<D: CudaScalar>(
         return CudaDenseStorage::upload_members::<D>(ctx, Vec::new(), member_len, selection.len());
     }
     // Why a second, `[L, B]` configuration rather than reshaping the gather
-    // output to flat: Tenferro 0.11.0 has no metadata-only owned reshape
+    // output to flat: Tenferro has no metadata-only owned reshape
     // (`CudaEngine::reshape_read` materializes a copy, `TypedTensor::into_parts`
     // refuses backend storage), so normalizing would add a full copy.
     let (start_stride, config) = match src.tensor.shape() {

@@ -683,7 +683,7 @@ impl FusionTreeHomSpace {
     /// on every call. Returns `Arc<[_]>`, which derefs to `[FusionTreePairKey]`,
     /// so iterate / index / `len` callers are unchanged; by-value consumers can
     /// `.to_vec()`. TensorKit's `fusiontrees(W)` likewise returns the cached
-    /// index set by reference. See #53.
+    /// index set by reference.
     pub fn fusion_tree_keys<R>(&self, rule: &R) -> Arc<[FusionTreePairKey]>
     where
         R: MultiplicityFreeFusionRule,
@@ -1064,8 +1064,7 @@ impl FusionTreeHomSpace {
     /// is itself produced by checked operation admission. The reset epoch is
     /// captured before any provider query. `build_homspace` receives the
     /// provider identity that also keys the structure caches, so admission
-    /// inside it compares against that one value instead of building another
-    /// (#2046).
+    /// inside it compares against that one value instead of building another.
     #[doc(hidden)]
     pub fn prepare_complete_coupled_subblock_structure_generic_checked_with<R, E, B>(
         rule: &R,
@@ -1378,7 +1377,7 @@ impl FusionTreeHomSpace {
     /// the Generic path is not on any hot loop (mirrors the non-memoized
     /// add a cache only when a Generic workload measures a benefit.
     ///
-    /// Bounded-table semantics (Option A, refute/b3b-verify): the result is
+    /// Bounded-table semantics: the result is
     /// either the exact provider-defined block key set or an `Err` — never a silently
     /// truncated one. Full-space enumeration errs as soon as either side's
     /// coupled fold reports escaped candidates, tainted sectors, or a poisoned

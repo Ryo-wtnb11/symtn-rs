@@ -71,7 +71,7 @@ pub(crate) fn cuda_hermitian_regions<D: CudaPayload>(
     dense_cuda_hermitian_regions::<D>(cuda, source, regions, relative_tolerance).map_err(dense_err)
 }
 
-/// The Host finite-input stage of the eager factorizations (#1986) on a
+/// The Host finite-input stage of the eager factorizations on a
 /// device payload: one device scan and one scalar D2H, so a nonfinite input
 /// is refused with the Host error before any output or solver call.
 pub(crate) fn require_finite_cuda_input<D: CudaPayload>(
@@ -189,7 +189,7 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
 }
 
 /// Fills the diagonal of a coupled-layout `W <- W` buffer from per-sector
-/// spectra, mirroring the host `diagonal_bond_tensor_dyn`.
+/// spectra, mirroring the host `symtn_matrixalgebra::diagonal_bond_data`.
 pub(crate) fn fill_diagonal_values<D: CudaPayload>(
     structure: &BlockStructure,
     data: &mut [D],

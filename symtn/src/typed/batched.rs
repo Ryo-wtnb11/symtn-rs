@@ -1,5 +1,5 @@
 //! Structure signatures: the key under which tensors can share one prepared
-//! plan and one stacked payload layout (#1287).
+//! plan and one stacked payload layout.
 //!
 //! Neither TensorKit nor QSpace has a batched path, so the signature is
 //! defined by what symtn's eager operations read from an operand: the rule
@@ -529,7 +529,7 @@ where
     }
 }
 
-/// The member-movement kernels of a stack for one storage (#1756):
+/// The member-movement kernels of a stack for one storage:
 /// [`StackedTensorMap::select`] and [`StackedTensorMap::restrict_leg`] own
 /// the index checks and the result space, and call one of these, last. Each
 /// returns the finished stack, so a storage's resource scope (the Host pool,
@@ -691,7 +691,7 @@ pub enum BatchError {
     /// The device solver failed on coupled-sector block `block` (the index of
     /// the block among the source's coupled sectors, in layout order).
     ///
-    /// The failing member is not known: Tenferro 0.7.1 reads the solver
+    /// The failing member is not known: Tenferro reads the solver
     /// status of a whole batch and reports its first failure without the
     /// member index.
     Solver {

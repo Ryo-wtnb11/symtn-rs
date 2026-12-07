@@ -579,7 +579,7 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     /// `matmul_axpby_into`; batch-capable backends override it.
     ///
     /// `runs` is the plan-time run partition of `jobs` (see
-    /// [`strided_batch_runs`] and issue #103): consecutive run lengths summing
+    /// [`strided_batch_runs`]): consecutive run lengths summing
     /// to `jobs.len()`. It is a routing hint only: the result is the per-job
     /// GEMM above for every `runs`. Backends that route runs differently read
     /// it to avoid recomputing the partition per replay, but must check that a
@@ -961,8 +961,7 @@ pub(crate) fn strided_batch_run_len(jobs: &[DenseGemmBatchJob], start: usize) ->
 /// This is a backend-agnostic shape fact — it depends only on job shapes and
 /// offsets, not on which dense backend runs the batch — so the plan layer
 /// computes it once when a batch plan is compiled and stores it alongside the
-/// jobs. The executor then reads the partition to route each run (see issue
-/// #103) without recomputing it on every replay.
+/// jobs. The executor then reads the partition to route each run without recomputing it on every replay.
 pub fn strided_batch_runs(jobs: &[DenseGemmBatchJob]) -> Vec<usize> {
     let mut runs = Vec::new();
     strided_batch_runs_into(jobs, &mut runs);

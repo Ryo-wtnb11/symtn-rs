@@ -8,7 +8,7 @@
 //! sizes them (as fusion-symbols does for its symbol caches). The registry is
 //! TensorKit's `GLOBAL_CACHES` (`caches.jl:1-11`, `push!` at `:160-165`):
 //! [`structure_cache_infos`], [`set_structure_cache_byte_budget`] and
-//! [`clear_structure_caches`] cover every kind, including the
+//! [`clear_structure_caches`](crate::clear_structure_caches) cover every kind, including the
 //! completed-transformer and composed-coefficient caches that `symtn-tensors`
 //! owns and the GEMM-plan and lane-allocation caches that `symtn-dense`
 //! owns, each registered on first use ([`register_structure_cache`]).

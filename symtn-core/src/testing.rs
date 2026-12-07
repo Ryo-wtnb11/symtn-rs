@@ -4,8 +4,7 @@
 //! the block and unique paths.
 //!
 //! Not part of the public API: none of these has a production caller, so they
-//! are crate-private and only forwarded here under the `testing` feature
-//! (#1805).
+//! are crate-private and only forwarded here under the `testing` feature.
 
 use super::*;
 

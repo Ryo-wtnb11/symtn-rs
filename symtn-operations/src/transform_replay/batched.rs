@@ -83,8 +83,8 @@ where
     )
 }
 
-/// The Singles an inline direct replay writes, and their order: main's
-/// order for the destination kind and the replay width.
+/// The Singles an inline direct replay writes, and their order for the
+/// destination kind and the replay width.
 #[derive(Clone, Copy)]
 pub(super) enum InlineSingles<'a> {
     /// None: a split writes them.
@@ -96,15 +96,14 @@ pub(super) enum InlineSingles<'a> {
 }
 
 impl<'a> InlineSingles<'a> {
-    /// Block order for a caller-provided destination at width one (main's
+    /// Block order for a caller-provided destination at width one (the
     /// one-worker replay, `for block in task.blocks()`), the schedule's
-    /// address order otherwise: on a first-touch destination (main's
-    /// `split_join_uninit`) and at a width above one (main's parallel
-    /// replay).
+    /// address order otherwise: on a first-touch destination and at a width
+    /// above one.
     ///
     /// Why not one order for every destination: address order on the
-    /// one-worker caller-provided `permute_into` measured 1.08-1.09x main,
-    /// block order 0.99-1.02x; block order on the owned path loses the
+    /// one-worker caller-provided `permute_into` measured 1.08-1.09x block
+    /// order; block order on the owned path loses the
     /// owned permute's write-miss reduction that address order gave it.
     pub(super) fn ordered<C: Copy>(
         first_touch: bool,

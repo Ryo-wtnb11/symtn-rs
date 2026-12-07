@@ -179,7 +179,7 @@ fn visit_coupled_leg_blocks(
     let nin = homspace.domain().len();
     // Why one scratch buffer sized for the largest sector rather than
     // per-tree `DimVec`s or inline buffers: every structure then costs this
-    // one allocation at any rank and block count (#2012). A well-formed
+    // one allocation at any rank and block count. A well-formed
     // sector has at most one row or column per block; the clamp leaves a
     // malformed one to the block-count error below.
     let (max_rows, max_cols) = layout.sectors.iter().fold((0, 0), |(rows, cols), sector| {

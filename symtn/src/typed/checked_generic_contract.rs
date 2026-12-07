@@ -294,7 +294,7 @@ fn trace_pair_axes(
     for &(lhs, rhs) in pairs {
         if seen.insert(lhs).and_then(|()| seen.insert(rhs)).is_err() {
             // The traced axes are an axis subset, reported as every other
-            // subset misuse (#1873), with the pairs flattened in order.
+            // subset misuse, with the pairs flattened in order.
             return Err(symtn_tensors::OperationError::InvalidAxisSet {
                 tensor: "trace pairs",
                 axes: pairs.iter().flat_map(|&(lhs, rhs)| [lhs, rhs]).collect(),
@@ -410,8 +410,7 @@ where
     ///
     /// Dense storage runs the partial-trace engine over the whole payload. A
     /// compact spectrum traced over its only pair reduces the stored spectrum
-    /// in `O(Σ_c k_c)` without materializing, in both admission modes (#604,
-    /// #1866): the destination is the empty tree, so each source block
+    /// in `O(Σ_c k_c)` without materializing, in both admission modes: the destination is the empty tree, so each source block
     /// contributes its compiled trace coefficient times its spectrum sum —
     /// the coefficients the dense route replays, equal to it within dtype
     /// tolerance. Other compact cases materialize inside the runtime's Host
@@ -443,7 +442,7 @@ where
     /// adjoint traces its parent with the Host's parent axes and a conjugated
     /// read.
     ///
-    /// A call transfers the #740 output initialisation (one H2D of
+    /// A call transfers the output initialisation (one H2D of
     /// `required_len * size_of::<D>()` bytes, one device allocation: the
     /// output) and sizes the call's ones and scaled templates to the largest
     /// traced extent `prod t_k` (one upload each); it downloads nothing.
@@ -455,7 +454,7 @@ where
     /// Device and Host agree to dtype tolerance, never bitwise: the sum order
     /// is cuTENSOR's. Both scale each traced element by `alpha * c` before
     /// the sum and skip a zero coefficient, as TensorKit's `_trace_permute!`
-    /// and TensorOperations' `tensortrace!` do (#1438). A rejected call
+    /// and TensorOperations' `tensortrace!` do. A rejected call
     /// leaves the device and the Runtime unchanged.
     ///
     /// ```
@@ -569,7 +568,7 @@ where
             return Err(Error::RuntimeMismatch.into());
         }
         // The held admitted identities: provider-free, and the provider's
-        // own by #2046.
+        // own.
         if self.logical_space().space().admission().rule_identity()
             != destination
                 .logical_space()

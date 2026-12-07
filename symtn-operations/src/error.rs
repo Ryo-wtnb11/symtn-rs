@@ -102,7 +102,7 @@ pub enum OperationError {
     /// A tree transform (permute, braid or transpose) rejected the rule's
     /// fusion style at its admission.
     ///
-    /// Each layer reports its own fusion-style error (#1950): every
+    /// Each layer reports its own fusion-style error: every
     /// tree-transform entry of `symtn-tensors` and `symtn-operations`,
     /// multiplicity-free, Unique-only or checked Generic, reports this
     /// operation-carrying variant, while `symtn-core` APIs report
@@ -334,7 +334,7 @@ impl std::error::Error for OperationError {
 /// Core's axis-list rejections become this crate's own variants, so a
 /// permutation misuse is always [`OperationError::InvalidPermutation`] and an
 /// axis-subset misuse [`OperationError::InvalidAxisSet`], whichever layer
-/// validated the list (#1989).
+/// validated the list.
 impl From<CoreError> for OperationError {
     fn from(value: CoreError) -> Self {
         match value {

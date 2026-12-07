@@ -562,7 +562,7 @@ where
 }
 
 /// Compiles the coupled block plan of the core operands a
-/// [`FusionContractPlan`] derived from an already validated contraction.
+/// [`FusionContractPlan`](crate::contract::fusion::FusionContractPlan) derived from an already validated contraction.
 ///
 /// Why no second [`CoreContractPreflight`]: the plan's source transforms
 /// place each operand's open and contracted legs in core order and its core
@@ -713,7 +713,7 @@ pub fn copy_c_output_transform(
 /// where the walk and the scorer ask, as their rule reads were).
 ///
 /// `twist_consumable`: the planner's core carries a twist uniform per RHS
-/// coupled sector as per-job alpha (#1858), so a twisted default order is
+/// coupled sector as per-job alpha, so a twisted default order is
 /// still a zero-copy temporary for it (a nonuniform one makes the
 /// temporary's core decline, and `DynamicTree` applies). TensorKit's
 /// `blas_contract!` instead copies an operand to twist it

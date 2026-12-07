@@ -161,7 +161,7 @@ impl FusionTreeHomSpaceCacheKey {
     }
 }
 
-/// The budgets of the caches these replace (#1993).
+/// The budgets of the caches these replace.
 pub(crate) const SECTOR_STRUCTURE_CACHE_BYTE_BUDGET: u64 =
     crate::cache::DEFAULT_STRUCTURE_CACHE_BYTE_BUDGET;
 pub(crate) const DEGENERACY_STRUCTURE_CACHE_BYTE_BUDGET: u64 =
@@ -191,7 +191,7 @@ pub(crate) fn charged_fusion_tree_layout_bytes(
     let key_bytes = std::mem::size_of::<FusionTreeHomSpaceCacheKey>()
         .saturating_add(identity.homspace.charged_retained_bytes())
         .saturating_add(identity.rule.charged_retained_bytes());
-    // Single-arena ownership (#2192): the layout keys point into one canonical arena, which
+    // Single-arena ownership: the layout keys point into one canonical arena, which
     // the sector structure reuses. Charge it here only when that structure
     // does not, so it is charged exactly once per entry.
     let arena = layout.keys.first().map(|key| &key.codomain_tree().arena);
@@ -248,7 +248,7 @@ pub(crate) fn charged_fusion_tree_layout_bytes(
 /// so every warm call through a derived space rebuilt the wrapper and
 /// recompiled its regions. The memo is charged here when it materializes.
 ///
-/// `permuted` is the destination memo (#2154): TensorKit derives a permuted
+/// `permuted` is the destination memo: TensorKit derives a permuted
 /// HomSpace as `select(W, p)` with a flag-flip `dual` (`homspace.jl:239-243`,
 /// `gradedspace.jl:112` @cfaa073), free of provider queries. symtn stores
 /// dualized sectors explicitly, so a derivation asks the provider's `dual`;
@@ -453,7 +453,7 @@ pub enum Permuted {
 }
 
 /// Publishes one derived destination into its source's entry after the
-/// caller's fallible commit (#2063).
+/// caller's fallible commit.
 #[doc(hidden)]
 pub struct PermutedMemoTicket {
     pub(super) entry: Option<Arc<DegeneracyStructureEntry>>,
@@ -495,7 +495,7 @@ pub(crate) fn admit_complete_hom_space_structure(
         degeneracy_structure_cache().publish(&key, entry, charged_bytes, epoch);
     // Only real residency makes content canonical: an oversize, reset-refused
     // or zero-budget build gets a fresh id on every call, and keys over it
-    // must not take completed-transformer slots (#2014).
+    // must not take completed-transformer slots.
     if resident {
         published.structure.content_key().mark_canonical();
     }

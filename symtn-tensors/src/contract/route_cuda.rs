@@ -1,4 +1,4 @@
-//! The one CUDA executor of a Host-compiled contraction route (#1859).
+//! The one CUDA executor of a Host-compiled contraction route.
 //!
 //! Eager calls and member-batched replays of every route (Core, CopyC,
 //! DynamicTree) run one stage sequence over the Host's [`RouteView`]: admit,
@@ -80,7 +80,7 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
     type Members;
     /// Whether a stage-owned core destination can hold stale inactive
     /// blocks, so [`core_step`] must zero them. The member stack is born zero
-    /// and only GEMMs write it (#1746), so it never does.
+    /// and only GEMMs write it, so it never does.
     const STALE_CORE_DESTINATION: bool;
 
     /// Every check of this call that precedes the first submission.
@@ -156,7 +156,7 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
 /// otherwise: that is TensorKit's `copyC` placement (`mul!` into the
 /// temporary, then `tensoradd!(C, Cnew, α, β)`), which the device has always
 /// used. The Host DynamicTree puts alpha on its core instead; both are equal
-/// within tolerance, and moving either changes numerics outside #1859.
+/// within tolerance, and moving either changes either route's numerics.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_route_cuda<St, D, C>(
     stage: &mut St,
@@ -494,7 +494,7 @@ where
 /// the stage sequence ([`execute_route_cuda`]).
 ///
 /// `init` is [`ContractDestinationInit::Zeroed`] when the caller provides
-/// `dst` zero-filled (the returning path's fresh #740 output), and otherwise
+/// `dst` zero-filled (the returning path's freshly zeroed output), and otherwise
 /// `Axpby(beta)` for a retained destination (`contract_into`). `beta` rides
 /// whatever writes each element: the core GEMMs when they write `dst`
 /// directly, or the output transform. Only the core plan's inactive blocks of
@@ -504,7 +504,7 @@ where
 /// A borrowed source is read in place, as on the host: an identity
 /// transform of an operand already in core layout, or of a lazy adjoint
 /// whose parent tiles canonical coupled-sector matrices, which the core
-/// GEMM reads in its parent's storage with an adjoint op (#2160). The fermionic
+/// GEMM reads in its parent's storage with an adjoint op. The fermionic
 /// contraction twist is folded into the source move writing each twisted
 /// block (`replay_with_destination_scales`), as the Host folds it.
 ///
@@ -576,7 +576,7 @@ pub struct CudaContractMembersWorkspace<S> {
     coefficients: [Option<CudaDenseStorage>; 3],
     /// Transformed lhs, transformed rhs and core destination stacks; the core
     /// destination is a DynamicTree's or the CopyC temporary, born zero and
-    /// written only by the core GEMMs (#1746). A member's offset is
+    /// written only by the core GEMMs. A member's offset is
     /// `B`-independent, so the first `B` members are the active stack and the
     /// rest is idle capacity.
     buffers: [Option<S>; 3],
@@ -700,7 +700,7 @@ where
     /// installs them; nothing is submitted. A changed resolution or engine
     /// empties the workspace first, so a failure leaves nothing a later call
     /// trusts and no buffer of another engine is ever submitted.
-    /// Stacks are replaced only above the high-water capacity (#1746).
+    /// Stacks are replaced only above the high-water capacity.
     fn prepare(
         &mut self,
         ctx: &mut CudaDenseContext,
@@ -779,7 +779,7 @@ where
                 }
             }
         }
-        // Fresh device stacks cost one zero upload each (#740); their
+        // Fresh device stacks cost one zero upload each; their
         // contents are irrelevant except a core stack's inactive blocks.
         if members > workspace.capacity {
             let zeros = |present: bool, len: usize| -> Result<_, OperationError> {
@@ -867,7 +867,7 @@ where
         // The templates of the fills this call submits, so they upload
         // nothing. The transform stages fill on every call; the core fills
         // only for `Axpby`, so a caller that never fills it pins no template
-        // for it (#2123).
+        // for it.
         let workspace = &*self.workspace;
         let core_fill = (inactive_blocks_need_beta(core_init) && !workspace.core_zeros.is_empty())
             .then_some(workspace.core_zero_len);

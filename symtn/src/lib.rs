@@ -33,7 +33,7 @@
 //! tensors and the `Runtime`. Pool checkout and return and plan-cache and
 //! structural-store access still synchronize briefly. A device operation
 //! borrows the caller's CUDA engine, which owns its stream and allocation
-//! domain; symtn takes no device lock and sets no process-wide CubeCL
+//! domain; symtn takes no device lock and sets no process-wide device
 //! configuration, and an operand of another engine is refused before any
 //! work. No general lock-free, overlap, or outer-thread scaling guarantee is
 //! made. See

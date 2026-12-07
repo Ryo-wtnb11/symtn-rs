@@ -1,6 +1,6 @@
 //! Test oracle: composition of factor maps through the fusion contraction
 //! engine. No production path recomposes factors this way; pinv, exp and
-//! polar write each coupled sector by one dense GEMM (#1752), and their tests
+//! polar write each coupled sector by one dense GEMM, and their tests
 //! check them against this independent recomposition.
 
 use std::hash::Hash;

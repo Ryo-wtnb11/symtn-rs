@@ -567,11 +567,9 @@ fn public_operation_errors_precede_categorical_source_errors() {
         multiplicity_free_braid_tree(&table_fibonacci(), &invalid, &[0, 0, 2], &[0, 1, 2],),
         Err(CoreError::InvalidPermutation { .. })
     ));
-    // Not asserted here: `unique_braid_tree`'s own rejection of a Simple
-    // provider. That entry point is gone and
+    // Not asserted here: a rejection of a Simple provider.
     // `multiplicity_free_braid_tree` accepts Simple providers by design.
-    // The Unique-only style guard itself still exists on the surviving
-    // route and is asserted elsewhere — `execute_unique_rigid` at
+    // The Unique-only style guard is asserted elsewhere — `execute_unique_rigid` at
     // `fusion_tree.rs`, exercised with a Simple rule below in this file.
     assert!(matches!(
         multiplicity_free_permute_tree(&table_fibonacci(), &invalid, &[0, 1, 2],),

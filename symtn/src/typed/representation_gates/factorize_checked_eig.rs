@@ -60,8 +60,8 @@ fn checked_compact_diagonal_eigh_vals_reads_stored_real_spectrum() {
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
 
-    // Changed leg roles permute first; the swap keeps the diagonal compact
-    // (#1866), so the stored spectrum is read without a solver call.
+    // Changed leg roles permute first; the swap keeps the diagonal compact,
+    // so the stored spectrum is read without a solver call.
     let swapped = input
         .eigh_vals(engine, &[1], &[0], HermitianTol::DEFAULT)
         .unwrap();
@@ -289,7 +289,7 @@ fn checked_compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_direct
         }],
     )
     .unwrap();
-    // NaN is refused first by the shared finite-input stage (#1986).
+    // NaN is refused first by the shared finite-input stage.
     let densified = probe::record();
     let compact_error = nonfinite
         .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
@@ -396,7 +396,7 @@ fn checked_compact_diagonal_eig_vals_reads_stored_complex_spectrum() {
     assert_same_complex_multisets(&got, &dense.eig_vals(engine, &[0], &[1]).unwrap(), 1e-12);
     calls.reset();
 
-    // The swap keeps the diagonal compact (#1866): no solver call.
+    // The swap keeps the diagonal compact: no solver call.
     let swapped = input.eig_vals(engine, &[1], &[0]).unwrap();
     assert_eq!(calls.total(), 0);
     let swapped_dense = input
@@ -1161,7 +1161,7 @@ fn checked_compact_diagonal_eig_full_avoids_input_materialization_and_solver() {
             assert_eq!(v.dense_data().unwrap(), expected.dense_data().unwrap());
 
             // Changed leg roles permute first, and the swap keeps the
-            // diagonal compact (#1866): no materialization and no EIG, as in
+            // diagonal compact: no materialization and no EIG, as in
             // the multiplicity-free mode.
             let densified = probe::record();
             input.eig_full($engine, &[1], &[0]).unwrap();

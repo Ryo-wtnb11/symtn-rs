@@ -36,8 +36,7 @@ pub(crate) trait MultiplicityFreeCoefficientLane<C: symtn_tensors::DenseBlockSca
 ///
 /// The first lane a context names is stored inline, so a standalone
 /// operation, which names one, allocates no lane. Later lanes of other dtypes
-/// are boxed, so moving the context copies at most one lane per namespace
-/// (#228).
+/// are boxed, so moving the context copies at most one lane per namespace.
 pub struct Ctxs<Key: Clone + Eq + Hash + Send + Sync + 'static> {
     first: Option<FirstLane<Key>>,
     f64: Option<Box<Ctx<f64, Key>>>,
@@ -211,7 +210,7 @@ macro_rules! define_tensor_execution_context {
             /// complex-coefficient multiplicity-free lane.
             #[allow(
                 dead_code,
-                reason = "runtime foundation for the #592 typed-facade follow-up"
+                reason = "runtime foundation for a typed-facade complex lane"
             )]
             pub(crate) fn complex_multiplicity_free_lane(
                 &mut self,

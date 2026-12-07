@@ -4,7 +4,7 @@ use crate::tests::TestTensor;
 use symtn_dense::Engine;
 
 // Reference contraction path, test-only: the allocation/output reference the
-// `run_host_reference` tests compare against.
+// dynamic-contraction tests compare against.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tensorcontract_fusion_dynamic_plan_into_context<RuleKey, BT, BC, R, D>(

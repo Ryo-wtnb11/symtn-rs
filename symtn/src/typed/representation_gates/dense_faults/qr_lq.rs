@@ -465,7 +465,7 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
         ],
     )
     .unwrap();
-    // #1729: TensorKit's diagonal dispatch keeps `W = V`, dual flag included.
+    // TensorKit's diagonal dispatch keeps `W = V`, dual flag included.
     for factor in [
         dual.qr_compact(engine, &[0], &[1]).unwrap().r,
         dual.qr_full(engine, &[0], &[1]).unwrap().r,
@@ -509,9 +509,9 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     assert_eq!(calls.of(Kernel::QR), 8);
 }
 /// A nonfinite compact diagonal is refused by the shared finite-input stage
-/// (as dense input is, #1986), and a finite one is
+/// (as dense input is), and a finite one is
 /// factorized on its input bond without consulting the provider, so a failing
-/// provider does not fail `qr_full` (#1751).
+/// provider does not fail `qr_full`.
 #[test]
 fn checked_compact_diagonal_qr_rejects_nonfinite_and_skips_the_provider_when_finite() {
     let engine = &mut crate::typed::CpuEngine::serial();
@@ -685,7 +685,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     assert_eq!(calls.total(), 0);
 
     // Swapped leg roles: the swap of a compact diagonal stays compact on
-    // TensorKit's `dual(d.domain)` (#1866), so it is a dual diagonal whose
+    // TensorKit's `dual(d.domain)`, so it is a dual diagonal whose
     // QR/LQ take the compact route above, and the swapped-role factorization
     // of the source runs that same route with no dense QR.
     let nondual: TensorMap<_, Complex64> = TensorMap::diagonal(
@@ -772,7 +772,7 @@ fn checked_dual_diagonal_qr_lq_keeps_dual_bond_for_self_dual_and_non_self_dual_r
     }
 
     // A lazy adjoint of a dense dual tensor factors like its materialized
-    // adjoint (#1755): both QR and LQ materialize it for the call.
+    // adjoint: both QR and LQ materialize it for the call.
     let lazy = u1_real
         .materialize(engine)
         .unwrap()

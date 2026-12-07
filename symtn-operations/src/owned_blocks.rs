@@ -1,5 +1,4 @@
-//! Owned block outputs that every destination block overwrites exactly once
-//! (#1290).
+//! Owned block outputs that every destination block overwrites exactly once.
 //!
 //! The destination buffer is left uninitialized only when
 //! [`blocks_tile_storage`] proves that the blocks' reachable offsets

@@ -370,7 +370,7 @@ fn checked_generic_null_lazy_redirects_are_owned_and_keep_receiver_cold() {
     };
 }
 
-/// The shared rule table (#1755) in checked Generic: what each op
+/// The shared rule table in checked Generic: what each op
 /// materializes for a lazy adjoint. `Parent` and `AdjointSeam` read the parent
 /// in place (no materialization), `Materialize` copies the input once, and
 /// `Redirect` detaches its adjointed output (one copy).
@@ -985,7 +985,7 @@ fn assert_parent_native_elementwise<R, D>(
         .all(|(&actual, &expected)| {
             (actual.widen_complex() - expected.widen_complex()).norm() < 1e-12
         }));
-    // Two lazy adjoints stay lazy (A10, #1874): the parents are combined.
+    // Two lazy adjoints stay lazy (A10): the parents are combined.
     let add_both = lazy.axpby(engine, alpha, &lazy, beta).unwrap();
     let TypedTensorRepr::Adjoint(_) = &add_both.repr else {
         panic!("adding two lazy adjoints must remain parent-backed");

@@ -999,7 +999,8 @@ where
     )
 }
 
-/// Generic sibling of [`scatter_left_sector_blocks`].
+/// Scatters the left factor's per-sector blocks into `left_space`'s
+/// fusion-tree layout under checked Generic fusion.
 pub(super) fn scatter_left_sector_blocks_generic<D, M>(
     left_space: &DynamicFusionMapSpace,
     left_data: &mut [D],
@@ -1049,7 +1050,8 @@ where
     Ok(())
 }
 
-/// Generic sibling of [`scatter_right_sector_blocks`].
+/// Scatters the right factor's per-sector blocks into `right_space`'s
+/// fusion-tree layout under checked Generic fusion.
 pub(super) fn scatter_right_sector_blocks_generic<D, M>(
     right_space: &DynamicFusionMapSpace,
     right_data: &mut [D],

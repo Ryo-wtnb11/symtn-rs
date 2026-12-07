@@ -197,8 +197,8 @@ impl std::error::Error for Error {
 }
 
 /// A core error the facade reports as is, except an axis-list rejection,
-/// which is the operations crate's variant (`OperationError::from`, #1989):
-/// one facade variant per axis-misuse kind (#1873).
+/// which is the operations crate's variant (`OperationError::from`):
+/// one facade variant per axis-misuse kind.
 impl From<CoreError> for Error {
     fn from(err: CoreError) -> Self {
         match OperationError::from(err) {

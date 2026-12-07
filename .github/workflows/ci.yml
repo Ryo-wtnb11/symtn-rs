@@ -454,12 +454,16 @@ jobs:
           done
           cargo run --locked -p symtn-network --example contract
         working-directory: symtn
-      # Rustdoc gate (#579): the symtn facade's docs are a maintained public
+      # Rustdoc gate: the symtn facade's docs are a maintained public
       # surface with per-item provenance (symtn/references.md), so broken
       # intra-doc links or malformed doc markup fail the build here rather
-      # than rotting silently. Doctests themselves run in the step above.
+      # than rotting silently. The private-items pass checks the links in
+      # internal docs, which the public pass never renders. Doctests
+      # themselves run in the step above.
       - name: Build symtn docs with warnings denied
-        run: cargo doc --locked --workspace --no-deps --features cgc-gen
+        run: |
+          cargo doc --locked --workspace --no-deps --features cgc-gen
+          cargo doc --locked --workspace --no-deps --features cgc-gen --document-private-items
         working-directory: symtn
         env:
           RUSTDOCFLAGS: -D warnings

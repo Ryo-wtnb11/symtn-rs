@@ -258,7 +258,8 @@ pub fn six_leg_channels() -> Vec<Vec<usize>> {
 ///
 /// Kept as a *negative* fixture: fZ2 is `FusionStyleKind::Unique`, so this
 /// compiles to `Single` blocks only, which is why the fermionic recoupling
-/// evidence needs [`fermionic_f_move_structure`] instead.
+/// evidence needs the fermionic SU(2) fixtures ([`fermionic_su2_rule`],
+/// [`fermionic_space`]) instead.
 pub fn fermion_parity_structure(degeneracy: usize) -> Arc<BlockStructure> {
     let odd = SectorId::new(1);
     let even = FermionParityFusionRule::new().vacuum();

@@ -22,7 +22,7 @@ pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
 
 /// The Hermitian eigendecomposition `t = v d v†` (MatrixAlgebraKit
 /// `eigh_full`) of every member of a stack, prepared once for one structure
-/// signature (#1287). Real and complex payloads follow the same contract;
+/// signature. Real and complex payloads follow the same contract;
 /// for a complex payload `v†` is the conjugate transpose and Hermiticity is
 /// checked against it.
 ///
@@ -432,7 +432,7 @@ where
     /// `d` and `v` are reused across calls at the same `B`. A new `B`, or a
     /// call after [`EighFullWorkspace::take_output`], allocates both with one
     /// zero upload each (`B · Σ n²` and `B · L_v` elements, the only device
-    /// allocation path, #740); `d`'s off-diagonal entries are never
+    /// allocation path); `d`'s off-diagonal entries are never
     /// written.
     ///
     /// # Errors
@@ -959,7 +959,7 @@ where
         }
 
         // `d` and `v` are allocated zeroed once per `B` (the only device
-        // allocation path, #740). The workspace never writes `d` off its
+        // allocation path). The workspace never writes `d` off its
         // diagonal, so each call moves only the `B · Σ n` sorted values.
         if buffers.is_none() {
             let zeros = |len: usize| {

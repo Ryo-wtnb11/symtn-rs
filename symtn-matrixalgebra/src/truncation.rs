@@ -572,8 +572,8 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
             let budget = bound * bound;
             let values: usize = spectra.iter().map(|spectrum| spectrum.values.len()).sum();
             let slack = 1.0 + (values + 5) as f64 * f64::EPSILON;
-            // In range, the historical unscaled comparison. Out of range
-            // (#1440), `BudgetUnits` compares in exact power-of-two units
+            // In range, the historical unscaled comparison. Out of range,
+            // `BudgetUnits` compares in exact power-of-two units
             // instead: unscaled, `budget` or `limit` is `Inf` near 1e154
             // (`Inf > Inf` never stops the scan, so everything is discarded),
             // and `budget` is `0` or `rtol * norm` rounds to the subnormal
@@ -717,7 +717,7 @@ fn rank_masks(spectra: &[WeightedSpectrum<'_>], rank: usize, direction: bool) ->
     while let Some(DescendingCandidate { sector, cursor, .. }) = heap.pop() {
         let weight = spectra[sector].weight;
         // TensorKit `totaldim > howmany && break` compares the running
-        // `dim(c)` sum with no slack. The weights are exact `dim(c)` (#1871),
+        // `dim(c)` sum with no slack. The weights are exact `dim(c)`,
         // so a tolerance here would only admit a state TensorKit rejects.
         if used + weight > budget {
             break;
@@ -1048,7 +1048,7 @@ fn power_of_two_floor(value: f64) -> f64 {
 }
 
 /// `sqrt(Σ weight · Σ value²)` over the values `(sector, position)` for
-/// which `summed` holds, finite whenever the result is representable (#1440).
+/// which `summed` holds, finite whenever the result is representable.
 ///
 /// The in-range pass is the historical unscaled sum, in stored order within a
 /// sector. Out of range, the scale is the power-of-two floor of the largest

@@ -9,7 +9,7 @@ pub(crate) struct BlockStructureRegionState {
     /// reader takes no lock.
     owner: OnceLock<Weak<crate::fusion_space::DegeneracyStructureEntry>>,
     /// The checked Generic provider identity that admitted every fusion-tree
-    /// key of this wrapper's content (#2233). Why it may outlive cache resets:
+    /// key of this wrapper's content. Why it may outlive cache resets:
     /// admission is a pure function of the identity and the keys, whose
     /// answers [`crate::CheckedGenericFusion`] requires to be immutable;
     /// a reset drops only memoized provider state, never those answers.

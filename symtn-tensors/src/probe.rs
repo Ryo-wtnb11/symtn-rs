@@ -1,4 +1,4 @@
-//! Test probes of symtn-tensors (#2221): one thread-local ledger of
+//! Test probes of symtn-tensors: one thread-local ledger of
 //! [`Event`] counts, read as a window through [`record`] or consumed
 //! through [`take`], plus the armed hooks that run inside production code.
 //!

@@ -1,5 +1,4 @@
-//! The block placement's contracts (`crate::lanes::allocate`), ported from
-//! main's `block_kernel/schedule.rs` tests: legality, determinism, forced
+//! The block placement's contracts (`crate::lanes::allocate`): legality, determinism, forced
 //! decisions, the lane cap, the baseline, the equal-share sweep and the
 //! large-job reservation against an independent model.
 
@@ -26,7 +25,7 @@ struct Lane {
     jobs: Vec<usize>,
 }
 
-/// A placement read back as main's `Allocation`: the caller's budget P, the
+/// A placement read back as an `Allocation`: the caller's budget P, the
 /// slots S the lanes reserve from (computed here from the same public
 /// `Exec` queries), the batch decision and the lanes.
 #[derive(Clone, Debug, PartialEq)]
@@ -788,7 +787,7 @@ fn item_time_follows_provider_serial_decision() {
 
 /// Purpose: Auto takes fewer, wider lanes when one block dominates. On
 /// four slots (flat 100 ns dispatch) a 40000 ns block and three 100 ns
-/// blocks score 40000 ns on main's four lanes, 10400 ns on one lane.
+/// blocks score 40000 ns on the baseline's four lanes, 10400 ns on one lane.
 #[test]
 fn auto_beats_main_when_one_block_dominates() {
     let t = [40000, 100, 100, 100];
@@ -799,9 +798,9 @@ fn auto_beats_main_when_one_block_dominates() {
     assert_eq!(oracle::equal(&t, 4, 1, 100).0, 10000 + 100 + 300);
 }
 
-/// Purpose: main's allocation is kept unchanged when no equal-share
+/// Purpose: the baseline allocation is kept unchanged when no equal-share
 /// placement scores strictly lower: on a tie (serial jobs, mixed zero
-/// times) and when main's placement scores lowest (S = 4 with a
+/// times) and when the baseline placement scores lowest (S = 4 with a
 /// caller-set lane work minimum giving two lanes: 16850 ns against
 /// 16900 ns for two equal lanes and 17225 ns for one).
 #[test]
@@ -828,7 +827,7 @@ fn auto_keeps_main_allocation_on_tie() {
 }
 
 /// Purpose: a caller's `min_items` above the job count forbids fan-out,
-/// and Auto then keeps main's single lane over every slot, even where two
+/// and Auto then keeps the baseline's single lane over every slot, even where two
 /// equal lanes would score lower, without reading a grant or a grant key.
 #[test]
 fn caller_min_items_keeps_one_lane() {
@@ -854,8 +853,8 @@ fn caller_min_items_keeps_one_lane() {
     assert_eq!((keys.get(), grants.get()), (0, 0));
 }
 
-/// Purpose: one thread, one job, and many tiny blocks reproduce main's
-/// allocation.
+/// Purpose: one thread, one job, and many tiny blocks reproduce the
+/// baseline allocation.
 #[test]
 fn serial_cases_reproduce_main() {
     let t = [8200, 6500, 2800];
@@ -880,9 +879,9 @@ fn serial_cases_reproduce_main() {
 }
 
 /// Purpose: under the model, Auto's choice is the lowest score over
-/// main's allocation, every equal-share lane count up to the batch
+/// the baseline allocation, every equal-share lane count up to the batch
 /// decision and the large-job reservation on at most that many lanes
-/// (so never above main's), and it is legal: no empty lane, nonzero
+/// (so never above the baseline's), and it is legal: no empty lane, nonzero
 /// shares summing to at most S, at most the decision's lanes. Includes
 /// the case a pruning bound would miss (S = 3: two lanes score 11100 ns
 /// against 11364 and 12100), mixed and all-zero times, non-divisible S,
@@ -899,7 +898,7 @@ fn serial_cases_reproduce_main() {
 ///   minimum, one 10000 ns job and 120 of 100 ns give two lanes; under
 ///   this synthetic grant (a paying job takes its whole lane) the
 ///   reservation's four lanes (3900 ns) are discarded, and two equal
-///   lanes (7733 ns) beat main's 11000 ns. (Under the real SVD grant
+///   lanes (7733 ns) beat the baseline's 11000 ns. (Under the real SVD grant
 ///   every one of these jobs is serial; see `block_svd`.)
 #[test]
 fn allocation_dominates_main_under_model() {
@@ -1050,7 +1049,7 @@ fn widened_and_serial_jobs_mix() {
 }
 
 /// Purpose: on many blocks no provider would widen (200 blocks below the
-/// payoff, six slots, flat 100 ns dispatch) Auto returns main's
+/// payoff, six slots, flat 100 ns dispatch) Auto returns the baseline's
 /// allocation, and neither the single full-width query that settles
 /// every serial block nor the lower bound that skips placing hopeless
 /// lane counts changes the choice: production equals the plain
@@ -1120,7 +1119,7 @@ fn gemm_lane_decision_reads_work_units() {
 /// Purpose: the placement tables' reuse is visible and complete. A cached
 /// placement is rebuilt into the tables' kept capacity, so a warm hit
 /// allocates and frees nothing, sorts nothing and queries no grant, even
-/// where the search narrowed main's four lanes to one (a 40000 ns block and
+/// where the search narrowed the baseline's four lanes to one (a 40000 ns block and
 /// three 100 ns ones on four slots, flat 100 ns dispatch) or reserved uneven
 /// lanes (blocks of 100, 100, 1000 and 2000 ns: three slots and one); the
 /// batches alternate, so each hit replaces another's lanes, and each hit

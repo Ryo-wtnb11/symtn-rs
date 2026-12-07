@@ -592,7 +592,7 @@ pub(super) fn scatter_compact_tree_pair_block<S: Clone>(
 }
 
 /// The compact block's present entries per source column, each column in
-/// ascending destination row (the order [`scatter_compact_tree_pair_block`]
+/// ascending destination row (the order `scatter_compact_tree_pair_block`
 /// emits rows in). Each destination with a present entry is materialized
 /// once; coefficients are moved, not cloned. `O(D·N)`, as the dense compact
 /// composer that produced the block.

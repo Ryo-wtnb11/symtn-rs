@@ -172,7 +172,7 @@ where
         // Index the spectrum by the charge ON THE SCALED LEG — its uncoupled
         // charge in this block's fusion tree — NOT the block's coupled charge.
         // For an SVD/eigh factor's sole bond leg the two coincide, but scaling a
-        // general tensor leg (diagonal-aware `contract`, #75) is only correct per
+        // general tensor leg (diagonal-aware `contract`) is only correct per
         // leg charge.
         let leg_charge = if bond_axis < nout {
             tree.codomain_tree().uncoupled()[bond_axis]
@@ -180,7 +180,7 @@ where
             tree.domain_tree().uncoupled()[bond_axis - nout]
         };
         // Absent charge => this leg slice is structurally zero for the spectrum;
-        // nothing to scale (mirrors `diagonal_bond_tensor_dyn`'s `unwrap_or(0)`).
+        // nothing to scale (as `diagonal_bond_data` skips a sector the spectrum lacks).
         let Some(&entry) = spectrum_by_sector.get(&leg_charge) else {
             continue;
         };
@@ -348,9 +348,9 @@ where
     // Values-only: per coupled sector call the no-vector SVD (`svd_vals`,
     // LAPACK `job='N'`) and keep the spectrum. Unlike `svd_compact_dyn` this
     // never builds the U/Vt spaces, allocates the factor buffers, gauge-fixes,
-    // or scatters blocks into the fusion-tree layout — all of which the old
-    // `svd_compact_dyn(..).map(|svd| svd.singular_values)` computed then threw
-    // away. Valid no-vector and full-factor drivers can differ in the last
+    // or scatters blocks into the fusion-tree layout — all of which
+    // `svd_compact_dyn(..).map(|svd| svd.singular_values)` would compute then
+    // throw away. Valid no-vector and full-factor drivers can differ in the last
     // bits, so comparisons use dtype-appropriate tolerances.
     let matricizations = input_matricizations(space.structure(), input.data(), space.nout())?;
     svd_vals_spectra(engine, dense, &matricizations)
@@ -1181,7 +1181,7 @@ where
 /// mask over those stored positions (TensorKit's `findtruncated`).
 ///
 /// The mode `M` supplies the `dim(c)` weight (exact `try_dim_scalar` on the
-/// checked tier, #1871). The rule identity and sector order are arguments
+/// checked tier). The rule identity and sector order are arguments
 /// because the multiplicity-free and checked providers expose them through
 /// different traits (`FusionRule` and `CheckedGenericFusion`).
 ///
