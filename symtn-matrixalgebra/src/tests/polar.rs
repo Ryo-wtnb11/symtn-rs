@@ -566,10 +566,12 @@ impl Observer for MalformedFirstSvdRefusingScope {
                 let input = DenseRead::F64(
                     symtn_dense::DenseView::new(&data, &[2, 2], &[1, 2], 0).unwrap(),
                 );
-                return Some(
-                    symtn_dense::DefaultDenseExecutor::new()
-                        .svd(&mut symtn_dense::CpuEngine::serial(), input),
-                );
+                return Some(factor_one(
+                    &mut symtn_dense::DefaultDenseExecutor::new(),
+                    &mut symtn_dense::CpuEngine::serial(),
+                    DenseFactorization::Svd,
+                    input,
+                ));
             }
         }
         None

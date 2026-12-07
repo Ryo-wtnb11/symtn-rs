@@ -234,6 +234,7 @@ where
             rhs,
             jobs,
             runs,
+            [symtn_dense::MatrixOp::Identity; 2],
             D::one().dense_scalar(),
             D::zero().dense_scalar(),
         )

@@ -261,13 +261,7 @@ fn solve<T: Element>(engine: &mut CpuEngine, orders: &[[usize; 2]]) {
         .zip(b_shapes.iter().zip(&b_strides))
         .map(|(x, (shape, strides))| T::write(DenseViewMut::new(x, shape, strides, 0).unwrap()))
         .collect();
-    let _ = crate::block_kernel::solve::solve_batch_into(
-        &mut DefaultDenseExecutor::new(),
-        engine,
-        &a,
-        &b,
-        &mut x,
-    );
+    let _ = crate::block_kernel::solve::solve_batch_into(engine, &a, &b, &mut x);
 }
 
 /// The gauge sweep width of `entries` scaled entries of `T` on the whole

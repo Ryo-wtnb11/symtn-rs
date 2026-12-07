@@ -6,7 +6,7 @@ use std::time::Duration;
 use symtn_core::{BlockKey, BlockSpec};
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
+    DenseGemmBatchJob, DenseRead, DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
 };
 
 #[cfg(feature = "tenferro")]

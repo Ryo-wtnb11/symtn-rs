@@ -126,126 +126,13 @@ fn f64_svd_outputs(rows: usize, cols: usize) -> Vec<DenseTensor> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let data = vec![1.0; rows * cols];
-    dense
-        .svd(
-            engine,
-            DenseRead::F64(
-                symtn_dense::DenseView::new(&data, &[rows, cols], &[1, rows], 0).unwrap(),
-            ),
-        )
-        .unwrap()
-}
-
-fn c64_svd_outputs(rows: usize, cols: usize) -> Vec<DenseTensor> {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let data = vec![Complex64::new(1.0, 1.0); rows * cols];
-    dense
-        .svd(
-            engine,
-            DenseRead::C64(
-                symtn_dense::DenseView::new(&data, &[rows, cols], &[1, rows], 0).unwrap(),
-            ),
-        )
-        .unwrap()
-}
-
-#[test]
-fn compact_owned_svd_preserves_svd_into_output_precedence() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = rectangular_svd_tensor(2, 2);
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let input = bound.as_ref();
-    let mut check = |outputs: Vec<DenseTensor>, expected: DenseError| {
-        let mut dense = ScriptedExecutor::new(FailAfterObservingSvdInput {
-            outputs: Some(outputs),
-            ..Default::default()
-        });
-        let error = svd_compact(engine, &mut dense, &input).unwrap_err();
-        assert_eq!(error, OperationError::Dense(expected));
-    };
-
-    check(
-        vec![f64_svd_outputs(2, 2).remove(0)],
-        arity_mismatch("svd_into", 3, 1),
-    );
-    check(
-        f64_svd_outputs(1, 1),
-        DenseError::ShapeMismatch {
-            op: "svd_into",
-            expected: vec![2, 2],
-            actual: vec![1, 1],
-        },
-    );
-    let mut outputs = f64_svd_outputs(2, 2);
-    outputs[1] = f64_svd_outputs(1, 1).remove(1);
-    check(
-        outputs,
-        DenseError::ShapeMismatch {
-            op: "svd_into",
-            expected: vec![2],
-            actual: vec![1],
-        },
-    );
-    let mut outputs = f64_svd_outputs(2, 2);
-    outputs[2] = f64_svd_outputs(1, 1).remove(2);
-    check(
-        outputs,
-        DenseError::ShapeMismatch {
-            op: "svd_into",
-            expected: vec![2, 2],
-            actual: vec![1, 1],
-        },
-    );
-    let outputs = c64_svd_outputs(2, 2);
-    let expected = outputs[0].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingSvdInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = svd_compact(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
-
-    let mut outputs = f64_svd_outputs(2, 2);
-    outputs[1] = c64_svd_outputs(2, 2).remove(0);
-    let expected = outputs[1].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingSvdInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = svd_compact(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
-
-    let mut outputs = f64_svd_outputs(2, 2);
-    outputs[2] = c64_svd_outputs(2, 2).remove(0);
-    let expected = outputs[2].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingSvdInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = svd_compact(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
+    factor_one(
+        &mut dense,
+        engine,
+        DenseFactorization::Svd,
+        DenseRead::F64(symtn_dense::DenseView::new(&data, &[rows, cols], &[1, rows], 0).unwrap()),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -817,27 +704,23 @@ fn pinv_and_compact_svd_check_each_sector_inside_their_scope() {
     }
 }
 
-/// A forwarded batch whose sector 0 delivers one SVD output instead of three
-/// and whose sector 1 delivers `second`.
+/// Sector 0's SVD answers one output instead of three and sector 1's
+/// answers `second`.
 struct MalformedThen {
+    calls: usize,
     second: Option<Reply>,
 }
 
 impl Observer for MalformedThen {
-    fn script(script: &mut Script) {
-        script.set(Op::FactorizeBatch, Action::Forward);
-    }
-
-    fn batch_outcome(
-        &mut self,
-        index: usize,
-        _: Reply,
-        sink: &mut BatchSink<'_>,
-    ) -> Result<(), DenseError> {
-        match index {
-            0 => sink(0, Ok(vec![f64_svd_outputs(2, 2).remove(0)])),
-            _ => sink(index, self.second.take().unwrap()),
-        }
+    fn call(&mut self, call: Call<'_, '_>) -> Option<Reply> {
+        let Call::Read(Op::Svd, _) = call else {
+            return None;
+        };
+        self.calls += 1;
+        Some(match self.calls {
+            1 => Ok(vec![f64_svd_outputs(2, 2).remove(0)]),
+            _ => self.second.take().unwrap(),
+        })
     }
 }
 
@@ -866,6 +749,7 @@ fn pinv_and_compact_svd_report_the_first_sector_failure_over_later_batch_outcome
             svd_compact_outcome::<MalformedThen>,
         ] {
             let outcome = operation(ScriptedExecutor::new(MalformedThen {
+                calls: 0,
                 second: Some(second(solver_error)),
             }));
             assert_eq!(
@@ -911,7 +795,7 @@ fn compact_svd_adjoint_direct_factors_follow_the_parent_row_gauge() {
         let rank = usize::min(rows, cols);
         let (shape, strides) = ([rows, cols], [1, rows]);
         let read = DenseRead::C64(symtn_dense::DenseView::new(block, &shape, &strides, 0).unwrap());
-        let outputs = dense.svd(engine, read).unwrap();
+        let outputs = factor_one(&mut dense, engine, DenseFactorization::Svd, read).unwrap();
         let mut parent_u = outputs[0].as_c64_slice().unwrap().to_vec();
         let mut parent_vh = outputs[2].as_c64_slice().unwrap().to_vec();
         // The parent-row gauge: the first largest-magnitude entry of each

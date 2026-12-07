@@ -133,27 +133,6 @@ struct CountingDense {
 }
 
 impl symtn_dense::DenseExecutor for CountingDense {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: symtn_dense::DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, symtn_dense::DenseError> {
-        symtn_dense::DenseExecutor::svd(&mut self.inner, engine, input)
-    }
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: symtn_dense::DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, symtn_dense::DenseError> {
-        symtn_dense::DenseExecutor::qr(&mut self.inner, engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: symtn_dense::DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, symtn_dense::DenseError> {
-        symtn_dense::DenseExecutor::eigh(&mut self.inner, engine, input)
-    }
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -179,6 +158,7 @@ impl symtn_dense::DenseExecutor for CountingDense {
         rhs: symtn_dense::DenseRead<'_>,
         jobs: &[symtn_dense::DenseGemmBatchJob],
         runs: &[usize],
+        ops: [symtn_dense::MatrixOp; 2],
         alpha: symtn_dense::DenseScalar,
         beta: symtn_dense::DenseScalar,
     ) -> Result<(), symtn_dense::DenseError> {
@@ -191,6 +171,7 @@ impl symtn_dense::DenseExecutor for CountingDense {
             rhs,
             jobs,
             runs,
+            ops,
             alpha,
             beta,
         )

@@ -1,22 +1,16 @@
 //! Caller-owned destinations of one batched factorization
-//! ([`crate::DenseExecutor::factorize_batch_into`]): their validation, the
-//! placement of a factorization's outputs into them, the compatibility
-//! route through the owned batch, and the per-matrix composite of the
-//! destination-only polar decompositions, Hermitian exponential and
-//! inverse.
+//! ([`crate::DenseExecutor::factorize_batch_into`]): their validation and
+//! the element arithmetic of the native placement and post-processing.
 
 use num_complex::{Complex32, Complex64};
 
 use crate::executor::arity_mismatch;
-use crate::{
-    check_contiguous_output, DenseDType, DenseDotConfig, DenseError, DenseExecutor,
-    DenseFactorization, DenseRead, DenseTensor, DenseView, DenseViewMut, DenseWrite, Engine,
-};
+use crate::{DenseDType, DenseError, DenseFactorization, DenseRead, DenseViewMut, DenseWrite};
 
 /// How a [`FactorDest`] receives one input's factors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FactorPlacement {
-    /// The factors of the input exactly as the per-matrix entry returns
+    /// The factors of the input exactly as the owned batch returns
     /// them.
     #[default]
     AsComputed,
@@ -60,13 +54,12 @@ pub enum FactorGauge {
 /// own precedence between solver failures and malformed outputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FactorFailure {
-    /// The solver failed: the provider, or the executor's owned entry,
-    /// reported this error for the input.
+    /// The solver failed: the provider reported this error for the input.
     Solver(DenseError),
-    /// The solver returned, but its outputs do not fit the destination (a
-    /// custom executor's owned outputs of the wrong count, dtype or shape),
-    /// or fail the op's own output check (the Hermitian exponential's
-    /// finite-eigenvalue check, [`EIGH_EIGENVALUE_CHECK`]).
+    /// The solver returned, but its outputs fail the op's own output check
+    /// (the Hermitian exponential's finite-eigenvalue check,
+    /// [`EIGH_EIGENVALUE_CHECK`]) or, for a custom executor, do not fit the
+    /// destination.
     Output(DenseError),
 }
 
@@ -109,7 +102,7 @@ impl FactorFailure {
 ///
 /// Each factor view has the input's dtype and each spectrum (`s`, eigh
 /// `values`) the input's real counterpart (`f32` for `f32`/`c32`, `f64` for
-/// `f64`/`c64`), exactly what the per-matrix entry returns. Every view is
+/// `f64`/`c64`), exactly what the owned batch returns. Every view is
 /// compact column-major with the output's shape, which [`FactorPlacement`]
 /// sets: for an `m x n` input with trailing batch dimensions `b..` and
 /// `k = min(m, n)`, `AsComputed` QR is `[m, k, b..]`, `[k, n, b..]` and
@@ -177,20 +170,6 @@ fn arity(op: DenseFactorization) -> Result<usize, DenseError> {
             op: ENTRY,
             message: format!("{op:?} has no destination form"),
         }),
-    }
-}
-
-/// The per-matrix entry label of `op`'s malformed-output errors.
-fn output_label(op: DenseFactorization) -> &'static str {
-    match op {
-        DenseFactorization::Svd
-        | DenseFactorization::SvdFull
-        | DenseFactorization::LeftPolar
-        | DenseFactorization::RightPolar => "svd_into",
-        DenseFactorization::Eigh | DenseFactorization::ExpViaEigh => "eigh_into",
-        DenseFactorization::Lq => "lq",
-        DenseFactorization::Inv => "solve_into",
-        _ => "qr_into",
     }
 }
 
@@ -386,8 +365,7 @@ pub(crate) fn validate(
 }
 
 /// A scalar a destination holds: its conjugate, the arithmetic of the polar
-/// and exponential post-processing, and its dtype-erased views and owned
-/// outputs.
+/// and exponential post-processing, and its compact destination payload.
 pub(crate) trait Element: Copy {
     /// The real counterpart, in which a spectrum is published.
     type Spectrum: tenferro_tensor::TensorScalar + Default + Into<f64>;
@@ -400,18 +378,17 @@ pub(crate) trait Element: Copy {
     fn real_part(self) -> Self;
     /// `(self + other^H) / 2`.
     fn hermitian_mean(self, other: Self) -> Self;
-    fn read(view: DenseView<'_, Self>) -> DenseRead<'_>;
+    #[cfg(test)]
+    fn read(view: crate::DenseView<'_, Self>) -> DenseRead<'_>;
+    #[cfg(test)]
     fn write(view: DenseViewMut<'_, Self>) -> DenseWrite<'_>;
     /// The compact payload of a validated destination of this scalar,
     /// `None` for another dtype.
     fn compact<'b>(write: &'b mut DenseWrite<'_>) -> Option<&'b mut [Self]>;
-    fn slice(tensor: &DenseTensor) -> Result<&[Self], DenseError>;
-    fn into_vec(tensor: DenseTensor) -> Result<Vec<Self>, DenseError>;
-    fn spectrum(tensor: &DenseTensor) -> Result<&[Self::Spectrum], DenseError>;
 }
 
 macro_rules! element {
-    ($ty:ty, $real:ty, $variant:ident, $slice:ident, $into_vec:ident, $spectrum:ident,
+    ($ty:ty, $real:ty, $variant:ident,
      |$c:ident| $conj:expr, |$p:ident| $part:expr,
      |$x:ident, $s:ident| $scale:expr) => {
         impl Element for $ty {
@@ -439,9 +416,11 @@ macro_rules! element {
                 let $s = half;
                 $scale
             }
-            fn read(view: DenseView<'_, Self>) -> DenseRead<'_> {
+            #[cfg(test)]
+            fn read(view: crate::DenseView<'_, Self>) -> DenseRead<'_> {
                 DenseRead::$variant(view)
             }
+            #[cfg(test)]
             fn write(view: DenseViewMut<'_, Self>) -> DenseWrite<'_> {
                 DenseWrite::$variant(view)
             }
@@ -451,48 +430,16 @@ macro_rules! element {
                     _ => None,
                 }
             }
-            fn slice(tensor: &DenseTensor) -> Result<&[Self], DenseError> {
-                tensor.$slice()
-            }
-            fn into_vec(tensor: DenseTensor) -> Result<Vec<Self>, DenseError> {
-                tensor.$into_vec()
-            }
-            fn spectrum(tensor: &DenseTensor) -> Result<&[$real], DenseError> {
-                tensor.$spectrum()
-            }
         }
     };
 }
 
-element!(
-    f32,
-    f32,
-    F32,
-    as_f32_slice,
-    into_f32_vec,
-    as_f32_slice,
-    |v| v,
-    |v| v,
-    |x, s| x * s
-);
-element!(
-    f64,
-    f64,
-    F64,
-    as_f64_slice,
-    into_f64_vec,
-    as_f64_slice,
-    |v| v,
-    |v| v,
-    |x, s| x * s
-);
+element!(f32, f32, F32, |v| v, |v| v, |x, s| x * s);
+element!(f64, f64, F64, |v| v, |v| v, |x, s| x * s);
 element!(
     Complex32,
     f32,
     C32,
-    as_c32_slice,
-    into_c32_vec,
-    as_f32_slice,
     |v| Complex32::conj(&v),
     |v| Complex32::new(v.re, 0.0),
     |x, s| x * s
@@ -501,9 +448,6 @@ element!(
     Complex64,
     f64,
     C64,
-    as_c64_slice,
-    into_c64_vec,
-    as_f64_slice,
     |v| Complex64::conj(&v),
     |v| Complex64::new(v.re, 0.0),
     |x, s| x * s
@@ -545,273 +489,9 @@ pub(crate) fn map_transposed_items<T: Copy>(
     }
 }
 
-/// Places one owned output into its destination view: the shape check of
-/// the per-matrix entry's caller against the computed (pre-placement)
-/// shape, then a copy, or the adjoint copy under `Adjoint`.
-fn place_one<T: Element>(
-    source: &[T],
-    source_shape: &[usize],
-    view: &mut DenseViewMut<'_, T>,
-    adjoint_matrix: bool,
-    label: &'static str,
-) -> Result<(), DenseError> {
-    let shape = view.shape();
-    let computed: &[usize] = shape;
-    if adjoint_matrix {
-        let (rows, cols) = (shape[1], shape[0]);
-        if source_shape.len() != shape.len()
-            || source_shape[0] != rows
-            || source_shape[1] != cols
-            || source_shape[2..] != shape[2..]
-        {
-            let mut expected = shape.to_vec();
-            expected.swap(0, 1);
-            return Err(DenseError::ShapeMismatch {
-                op: label,
-                expected,
-                actual: source_shape.to_vec(),
-            });
-        }
-        check_contiguous_output(label, source.len(), source_shape, source_shape)?;
-        adjoint_items(source, rows, cols, compact_mut(view));
-        return Ok(());
-    }
-    check_contiguous_output(label, source.len(), source_shape, computed)?;
-    compact_mut(view).copy_from_slice(source);
-    Ok(())
-}
-
-/// Places the owned outputs `tensors` of `op` into `dest`, checking them in
-/// output order (count, then per output its dtype and shape) with the errors
-/// the matrix-algebra caller reports for a malformed owned outcome.
-pub(crate) fn place_owned(
-    op: DenseFactorization,
-    tensors: Vec<DenseTensor>,
-    dest: &mut FactorDest<'_>,
-) -> Result<(), DenseError> {
-    let label = output_label(op);
-    let arity = arity(op)?;
-    if tensors.len() != arity {
-        return Err(arity_mismatch(label, arity, tensors.len()));
-    }
-    let adjoint = dest.placement == FactorPlacement::Adjoint;
-    if adjoint {
-        // The adjoint problem's outputs come in reversed factor order.
-        let [first, second, third] = &mut dest.outputs;
-        match op {
-            DenseFactorization::Svd | DenseFactorization::SvdFull => std::mem::swap(first, third),
-            _ => std::mem::swap(first, second),
-        }
-    }
-    let result = (|| {
-        for (index, tensor) in tensors.iter().enumerate() {
-            let output = dest.outputs[index]
-                .as_mut()
-                .expect("validation checked the pattern");
-            let matrix = adjoint && !is_spectrum(op, index);
-            let shape = tensor.shape();
-            match output {
-                DenseWrite::F32(view) => {
-                    place_one(tensor.as_f32_slice()?, shape, view, matrix, label)?
-                }
-                DenseWrite::F64(view) => {
-                    place_one(tensor.as_f64_slice()?, shape, view, matrix, label)?
-                }
-                DenseWrite::C32(view) => {
-                    place_one(tensor.as_c32_slice()?, shape, view, matrix, label)?
-                }
-                DenseWrite::C64(view) => {
-                    place_one(tensor.as_c64_slice()?, shape, view, matrix, label)?
-                }
-                // Validation skips the outputs of an input the solver refuses;
-                // an executor that still returns factors for it does not fit.
-                other => {
-                    return Err(DenseError::Unsupported {
-                        op: label,
-                        message: format!("{:?} factorization outputs", other.dtype()),
-                    })
-                }
-            }
-        }
-        Ok(())
-    })();
-    if adjoint {
-        let [first, second, third] = &mut dest.outputs;
-        match op {
-            DenseFactorization::Svd | DenseFactorization::SvdFull => std::mem::swap(first, third),
-            _ => std::mem::swap(first, second),
-        }
-    }
-    result
-}
-
-/// The sink of [`DenseExecutor::factorize_batch_into`].
+/// The sink of [`crate::DenseExecutor::factorize_batch_into`].
 pub(crate) type FactorSink<'s> =
     dyn FnMut(usize, &mut FactorDest<'_>, Result<(), FactorFailure>) -> Result<(), DenseError> + 's;
-
-/// [`DenseExecutor::factorize_batch_into`]'s default: [`validate`], then
-/// [`factorize_batch_into_validated`].
-pub(crate) fn factorize_batch_into_default<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    inputs: &[DenseRead<'_>],
-    dests: &mut [FactorDest<'_>],
-    sink: &mut FactorSink<'_>,
-) -> Result<(), DenseError> {
-    validate(op, inputs, dests)?;
-    factorize_batch_into_validated(executor, engine, op, inputs, dests, sink)
-}
-
-/// The default destination batch over validated `dests`: a destination-only
-/// op through [`factorize_batch_into_composite`], any other through the
-/// executor's owned batch.
-pub(crate) fn factorize_batch_into_validated<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    inputs: &[DenseRead<'_>],
-    dests: &mut [FactorDest<'_>],
-    sink: &mut FactorSink<'_>,
-) -> Result<(), DenseError> {
-    if op.destination_only() {
-        factorize_batch_into_composite(executor, engine, op, inputs, dests, sink)
-    } else {
-        factorize_batch_into_owned(executor, engine, op, inputs, dests, sink)
-    }
-}
-
-/// The executor's owned [`DenseExecutor::factorize_batch`] over validated
-/// `dests`, each delivered outcome placed into its destination before `sink`
-/// sees it.
-fn factorize_batch_into_owned<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    inputs: &[DenseRead<'_>],
-    dests: &mut [FactorDest<'_>],
-    sink: &mut FactorSink<'_>,
-) -> Result<(), DenseError> {
-    let mut next = 0;
-    let mut misdelivered = None;
-    let batch = executor.factorize_batch(engine, op, inputs, &mut |index, outcome| {
-        // The delivery guard runs before any destination is touched.
-        if index != next || index >= dests.len() {
-            let error = arity_mismatch("factorize_batch", next, index);
-            misdelivered = Some(error.clone());
-            return Err(error);
-        }
-        next += 1;
-        let dest = &mut dests[index];
-        let result = match outcome {
-            Err(error) => Err(FactorFailure::Solver(error)),
-            Ok(tensors) => place_owned(op, tensors, dest)
-                .map(|()| crate::factor_gauge::gauge_serial(op, dest))
-                .map_err(FactorFailure::Output),
-        };
-        sink(index, dest, result)
-    });
-    match misdelivered {
-        Some(error) => Err(error),
-        None => batch,
-    }
-}
-
-/// The destination-only ops over validated `dests`, one input after another
-/// through the executor's per-matrix entries, every product written straight
-/// into the destination; `sink(i, ..)` runs before input `i + 1` is solved.
-///
-/// - Polar: [`DenseExecutor::svd`], the `W` product, the `sqrt(S)` scaling
-///   of the owned `Vh` (left) or `U` (right) in place, the `P` product
-///   reading that scaled factor, and the Hermitian projection of `P`.
-/// - Hermitian exponential: [`DenseExecutor::eigh`], the finite-eigenvalue
-///   check, the `exp(lambda / 2)` column scaling of the owned `V` in place,
-///   the product `exp = Y Y^H` of that scaled factor, and `copytri`.
-/// - Inverse: [`DenseExecutor::solve_into`] against the identity
-///   (`crate::executor::inverse_by_solve_into`).
-///
-/// A solver or product failure is [`FactorFailure::Solver`]; owned outputs
-/// that do not fit (`svd_into`'s or `eigh_into`'s checks) and a nonfinite
-/// eigenvalue are [`FactorFailure::Output`].
-pub(crate) fn factorize_batch_into_composite<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    inputs: &[DenseRead<'_>],
-    dests: &mut [FactorDest<'_>],
-    sink: &mut FactorSink<'_>,
-) -> Result<(), DenseError> {
-    if op == DenseFactorization::Inv {
-        return crate::executor::inverse_by_solve_into(executor, engine, inputs, dests, sink);
-    }
-    for (index, (&input, dest)) in inputs.iter().zip(dests.iter_mut()).enumerate() {
-        let shape = input.shape();
-        let outcome = match input {
-            DenseRead::F32(_) if shape.len() >= 2 => {
-                composite_into::<_, f32>(executor, engine, op, input, shape, dest)
-            }
-            DenseRead::F64(_) if shape.len() >= 2 => {
-                composite_into::<_, f64>(executor, engine, op, input, shape, dest)
-            }
-            DenseRead::C32(_) if shape.len() >= 2 => {
-                composite_into::<_, Complex32>(executor, engine, op, input, shape, dest)
-            }
-            DenseRead::C64(_) if shape.len() >= 2 => {
-                composite_into::<_, Complex64>(executor, engine, op, input, shape, dest)
-            }
-            other => provider_refusal(executor, engine, op, other),
-        };
-        sink(index, dest, outcome)?;
-    }
-    Ok(())
-}
-
-/// The outcome of an input the composite cannot factor (a rank, dtype or,
-/// for the exponential, non-square shape): the provider entry owns its
-/// refusal, which is [`FactorFailure::Solver`]; an entry that accepts it
-/// anyway leaves outputs the composite cannot place.
-fn provider_refusal<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    input: DenseRead<'_>,
-) -> Result<(), FactorFailure> {
-    let (solved, label) = if op == DenseFactorization::ExpViaEigh {
-        (executor.eigh(engine, input), "eigh_into")
-    } else {
-        (executor.svd(engine, input), "svd_into")
-    };
-    solved.map_err(FactorFailure::Solver).and_then(|_| {
-        Err(FactorFailure::Output(DenseError::Unsupported {
-            op: label,
-            message: format!(
-                "{op:?} input of dtype {:?} and shape {:?}",
-                input.dtype(),
-                input.shape()
-            ),
-        }))
-    })
-}
-
-/// [`factorize_batch_into_composite`] of one floating input of rank two or
-/// more and `shape`.
-fn composite_into<E: DenseExecutor + ?Sized, T: Element>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    op: DenseFactorization,
-    input: DenseRead<'_>,
-    shape: &[usize],
-    dest: &mut FactorDest<'_>,
-) -> Result<(), FactorFailure> {
-    if op != DenseFactorization::ExpViaEigh {
-        let left = op == DenseFactorization::LeftPolar;
-        return polar_into::<_, T>(executor, engine, left, input, shape, dest);
-    }
-    if shape[0] != shape[1] {
-        return provider_refusal(executor, engine, op, input);
-    }
-    exp_into::<_, T>(executor, engine, input, shape, dest)
-}
 
 /// The refusal of a polar input in the wrong direction: left polar needs
 /// `m >= n`, right polar `n >= m`. Checked after the rank and before the
@@ -830,198 +510,6 @@ pub(crate) fn polar_direction(left: bool, [m, n]: [usize; 2]) -> Result<(), Dens
         },
         actual: vec![m, n],
     })
-}
-
-/// One owned output of shape `expected`, checked as the per-matrix entry
-/// `label` checks it: the borrowed dtype, then shape and length, and only
-/// then the consuming transfer, so a malformed output carries the same error
-/// as the per-matrix check.
-fn owned_factor<T: Element>(
-    tensor: DenseTensor,
-    expected: &[usize],
-    label: &'static str,
-) -> Result<Vec<T>, DenseError> {
-    let len = T::slice(&tensor)?.len();
-    check_contiguous_output(label, len, tensor.shape(), expected)?;
-    T::into_vec(tensor)
-}
-
-/// One owned spectrum of shape `expected`, checked as the per-matrix entry
-/// `label` checks it (dtype, then shape and length).
-fn owned_spectrum<'t, T: Element>(
-    tensor: &'t DenseTensor,
-    expected: &[usize],
-    label: &'static str,
-) -> Result<&'t [T::Spectrum], DenseError> {
-    let values = T::spectrum(tensor)?;
-    check_contiguous_output(label, values.len(), tensor.shape(), expected)?;
-    Ok(values)
-}
-
-/// [`factorize_batch_into_composite`] of one floating input of rank two or
-/// more and `shape`.
-fn polar_into<E: DenseExecutor + ?Sized, T: Element>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    left: bool,
-    input: DenseRead<'_>,
-    shape: &[usize],
-    dest: &mut FactorDest<'_>,
-) -> Result<(), FactorFailure> {
-    let (m, n, batch) = (shape[0], shape[1], &shape[2..]);
-    polar_direction(left, [m, n]).map_err(FactorFailure::Solver)?;
-    if shape.contains(&0) {
-        return Ok(());
-    }
-    let outputs = executor.svd(engine, input).map_err(FactorFailure::Solver)?;
-    let k = m.min(n);
-    let dims = |a: usize, b: usize| [&[a, b][..], batch].concat();
-    let [u, s, vh]: [DenseTensor; 3] = outputs
-        .try_into()
-        .map_err(|outputs: Vec<_>| arity_mismatch("svd_into", 3, outputs.len()))
-        .map_err(FactorFailure::Output)?;
-    let mut u = owned_factor::<T>(u, &dims(m, k), "svd_into").map_err(FactorFailure::Output)?;
-    let sigma = owned_spectrum::<T>(&s, &[&[k][..], batch].concat(), "svd_into")
-        .map_err(FactorFailure::Output)?;
-    let mut vh = owned_factor::<T>(vh, &dims(k, n), "svd_into").map_err(FactorFailure::Output)?;
-    // A nonempty view's element count fits, so its batch product does.
-    let items = batch.iter().product::<usize>();
-    let [first, second, _] = &mut dest.outputs;
-    let (w, p) = if left {
-        (first, second)
-    } else {
-        (second, first)
-    };
-    let (w, p) = (
-        w.as_mut()
-            .and_then(T::compact)
-            .expect("validation checked the destination dtype"),
-        p.as_mut()
-            .and_then(T::compact)
-            .expect("validation checked the destination dtype"),
-    );
-    let order = if left { n } else { m };
-    let product = DenseDotConfig::matmul();
-    let gram = if left {
-        DenseDotConfig::matmul().with_conjugation(true, false)
-    } else {
-        DenseDotConfig::matmul().with_conjugation(false, true)
-    };
-    // Column-major layouts: `[shape, strides]` of the `W` product's output
-    // and operands, then of the `P` product's (its adjoint operand is the
-    // factor read transposed, conjugated by `gram`).
-    let w_layout = [[m, n], [1, m]];
-    let (u_layout, vh_layout) = ([[m, k], [1, m]], [[k, n], [1, k]]);
-    let p_layout = [[order, order], [1, order]];
-    let (p_lhs, p_rhs) = if left {
-        ([[n, k], [k, 1]], vh_layout)
-    } else {
-        (u_layout, [[k, m], [m, 1]])
-    };
-    for item in 0..items {
-        let (u, vh) = (&u[item * m * k..][..m * k], &vh[item * k * n..][..k * n]);
-        let w = &mut w[item * m * n..][..m * n];
-        composite_product(
-            executor,
-            engine,
-            w,
-            &w_layout,
-            (u, &u_layout),
-            (vh, &vh_layout),
-            &product,
-        )?;
-    }
-    scale_polar_factor(left, [m, n], items, |index| sigma[index], &mut u, &mut vh);
-    for item in 0..items {
-        let x = if left {
-            &vh[item * k * n..][..k * n]
-        } else {
-            &u[item * m * k..][..m * k]
-        };
-        let p = &mut p[item * order * order..][..order * order];
-        composite_product(
-            executor,
-            engine,
-            p,
-            &p_layout,
-            (x, &p_lhs),
-            (x, &p_rhs),
-            &gram,
-        )?;
-    }
-    project_hermitian_items(p, order);
-    Ok(())
-}
-
-/// [`factorize_batch_into_composite`] of one floating square input of rank
-/// two or more and `shape`.
-fn exp_into<E: DenseExecutor + ?Sized, T: Element>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    input: DenseRead<'_>,
-    shape: &[usize],
-    dest: &mut FactorDest<'_>,
-) -> Result<(), FactorFailure> {
-    let (n, batch) = (shape[0], &shape[2..]);
-    if shape.contains(&0) {
-        return Ok(());
-    }
-    let outputs = executor
-        .eigh(engine, input)
-        .map_err(FactorFailure::Solver)?;
-    let [values, vectors]: [DenseTensor; 2] = outputs
-        .try_into()
-        .map_err(|outputs: Vec<_>| arity_mismatch("eigh_into", 2, outputs.len()))
-        .map_err(FactorFailure::Output)?;
-    let lambda = owned_spectrum::<T>(&values, &[&[n][..], batch].concat(), "eigh_into")
-        .map_err(FactorFailure::Output)?;
-    let mut x = owned_factor::<T>(vectors, &[&[n, n][..], batch].concat(), "eigh_into")
-        .map_err(FactorFailure::Output)?;
-    finite_eigenvalues(lambda.iter().copied()).map_err(FactorFailure::Output)?;
-    // A nonempty view's element count fits, so its batch product does.
-    let items = batch.iter().product::<usize>();
-    scale_exp_factor(n, items, |index| lambda[index], &mut x);
-    let out = dest.outputs[0]
-        .as_mut()
-        .and_then(T::compact)
-        .expect("validation checked the destination dtype");
-    let gram = DenseDotConfig::matmul().with_conjugation(false, true);
-    let (layout, adjoint) = ([[n, n], [1, n]], [[n, n], [n, 1]]);
-    for item in 0..items {
-        let x = &x[item * n * n..][..n * n];
-        let out = &mut out[item * n * n..][..n * n];
-        composite_product(
-            executor,
-            engine,
-            out,
-            &layout,
-            (x, &layout),
-            (x, &adjoint),
-            &gram,
-        )?;
-    }
-    copytri_items(out, n);
-    Ok(())
-}
-
-/// One product of the composite into the column-major `out`, each operand
-/// a whole slice with its `[shape, strides]`.
-fn composite_product<E: DenseExecutor + ?Sized, T: Element>(
-    executor: &mut E,
-    engine: &mut dyn Engine,
-    out: &mut [T],
-    [out_shape, out_strides]: &[[usize; 2]; 2],
-    (lhs, [lhs_shape, lhs_strides]): (&[T], &[[usize; 2]; 2]),
-    (rhs, [rhs_shape, rhs_strides]): (&[T], &[[usize; 2]; 2]),
-    config: &DenseDotConfig,
-) -> Result<(), FactorFailure> {
-    let output = FactorFailure::Output;
-    let out = T::write(DenseViewMut::new(out, out_shape, out_strides, 0).map_err(output)?);
-    let lhs = T::read(DenseView::new(lhs, lhs_shape, lhs_strides, 0).map_err(output)?);
-    let rhs = T::read(DenseView::new(rhs, rhs_shape, rhs_strides, 0).map_err(output)?);
-    executor
-        .dot_general_into(engine, out, lhs, rhs, config)
-        .map_err(FactorFailure::Solver)
 }
 
 /// Scales each item's `Vh` rows (left) or `U` columns (right) by

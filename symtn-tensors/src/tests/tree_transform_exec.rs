@@ -512,7 +512,7 @@ fn tree_transform_dense_backend_routes_multi_tree_recoupling_through_one_gemm() 
     // T20 (TensorKit _add_transform_multi! parity): the multi-tree
     // recoupling matrix is applied as ONE dense GEMM through the executor,
     // not as per-element scalar loops in the replay kernel.
-    assert_eq!(backend.dense().dot_general_into_calls, 1);
+    assert_eq!(backend.dense().gemm_jobs, 1);
     assert_eq!(dst.data(), &[10623.0, 12843.0, 21243.0, 25683.0]);
 }
 

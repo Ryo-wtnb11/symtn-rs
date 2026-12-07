@@ -1,7 +1,9 @@
 use super::*;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use num_complex::Complex64;
-use symtn_dense::{DenseDotConfig, DenseError, DenseRead, DenseScalar, DenseTensor, DenseWrite};
+use symtn_dense::{
+    DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar, DenseWrite, MatrixOp,
+};
 
 fn fixture() -> (Arc<BlockStructure>, TreeTransformStructure<f64>) {
     let blocks = Arc::new(
@@ -82,27 +84,6 @@ fn on_every_route(
 }
 
 impl DenseExecutor for CountingDense {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.svd(engine, input)
-    }
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.qr(engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.eigh(engine, input)
-    }
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -114,18 +95,22 @@ impl DenseExecutor for CountingDense {
         self.inner
             .dot_general_into(engine, output, lhs, rhs, config)
     }
-    fn matmul_axpby_into(
+
+    fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        self.products += 1;
+        self.products += jobs.len();
         self.inner
-            .matmul_axpby_into(engine, output, lhs, rhs, alpha, beta)
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 

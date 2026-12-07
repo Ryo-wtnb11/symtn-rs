@@ -329,7 +329,7 @@ pub(crate) fn zero_piece<T>(
 }
 
 /// [`DenseExecutor::matmul_batch_fresh`]'s default: zero each job's piece,
-/// run it as a one-job [`DenseExecutor::matmul_batch_axpby_with_ops_into`]
+/// run it as a one-job [`DenseExecutor::matmul_batch_axpby_into`]
 /// with `beta = 0`, and report every job once all succeed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fresh_serial<'a, E, T>(
@@ -358,7 +358,7 @@ where
         };
         let output = zero_piece(parts.zeroed, piece)?;
         let (shape, strides) = ([job.rows, job.cols], [1, job.rows]);
-        executor.matmul_batch_axpby_with_ops_into(
+        executor.matmul_batch_axpby_into(
             engine,
             T::write(DenseViewMut::new(&mut *output, &shape, &strides, 0)?),
             T::read(lhs),
@@ -368,8 +368,7 @@ where
                 ..*job
             }],
             &[1],
-            ops[0],
-            ops[1],
+            ops,
             alpha,
             T::scalar(T::default()),
         )?;

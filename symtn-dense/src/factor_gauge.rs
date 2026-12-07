@@ -27,7 +27,7 @@ use std::ops::Range;
 
 use num_complex::{Complex32, Complex64};
 
-use crate::factor_dest::{compact_mut, Element, FactorDest, FactorGauge};
+use crate::factor_dest::{compact_mut, Element, FactorGauge};
 use crate::{DenseError, DenseFactorization, DenseViewMut, DenseWrite, FactorPlacement};
 
 /// A scalar the gauges scale: the phases are computed in `Complex64`, as
@@ -109,14 +109,6 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The output index of the column-scaled factor.
-    fn column_factor(self) -> usize {
-        match self {
-            Kind::Eigh => 1,
-            _ => 0,
-        }
-    }
-
     /// The output index of the row-scaled factor, if the gauge has one.
     fn row_factor(self) -> Option<usize> {
         match self {
@@ -254,27 +246,6 @@ fn split_on<S: Default + Send>(
         for (range, part) in slots {
             f(range, part);
         }
-    }
-}
-
-/// [`gauge_into`] of a destination the serial routes deliver; its
-/// multipliers are this call's own buffer.
-pub(crate) fn gauge_serial(op: DenseFactorization, dest: &mut FactorDest<'_>) {
-    let Some(kind) = kind(op, dest.placement(), dest.gauge()) else {
-        return;
-    };
-    fn typed<T: GaugeScalar>(kind: Kind, outputs: &mut [Option<DenseWrite<'_>>; 3]) {
-        let rows = |output: &Option<DenseWrite<'_>>| output.as_ref().map_or(0, |o| o.shape()[0]);
-        let len = kind.row_factor().map_or(0, |index| rows(&outputs[index]));
-        let mut multipliers = vec![T::NO_PHASE; len];
-        gauge_into::<T>(kind, outputs, &mut multipliers, &mut Sweep::Serial);
-    }
-    match dest.outputs[kind.column_factor()] {
-        Some(DenseWrite::F32(_)) => typed::<f32>(kind, &mut dest.outputs),
-        Some(DenseWrite::F64(_)) => typed::<f64>(kind, &mut dest.outputs),
-        Some(DenseWrite::C32(_)) => typed::<Complex32>(kind, &mut dest.outputs),
-        Some(DenseWrite::C64(_)) => typed::<Complex64>(kind, &mut dest.outputs),
-        _ => {}
     }
 }
 

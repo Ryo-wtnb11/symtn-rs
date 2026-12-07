@@ -63,60 +63,6 @@ fn compact_qr_uses_owned_executor_outputs_not_qr_into() {
 }
 
 #[test]
-fn compact_owned_qr_preserves_qr_into_output_precedence() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = rectangular_svd_tensor(2, 2);
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let input = bound.as_ref();
-    let mut check = |outputs: Vec<DenseTensor>, expected: DenseError| {
-        let mut dense = ScriptedExecutor::new(FailAfterObservingQrInput {
-            outputs: Some(outputs),
-            ..Default::default()
-        });
-        let error = qr_compact(engine, &mut dense, &input).unwrap_err();
-        assert_eq!(error, OperationError::Dense(expected));
-    };
-
-    check(
-        vec![f64_qr_outputs(2, 2).remove(0)],
-        arity_mismatch("qr_into", 2, 1),
-    );
-    check(
-        f64_qr_outputs(1, 1),
-        DenseError::ShapeMismatch {
-            op: "qr_into",
-            expected: vec![2, 2],
-            actual: vec![1, 1],
-        },
-    );
-    let mut outputs = f64_qr_outputs(2, 2);
-    outputs[1] = f64_qr_outputs(1, 1).remove(1);
-    check(
-        outputs,
-        DenseError::ShapeMismatch {
-            op: "qr_into",
-            expected: vec![2, 2],
-            actual: vec![1, 1],
-        },
-    );
-    let outputs = c64_qr_outputs(2, 2);
-    let expected = outputs[0].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingQrInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = qr_compact(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
-}
-
-#[test]
 fn compact_lq_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: an LQ backend failure leaves borrowed storage unchanged and returns no factor pair.
@@ -518,18 +464,10 @@ fn assert_full_qr_observation(
     rows: usize,
     cols: usize,
 ) {
-    let dense_cols = if rows <= cols { cols } else { cols + rows };
-    assert_eq!(observation.input_shape, [rows, dense_cols]);
+    assert_eq!(observation.input_shape, [rows, cols]);
     assert_eq!(observation.q_shape, [rows, rows]);
-    assert_eq!(observation.r_shape, [rows, dense_cols]);
-    let mut expected = vec![Complex64::new(0.0, 0.0); rows * dense_cols];
-    expected[..rows * cols].copy_from_slice(input);
-    if rows > cols {
-        for row in 0..rows {
-            expected[rows * cols + row * rows + row] = Complex64::new(1.0, 0.0);
-        }
-    }
-    assert_eq!(observation.values, expected);
+    assert_eq!(observation.r_shape, [rows, cols]);
+    assert_eq!(observation.values, input);
 }
 
 /// The transpose, not the adjoint: full LQ factors `X^T`, read in place.
@@ -544,7 +482,7 @@ fn transpose_complex(input: &[Complex64], rows: usize, cols: usize) -> Vec<Compl
 }
 
 #[test]
-fn full_qr_and_lq_use_original_input_only_when_economy_q_is_full() {
+fn full_qr_and_lq_pass_the_original_input_to_the_destination_batch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = ZNFusionRule::new(2).unwrap();
     let tensor = mixed_rectangular_tensor((2, 4), (3, 1));
@@ -993,11 +931,15 @@ fn lazy_adjoint_compact_lq_is_the_gauged_parent_qr_adjointed() {
         let shape = [rows, cols];
         let strides = [1, rows];
         let view = symtn_dense::DenseView::new(&data[region.range()], &shape, &strides, 0).unwrap();
-        let [q, r]: [symtn_dense::DenseTensor; 2] = dense
-            .qr(engine, DenseRead::C64(view))
-            .unwrap()
-            .try_into()
-            .unwrap();
+        let [q, r]: [symtn_dense::DenseTensor; 2] = factor_one(
+            &mut dense,
+            engine,
+            DenseFactorization::Qr,
+            DenseRead::C64(view),
+        )
+        .unwrap()
+        .try_into()
+        .unwrap();
         let (mut q, mut r) = (
             q.as_c64_slice().unwrap().to_vec(),
             r.as_c64_slice().unwrap().to_vec(),

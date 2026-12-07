@@ -73,10 +73,11 @@ fn checked_generic_lazy_polar_second_svd_failure_keeps_parent_unchanged() {
                 symtn::typed::CheckedGenericPlanError::Operation(_)
             ))
         ));
-        // The first sector's W and P GEMMs precede the failing second SVD.
+        // The W and P products run inside the destination batch, so the
+        // executor sees only the two SVDs, the second failing.
         assert_eq!(svd_calls.of(PINV_SVD), 2);
-        assert_eq!(gemm_calls.of(Kernel::GEMM), 2);
-        assert_eq!(gemm_calls.total(), 4);
+        assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
+        assert_eq!(gemm_calls.total(), 2);
         assert_eq!(source.dense_data().unwrap(), before.as_slice());
     }
 }
@@ -87,7 +88,7 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
     // typed plan error without changing the source or returning a partial null.
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls).failing(
-        &[Kernel::QrInto],
+        &[Kernel::Qr],
         Some(2),
         "injected null QR failure",
     )));
@@ -105,7 +106,7 @@ fn checked_generic_null_dense_failure_is_typed_and_nonpublishing() {
             symtn::typed::CheckedGenericPlanError::Operation(_)
         ))
     ));
-    assert_eq!(calls.of(&[Kernel::QrInto]), 2);
+    assert_eq!(calls.of(&[Kernel::Qr]), 2);
     assert_eq!(calls.of(PINV_SVD), 0);
     assert_eq!(source.dense_data().unwrap(), before);
     assert!(std::ptr::eq(source.provider(), provider.as_ref()));
@@ -352,19 +353,16 @@ fn checked_only_compact_diagonal_polar_is_direct() {
     }
 }
 #[test]
-fn checked_generic_polar_stages_svd_and_both_gemms_without_publication() {
+fn checked_generic_polar_stages_each_svd_without_publication() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    // What: sectors stream (each SVD is followed by its W and P GEMMs, so
-    // only one sector's factors are live), and any SVD or GEMM failure
-    // returns no factor while preserving the source and provider authority.
+    // What: sectors stream (each polar SVD, with its W and P products inside
+    // the destination batch, is checked before the next), and any SVD
+    // failure returns no factor while preserving the source and provider
+    // authority.
     for (fail_svd, fail_gemm, expected_svd, expected_gemm) in [
-        (None, None, 2, 4),
+        (None, None, 2, 0),
         (Some(1), None, 1, 0),
-        (Some(2), None, 2, 2),
-        (None, Some(1), 1, 1),
-        (None, Some(2), 1, 2),
-        (None, Some(3), 2, 3),
-        (None, Some(4), 2, 4),
+        (Some(2), None, 2, 0),
     ] {
         let svd_calls = Arc::new(SpyCounts::default());
         let gemm_calls = Arc::clone(&svd_calls);

@@ -1017,13 +1017,12 @@ fn checked_compact_diagonal_spectrum_maps_match_multiplicity_free() {
     }
 }
 
-// Publication contract: polar runs each sector's GEMMs straight into
-// the published W and P storage, and P's GEMM reads the `sqrt(S)` scaled
-// factor in place, the same buffer W's GEMM read. A per-sector W or P
-// temporary would put a GEMM destination outside the published buffers; a
-// clone of the scaled factor would give P's operands another address.
-// Observed on the kernels' own views, so engine scratch can neither hide nor
-// trigger it.
+// Publication contract: polar solves each sector straight into the published
+// W and P storage: every sector's destination-batch outputs lie inside the
+// returned factors, and no GEMM reaches the executor (the W and P products
+// run inside the destination batch). A per-sector W or P temporary would put
+// a destination outside the published buffers. Observed on the executor's
+// own destination views, so engine scratch can neither hide nor trigger it.
 #[cfg(feature = "cgc-gen")]
 #[test]
 fn checked_generic_polar_writes_its_factors_in_place() {
@@ -1034,6 +1033,7 @@ fn checked_generic_polar_writes_its_factors_in_place() {
         outer.start <= inner.start && inner.end <= outer.end
     };
     let gemms = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let destinations = Arc::new(std::sync::Mutex::new(Vec::new()));
     let counts = Arc::new(SpyCounts::default());
     let runtime = Runtime::new();
     let provider = Arc::new(
@@ -1062,10 +1062,13 @@ fn checked_generic_polar_writes_its_factors_in_place() {
     let wide: TensorMap<_, f64> =
         TensorMap::rand_with_seed(engine, &runtime, [&cols], [&rows], 1486).unwrap();
     let _dense = probe::inject_dense(Box::new(
-        SpyExecutor::counting(&counts).recording_gemms(&gemms),
+        SpyExecutor::counting(&counts)
+            .recording_gemms(&gemms)
+            .recording_destinations(&destinations),
     ));
     for left in [true, false] {
         gemms.lock().unwrap().clear();
+        destinations.lock().unwrap().clear();
         counts.reset();
         let (w, p) = if left {
             let LeftPolar { w, p } = tall.left_polar(engine, &[0], &[1]).unwrap();
@@ -1074,29 +1077,28 @@ fn checked_generic_polar_writes_its_factors_in_place() {
             let RightPolar { p, wh } = wide.right_polar(engine, &[0], &[1]).unwrap();
             (wh, p)
         };
-        let log = gemms.lock().unwrap().clone();
-        // One SVD and two GEMMs per coupled sector.
+        // One SVD per coupled sector; the products never reach the executor.
         assert_eq!(counts.of(Kernel::SVD), 4, "left {left}");
-        assert_eq!(log.len(), 2 * 4, "left {left}: {log:?}");
-        assert_eq!(counts.others(&[Kernel::Svd, Kernel::DotGeneral]), 0);
+        assert!(gemms.lock().unwrap().is_empty(), "left {left}");
+        assert_eq!(counts.others(&[Kernel::Svd]), 0);
         let (w_data, p_data) = (
             spy_span(w.dense_data().unwrap()),
             spy_span(p.dense_data().unwrap()),
         );
-        for sector in log.chunks(2) {
-            let [w_gemm, p_gemm] = sector else {
+        let log = destinations.lock().unwrap().clone();
+        assert_eq!(log.len(), 4, "left {left}: {log:?}");
+        for outputs in &log {
+            // Left polar delivers `[w, p]`, right polar `[p, wh]`.
+            let [first, second] = outputs.as_slice() else {
                 unreachable!()
             };
-            assert!(within(&w_gemm.output, &w_data), "left {left}: W temporary");
-            assert!(within(&p_gemm.output, &p_data), "left {left}: P temporary");
-            // Left: `P = (sqrt(S) Vh)ᴴ (sqrt(S) Vh)`, `Vh` W's right operand;
-            // right: `P = (U sqrt(S)) (U sqrt(S))ᴴ`, `U` W's left operand.
-            let factor = if left { &w_gemm.rhs } else { &w_gemm.lhs };
-            assert_eq!(
-                (&p_gemm.lhs, &p_gemm.rhs),
-                (factor, factor),
-                "left {left}: P does not read the scaled factor in place"
-            );
+            let (w_out, p_out) = if left {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            assert!(within(w_out, &w_data), "left {left}: W temporary");
+            assert!(within(p_out, &p_data), "left {left}: P temporary");
         }
     }
 }

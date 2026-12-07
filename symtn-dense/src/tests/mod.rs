@@ -52,6 +52,26 @@ fn factorize_all(
     Ok(outputs)
 }
 
+/// The outputs of a `factorize_batch` of the one input `input`.
+fn factor_one(
+    executor: &mut dyn DenseExecutor,
+    engine: &mut dyn Engine,
+    op: DenseFactorization,
+    input: DenseRead<'_>,
+) -> Result<Vec<DenseTensor>, DenseError> {
+    factorize_all(executor, engine, op, &[input]).map(|mut outputs| outputs.remove(0))
+}
+
+/// The one tensor of a values-only `factorize_batch` of the one input `input`.
+fn factor_value(
+    executor: &mut dyn DenseExecutor,
+    engine: &mut dyn Engine,
+    op: DenseFactorization,
+    input: DenseRead<'_>,
+) -> Result<DenseTensor, DenseError> {
+    factor_one(executor, engine, op, input).map(|mut outputs| outputs.remove(0))
+}
+
 fn assert_f64_close(actual: f64, expected: f64, tol: f64) {
     assert!(
         (actual - expected).abs() <= tol,
@@ -150,7 +170,7 @@ fn check_complex_oriented_run(
 
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::C64(
                 DenseViewMut::new(&mut output, &out_shape, &strides, view_offset).unwrap(),
@@ -159,8 +179,7 @@ fn check_complex_oriented_run(
             DenseRead::C64(DenseView::new(&rhs, &rhs_shape, &strides, view_offset).unwrap()),
             &jobs,
             &runs,
-            lhs_op,
-            rhs_op,
+            [lhs_op, rhs_op],
             DenseScalar::C64(alpha),
             DenseScalar::C64(beta),
         )
@@ -587,6 +606,7 @@ fn run_identity_batch<T: IdentityBatchScalar>(
         T::read(DenseView::new(&fixture.rhs, &rhs_shape, &strides, rhs_base).unwrap()),
         &fixture.jobs,
         runs,
+        [MatrixOp::Identity; 2],
         T::scalar(alpha),
         T::scalar(beta),
     )

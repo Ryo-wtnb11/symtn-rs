@@ -238,18 +238,16 @@ fn assert_compact_input_observations<D: FactorScalar>(
                 );
             }
             crate::probe::CheckedCompactOperation::Lq => {
-                assert_ne!(dense.pointer, source_pointer);
-                assert_eq!(dense.shape, [region.cols(), region.rows()]);
-                assert_eq!(dense.strides, [1, region.cols()]);
-                let source = &data[region.range()];
-                let expected = (0..region.rows())
-                    .flat_map(|column| {
-                        (0..region.cols()).map(move |row| {
-                            source[column + region.rows() * row].widen_complex().conj()
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(dense.values, expected);
+                assert_eq!(dense.pointer, source_pointer);
+                assert_eq!(dense.shape, [region.rows(), region.cols()]);
+                assert_eq!(dense.strides, [1, region.rows()]);
+                assert_eq!(
+                    dense.values,
+                    data[region.range()]
+                        .iter()
+                        .map(|&value| value.widen_complex())
+                        .collect::<Vec<_>>()
+                );
             }
         }
     }
@@ -767,28 +765,28 @@ fn values_only_ties_follow_the_published_order() {
     let strides = [1, 3];
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
 
-    let raw_svd = dense
-        .svd_vals(
-            engine,
-            DenseRead::F64(
-                symtn_dense::DenseView::new(svd_input.data(), &shape, &strides, 0).unwrap(),
-            ),
-        )
-        .unwrap()
-        .as_f64_slice()
-        .unwrap()
-        .to_vec();
-    let raw_eigh = dense
-        .eigh_vals(
-            engine,
-            DenseRead::F64(
-                symtn_dense::DenseView::new(eigh_input.data(), &shape, &strides, 0).unwrap(),
-            ),
-        )
-        .unwrap()
-        .as_f64_slice()
-        .unwrap()
-        .to_vec();
+    let raw_svd = factor_value(
+        &mut dense,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(symtn_dense::DenseView::new(svd_input.data(), &shape, &strides, 0).unwrap()),
+    )
+    .unwrap()
+    .as_f64_slice()
+    .unwrap()
+    .to_vec();
+    let raw_eigh = factor_value(
+        &mut dense,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(
+            symtn_dense::DenseView::new(eigh_input.data(), &shape, &strides, 0).unwrap(),
+        ),
+    )
+    .unwrap()
+    .as_f64_slice()
+    .unwrap()
+    .to_vec();
     // The provider's spectrum is ascending; the values are a diagonal's, up
     // to the driver's rounding.
     for (got, want) in raw_eigh.iter().zip([-2.0, 1.0, 2.0]) {
@@ -798,17 +796,16 @@ fn values_only_ties_follow_the_published_order() {
         );
     }
     assert_eq!(raw_eigh.len(), 3);
-    let mut raw_eig = dense
-        .eig_vals(
-            engine,
-            DenseRead::F64(
-                symtn_dense::DenseView::new(eig_input.data(), &shape, &strides, 0).unwrap(),
-            ),
-        )
-        .unwrap()
-        .as_c64_slice()
-        .unwrap()
-        .to_vec();
+    let mut raw_eig = factor_value(
+        &mut dense,
+        engine,
+        DenseFactorization::EigVals,
+        DenseRead::F64(symtn_dense::DenseView::new(eig_input.data(), &shape, &strides, 0).unwrap()),
+    )
+    .unwrap()
+    .as_c64_slice()
+    .unwrap()
+    .to_vec();
     raw_eig.sort_by(|a, b| (a.re, a.im).partial_cmp(&(b.re, b.im)).unwrap());
 
     let direct_svd = svd_vals(

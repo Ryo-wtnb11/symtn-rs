@@ -1,4 +1,4 @@
-//! `DenseExecutor::eig` returns a general eigendecomposition: `A V = V
+//! `DenseFactorization::Eig` returns a general eigendecomposition: `A V = V
 //! diag(w)` with nonzero eigenvector columns, and `w` is the spectrum of `A`.
 //!
 //! Inputs are non-normal with a spectrum known by construction: a real
@@ -10,7 +10,8 @@
 
 use num_complex::Complex64;
 use symtn_dense::{
-    CpuEngine, DefaultDenseExecutor, DenseDType, DenseExecutor, DenseRead, DenseView,
+    CpuEngine, DefaultDenseExecutor, DenseDType, DenseExecutor, DenseFactorization, DenseRead,
+    DenseView,
 };
 
 use crate::numerics;
@@ -37,7 +38,18 @@ fn eigen_sides(a: &[Complex64], v: &[Complex64], w: &[Complex64]) -> [Vec<Comple
 
 fn assert_eig(a: &[Complex64], read: DenseRead<'_>, spectrum: &[Complex64]) {
     let engine = &mut CpuEngine::serial();
-    let outputs = DefaultDenseExecutor::new().eig(engine, read).unwrap();
+    let mut outputs = Vec::new();
+    DefaultDenseExecutor::new()
+        .factorize_batch(
+            engine,
+            DenseFactorization::Eig,
+            &[read],
+            &mut |_, outcome| {
+                outputs = outcome?;
+                Ok(())
+            },
+        )
+        .unwrap();
     assert_eq!(outputs.len(), 2);
     assert_eq!(outputs[0].dtype(), DenseDType::C64);
     assert_eq!(outputs[1].dtype(), DenseDType::C64);

@@ -35,8 +35,9 @@ use symtn::typed::{
 };
 use symtn::typed::{Complex32, Complex64, GenericTensorError, Runtime, SectorSpectrum};
 use symtn_dense::{
-    DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseGemmBatchJob, DenseRead,
-    DenseScalar, DenseTensor, DenseWrite, MatrixOp,
+    DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseFactorization,
+    DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, FactorDest, FactorFailure,
+    MatrixOp,
 };
 
 /// Orders process-global cache clears against provider-query and cache-count

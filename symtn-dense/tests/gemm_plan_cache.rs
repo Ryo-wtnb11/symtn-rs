@@ -116,15 +116,14 @@ impl<T: Scalar> Batch<T> {
         let mut out = vec![T::make(f64::NAN, f64::NAN); self.out_len];
         let shapes = [[self.out_len], [self.lhs.len()], [self.rhs.len()]];
         executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 T::write(DenseViewMut::new(&mut out, &shapes[0], &[1], 0).unwrap()),
                 T::read(DenseView::new(&self.lhs, &shapes[1], &[1], 0).unwrap()),
                 T::read(DenseView::new(&self.rhs, &shapes[2], &[1], 0).unwrap()),
                 &self.jobs,
                 &[1, 1],
-                self.ops[0],
-                self.ops[1],
+                [self.ops[0], self.ops[1]],
                 T::dense(0.75, -0.5),
                 T::dense(0.0, 0.0),
             )

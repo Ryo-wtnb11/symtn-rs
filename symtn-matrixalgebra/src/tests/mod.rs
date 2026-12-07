@@ -23,9 +23,34 @@ use num_complex::{Complex32, Complex64};
 use num_traits::Zero;
 use std::{cell::Cell, convert::Infallible, fmt, sync::Arc};
 use symtn_dense::{
-    arity_mismatch, DenseBackend, DenseError, DenseExecutor, DenseOwned, DenseRead, DenseTensor,
-    DenseWrite,
+    arity_mismatch, DenseBackend, DenseError, DenseExecutor, DenseFactorization, DenseRead,
+    DenseTensor, DenseWrite,
 };
+
+/// The outputs of a `factorize_batch` of the one input `input`.
+fn factor_one(
+    executor: &mut dyn DenseExecutor,
+    engine: &mut dyn symtn_dense::Engine,
+    op: DenseFactorization,
+    input: DenseRead<'_>,
+) -> Result<Vec<DenseTensor>, DenseError> {
+    let mut outputs = None;
+    executor.factorize_batch(engine, op, &[input], &mut |_, outcome| {
+        outputs = Some(outcome);
+        Ok(())
+    })?;
+    outputs.expect("a one-input batch delivers its input")
+}
+
+/// The one tensor of a values-only `factorize_batch` of the one input `input`.
+fn factor_value(
+    executor: &mut dyn DenseExecutor,
+    engine: &mut dyn symtn_dense::Engine,
+    op: DenseFactorization,
+    input: DenseRead<'_>,
+) -> Result<DenseTensor, DenseError> {
+    factor_one(executor, engine, op, input).map(|mut outputs| outputs.remove(0))
+}
 
 macro_rules! bound_tensor_ref {
     ($provider:expr, $tensor:expr) => {

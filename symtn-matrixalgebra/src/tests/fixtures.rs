@@ -224,60 +224,19 @@ pub(super) fn assert_compact_factors_reconstruct_input<R, D>(
     }
 }
 
-pub(super) fn f64_qr_outputs(rows: usize, cols: usize) -> Vec<DenseTensor> {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let data = vec![1.0; rows * cols];
-    dense
-        .qr(
-            engine,
-            DenseRead::F64(
-                symtn_dense::DenseView::new(&data, &[rows, cols], &[1, rows], 0).unwrap(),
-            ),
-        )
-        .unwrap()
-}
-
-pub(super) fn c64_qr_outputs(rows: usize, cols: usize) -> Vec<DenseTensor> {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let data = vec![Complex64::new(1.0, 1.0); rows * cols];
-    dense
-        .qr(
-            engine,
-            DenseRead::C64(
-                symtn_dense::DenseView::new(&data, &[rows, cols], &[1, rows], 0).unwrap(),
-            ),
-        )
-        .unwrap()
-}
-
 pub(super) fn f64_eigh_outputs(order: usize) -> Vec<DenseTensor> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let data = vec![1.0; order * order];
     let shape = [order, order];
     let strides = [1, order];
-    dense
-        .eigh(
-            engine,
-            DenseRead::F64(symtn_dense::DenseView::new(&data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap()
-}
-
-pub(super) fn c64_eigh_outputs(order: usize) -> Vec<DenseTensor> {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let data = vec![Complex64::new(1.0, 1.0); order * order];
-    let shape = [order, order];
-    let strides = [1, order];
-    dense
-        .eigh(
-            engine,
-            DenseRead::C64(symtn_dense::DenseView::new(&data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap()
+    factor_one(
+        &mut dense,
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::F64(symtn_dense::DenseView::new(&data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap()
 }
 
 pub(super) fn rectangular_svd_tensor(rows: usize, cols: usize) -> TestTensor<f64> {

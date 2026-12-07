@@ -270,21 +270,17 @@ its solve, split over that lane's team: one sweep over the gauged indices
 finds each phase, scales the column-scaled factor and records the row
 multipliers in the lane's typed scratch (`max(m, n)` elements per call),
 and one sweep over the row-scaled factor's columns applies them, skipping
-the structural zeros of `R` and `L`; other executors gauge each delivered
-destination on the calling thread. Each sector's public `f64` spectrum is
+the structural zeros of `R` and `L`. Each sector's public `f64` spectrum is
 still its own allocation. The positive-diagonal LQ is unique only when a
 sector's leading `k x k` triangular factor is nonsingular; otherwise the
-native transpose route, the default's adjoint route and the lazy parent's
-QR return valid but possibly different factors. Native full QR of an
+native transpose route and the lazy parent's QR return valid but possibly
+different factors. Native full QR of an
 `m x n` block with `m <= n` is its compact QR; with `m > n`, as the
 `left_null` basis, the input is copied once into the destination `R` (the
 null basis: into the lane scratch), factored in place by tlinalg's compact
 Householder kernel, and its reflectors applied straight onto `I_m` (onto
 `[0; I_{m-n}]`, so only the final `m x (m - n)` basis is written):
-`O(m n^2 + m^2 n)` against the `O(m^2 (n + m))` economy QR of `[X | I]`
-that every other executor still runs through its
-own `qr_into` (as does the full SVD's `[U1 | I]` completion on an
-executor without a native full SVD). Full LQ and the `right_null` basis are the same full QR and null
+`O(m n^2 + m^2 n)` against the `O(m^2 (n + m))` economy QR of `[X | I]`. Full LQ and the `right_null` basis are the same full QR and null
 basis batches on each block's transpose `X^T`, read in place (a strided
 view, no adjoint copy): `X^T = Q' R'` gives `L = R'^T`, `Q = Q'^T`, and the
 null basis `N'` of `X^T` gives `N = N'^T` (`X N^H = (N'^H X^T)^T = 0`), so
@@ -304,11 +300,8 @@ destination `U` (`m x m`), `S` and `Vh` (`n x n`), as tenferro's
 `Vh`); a lazy adjoint's parent blocks are solved into the lane scratch
 (`m^2 + n^2` elements of `T` per item) and placed as the adjoint problem
 (`u = Vh^H`, `vh = U^H`), so no adjoint input is staged. The phase gauge
-then runs on the lane as above. Other executors solve each
-sector with `svd_full_owned` of a compact copy when they support it, and
-otherwise solve the compact SVD with their `svd_into` and complete its `U`
-and `V` from `[U1 | I]` with `qr_into`; the columns of `U` and rows of `Vh` past `min(m, n)` may differ
-by provider. A native polar job of an
+then runs on the lane as above. The columns of `U` and rows of `Vh` past
+`min(m, n)` may differ by provider. A native polar job of an
 `m x n` block (MatrixAlgebraKit's `PolarViaSVD`, `k = min(m, n)`) solves the
 compact SVD into its lane's typed scratch (`U` and `Vh`, `(m + n) k`
 elements of `T` per item) and a separate real spectrum scratch (`S`, `k`
@@ -351,8 +344,8 @@ factorization and singularity check succeed, so the copy runs on the lane
 and a singular system's `X` is left as it was; one provider workspace per
 lane, no typed scratch. `A` and `B` are read through their own strides and
 offsets. Every other system (a vector right-hand side, a padded `X`, other
-ranks, zero extents, malformed or mixed-dtype inputs) is solved by the
-executor's per-matrix `solve_into` on the caller, never inside a lane, so
+ranks, zero extents, malformed or mixed-dtype inputs) is solved by
+tenferro's per-matrix `solve_into` on the caller, never inside a lane, so
 its result is that entry's. The error is the lowest original index's: the
 per-matrix systems below the first lane system run first and stop at their
 first error; a wrong engine, a refused engine entry or a refused lane fork
@@ -367,27 +360,18 @@ and the general eigendecomposition (values only or with vectors) keep one
 provider workspace and fresh outputs per block (tlinalg has no initialized
 destination form for them); the full one normalizes each block's
 eigenvector columns in place with Tenferro's exported
-`normalize_eig_vectors`, the gauge and failure its per-matrix `eig` reports. The
+`normalize_eig_vectors`, the gauge and failure tenferro's per-matrix `eig` reports. The
 pseudo-inverse's SVD keeps the owned batch, one provider workspace and
 fresh factors per block, which it holds until its global cutoff is known and
 then reads in place in its reconstruction GEMMs: a destination needs the
 whole transient zero-initialized first, a serial pass the owned outputs do
 not pay and that a caller which never scatters or publishes the factors
 does not recover (TensorKit's `pinv` also solves each block into its own
-temporaries). Every other executor
-reaches `factorize_batch_into` through its default: the owned
-`factorize_batch` with each delivered output copied into its destination
-(for LQ, each block's adjoint written into one scratch sized for the
-largest block and factored with QR; for full SVD, the per-matrix route
-above). The polar decompositions have no owned
-form (`factorize_batch` refuses them); the default instead runs, per block,
-one `svd` and two `dot_general_into` calls writing the destinations, the
-`sqrt(S)` scaling applied in place to the owned factor, and checks the block
-before the next one is solved; the Hermitian `exp` likewise runs one `eigh`,
-the eigenvalue check and one `dot_general_into` per block, and the inverse
-one `solve_into` per block against one identity per scalar sized for the
-largest block, and `solve_batch_into` one `solve_into` per system in order,
-stopping at the first error.
+temporaries). The polar decompositions, the Hermitian `exp` and the inverse
+have no owned form (`factorize_batch` refuses them). `DenseExecutor` has no
+per-matrix entries: a single matrix is a batch of one, and a custom executor
+implements the batches it supports; the factorization and solve batches it
+leaves out report `DenseError::Unsupported`.
 The other dense problems still run block after block on the whole engine.
 Callers can still give each GEMM the whole pool with
 `CpuEngine::new(pool).with_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Inner))`

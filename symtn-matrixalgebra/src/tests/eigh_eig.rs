@@ -176,7 +176,7 @@ fn assert_checked_generic_eigh_pairs_through_owned_entry<D: crate::factorize::Fa
 
     assert_eq!(dense.counts().eigh_into, 0);
     assert_eq!(eigh_pairs_rec.checked_eigh_pairs().len(), 2);
-    assert_eq!(dense.vector_ptrs.len(), full.eigenvalues().len());
+    assert_eq!(dense.counts().eigh, full.eigenvalues().len());
     assert!(Arc::ptr_eq(full.v().space().provider_arc(), &provider));
 }
 
@@ -738,78 +738,6 @@ fn eigh_zero_only_input_normalizes_to_an_empty_factorization_result() {
 }
 
 #[test]
-fn compact_owned_eigh_preserves_eigh_into_output_precedence() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = one_sector_matrix(vec![2.0, 0.0, 0.0, 3.0]);
-    let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let input = bound.as_ref();
-    let mut check = |outputs: Vec<DenseTensor>, expected: DenseError| {
-        let mut dense = ScriptedExecutor::new(FailAfterObservingEighInput {
-            outputs: Some(outputs),
-            ..Default::default()
-        });
-        let error = eigh_full(engine, &mut dense, &input).unwrap_err();
-        assert_eq!(error, OperationError::Dense(expected));
-    };
-
-    check(
-        vec![f64_eigh_outputs(2).remove(0)],
-        arity_mismatch("eigh_into", 2, 1),
-    );
-    check(
-        f64_eigh_outputs(1),
-        DenseError::ShapeMismatch {
-            op: "eigh_into",
-            expected: vec![2],
-            actual: vec![1],
-        },
-    );
-    let mut outputs = f64_eigh_outputs(2);
-    outputs[1] = f64_eigh_outputs(1).remove(1);
-    check(
-        outputs,
-        DenseError::ShapeMismatch {
-            op: "eigh_into",
-            expected: vec![2, 2],
-            actual: vec![1, 1],
-        },
-    );
-    let mut outputs = f64_eigh_outputs(2);
-    outputs[0] = c64_eigh_outputs(2).remove(1);
-    let expected = outputs[0].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingEighInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = eigh_full(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
-
-    let mut outputs = f64_eigh_outputs(2);
-    outputs[1] = c64_eigh_outputs(2).remove(1);
-    let expected = outputs[1].as_f64_slice().unwrap_err();
-    assert!(matches!(
-        expected,
-        DenseError::DTypeMismatch {
-            actual: symtn_dense::DenseDType::C64,
-            ..
-        }
-    ));
-    let mut dense = ScriptedExecutor::new(FailAfterObservingEighInput {
-        outputs: Some(outputs),
-        ..Default::default()
-    });
-    let error = eigh_full(engine, &mut dense, &input).unwrap_err();
-    assert!(matches!(error, OperationError::Dense(actual) if actual == expected));
-}
-
-#[test]
 fn eigh_full_does_not_relabel_the_lowest_u1_sector() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: full EIGH preserves the eigen equation and factor orientation at the lowest U(1) label.
@@ -1096,7 +1024,7 @@ fn eigh_admits_gemm_built_gram_and_congruence_matrices_at_n_1000() {
         |engine: &mut symtn_dense::CpuEngine, lhs: &[f64], lhs_strides: [usize; 2], rhs: &[f64]| {
             let mut out = vec![0.0; n * n];
             symtn_dense::DefaultDenseExecutor::new()
-                .matmul_into(
+                .dot_general_into(
                     engine,
                     symtn_dense::DenseWrite::F64(
                         symtn_dense::DenseViewMut::new(&mut out, &[n, n], &[1, n], 0).unwrap(),
@@ -1107,6 +1035,7 @@ fn eigh_admits_gemm_built_gram_and_congruence_matrices_at_n_1000() {
                     symtn_dense::DenseRead::F64(
                         symtn_dense::DenseView::new(rhs, &[n, n], &[1, n], 0).unwrap(),
                     ),
+                    &symtn_dense::DenseDotConfig::matmul(),
                 )
                 .unwrap();
             out
@@ -1222,12 +1151,13 @@ fn overflowing_eigh_outputs(order: usize) -> Vec<DenseTensor> {
     let data = vec![f64::MAX; order * order];
     let shape = [order, order];
     let strides = [1, order];
-    let outputs = symtn_dense::DefaultDenseExecutor::new()
-        .eigh(
-            engine,
-            DenseRead::F64(symtn_dense::DenseView::new(&data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut symtn_dense::DefaultDenseExecutor::new(),
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::F64(symtn_dense::DenseView::new(&data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert!(outputs[0]
         .as_f64_slice()
         .unwrap()
@@ -1332,28 +1262,22 @@ fn eigh_vals_and_general_eig_run_outside_any_linalg_scope() {
     }
 }
 
-/// A forwarded batch whose sector 0 delivers the invalid output `first` and
-/// whose sector 1 delivers `second`.
+/// Sector 0's eigendecomposition (EIGH, EIG or its values) answers the
+/// invalid output `first` and sector 1's answers `second`.
 struct InvalidThen {
     first: Option<Vec<DenseTensor>>,
     second: Option<Reply>,
 }
 
 impl Observer for InvalidThen {
-    fn script(script: &mut Script) {
-        script.set(Op::FactorizeBatch, Action::Forward);
-    }
-
-    fn batch_outcome(
-        &mut self,
-        index: usize,
-        _: Reply,
-        sink: &mut BatchSink<'_>,
-    ) -> Result<(), DenseError> {
-        match index {
-            0 => sink(0, Ok(self.first.take().unwrap())),
-            _ => sink(index, self.second.take().unwrap()),
-        }
+    fn call(&mut self, call: Call<'_, '_>) -> Option<Reply> {
+        let Call::Read(Op::Eigh | Op::Eig | Op::EigVals, _) = call else {
+            return None;
+        };
+        Some(match self.first.take() {
+            Some(first) => Ok(first),
+            None => self.second.take().unwrap(),
+        })
     }
 }
 
@@ -1398,12 +1322,13 @@ fn eigh_full_reports_the_first_sector_failure_over_later_batch_outcomes() {
 /// outputs, but of the wrong extent for a `2 x 2` sector.
 fn one_by_one_eig_outputs() -> Vec<DenseTensor> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    symtn_dense::DefaultDenseExecutor::new()
-        .eig(
-            engine,
-            DenseRead::F64(symtn_dense::DenseView::new(&[1.0], &[1, 1], &[1, 1], 0).unwrap()),
-        )
-        .unwrap()
+    factor_one(
+        &mut symtn_dense::DefaultDenseExecutor::new(),
+        engine,
+        DenseFactorization::Eig,
+        DenseRead::F64(symtn_dense::DenseView::new(&[1.0], &[1, 1], &[1, 1], 0).unwrap()),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -1483,12 +1408,13 @@ fn assert_eigh_is_solve_reorder_then_gauge<D: FactorScalar>(
     for region in regions.iter() {
         let n = region.rows();
         let block = tensor.data()[region.range()].to_vec();
-        let outputs = symtn_dense::DefaultDenseExecutor::new()
-            .eigh(
-                &mut symtn_dense::CpuEngine::serial(),
-                read(&block, &[n, n], &[1, n]),
-            )
-            .unwrap();
+        let outputs = factor_one(
+            &mut symtn_dense::DefaultDenseExecutor::new(),
+            &mut symtn_dense::CpuEngine::serial(),
+            DenseFactorization::Eigh,
+            read(&block, &[n, n], &[1, n]),
+        )
+        .unwrap();
         let values = outputs[0]
             .as_f64_slice()
             .map(<[f64]>::to_vec)

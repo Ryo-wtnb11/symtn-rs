@@ -256,15 +256,17 @@ where
         let dst_len = rows * cols;
         let lhs_len = rows * contracted;
         let rhs_len = contracted * cols;
-        self.backend.matmul_rank2_into_raw(
+        self.backend.matmul_rank2_batch_axpby_into_raw(
             &mut *self.engine,
             self.workspace,
             &mut dst.as_mut_slice()[dst_offset..dst_offset + dst_len],
             &lhs.as_slice()[lhs_offset..lhs_offset + lhs_len],
             &rhs.as_slice()[rhs_offset..rhs_offset + rhs_len],
-            rows,
-            contracted,
-            cols,
+            &[super::one_gemm(rows, contracted, cols)],
+            &[1],
+            [MatrixOp::Identity; 2],
+            D::one(),
+            D::zero(),
         )
     }
 
@@ -291,15 +293,15 @@ where
         let dst_len = rows * cols;
         let lhs_len = rows * contracted;
         let rhs_len = contracted * cols;
-        self.backend.matmul_rank2_axpby_into_raw(
+        self.backend.matmul_rank2_batch_axpby_into_raw(
             &mut *self.engine,
             self.workspace,
             &mut dst.as_mut_slice()[dst_offset..dst_offset + dst_len],
             &lhs.as_slice()[lhs_offset..lhs_offset + lhs_len],
             &rhs.as_slice()[rhs_offset..rhs_offset + rhs_len],
-            rows,
-            contracted,
-            cols,
+            &[super::one_gemm(rows, contracted, cols)],
+            &[1],
+            [MatrixOp::Identity; 2],
             alpha,
             D::zero(),
         )

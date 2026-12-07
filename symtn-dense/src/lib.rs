@@ -13,8 +13,13 @@
 mod dot;
 mod dtype;
 mod error;
+// Without a backend there is no executor to run the crate-private batch and
+// destination helpers these modules share with the native one.
+#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod executor;
+#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod factor_dest;
+#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod factor_gauge;
 mod fresh;
 mod layout;
@@ -70,8 +75,7 @@ pub use dtype::{DenseBackend, DenseDType};
 pub use error::DenseError;
 pub use executor::{
     arity_mismatch, check_contiguous_output, strided_batch_runs, strided_batch_runs_into,
-    DenseExecutor, DenseFactorization, DenseGemmBatchJob, DenseLinalgScopeBody, DenseOwned,
-    MatrixOp,
+    DenseExecutor, DenseFactorization, DenseGemmBatchJob, DenseLinalgScopeBody, MatrixOp,
 };
 #[doc(hidden)]
 pub use factor_dest::{finite_eigenvalues, EIGH_EIGENVALUE_CHECK};

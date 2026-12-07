@@ -11,7 +11,7 @@ where
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let Svd { u, s, vh } = svd_compact_dyn_checked_generic(engine, &mut dense, &input).unwrap();
 
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 2);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
     assert_eq!(dense.counts().svd_into, 0);
     assert_eq!(dense.counts().svd_vals, 0);
     assert!(Arc::ptr_eq(u.space().provider_arc(), &provider));
@@ -144,7 +144,7 @@ fn checked_generic_svd_compact_empty_input_skips_dense_execution() {
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let Svd { u, s, vh } = svd_compact_dyn_checked_generic(engine, &mut dense, &input).unwrap();
 
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 0);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 0);
     assert_eq!(dense.counts().svd_into, 0);
     assert_eq!(dense.counts().svd_vals, 0);
     assert!(s.data().is_empty());
@@ -219,7 +219,7 @@ fn checked_generic_full_svd_keeps_the_provider_and_emits_the_unmatched_coupled_s
     let input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let full = svd_full_dyn_checked_generic(engine, &mut dense, &input).unwrap();
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 1);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 1);
     assert!(Arc::ptr_eq(
         full.u().space().provider_arc(),
         &checked_provider
@@ -376,8 +376,8 @@ fn assert_checked_full_svd_builder_failure(fail_at: usize) {
     ));
     assert_eq!(input.data(), before);
     assert!(Arc::ptr_eq(input.space().provider_arc(), &provider));
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 2);
-    assert_eq!(dense.counts().qr, 2);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
+    assert_eq!(dense.counts().qr, 0, "the full SVD needs no completion QR");
 }
 
 /// The checked full-SVD provider calls of `generic_factorization_input`,
@@ -488,8 +488,8 @@ fn checked_native_full_svd_stages_before_unchanged_provider_admission() {
 
     let full = svd_full_dyn_checked_generic(engine, &mut dense, &input).unwrap();
 
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 2)
@@ -794,7 +794,7 @@ fn checked_generic_svd_compact_preserves_a_diagonal_s_fold_failure() {
             if call == first_s_fold
     ));
     assert_eq!(failing_provider.single_leg_folds.get(), first_s_fold);
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 2);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
     assert_eq!(dense.counts().svd_into, 0);
     assert_eq!(dense.counts().svd_vals, 0);
     assert_eq!(input.data(), before);

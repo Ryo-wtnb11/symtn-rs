@@ -257,8 +257,7 @@ impl CheckedGenericPivotal for CheckedGenericSpy {
 }
 
 /// The default contract backend, failing its `fail_at`-th rank-2 GEMM
-/// job (counted from 0) when set. Batches run serially through the
-/// trait default, so every job is counted.
+/// job (counted from 0) when set.
 #[derive(Default)]
 struct FailingBackend {
     inner: DenseTreeTransformOperations,
@@ -286,61 +285,11 @@ impl TensorContractBackend<f64, f64> for FailingBackend {
         unreachable!("the route executor runs rank-2 GEMM jobs only")
     }
 
-    fn matmul_rank2_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        dst_data: &mut [f64],
-        lhs_data: &[f64],
-        rhs_data: &[f64],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-    ) -> Result<(), OperationError> {
-        self.matmul_rank2_axpby_into_raw(
-            engine, workspace, dst_data, lhs_data, rhs_data, rows, contracted, cols, 1.0, 0.0,
-        )
-    }
-
-    fn matmul_rank2_axpby_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        dst_data: &mut [f64],
-        lhs_data: &[f64],
-        rhs_data: &[f64],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-        alpha: f64,
-        beta: f64,
-    ) -> Result<(), OperationError> {
-        let job = self.jobs;
-        self.jobs += 1;
-        if self.fail_at == Some(job) {
-            return Err(OperationError::StridedKernel {
-                message: "injected checked Generic core failure".into(),
-            });
-        }
-        TensorContractBackend::<f64, f64>::matmul_rank2_axpby_into_raw(
-            &mut self.inner,
-            engine,
-            workspace,
-            dst_data,
-            lhs_data,
-            rhs_data,
-            rows,
-            contracted,
-            cols,
-            alpha,
-            beta,
-        )
-    }
-
-    /// A lazy adjoint's parent is read through its `MatrixOp`, one batch
-    /// of jobs; they count and fail like the per-job GEMMs.
+    /// Every job counts and fails like one GEMM: identity batches run one
+    /// job at a time; a lazy adjoint's parent, read through its `MatrixOp`,
+    /// counts and fails as one batch of jobs.
     #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2_batch_with_ops_axpby_into_raw(
+    fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
         engine: &mut dyn Engine,
         workspace: &mut Self::Workspace,
@@ -349,41 +298,44 @@ impl TensorContractBackend<f64, f64> for FailingBackend {
         rhs_data: &[f64],
         jobs: &[symtn_operations::fusion_replay::Rank2GemmBatchJob],
         runs: &[usize],
-        lhs_op: symtn_operations::fusion_replay::MatrixOp,
-        rhs_op: symtn_operations::fusion_replay::MatrixOp,
+        ops: [symtn_operations::fusion_replay::MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), OperationError> {
         use symtn_operations::fusion_replay::MatrixOp;
-        if lhs_op == MatrixOp::Identity && rhs_op == MatrixOp::Identity {
-            return self.matmul_rank2_batch_axpby_into_raw(
-                engine, workspace, dst_data, lhs_data, rhs_data, jobs, runs, alpha, beta,
-            );
+        let identity = ops == [MatrixOp::Identity; 2];
+        let batches: Vec<&[_]> = if identity {
+            jobs.chunks(1).collect()
+        } else {
+            vec![jobs]
+        };
+        for batch in batches {
+            let first = self.jobs;
+            self.jobs += batch.len();
+            if self
+                .fail_at
+                .is_some_and(|job| (first..self.jobs).contains(&job))
+            {
+                return Err(OperationError::StridedKernel {
+                    message: "injected checked Generic core failure".into(),
+                });
+            }
+            let runs = if identity { &[1][..] } else { runs };
+            TensorContractBackend::<f64, f64>::matmul_rank2_batch_axpby_into_raw(
+                &mut self.inner,
+                engine,
+                workspace,
+                dst_data,
+                lhs_data,
+                rhs_data,
+                batch,
+                runs,
+                ops,
+                alpha,
+                beta,
+            )?;
         }
-        let first = self.jobs;
-        self.jobs += jobs.len();
-        if self
-            .fail_at
-            .is_some_and(|job| (first..self.jobs).contains(&job))
-        {
-            return Err(OperationError::StridedKernel {
-                message: "injected checked Generic core failure".into(),
-            });
-        }
-        TensorContractBackend::<f64, f64>::matmul_rank2_batch_with_ops_axpby_into_raw(
-            &mut self.inner,
-            engine,
-            workspace,
-            dst_data,
-            lhs_data,
-            rhs_data,
-            jobs,
-            runs,
-            lhs_op,
-            rhs_op,
-            alpha,
-            beta,
-        )
+        Ok(())
     }
 }
 

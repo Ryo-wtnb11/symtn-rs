@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use symtn_core::{BlockKey, BlockSpec, BlockStructure};
 use symtn_dense::{
-    CpuEngine, DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseRead,
-    DenseScalar, DenseTensor, DenseWrite, Engine,
+    CpuEngine, DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseGemmBatchJob,
+    DenseRead, DenseScalar, DenseWrite, Engine, MatrixOp,
 };
 use symtn_operations::{
     tree_transform_members_raw, DenseTreeTransformOperations, StridedHostKernelAdapter,
@@ -105,30 +105,6 @@ fn high_rank_fixture(
 struct Forwarding(DefaultDenseExecutor);
 
 impl DenseExecutor for Forwarding {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
-    }
-
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -140,17 +116,20 @@ impl DenseExecutor for Forwarding {
         self.0.dot_general_into(engine, output, lhs, rhs, config)
     }
 
-    fn matmul_axpby_into(
+    fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         self.0
-            .matmul_axpby_into(engine, output, lhs, rhs, alpha, beta)
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 

@@ -41,7 +41,7 @@ fn warm_multi_lane_grouped_batch_allocates_nothing() {
     let mut call = || {
         counting_alloc::measure_process(|| {
             executor
-                .matmul_batch_axpby_with_ops_into(
+                .matmul_batch_axpby_into(
                     engine,
                     DenseWrite::F64(
                         DenseViewMut::new(&mut output, &[warm_lanes::LEN], &[1], 0).unwrap(),
@@ -50,8 +50,7 @@ fn warm_multi_lane_grouped_batch_allocates_nothing() {
                     DenseRead::F64(DenseView::new(&rhs, &[warm_lanes::LEN], &[1], 0).unwrap()),
                     &jobs,
                     &runs,
-                    MatrixOp::Identity,
-                    MatrixOp::Identity,
+                    [MatrixOp::Identity, MatrixOp::Identity],
                     DenseScalar::F64(1.0),
                     DenseScalar::F64(0.0),
                 )

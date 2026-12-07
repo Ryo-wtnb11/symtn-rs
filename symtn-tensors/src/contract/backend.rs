@@ -4,9 +4,7 @@ use std::sync::Arc;
 use symtn_core::{BlockStructure, Placement};
 use symtn_dense::Engine;
 use symtn_dense::{DenseExecutor, DenseView, DenseViewMut};
-use symtn_operations::fusion_replay::{
-    direct_slice, direct_slice_mut, MatrixOp, Rank2GemmBatchJob,
-};
+use symtn_operations::fusion_replay::{MatrixOp, Rank2GemmBatchJob};
 
 use crate::host_scratch::HostScratchBuffer;
 use symtn_operations::fusion_replay::Rank2Gemm;
@@ -54,60 +52,20 @@ where
         beta: D,
     ) -> Result<(), OperationError>;
 
-    /// Writes the full rank-2 matrix product `lhs * rhs` into `dst_data`.
-    ///
-    /// Implementations must overwrite every element of the `rows x cols`
-    /// output buffer; callers may reuse dirty workspace and must not rely on
-    /// pre-cleared destination storage.
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-    ) -> Result<(), OperationError>;
-
-    /// Accumulate-form rank-2 GEMM: `dst = alpha * lhs * rhs + beta * dst`
-    /// over column-major slices (BLAS semantics). The default only covers the
-    /// overwrite case; accumulate-capable backends override it.
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2_axpby_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        if alpha.is_one() && beta.is_zero() {
-            return self.matmul_rank2_into_raw(
-                engine, workspace, dst_data, lhs_data, rhs_data, rows, contracted, cols,
-            );
-        }
-        Err(OperationError::Internal {
-            message: "contract backend does not implement the accumulate-form rank-2 GEMM",
-        })
-    }
-
     /// Batched accumulate-form rank-2 GEMM addressed by element offsets into
-    /// shared column-major buffers (see [`Rank2GemmBatchJob`]). The caller
-    /// guarantees the batch's destination ranges are pairwise disjoint, so
-    /// implementations may run jobs in any order or concurrently; the default
-    /// executes them serially through `matmul_rank2_axpby_into_raw`.
+    /// shared column-major buffers (see [`Rank2GemmBatchJob`]): each job's
+    /// destination block receives
+    /// `alpha * ops[0](lhs_block) * ops[1](rhs_block) + beta * dst_block`
+    /// (BLAS semantics). The caller guarantees the batch's destination ranges
+    /// are pairwise disjoint, so implementations may run jobs in any order or
+    /// concurrently. One GEMM is a one-job batch.
     ///
-    /// `runs` is the batch's plan-time run partition, forwarded
-    /// to backends that route runs; the serial default ignores it.
-    #[allow(clippy::too_many_arguments)]
+    /// `runs` is the batch's plan-time run partition, a routing hint for
+    /// backends that route runs.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the raw backend trait keeps shared buffers, jobs, run partition, operand ops and alpha/beta explicit"
+    )]
     fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
         engine: &mut dyn Engine,
@@ -117,59 +75,15 @@ where
         rhs_data: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
-    ) -> Result<(), OperationError> {
-        let _ = runs;
-        for job in jobs {
-            let lhs_slice = direct_slice(lhs_data, job.lhs_offset, job.rows, job.contracted)?;
-            let rhs_slice = direct_slice(rhs_data, job.rhs_offset, job.contracted, job.cols)?;
-            let dst_slice = direct_slice_mut(dst_data, job.dst_offset, job.rows, job.cols)?;
-            self.matmul_rank2_axpby_into_raw(
-                engine,
-                workspace,
-                dst_slice,
-                lhs_slice,
-                rhs_slice,
-                job.rows,
-                job.contracted,
-                job.cols,
-                alpha,
-                beta,
-            )?;
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2_batch_with_ops_axpby_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        if lhs_op == MatrixOp::Identity && rhs_op == MatrixOp::Identity {
-            return self.matmul_rank2_batch_axpby_into_raw(
-                engine, workspace, dst_data, lhs_data, rhs_data, jobs, runs, alpha, beta,
-            );
-        }
-        Err(OperationError::Internal {
-            message: "contract backend does not implement transpose/adjoint rank-2 batches",
-        })
-    }
+    ) -> Result<(), OperationError>;
 
     /// Batched overwrite GEMM into uninitialized job segments, reporting
     /// each finished job: [`Rank2Gemm::matmul_rank2_batch_fresh`] at this
     /// boundary. The default zero-fills each job's piece and runs it through
-    /// [`Self::matmul_rank2_batch_with_ops_axpby_into_raw`] with `beta = 0`.
+    /// [`Self::matmul_rank2_batch_axpby_into_raw`] with `beta = 0`.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
     fn matmul_rank2_batch_fresh_raw<'a>(
@@ -294,100 +208,6 @@ where
         )
     }
 
-    fn matmul_rank2_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        _workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-    ) -> Result<(), OperationError> {
-        let lhs_shape = [rows, contracted];
-        let lhs_strides = [1, rows];
-        let rhs_shape = [contracted, cols];
-        let rhs_strides = [1, contracted];
-        let dst_shape = [rows, cols];
-        let dst_strides = [1, rows];
-        // Layout validated at plan compile: callers hand slices whose lengths
-        // were bounds-checked against rows/contracted/cols when the fusion
-        // block plan (or its scratch) was built, so replay uses the trusted
-        // constructors (debug builds re-validate).
-        let lhs = D::dense_read(DenseView::new_trusted(
-            lhs_data,
-            &lhs_shape,
-            &lhs_strides,
-            0,
-        ));
-        let rhs = D::dense_read(DenseView::new_trusted(
-            rhs_data,
-            &rhs_shape,
-            &rhs_strides,
-            0,
-        ));
-        let output = D::dense_write(DenseViewMut::new_trusted(
-            dst_data,
-            &dst_shape,
-            &dst_strides,
-            0,
-        ));
-        self.dense_mut()
-            .matmul_into(engine, output, lhs, rhs)
-            .map_err(OperationError::Dense)
-    }
-
-    fn matmul_rank2_axpby_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        _workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        let lhs_shape = [rows, contracted];
-        let lhs_strides = [1, rows];
-        let rhs_shape = [contracted, cols];
-        let rhs_strides = [1, contracted];
-        let dst_shape = [rows, cols];
-        let dst_strides = [1, rows];
-        // Same plan-compile validation contract as matmul_rank2_into_raw.
-        let lhs = D::dense_read(DenseView::new_trusted(
-            lhs_data,
-            &lhs_shape,
-            &lhs_strides,
-            0,
-        ));
-        let rhs = D::dense_read(DenseView::new_trusted(
-            rhs_data,
-            &rhs_shape,
-            &rhs_strides,
-            0,
-        ));
-        let output = D::dense_write(DenseViewMut::new_trusted(
-            dst_data,
-            &dst_shape,
-            &dst_strides,
-            0,
-        ));
-        self.dense_mut()
-            .matmul_axpby_into(
-                engine,
-                output,
-                lhs,
-                rhs,
-                alpha.dense_scalar(),
-                beta.dense_scalar(),
-            )
-            .map_err(OperationError::Dense)
-    }
-
     fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
         engine: &mut dyn Engine,
@@ -397,6 +217,7 @@ where
         rhs_data: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError> {
@@ -409,37 +230,7 @@ where
                 rhs,
                 jobs,
                 runs,
-                alpha.dense_scalar(),
-                beta.dense_scalar(),
-            )
-        })
-    }
-
-    fn matmul_rank2_batch_with_ops_axpby_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        _workspace: &mut Self::Workspace,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        let dense = self.dense_mut();
-        with_flat_batch_views(dst_data, lhs_data, rhs_data, |output, lhs, rhs| {
-            dense.matmul_batch_axpby_with_ops_into(
-                engine,
-                output,
-                lhs,
-                rhs,
-                jobs,
-                runs,
-                lhs_op,
-                rhs_op,
+                ops,
                 alpha.dense_scalar(),
                 beta.dense_scalar(),
             )
@@ -486,10 +277,9 @@ where
 }
 
 /// Runs one dense batch call over whole Host buffers as flat rank-1 views;
-/// the batch jobs carry the per-matrix offsets. Same plan-compile validation
-/// contract as `matmul_rank2_axpby_into_raw`: replay hands slices whose
-/// lengths the plan bounds-checked, so the views use the trusted
-/// constructors (debug builds re-validate).
+/// the batch jobs carry the per-matrix offsets. Layout is validated at plan
+/// compile: replay hands slices whose lengths the plan bounds-checked, so the
+/// views use the trusted constructors (debug builds re-validate).
 pub(super) fn with_flat_batch_views<D: DenseBlockScalar>(
     dst_data: &mut [D],
     lhs_data: &[D],

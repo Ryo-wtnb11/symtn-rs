@@ -68,26 +68,34 @@ fn matrix(dtype: DenseDType, rows: usize, cols: usize, rank_deficient: bool) -> 
     a
 }
 
-fn owned(dtype: DenseDType, a: &[Complex64]) -> DenseOwned {
+/// One column-major input payload of a dense dtype.
+enum Owned {
+    F32(Vec<f32>),
+    F64(Vec<f64>),
+    C32(Vec<Complex32>),
+    C64(Vec<Complex64>),
+}
+
+fn owned(dtype: DenseDType, a: &[Complex64]) -> Owned {
     match dtype {
-        DenseDType::F32 => DenseOwned::F32(a.iter().map(|z| z.re as f32).collect()),
-        DenseDType::F64 => DenseOwned::F64(a.iter().map(|z| z.re).collect()),
-        DenseDType::C32 => DenseOwned::C32(
+        DenseDType::F32 => Owned::F32(a.iter().map(|z| z.re as f32).collect()),
+        DenseDType::F64 => Owned::F64(a.iter().map(|z| z.re).collect()),
+        DenseDType::C32 => Owned::C32(
             a.iter()
                 .map(|z| Complex32::new(z.re as f32, z.im as f32))
                 .collect(),
         ),
-        DenseDType::C64 => DenseOwned::C64(a.to_vec()),
+        DenseDType::C64 => Owned::C64(a.to_vec()),
         other => panic!("no linalg input for {other:?}"),
     }
 }
 
-fn read<'a>(input: &'a DenseOwned, shape: &'a [usize], strides: &'a [usize]) -> DenseRead<'a> {
+fn read<'a>(input: &'a Owned, shape: &'a [usize], strides: &'a [usize]) -> DenseRead<'a> {
     match input {
-        DenseOwned::F32(data) => DenseRead::F32(DenseView::new(data, shape, strides, 0).unwrap()),
-        DenseOwned::F64(data) => DenseRead::F64(DenseView::new(data, shape, strides, 0).unwrap()),
-        DenseOwned::C32(data) => DenseRead::C32(DenseView::new(data, shape, strides, 0).unwrap()),
-        DenseOwned::C64(data) => DenseRead::C64(DenseView::new(data, shape, strides, 0).unwrap()),
+        Owned::F32(data) => DenseRead::F32(DenseView::new(data, shape, strides, 0).unwrap()),
+        Owned::F64(data) => DenseRead::F64(DenseView::new(data, shape, strides, 0).unwrap()),
+        Owned::C32(data) => DenseRead::C32(DenseView::new(data, shape, strides, 0).unwrap()),
+        Owned::C64(data) => DenseRead::C64(DenseView::new(data, shape, strides, 0).unwrap()),
     }
 }
 
@@ -285,7 +293,7 @@ fn host_svd_returns_unitary_factors_and_ordered_spectrum_for_every_dtype_and_sha
 }
 
 #[test]
-fn host_owned_full_svd_returns_square_unitary_factors_for_every_dtype_and_shape() {
+fn host_full_svd_batch_returns_square_unitary_factors_for_every_dtype_and_shape() {
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();
     for dtype in DTYPES {
@@ -294,9 +302,14 @@ fn host_owned_full_svd_returns_square_unitary_factors_for_every_dtype_and_shape(
             let what = format!("{dtype:?} {m}x{n} rank_deficient={rank_deficient}");
             let k = m.min(n);
             let a = matrix(dtype, m, n, rank_deficient);
-            let outputs = executor
-                .svd_full_owned(engine, owned(dtype, &a), m, n)
-                .unwrap();
+            let input = owned(dtype, &a);
+            let outputs = factor_one(
+                &mut executor,
+                engine,
+                DenseFactorization::SvdFull,
+                read(&input, &[m, n], &[1, m]),
+            )
+            .unwrap();
             assert_eq!(outputs.len(), 3, "{what}");
             assert_eq!(outputs[0].shape(), [m, m], "{what}: U shape");
             assert_eq!(outputs[1].shape(), [k], "{what}: S shape");

@@ -18,7 +18,8 @@ use symtn::typed::{
 };
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, MatrixOp,
+    DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
+    FactorDest, FactorFailure, MatrixOp,
 };
 
 use prepared::{members, u1_legs};

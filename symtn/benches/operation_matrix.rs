@@ -457,15 +457,14 @@ fn execute_adapter<T: OrientedScalar>(
     let lhs = DenseView::new(&fixture.lhs, &lhs_shape, &strides, fixture.lhs_base)?;
     let rhs = DenseView::new(&fixture.rhs, &rhs_shape, &strides, fixture.rhs_base)?;
     let output = DenseViewMut::new(&mut fixture.output, &dst_shape, &strides, fixture.dst_base)?;
-    executor.matmul_batch_axpby_with_ops_into(
+    executor.matmul_batch_axpby_into(
         engine,
         T::dense_write(output),
         T::dense_read(lhs),
         T::dense_read(rhs),
         &fixture.jobs,
         &fixture.runs,
-        lhs_op,
-        rhs_op,
+        [lhs_op, rhs_op],
         alpha.dense_scalar(),
         beta.dense_scalar(),
     )?;

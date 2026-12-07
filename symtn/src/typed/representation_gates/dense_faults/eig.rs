@@ -3,8 +3,7 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use symtn_dense::{DenseDType, DenseView};
 
-/// Owned EIGH entries; the destination form is refused, so a checked
-/// Generic EIGH must use owned output.
+/// The EIGH entries.
 const EIGH_OWNED: &[Kernel] = &[Kernel::Eigh, Kernel::EighVals];
 
 /// Fails every dense EIG call.
@@ -15,13 +14,9 @@ fn eig_fault_spy() -> SpyExecutor {
         "injected checked Generic EIG failure",
     )
 }
-/// Counts owned EIGH calls; the `fail_at`-th fails.
+/// Counts EIGH calls; the `fail_at`-th fails.
 fn eigh_fault_spy(counts: &Arc<SpyCounts>, fail_at: Option<usize>) -> SpyExecutor {
-    let spy = SpyExecutor::counting(counts).failing(
-        &[Kernel::EighInto],
-        None,
-        "checked Generic EIGH must use owned output",
-    );
+    let spy = SpyExecutor::counting(counts);
     match fail_at {
         Some(nth) => spy.failing(
             EIGH_OWNED,
@@ -369,33 +364,79 @@ fn eig_full_accepts_finite_defective_sectors_in_both_modes_without_a_rank_svd() 
     check!(mf_leg, spin_half, Complex64, |z| z, complex);
 }
 
-/// The default executor, except that `eig` returns the provider's finite
-/// eigenvalues with an all-NaN eigenvector matrix of the same order and
-/// dtype: a provider that reports success with nonfinite eigenvectors. The
-/// matrix is the `Q` of an all-NaN QR, so it is a real provider tensor.
+/// The default executor, except that an `Eig` batch delivers the provider's
+/// finite eigenvalues with an all-NaN eigenvector matrix of the same order
+/// and dtype: a provider that reports success with nonfinite eigenvectors.
+/// The matrix is the `Q` of an all-NaN QR, so it is a real provider tensor.
 struct NonfiniteEigenvectors(DefaultDenseExecutor);
 
+impl NonfiniteEigenvectors {
+    fn forge(
+        &mut self,
+        engine: &mut dyn Engine,
+        mut outputs: Vec<DenseTensor>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        let n = outputs[0].shape()[0];
+        let (shape, strides) = ([n, n], [1, n]);
+        let (nan64, nan32) = (
+            vec![Complex64::new(f64::NAN, 0.0); n * n],
+            vec![Complex32::new(f32::NAN, 0.0); n * n],
+        );
+        let nan = match outputs[1].dtype() {
+            DenseDType::C64 => DenseRead::C64(DenseView::new(&nan64, &shape, &strides, 0)?),
+            dtype => {
+                assert_eq!(dtype, DenseDType::C32);
+                DenseRead::C32(DenseView::new(&nan32, &shape, &strides, 0)?)
+            }
+        };
+        let mut q = Vec::new();
+        self.0
+            .factorize_batch(engine, DenseFactorization::Qr, &[nan], &mut |_, outcome| {
+                q = outcome?;
+                Ok(())
+            })?;
+        assert!(q[0].shape() == [n, n], "the forged eigenvectors are n x n");
+        outputs[1] = q.swap_remove(0);
+        Ok(outputs)
+    }
+}
+
 impl DenseExecutor for NonfiniteEigenvectors {
-    fn svd(
+    fn factorize_batch(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
+        op: DenseFactorization,
+        inputs: &[DenseRead<'_>],
+        sink: &mut dyn FnMut(usize, Result<Vec<DenseTensor>, DenseError>) -> Result<(), DenseError>,
+    ) -> Result<(), DenseError> {
+        if op != DenseFactorization::Eig {
+            return self.0.factorize_batch(engine, op, inputs, sink);
+        }
+        let mut solved = Vec::new();
+        self.0
+            .factorize_batch(engine, op, inputs, &mut |_, outcome| {
+                solved.push(outcome);
+                Ok(())
+            })?;
+        for (index, outcome) in solved.into_iter().enumerate() {
+            let outcome = outcome.and_then(|outputs| self.forge(engine, outputs));
+            sink(index, outcome)?;
+        }
+        Ok(())
     }
-    fn qr(
+    fn factorize_batch_into(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
+        op: DenseFactorization,
+        inputs: &[DenseRead<'_>],
+        dests: &mut [FactorDest<'_>],
+        sink: &mut dyn FnMut(
+            usize,
+            &mut FactorDest<'_>,
+            Result<(), FactorFailure>,
+        ) -> Result<(), DenseError>,
+    ) -> Result<(), DenseError> {
+        self.0.factorize_batch_into(engine, op, inputs, dests, sink)
     }
     fn dot_general_into(
         &mut self,
@@ -407,30 +448,21 @@ impl DenseExecutor for NonfiniteEigenvectors {
     ) -> Result<(), DenseError> {
         self.0.dot_general_into(engine, output, lhs, rhs, config)
     }
-    fn eig(
+    #[allow(clippy::too_many_arguments)]
+    fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut outputs = self.0.eig(engine, input)?;
-        let n = outputs[0].shape()[0];
-        let (shape, strides) = ([n, n], [1, n]);
-        let mut q = match outputs[1].dtype() {
-            DenseDType::C64 => {
-                let nan = vec![Complex64::new(f64::NAN, 0.0); n * n];
-                let view = DenseView::new(&nan, &shape, &strides, 0)?;
-                self.0.qr(engine, DenseRead::C64(view))?
-            }
-            dtype => {
-                assert_eq!(dtype, DenseDType::C32);
-                let nan = vec![Complex32::new(f32::NAN, 0.0); n * n];
-                let view = DenseView::new(&nan, &shape, &strides, 0)?;
-                self.0.qr(engine, DenseRead::C32(view))?
-            }
-        };
-        assert!(q[0].shape() == [n, n], "the forged eigenvectors are n x n");
-        outputs[1] = q.swap_remove(0);
-        Ok(outputs)
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
+    ) -> Result<(), DenseError> {
+        self.0
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 
