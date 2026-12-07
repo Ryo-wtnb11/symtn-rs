@@ -153,9 +153,9 @@ transforms publish staged coefficient groups only after destination commit.
 Complete HomSpace entries own canonical block structures; completed-transformer
 entries retain replay cores without retaining those structures.
 
-Network contraction-order caches, per-call CUDA copies of prepared structures
-and the engine's cuTENSOR plans are execution resources, separate from these
-six.
+Network contraction-order caches, the CUDA engine's device copies of prepared
+structures (kept per engine, `symtn::scratch`) and the engine's cuTENSOR plans
+are execution resources, separate from these six.
 Elementary-symbol caches remain in fusion-symbols. symtn writes no
 persistent tree-transform plans; network-order persistence is explicit.
 

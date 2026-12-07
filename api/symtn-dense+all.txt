@@ -364,6 +364,7 @@ impl core::marker::StructuralPartialEq for symtn_dense::MatrixOp
 pub struct symtn_dense::CudaDenseContext<'e>
 impl<'e> symtn_dense::CudaDenseContext<'e>
 pub fn symtn_dense::CudaDenseContext<'e>::device(&self) -> usize
+pub fn symtn_dense::CudaDenseContext<'e>::engine_mut(&mut self) -> &mut dyn tenferro_tensor::backend::Engine
 pub fn symtn_dense::CudaDenseContext<'e>::ensure_owns(&self, &'static str, &[&symtn_dense::CudaDenseStorage]) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseContext<'e>::identity(&self) -> u64
 pub fn symtn_dense::CudaDenseContext<'e>::new(&'e mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<Self, symtn_dense::DenseError>
@@ -409,6 +410,8 @@ impl core::fmt::Debug for symtn_dense::CudaRegion
 pub fn symtn_dense::CudaRegion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaRegion
 pub struct symtn_dense::CudaScalarOperands
+impl symtn_dense::CudaScalarOperands
+pub fn symtn_dense::CudaScalarOperands::device_bytes(&self) -> usize
 impl core::default::Default for symtn_dense::CudaScalarOperands
 pub fn symtn_dense::CudaScalarOperands::default() -> symtn_dense::CudaScalarOperands
 pub struct symtn_dense::CudaSpectrum

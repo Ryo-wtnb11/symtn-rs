@@ -1,5 +1,5 @@
-//! Execution scratch and movement calibration kept in the caller's CPU engine
-//! between calls.
+//! Execution scratch, movement calibration and eager device state kept in the
+//! caller's CPU or CUDA engine between calls.
 //!
 //! An eager Host contraction ([`TensorMap::contract`](crate::typed::TensorMap::contract),
 //! `contract_into`, `compose`, the planar contractions, and every step of a
@@ -20,6 +20,20 @@
 //! attempt, in a separate typed slot. [`trim`] releases both scratch and
 //! calibration, so the next eligible movement phase calibrates again.
 //!
+//! A CUDA engine keeps the device state of its eager operations in two slots:
+//!
+//! - a cache slot: the prepared tree-transform structures (each structure's
+//!   coefficients and recoupling matrices converted to the payload dtype and
+//!   uploaded, and its device lowering), bounded inside by 16 MiB of
+//!   coefficients and 256 structures, and the scalar operand templates;
+//! - a scratch slot: the tree-transform pack/scatter workspaces and the
+//!   general contraction's transformed-operand and core-destination buffers.
+//!
+//! A repeated eager transform or contraction on a warm CUDA engine therefore
+//! uploads none of them, only its owned output. A dropped structure's entry is
+//! purged on the next miss of that engine; [`crate::cache::clear`] does not
+//! reach engines, and [`trim`] releases everything at once.
+//!
 //! This is execution workspace, not semantic cache: it changes cost, never
 //! results. It is separate from the process-global structure caches of
 //! [`crate::cache`].
@@ -27,14 +41,16 @@
 //! # Bound
 //!
 //! Each buffer keeps the largest size it has needed since the last [`trim`].
-//! The scratch and movement calibration occupy separate entries of the engine's
+//! The scratch, movement calibration and device state occupy separate entries of the engine's
 //! extension store and are charged against that store's limits (by default 256
 //! entries and 64 MiB in all).
 //! When a contraction or transform returns, its
 //! scratch is kept only if its whole ledger
 //! fits those limits next to every other entry; otherwise it is dropped, and
 //! that workload stays correct and cold (it allocates its scratch on every
-//! call). A warm repeated eager contraction allocates no operand or core
+//! call). On a CUDA engine the cache slot is checked in before the scratch
+//! slot, so an oversized scratch is dropped while the prepared structures and
+//! templates stay warm. A warm repeated eager contraction allocates no operand or core
 //! scratch **when the engine's retained ledger, including that call's
 //! payload type, fits the extension store's limits**.
 //!
@@ -61,8 +77,11 @@
 //!
 //! # Scope
 //!
-//! Only the CPU engine keeps scratch; on any other engine [`retained_bytes`]
-//! is 0 and [`trim`] does nothing. `CpuEngine::reset_buffer_pool` leaves these
+//! The CPU and CUDA engines keep state; on any other engine
+//! [`retained_bytes`] is 0 and [`trim`] does nothing. A CUDA engine's state
+//! lives in that engine alone: two engines on one device never share it, and
+//! it is dropped with the engine. The CUDA engine raises its limit the same
+//! way as the CPU engine above. `CpuEngine::reset_buffer_pool` leaves these
 //! entries intact; `CpuEngine::clear_runtime_caches` releases the entire
 //! extension store, including scratch and calibration. Slot access moves the
 //! store out and restores it before entering numerical execution; taking a
@@ -70,13 +89,14 @@
 
 use crate::typed::Engine;
 
-/// The bytes of scratch and movement calibration the engine keeps between calls:
-/// every kept buffer
+/// The bytes of scratch, movement calibration and device state the engine
+/// keeps between calls: every kept buffer
 /// at capacity, the box that holds its execution context, the boxes of its
-/// later payload-type lanes, calibration constants, and the fixed slots that
-/// hold them. A checked-out slot reports only its fixed allocation; other
+/// later payload-type lanes, calibration constants, on a CUDA engine the
+/// device bytes of its kept structures, templates and scratch with their host
+/// metadata, and the fixed slots that hold them. A checked-out slot reports only its fixed allocation; other
 /// slots still report their kept values. It is 0 when no slot exists (never created, or
-/// [`trim`]med) and on a non-CPU engine. It is not peak or in-flight memory.
+/// [`trim`]med) and on an engine other than the CPU and CUDA engines. It is not peak or in-flight memory.
 ///
 /// `&mut` only because the engine's store is reachable solely by moving it
 /// out and back.
@@ -84,10 +104,12 @@ pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
     symtn_dense::engine_slot::retained_bytes(engine)
 }
 
-/// Releases retained scratch and movement calibration with their slots; the
-/// next contraction or transform is cold and the next eligible movement phase
-/// calibrates again. Checked-out values are unaffected and return under the
-/// store's limits. Does nothing on a non-CPU engine.
+/// Releases retained scratch, movement calibration and device state with their
+/// slots; the next contraction or transform is cold (on a CUDA engine it
+/// uploads its coefficients, templates and scratch again) and the next
+/// eligible movement phase calibrates again. Checked-out values are unaffected
+/// and return under the store's limits. Does nothing on an engine other than
+/// the CPU and CUDA engines.
 pub fn trim(engine: &mut dyn Engine) {
     symtn_dense::engine_slot::clear(engine);
 }

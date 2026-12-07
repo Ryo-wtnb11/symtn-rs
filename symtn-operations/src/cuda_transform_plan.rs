@@ -339,6 +339,7 @@ impl StructureKey {
 struct CacheEntry<V> {
     key: StructureKey,
     bytes: usize,
+    host_bytes: usize,
     value: V,
 }
 
@@ -361,6 +362,13 @@ pub(crate) trait SharedPayload {
     fn shared_payload(&self) -> Option<*const ()> {
         None
     }
+
+    /// Host heap the value keeps beside its device state (its lowering),
+    /// recorded once at insertion. Reported, never budgeted: the budget bounds
+    /// device bytes.
+    fn host_bytes(&self) -> usize {
+        0
+    }
 }
 
 /// Small LRU cache of per-structure device state, bounded by retained bytes and
@@ -378,6 +386,7 @@ pub(crate) struct PreparedDeviceCache<V> {
     budget_bytes: usize,
     max_entries: usize,
     bytes: usize,
+    host_bytes: usize,
 }
 
 impl<V: SharedPayload> PreparedDeviceCache<V> {
@@ -387,11 +396,21 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
             budget_bytes,
             max_entries,
             bytes: 0,
+            host_bytes: 0,
         }
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// Host heap of every held value, as [`SharedPayload::host_bytes`]
+    /// reported it at insertion, plus the entry list itself.
+    pub(crate) fn retained_host_bytes(&self) -> usize {
+        self.entries
+            .capacity()
+            .saturating_mul(std::mem::size_of::<CacheEntry<V>>())
+            .saturating_add(self.host_bytes)
     }
 
     pub(crate) fn entry_count(&self) -> usize {
@@ -444,6 +463,7 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
     /// its payload if one remains, and is released otherwise.
     fn remove(&mut self, index: usize) {
         let removed = self.entries.remove(index);
+        self.host_bytes = self.host_bytes.saturating_sub(removed.host_bytes);
         if removed.bytes == 0 {
             return;
         }
@@ -475,8 +495,15 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
                 .iter()
                 .any(|entry| entry.value.shared_payload() == payload);
         let bytes = if held { 0 } else { bytes };
-        self.entries.push(CacheEntry { key, bytes, value });
+        let host_bytes = value.host_bytes();
+        self.entries.push(CacheEntry {
+            key,
+            bytes,
+            host_bytes,
+            value,
+        });
         self.bytes = self.bytes.saturating_add(bytes);
+        self.host_bytes = self.host_bytes.saturating_add(host_bytes);
         while (self.bytes > self.budget_bytes || self.entries.len() > self.max_entries)
             && self.entries.len() > 1
         {
