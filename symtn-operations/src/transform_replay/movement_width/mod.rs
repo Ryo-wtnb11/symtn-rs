@@ -5,7 +5,7 @@ use crate::movement_counts::{job_range, planned_range, Counts, Job, Planned, Sum
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-use symtn_dense::cost::Place;
+use symtn_dense::cost::{single, CostModel, Grant, Place};
 use symtn_dense::lanes;
 use tenferro_cpu::threadteam::HostClass;
 
@@ -579,35 +579,61 @@ impl Entry<'_> {
 /// The candidate widths below the budget; the budget itself is the last.
 const CANDIDATES: [usize; 12] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
 
-/// One candidate ladder and one expression, including inline execution.
-fn choose(
-    p: usize,
+/// One phase's movement model: its candidate time is the split's fork
+/// D_item(q) (none inline) plus the slowest leaf `phase(q)`, floored by the
+/// phase's traffic over the bandwidth of all the place's slots.
+pub(super) struct MovementPhase<P, D, B> {
     jobs: usize,
     traffic: f64,
-    phase: impl Fn(usize) -> f64,
-    dispatch: impl Fn(usize) -> f64,
-    bandwidth: impl Fn(usize) -> f64,
-) -> usize {
-    if p.min(jobs) <= 1 {
-        return 1;
+    phase: P,
+    dispatch: D,
+    bandwidth: B,
+}
+
+impl<P: Fn(usize) -> f64, D: Fn(usize) -> f64, B: Fn(usize) -> f64> MovementPhase<P, D, B> {
+    fn at(&self, q: usize, roof: f64) -> f64 {
+        let fork = if q > 1 { (self.dispatch)(q) } else { 0.0 };
+        fork + (self.phase)(q).max(roof)
     }
-    let mut best = 1;
-    let mut time = f64::INFINITY;
-    let roof = traffic / bandwidth(p);
-    for q in CANDIDATES
-        .into_iter()
-        .chain((!CANDIDATES.contains(&p)).then_some(p))
-    {
-        if q > p.min(jobs) {
-            continue;
+}
+
+impl<P: Fn(usize) -> f64, D: Fn(usize) -> f64, B: Fn(usize) -> f64> CostModel
+    for MovementPhase<P, D, B>
+{
+    type Time = f64;
+
+    /// One candidate ladder, including inline execution: the cheapest
+    /// candidate no wider than `budget` or the jobs, the smaller on a tie.
+    /// The forced policy and the uncalibrated fallback are taken by
+    /// [`decide`] before the phase is priced. Why not here: pricing the
+    /// phase reads the movement constants and the phase's element counts,
+    /// work those two answers never need.
+    fn grant(&self, _place: Place<'_>, budget: usize) -> Grant {
+        if budget.min(self.jobs) <= 1 {
+            return single(1);
         }
-        let candidate = if q > 1 { dispatch(q) } else { 0.0 } + phase(q).max(roof);
-        if candidate < time {
-            best = q;
-            time = candidate;
+        let mut best = 1;
+        let mut time = f64::INFINITY;
+        let roof = self.traffic / (self.bandwidth)(budget);
+        for q in CANDIDATES
+            .into_iter()
+            .chain((!CANDIDATES.contains(&budget)).then_some(budget))
+        {
+            if q > budget.min(self.jobs) {
+                continue;
+            }
+            let candidate = self.at(q, roof);
+            if candidate < time {
+                best = q;
+                time = candidate;
+            }
         }
+        single(best)
     }
-    best
+
+    fn time(&self, place: Place<'_>, grant: Grant) -> f64 {
+        self.at(grant[0], self.traffic / (self.bandwidth)(place.budget()))
+    }
 }
 
 pub(super) type Costs = [(f64, f64, f64); CLASSES];
@@ -799,7 +825,7 @@ pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) 
         return 1;
     };
     width_with(
-        budget,
+        *pricing,
         constants,
         std::mem::size_of::<D>(),
         jobs,
@@ -855,7 +881,7 @@ pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -
 
 #[allow(clippy::too_many_arguments)]
 fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
-    budget: usize,
+    place: Place<'_>,
     constants: &Constants,
     bytes: usize,
     jobs: usize,
@@ -867,6 +893,7 @@ fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
     dispatch: impl Fn(usize) -> f64,
     plan_dispatch: impl Fn(usize) -> f64,
 ) -> usize {
+    let budget = place.budget();
     if budget.min(jobs) <= 1 {
         return 1;
     }
@@ -885,14 +912,14 @@ fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
         bandwidth: &bandwidth,
         admits: &admits,
     };
-    choose(
-        budget,
+    MovementPhase {
         jobs,
         traffic,
-        |q| phase(q, budget, &prices),
-        &dispatch,
-        &bandwidth,
-    )
+        phase: |q| phase(q, budget, &prices),
+        dispatch: &dispatch,
+        bandwidth: &bandwidth,
+    }
+    .grant(place, budget)[0]
 }
 
 fn phase_bandwidth<'a>(
