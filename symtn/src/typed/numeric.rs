@@ -84,11 +84,11 @@ pub(super) fn robust_cinv(c: f64, d: f64) -> (f64, f64) {
 /// takes the signed-zero branch below (not `NaN`, unlike the naive `1/z`
 /// this replaces), and a `NaN` component propagates through whichever branch
 /// its finite counterpart's magnitude selects, exactly as it does in Julia.
-// Why not Tenferro: elementwise complex division/reciprocal is dense-backend
-// arithmetic, not symtn's to own long-term. This port is interim until
-// tensor4all/tenferro-rs#1922 lands a scale-robust primitive (symtn#1512
-// tracks it); `symtn/tests/scaled_complex64_reciprocal.rs` stays the
-// acceptance test when that happens.
+// Why not a Tenferro tensor reciprocal: this is the scalar arm of the compact
+// diagonal `inv`/`pinv`, and its contract is Julia's `inv(::ComplexF64)`
+// result for every input, including the infinite and `NaN` cases above; a
+// dense elementwise primitive promises scale robustness, not those values.
+// `symtn/tests/scaled_complex64_reciprocal.rs` is the acceptance test.
 #[inline]
 pub(super) fn julia_complex64_reciprocal(w: Complex64) -> Complex64 {
     let (c, d) = (w.re, w.im);
@@ -150,8 +150,7 @@ pub(super) fn julia_complex64_reciprocal(w: Complex64) -> Complex64 {
 /// infinite or `NaN` `c`/`d` (from an infinite or `NaN` `f32` input, which
 /// widening preserves) still reaches this function and is handled below,
 /// exactly as Julia's own function handles it.
-// Interim per the "Why not Tenferro" note above `julia_complex64_reciprocal`
-// (symtn#1512).
+// Kept for the reason in the "Why not" note above `julia_complex64_reciprocal`.
 #[inline]
 pub(super) fn julia_complex32_reciprocal_wide(c: f64, d: f64) -> (f64, f64) {
     if c.is_infinite() || d.is_infinite() {

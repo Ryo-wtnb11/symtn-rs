@@ -622,18 +622,11 @@ impl DenseExecutor for DefaultDenseExecutor {
                 .expect("DenseOwned only contains supported full-SVD dtypes");
             crate::probe::owned_full_svd_input(pointer);
         }
-        let outputs = host_cpu(engine, "svd_full_owned", |cpu| {
+        let svd = host_cpu(engine, "svd_full_owned", |cpu| {
             LinalgBackend::svd_full(cpu, &input)
                 .map_err(|err| tenferro_error("svd_full_owned", err))
         })?;
-        if outputs.len() != 3 {
-            return Err(crate::executor::arity_mismatch(
-                "svd_full_owned",
-                3,
-                outputs.len(),
-            ));
-        }
-        outputs
+        vec![svd.u, svd.s, svd.vh]
             .into_iter()
             .map(DenseTensor::from_tenferro)
             .collect()

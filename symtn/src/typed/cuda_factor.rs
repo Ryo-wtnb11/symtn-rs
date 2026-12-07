@@ -112,9 +112,10 @@ pub(crate) fn cuda_download_spectra<D: CudaPayload>(
 ///
 /// Each selector column holds a single unit entry, so the product is
 /// mathematically a column permutation of `factor`; it is still a GEMM, so
-/// the result is not promised to be the source bits. Why not Tenferro `gather`: at 0.7.1 it reads owned index
-/// tensors only, so one index upload per call would need a device slice copy
-/// per route to feed it.
+/// the result is not promised to be the source bits. Tenferro's `gather_read`
+/// reads a compact index view in place and would be bit-exact without GEMM
+/// FLOPs; this route stays a GEMM until a device measurement decides between
+/// them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assemble_aligned_left_factor<D: CudaPayload>(
     cuda: &mut CudaDenseContext,

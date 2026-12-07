@@ -75,11 +75,9 @@ pub(crate) fn residual_stage(input_ss: f64, residual_scale: f64, max_exp: i32) -
 /// finite positive `scale` of a real lane with `max_exp` (its `MAX_EXP`)
 /// into `[1, 2)`.
 ///
-/// Why not divide by `scale` itself: Tenferro's complex division by
-/// `Complex(s, 0)` forms `s * s`, which leaves the lane once `|s|` passes the
-/// square root of its range (tenferro-rs#1922), while a product with
-/// `(2^-k, 0)` scales each component. Multiplying by a power of two is also
-/// exact wherever the product stays normal.
+/// Why not divide by `scale` itself: a division rounds each component, while
+/// a product with `(2^-k, 0)` scales each component exactly wherever the
+/// product stays normal, and a multiply is cheaper than a complex division.
 ///
 /// `k` is read from the exponent bits, never from a float `log2`. It is
 /// clamped to `[-(MAX_EXP - 2), MAX_EXP - 2]` so both `2^-k` (the operand

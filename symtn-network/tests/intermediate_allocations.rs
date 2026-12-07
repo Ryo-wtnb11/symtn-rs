@@ -1348,11 +1348,8 @@ fn typed_overwrite_replay_allocates_the_output_alone_in_a_kept_workspace() {
     }
 
     for dtype in ["f64", "c64"] {
-        // Why not chi = 32 or 31: the counter matches by size, and those
-        // payloads collide with dependency buffers. A 33² f64 payload is the
-        // 8712-byte LRU table of the placeholder store each
-        // `take_extension_caches` allocates (tensor4all/tenferro-rs#2587); a
-        // 32² one is faer's per-call GEMM packing buffer
+        // Why not chi = 32: the counter matches by size, and a 32² payload
+        // collides with faer's per-call GEMM packing buffer
         // (`gemm_common::gemm::gemm_basic_generic` → `MemBuffer::new`,
         // tensor4all/faer#402).
         for chi in [8, 16, 30, 64] {
