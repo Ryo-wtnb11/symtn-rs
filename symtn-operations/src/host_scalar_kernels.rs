@@ -11,7 +11,8 @@ use smallvec::SmallVec;
 
 use crate::kernel_adapter::movement::{span, with_conjugation, Accumulate, Axpby, Init, Write};
 use crate::kernel_adapter::{
-    normalize_fused_layout, BakedFusedLayout, FusedLayoutScratch, FUSED_LAYOUT_INLINE_RANK,
+    fuse_layout_in_order, normalize_fused_layout, BakedFusedLayout, FusedLayoutScratch,
+    FUSED_LAYOUT_INLINE_RANK,
 };
 use crate::scalar::scale_value;
 use crate::strided::error as strided_error;
@@ -760,8 +761,9 @@ where
 /// The one combine entry of the raw loop and the checked adapter.
 ///
 /// A destination whose axes are not separated (see
-/// [`destination_axes_separated`]) runs symtn's column-major loop over the
-/// original axes. Otherwise a raw rank within [`RAW_FUSED_RANK_LIMIT`] is
+/// [`destination_axes_separated`]) is fused in its axis order with
+/// [`fuse_layout_in_order`] and walked by one span walk, in the column-major
+/// order of `shape`. Otherwise a raw rank within [`RAW_FUSED_RANK_LIMIT`] is
 /// first offered to Strided's raw kernels on the raw layout, which Strided
 /// fuses itself. What remains is normalized with [`normalize_fused_layout`]
 /// (unit axes dropped, axes ordered by destination stride, axes contiguous
@@ -794,23 +796,22 @@ where
     // Why not normalize every layout: normalization orders axes by
     // destination stride, and on a destination whose axes are not separated
     // (possibly aliasing) that reorder would change the overwrite winner and
-    // the accumulation order of symtn's column-major loop.
+    // the accumulation order of the column-major order of `shape`. Fused in
+    // order instead, the layout keeps that order, which `span` walks
+    // (repeated slots updated in source order).
     if !destination_axes_separated(shape, raw_dst_strides) {
-        // The loop visits every logical element, so their count must fit
-        // `usize` before the first write (normalization checks it otherwise).
-        crate::strided::element_count(shape)?;
-        return raw_strided_combine_recurse_mapped(
-            shape.len() - 1,
+        fuse_layout_in_order(shape, raw_dst_strides, raw_src_strides, layout)?;
+        walk_fused_layout(
+            action,
+            source_conjugate,
             dst_data,
             src_data,
-            shape,
-            |axis| Ok(raw_dst_strides[axis]),
-            |axis| Ok(raw_src_strides[axis]),
+            layout,
             dst_offset,
             src_offset,
-            source_conjugate,
-            action,
+            index,
         );
+        return Ok(());
     }
     if shape.len() <= RAW_FUSED_RANK_LIMIT
         && strided_raw_action(
@@ -847,11 +848,41 @@ where
     {
         return Ok(());
     }
+    walk_fused_layout(
+        action,
+        source_conjugate,
+        dst_data,
+        src_data,
+        layout,
+        dst_offset,
+        src_offset,
+        index,
+    );
+    Ok(())
+}
+
+/// [`raw_action_span`] over the layout `combine_fused_layout` fused into
+/// `layout`, with `index` sized to its rank.
+#[allow(clippy::too_many_arguments)]
+fn walk_fused_layout<T>(
+    action: RawStridedAction<T>,
+    conjugate: bool,
+    dst_data: &mut [T],
+    src_data: &[T],
+    layout: &FusedLayoutScratch,
+    dst_offset: isize,
+    src_offset: isize,
+    index: &mut SmallVec<[usize; FUSED_LAYOUT_INLINE_RANK]>,
+) where
+    T: Copy + Add<T, Output = T> + Mul<T, Output = T> + Zero + ConjugateValue,
+{
+    let (dims, dst_strides, src_strides) =
+        (layout.dims(), layout.dst_strides(), layout.src_strides());
     index.clear();
     index.resize(dims.len(), 0);
     raw_action_span(
         action,
-        source_conjugate,
+        conjugate,
         dst_data,
         src_data,
         BakedFusedLayout::from_compiled_normalized_slices(dims, dst_strides, src_strides, None),
@@ -859,7 +890,6 @@ where
         src_offset,
         index,
     );
-    Ok(())
 }
 
 /// `action` on `op(src)` (conjugation when `conjugate`) over one normalized
@@ -923,63 +953,9 @@ pub(crate) fn raw_action_span<T>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn raw_strided_combine_recurse_mapped<T, D, S>(
-    axis: usize,
-    dst_data: &mut [T],
-    src_data: &[T],
-    shape: &[usize],
-    dst_stride: D,
-    src_stride: S,
-    dst_base: isize,
-    src_base: isize,
-    source_conjugate: bool,
-    action: RawStridedAction<T>,
-) -> Result<(), OperationError>
-where
-    T: Copy + Add<T, Output = T> + Mul<T, Output = T> + Zero + ConjugateValue,
-    D: Copy + Fn(usize) -> Result<isize, OperationError>,
-    S: Copy + Fn(usize) -> Result<isize, OperationError>,
-{
-    if axis == 0 {
-        let dst_stride = dst_stride(0)?;
-        let src_stride = src_stride(0)?;
-        for index in 0..shape[0] {
-            let dst_index =
-                checked_offset_to_index(checked_strided_offset(dst_base, index, dst_stride)?)?;
-            let src_index =
-                checked_offset_to_index(checked_strided_offset(src_base, index, src_stride)?)?;
-            apply_raw_strided_action(
-                &mut dst_data[dst_index],
-                src_data[src_index].maybe_conj(source_conjugate),
-                action,
-            );
-        }
-        return Ok(());
-    }
-
-    let dst_axis_stride = dst_stride(axis)?;
-    let src_axis_stride = src_stride(axis)?;
-    for index in 0..shape[axis] {
-        raw_strided_combine_recurse_mapped(
-            axis - 1,
-            dst_data,
-            src_data,
-            shape,
-            dst_stride,
-            src_stride,
-            checked_strided_offset(dst_base, index, dst_axis_stride)?,
-            checked_strided_offset(src_base, index, src_axis_stride)?,
-            source_conjugate,
-            action,
-        )?;
-    }
-    Ok(())
-}
-
 /// Runs `Copy`, a nonzero `CopyScale` and a nonzero `Axpy` through Strided's
 /// raw kernels, which compute the same per-element expression as
-/// [`apply_raw_strided_action`]. Returns `Ok(false)`, without touching `dst`,
+/// [`raw_action_span`]. Returns `Ok(false)`, without touching `dst`,
 /// when the call must stay on symtn's loop:
 ///
 /// - `Axpby` (Strided has no allocation-free axpby) and a zero `alpha`, whose
@@ -993,7 +969,8 @@ where
 /// [`destination_axes_separated`]), as [`combine_fused_layout`] does once
 /// for both of its offers. Strided replays axes in destination stride
 /// order, so on an aliasing destination the overwrite winner and the
-/// accumulation order would differ from symtn's column-major loop.
+/// accumulation order would differ from the column-major order of the
+/// shape that [`combine_fused_layout`] keeps for such layouts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn strided_raw_action<T>(
     dst_data: &mut [T],
@@ -1090,22 +1067,10 @@ fn destination_axes_separated(shape: &[usize], strides: &[isize]) -> bool {
     }
 }
 
-fn apply_raw_strided_action<T>(dst: &mut T, src: T, action: RawStridedAction<T>)
-where
-    T: Copy + Add<T, Output = T> + Mul<T, Output = T> + Zero,
-{
-    *dst = match action {
-        RawStridedAction::Copy => src,
-        RawStridedAction::CopyScale { alpha } => scale_value(src, alpha),
-        RawStridedAction::Axpy { alpha } => *dst + scale_value(src, alpha),
-        RawStridedAction::Axpby { alpha, beta } => beta * *dst + scale_value(src, alpha),
-    };
-}
-
 /// Overflow signal for the per-element strided offset helpers.
 ///
 /// Fieldless on purpose: these helpers run once per element on the
-/// non-contiguous combine/scale recurse path, where returning
+/// scale and bilinear recurse paths, where returning
 /// `Result<_, OperationError>` (536 bytes) forced a per-element sret move +
 /// drop that dominated the profile. This ZST-sized error keeps
 /// the hot `Result` pointer-small.
@@ -2306,6 +2271,119 @@ mod tests {
         assert_eq!(dst, [0.0, 2.0, 4.0, 3.0, 5.0]);
     }
 
+    /// What: every destination whose axes are not separated is updated in
+    /// the column-major order of its shape, bitwise as the per-element
+    /// oracle, for each run kind of the walk (contiguous, unit destination
+    /// with a strided source, zero destination stride, general), axes that
+    /// fuse in order, a unit axis with an extreme stride, every action, both
+    /// conjugations, and real and complex scalars.
+    #[test]
+    fn non_separated_destinations_update_in_column_major_order() {
+        // (shape, destination strides, source strides, source offset)
+        type Layout = (&'static [usize], &'static [isize], &'static [isize], isize);
+        let layouts: [Layout; 6] = [
+            (&[2, 3], &[2, 1], &[1, 2], 0),
+            (&[4, 3], &[1, 1], &[1, 4], 0),
+            (&[3, 3], &[1, 2], &[3, 1], 0),
+            (&[3, 2], &[0, 1], &[-2, 1], 4),
+            (&[2, 2, 3], &[1, 2, 2], &[1, 2, 4], 0),
+            (&[3, 1, 2, 2], &[2, isize::MAX, 0, 1], &[1, 5, 3, 6], 0),
+        ];
+        let mut exec = strided_kernel::Exec::serial();
+        for (shape, dst_strides, src_strides, src_offset) in layouts {
+            assert!(!destination_axes_separated(shape, dst_strides));
+            let src: Vec<Complex64> = (0..16)
+                .map(|i| Complex64::new(1.0 / (i as f64 + 3.0), -0.1 * i as f64 + 1.0e-17))
+                .collect();
+            let initial: Vec<Complex64> = (0..12)
+                .map(|i| Complex64::new(1.0e-16 * i as f64, 0.5 / (i as f64 + 1.0)))
+                .collect();
+            let alpha = Complex64::new(0.75, -1.25);
+            for (a, b) in [
+                (Complex64::new(1.0, 0.0), Complex64::new(0.0, 0.0)),
+                (alpha, Complex64::new(0.0, 0.0)),
+                (alpha, Complex64::new(1.0, 0.0)),
+                (alpha, Complex64::new(-0.5, 0.25)),
+            ] {
+                let action = raw_strided_action(a, b);
+                for conjugate in [false, true] {
+                    let mut want = initial.clone();
+                    naive_combine(
+                        &mut want,
+                        &src,
+                        shape,
+                        dst_strides,
+                        src_strides,
+                        0,
+                        src_offset,
+                        conjugate,
+                        action,
+                    );
+                    let mut actual = initial.clone();
+                    tensoradd_raw_strided_kernel(
+                        exec.reborrow(),
+                        &mut Vec::new(),
+                        &mut actual,
+                        &src,
+                        shape,
+                        dst_strides,
+                        src_strides,
+                        0,
+                        src_offset,
+                        conjugate,
+                        a,
+                        b,
+                    )
+                    .unwrap();
+                    let bits = |v: &[Complex64]| -> Vec<(u64, u64)> {
+                        v.iter().map(|z| (z.re.to_bits(), z.im.to_bits())).collect()
+                    };
+                    assert_eq!(
+                        bits(&actual),
+                        bits(&want),
+                        "{shape:?} {action:?} conj {conjugate}"
+                    );
+                }
+                let real = |v: &[Complex64]| v.iter().map(|z| z.re).collect::<Vec<f64>>();
+                let (src, initial) = (real(&src), real(&initial));
+                let action = raw_strided_action(a.re, b.re);
+                let mut want = initial.clone();
+                naive_combine(
+                    &mut want,
+                    &src,
+                    shape,
+                    dst_strides,
+                    src_strides,
+                    0,
+                    src_offset,
+                    false,
+                    action,
+                );
+                let mut actual = initial.clone();
+                tensoradd_raw_strided_kernel(
+                    exec.reborrow(),
+                    &mut Vec::new(),
+                    &mut actual,
+                    &src,
+                    shape,
+                    dst_strides,
+                    src_strides,
+                    0,
+                    src_offset,
+                    false,
+                    a.re,
+                    b.re,
+                )
+                .unwrap();
+                assert_eq!(
+                    actual.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                    want.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                    "{shape:?} {action:?} real"
+                );
+            }
+        }
+    }
+
     /// What: the checked adapter refuses an overlapping destination whose
     /// logical element count overflows `usize` before writing: shape
     /// `[2^32, 2^32]` with zero strides over one slot gives
@@ -2400,6 +2478,18 @@ mod tests {
             RawStridedAction::Copy,
         );
         assert_eq!(bits(&dst), bits(&want));
+    }
+
+    fn apply_raw_strided_action<T>(dst: &mut T, src: T, action: RawStridedAction<T>)
+    where
+        T: Copy + Add<T, Output = T> + Mul<T, Output = T> + Zero,
+    {
+        *dst = match action {
+            RawStridedAction::Copy => src,
+            RawStridedAction::CopyScale { alpha } => scale_value(src, alpha),
+            RawStridedAction::Axpy { alpha } => *dst + scale_value(src, alpha),
+            RawStridedAction::Axpby { alpha, beta } => beta * *dst + scale_value(src, alpha),
+        };
     }
 
     /// Test-only oracle independent of every traversal under test: decode

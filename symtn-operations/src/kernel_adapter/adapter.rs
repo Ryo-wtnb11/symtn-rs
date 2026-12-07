@@ -767,9 +767,9 @@ impl StridedHostKernelAdapter {
     /// Both reachable extents are checked once. A destination whose axes are
     /// separated then runs Strided's raw kernels or the same fused span walk
     /// as tree-transform replay, with no per-element offset check; any other
-    /// destination runs a column-major loop over the original axes with
-    /// checked offsets, so its overwrite and accumulation order stay
-    /// defined. The element arithmetic is the scalar kernels' action, so
+    /// destination is fused in its axis order and walked by the same span
+    /// walk in the column-major order of the shape, so its overwrite and
+    /// accumulation order stay defined. The element arithmetic is the scalar kernels' action, so
     /// `alpha = 1, beta = 0` stays a bit-exact copy rather than `1 * src`.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
