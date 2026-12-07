@@ -778,7 +778,13 @@ fn item_time_follows_provider_serial_decision() {
     let t = Duration::from_nanos(5000);
     let (two, six) = engine
         .with_contraction_exec(|exec, _, _| {
-            let at = |w| item_time(exec, t, exec.width_for_within(w, 5000.0, 1));
+            let at = |w| {
+                item_time(
+                    crate::cost::Place::Exec(exec),
+                    t,
+                    exec.width_for_within(w, 5000.0, 1),
+                )
+            };
             Ok((at(2), at(6)))
         })
         .unwrap();
@@ -1618,7 +1624,7 @@ impl lanes::JobModel for &Factorization<'_, '_> {
         serial: Duration,
         grant: crate::cost::Grant,
     ) -> Duration {
-        item_time(exec, serial, grant[0])
+        item_time(crate::cost::Place::Exec(exec), serial, grant[0])
     }
 }
 

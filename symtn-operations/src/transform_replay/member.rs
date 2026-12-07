@@ -880,12 +880,13 @@ where
 {
     #[cfg(feature = "tenferro")]
     {
-        use super::movement_width::{self, Pricing};
+        use super::movement_width;
+        use symtn_dense::cost::Place;
         use symtn_dense::lanes;
         // The pack decides both phases' widths (`widths[0]` pack,
         // `widths[1]` scatter), from member ranges that never plan.
         let decide = |memo: &mut movement_width::WidthMemo,
-                      pricing: &Pricing<'_>,
+                      pricing: &Place<'_>,
                       constants: Option<&movement_width::Constants>| {
             let key =
                 movement_width::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
@@ -893,7 +894,7 @@ where
                 key,
                 identity.clone(),
                 movement_width::dispatch_key(pricing),
-                pricing.is_token(),
+                !pricing.is_engine(),
                 |widths, _| {
                     for summary in [summary, other_summary] {
                         widths.push(movement_width::width::<D, _>(
@@ -998,7 +999,7 @@ where
             };
             entry.enter(fork, |exec, constants| {
                 if fork {
-                    decide(memo, &Pricing::token(&exec), constants)?;
+                    decide(memo, &Place::Exec(&exec), constants)?;
                 }
                 run(exec, memo.current().widths[0])
             })

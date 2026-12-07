@@ -4,9 +4,29 @@ pub use symtn_dense::Engine
 pub use symtn_dense::PinStrategy
 pub use symtn_dense::Pool
 pub mod symtn_dense::cost
+pub enum symtn_dense::cost::Place<'a>
+pub symtn_dense::cost::Place::Engine
+pub symtn_dense::cost::Place::Engine::budget: usize
+pub symtn_dense::cost::Place::Engine::row: threadteam::cost::DispatchCosts
+pub symtn_dense::cost::Place::Engine::strategy: tcontract_exec::batch::BatchStrategy
+pub symtn_dense::cost::Place::Engine::team: bool
+pub symtn_dense::cost::Place::Exec(&'a tcontract_exec::exec::Exec<'a>)
+pub symtn_dense::cost::Place::Token(&'a threadteam::exec::Exec<'a>)
+impl symtn_dense::cost::Place<'_>
+pub fn symtn_dense::cost::Place<'_>::budget(&self) -> usize
+pub fn symtn_dense::cost::Place<'_>::carries_team(&self) -> bool
+pub fn symtn_dense::cost::Place<'_>::dispatch(&self, core::num::nonzero::NonZeroUsize) -> core::time::Duration
+pub fn symtn_dense::cost::Place<'_>::engine(&tenferro_cpu::engine::CpuEngine) -> symtn_dense::cost::Place<'static>
+pub fn symtn_dense::cost::Place<'_>::forced_width(&self, usize) -> core::option::Option<usize>
+pub fn symtn_dense::cost::Place<'_>::is_engine(&self) -> bool
+pub fn symtn_dense::cost::Place<'_>::strategy(&self) -> tcontract_exec::batch::BatchStrategy
+impl<'a> core::clone::Clone for symtn_dense::cost::Place<'a>
+pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a>
+impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
+impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
 pub const symtn_dense::cost::STAGES: usize
 pub fn symtn_dense::cost::estimate(f64) -> core::time::Duration
-pub fn symtn_dense::cost::item_time(&tcontract_exec::exec::Exec<'_>, core::time::Duration, usize) -> core::time::Duration
+pub fn symtn_dense::cost::item_time(symtn_dense::cost::Place<'_>, core::time::Duration, usize) -> core::time::Duration
 pub fn symtn_dense::cost::single(usize) -> symtn_dense::cost::Grant
 pub fn symtn_dense::cost::work_model_ns(&tcontract_exec::batch::WorkModel, f64) -> f64
 pub type symtn_dense::cost::Grant = [usize; 3]
@@ -86,7 +106,6 @@ pub type symtn_dense::lanes::Work::Lane: core::marker::Send
 pub fn symtn_dense::lanes::Work::count(&self) -> usize
 pub fn symtn_dense::lanes::Work::prefix_weight(&self, usize) -> u64
 pub fn symtn_dense::lanes::Work::run(&self, usize, &mut Self::Job, &mut Self::Lane, tcontract_exec::exec::Exec<'_>) -> core::result::Result<(), Self::Error>
-pub fn symtn_dense::lanes::forced_width(&tcontract_exec::exec::Exec<'_>, usize) -> core::option::Option<usize>
 pub fn symtn_dense::lanes::run_native<W: symtn_dense::lanes::Work, A: symtn_dense::lanes::Assignment<W>>(tcontract_exec::exec::Exec<'_>, &W, A, &mut [<W as symtn_dense::lanes::Work>::Job], &mut [<W as symtn_dense::lanes::Work>::Lane]) -> core::result::Result<symtn_dense::lanes::Outcome<<W as symtn_dense::lanes::Work>::Error>, symtn_dense::lanes::Refusal<threadteam::error::Error>>
 pub fn symtn_dense::lanes::split_leaves(usize, usize, usize, &impl core::ops::function::Fn(usize) -> u64, &mut impl core::ops::function::FnMut(core::ops::range::Range<usize>, usize))
 pub type symtn_dense::lanes::Outcome<E> = core::result::Result<(), (usize, E)>

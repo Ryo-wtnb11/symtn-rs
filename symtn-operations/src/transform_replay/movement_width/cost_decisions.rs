@@ -1,7 +1,7 @@
 //! Every width decision of the movement model and the strided copy gates on
 //! a fixed fixture set, as `probe::decisions` logs it at each decision exit:
 //! the movement width (`width`), the replay's planned-role fan-out
-//! (`Pricing::widens`), the vector region's fork (`host_pool::vector_forks`),
+//! (`movement_width::widens`), the vector region's fork (`host_pool::vector_forks`),
 //! the leaf gate (`LeafGate::widens`), the call's gate keys
 //! (`GateKeys::{admits, widens}`), the vector kernels' width
 //! (`host_vector::width`) and plan retention (`RoleKind::is_planned`).
@@ -56,12 +56,12 @@ fn engine(threads: usize, row: DispatchCosts, strategy: CpuBatchStrategy) -> Cpu
 }
 
 /// The pricing an engine of `budget` slots and a team has before any token.
-fn engine_view(budget: usize, row: DispatchCosts) -> Pricing<'static> {
-    Pricing {
+fn engine_view(budget: usize, row: DispatchCosts) -> Place<'static> {
+    Place::Engine {
         budget,
-        carries_team: true,
+        team: true,
         strategy: CpuBatchStrategy::Auto,
-        row: CostRow::Engine(row),
+        row,
     }
 }
 
@@ -117,7 +117,7 @@ fn phases() -> Vec<(&'static str, Summary)> {
 /// One phase's chunk width and its member width over four members, under
 /// `admits`.
 fn phase_widths(
-    pricing: &Pricing<'_>,
+    pricing: &Place<'_>,
     constants: Option<&Constants>,
     phase: &Summary,
     admits: impl Fn(usize, usize) -> bool + Copy,
@@ -172,7 +172,7 @@ fn pinned_decisions() -> Vec<String> {
                     let mut engine = engine(budget, row, strategy);
                     let ((), lines) = crate::probe::decisions(|| {
                         lane_region(&mut engine, HostPoolSite::Replay, |exec| {
-                            phase_widths(&Pricing::token(&exec), Some(&constants), &phase, admits)
+                            phase_widths(&Place::Exec(&exec), Some(&constants), &phase, admits)
                         })
                         .unwrap()
                     });
@@ -239,13 +239,13 @@ fn host_decisions() {
                 .unwrap();
                 let view = engine_view(budget, row);
                 let mut keys = GateKeys::default();
-                view.prepare_keys(&mut keys, bound);
+                keys.prepare(view, bound);
                 for slots in BUDGETS.into_iter().filter(|&s| s <= budget) {
                     for elements in copy_sizes() {
                         keys.admits(slots, elements);
                     }
                 }
-                view.widens(&keys, true, bound);
+                widens(&view, &keys, true, bound);
                 let constants = constants(budget, Some(500.0));
                 for (_, phase) in phases() {
                     phase_widths(&view, Some(&constants), &phase, |slots, elements| {

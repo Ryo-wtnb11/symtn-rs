@@ -58,7 +58,7 @@ fn forced_width_counts_job_leaves_and_caps_runnable_jobs() {
         let mut engine = engine(8, BatchPolicy::new(strategy), row(60));
         on(&mut engine, 8, |exec| {
             assert_eq!(
-                [0, 1, 3, 12].map(|jobs| crate::lanes::forced_width(&exec, jobs)),
+                [0, 1, 3, 12].map(|jobs| crate::cost::Place::Exec(&exec).forced_width(jobs)),
                 expected,
                 "{strategy:?}"
             );

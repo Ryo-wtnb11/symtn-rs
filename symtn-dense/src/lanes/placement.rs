@@ -352,7 +352,7 @@ fn model_bits(model: &WorkModel) -> [u64; 5] {
 fn dispatch_cost(exec: &Exec<'_>, width: NonZeroUsize) -> Duration {
     #[cfg(test)]
     crate::probe::add(crate::probe::Event::PlacementCostRead, 1);
-    exec.token_ref().dispatch_cost(width)
+    Place::Exec(exec).dispatch(width)
 }
 
 /// The token's dispatch cost at every width `2..=budget`.

@@ -82,7 +82,7 @@ pub use tcontract_exec::{BatchPolicy, Exec};
 use tcontract_exec::{BatchQuery, BatchStrategy};
 use tenferro_cpu::threadteam;
 
-use crate::cost::{item_time, single, Grant, STAGES};
+use crate::cost::{item_time, single, Grant, Place, STAGES};
 
 mod placement;
 mod runner;
@@ -95,19 +95,6 @@ pub(crate) use runner::Placed;
 pub use runner::{
     run_native, split_leaves, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work,
 };
-
-/// The forced policy's executed-job leaves, capped by the token and jobs.
-/// `Auto` leaves width selection to the caller's model.
-#[doc(hidden)]
-pub fn forced_width(exec: &Exec<'_>, jobs: usize) -> Option<usize> {
-    (exec.batch_policy().strategy != BatchStrategy::Auto).then(|| {
-        // Inner threads remain inside each job's token; they are not more leaves.
-        exec.batch_decision(&BatchQuery::new(jobs, 0.0))
-            .lanes
-            .clamp(1, exec.budget().max(1))
-            .min(jobs.max(1))
-    })
-}
 
 /// What a job's model depends on besides its serial time, the execution
 /// context and its op's kind: jobs with equal keys and equal serial times get
@@ -152,7 +139,7 @@ impl<F: Fn(usize, Duration, usize) -> usize> JobModel for F {
     }
 
     fn item(&self, exec: &Exec<'_>, _: usize, serial: Duration, grant: Grant) -> Duration {
-        item_time(exec, serial, grant[0])
+        item_time(Place::Exec(exec), serial, grant[0])
     }
 }
 

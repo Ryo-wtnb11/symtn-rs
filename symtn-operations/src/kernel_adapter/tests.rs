@@ -24,12 +24,7 @@ fn leaf_gate_matches_strided_parallel_width() {
                 #[cfg(feature = "tenferro")]
                 let mut keys = sealed::GateKeys::default();
                 #[cfg(feature = "tenferro")]
-                keys.prepare(
-                    exec.budget().get(),
-                    exec.carries_team(),
-                    |width| exec.dispatch_cost(width),
-                    usize::MAX,
-                );
+                keys.prepare(symtn_dense::cost::Place::Token(&exec), usize::MAX);
                 let mut gate = sealed::LeafGate::new(usize::MAX);
                 let widens = |n| parallel_width(&exec, KernelClass::Copy, n).get() > 1;
                 // The first widened count, by bisection on Strided's own

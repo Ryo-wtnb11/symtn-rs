@@ -145,7 +145,7 @@ pub(crate) trait BlockOp: Sync {
         serial: Duration,
         grant: Grant,
     ) -> Duration {
-        cost::item_time(exec, serial, grant[0])
+        cost::item_time(cost::Place::Exec(exec), serial, grant[0])
     }
 
     /// What block `index`'s [`grant`](Self::grant) depends on besides its

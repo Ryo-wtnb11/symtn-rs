@@ -192,13 +192,15 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
         grant: Grant,
     ) -> Duration {
         match stages::<F>(job, &exec.batch_policy().model, None) {
-            Some(stages) => stages
-                .iter()
-                .zip(grant)
-                .fold(Duration::ZERO, |sum, (&(time, _), width)| {
-                    sum.saturating_add(cost::item_time(exec, time, width))
-                }),
-            None => cost::item_time(exec, serial, grant[0]),
+            Some(stages) => {
+                stages
+                    .iter()
+                    .zip(grant)
+                    .fold(Duration::ZERO, |sum, (&(time, _), width)| {
+                        sum.saturating_add(cost::item_time(cost::Place::Exec(exec), time, width))
+                    })
+            }
+            None => cost::item_time(cost::Place::Exec(exec), serial, grant[0]),
         }
     }
 

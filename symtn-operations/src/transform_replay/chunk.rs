@@ -4,6 +4,7 @@
 //! overlapping destination hull run to one writer; the width is capped by
 //! those runnable ownership jobs.
 
+use symtn_dense::cost::Place;
 use symtn_dense::lanes::{self, Cut, Split, SplitTables, Work};
 
 use super::writers::{scheduled_single, DestinationWriter};
@@ -51,8 +52,9 @@ where
         }
         let replay = |exec: lanes::Exec<'_>| {
             workspace.prepare_fused_indices(1, rank)?;
-            movement_width::Pricing::token(&exec)
-                .prepare_keys(&mut workspace.gate_keys, layouts.max_planned_elements());
+            workspace
+                .gate_keys
+                .prepare(Place::Exec(&exec), layouts.max_planned_elements());
             #[cfg(test)]
             workspace.gate_keys.watch_as(gate);
             let TreeTransformWorkspace {
@@ -108,8 +110,8 @@ where
                 || (exec.budget() > 1
                     && exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto);
             if fork {
-                let pricing = movement_width::Pricing::token(&exec);
-                pricing.prepare_keys(&mut workspace.gate_keys, bound);
+                let pricing = Place::Exec(&exec);
+                workspace.gate_keys.prepare(pricing, bound);
                 prepare_decisions::<W, T, D, C>(
                     workspace, task, schedule, writer, &pricing, constants, bound,
                 )?;
@@ -240,7 +242,7 @@ fn prepare_decisions<W, T, D, C>(
     task: TreeTransformTaskView<'_, C>,
     schedule: &TreeTransformParallelSchedule,
     writer: &W,
-    pricing: &movement_width::Pricing<'_>,
+    pricing: &Place<'_>,
     constants: Option<&movement_width::Constants>,
     bound: usize,
 ) -> Result<(), OperationError>
@@ -269,11 +271,11 @@ where
         key,
         task.admission_identity(),
         movement_width::dispatch_key(pricing),
-        pricing.is_token(),
+        !pricing.is_engine(),
         |widths, movement_chunks| {
             built = true;
-            if !pricing.is_token() {
-                pricing.prepare_keys(gate_keys, bound);
+            if pricing.is_engine() {
+                gate_keys.prepare(*pricing, bound);
             }
             let gate_keys = &*gate_keys;
             let fixed = |summary: &crate::movement_counts::Summary| {
@@ -408,7 +410,7 @@ where
     if built {
         let current = movement_memo.current_mut();
         current.serial = movement_width::fails_closed(pricing, constants);
-        current.widens = pricing.widens(gate_keys, key.replays_plans, bound);
+        current.widens = movement_width::widens(pricing, gate_keys, key.replays_plans, bound);
     }
     Ok(())
 }
@@ -578,8 +580,7 @@ where
         } else {
             crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
                 if !gate_keys.is_prepared() {
-                    movement_width::Pricing::token(&exec)
-                        .prepare_keys(gate_keys, layouts.max_planned_elements());
+                    gate_keys.prepare(Place::Exec(&exec), layouts.max_planned_elements());
                 }
                 scatter(exec, gate_keys)
             })
