@@ -206,22 +206,17 @@ where
             }
             return Ok(());
         }
-        if self.lhs_op == MatrixOp::Identity && self.rhs_op == MatrixOp::Identity {
-            gemm.matmul_rank2_batch(engine, dst, lhs, rhs, jobs, runs, alpha, beta)
-        } else {
-            gemm.matmul_rank2_batch_with_ops(
-                engine,
-                dst,
-                lhs,
-                rhs,
-                jobs,
-                runs,
-                self.lhs_op,
-                self.rhs_op,
-                alpha,
-                beta,
-            )
-        }
+        gemm.matmul_rank2_batch_axpby_into(
+            engine,
+            dst,
+            lhs,
+            rhs,
+            jobs,
+            runs,
+            [self.lhs_op, self.rhs_op],
+            alpha,
+            beta,
+        )
     }
 
     pub(crate) fn direct_batch(&self) -> &[Rank2GemmBatchJob] {

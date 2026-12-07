@@ -26,22 +26,7 @@ mod tests {
     }
 
     impl Rank2Gemm<f64> for CoreCount {
-        fn matmul_rank2(
-            &mut self,
-            _engine: &mut dyn Engine,
-            _: &mut [f64],
-            _: &[f64],
-            _: &[f64],
-            _: usize,
-            _: usize,
-            _: usize,
-            _: f64,
-            _: f64,
-        ) -> Result<(), OperationError> {
-            panic!("CopyC core must submit one batch")
-        }
-
-        fn matmul_rank2_batch(
+        fn matmul_rank2_batch_axpby_into(
             &mut self,
             _engine: &mut dyn Engine,
             _: &mut [f64],
@@ -49,6 +34,7 @@ mod tests {
             _: &[f64],
             jobs: &[symtn_operations::fusion_replay::Rank2GemmBatchJob],
             _: &[usize],
+            _: [MatrixOp; 2],
             alpha: f64,
             beta: f64,
         ) -> Result<(), OperationError> {

@@ -8,7 +8,7 @@ use crate::probe::{self, Event};
 #[cfg(test)]
 use crate::su2::su2_rule;
 use std::sync::Arc;
-use symtn_dense::Engine;
+use symtn_dense::{Engine, MatrixOp};
 
 use symtn_core::{
     FermionParityFusionRule, FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
@@ -31,22 +31,7 @@ struct CountBatchCalls {
 }
 
 impl Rank2Gemm<f64> for CountBatchCalls {
-    fn matmul_rank2(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: &mut [f64],
-        _: &[f64],
-        _: &[f64],
-        _: usize,
-        _: usize,
-        _: usize,
-        _: f64,
-        _: f64,
-    ) -> Result<(), crate::OperationError> {
-        panic!("stacked direct replay must submit one batch")
-    }
-
-    fn matmul_rank2_batch(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         _engine: &mut dyn Engine,
         _: &mut [f64],
@@ -54,6 +39,7 @@ impl Rank2Gemm<f64> for CountBatchCalls {
         _: &[f64],
         jobs: &[Rank2GemmBatchJob],
         _: &[usize],
+        _: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), crate::OperationError> {
