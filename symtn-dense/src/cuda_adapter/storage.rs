@@ -135,7 +135,7 @@ impl CudaDenseStorage {
     ///
     /// Why: a grow-only device scratch reused across operands of different
     /// sizes must present exactly the length each consumer admits without a
-    /// reallocation (and without the zero upload a reallocation costs, #740).
+    /// reallocation (and without the zero upload a reallocation costs).
     /// Only the bound narrows; the allocation and its contents are unchanged.
     #[doc(hidden)]
     pub fn set_active_len(&mut self, len: usize) -> Result<(), DenseError> {

@@ -912,7 +912,7 @@ where
 
 /// The checked Generic owned contraction or composition on any storage:
 /// the staging, the planner under the call's transaction, the storage's
-/// kernel on the engine's context, then the commit and publication (#2063).
+/// kernel on the engine's context, then the commit and publication.
 fn checked_generic_contract_owned<'a, R, D, S>(
     engine: &mut dyn Engine,
     lhs: &'a TensorMap<R, D, S>,

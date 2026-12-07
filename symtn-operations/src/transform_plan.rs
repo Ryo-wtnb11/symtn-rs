@@ -587,7 +587,7 @@ impl<T> TreeTransformGroupBlockSpec<T> {
 
     /// The source fusion-tree group. Why derived rather than stored: every
     /// constructor takes it from the first source key, so a stored copy is
-    /// a group key per spec that two refcount bumps rebuild (#1998, #2192).
+    /// a group key per spec that two refcount bumps rebuild.
     #[inline]
     pub fn group_key(&self) -> FusionTreeGroupKey {
         self.entries.src()[0].group_key()
@@ -608,7 +608,7 @@ impl<T> TreeTransformGroupBlockSpec<T> {
 
     /// Replace every key in place, destinations first, then sources, each in
     /// order; a cache re-homes a freshly built spec's keys into the entry's
-    /// own arena this way (single-arena ownership, #2192). A shared key slice is copied once.
+    /// own arena this way (single-arena ownership). A shared key slice is copied once.
     #[doc(hidden)]
     pub fn rehome_keys(&mut self, mut rehome: impl FnMut(&FusionTreePairKey) -> FusionTreePairKey) {
         fn in_place(
@@ -966,10 +966,10 @@ impl<T: Copy> TreeTransformGroupPlan<T> {
 /// The slot is weak: it shares a payload while some binding holds it and
 /// retains nothing once the last one is dropped. One slot per group: two sets
 /// that start with one group and alternate rebuild their payload per
-/// binding, as before this slot existed (#1753).
+/// binding.
 ///
 /// A payload names the groups it was built from by their `id`s, which are
-/// never reused in a process, so it retains no group after eviction (#2251).
+/// never reused in a process, so it retains no group after eviction.
 #[doc(hidden)]
 pub struct TreeTransformSpecGroup<T> {
     id: u64,
@@ -1010,7 +1010,7 @@ impl<T> TreeTransformSpecGroup<T> {
 /// any spec: a plan miss whose groups all hit allocates only the group list.
 /// Every binding of one group set shares one coefficient payload, so a
 /// degeneracy-only rebinding neither rebuilds it on the host nor, through
-/// its identity, uploads it again on a device (#1753).
+/// its identity, uploads it again on a device.
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct SharedTreeTransformGroupPlan<T> {

@@ -110,7 +110,7 @@ mod cuda_scalar_sealed {
 /// spectrum contract is unchanged.
 ///
 /// Admitting a dtype here does not by itself open a typed tensor API for it;
-/// `symtn`'s `CudaPayload` admits all four (#1336).
+/// `symtn`'s `CudaPayload` admits all four.
 pub trait CudaScalar:
     TenferroScalar<Real: CudaRealScalar>
     + From<<Self as TenferroScalar>::Real>
@@ -270,7 +270,7 @@ fn dtype_mismatch<D: CudaScalar>(op: &'static str, tensor: &Tensor) -> DenseErro
 // borrowed on the caller's thread, and no worker or pool thread submits device
 // work), so a thread-local counter
 // attributes exactly the caller's work. A process-wide counter mixes in
-// concurrent callers (#1568); a per-context counter would need the context at
+// concurrent callers; a per-context counter would need the context at
 // sites such as `CudaDenseStorage::download` that do not have it.
 std::thread_local! {
     static TRANSFER_STATS: Cell<CudaTransferStats> = const {

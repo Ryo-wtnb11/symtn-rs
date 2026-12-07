@@ -6,7 +6,7 @@ use super::*;
 /// The payload dtype is the only degree of freedom: structural coefficients
 /// stay real (`R::Scalar = f64`), and operand conjugation is carried as a GEMM
 /// flag, never as a materialized conjugated buffer. All four payload dtypes are
-/// admitted (#1336); see [`CudaPayload`].
+/// admitted; see [`CudaPayload`].
 ///
 /// Checked Generic providers deliberately have no device execution methods:
 ///
@@ -76,12 +76,12 @@ where
     /// Like the Host `coupled_region_inner`, which widens every entry, the sum
     /// accumulates in `f64` within *and* across coupled sectors at every
     /// payload dtype, so an `f32`/`Complex32` result is finite wherever the
-    /// Host's is (#1344 for `norm`, #1383 for `inner`).
+    /// Host's is, for `norm` and `inner` alike.
     ///
     /// * **Within one coupled sector** the sum runs on the device inside the
-    ///   backend GEMM, in the dtype of its operands. Tenferro 0.11.0 offers no
+    ///   backend GEMM, in the dtype of its operands. Tenferro offers no
     ///   widening dot or reduction: `dot_general` dispatches on the one dtype
-    ///   shared by both operands and the destination (tenferro-gpu 0.11.0
+    ///   shared by both operands and the destination (tenferro-gpu
     ///   `src/cuda/structural.rs` `dot_general_read_into_accum`), and
     ///   `DotGeneralAccumulation` carries no compute type; `vdot_read` folds
     ///   the elementwise product with the same reduce kernel, which runs in
@@ -100,7 +100,7 @@ where
     /// Why not TensorKit's accumulation: TensorKit 0.17.1 `dot`
     /// (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in the payload
     /// type, a `Float32` BLAS `sdot` per block, so it saturates exactly where
-    /// the pre-#1383 device did. symtn's Host semantics are strictly wider,
+    /// a payload-dtype device sum would. symtn's Host semantics are strictly wider,
     /// and the device must agree with its own Host.
     fn weighted_inner_cuda(
         &self,
@@ -125,7 +125,7 @@ where
     /// operands widened to the double-precision lane `E` on the device, one
     /// cast when they are the same buffer.
     ///
-    /// Why widen rather than rescale by `norm(Inf)` (#1344): the reference
+    /// Why widen rather than rescale by `norm(Inf)`: the reference
     /// only needs *some* overflow-safe sum — LinearAlgebra's `generic_norm2`
     /// accumulates a `Float32` sum in `Float64` and rescales by `normInf`
     /// only when `length * maxabs^2` leaves the payload range — and the Host
@@ -182,7 +182,7 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
-        // ponytail: #740 keeps the proven host-zero upload until a native
+        // ponytail: keeps the proven host-zero upload until a native
         // allocation has correct cross-stream publication and measured value.
         let mut partials =
             CudaStorage::upload_owned(cuda, vec![E::from_real(0.0); regions.len().max(1)])?;
@@ -296,7 +296,7 @@ where
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let required_len = x.logical_space().space().required_len()?;
         let operation = if y.is_some() { "axpby" } else { "scale" };
-        // Every representation takes one body (#2187), as TensorKit's
+        // Every representation takes one body, as TensorKit's
         // blockwise `add!`: each nonzero-coefficient operand is read in its
         // logical orientation (an owned one as one packed region, a lazy one
         // through its parent's strided, conjugated blocks; two lazy operands
@@ -316,7 +316,7 @@ where
         for (read, _) in &reads {
             TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, read.source.len())?;
         }
-        // ponytail: #740 keeps this proven Host upload (the output is born
+        // ponytail: keeps this proven Host upload (the output is born
         // zero) until native device allocation publishes cross-stream writes
         // correctly and wins a bench.
         let mut output = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])?;
@@ -417,7 +417,7 @@ where
     }
 }
 
-/// A dense CUDA operand read in its logical orientation (#1874): its stored
+/// A dense CUDA operand read in its logical orientation: its stored
 /// payload and the (stored region, logical region) moves that cover its
 /// logical layout, read conjugated when `conj`.
 struct CudaOrientedRead<'a, D: CudaPayload> {

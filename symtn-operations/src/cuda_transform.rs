@@ -52,7 +52,7 @@ use crate::{
 
 /// A direct core's inactive destination blocks as device zero regions: the
 /// one conversion from host block layouts that the eager, member and
-/// prepared CUDA contractions share (#1776). A device region's strides and
+/// prepared CUDA contractions share. A device region's strides and
 /// offset are unsigned, so a negatively strided block is rejected.
 #[doc(hidden)]
 pub struct CudaMemberZeroRegions {
@@ -593,7 +593,7 @@ struct PreparedStructure {
     /// Shared by every entry of this dtype and context whose structure is bound
     /// to the same host payload (`coefficient_identity`): the vector is a
     /// function of that payload and the dtype alone, never of a layout, so
-    /// structures differing only in degeneracies upload it once (#1753).
+    /// structures differing only in degeneracies upload it once.
     coefficients: Option<Arc<CudaDenseStorage>>,
     /// The host payload `coefficients` was converted from. The `Weak` pins the
     /// payload's identity marker, so a live payload at the same address is
@@ -771,8 +771,8 @@ impl CudaTreeTransformExecutor {
     /// pass.
     ///
     /// `alpha == 0` (IEEE comparison, so `-0.0` is a zero scale) follows
-    /// VectorInterface's `scale(x, 0) = zero(x) * 0`, as the host does
-    /// (#1438): whatever the source holds, every written and inactive layout
+    /// VectorInterface's `scale(x, 0) = zero(x) * 0`, as the host does:
+    /// whatever the source holds, every written and inactive layout
     /// becomes `beta * dst` (region zero fills under `Overwrite`, nothing under
     /// `Axpby(1)`; no pack, GEMM or source read). A Single block whose
     /// structural coefficient is zero is treated the same way.
@@ -876,7 +876,7 @@ impl CudaTreeTransformExecutor {
     ///
     /// `alpha == 0` takes the zero route of [`Self::replay`] and ignores θ:
     /// `beta * dst` everywhere — zeros under `Overwrite`, the destination
-    /// unchanged under `Axpby(1)` — as on the host (#1438). A fermionic twist is `±1`, so `alpha * θ_b` is
+    /// unchanged under `Axpby(1)` — as on the host. A fermionic twist is `±1`, so `alpha * θ_b` is
     /// non-zero for every non-zero `alpha`; a θ that would make it zero is
     /// rejected.
     ///
@@ -1260,7 +1260,7 @@ impl CudaTreeTransformExecutor {
             .and_then(|len| len.checked_mul(core::mem::size_of::<D>()))
             .ok_or(OperationError::ElementCountOverflow)?;
         // Growth costs one host↔device transfer of zeros per buffer, the same
-        // way every other device allocation in symtn is made (#740): Tenferro's
+        // way every other device allocation in symtn is made: Tenferro's
         // `Engine` surface has no device allocation entry. The values are
         // irrelevant — every column is fully written before it is read — and a
         // warm replay pays none of it.

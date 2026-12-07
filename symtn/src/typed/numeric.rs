@@ -49,8 +49,8 @@ pub(super) fn robust_cinv(c: f64, d: f64) -> (f64, f64) {
 
 /// Literal port of Julia 1.11.6 `Base.inv(w::ComplexF64)`
 /// (`base/complex.jl:479`), symtn's TensorKit/Julia semantics reference for
-/// `Complex64`'s compact `inv`/`pinv` reciprocal (#1463: the naive `1/z` this
-/// replaces squares both components and so overflows above `|z| ~ 2^512` and
+/// `Complex64`'s compact `inv`/`pinv` reciprocal (the naive `1/z` squares both
+/// components and so overflows above `|z| ~ 2^512` and
 /// underflows to zero below `|z| ~ 2^-511`, although `1/z` is finite and
 /// representable across that whole range). `Complex32`'s reciprocal follows
 /// the companion `inv(z::Complex{T}) where T<:Union{Float16,Float32}`
@@ -143,8 +143,8 @@ pub(super) fn julia_complex64_reciprocal(w: Complex64) -> Complex64 {
 /// Julia's `widen(z)`), narrowing at the end (matching Julia's `oftype`).
 /// `c`/`d` here are that widened pair: a finite `f32` widens to a magnitude
 /// far inside `f64`'s range, so the `c*c + d*d` this computes never
-/// overflows or underflows the way the pre-#1463 naive `1/z` it replaces
-/// did — like that code, it never needs the scaled fallback
+/// overflows or underflows the way a naive `1/z` of `Complex64` does —
+/// like that code, it never needs the scaled fallback
 /// [`julia_complex64_reciprocal`] uses; it shares the naming and citation
 /// style for one reciprocal family, not because it shares failure modes. An
 /// infinite or `NaN` `c`/`d` (from an infinite or `NaN` `f32` input, which
@@ -257,7 +257,7 @@ impl ScalarOps for num_complex::Complex32 {
         // (`base/complex.jl:473`, see `julia_complex32_reciprocal_wide`):
         // widen, invert, narrow. Every `f32` squared modulus is a normal
         // `f64`, so this widened computation never overflows/underflows the
-        // way `Complex64::recip_value`'s own naive form did pre-#1463 — it
+        // way a naive `Complex64` reciprocal does — it
         // shares the naming and citation style for one reciprocal family,
         // not because it needs the fix.
         let wide = symtn_tensors::WideScalar::widen(self);
@@ -449,8 +449,8 @@ where
     Ok(total)
 }
 
-/// `dim(c)` of a multiplicity-free rule through its coefficient algebra
-/// (#1855), the one place the facade reads a multiplicity-free quantum
+/// `dim(c)` of a multiplicity-free rule through its coefficient algebra,
+/// the one place the facade reads a multiplicity-free quantum
 /// dimension.
 pub(crate) fn multiplicity_free_dim<R>(rule: &R, sector: SectorId) -> Result<f64, Error>
 where

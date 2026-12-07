@@ -65,8 +65,8 @@ fn compact_diagonal_svd_submits_no_dense_svd() {
 #[test]
 fn compact_diagonal_exp_drives_no_dense_kernel() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    // `exp` on compact diagonal storage is elementwise on the stored spectrum
-    // (#578), so the injected backend sees nothing at all: not the Hermitian
+    // `exp` on compact diagonal storage is elementwise on the stored spectrum,
+    // so the injected backend sees nothing at all: not the Hermitian
     // eigendecomposition the dense route runs, not the GEMM that reassembles
     // `V exp(D) V^H`, not a solve.
     let counts = Arc::new(SpyCounts::default());

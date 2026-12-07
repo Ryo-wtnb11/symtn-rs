@@ -542,7 +542,7 @@ mod device {
         );
         println!(
             "# synchronization=NA: no device synchronization is reachable through symtn's \
-             public API, and tenferro's with_cubecl success path does not synchronize, so a \
+             public API, and a successful tenferro submission does not synchronize, so a \
              timed region measures submission unless the operation itself downloads. The \
              completion barrier after each timed call is norm() on one fixture input, which \
              submits one GEMM per coupled block and downloads the per-block partials; only its \

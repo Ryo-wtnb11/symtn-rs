@@ -1,6 +1,7 @@
-//! The one host movement leaf: every two-operand block move that is not a
-//! whole planned role (Strided's `UpdatePlan` runs those) walks its fused
-//! layout through [`span`], generic over the destination [`Store`] and the
+//! The host span walk: a two-operand block move that neither a whole planned
+//! role (Strided's `UpdatePlan`) nor Strided's raw kernels serve (see
+//! `host_scalar_kernels::combine_fused_layout`) walks its fused layout
+//! through [`span`], generic over the destination [`Store`] and the
 //! per-element [`Action`].
 //!
 //! The element map is chosen once per role, outside the element loop, by

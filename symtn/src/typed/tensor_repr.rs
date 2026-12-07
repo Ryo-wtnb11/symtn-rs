@@ -15,7 +15,7 @@ pub(super) struct TypedTensorBody<R, D, S = Vec<D>> {
     /// reusing one under a rewritten non-bond space would leave `spectrum()`
     /// returning `Some` and send `exp`/`inv`/`pinv`/`scale` down their compact
     /// elementwise arms on a tensor that is no longer an endomorphism. The
-    /// unit-leg payload contract (#580) is therefore: materialize a compact payload to
+    /// unit-leg payload contract is therefore: materialize a compact payload to
     /// dense *before* changing the space, exactly as the references do —
     /// TensorKit 0.17 shares `t.data` only for ordinary `TensorMap` and routes
     /// `DiagonalTensorMap` through the generic similar+block-copy branch
@@ -47,8 +47,7 @@ impl<R, D, S> TypedTensorBody<R, D, S> {
     }
 
     /// A body installing an already-shared payload under a (usually
-    /// rewritten) space — the unit-leg operations' O(1) dense reuse
-    /// (#580).
+    /// rewritten) space — the unit-leg operations' O(1) dense reuse.
     pub(super) fn with_shared_payload(
         space: BoundDynamicFusionMapSpace<R>,
         data: Arc<TypedData<D, S>>,
@@ -612,7 +611,7 @@ impl<R, D> TensorMap<R, D> {
 }
 
 // Generic over storage: the one `adjoint` body applies the compact rule
-// (#1452) on every storage.
+// on every storage.
 impl<R, D, S> TensorMap<R, D, S> {
     pub(super) fn with_spectrum(
         &self,
@@ -875,7 +874,7 @@ where
     }
 }
 
-// Explicit payload precision conversions (#1323).
+// Explicit payload precision conversions.
 //
 // TensorKit converts with `complex(t)`, `convert(TensorMap{T,…}, t)` and
 // `similar(t, T)` + `copy!`, and promotes mixed scalar types implicitly

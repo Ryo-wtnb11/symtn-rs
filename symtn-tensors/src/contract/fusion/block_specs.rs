@@ -200,7 +200,7 @@ where
             // blocks are exactly the homspace's valid fusion trees, so
             // `find_block_index_by_fusion_tree_pair` is `Some` iff the key is a
             // valid output tree — and it costs an uncached fusion-tree
-            // enumeration + allocation per block pair (issue #52).
+            // enumeration + allocation per block pair.
             let dst_index = dst
                 .structure()
                 .find_block_index_by_fusion_tree_pair(&dst_key)

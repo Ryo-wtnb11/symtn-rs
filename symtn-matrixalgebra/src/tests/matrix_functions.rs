@@ -2446,8 +2446,8 @@ fn exp_publishes_nothing_when_a_later_sector_fails() {
 
 #[test]
 fn pinv_cutoff_rejects_a_non_finite_singular_value_instead_of_dropping_it() {
-    // What: both dense pinv routes (`inverted_pinv_spectrum`, the staged
-    // checked-Generic fold) take their cutoff from `pinv_cutoff`. A NaN in a
+    // What: both dense pinv routes (the multiplicity-free spectrum
+    // inversion, the staged checked-Generic fold) take their cutoff from `pinv_cutoff`. A NaN in a
     // later sector must not vanish into `f64::max` and leave the finite
     // `rcond * 4` cutoff the other sectors alone would give.
     let sectors: [&[f64]; 3] = [&[4.0, 1.0], &[f64::NAN, 0.5], &[2.0]];

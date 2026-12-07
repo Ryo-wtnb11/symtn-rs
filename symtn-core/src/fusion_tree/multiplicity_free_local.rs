@@ -1,7 +1,7 @@
 use super::*;
 
 /// A fusion tree edited in place, without a stored hash: the working state
-/// of one-tree-at-a-time Unique moves (#2192).
+/// of one-tree-at-a-time Unique moves.
 ///
 /// The buffers are in arena layout, so [`Self::freeze`] moves them into a
 /// one-row arena (allocating only the `Arc`), and a scratch that

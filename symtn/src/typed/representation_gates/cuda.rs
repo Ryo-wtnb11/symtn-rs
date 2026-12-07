@@ -254,7 +254,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     // `$arithmetic` is `(zero uploads, kernels)`. The thread's transfer
     // counters pin that the output's zero initialization and, when a kernel
     // runs, the call's one-element `1` operand are the only uploads: no
-    // coefficient is uploaded (#2187) and nothing is downloaded. The `1` is
+    // coefficient is uploaded and nothing is downloaded. The `1` is
     // per call because an eager operation's CUDA context is (it was once per
     // Runtime); the output upload is the eager owned-output cost.
     macro_rules! observed_arithmetic {
@@ -295,7 +295,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     ));
     assert_eq!(arithmetic(&recording), (0, 0));
 
-    // One `combine` body for every representation (#2187): one zero upload,
+    // One `combine` body for every representation: one zero upload,
     // then one strided read per stored block of each nonzero-coefficient
     // operand, an owned operand being one packed block.
     let owned_reads = 1;
@@ -326,7 +326,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     for result in [&lazy_scale, &lazy_add, &lazy_zero] {
         assert!(matches!(result.repr, TypedTensorRepr::Adjoint(_)));
     }
-    // Mixed lazy/owned (#1874): one zero output upload, no coefficient
+    // Mixed lazy/owned: one zero output upload, no coefficient
     // upload, one strided read per lazy block plus one for the owned operand.
     let blocks = lazy_device
         .logical_space()
@@ -351,7 +351,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     {
         assert!((device - host).abs() <= 1e-12 * (1.0 + host.abs()));
     }
-    // A warm lazy-source `axpby_into` (#1874) reads the parent in place: no
+    // A warm lazy-source `axpby_into` reads the parent in place: no
     // download and no payload upload. An eager `*_into` has no workspace to
     // keep its call's one-element `1` operand in, so that one element is
     // uploaded (and allocated) per call.
@@ -407,7 +407,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     );
 }
 
-/// #1268: a `Complex64` device payload must perform exactly the same
+/// A `Complex64` device payload must perform exactly the same
 /// number of device allocations, zero uploads, kernels, and
 /// reduction downloads as the `f64` payload on the same structure. Only
 /// the bytes per element change (covered in `symtn-dense`).
@@ -770,7 +770,7 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     assert!(error_chain(&error).contains("CPU engine"), "{error}");
 }
 
-/// GL-3 (#1281): device lowering touches no execution context, so a
+/// GL-3: device lowering touches no execution context, so a
 /// device contraction leaves the Runtime tree-transform cache untouched.
 #[cfg(feature = "cuda")]
 #[test]
@@ -824,7 +824,7 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
 
 /// A destination owned by another CUDA engine — here a second engine on the
 /// same device, which is a different allocation domain — is rejected before
-/// any device work, its bytes untouched (#1551).
+/// any device work, its bytes untouched.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -1205,7 +1205,7 @@ where
     let logical = view.logical_space().space();
     let map = view.adjoint.block_map();
     let lowering = super::super::cuda_transfer::cuda_adjoint_lowering(&map, D::IS_COMPLEX).unwrap();
-    // The elementwise kernels read every dtype through the copies (#1874).
+    // The elementwise kernels read every dtype through the copies.
     let regions = super::super::cuda_transfer::cuda_adjoint_lowering(&map, false).unwrap();
 
     let (nout, nin) = (parent_space.nout(), parent_space.nin());

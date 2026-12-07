@@ -796,7 +796,7 @@ where
     /// context, so its transform structures are the Arcs a device executor's
     /// prepared cache is keyed by.
     ///
-    /// Host eager and the device plan the same route (#1858).
+    /// Host eager and the device plan the same route.
     ///
     /// A fermionic contraction twist travels in the artifact, both as the
     /// Host's in-place scale actions and as the sorted per-block scale list
@@ -940,7 +940,7 @@ where
     /// steps every storage runs ([`StagedContract`]): stage the destination
     /// (multiplicity-free derives it; checked Generic admits the operands and
     /// stages it), plan, replay into a fresh owned payload, then commit and
-    /// publish (#2063).
+    /// publish.
     #[allow(clippy::type_complexity)]
     pub(super) fn tensorcontract_in<'a, St, R>(
         &mut self,
@@ -1074,7 +1074,7 @@ impl<'a, R> PlanTarget<'a, R> {
 
 /// One pairwise contraction or composition staged by its admission mode and
 /// not yet planned: the destination derived (multiplicity-free) or staged
-/// (checked Generic, published only by `commit` after the replay, #2063).
+/// (checked Generic, published only by `commit` after the replay).
 ///
 /// Every storage runs the same steps on it — `try_core` (lock-free), on a
 /// miss `plan_beyond_core`, its own replay of the route into the staged

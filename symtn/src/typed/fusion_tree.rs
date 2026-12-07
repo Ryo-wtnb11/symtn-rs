@@ -665,7 +665,7 @@ pub(super) fn spectra_disagree() -> Error {
 /// source buffer only when `E` and `V` share size and alignment, so consuming
 /// the spectrum made the number of buffers a spectrum factor costs depend on
 /// the payload dtype — free for `f64`, one `Vec<E>` per coupled sector for
-/// `f32`, `Complex32` and `Complex64` (#1337).
+/// `f32`, `Complex32` and `Complex64`.
 #[cfg(test)]
 pub(super) fn diagonal_factor_on<R, E, V>(
     runtime: &Runtime,
@@ -901,7 +901,7 @@ where
 /// Only decoding untrusted input can make this answer `false`. At the
 /// compact-*destination* call sites it cannot fail — every
 /// [`TypedData::Diagonal`] payload this module can produce sits on a space
-/// admitted by [`TensorMap::diagonal`] or built by [`diagonal_factor_on`]
+/// admitted by [`TensorMap::diagonal`] or built by `diagonal_factor_on`
 /// through [`symtn_matrixalgebra::seam::spectrum_bond`], which is a
 /// bond space by construction. Diagonal QR/LQ preserve that exact input space,
 /// and the operations that preserve the payload

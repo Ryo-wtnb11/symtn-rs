@@ -429,7 +429,7 @@ fn mixed_partition_is_bitwise_equal_to_per_run_calls() {
 
 // A replay issues one single-job GEMM per block, block shapes differing. On a
 // warm engine every such GEMM finds its plan: none is rebuilt because the
-// previous block had another shape (tenferro-rs#2349).
+// previous block had another shape.
 #[test]
 fn single_job_gemms_of_alternating_shapes_reuse_their_plans_when_warm() {
     let shapes = [(4usize, 3usize, 5usize), (5, 4, 3), (2, 6, 7)];

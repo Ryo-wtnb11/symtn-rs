@@ -207,7 +207,7 @@ impl<C> TensorTraceFusionStructure<C> {
         })
     }
 
-    /// The compile [`tensortrace_fusion_dyn_owned_checked`] runs, returned
+    /// The compile `tensortrace_fusion_dyn_owned_checked` runs, returned
     /// instead of executed, so a device executor replays exactly the Host's
     /// terms, coefficients and strides.
     pub(crate) fn compile_fusion_dyn_checked<R>(
@@ -1083,11 +1083,11 @@ where
 }
 
 /// The checked Generic trace terms and descriptor
-/// [`tensortrace_fusion_dyn_owned_generic_checked`] executes: the structural
+/// `tensortrace_fusion_dyn_owned_generic_checked` executes: the structural
 /// half of a checked Generic trace, before any payload is read.
 ///
 /// Its permutation groups built on a cache-4 miss are staged into `pending`;
-/// the caller flushes them once its whole call succeeded (#2043).
+/// the caller flushes them once its whole call succeeded.
 pub(crate) fn compile_fusion_dyn_generic_checked<R>(
     dst_space: &BoundDynamicFusionMapSpace<R>,
     src_space: &BoundDynamicFusionMapSpace<R>,
@@ -1128,7 +1128,7 @@ where
         FusionTreePairOrientation::Direct
     };
     // `admitted`: the destination was selected from this source and these
-    // axes by a preflight that also proved the pair duality (#2146).
+    // axes by a preflight that also proved the pair duality.
     if !admitted {
         let preflight =
             tensortrace_fusion_dyn_preflight_generic_checked(src_space, axes, dst_nout)?;
@@ -1202,9 +1202,9 @@ where
     Ok(structure)
 }
 
-/// The destination steps of the one owned trace ([`tensortrace_owned_in`],
-/// #2142): multiplicity-free derives and publishes its destination when it
-/// stages; checked Generic prepares it and commits after execution (#2063).
+/// The destination steps of the one owned trace (`tensortrace_owned_in`):
+/// multiplicity-free derives and publishes its destination when it
+/// stages; checked Generic prepares it and commits after execution.
 ///
 /// Why a sibling of [`crate::PivotalCoefficientAlgebra`] and not more
 /// methods on it: the checked stage and pending coefficients are
@@ -1446,7 +1446,7 @@ where
 /// execution commits nothing.
 ///
 /// `read` may answer a single-scalar, unconjugated destination from the
-/// compiled terms alone (a compact-diagonal source, #1866); its value is
+/// compiled terms alone (a compact-diagonal source); its value is
 /// scaled by `alpha` and neither the payload nor the execution runs. It is
 /// asked nothing for any other destination, and on `None` the same compiled
 /// structure executes in the same transaction.
@@ -1531,7 +1531,7 @@ where
 /// `dst_space` before the pair duality and the staged layout after it (both
 /// the caller's `SpaceMismatch` in every mode), then `dst` for the buffer,
 /// then [`trace_staged_in`] with `execute` writing into it — so the checked
-/// commit follows the write (#2063).
+/// commit follows the write.
 fn trace_into_staged_in<M, R, D, X, E>(
     src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>) -> Option<D>,
@@ -1573,7 +1573,7 @@ where
 ///
 /// Why it borrows the source rather than trusting the caller: the `_in`
 /// compile skips its own preflight and `dst` comparison only for that same
-/// source and those same axes (#2146); any other pair is compiled as against
+/// source and those same axes; any other pair is compiled as against
 /// a committed destination.
 #[doc(hidden)]
 pub struct TensorTraceStage<'a, R, S> {
@@ -1720,7 +1720,7 @@ where
 
 /// [`tensortrace_multiplicity_free_with`] for a
 /// [`tensortrace_stage_checked_generic`] destination, committed and
-/// published only after `execute` succeeds (#2063).
+/// published only after `execute` succeeds.
 #[doc(hidden)]
 pub fn tensortrace_checked_generic_with<R, D, T, E>(
     stage: TensorTraceStage<'_, R, PreparedCheckedGenericDynamicSpace>,
@@ -1761,7 +1761,7 @@ where
 }
 
 /// [`tensortrace_into_multiplicity_free_with`] in checked Generic: the same
-/// commit and publication after the write (#2063).
+/// commit and publication after the write.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn tensortrace_into_checked_generic_with<R, D, X, E>(
@@ -1860,7 +1860,7 @@ fn map_checked_generic_trace_structure_error<E>(
 /// What a multiplicity-free compile knows about its destination's selection.
 enum TraceAdmission {
     /// Selected from this source and these axes by a stage preflight that
-    /// also proved the pair duality (#2146): nothing is left to compare.
+    /// also proved the pair duality: nothing is left to compare.
     Admitted,
     /// This compile's checked preflight: compare it with the destination.
     Checked(TracePreflight),

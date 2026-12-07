@@ -86,7 +86,7 @@ impl<C: DenseBlockScalar> DynamicTreeExecutionArtifact<C> {
     }
 
     /// The physical lhs or rhs value, whichever source the contraction twist
-    /// scales; meaningful only when [`Self::requires_source_twist`].
+    /// scales; meaningful only when `requires_source_twist` holds.
     #[inline]
     pub(crate) fn on_twisted<T>(&self, lhs: T, rhs: T) -> T {
         if self.twist_lhs {

@@ -46,7 +46,7 @@ pub enum CoreError {
     UnitLayoutCorrespondence,
     /// A `symtn-core` API rejected the rule's fusion style.
     ///
-    /// Each layer reports its own fusion-style error (#1950): `symtn-core`
+    /// Each layer reports its own fusion-style error: `symtn-core`
     /// APIs report this variant, while tree-transform entries in
     /// `symtn-tensors` and `symtn-operations` report the operation-carrying
     /// `OperationError::UnsupportedFusionStyle`.

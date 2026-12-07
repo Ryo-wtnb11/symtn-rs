@@ -532,7 +532,7 @@ struct PlanCache {
     /// LRU-bounded by `PlanCacheConfig::capacity`, like `map`.
     disk: LruCache<String, crate::plan::ContractionPlan>,
     /// Whether cross-process persistence is in use. Set by [`load_plan_cache`]
-    /// (the application's opt-in) and only then is [`disk`] consulted/grown.
+    /// (the application's opt-in) and only then is `disk` consulted/grown.
     /// Off by default so the in-memory replan behavior is byte-identical when
     /// persistence is not used: a persisted order recorded from an early
     /// non-degenerate search must not silently replace a later drift-replan's
@@ -604,7 +604,7 @@ fn network_alias_hash(network: &Network, optimizer: &Optimizer) -> u64 {
 ///
 /// Hits, misses, promotions and aliases record the lookup, not the
 /// execution, so the caller decides every metadata rejection of its operands
-/// first (#1371). A later execution failure is then a runtime fault of a plan
+/// first. A later execution failure is then a runtime fault of a plan
 /// that stays valid for these operands: the lookup stays counted, and only
 /// the workspace leased for that call is quarantined. Why not count a hit
 /// only after a successful execution: a miss publishes the fresh plan before
@@ -769,7 +769,7 @@ const _: fn() = || {
 };
 
 /// What this crate keeps in the runtime's extension slot: the configuration
-/// and the lazily claimed cache, under one lock acquisition (#155) so the
+/// and the lazily claimed cache, under one lock acquisition so the
 /// network hot path resolves enable/replan policy and the lookup together.
 #[derive(Default)]
 struct PlanCacheHome {
@@ -944,7 +944,7 @@ pub fn save_plan_cache(runtime: &Runtime) -> String {
         // lookup path's hash lookup unchanged. Without this, the iteration
         // order (recency order) would make the saved bytes vary run to run
         // for identical content, breaking reproducible builds and
-        // content-addressed/git-diffed cache blobs (issue #151).
+        // content-addressed/git-diffed cache blobs.
         let mut entries: Vec<(&String, &crate::plan::ContractionPlan)> =
             cache.disk.iter().collect();
         entries.sort_by_key(|(topo, _)| topo.as_str());
@@ -1144,7 +1144,7 @@ enum Lookup {
 }
 
 /// Confirms the alias still points at the resident cache entry AND promotes it
-/// to most-recently-used in ONE `LruCache::get` (#155): `get` moves the entry to
+/// to most-recently-used in ONE `LruCache::get`: `get` moves the entry to
 /// MRU and hands it back, so the residency check (Arc identity) and the LRU
 /// touch share a single `NetworkTopology` hash instead of a `peek` (residency)
 /// followed by a `promote`. Counts the hit only on a confirmed match. A miss
@@ -1268,7 +1268,7 @@ where
     // A hit carries the entry's planning-time dims: the alias must measure
     // drift from them, not from this caller's dims, or each network that
     // reaches the entry through a topology hit would re-base the snapshot and
-    // let drift compound to factor² across networks (#1740).
+    // let drift compound to factor² across networks.
     enum Outcome {
         Hit(CachedPlan, Vec<Vec<usize>>),
         Replan,

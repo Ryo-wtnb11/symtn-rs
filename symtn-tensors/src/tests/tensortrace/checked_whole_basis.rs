@@ -437,7 +437,7 @@ fn checked_trace_terms_match_eager_per_source_composition() {
     }
 }
 
-/// What (Option A): a fusion group is admitted and recoupled whole
+/// What: a fusion group is admitted and recoupled whole
 /// before its first member is lowered, as TensorKit `_trace_permute!`
 /// builds one permutation matrix per fusion block before any trace
 /// lowering. Inside one group, a later member's admission or recoupling

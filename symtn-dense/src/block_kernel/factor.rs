@@ -467,7 +467,7 @@ fn zero_below_diagonal<T: Scalar>(r: &mut [T], m: usize, n: usize) {
 /// `m x cols` item of `target` to `[0; I_cols]` with the identity from row
 /// `first` and applies `Q` to it: `Q`'s columns `first..first + cols`.
 ///
-/// Why the `Vec` coefficient wrapper: `compact_factor_into` writes them as
+/// Why the `Vec` coefficient wrapper: tlinalg's `compact_factor_into` writes them as
 /// `MaybeUninit` while `apply_reflectors_into` reads `&[T]`; joining the two
 /// would need `unsafe`, so the lane lends a reused `Vec` instead and only the
 /// factor's own workspace is allocated per call.
@@ -3220,7 +3220,7 @@ mod tests {
     }
 
     /// Purpose: a one-lane placement returns before ordering its jobs, for
-    /// both of main's one-lane reasons: a QR batch whose whole estimate pays
+    /// both one-lane reasons: a QR batch whose whole estimate pays
     /// for no width (one slot), and an SVD batch whose every block widens but
     /// whose `min_items` admits one lane. The blocks have distinct
     /// estimates in permuted order, `[2 + pi(j), 1]` and `[128 + pi(j), 1]`.
@@ -3248,8 +3248,8 @@ mod tests {
     /// Purpose: a searched factorization batch is admitted to the
     /// lane-allocation cache (here a cache of the test's own), and the
     /// repeat, a hit, equals the cold search and sorts nothing: the
-    /// review-r3 SVD trace, main's SVD mix (`80 x 80` and three `4 x 4`) and
-    /// the same mix of general eigenvalues. The first call of each misses and
+    /// four `10 x 10` SVDs on a lane-capped model, an SVD mix (`80 x 80` and
+    /// three `4 x 4`) and the same mix of general eigenvalues. The first call of each misses and
     /// the second hits.
     #[test]
     fn a_repeated_searched_batch_hits_its_cold_placement() {

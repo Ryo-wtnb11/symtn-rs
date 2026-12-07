@@ -155,7 +155,7 @@ where
     }
 
     /// The one admission of a compact diagonal's elementwise matrix
-    /// functions (inv, pinv, exp, solve) in every fusion mode (#1994): the
+    /// functions (inv, pinv, exp, solve) in every fusion mode: the
     /// matrix-algebra bond admission without a value check.
     pub(super) fn admit_compact(
         &self,

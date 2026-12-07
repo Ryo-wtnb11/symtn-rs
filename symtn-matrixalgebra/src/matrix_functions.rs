@@ -54,7 +54,7 @@ where
 /// block is Hermitian and scaling-and-squaring Padé otherwise. symtn asks the
 /// question once for the whole tensor, at its fixed relative threshold
 /// `||(A - A†)/2||_F <= 64 * eps(real(D)) * ||A||_F` in every coupled-sector
-/// block: every block then takes the same algorithm (issue #577, #1799).
+/// block: every block then takes the same algorithm.
 /// The threshold picks an algorithm, not eigh's admission tolerance, and is
 /// not user-configurable.
 ///
@@ -1157,7 +1157,7 @@ impl<R, D: FactorScalar, F: Fn(D) -> D> Apply<R, D> for op::Pinv<F> {
 
 // Test fixtures: each seam into the multiplicity-free layout derived from the
 // operation's hom space, with no categorical preflight — that belongs to the
-// facade (#1995); the `_into` seams validate their own operands and output.
+// facade; the `_into` seams validate their own operands and output.
 
 #[cfg(test)]
 fn mf_output<R, D>(

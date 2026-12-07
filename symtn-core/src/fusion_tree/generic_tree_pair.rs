@@ -118,7 +118,7 @@ where
 /// Generic-fusion `cycleclockwise` = foldright ∘ bendleft (or the reverse order
 /// when the codomain is empty), composing coefficient matrices. Verbatim mirror
 /// of TensorKit `cycleclockwise` (`duality_manipulations.jl:401-410`) and
-/// structural twin of `multiplicity_free_cycle_clockwise_tree_pair`.
+/// structural twin of the multiplicity-free `compact_cycle_clockwise_block`.
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
 #[cfg(test)]
@@ -169,7 +169,7 @@ where
 /// Generic-fusion `cycleanticlockwise` = foldleft ∘ bendright (or the reverse
 /// order when the domain is empty). Verbatim mirror of TensorKit
 /// `cycleanticlockwise` (`duality_manipulations.jl:431-440`) and structural
-/// twin of `multiplicity_free_cycle_anticlockwise_tree_pair`.
+/// twin of the multiplicity-free `compact_cycle_anticlockwise_block`.
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
 #[cfg(test)]

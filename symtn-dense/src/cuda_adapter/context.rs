@@ -382,13 +382,13 @@ impl<'e> CudaDenseContext<'e> {
     ///
     /// Because both libraries are touched here, a caller that only contracts
     /// still needs cuSOLVER and cuBLAS to be loadable, not just cuTENSOR: a
-    /// missing library is the same typed [`DenseError::Backend`] as before,
-    /// surfaced by this call instead of by the first factorization. Tenferro resolves the three through
+    /// missing library is the same typed [`DenseError::Backend`] the
+    /// factorization would report, surfaced by this call instead of by the first factorization. Tenferro resolves the three through
     /// `TENFERRO_CUTENSOR_PATH`, `TENFERRO_CUSOLVER_PATH` and
     /// `TENFERRO_CUBLAS_PATH`.
     ///
-    /// What is *not* warmed: tenferro-gpu compiles its kernels with NVRTC per
-    /// engine, seconds per kernel module, so the first elementwise, reduction
+    /// What is *not* warmed: tenferro-gpu compiles its kernels with NVRTC,
+    /// seconds per kernel module, so the first elementwise, reduction
     /// or copy of a module may still pay that compile. That is a tenferro-gpu
     /// concern, not a symtn one: `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
     /// the compiled kernels for later engines and processes, and one
@@ -399,7 +399,7 @@ impl<'e> CudaDenseContext<'e> {
     /// are created on first use of their dtype.
     ///
     /// Tenferro's runtime-owned
-    /// blas1 cuBLAS handle (tenferro-gpu `cubecl/runtime.rs:688`) is also not
+    /// blas1 cuBLAS handle is also not
     /// warmed, because symtn reaches no blas1 entry point; extend the warm-up
     /// if that changes.
     ///

@@ -103,7 +103,7 @@ use source::{factor_from_source, no_adjoint};
 /// (`O::run`, `O::apply`, `M::svd_compact_dense`), which would skip the
 /// shared driver of [`factor`] or
 /// [`matrix_function`](crate::seam::matrix_function). The field is private
-/// and [`TOKEN`](exec::TOKEN) is `pub(crate)`, so no value of this type
+/// and [`TOKEN`] is `pub(crate)`, so no value of this type
 /// exists outside the crate.
 mod exec {
     use super::*;

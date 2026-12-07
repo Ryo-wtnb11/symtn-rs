@@ -125,7 +125,7 @@ where
 
     /// Why this seam keeps a release check although the `symtn-tensors`
     /// gate already admitted the style: for an identity plan it is the only
-    /// guard, since the identity rows never consult the rule (#1950).
+    /// guard, since the identity rows never consult the rule.
     pub fn execute_multiplicity_free_for_block_index(
         &self,
         index: usize,
@@ -188,7 +188,7 @@ where
     /// Style-admitted seam of the `symtn-tensors` tree-transform miss path:
     /// the caller has already rejected the rule's fusion style with its own
     /// `OperationError::UnsupportedFusionStyle` gate, so this checks the
-    /// style only in debug builds (#1950). Why not check again: the gate
+    /// style only in debug builds. Why not check again: the gate
     /// owns the observable error, and a second query only repeats it per
     /// block or block group.
     #[doc(hidden)]
@@ -257,7 +257,7 @@ where
     /// Style-admitted seam of the `symtn-tensors` tree-transform miss path:
     /// the caller has already rejected the rule's fusion style with its own
     /// `OperationError::UnsupportedFusionStyle` gate, so this checks the
-    /// style only in debug builds (#1950). Why not check again: the gate
+    /// style only in debug builds. Why not check again: the gate
     /// owns the observable error, and a second query only repeats it per
     /// block or block group.
     #[doc(hidden)]

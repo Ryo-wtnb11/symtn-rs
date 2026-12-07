@@ -2,8 +2,8 @@ use super::*;
 
 /// The facade half of a fusion mode's factorization contract. Every
 /// factorization has one body over it; the mode chooses only what differs by
-/// design (#1862): the error type and provider-label decode. The lazy-adjoint
-/// rule is the mode-independent [`FactorOp::adjoint_rule`] (#1755). The
+/// design: the error type and provider-label decode. The lazy-adjoint
+/// rule is the mode-independent [`FactorOp::adjoint_rule`]. The
 /// numerical stages and factor spaces come from the matrix-algebra
 /// [`FactorMode`](symtn_matrixalgebra::seam::FactorMode).
 #[doc(hidden)]
@@ -57,7 +57,7 @@ pub enum FactorOp {
 }
 
 impl FactorOp {
-    /// How `op` reads a lazy adjoint, in every fusion mode (#1755): the
+    /// How `op` reads a lazy adjoint, in every fusion mode: the
     /// identity relating the operation of `A^H` to one of `A` is fixed by the
     /// mathematics, so only the dense stages that execute it are per mode.
     pub(super) const fn adjoint_rule(self) -> AdjointRule {
@@ -69,7 +69,7 @@ impl FactorOp {
             // would; and `(A^H)^+ = U S^+ Vh` from the same parent SVD.
             // LQ of `A^H` is computed as the QR of its adjoint, which is the
             // parent `A` itself, so the stage reads `A` and publishes
-            // `A^H = R^H Q^H` (#2070). `left_polar(A^H)` is the
+            // `A^H = R^H Q^H`. `left_polar(A^H)` is the
             // adjoint-swapped `right_polar(A) = p wh`, `(wh^H, p)` (and vice
             // versa): the stage reads `A` and returns `wh` to be adjointed.
             Self::SvdCompact

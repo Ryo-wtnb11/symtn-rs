@@ -394,7 +394,7 @@ fn transform_seam_calls<T>(operation: impl FnOnce() -> T) -> usize {
 #[test]
 fn exact_identity_transforms_share_unique_and_simple_bodies() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What (#689): exact identity permute/braid/transpose/repartition
+    // What: exact identity permute/braid/transpose/repartition
     // never reach the transform seam and return the same body allocation.
     // Body identity also pins zero payload copies more directly than an
     // allocator byte count can.
@@ -557,7 +557,7 @@ fn scalar_transpose_shares_the_body() {
 #[test]
 fn twist_on_a_compact_spectrum_stays_compact() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What (#580): the compact twist arm scales
+    // What: the compact twist arm scales
     // spectrum-per-sector and keeps `TypedData::Diagonal` — the space is
     // unchanged, so O(Σ_c k_c) storage survives — and its own identity
     // answer (θ ≡ 1 across the spectrum's sectors) is a body-sharing
@@ -580,7 +580,7 @@ fn twist_on_a_compact_spectrum_stays_compact() {
     assert!(Arc::ptr_eq(owned(&bosonic_s), owned(&untouched_inverse)));
 }
 
-/// #1337: filling the compact payload from a borrowed slice instead of
+/// Filling the compact payload from a borrowed slice instead of
 /// consuming the spectrum must move exactly the same bits, in the same
 /// order, at every payload dtype.
 ///
@@ -687,7 +687,7 @@ fn diagonal_spectrum_factor_converts_every_value_bitwise() {
 #[test]
 fn compact_arms_never_densify_their_spectrum_operand() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What (#1548): the operations with a compact-diagonal arm read the stored
+    // What: the operations with a compact-diagonal arm read the stored
     // spectrum and never enter the operation-local densification. The probe
     // counts entries directly, which the integration byte ceilings cannot
     // tell apart from a scaled copy.
@@ -786,7 +786,7 @@ fn compact_arms_never_densify_their_spectrum_operand() {
 #[test]
 fn checked_compact_arms_never_densify_their_spectrum_operand() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    // What (#1866): checked Generic takes the same compose, contract,
+    // What: checked Generic takes the same compose, contract,
     // rank-(1,1) transform and full trace arms, so a compact operand is read
     // as a spectrum there too.
     let runtime = Runtime::new();
@@ -1276,7 +1276,7 @@ fn compact_cat_and_absorb_preserve_stored_bits_and_zero_structural_cells() {
 #[test]
 fn checked_compact_trace_reads_the_spectrum_after_admission() {
     let engine = &mut crate::typed::CpuEngine::serial();
-    // What (#1866): an inadmissible pair is rejected without touching the
+    // What: an inadmissible pair is rejected without touching the
     // spectrum, and the admitted full trace reads it from the compiled terms
     // without materializing (it densified after admission before).
     let runtime = Runtime::new();

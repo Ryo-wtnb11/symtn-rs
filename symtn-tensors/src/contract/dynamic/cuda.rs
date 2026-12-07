@@ -24,7 +24,7 @@ use crate::OperationError;
 ///
 /// Each buffer is narrowed to exactly the length the replay admits
 /// (`set_active_len`) rather than reallocated, so alternating operand sizes
-/// pay one allocation — one zero upload, #740 — per high-water mark only.
+/// pay one allocation — one zero upload — per high-water mark only.
 ///
 /// It also holds the host region list the replay zeroes a destination's
 /// inactive core blocks through, rewritten in place from the core plan on
@@ -139,7 +139,7 @@ pub(in crate::contract) fn grow<'a, D: CudaScalar>(
     let capacity = slot.as_ref().map(|buffer| buffer.0.capacity());
     if capacity.is_none_or(|capacity| capacity < len) {
         // Growth costs one host-to-device transfer of zeros, the only way a
-        // device buffer is made (#740). The values are irrelevant: every
+        // device buffer is made. The values are irrelevant: every
         // element a replay reads is written first.
         let grown = CudaStorage::<D>::upload_owned(ctx, vec![D::ZERO; len])?;
         let size = core::mem::size_of::<D>();

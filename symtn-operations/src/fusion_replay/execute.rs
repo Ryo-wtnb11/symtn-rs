@@ -194,7 +194,7 @@ where
     {
         // BLAS `gemm` at `alpha == 0` leaves `beta * C` without forming
         // `A * B`, as TensorKit's `mul!` reaches it; a backend that multiplies
-        // through (faer) would turn `0 * Inf` into NaN (#1442).
+        // through (faer) would turn `0 * Inf` into NaN.
         if alpha.is_zero() {
             for job in jobs {
                 let block = direct_slice_mut(dst, job.dst_offset, job.rows, job.cols)?;

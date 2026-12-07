@@ -58,7 +58,7 @@ fn checked_compact_diagonal_pinv_keeps_a_checked_compact_output() {
         ))
     ));
     // The compact output keeps the input space, so a style-changing provider
-    // is never asked and cannot fail it (#1751).
+    // is never asked and cannot fail it.
     reset_provider_queries(&provider);
     let again = input.pinv(engine, &[0], &[1], 0.25).unwrap();
     assert_eq!(provider.queries_since_reset.load(Ordering::Relaxed), 0);

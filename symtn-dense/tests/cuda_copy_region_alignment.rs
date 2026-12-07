@@ -1,23 +1,22 @@
 //! Device oracle for `cuda_copy_region_into` at arbitrary destination offsets.
 //!
 //! `copy_read_into` folds a view's element offset into the operand pointer.
-//! Advertising the allocation's 256-byte alignment for that shifted pointer
-//! would let cuTENSOR select a vectorized kernel the pointer cannot satisfy,
-//! and the launch fails with `cudaErrorMisalignedAddress` (observed on an A100
-//! at `f64` offset 9, `2x2`). Tenferro reports the shifted address's true
-//! alignment (`device_address_alignment`), and the adapter sends every offset
-//! through that copy.
+//! A kernel that assumed the allocation's 256-byte alignment for that shifted
+//! pointer would fail with `cudaErrorMisalignedAddress` (an `f64` offset of
+//! 9 in a `2x2` region is enough), and the adapter sends every offset through
+//! that copy.
 //!
 //! The oracle therefore drives the direct copy — it asserts one copy and no
 //! `dot_general` fallback — at destination byte offsets that are not a
 //! multiple of 256, including odd element offsets and every power-of-two
 //! sub-256-byte shift, for all four payload dtypes. Values are compared
 //! **bitwise** against a host scatter over the same index space. Real payloads
-//! include negative zero, infinities and subnormals, which cuTENSOR's
-//! `alpha = 1` permutation carries exactly; the removed multiply-by-one
-//! contraction turned a real `-0.0` into `+0.0`. Complex payloads are finite
+//! include negative zero, infinities and subnormals, which the copy
+//! carries exactly; a multiply-by-one contraction would turn a real `-0.0`
+//! into `+0.0`. Complex payloads are finite
 //! with no negative-zero component, the set `x * (1, 0)` leaves bit-exact, and
-//! NaN payloads are excluded because the permutation canonicalizes `f32` NaNs.
+//! NaN payloads are excluded because the value contract lets a copy
+//! canonicalize them.
 //!
 //! Run with `cargo test -p symtn-dense --features cuda,cpu-faer --test \
 //! integration cuda_copy_region_alignment:: -- --ignored` on a CUDA host.

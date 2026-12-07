@@ -65,7 +65,7 @@ impl<E: DenseExecutor + ?Sized> ExecutorLease for &mut E {
 }
 
 /// One factorization of the svd, qr/lq/null, eigh/eig and polar families,
-/// chosen by an [`op`](super::op) value; its result type is fixed per
+/// chosen by an [`op`] value; its result type is fixed per
 /// operation.
 pub trait FactorOp<R, D: FactorScalar>: Run<R, D> {
     type Output;
@@ -139,7 +139,7 @@ pub(super) fn no_adjoint<E: ?Sized, R, D, T, X>(
 /// the dense and adjoint stages lease an executor.
 ///
 /// `dense_finite` names the family whose shared finite-input stage
-/// ([`require_finite_factor_input`], #1986) runs on dense storage here,
+/// ([`require_finite_factor_input`]) runs on dense storage here,
 /// before the lease, because that family's dense route has no structural
 /// admission to run first; an adjoint's parent is scanned the same way (the
 /// adjoint is finite exactly when its parent is). `None` leaves the check to

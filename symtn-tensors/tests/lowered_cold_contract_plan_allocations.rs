@@ -2,7 +2,7 @@
 //! measured relatively (no absolute byte pins: platform allocators differ).
 //!
 //! Two properties are pinned:
-//! 1. The genuine cold mechanism (`prepare_fusion_tree_layout_lowered`)
+//! 1. The genuine cold mechanism (`HomSpace::prepare_fusion_tree_layout`)
 //!    stays streaming — enumeration bytes track the admitted key count, not
 //!    the candidate sector product — and builds the layout exactly once
 //!    (a committed layout makes the second prepare a cache hit: no

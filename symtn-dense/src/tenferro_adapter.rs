@@ -34,8 +34,8 @@ struct StridedBatchRunLayout {
 ///
 /// Why not one fixed slot: the engine keeps one plan per slot and rebuilds it
 /// whenever the descriptor changes, so a replay issuing one GEMM per block of
-/// differing shape rebuilt every block's plan on every warm call
-/// (tenferro-rs#2349). Why not a caller-supplied identity: this executor seam
+/// differing shape would rebuild every block's plan on every warm call.
+/// Why not a caller-supplied identity: this executor seam
 /// carries none, and the descriptor is the plan's identity anyway. A collision
 /// only costs a rebuild: the engine compares the full descriptor before it
 /// reuses a slot's plan.
@@ -223,7 +223,7 @@ impl DefaultDenseExecutor {
     /// Why not send one job to the grouped kernel too: a grouped submission
     /// stages its job records and geometry index, so a recoupling replay
     /// that submits one GEMM per Multi
-    /// block would pay that per block (#2184), and an eager operation's
+    /// block would pay that per block, and an eager operation's
     /// executor, built per call, allocates the staging; the strided entry
     /// allocates nothing once its engine cache is warm.
     ///

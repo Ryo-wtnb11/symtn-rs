@@ -39,7 +39,7 @@ pub(super) struct StridedKernelScratch {
     pub(super) index: SmallVec<[usize; FUSED_LAYOUT_INLINE_RANK]>,
 }
 
-/// Borrowed view of a prebaked fused loop layout (issue #232).
+/// Borrowed view of a prebaked fused loop layout.
 ///
 /// Holds the exact `(dims, dst_strides, src_strides)` that `normalize_fused_layout`
 /// would return for one (block, role) stride pair, computed once at compile

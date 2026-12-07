@@ -9,7 +9,7 @@ pub use mode::FusionMode;
 use mode::{AdjointRule, FactorOp};
 
 /// The runtime as the seam's executor lease, the one lease rule of every
-/// factorization in both fusion modes (#1996): a dense executor is leased
+/// factorization in both fusion modes: a dense executor is leased
 /// only for the dense stage, after preflight, materialization and payload
 /// binding, so a compact diagonal or an earlier error never builds an
 /// executor.
@@ -478,8 +478,8 @@ where
 }
 
 /// The storage kernels of the factorizations with a device route
-/// (`qr_compact`, `svd_compact`, `eigh_full`): one typed body per operation
-/// (#1756), with each storage supplying its admission *sequence* and its
+/// (`qr_compact`, `svd_compact`, `eigh_full`): one typed body per operation,
+/// with each storage supplying its admission *sequence* and its
 /// execution.
 ///
 /// The admission rules and their refusals are not the storage's: the Host

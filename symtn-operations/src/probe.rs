@@ -1,4 +1,4 @@
-//! Test probes of symtn-operations (#2221): one thread-local ledger of
+//! Test probes of symtn-operations: one thread-local ledger of
 //! [`Event`] counts, consumed through [`take`], plus the armed write
 //! bitmaps of the owned writers.
 //!

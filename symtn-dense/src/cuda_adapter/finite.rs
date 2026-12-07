@@ -2,7 +2,7 @@ use super::*;
 
 /// Whether every real and imaginary component of the active payload
 /// (`src.len()` elements) is finite: the device form of the Host
-/// finite-input stage of the eager factorizations (#1986, #2038).
+/// finite-input stage of the eager factorizations.
 ///
 /// One device pass computes `sum(x - x)`. `x - x` is `0` for a finite
 /// component and `NaN` for `NaN` or `±Inf` (`Inf - Inf`), with no overflow,

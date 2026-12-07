@@ -1,4 +1,4 @@
-//! #1859 Host H2: `ContractPlan` Host member replays of the Core and CopyC
+//! `ContractPlan` Host member replays of the Core and CopyC
 //! routes on one plan and workspace across B = 1, 2, 17, 1, into fresh and
 //! NaN-poisoned destinations, against the eager `contract` of each member's
 //! own operands (independently checked against TensorKit's `blas_contract!`

@@ -137,7 +137,7 @@ pub struct SectorStructure {
     rank: usize,
     key_kind: Option<BlockKeyKind>,
     /// The canonical arena of every fusion-tree key in `blocks` and
-    /// `fusion_tree_groups` (single-arena ownership, #2192); `None` for other kinds and when
+    /// `fusion_tree_groups` (single-arena ownership); `None` for other kinds and when
     /// empty. Its per-side row order is the tree order, so a row index is the
     /// tree's rank on its side.
     pub(crate) trees: Option<Arc<TreeArena>>,
@@ -369,7 +369,7 @@ impl SectorStructure {
     /// The block whose codomain tree equals `codomain` and whose domain tree
     /// equals `domain`.
     ///
-    /// Same-arena fast path (#2192): a handle into this structure's arena
+    /// Same-arena fast path: a handle into this structure's arena
     /// with `codomain` on a codomain row and `domain` on a domain row already
     /// names its side ranks. Any other handle, a swapped-side one included,
     /// is searched per side by content; a miss on either side is a miss.

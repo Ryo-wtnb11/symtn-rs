@@ -131,7 +131,7 @@ where
 
 /// The coupled block plan of three spaces whose core geometry is already
 /// established: by a [`ValidatedCoreContract`], or by construction for the
-/// core operands a [`super::fusion::FusionContractPlan`] derives.
+/// core operands a [`FusionContractPlan`](crate::contract::fusion::FusionContractPlan) derives.
 pub(crate) fn compile_fusion_block_contract_plan_core_geometry<R>(
     rule: &R,
     dst_space: &DynamicFusionMapSpace,
@@ -174,8 +174,8 @@ where
 }
 
 /// The per-subblock checked core builder: re-bases tilings whose
-/// coupled-sector trees are not canonically aligned, or reports the same
-/// structure error as before the coupled-region route.
+/// coupled-sector trees are not canonically aligned, or reports the
+/// structure error the coupled-region route would.
 pub(crate) fn compile_checked_generic_core_plan_general(
     dst_structure: &Arc<symtn_core::BlockStructure>,
     dst_nout: usize,
@@ -397,7 +397,7 @@ impl FusionBlockMatrixLayout {
 /// columns by position, and each operand group lists a coupled sector's trees
 /// in its own storage's first-appearance order, so `lhs` columns and `rhs` rows (and the
 /// destination rows and columns against the operand ones) could otherwise name
-/// different trees at one position (#1517). Aligned orders are left
+/// different trees at one position. Aligned orders are left
 /// untouched, so an operand whose storage already matches keeps its direct
 /// GEMM; a re-based one is packed through its group matrix.
 fn pair_coupled_groups<C>(
@@ -487,7 +487,7 @@ fn adopt_tree_offsets(
 pub(super) struct FusionBlockMatrixGroupBuilder {
     coupled: SectorId,
     // Core's placement rule owns each tree's (offset, dim); the contraction
-    // takes the maps by value and re-bases them in place (#1517).
+    // takes the maps by value and re-bases them in place.
     row_offsets: CoupledMatrixSide<FusionTreeKey, TreeMatrixOffset>,
     col_offsets: CoupledMatrixSide<FusionTreeKey, TreeMatrixOffset>,
     tree_pairs: HashSet<(FusionTreeKey, FusionTreeKey)>,

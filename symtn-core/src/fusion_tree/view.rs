@@ -4,7 +4,7 @@ use super::*;
 ///
 /// Compares, orders and hashes exactly like [`FusionTreeKey`], so a view can
 /// look up an owned key in a map or structure cache without building one.
-// Why the views exist before the key changes (#2192): they are the one
+// Why the views exist before the key changes: they are the one
 // comparison authority that an arena-backed key and transient scratch trees
 // can both produce.
 #[doc(hidden)]

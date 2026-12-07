@@ -37,7 +37,7 @@ fn checked_compact_diagonal_svd_full_is_its_compact_svd_under_a_provider_bond_mi
 
     // A dual bond needs the fresh nondual `fuse(V)`. Full SVD of a diagonal is
     // its compact SVD (TensorKit `svd_compact!(::DiagonalAlgorithm)` is
-    // `svd_full!`), in every fusion mode (#1994): the compact route builds
+    // `svd_full!`), in every fusion mode: the compact route builds
     // `fuse(V)` and no square-full bond, so the provider's coupled-dimension
     // report is not consulted, and no dense SVD runs.
     let full = dual.svd_full(engine, &[0], &[1]).unwrap();

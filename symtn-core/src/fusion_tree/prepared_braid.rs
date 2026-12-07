@@ -980,7 +980,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
     {
         self.validate_source(validated.key)?;
         self.validate_rule_capabilities(validated.rule)?;
-        // The sole caller already checked the style (#1950).
+        // The sole caller already checked the style.
         debug_assert!(validated.rule.fusion_style().is_multiplicity_free());
         self.execute_multiplicity_free_validated(validated)
     }
@@ -1046,7 +1046,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
     /// [`Self::execute_unique_rigid`] with the destination pair left in
     /// `scratch` ([`UniqueTreePairScratch::pair_view`]) instead of returned as
     /// a key: every intermediate tree is edited in `scratch`, so a caller that
-    /// reuses it for every tree allocates nothing per tree (#2192).
+    /// reuses it for every tree allocates nothing per tree.
     pub fn execute_unique_rigid_into<R>(
         &self,
         rule: &R,

@@ -434,7 +434,7 @@ fn lazy_adjoint_materialization_and_add_are_exact_on_fz2_u1_legs() {
     assert_exact_adjoint!(engine, Complex64, [&dual], [&leg, &other]);
 }
 
-/// Checked-Generic `add` (`host_add_impl`) and materialization on SU(3):
+/// Checked-Generic `add` and materialization on SU(3):
 /// `adj ⊗ adj → adj` has outer multiplicity two, so blocks that differ only
 /// by their vertex label must each keep their own entries.
 #[cfg(feature = "cgc-gen")]

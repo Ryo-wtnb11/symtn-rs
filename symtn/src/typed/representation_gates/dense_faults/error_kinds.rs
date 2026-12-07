@@ -1,5 +1,5 @@
 //! A malformed executor answer is symtn's own `Dense(ShapeMismatch)` or
-//! `Dense(DTypeMismatch)` at the facade, in both fusion modes (#1765), never
+//! `Dense(DTypeMismatch)` at the facade, in both fusion modes, never
 //! a backend error.
 
 use super::*;

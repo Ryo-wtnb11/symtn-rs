@@ -32,7 +32,7 @@ mod overwrite;
 mod preflight_order;
 
 /// The innermost message of an error chain: the cause both fusion modes must
-/// agree on, below each mode's own wrapper context (#1862).
+/// agree on, below each mode's own wrapper context.
 fn root_cause(error: &(dyn std::error::Error + 'static)) -> String {
     std::iter::successors(Some(error), |&error| error.source())
         .last()
@@ -55,7 +55,7 @@ impl<T: ScalarOps> ChainCoefficient for T {
     }
 }
 
-/// The pre-#1541 tuple order of a two-factor result, for the helpers
+/// The `(first, second)` tuple order of a two-factor result, for the helpers
 /// below that treat QR/LQ and left/right polar factors uniformly.
 trait FactorPair<T> {
     fn pair(self) -> (T, T);
@@ -652,7 +652,7 @@ fn fz2_fixture(engine: &mut dyn Engine) -> TensorMap<symtn_core::FermionParityFu
 fn unit_insert_and_remove_share_the_dense_payload_arc() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let densified = probe::record();
-    // What (#580): payload reuse at pointer cost under a rewritten space,
+    // What: payload reuse at pointer cost under a rewritten space,
     // through the real operations — a dense payload's `Arc` is shared
     // unchanged through an insert→remove round trip, and the fresh
     // bodies start with cold caches.
@@ -676,7 +676,7 @@ fn unit_insert_and_remove_share_the_dense_payload_arc() {
 #[test]
 fn a_compact_payload_materializes_exactly_once_for_the_unit_ops() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What (#580, #613): the compact half of the unit-leg payload
+    // What: the compact half of the unit-leg payload
     // contract — a `Diagonal` payload is materialized into a *fresh*
     // dense payload (one copy), and the subsequent remove shares that
     // dense `Arc` rather than copying again.
@@ -694,7 +694,7 @@ fn a_compact_payload_materializes_exactly_once_for_the_unit_ops() {
 #[test]
 fn twist_identity_short_circuit_shares_the_whole_body() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What (#580): both identity answers allocate nothing —
+    // What: both identity answers allocate nothing —
     // the bosonic O(1) arm (Z2) and the fermionic per-block scan when no
     // requested leg touches a twisted sector (fZ2, even-only leg 0) both
     // return a body-sharing clone; a leg that does touch the odd sector

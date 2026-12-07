@@ -74,8 +74,8 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform", &[&source.0])?;
-        // ponytail: #740 — the device seam still initializes an output by
-        // uploading zeros; replace only with a measured native allocation.
+        // ponytail: the device seam initializes an output by uploading
+        // zeros; replace only with a measured native allocation.
         //
         // Why not report an inexpressible destination layout before spending
         // this upload: a returning transform cannot produce one. Its
@@ -179,15 +179,15 @@ where
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;
-        // ponytail: #740 — the device seam still initializes an output by
-        // uploading zeros; replace only with a measured native allocation.
+        // ponytail: the device seam initializes an output by uploading
+        // zeros; replace only with a measured native allocation.
         let mut dst = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])?;
         for (region, factor) in &blocks {
             // A ribbon twist is never zero, so the factor rides the descriptor
             // scale: no coefficient buffer, and CUDA still has to read the
             // source rather than skipping it as it may for a zero alpha. That
             // keeps NaN and real infinities propagating as on Host; an infinite
-            // complex entry is the disclosed #1301 difference, because Host
+            // complex entry is a disclosed difference, because Host
             // bit-copies a factor-1 block where this always multiplies.
             symtn_dense::cuda_region_axpby::<D>(
                 cuda,

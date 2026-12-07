@@ -152,8 +152,8 @@ impl Members {
 /// downloads whatever the region or member count. The member axis is a
 /// trailing mode of every device tensor, so the submissions per region do not
 /// depend on the member count. Why not per region: each download blocks the
-/// host (a D2H plus a CubeCL flush), which made admission the largest
-/// symtn-owned cost of `eigh` (#1483). The price is that the materialized
+/// host until the stream drains, which would make admission the largest
+/// symtn-owned cost of `eigh`. The price is that the materialized
 /// input, then residual, of every undecided region is live across a stage
 /// boundary: one extra copy of the regions' payload, the same order as the
 /// eigenvector factor `eigh` allocates anyway.
@@ -163,7 +163,7 @@ impl Members {
 /// `src/common/matrixproperties.jl:strided_ishermitian_approx`, reached per
 /// block from TensorKit `cfaa073e` `src/factorizations/matrixalgebrakit.jl`
 /// (`eigh_full!` over `foreachblock`). symtn keeps its approved relative
-/// tolerance instead of MAK's absolute `default_hermitian_tol` (#1987). QSpace
+/// tolerance instead of MAK's absolute `default_hermitian_tol`. QSpace
 /// `dd2cc7e1` `Source/wbarray_blas.cc:wbEigenS` ->
 /// `Source/wbarray.hh:isHConj` -> `Source/wbarray.cc:wbarray::isSym_aux`
 /// checks entrywise and is not ported.
@@ -316,7 +316,7 @@ fn admit_regions<D: CudaScalar>(
 /// payload by its exact power-of-two normalizer; a member the stage already
 /// decided (`None`) is multiplied by one and its reductions are ignored.
 ///
-/// Payload-typed and full-shape because Tenferro 0.8's elementwise ops take
+/// Payload-typed and full-shape because Tenferro's elementwise ops take
 /// two operands of one shape and one dtype. A complex payload is multiplied
 /// by `(s, 0)`, which scales each component by `s` exactly for a finite
 /// entry, and only finite payloads reach a normalizer (stage 1 rejects a

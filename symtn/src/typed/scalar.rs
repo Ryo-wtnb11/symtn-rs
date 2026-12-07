@@ -17,8 +17,7 @@ use super::*;
 /// [`num_complex::Complex64`], `f32` and [`num_complex::Complex32`].
 /// Admission is split across markers rather than carried by one trait so that
 /// a payload dtype joins one family at a time, with its own review and its own
-/// tolerance evidence (<https://github.com/Ryo-wtnb11/symtn-rs/issues/1065>);
-/// single precision has since joined every host family.
+/// tolerance evidence; single precision is in every host family.
 ///
 /// # Precision
 ///
@@ -86,22 +85,18 @@ use super::*;
 /// shows the `compile_fail` is the payload dtype and not an unrelated mistake.
 ///
 /// Factorizations are *not* in this list: single precision reaches
-/// [`FactorizationScalar`] under
-/// <https://github.com/Ryo-wtnb11/symtn-rs/issues/1324>, so `svd_compact` and its
+/// [`FactorizationScalar`], so `svd_compact` and its
 /// siblings compile at `f32` and [`num_complex::Complex32`]. Neither is
-/// persistence: the wire format has `f32` and `Complex32` tags since
-/// <https://github.com/Ryo-wtnb11/symtn-rs/issues/1325> (see
+/// persistence: the wire format has `f32` and `Complex32` tags (see
 /// [`TypedPersistenceCodec`]).
 ///
 /// Nor is the advanced family: matrix functions, `inv`/`pinv`/`solve` and the
-/// general eigendecomposition reach both single-precision payloads under
-/// <https://github.com/Ryo-wtnb11/symtn-rs/issues/1459> (see
+/// general eigendecomposition reach both single-precision payloads (see
 /// [`AdvancedLinalgScalar`]). What stays closed is a provider with complex
 /// structural coefficients, described above.
 ///
 /// A device payload is *not* one of the closed gates: every dtype of this
-/// marker uploads (<https://github.com/Ryo-wtnb11/symtn-rs/issues/1336>) and, since
-/// <https://github.com/Ryo-wtnb11/symtn-rs/issues/1341>, factorizes on device.
+/// marker uploads and factorizes on device.
 #[cfg_attr(
     feature = "cuda",
     doc = "```
@@ -248,8 +243,7 @@ impl TensorScalar for num_complex::Complex32 {}
 ///
 /// This marker does not *by itself* carry the device factorizations:
 /// those are `CudaFactorizationPayload`, which every payload of this marker
-/// implements (<https://github.com/Ryo-wtnb11/symtn-rs/issues/1341>), device QR
-/// included (<https://github.com/Ryo-wtnb11/symtn-rs/issues/1271>). The examples below
+/// implements, device QR included. The examples below
 /// only compile under the `cuda` feature, so a host-only CI run does not
 /// exercise them.
 #[cfg_attr(
@@ -295,8 +289,7 @@ impl FactorizationScalar for num_complex::Complex32 {}
 /// on one backend call, so they are the last family a new payload dtype joins.
 ///
 /// Sealed through [`TensorScalar`]: implemented for `f64`,
-/// [`num_complex::Complex64`], `f32` and [`num_complex::Complex32`] (single
-/// precision since <https://github.com/Ryo-wtnb11/symtn-rs/issues/1459>).
+/// [`num_complex::Complex64`], `f32` and [`num_complex::Complex32`].
 ///
 /// # Single precision
 ///
@@ -438,11 +431,9 @@ impl CudaPayload for num_complex::Complex32 {}
 /// to the *host* factorization family cannot, together, open the device
 /// factorizations by accident: those two admissions say nothing about the
 /// device SVD gauge, the device Hermitian admission rule or the host-side
-/// truncation composition at that dtype. All four payloads are admitted here
-/// because <https://github.com/Ryo-wtnb11/symtn-rs/issues/1341> supplied that
-/// evidence for `f32` and [`num_complex::Complex32`]; device `qr_compact`
-/// covers all four
-/// (<https://github.com/Ryo-wtnb11/symtn-rs/issues/1271>).
+/// truncation composition at that dtype. All four payloads are admitted here,
+/// with that evidence for `f32` and [`num_complex::Complex32`]; device
+/// `qr_compact` covers all four.
 ///
 /// Sealed through [`CudaPayload`].
 #[cfg(feature = "cuda")]
@@ -467,8 +458,7 @@ impl CudaFactorizationPayload for num_complex::Complex32 {}
 /// in the accumulator and widen it to `Complex64` at the end.
 ///
 /// TensorKit reaches comparable accuracy differently — `LinearAlgebra.norm`
-/// scales each block — so accumulating wide is a deliberate symtn choice,
-/// recorded in <https://github.com/Ryo-wtnb11/symtn-rs/issues/1315>.
+/// scales each block — so accumulating wide is a deliberate symtn choice.
 pub(crate) trait ScalarOps:
     FactorScalar
     + symtn_tensors::RecouplingCoefficientAction<f64>

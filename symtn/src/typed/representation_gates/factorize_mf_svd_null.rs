@@ -331,7 +331,7 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
 fn compact_diagonal_null_refuses_nonfinite_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: an empty result does not skip the shared finite-input stage, so
-    // dense and diagonal input refuse a NaN alike (#1986).
+    // dense and diagonal input refuse a NaN alike.
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();

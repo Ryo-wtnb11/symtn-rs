@@ -152,7 +152,7 @@ impl FusionTreeGroupKey {
 }
 
 /// Identity of one fusion tree: a handle into an immutable tree arena
-/// shared by every tree of its holder (#2192).
+/// shared by every tree of its holder.
 ///
 /// Eq, Ord, Hash and Debug depend only on the five identity fields (and the
 /// hash stored with them), never on which arena holds them, so equal trees
@@ -233,7 +233,7 @@ impl fmt::Debug for FusionTreeKey {
 
 impl FusionTreeKey {
     /// Heap bytes of the tree arena this key keeps alive. Under single-arena
-    /// ownership (#2192) every key of one holder points into the holder's own arena,
+    /// ownership every key of one holder points into the holder's own arena,
     /// so the holder charges this once, through any of its keys.
     #[doc(hidden)]
     #[inline]

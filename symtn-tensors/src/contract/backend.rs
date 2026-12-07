@@ -105,7 +105,7 @@ where
     /// implementations may run jobs in any order or concurrently; the default
     /// executes them serially through `matmul_rank2_axpby_into_raw`.
     ///
-    /// `runs` is the batch's plan-time run partition (see issue #103), forwarded
+    /// `runs` is the batch's plan-time run partition, forwarded
     /// to backends that route runs; the serial default ignores it.
     #[allow(clippy::too_many_arguments)]
     fn matmul_rank2_batch_axpby_into_raw(
@@ -665,8 +665,8 @@ where
     );
     let term_alpha = alpha.scale_by_coefficient(term.coefficient);
     // A zero `alpha` never forms `A * B`, as BLAS `gemm` and TensorKit's
-    // `mul!` do not (#1442). The skip only saves cost: the zero arm of the
-    // add below (#1447) already contributes an exact zero whatever the
+    // `mul!` do not. The skip only saves cost: the zero arm of the
+    // add below already contributes an exact zero whatever the
     // scratch holds.
     if !term_alpha.is_zero() {
         dense

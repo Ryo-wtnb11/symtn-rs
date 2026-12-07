@@ -1,4 +1,4 @@
-//! #1995: inv, pinv, exp and solve report the same first error for the same
+//! inv, pinv, exp and solve report the same first error for the same
 //! misuse in both fusion modes, in one order — runtime, rule, operand shape
 //! (codomain equality, isomorphism, endomorphism), then representation — on multiplicity-free U(1) and SU(2) and on the
 //! checked SU(3) rule (fusion-symbols; those rows need `cgc-gen`). The expected first error of every row is the
@@ -24,7 +24,7 @@ const NOT_ISO_INV: &str = "space mismatch: inv requires isomorphic codomain and 
 const NOT_ENDO: &str = "space mismatch: exp requires an endomorphism (codomain == domain)";
 
 /// The row text of a result: `ok`, or the error's root cause without the
-/// per-mode wrapper (the facade error type is per mode by design, #1862).
+/// per-mode wrapper (the facade error type is per mode by design).
 fn text<T, E: std::error::Error + 'static>(result: &Result<T, E>) -> String {
     match result {
         Ok(_) => "ok".to_string(),
@@ -398,7 +398,7 @@ fn rule_mismatch_is_the_first_error_in_both_modes() {
     }
 }
 
-/// The two layout side effects of one compact-divisor solve (#1995): `D \ t`
+/// The two layout side effects of one compact-divisor solve: `D \ t`
 /// lands on the canonical output space, scaled along its leading axis
 /// (TensorKit `similar(D, domain(D) ← domain(t))`), and `D \ D'` stays
 /// compact on `D`'s own space (`d1.domain`).

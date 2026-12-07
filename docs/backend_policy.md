@@ -767,7 +767,7 @@ and plan caches take short lookup and publication locks.
 A CUDA operation borrows the caller's `CudaEngine` for its duration and
 stores nothing of it. The engine owns its stream, its allocation domain and
 its vendor handles (including Tenferro's fixed-size cuTENSOR plan cache);
-symtn takes no device lock and sets no process-wide CubeCL configuration.
+symtn takes no device lock and sets no process-wide device configuration.
 Work on one engine runs in its stream's enqueue order. A `CudaEngine` is
 `Send` but not `Sync`: to submit from several threads, hold one engine per
 thread. A buffer belongs to the engine that allocated it, and every device
@@ -778,7 +778,7 @@ before any transfer or submission; moving data between engines is an explicit
 CUDA engine given to a Host-only entry, is a typed refusal.
 
 Opening a `CudaEngine` is expensive: tenferro-gpu compiles its device kernels
-with NVRTC per engine, seconds per kernel module (about 8 s for a whole module
+with NVRTC, seconds per kernel module (about 8 s for a whole module
 on an A100). Hold one long-lived engine per device and thread rather than
 opening one per task. Setting `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
 the compiled kernels in `<dir>`, so later engines and processes read them back

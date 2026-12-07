@@ -21,9 +21,9 @@ pub(crate) struct TreeTransformCoefficients<T> {
     identity: Arc<()>,
     /// The ids of the cached groups a shared group plan built this payload
     /// from, in order; empty for any other producer. Ids, not `Weak`s: a
-    /// `Weak` would keep an evicted group's allocation alive (#2251), while
+    /// `Weak` would keep an evicted group's allocation alive, while
     /// an id is never reused, so it identifies the group as exactly as a
-    /// pinned address did (#1753) and retains nothing.
+    /// pinned address did and retains nothing.
     sources: Vec<u64>,
 }
 

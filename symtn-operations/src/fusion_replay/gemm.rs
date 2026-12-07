@@ -27,7 +27,7 @@ pub trait Rank2Gemm<D> {
     /// ranges of a batch are pairwise disjoint, so implementations may run
     /// jobs in any order or concurrently. The default executes them in order.
     ///
-    /// `runs` is the batch's plan-time run partition (see issue #103); backends
+    /// `runs` is the batch's plan-time run partition; backends
     /// that route runs read it, the serial default ignores it.
     #[expect(
         clippy::too_many_arguments,

@@ -1,4 +1,4 @@
-//! Test probes of symtn-matrixalgebra (#2221): one thread-local ledger of
+//! Test probes of symtn-matrixalgebra: one thread-local ledger of
 //! [`Event`] counts, read through [`record`], a log of buffer-identity
 //! observations, and the two route-policy flags tests force.
 //!

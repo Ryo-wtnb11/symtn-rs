@@ -71,7 +71,7 @@ pub enum CheckedGenericPlanError<E> {
 
 impl<E> From<CoreError> for CheckedGenericPlanError<E> {
     fn from(error: CoreError) -> Self {
-        // An axis-list rejection is the operations crate's variant (#1989).
+        // An axis-list rejection is the operations crate's variant.
         match OperationError::from(error) {
             OperationError::Core(error) => Self::Core(error),
             axis => Self::Operation(axis),
@@ -334,7 +334,7 @@ where
 }
 
 /// The plan preflight of a caller that already read and checked `identity`,
-/// the provider's: its source admission runs once per structure (#2233).
+/// the provider's: its source admission runs once per structure.
 pub(crate) fn validate_checked_generic_tree_pair_plan_preflight<'provider, 'structure, P>(
     provider: &'provider P,
     identity: &RuleIdentity,
@@ -563,9 +563,9 @@ where
     // validated, and validated-with-threads, the last of which exists only on
     // the `Simple` side because the flat loop has nothing to parallelize — so
     // there is no single object here to carry the decision the way
-    // TensorKit's transformer does. Collapsing them was tried and rejected:
+    // TensorKit's transformer does. Why not collapse them:
     // it orphans the per-family entry points that tests use to pin which
-    // builder a fixture exercises (issue #306's acceptance).
+    // builder a fixture exercises.
     if rule.fusion_style() == FusionStyleKind::Unique {
         build_unique_all_codomain_tree_transform_group_plan(rule, operation, src_structure)
     } else {
@@ -653,7 +653,7 @@ where
         .map(ComposedPlan::into_owned)
 }
 
-/// As [`build_tree_pair_transform_group_plan_validated_with_threads`], reusing
+/// As `build_tree_pair_transform_group_plan_validated_with_threads`, reusing
 /// cached source groups. Unique fusion never reuses one: it is `NoCache`, as
 /// TensorKit's `fsbraid`/`fstranspose` (and QSpace's abelian skip), since its
 /// per-block rebuild allocates nothing ([`compile_unique_tree_pair_structure`]).
@@ -932,7 +932,7 @@ where
     // Why shared groups rather than one flat spec vector: a degeneracy-only
     // miss whose groups all hit then copies no spec (one spec is hundreds of
     // bytes of tree keys), only one `Arc` per group, and shares the set's
-    // coefficient payload through its first group (#1753).
+    // coefficient payload through its first group.
     let mut shared = Vec::with_capacity(groups.len());
     for (&group, slot) in groups.iter().zip(slots) {
         let entry = match slot {
@@ -2140,8 +2140,8 @@ where
 /// Each source group is composed as one whole block, step by step (TensorKit
 /// `GenericTreeTransformer`, `treetransformers.jl:53-114` at `cfaa073e`). The
 /// first provider failure is that of the lowest basis row of the lowest
-/// failing elementary step of the lowest failing group (#1962, approved
-/// step-major order). A grouped (Multi) spec lists destinations source-major
+/// failing elementary step of the lowest failing group (step-major
+/// order). A grouped (Multi) spec lists destinations source-major
 /// by first appearance; the order among one source's destinations follows
 /// the block composer and is not the per-pair term order, so consumers
 /// resolve destinations by key.

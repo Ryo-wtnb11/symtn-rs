@@ -37,7 +37,7 @@ where
     ///
     /// # Errors
     ///
-    /// In one order in every fusion mode (#1995), as TensorKit's `\` checks:
+    /// In one order in every fusion mode, as TensorKit's `\` checks:
     /// [`Error::RuntimeMismatch`], then [`Error::RuleMismatch`] for
     /// incompatible operands, then an operation `SpaceMismatch` for unequal
     /// codomains, then one when the divisor is not isomorphic,
@@ -367,7 +367,7 @@ where
     /// Transfers, exactly: host to device, one zero upload per factor
     /// (`u`, `s`, `vh`: the dense output sizes, `s` being `Σ_c k_c²`
     /// elements, since a host zero buffer is the only device allocation
-    /// path, #740) plus one upload of `max_c rows_c` `i64` gauge weights
+    /// path) plus one upload of `max_c rows_c` `i64` gauge weights
     /// when any route is nonempty. Device to host, no tensor payload: one
     /// real scalar, the finite-input scan's sum over the payload (a host
     /// sync); the singular values never cross to the host, so the call ends
@@ -502,7 +502,7 @@ where
     ///
     /// Why `d` is filled on the host rather than scattered on the
     /// device: the only device allocation path is a zero upload of the same
-    /// `Σ_c n_c²` elements (#740), so a device scatter would add a
+    /// `Σ_c n_c²` elements, so a device scatter would add a
     /// `Σ_c n_c` upload and move nothing less.
     pub fn eigh_full(
         &self,

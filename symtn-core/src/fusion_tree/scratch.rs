@@ -1,4 +1,4 @@
-//! Caller-owned scratch for one-tree-at-a-time fusion-tree paths (#2192).
+//! Caller-owned scratch for one-tree-at-a-time fusion-tree paths.
 //!
 //! TensorKit's `FusionTree` is isbits, so its Unique `permute` and `split`
 //! (`_trace_permute!(::UniqueFusion)`, `src/tensors/tensoroperations.jl:242`)

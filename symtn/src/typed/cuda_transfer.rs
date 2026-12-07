@@ -258,7 +258,7 @@ where
 /// a parent block: an admitted adjoint layout is the canonical adjoint of its
 /// parent, which holds every swapped tree pair. `materialize` takes the table for a complex
 /// payload (one gather and one `conj`); the elementwise kernels take the
-/// copies at every dtype and conjugate in the strided read itself (#1874).
+/// copies at every dtype and conjugate in the strided read itself.
 pub(super) struct CudaAdjointLowering {
     /// (parent region, output region) per block, without `table`.
     pub(super) copies: Vec<(symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,

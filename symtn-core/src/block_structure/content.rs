@@ -319,7 +319,7 @@ impl SectorStructure {
     }
 
     fn count_heap_bytes(&self) -> usize {
-        // Single-arena ownership (#2192): every fusion-tree key here, group keys included,
+        // Single-arena ownership: every fusion-tree key here, group keys included,
         // points into `trees`, so that one arena is the whole key charge.
         debug_assert!(self.holds_only_own_trees());
         let sector_blocks = self

@@ -1,7 +1,7 @@
 //! Regression microbench: the non-contiguous strided-combine
 //! recurse path in `host_scalar_kernels`. This is the regime a rank-4 SU(2)
 //! d=4 contract feeds — a recoupling/permute block combine whose source is not
-//! column-major-contiguous, so `raw_strided_combine_recurse` walks it element
+//! column-major-contiguous, so the recurse path walks it element
 //! by element through `checked_strided_offset` + `checked_offset_to_index`.
 //!
 //! No timing assertion here: shared CI runners are too noisy for a pass/fail

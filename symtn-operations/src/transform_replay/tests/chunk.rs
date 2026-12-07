@@ -181,8 +181,7 @@ fn every_destination_element_is_written_once() {
 /// What: two Singles whose block order (destination block 1, then 0) is
 /// not their destination order. On one worker, and under a forced
 /// `Sequential` on four, a caller-provided destination is written in block
-/// order (main's one-worker replay) and an owned one in destination order
-/// (main's `split_join_uninit`).
+/// order and an owned one in destination order.
 #[test]
 fn one_worker_singles_follow_the_destination_kinds_order() {
     let blocks = vec![vec![2, 3]; 2];

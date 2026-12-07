@@ -215,7 +215,7 @@ pub enum FactorFamily {
     Eigh,
 }
 
-/// The one finite-input stage of every factorization (#1986): a NaN or an
+/// The one finite-input stage of every factorization: a NaN or an
 /// infinite component is refused with the same typed error in both modes and
 /// on dense and diagonal storage, after the route's structural admission
 /// (bond, endomorphism, stacking, polar shape) and before any numerical work.

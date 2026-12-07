@@ -95,12 +95,12 @@ where
     ///
     /// # CUDA storage
     ///
-    /// The same rule, through one body for every representation (#2187):
+    /// The same rule, through one body for every representation:
     /// each nonzero-coefficient operand is read by one strided `dot_general`
     /// per stored block, an owned operand as one packed block and a lazy one
-    /// from its parent's blocks, conjugating (#1874), with its coefficient as
+    /// from its parent's blocks, conjugating, with its coefficient as
     /// the descriptor scale. Nothing is materialized and nothing crosses the
-    /// host boundary except the output's zero initialization (#740).
+    /// host boundary except the output's zero initialization.
     ///
     /// ```compile_fail
     /// use symtn::sector::U1FusionRule;
@@ -229,7 +229,7 @@ where
     /// One `dot_general` over the whole payload with `alpha` as its
     /// descriptor scale and `beta` in its epilogue. A lazy-adjoint `self` is
     /// read from its parent with one conjugating strided `dot_general` per
-    /// block (#1874). No payload is uploaded or downloaded, but an eager call
+    /// block. No payload is uploaded or downloaded, but an eager call
     /// keeps no device state between calls: the scalar templates its regions
     /// read (the one-element `1` coefficient, and the zero template of a
     /// zero-scale fill) are uploaded, each one H2D and one device allocation,
@@ -429,7 +429,7 @@ fn lazy_plus_spectrum<R, D: TensorScalar>(
     Ok(data)
 }
 
-/// The elementwise kernels for one storage (#1756).
+/// The elementwise kernels for one storage.
 ///
 /// [`TensorMap::scale`], [`TensorMap::zeros_like`], [`TensorMap::axpby`]
 /// and [`TensorMap::axpby_into`] own admission, the compact arms and the

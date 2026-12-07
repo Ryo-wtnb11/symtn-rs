@@ -1,6 +1,5 @@
 //! Device tests for `cuda_region_axpby` / `cuda_region_zero`, the strided
-//! N-D region primitive the device structural operations are built on
-//!.
+//! N-D region primitive the device structural operations are built on.
 //!
 //! The oracle in every value test is an independent host strided loop over the
 //! same index space; nothing here is derived from a symtn descriptor, and the

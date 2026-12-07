@@ -556,7 +556,7 @@ pub trait HostKernelAdapter<T>: sealed::Sealed {
     /// conjugation when `source_conjugate` is set (tensoradd / single-block
     /// tree replay primitive).
     ///
-    /// `baked` is an optional prebaked fused layout (issue #232): a pure
+    /// `baked` is an optional prebaked fused layout: a pure
     /// function of the (block, role) stride pair, so it is dtype-independent
     /// and correctness-neutral versus recomputation; an adapter that does not
     /// fuse may ignore it. `index` is caller-owned traversal scratch (compiled

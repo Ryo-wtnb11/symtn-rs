@@ -1,5 +1,5 @@
-//! Real-device gates for typed structural transforms on CUDA tensors
-//!: `permute`, `braid`, `transpose`
+//! Real-device gates for typed structural transforms on CUDA tensors:
+//! `permute`, `braid`, `transpose`
 //! and `repartition` on `TensorMap<R, D, CudaStorage<D>>`.
 //!
 //! Evidence chain, as the design review fixed it:
@@ -1403,7 +1403,7 @@ fn device_into_matches_the_hosts_nan_pattern_for_every_alpha() {
 fn device_into_has_no_identity_short_circuit() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
-    // Host `overwrite_tree_transform` has none: an identity axis list still
+    // The Host tree transform into a destination has none: an identity axis list still
     // writes `alpha * self` into the caller's destination. A device clone
     // short circuit would silently leave the destination poisoned.
     let runtime = runtime();

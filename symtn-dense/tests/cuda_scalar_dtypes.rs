@@ -55,7 +55,7 @@ trait ProbeScalar: CudaScalar + Copy + Debug + PartialEq {
     /// fixture only moves exponents and the fixture's largest element (a few
     /// times the scale) is still finite. Real and complex payloads share the
     /// window: the rule normalizes by an exact power of two, never by a
-    /// complex-by-real division that squares the divisor (tenferro-rs#1922).
+    /// complex-by-real division that squares the divisor.
     const TINY: f64;
     /// `2^(MAX_EXP - 4)`; not a `const` because `powi` is not a `const fn`.
     fn huge() -> f64;

@@ -404,7 +404,7 @@ where
             return Err(Error::RuntimeMismatch.into());
         }
         // The held admitted identities: provider-free, and the provider's
-        // own by #2046.
+        // own.
         if self.logical_space().space().admission().rule_identity()
             != destination
                 .logical_space()
@@ -470,7 +470,7 @@ where
     /// not use the staging's Host context, and nothing under the device lease
     /// leases again: one device lease per replay.
     ///
-    /// A call downloads nothing. It uploads the output initialisation (#740),
+    /// A call downloads nothing. It uploads the output initialisation,
     /// one H2D of `required_len * size_of::<D>()` bytes from one host `Vec` of
     /// that size, the returned output being its allocation. An eager call
     /// keeps no device state between calls, so every call also uploads the

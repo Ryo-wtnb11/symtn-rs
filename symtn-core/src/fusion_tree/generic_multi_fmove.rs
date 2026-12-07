@@ -156,8 +156,8 @@ where
     Ok(())
 }
 
-/// Recursive walker for [`collect_generic_fusion_trees_for_coupled`]. Mirrors
-/// [`visit_fusion_trees`] (peels the LAST leg, recursing inward), but at every
+/// Recursive walker for `collect_generic_fusion_trees_for_coupled`. Mirrors
+/// `enumerate::visit_fusion_trees` (peels the LAST leg, recursing inward), but at every
 /// vertex it iterates `1..=Nsymbol(...)` and records the 1-based label. Vertex
 /// labels are stored in [`MultiplicityIndex`] using the same one-based
 /// convention that [`mu_index`] decodes.
@@ -201,7 +201,7 @@ where
             // Inner line ranges over `coupled ⊗ dual(last)`; the top vertex
             // `front_coupled ⊗ last → coupled` has `N(front_coupled,last,coupled)`
             // labels. (Same `vertexiterN` structure as the mult-free walker.)
-            // `fusion_channels_in_table`: only clean sectors are ever walked
+            // `try_fusion_channels_in_table`: only clean sectors are ever walked
             // (tainted/escaped are an Err upstream), and clean sectors have no
             // tree through a frontier inner line — skipping frontier
             // `front_coupled` candidates drops only provably-dead branches.
@@ -260,7 +260,7 @@ where
 /// topmost `a ⊗ short.coupled → long.coupled` vertex `λ` (see the module
 /// convention block above). Verbatim mirror of TensorKit `multi_associator`
 /// GenericFusion branch (`basic_manipulations.jl:144-166`); the
-/// multiplicity-free sibling [`multiplicity_free_multi_associator_scalar`]
+/// multiplicity-free sibling `multiplicity_free_multi_associator_scalar`
 /// returns a bare scalar (this is that scalar chain lifted to a length-`Nλ`
 /// vector).
 ///
@@ -273,8 +273,8 @@ where
 /// axis; otherwise this is `MalformedFusionTree`. Julia's bounds-checked
 /// `view`/`*` in TensorKit throw on the same mismatch. Residual: on the raw
 /// infallible path (`InfallibleGenericFR`) a wrong-size final `λ` axis is not
-/// detected, because checking it needs the extra `N(a,e′,d)` query that #682
-/// keeps out of this path. An intermediate `λ` is compared only with the next
+/// detected, because checking it needs the extra `N(a,e′,d)` query that this
+/// path does not make. An intermediate `λ` is compared only with the next
 /// F's reported `μ` axis, so a provider that misreports the same `N(a,e′,d)`
 /// consistently in both F blocks is not detected either (nor by TensorKit).
 pub(crate) fn generic_multi_associator_result<C, L, S>(
@@ -510,8 +510,9 @@ impl<C: GenericFRAccess> MultiFKernel for GenericK<'_, C> {
 /// first uncoupled sector, returning `(tail_tree, coeff_vector)` pairs. Mirror
 /// of TensorKit `multi_Fmove` GenericFusion branch (`basic_manipulations.jl:
 /// 218-232, 234-327`) and structural twin of
-/// [`multiplicity_free_multi_fmove_tree`] — same Stage 1 tail enumeration, but
-/// coefficients are the `generic_multi_associator` vectors (see the convention
+/// the multiplicity-free keyed `multi_fmove` (`multiplicity_free_fold.rs`) —
+/// same Stage 1 tail enumeration, but coefficients are the
+/// [`generic_multi_associator_result`] vectors (see the convention
 /// block above for the vector index).
 #[cfg(test)]
 pub(crate) fn generic_multi_fmove_tree<R>(
@@ -529,11 +530,11 @@ where
 /// Generic-fusion `multi_Fmove_inv`: fuse a leading sector `a` onto an existing
 /// tree (coupled `b`) to a coupled sector `c`, recoupling into standard-form
 /// trees with per-tree coefficient vectors indexed by the topmost INPUT vertex
-/// `a ⊗ b → c` (TK `:343-347`). Structural twin of
-/// [`multiplicity_free_multi_fmove_inv_tree`].
+/// `a ⊗ b → c` (TK `:343-347`). Structural twin of the
+/// multiplicity-free keyed `multi_fmove_inv` (`multiplicity_free_fold.rs`).
 ///
 /// Like the mult-free version, the per-candidate coefficient is the
-/// `generic_multi_associator(candidate, tree)` vector, CONJUGATED. This is
+/// `generic_multi_associator_result(candidate, tree)` vector, CONJUGATED. This is
 /// exact because TensorKit's inverse Stage 2 applies the adjoint of the same
 /// F-slices in the same order: with `Tₖ = transpose(view(F,:,ν,κ,:))` the
 /// forward associator computes `v = Tₙ⋯T₂·seed`, while the inverse computes

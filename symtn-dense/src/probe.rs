@@ -1,4 +1,4 @@
-//! Test probes of symtn-dense (#2221): one thread-local ledger of [`Event`]
+//! Test probes of symtn-dense: one thread-local ledger of [`Event`]
 //! counts and a log of buffer identities, read through [`record`].
 //!
 //! The always-compiled `cuda_transfer_stats` and the Tenferro session

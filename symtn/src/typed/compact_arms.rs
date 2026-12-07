@@ -96,7 +96,7 @@ where
         }
     }
 
-    /// The compact arm of [`Self::contract`] (issue #584), or `None` when the
+    /// The compact arm of [`Self::contract`], or `None` when the
     /// operands, the axis pattern or the output order do not fit one and the
     /// dense route must run.
     ///
@@ -128,7 +128,7 @@ where
             // fermionic twist): the product spectrum, then the one permute.
             // Why the permute and not a rebind: `pAB` can move the surviving
             // bond across the codomain/domain split, where rebinding the
-            // product spectrum is not equivalent (#453). A swap stays compact
+            // product spectrum is not equivalent. A swap stays compact
             // through the rank-(1, 1) arm (TensorKit `diagonal.jl:291`);
             // (2, 0)/(0, 2) results are dense.
             DiagonalContractPattern::Product => {
@@ -446,7 +446,7 @@ where
     /// Whether two operands' providers are the same rule. The compact paths
     /// below skip the expert layer, which is where a mismatch would otherwise
     /// be caught, so they have to ask themselves. Why the admitted identity
-    /// rather than the provider's: it *is* the provider's (#2046), and reading
+    /// rather than the provider's: it *is* the provider's, and reading
     /// it makes no provider call.
     fn same_rule(&self, other: &Self) -> bool {
         self.logical_space().space().admission().rule_identity()
@@ -606,7 +606,7 @@ where
 
 /// The full trace of a rank-(1,1) compact diagonal over its only pair, read
 /// from the dense trace's compiled terms, or `None` when the terms are not
-/// one diagonal read of a spectrum block each (#604, #1866).
+/// one diagonal read of a spectrum block each.
 ///
 /// The one owned trace offers only a scalar destination, so with a rank-two
 /// source every term reads the trace `Σ_i s_i` of one source block and adds

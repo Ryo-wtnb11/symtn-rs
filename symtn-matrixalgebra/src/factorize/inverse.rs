@@ -135,7 +135,7 @@ pub(crate) fn pinv_cutoff(
 /// magnitude exceeds the dense route's cutoff ([`pinv_cutoff`], one global
 /// `rcond * σ_max`, strict `>`) is inverted by `reciprocal`, the rest are
 /// zero. It is the one numeric admission of a compact pseudo-inverse in
-/// every fusion mode (#1800):
+/// every fusion mode:
 ///
 /// - magnitudes are compared unrounded, in `f64`. The dense route compares
 ///   singular values at the payload's precision, so for a single-precision
@@ -143,7 +143,7 @@ pub(crate) fn pinv_cutoff(
 ///   a magnitude that rounds up in `f32` onto or past `rcond * σ_max` is cut
 ///   here and may be kept by the dense route (and conversely). Why the
 ///   compact arm does not round: rounding would make the cut depend on the
-///   payload type rather than the value (#1800);
+///   payload type rather than the value;
 /// - a retained subnormal stays on this route and inverts to its IEEE
 ///   reciprocal (`Inf`), as TensorKit `pinv(::DiagonalTensorMap)` and dense
 ///   `LinearAlgebra.pinv` give;
@@ -293,9 +293,9 @@ where
         message: "pinv requires coupled-sector output storage",
     })?;
     let output_len = output_space.space().required_len()?;
-    // The one finite-input stage (#1986), before the provider: a provider's SVD
+    // The one finite-input stage, before the provider: a provider's SVD
     // may refuse a nonfinite input or return NaN singular values, so only this
-    // check gives every provider the compact route's kind (#1800).
+    // check gives every provider the compact route's kind.
     require_finite_factor_input(input.data(), FactorFamily::Svd).map_err(|_| {
         OperationError::InvalidArgument {
             message: "pinv singular values must be finite",

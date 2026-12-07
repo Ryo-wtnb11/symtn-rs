@@ -1,5 +1,5 @@
 //! The mode-specific coefficient steps of symtn-tensors' operations, behind
-//! one sealed family implemented by the two admission-mode markers (#1855).
+//! one sealed family implemented by the two admission-mode markers.
 //!
 //! An operation is otherwise mode-free: only the categorical coefficients a
 //! plan carries, the adjoint space and the quantum dimension depend on
@@ -18,12 +18,12 @@
 //! extend `CoefficientAlgebra` along the provider capability hierarchy; they
 //! are not a second mode axis.
 //!
-//! [`PlanningAlgebra`] holds the two planning steps (#2024). Why a sibling
+//! [`PlanningAlgebra`] holds the two planning steps. Why a sibling
 //! rather than methods of `RigidCoefficientAlgebra`: the multiplicity-free
 //! planner runs for any `R::Scalar` (for example `Complex64` rules), while
 //! the multiplicity-free `PivotalCoefficientAlgebra` impl above is
 //! `Scalar = f64`. Relaxing it would widen the trace dispatch that forwards
-//! to it to complex-scalar rules, which have no symmetric braiding (#2281).
+//! to it to complex-scalar rules, which have no symmetric braiding.
 //! `CoefficientAlgebra` is scalar-generic (the adjoint space is metadata
 //! only), and `RigidCoefficientAlgebra` needs only a
 //! [`QuantumDimensionWeight`].
@@ -582,10 +582,9 @@ pub(crate) struct StagedContraction<S, A, T> {
     pub(crate) len: usize,
 }
 
-/// The destination steps of the one owned contraction/composition entry
-/// (#1864): multiplicity-free derives and publishes its destination at
-/// once; checked Generic admits, stages it, and commits after replay
-/// (#2063).
+/// The destination steps of the one owned contraction/composition entry:
+/// multiplicity-free derives and publishes its destination at
+/// once; checked Generic admits, stages it, and commits after replay.
 ///
 /// Why a sibling of [`PlanningAlgebra`]: the multiplicity-free destination
 /// of a lazy adjoint derives through the checked fusion algebra
@@ -1115,13 +1114,13 @@ where
     type Error = CheckedGenericPlanError<R::Error>;
     /// The contraction call's transaction: its staged intermediates,
     /// composed coefficients and completed transformers, published only
-    /// after its commits (#2063).
+    /// after its commits.
     type StructureCache = CheckedContractTxn;
     /// The call's composed coefficients and completed transformers,
-    /// published only after the destination commit (#2063).
+    /// published only after the destination commit.
     type TransformCache = CheckedPendingCoefficients;
-    /// The admitted rule identity and, unless the destination memo answered
-    /// (#2154), the plan preflight of the logical source.
+    /// The admitted rule identity and, unless the destination memo answered,
+    /// the plan preflight of the logical source.
     type SourceProof<'a>
         = (
         RuleIdentity,
@@ -1185,7 +1184,7 @@ where
         let logical = mapped.map(|(logical, _)| logical);
         // A warm call's intermediates are committed, so their canonical ids
         // hit; a miss builds and stages its publication until the call's
-        // commits (#2063).
+        // commits.
         let identity = match proof {
             Some((identity, _)) => identity.clone(),
             None => rule.rule_identity(),
@@ -1388,7 +1387,7 @@ where
     }
 
     /// Resolve first, against the preview, then match. Why this order: a
-    /// memo-staged call defers its plan preflight to resolution (#2154), so
+    /// memo-staged call defers its plan preflight to resolution, so
     /// matching first would let a destination mismatch hide a preflight
     /// error only when warm. Why the preview: the staged transformer is
     /// keyed by it and rekeyed at commit. Why not `preview()` for the match:
@@ -1434,7 +1433,7 @@ where
 
     /// Compares the admissions the spaces carry with the authority's.
     /// Why not `validate_rule`: it reads the provider's identity again, a
-    /// provider event after the destination is staged (#2046); the pair
+    /// provider event after the destination is staged; the pair
     /// admission already compared that identity once.
     fn validate_spaces(
         _rule: &R,
@@ -1483,9 +1482,9 @@ where
 
     /// True by construction: the planned destination is the one this call
     /// staged from these operands; a caller's existing destination is
-    /// compared with it by value before planning (#1870). Why not a leg
+    /// compared with it by value before planning. Why not a leg
     /// comparison: it reads duals through the provider after the destination
-    /// is staged (#2046).
+    /// is staged.
     fn destination_matches(
         _rule: &R,
         _lhs: OrientedFusionTreeHomSpace<'_>,
@@ -1552,10 +1551,10 @@ where
                 core_is_storage_adjoint: false,
             });
         }
-        // A non-identity permute is staged from the source's destination memo
-        // (#2154), as an eager transform is, so a warm call derives nothing;
+        // A non-identity permute is staged from the source's destination memo,
+        // as an eager transform is, so a warm call derives nothing;
         // its admission precedes the derivation in both. The memo publishes
-        // only from the contraction's commit (#2063).
+        // only from the contraction's commit.
         let space = if identity {
             source.clone()
         } else {

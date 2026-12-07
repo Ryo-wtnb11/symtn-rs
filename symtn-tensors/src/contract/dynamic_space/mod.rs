@@ -199,7 +199,7 @@ impl PreparedCheckedGenericDynamicSpace {
     /// The staged space as a planner reads it: its HomSpace, the preview
     /// structure and the admitted identity. Publishes nothing; the planned
     /// route replays over the preview structure, and only a later
-    /// [`Self::commit`] publishes the layout (#2063).
+    /// [`Self::commit`] publishes the layout.
     pub(crate) fn preview(&self) -> DynamicFusionMapSpace {
         DynamicFusionMapSpace {
             nout: self.nout,
@@ -213,7 +213,7 @@ impl PreparedCheckedGenericDynamicSpace {
 
     /// Commits an intermediate's structure through the cache-2 owner and
     /// returns the committed structure (the resident winner after a race)
-    /// with its canonical HomSpace, which keys a destination memo (#2157).
+    /// with its canonical HomSpace, which keys a destination memo.
     /// Why no `DynamicFusionMapSpace`: no caller binds an intermediate.
     pub(crate) fn commit_structure(self) -> (Option<FusionTreeHomSpace>, Arc<BlockStructure>) {
         self.structure.commit_with_complete_homspace()
@@ -459,8 +459,7 @@ impl DynamicFusionMapSpace {
         debug_assert_eq!(nout, homspace.codomain().len());
         debug_assert_eq!(nin, homspace.domain().len());
         // Why not rebuild external source legs and per-tree shape vectors:
-        // #256 already carried the authoritative degeneracies into the final
-        // HomSpace. The final grouped builder consumes that value directly.
+        // the authoritative degeneracies are already in the final HomSpace. The final grouped builder consumes that value directly.
         let destination = Self::from_final_homspace_with_prepared(rule, homspace, prepared)?;
         ticket.publish(destination.homspace(), destination.structure());
         Ok(destination)

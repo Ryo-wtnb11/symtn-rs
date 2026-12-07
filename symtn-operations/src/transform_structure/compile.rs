@@ -57,7 +57,7 @@ impl<T> TreeTransformCompileSpec<T> for ResolvedTreeTransformBlockSpec<'_, T> {
 /// end, must share the first destination's (source-permuted) shape. Replay
 /// packs each source and scatters each destination in its own shape order,
 /// so equal element counts alone would silently reshape a `[2, 2]` source
-/// into a `[4, 1]` destination (#1739).
+/// into a `[4, 1]` destination.
 fn validate_uniform_layout_shapes(
     layouts: &RawLayoutTable,
     dst_layout_start: usize,

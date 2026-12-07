@@ -16,14 +16,14 @@
 //! or another HomSpace sharing a source group) therefore makes no F/R
 //! provider call.
 //!
-//! Trace (#2072) keeps its group here too, under its own scope
+//! Trace keeps its group here too, under its own scope
 //! [`TreeTransformScope::TraceTerms`] and value form
 //! ([`BlockSourceColumns`]: present entries only, so a present zero stays
 //! distinct from an absent one, which the dense transform spec merges). The
 //! trace of TensorKit `_trace_permute!` permutes a `FusionTreeBlock` through
 //! the same cached `fsbraid`, then splits every row on every call; symtn
-//! stores the rows already lowered (split, `g₁ == g₂`, channel factor,
-//! #2149), since its arena-backed, provider-admitted split costs allocations
+//! stores the rows already lowered (split, `g₁ == g₂`, channel factor),
+//! since its arena-backed, provider-admitted split costs allocations
 //! and queries per row where TensorKit's isbits split costs none.
 //!
 //! Unique fusion never enters this cache, transform or trace, as TensorKit's
@@ -305,7 +305,7 @@ impl CheckedPendingCoefficients {
     /// Publishes the staged groups, then each staged transformer whose
     /// structures are committed. `committed` maps each preview a transformer
     /// was built on to its committed structure (the resident winner after a
-    /// race). #2128's rule: the key is re-formed over the committed ids and
+    /// race). The key is re-formed over the committed ids and
     /// published only when the committed structure equals the preview and
     /// every keyed structure is canonical, so two previews of one HomSpace
     /// in a call converge on one id within that call.
@@ -402,7 +402,7 @@ impl ReuseContext {
         coefficient_groups().get(&view).ok_or(hash)
     }
 
-    /// Single-arena ownership (#2192): the owned key of a freshly built group and its value
+    /// Single-arena ownership: the owned key of a freshly built group and its value
     /// point into one arena the entry owns, never into the source structure,
     /// so an entry retains and is charged only its own trees. The returned
     /// re-homer then yields `value_pairs`' new keys, in order.

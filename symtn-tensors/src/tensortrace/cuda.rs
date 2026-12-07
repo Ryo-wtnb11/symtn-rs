@@ -10,7 +10,7 @@
 //! coefficient` repeated (the ones template when `α′ = 1`), so every traced
 //! element is scaled before the sum, and accumulated into its destination
 //! block. A zero coefficient is skipped and a zero `α′` adds nothing, as on
-//! the host (#1438).
+//! the host.
 //!
 //! TensorKit `_trace_permute!` (tensoroperations.jl:242/267 @cfaa073) is the
 //! same loop — `scale!(tdst, β)`, then one dense `tensortrace!` per valid tree

@@ -264,7 +264,7 @@ where
     })
 }
 
-/// Provider-bound dynamic-rank [`qr_full`].
+/// Provider-bound dynamic-rank full QR.
 pub(crate) fn qr_full_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -325,7 +325,7 @@ where
     })
 }
 
-/// Provider-bound dynamic-rank [`lq_full`].
+/// Provider-bound dynamic-rank full LQ.
 pub(crate) fn lq_full_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -399,7 +399,7 @@ where
 {
     // Why the checked entry has no direct-region plan: a plan needs both
     // provider-built factor spaces before any dense work, and the checked
-    // contract reports dense errors before provider errors (#1960).
+    // contract reports dense errors before provider errors.
     let plan = compact_factor_plan(input.space())?;
     qr_compact_direct_regions(engine, dense, input, &plan).map(|(q, r)| Qr { q, r })
 }
@@ -540,7 +540,7 @@ where
 /// place on its final placement.
 /// Under [`FactorPlacement::Direct`] a block is `X`, factored by
 /// [`DenseFactorization::Lq`]. Under [`FactorPlacement::Adjoint`] it is the
-/// parent block `A` of a lazy adjoint `X = A^H`, read in place (#2070) and
+/// parent block `A` of a lazy adjoint `X = A^H`, read in place and
 /// factored by [`DenseFactorization::Qr`] placed as the LQ of `A^H`
 /// (`A = Q' R'`, `l = R'^H`, `q = Q'^H`). TensorKit
 /// (`src/factorizations/adjoint.jl`) likewise factors the parent of an
@@ -1124,7 +1124,7 @@ pub(super) enum LqRegionSource<'a, D> {
     /// executor's LQ (the native provider reads its transpose in place; the
     /// default and BLAS stage its adjoint for QR).
     Input(&'a [D]),
-    /// A lazy adjoint's parent blocks, factored by QR in place (#2070).
+    /// A lazy adjoint's parent blocks, factored by QR in place.
     Parent(AdjointParentMatrices<'a, D>),
 }
 
