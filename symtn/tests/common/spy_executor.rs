@@ -166,6 +166,9 @@ struct SpyExecutor {
     only: Option<(&'static [Kernel], &'static str)>,
     /// Where each GEMM entry's views point, when a test asks.
     gemms: Option<std::sync::Arc<std::sync::Mutex<Vec<SpyGemm>>>>,
+    /// Where each destination-batch input's outputs point, in the op's
+    /// output order, when a test asks.
+    destinations: Option<std::sync::Arc<std::sync::Mutex<Vec<Vec<std::ops::Range<usize>>>>>>,
 }
 
 /// The address ranges of the buffers one GEMM entry wrote and read, so a test
@@ -233,6 +236,16 @@ impl SpyExecutor {
     /// Logs every GEMM entry's buffer addresses into `log`; see [`SpyGemm`].
     fn recording_gemms(mut self, log: &std::sync::Arc<std::sync::Mutex<Vec<SpyGemm>>>) -> Self {
         self.gemms = Some(std::sync::Arc::clone(log));
+        self
+    }
+
+    /// Logs the output buffer addresses of every destination-batch input into
+    /// `log`, so a test can prove a factorization wrote its published storage.
+    fn recording_destinations(
+        mut self,
+        log: &std::sync::Arc<std::sync::Mutex<Vec<Vec<std::ops::Range<usize>>>>>,
+    ) -> Self {
+        self.destinations = Some(std::sync::Arc::clone(log));
         self
     }
 
@@ -375,6 +388,10 @@ impl DenseExecutor for SpyExecutor {
                 .factorize_batch_into(engine, op, inputs, dests, sink);
         }
         for (index, (input, dest)) in inputs.iter().zip(dests.iter_mut()).enumerate() {
+            if let Some(log) = &self.destinations {
+                let spans = dest.outputs_mut().iter().flatten().map(spy_write_span).collect();
+                log.lock().unwrap().push(spans);
+            }
             let outcome = match self.enter(Kernel::of_factorization(op)) {
                 Err(error) => Err(FactorFailure::Solver(error)),
                 Ok(()) => {
