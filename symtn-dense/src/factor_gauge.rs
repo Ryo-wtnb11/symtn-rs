@@ -174,13 +174,22 @@ pub(crate) enum Sweep<'s, 'e> {
 impl Sweep<'_, '_> {
     /// The workers a sweep over `entries` scaled entries of `T` takes: the
     /// token's width rule over that work in the engine's work model.
-    fn width<T: GaugeScalar>(&self, entries: usize) -> usize {
+    pub(crate) fn width<T: GaugeScalar>(&self, entries: usize) -> usize {
         match self {
             #[cfg(feature = "tenferro")]
             Sweep::Team(exec) => {
                 let work = entries as f64 * T::MULTIPLIES;
                 let model = &exec.batch_policy().model;
-                exec.width_for(crate::block_kernel::driver::work_model_ns(model, work), 1)
+                let width =
+                    exec.width_for(crate::block_kernel::driver::work_model_ns(model, work), 1);
+                #[cfg(test)]
+                crate::probe::decision(|| {
+                    format!(
+                        "gauge budget={} entries={entries} work={work:?} width={width}",
+                        exec.budget()
+                    )
+                });
+                width
             }
             _ => {
                 let _ = entries;

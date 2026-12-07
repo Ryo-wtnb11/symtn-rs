@@ -411,11 +411,14 @@ impl RoleKind {
     /// widen it on any token, so its plan would only cost retained bytes and
     /// a width search per replay.
     fn is_planned(self, fused: &FusedLayoutScratch) -> bool {
-        matches!(self, Self::Single { .. } | Self::Scatter)
+        let planned = matches!(self, Self::Single { .. } | Self::Scatter)
             && fused.dims().len() <= strided_kernel::RAW_FUSED_RANK_LIMIT
             && !strided_kernel::execution::KernelClass::Copy
                 .estimate(fused.dims().iter().product())
-                .is_zero()
+                .is_zero();
+        #[cfg(test)]
+        crate::probe::decision(|| format!("is_planned dims={:?} planned={planned}", fused.dims()));
+        planned
     }
 }
 

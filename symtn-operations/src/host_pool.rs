@@ -181,7 +181,7 @@ fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
     {
         use core::num::NonZeroUsize;
         use tenferro_cpu::threadteam::{pays_at, width_for_by, DispatchKind};
-        tenferro_cpu::with_cpu_engine(engine, |cpu| {
+        let forks = tenferro_cpu::with_cpu_engine(engine, |cpu| {
             let Some(budget) = NonZeroUsize::new(cpu.num_threads()) else {
                 return false;
             };
@@ -198,7 +198,10 @@ fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
                 .min(elements)
                 >= 2
         })
-        .unwrap_or(false)
+        .unwrap_or(false);
+        #[cfg(test)]
+        crate::probe::decision(|| format!("vector_forks elements={elements} forks={forks}"));
+        forks
     }
     #[cfg(not(feature = "tenferro"))]
     {

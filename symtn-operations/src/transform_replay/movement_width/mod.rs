@@ -9,6 +9,8 @@ use symtn_dense::lanes;
 use tenferro_cpu::threadteam::HostClass;
 
 mod calibrate;
+#[cfg(all(test, feature = "tenferro"))]
+mod cost_decisions;
 #[cfg(test)]
 mod tests;
 
@@ -461,7 +463,17 @@ impl<'a> Pricing<'a> {
         replays_plans: bool,
         bound: usize,
     ) -> bool {
-        replays_plans && bound > 0 && self.budget > 1 && (!self.carries_team || keys.widens())
+        let widens =
+            replays_plans && bound > 0 && self.budget > 1 && (!self.carries_team || keys.widens());
+        #[cfg(test)]
+        crate::probe::decision(|| {
+            format!(
+                "pricing_widens budget={} team={} replays_plans={replays_plans} bound={bound} \
+                 widens={widens}",
+                self.budget, self.carries_team
+            )
+        });
+        widens
     }
 }
 
@@ -849,7 +861,7 @@ pub(super) fn fails_closed(pricing: &Pricing<'_>, constants: Option<&Constants>)
 /// A split's fork is priced by D_item and a leaf's planned-role fan-out by
 /// D_plan. Without calibrated constants every modeled phase runs serially.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
+pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
     pricing: &Pricing<'_>,
     constants: Option<&Constants>,
     jobs: usize,
@@ -882,6 +894,46 @@ pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -
         |q| constants.item_cost(q),
         |s| constants.plan_cost(s),
     )
+}
+
+#[cfg(not(test))]
+pub(super) use decide as width;
+
+/// [`decide`], its decision logged (`probe::decisions`).
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
+    pricing: &Pricing<'_>,
+    constants: Option<&Constants>,
+    jobs: usize,
+    working_set: u128,
+    traffic: u128,
+    elements: impl FnOnce() -> [f64; CLASSES],
+    admits: impl Fn(usize, usize) -> bool,
+    prepare: impl Fn(&Costs) -> F,
+) -> usize {
+    let width = decide::<D, F>(
+        pricing,
+        constants,
+        jobs,
+        working_set,
+        traffic,
+        elements,
+        admits,
+        prepare,
+    );
+    crate::probe::decision(|| {
+        format!(
+            "movement budget={} team={} strategy={:?} bytes={} calibrated={:?} jobs={jobs} \
+             working_set={working_set} traffic={traffic} width={width}",
+            pricing.budget,
+            pricing.carries_team,
+            pricing.strategy,
+            std::mem::size_of::<D>(),
+            constants.map(|constants| constants.calibrated),
+        )
+    });
+    width
 }
 
 #[allow(clippy::too_many_arguments)]

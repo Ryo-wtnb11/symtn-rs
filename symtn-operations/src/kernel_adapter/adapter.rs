@@ -144,6 +144,10 @@ pub(crate) mod sealed {
             elements: usize,
         ) -> bool {
             if exec.is_serial() {
+                #[cfg(test)]
+                crate::probe::decision(|| {
+                    format!("leaf_gate serial elements={elements} widens=false")
+                });
                 return false;
             }
             let (budget, team) = (exec.budget(), exec.carries_team());
@@ -173,7 +177,7 @@ pub(crate) mod sealed {
                     min_elements
                 }
             };
-            match min_elements {
+            let widens = match min_elements {
                 Some(min) if elements >= min => {
                     #[cfg(test)]
                     gate_counts::add(self.watched, |counts| counts.widths += 1);
@@ -181,7 +185,16 @@ pub(crate) mod sealed {
                         > 1
                 }
                 _ => false,
-            }
+            };
+            #[cfg(test)]
+            crate::probe::decision(|| {
+                format!(
+                    "leaf_gate budget={budget} team={team} bound={} elements={elements} \
+                     min_elements={min_elements:?} widens={widens}",
+                    self.bound
+                )
+            });
+            widens
         }
     }
 
@@ -290,10 +303,15 @@ pub(crate) mod sealed {
         #[cfg(feature = "tenferro")]
         pub(crate) fn admits(&self, budget: usize, elements: usize) -> bool {
             let estimate = execution::KernelClass::Copy.estimate(elements);
-            !estimate.is_zero()
+            let admits = !estimate.is_zero()
                 && self
                     .slot(budget)
-                    .is_some_and(|(cost, _)| tenferro_cpu::threadteam::pays_at(estimate, 1, *cost))
+                    .is_some_and(|(cost, _)| tenferro_cpu::threadteam::pays_at(estimate, 1, *cost));
+            #[cfg(test)]
+            crate::probe::decision(|| {
+                format!("gate_admits budget={budget} elements={elements} admits={admits}")
+            });
+            admits
         }
 
         /// Drops the prepared keys; the next token of the call prepares them
@@ -316,7 +334,7 @@ pub(crate) mod sealed {
         /// the call widens anything.
         #[cfg(feature = "tenferro")]
         pub(crate) fn widens(&self) -> bool {
-            self.budgets.len().checked_sub(1).is_some_and(|root| {
+            let widens = self.budgets.len().checked_sub(1).is_some_and(|root| {
                 self.slot(root).is_some_and(|(cost, _)| {
                     tenferro_cpu::threadteam::pays_at(
                         execution::KernelClass::Copy.estimate(self.bound),
@@ -324,7 +342,16 @@ pub(crate) mod sealed {
                         *cost,
                     )
                 })
-            })
+            });
+            #[cfg(test)]
+            crate::probe::decision(|| {
+                format!(
+                    "gate_widens root={:?} bound={} widens={widens}",
+                    self.budgets.len().checked_sub(1),
+                    self.bound
+                )
+            });
+            widens
         }
 
         /// Marks the keys as `gate`'s call's, for the gates shared from them.

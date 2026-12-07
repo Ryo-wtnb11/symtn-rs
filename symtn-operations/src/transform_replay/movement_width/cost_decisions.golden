@@ -1,0 +1,1800 @@
+# many-small view row=flat-1us budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=flat-1us budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=flat-1us budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=flat-1us budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=flat-1us budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=flat-1us budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=3
+# many-small view row=flat-1us budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=flat-1us budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=flat-1us budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=flat-1us budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=flat-1us budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=x86_64-avx512 budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=x86_64-avx512 budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=x86_64-avx512 budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=x86_64-avx512 budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=x86_64-avx512 budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=3
+# many-small view row=x86_64-avx512 budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=x86_64-avx512 budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=x86_64-avx512 budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=x86_64-avx512 budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=x86_64-avx512 budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=aarch64-apple budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=aarch64-apple budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=aarch64-apple budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small view row=aarch64-apple budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=2
+# many-small token row=aarch64-apple budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=3
+# many-small view row=aarch64-apple budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=12
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=16
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small view row=aarch64-apple budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small view row=aarch64-apple budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=32 working_set=8192 traffic=8192 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32768 traffic=32768 width=1
+# many-small token row=aarch64-apple budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# many-small token row=aarch64-apple budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=32 working_set=8192 traffic=8192 width=32
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32768 traffic=32768 width=4
+# few-skewed view row=flat-1us budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=flat-1us budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=flat-1us budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=flat-1us budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=flat-1us budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=flat-1us budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=flat-1us budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=flat-1us budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=flat-1us budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=flat-1us budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=flat-1us budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=3
+# few-skewed view row=flat-1us budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=flat-1us budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=flat-1us budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=flat-1us budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=x86_64-avx512 budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=x86_64-avx512 budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=x86_64-avx512 budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=x86_64-avx512 budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=x86_64-avx512 budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=x86_64-avx512 budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=x86_64-avx512 budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=x86_64-avx512 budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=x86_64-avx512 budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=x86_64-avx512 budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=3
+# few-skewed view row=x86_64-avx512 budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=x86_64-avx512 budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=x86_64-avx512 budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=x86_64-avx512 budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=aarch64-apple budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=aarch64-apple budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed view row=aarch64-apple budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=aarch64-apple budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=aarch64-apple budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=aarch64-apple budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=aarch64-apple budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=aarch64-apple budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed view row=aarch64-apple budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=2
+# few-skewed token row=aarch64-apple budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=3
+# few-skewed view row=aarch64-apple budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=2
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed view row=aarch64-apple budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=4 working_set=925024 traffic=925024 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3700096 traffic=3700096 width=1
+# few-skewed token row=aarch64-apple budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# few-skewed token row=aarch64-apple budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=4 working_set=925024 traffic=925024 width=4
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3700096 traffic=3700096 width=4
+# one-dominant view row=flat-1us budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=flat-1us budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=flat-1us budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=flat-1us budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=flat-1us budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=flat-1us budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=flat-1us budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=flat-1us budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=flat-1us budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=flat-1us budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=flat-1us budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=3
+# one-dominant view row=flat-1us budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=flat-1us budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=flat-1us budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=flat-1us budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=x86_64-avx512 budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=x86_64-avx512 budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=x86_64-avx512 budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=x86_64-avx512 budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=x86_64-avx512 budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=x86_64-avx512 budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=x86_64-avx512 budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=x86_64-avx512 budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=x86_64-avx512 budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=x86_64-avx512 budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=3
+# one-dominant view row=x86_64-avx512 budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=x86_64-avx512 budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=x86_64-avx512 budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=x86_64-avx512 budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=aarch64-apple budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=aarch64-apple budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant view row=aarch64-apple budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=aarch64-apple budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=aarch64-apple budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=aarch64-apple budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=aarch64-apple budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=aarch64-apple budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant view row=aarch64-apple budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=2
+# one-dominant token row=aarch64-apple budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=3
+# one-dominant view row=aarch64-apple budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=6
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant view row=aarch64-apple budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=32014336 traffic=32014336 width=1
+# one-dominant token row=aarch64-apple budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# one-dominant token row=aarch64-apple budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=8 working_set=8003584 traffic=8003584 width=8
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=32014336 traffic=32014336 width=4
+# planned view row=flat-1us budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=flat-1us budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=flat-1us budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=flat-1us budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=flat-1us budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=flat-1us budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=flat-1us budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=flat-1us budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=flat-1us budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=flat-1us budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=flat-1us budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=3
+# planned view row=flat-1us budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=flat-1us budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=flat-1us budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=flat-1us budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=x86_64-avx512 budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=x86_64-avx512 budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=x86_64-avx512 budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=x86_64-avx512 budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=x86_64-avx512 budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=x86_64-avx512 budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=x86_64-avx512 budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=x86_64-avx512 budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=x86_64-avx512 budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=x86_64-avx512 budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=3
+# planned view row=x86_64-avx512 budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=x86_64-avx512 budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=x86_64-avx512 budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=x86_64-avx512 budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=1 dispatch=Some(500.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=aarch64-apple budget=1 dispatch=Some(20000.0)
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=aarch64-apple budget=1 dispatch=None
+movement budget=1 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=1 Auto
+movement budget=1 team=false strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=1 Outer
+movement budget=1 team=false strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=1 team=false strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned view row=aarch64-apple budget=2 dispatch=Some(500.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=aarch64-apple budget=2 dispatch=Some(20000.0)
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=aarch64-apple budget=2 dispatch=None
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=2 Auto
+movement budget=2 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=2 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=aarch64-apple budget=2 Outer
+movement budget=2 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=2
+movement budget=2 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=aarch64-apple budget=3 dispatch=Some(500.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=aarch64-apple budget=3 dispatch=Some(20000.0)
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned view row=aarch64-apple budget=3 dispatch=None
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=3 Auto
+movement budget=3 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=3 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=2
+# planned token row=aarch64-apple budget=3 Outer
+movement budget=3 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=3 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=3
+# planned view row=aarch64-apple budget=4 dispatch=Some(500.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=4 dispatch=Some(20000.0)
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=4 dispatch=None
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=4 Auto
+movement budget=4 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=4 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=4 Outer
+movement budget=4 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=4 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=6 dispatch=Some(500.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=6 dispatch=Some(20000.0)
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=6 dispatch=None
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=6 Auto
+movement budget=6 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=6 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=6 Outer
+movement budget=6 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=6 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=8 dispatch=Some(500.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=8 dispatch=Some(20000.0)
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=8 dispatch=None
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=8 Auto
+movement budget=8 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=8 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=8 Outer
+movement budget=8 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=8 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=12 dispatch=Some(500.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=12 dispatch=Some(20000.0)
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=12 dispatch=None
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=12 Auto
+movement budget=12 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=12 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=12 Outer
+movement budget=12 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=12 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=16 dispatch=Some(500.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=16 dispatch=Some(20000.0)
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=16 dispatch=None
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=16 Auto
+movement budget=16 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=4
+movement budget=16 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=16 Outer
+movement budget=16 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=16 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=48 dispatch=Some(500.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=48 dispatch=Some(20000.0)
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=48 dispatch=None
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=48 Auto
+movement budget=48 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=48 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=48 Outer
+movement budget=48 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=48 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=64 dispatch=Some(500.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=64 dispatch=Some(20000.0)
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned view row=aarch64-apple budget=64 dispatch=None
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(false) jobs=5 working_set=912000 traffic=912000 width=1
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(false) jobs=4 working_set=3648000 traffic=3648000 width=1
+# planned token row=aarch64-apple budget=64 Auto
+movement budget=64 team=true strategy=Auto bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=3
+movement budget=64 team=true strategy=Auto bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4
+# planned token row=aarch64-apple budget=64 Outer
+movement budget=64 team=true strategy=Outer bytes=8 calibrated=Some(true) jobs=5 working_set=912000 traffic=912000 width=5
+movement budget=64 team=true strategy=Outer bytes=16 calibrated=Some(true) jobs=4 working_set=3648000 traffic=3648000 width=4

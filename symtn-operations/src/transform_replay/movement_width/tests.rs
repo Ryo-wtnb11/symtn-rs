@@ -442,7 +442,7 @@ fn job_roles(job: &Job) -> Planned {
     roles
 }
 
-fn compiled_jobs(jobs: &[Job]) -> Summary {
+pub(super) fn compiled_jobs(jobs: &[Job]) -> Summary {
     let mut phase = Summary::default();
     for job in jobs {
         for (count, other) in phase.counts.iter_mut().zip(job.counts) {
@@ -458,7 +458,7 @@ fn compiled_jobs(jobs: &[Job]) -> Summary {
     phase
 }
 
-fn uniform_job(items: u64, elements: u64, runs: u64, planned: bool) -> Job {
+pub(super) fn uniform_job(items: u64, elements: u64, runs: u64, planned: bool) -> Job {
     let mut counts = [Counts::default(); CLASSES];
     counts[0] = Counts {
         items,

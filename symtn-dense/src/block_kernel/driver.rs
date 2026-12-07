@@ -18,6 +18,8 @@ use std::time::Duration;
 use tcontract_exec::{BatchQuery, Exec, WorkModel};
 use tenferro_cpu::CpuEngine;
 
+#[cfg(test)]
+use crate::lanes::STAGES;
 use crate::lanes::{self, Grant, GrantKey, JobModel, LaneAllocationCache, LaneTables};
 use crate::tenferro_adapter::tenferro_error;
 use crate::DenseError;
@@ -282,7 +284,68 @@ pub(crate) fn place<B: BlockOp>(
         cache,
         tables,
     );
+    #[cfg(test)]
+    crate::probe::decision(|| placement_line(exec, op, jobs, &times, mean_work, modeled, tables));
     tables.keep_times(times);
+}
+
+/// [`place`]'s decision: its inputs, each modeled block's stage widths at
+/// every lane width up to the budget (the first width's, then runs of equal
+/// steps; a block of an earlier block's grant key and time refers to it)
+/// with its time on the whole budget, and the lanes (share, blocks).
+#[cfg(test)]
+fn placement_line<B: BlockOp>(
+    exec: &Exec<'_>,
+    op: &B,
+    jobs: &[B::Job],
+    times: &[Duration],
+    mean_work: f64,
+    modeled: bool,
+    tables: &LaneTables,
+) -> String {
+    use std::fmt::Write;
+    let budget = exec.budget();
+    let nanos: Vec<_> = times.iter().map(Duration::as_nanos).collect();
+    let mut line = format!(
+        "place kind={:?} budget={budget} strategy={:?} mean_work={mean_work:?} times={nanos:?}",
+        B::KIND,
+        exec.batch_policy().strategy,
+    );
+    if modeled {
+        let mut row = vec![lanes::single(1); budget];
+        let mut scratch = Vec::new();
+        let mut seen: Vec<(GrantKey, Duration)> = Vec::new();
+        for (j, job) in jobs.iter().enumerate() {
+            let key = (op.grant_key(j, job), times[j]);
+            if let Some(i) = seen.iter().position(|&seen| seen == key) {
+                let _ = write!(line, " g{j}=@{i}");
+                seen.push(key);
+                continue;
+            }
+            seen.push(key);
+            op.grant_row(j, job, exec, times[j], &mut row, &mut scratch);
+            let _ = write!(line, " g{j}={:?}", row[0]);
+            let mut runs: Vec<([isize; STAGES], usize)> = Vec::new();
+            for w in 1..budget {
+                let step = std::array::from_fn(|s| row[w][s] as isize - row[w - 1][s] as isize);
+                match runs.last_mut() {
+                    Some((last, count)) if *last == step => *count += 1,
+                    _ => runs.push((step, 1)),
+                }
+            }
+            for (step, count) in runs {
+                let _ = write!(line, "{step:?}x{count}");
+            }
+            let item = op.item(j, job, exec, times[j], row[budget - 1]);
+            let _ = write!(line, " item{j}={}", item.as_nanos());
+        }
+    }
+    let placement = tables.placement();
+    let lanes: Vec<_> = (0..placement.lanes())
+        .map(|l| (placement.share(l), placement.jobs(l)))
+        .collect();
+    let _ = write!(line, " lanes={lanes:?}");
+    line
 }
 
 /// A kernel's blocks as the placement's [`JobModel`].
@@ -330,6 +393,16 @@ fn on_lanes<B: BlockOp>(
         };
         let share = lanes::slots(exec, &[serial], || {
             exec.batch_decision(&BatchQuery::new(1, work))
+        });
+        #[cfg(test)]
+        crate::probe::decision(|| {
+            format!(
+                "one_job kind={:?} budget={} strategy={:?} work={work:?} serial={} share={share}",
+                B::KIND,
+                exec.budget(),
+                exec.batch_policy().strategy,
+                serial.as_nanos(),
+            )
         });
         if share > exec.budget() {
             return Err(tenferro_tensor::Error::backend_source(
