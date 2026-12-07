@@ -1,5 +1,5 @@
 pub(super) use super::scripted_executor::{
-    Action, BatchSink, Call, Counts, Observer, Op, Reply, Script, ScriptedExecutor,
+    Action, Call, Counts, Observer, Op, Reply, Script, ScriptedExecutor,
 };
 use super::*;
 
@@ -8,7 +8,7 @@ use super::*;
 // inspects. Entries left at `Action::Default` run the trait's default body,
 // as the hand-written doubles did for every method they did not override.
 
-const SVD_AND_INTO: &[Op] = &[Op::Svd, Op::SvdInto];
+const SVD_AND_INTO: &[Op] = &[Op::Svd, Op::SvdInto, Op::SvdFullOwned];
 const REQUIRED_EXCEPT_EIGH: &[Op] = &[Op::Svd, Op::Qr, Op::DotGeneral];
 
 fn injected(label: &'static str, message: &'static str) -> Reply {
@@ -117,11 +117,9 @@ pub(super) struct DenseReadView {
     pub(super) offset: usize,
 }
 
-/// Owned compact EIGH only: `eigh_into` fails; records the owned vectors.
+/// Owned compact EIGH only: `eigh_into` fails.
 #[derive(Default)]
-pub(super) struct RejectEighInto {
-    pub(super) vector_ptrs: Vec<usize>,
-}
+pub(super) struct RejectEighInto;
 
 impl Observer for RejectEighInto {
     fn script(script: &mut Script) {
@@ -133,12 +131,6 @@ impl Observer for RejectEighInto {
                 "eigh_into",
                 "direct compact EIGH must not use eigh_into",
             );
-    }
-
-    fn outputs(&mut self, op: Op, outputs: &[DenseTensor]) {
-        if op == Op::Eigh {
-            self.vector_ptrs.push(dense_tensor_pointer(&outputs[1]));
-        }
     }
 }
 
@@ -251,7 +243,10 @@ pub(super) struct FailSecondSvd;
 impl Observer for FailSecondSvd {
     fn script(script: &mut Script) {
         script
-            .set_all(&[Op::Svd, Op::SvdInto, Op::Qr], Action::Forward)
+            .set_all(
+                &[Op::Svd, Op::SvdInto, Op::SvdFullOwned, Op::Qr],
+                Action::Forward,
+            )
             .set(Op::Eigh, Action::Panic("test only exercises SVD"))
             .set(Op::DotGeneral, Action::Panic("test only exercises SVD"))
             .fail(
@@ -425,31 +420,11 @@ impl Observer for EighCallSpy {
     }
 }
 
-/// The compiled default provider, so every feature set exercises the direct
-/// full-SVD path it actually ships; `None` only where no provider has one.
-fn native_full_svd_executor() -> Option<symtn_dense::DefaultDenseExecutor> {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let mut executor = symtn_dense::DefaultDenseExecutor::new();
-    if executor.supports_svd_full() {
-        return Some(executor);
-    }
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(vec![1.0]), 1, 1),
-        Err(DenseError::Unsupported {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    None
-}
-
 /// Native full SVD only: no compact SVD, completion QR, EIGH or GEMM.
 pub(super) struct NativeFullSvdSpy;
 
 fn script_native_full_svd(script: &mut Script, svd: &'static str, qr: &'static str) {
-    script.supports_svd_full = true;
     script
-        .set(Op::SvdFullOwned, Action::Forward)
         .set(Op::Svd, Action::Panic(svd))
         .set(Op::Qr, Action::Panic(qr))
         .set(Op::Eigh, Action::Panic("test only exercises full SVD"))
@@ -471,7 +446,7 @@ impl Observer for NativeFullSvdSpy {
 
 impl NativeFullSvdSpy {
     pub(super) fn new() -> Option<ScriptedExecutor<Self>> {
-        native_full_svd_executor().map(|inner| ScriptedExecutor::with_inner(inner, Self))
+        Some(ScriptedExecutor::new(Self))
     }
 }
 
@@ -486,7 +461,7 @@ impl Observer for FailSecondOwnedFullSvd {
             "claimed native full SVD must not use completion",
         );
         script.fail(
-            &[Op::SvdFullOwned],
+            &[Op::SvdFullOwned, Op::SvdInto],
             Some(2),
             "svd_full_owned",
             "injected second-sector failure",
@@ -496,11 +471,12 @@ impl Observer for FailSecondOwnedFullSvd {
 
 impl FailSecondOwnedFullSvd {
     pub(super) fn new() -> Option<ScriptedExecutor<Self>> {
-        native_full_svd_executor().map(|inner| ScriptedExecutor::with_inner(inner, Self))
+        Some(ScriptedExecutor::new(Self))
     }
 }
 
-/// EIGH only; records the raw eigenvalues it returns.
+/// EIGH only, as one forwarded destination batch; records the raw
+/// eigenvalues each destination receives.
 #[derive(Default)]
 pub(super) struct RecordingEigh {
     pub(super) raw_values: Vec<Vec<f64>>,
@@ -513,14 +489,22 @@ impl Observer for RecordingEigh {
                 REQUIRED_EXCEPT_EIGH,
                 Action::Panic("test only exercises EIGH"),
             )
-            .set(Op::Eigh, Action::Forward);
+            .set(Op::FactorizeBatchInto, Action::Forward);
     }
 
-    fn outputs(&mut self, op: Op, outputs: &[DenseTensor]) {
-        if op == Op::Eigh {
+    fn batch_into_outcome(
+        &mut self,
+        index: usize,
+        dest: &mut symtn_dense::FactorDest<'_>,
+        outcome: Result<(), symtn_dense::FactorFailure>,
+        sink: &mut super::scripted_executor::BatchIntoSink<'_>,
+    ) -> Result<(), DenseError> {
+        if let Some(DenseWrite::F64(values)) = &dest.outputs_mut()[0] {
+            let len = values.shape().iter().product::<usize>();
             self.raw_values
-                .push(outputs[0].as_f64_slice().unwrap().to_vec());
+                .push(values.data()[values.offset()..][..len].to_vec());
         }
+        sink(index, dest, outcome)
     }
 }
 
@@ -854,22 +838,6 @@ where
     BoundDynamicFusionMapSpace::bind_generic(admitted.space().clone(), Arc::clone(spy)).unwrap()
 }
 
-#[test]
-fn scripted_default_eig_vals_reaches_the_forwarded_eig() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: the trait's default `eig_vals` calls `eig`; with `EigVals` at
-    // `Default` and `Eig` at `Forward`, the scripted executor routes it back
-    // through its own `eig`, so the values come from the wrapped backend and
-    // both entries are counted (as the hand-written doubles did).
-    let mut dense = ScriptedExecutor::<CountingDense>::default();
-    let data = [2.0_f64, 0.0, 0.0, -1.0];
-    let input = DenseRead::F64(symtn_dense::DenseView::new(&data, &[2, 2], &[1, 2], 0).unwrap());
-    let values = dense.eig_vals(engine, input).unwrap();
-    assert_eq!(values.shape(), [2]);
-    assert_eq!(dense.counts().eig_vals, 1);
-    assert_eq!(dense.counts().eig, 1);
-}
-
 /// Full SVD through the executor's own destination batch only: forwards
 /// `factorize_batch_into` and records each delivered destination's
 /// placement and output shapes; every per-matrix entry panics.
@@ -907,36 +875,6 @@ impl Observer for FullSvdBatchSpy {
             .collect();
         self.delivered.push((dest.placement(), shapes));
         sink(index, dest, outcome)
-    }
-}
-
-/// No native full SVD; its destination `svd_into` fails while the owned
-/// `svd` works.
-#[derive(Default)]
-pub(super) struct FailingSvdInto;
-
-impl Observer for FailingSvdInto {
-    fn script(script: &mut Script) {
-        script.set(Op::Svd, Action::Forward).fail(
-            &[Op::SvdInto],
-            None,
-            "svd_into",
-            "injected destination SVD failure",
-        );
-    }
-}
-
-/// No native full SVD; its destination `svd_into` works while the owned
-/// `svd` must not be called.
-#[derive(Default)]
-pub(super) struct DestinationSvdOnly;
-
-impl Observer for DestinationSvdOnly {
-    fn script(script: &mut Script) {
-        script.set(Op::SvdInto, Action::Forward).set(
-            Op::Svd,
-            Action::Panic("full SVD completion must use svd_into"),
-        );
     }
 }
 

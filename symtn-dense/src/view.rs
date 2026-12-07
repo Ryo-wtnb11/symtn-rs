@@ -194,6 +194,7 @@ pub enum DenseWrite<'a> {
 impl DenseWrite<'_> {
     /// The same view for a shorter borrow, so an entry taking a
     /// `DenseWrite` by value can be called on a slot the caller keeps.
+    #[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
     pub(crate) fn reborrow(&mut self) -> DenseWrite<'_> {
         fn view<'b, T>(view: &'b mut DenseViewMut<'_, T>) -> DenseViewMut<'b, T> {
             DenseViewMut {

@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(feature = "tenferro")]
 #[test]
-fn default_executor_matmul_into_matches_tensorkit_recoupling_view_for_all_gemm_dtypes() {
+fn default_executor_matmul_dot_matches_tensorkit_recoupling_view_for_all_gemm_dtypes() {
     let engine = &mut CpuEngine::serial();
     let lhs_shape = [2, 3];
     let lhs_strides = [1, 2];
@@ -18,13 +18,14 @@ fn default_executor_matmul_into_matches_tensorkit_recoupling_view_for_all_gemm_d
     let u_f32 = vec![10.0_f32, 100.0, 1000.0, 20.0, 200.0, 2000.0];
     let mut out_f32 = vec![-1.0_f32; 8];
     executor
-        .matmul_into(
+        .dot_general_into(
             engine,
             DenseWrite::F32(
                 DenseViewMut::new(&mut out_f32, &out_shape, &out_strides, out_offset).unwrap(),
             ),
             DenseRead::F32(DenseView::new(&lhs_f32, &lhs_shape, &lhs_strides, 0).unwrap()),
             DenseRead::F32(DenseView::new(&u_f32, &rhs_shape, &rhs_strides, 0).unwrap()),
+            &DenseDotConfig::matmul(),
         )
         .unwrap();
     assert_eq!(
@@ -36,13 +37,14 @@ fn default_executor_matmul_into_matches_tensorkit_recoupling_view_for_all_gemm_d
     let u_f64 = vec![10.0_f64, 100.0, 1000.0, 20.0, 200.0, 2000.0];
     let mut out_f64 = vec![-1.0_f64; 8];
     executor
-        .matmul_into(
+        .dot_general_into(
             engine,
             DenseWrite::F64(
                 DenseViewMut::new(&mut out_f64, &out_shape, &out_strides, out_offset).unwrap(),
             ),
             DenseRead::F64(DenseView::new(&lhs_f64, &lhs_shape, &lhs_strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&u_f64, &rhs_shape, &rhs_strides, 0).unwrap()),
+            &DenseDotConfig::matmul(),
         )
         .unwrap();
     assert_eq!(
@@ -60,13 +62,14 @@ fn default_executor_matmul_into_matches_tensorkit_recoupling_view_for_all_gemm_d
         .collect::<Vec<_>>();
     let mut out_c32 = vec![Complex32::new(-1.0, -2.0); 8];
     executor
-        .matmul_into(
+        .dot_general_into(
             engine,
             DenseWrite::C32(
                 DenseViewMut::new(&mut out_c32, &out_shape, &out_strides, out_offset).unwrap(),
             ),
             DenseRead::C32(DenseView::new(&lhs_c32, &lhs_shape, &lhs_strides, 0).unwrap()),
             DenseRead::C32(DenseView::new(&u_c32, &rhs_shape, &rhs_strides, 0).unwrap()),
+            &DenseDotConfig::matmul(),
         )
         .unwrap();
     assert_eq!(
@@ -93,13 +96,14 @@ fn default_executor_matmul_into_matches_tensorkit_recoupling_view_for_all_gemm_d
         .collect::<Vec<_>>();
     let mut out_c64 = vec![Complex64::new(-1.0, -2.0); 8];
     executor
-        .matmul_into(
+        .dot_general_into(
             engine,
             DenseWrite::C64(
                 DenseViewMut::new(&mut out_c64, &out_shape, &out_strides, out_offset).unwrap(),
             ),
             DenseRead::C64(DenseView::new(&lhs_c64, &lhs_shape, &lhs_strides, 0).unwrap()),
             DenseRead::C64(DenseView::new(&u_c64, &rhs_shape, &rhs_strides, 0).unwrap()),
+            &DenseDotConfig::matmul(),
         )
         .unwrap();
     assert_eq!(
@@ -157,6 +161,7 @@ fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
             DenseRead::F64(DenseView::new(&rhs, &flat_shape, &flat_strides, 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -200,6 +205,7 @@ fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
             DenseRead::F32(DenseView::new(&rhs_f32, &flat_shape, &flat_strides, 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::F32(1.0),
             DenseScalar::F32(0.0),
         )
@@ -239,6 +245,7 @@ fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
             DenseRead::C32(DenseView::new(&rhs_c32, &flat_shape, &flat_strides, 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::C32(Complex32::new(1.0, 0.0)),
             DenseScalar::C32(Complex32::new(0.0, 0.0)),
         )
@@ -278,6 +285,7 @@ fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
             DenseRead::C64(DenseView::new(&rhs_c64, &flat_shape, &flat_strides, 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::C64(Complex64::new(1.0, 0.0)),
             DenseScalar::C64(Complex64::new(0.0, 0.0)),
         )
@@ -372,6 +380,7 @@ fn default_executor_bundles_short_runs_into_one_seam_dispatch() {
             DenseRead::F64(DenseView::new(&rhs, &flat_shape, &flat_strides, 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -425,12 +434,13 @@ fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
     let strides = [2, 1];
     let mut executor = DefaultDenseExecutor::new();
 
-    let outputs = executor
-        .qr(
-            engine,
-            DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Qr,
+        DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F32);
     let recon = matmul_f32(
         outputs[0].as_f32_slice().unwrap(),
@@ -444,12 +454,13 @@ fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
         assert_f32_close(*actual, *expected, 1.0e-5);
     }
 
-    let outputs = executor
-        .qr(
-            engine,
-            DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Qr,
+        DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F64);
     let recon = matmul_f64(
         outputs[0].as_f64_slice().unwrap(),
@@ -463,12 +474,13 @@ fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
         assert_f64_close(*actual, *expected, 1.0e-9);
     }
 
-    let outputs = executor
-        .qr(
-            engine,
-            DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Qr,
+        DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::C32);
     let recon = matmul_c32(
         outputs[0].as_c32_slice().unwrap(),
@@ -482,12 +494,13 @@ fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
         assert_c32_close(*actual, *expected, 1.0e-5);
     }
 
-    let outputs = executor
-        .qr(
-            engine,
-            DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Qr,
+        DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::C64);
     let recon = matmul_c64(
         outputs[0].as_c64_slice().unwrap(),
@@ -523,12 +536,13 @@ fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
     let strides = [2, 1];
     let mut executor = DefaultDenseExecutor::new();
 
-    let outputs = executor
-        .eigh(
-            engine,
-            DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F32);
     assert_eq!(outputs[1].dtype(), DenseDType::F32);
     let values = outputs[0].as_f32_slice().unwrap();
@@ -545,12 +559,13 @@ fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
         assert_f32_close(*actual, *expected, 1.0e-5);
     }
 
-    let outputs = executor
-        .eigh(
-            engine,
-            DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F64);
     assert_eq!(outputs[1].dtype(), DenseDType::F64);
     let values = outputs[0].as_f64_slice().unwrap();
@@ -567,12 +582,13 @@ fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
         assert_f64_close(*actual, *expected, 1.0e-10);
     }
 
-    let outputs = executor
-        .eigh(
-            engine,
-            DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F32);
     assert_eq!(outputs[1].dtype(), DenseDType::C32);
     let values = outputs[0].as_f32_slice().unwrap();
@@ -589,12 +605,13 @@ fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
         assert_c32_close(*actual, *expected, 1.0e-5);
     }
 
-    let outputs = executor
-        .eigh(
-            engine,
-            DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let outputs = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Eigh,
+        DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(outputs[0].dtype(), DenseDType::F64);
     assert_eq!(outputs[1].dtype(), DenseDType::C64);
     let values = outputs[0].as_f64_slice().unwrap();
@@ -651,7 +668,7 @@ fn default_executor_svd_accepts_all_supported_linalg_dtypes() {
             DenseDType::C64,
         ),
     ] {
-        let outputs = executor.svd(engine, input).unwrap();
+        let outputs = factor_one(&mut executor, engine, DenseFactorization::Svd, input).unwrap();
         assert_eq!(outputs[0].dtype(), dtype);
         assert!(matches!(
             (dtype, outputs[1].dtype()),
@@ -665,140 +682,6 @@ fn default_executor_svd_accepts_all_supported_linalg_dtypes() {
 }
 #[cfg(feature = "tenferro")]
 #[test]
-fn default_executor_svd_into_writes_strided_destination_views() {
-    let engine = &mut CpuEngine::serial();
-    let data = [1.0_f64, -2.0, 0.5, 4.0];
-    let input_shape = [2, 2];
-    let input_strides = [1, 2];
-    let input = DenseRead::F64(DenseView::new(&data, &input_shape, &input_strides, 0).unwrap());
-
-    let mut executor = DefaultDenseExecutor::new();
-    let expected = executor.svd(engine, input).unwrap();
-
-    let mut u = vec![-99.0; 8];
-    let mut s = vec![-99.0; 4];
-    let mut vt = vec![-99.0; 8];
-    let matrix_shape = [2, 2];
-    let matrix_strides = [1, 3];
-    let s_shape = [2];
-    let s_strides = [2];
-    executor
-        .svd_into(
-            engine,
-            input,
-            DenseWrite::F64(DenseViewMut::new(&mut u, &matrix_shape, &matrix_strides, 1).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut s, &s_shape, &s_strides, 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut vt, &matrix_shape, &matrix_strides, 1).unwrap()),
-        )
-        .unwrap();
-
-    let expected_u = expected[0].as_f64_slice().unwrap();
-    let expected_s = expected[1].as_f64_slice().unwrap();
-    let expected_vt = expected[2].as_f64_slice().unwrap();
-    for col in 0..2 {
-        for row in 0..2 {
-            assert_f64_close(u[1 + row + 3 * col], expected_u[row + 2 * col], 1e-12);
-            assert_f64_close(vt[1 + row + 3 * col], expected_vt[row + 2 * col], 1e-12);
-        }
-    }
-    for index in 0..2 {
-        assert_f64_close(s[2 * index], expected_s[index], 1e-12);
-    }
-}
-#[cfg(feature = "tenferro")]
-#[test]
-fn default_executor_qr_into_writes_strided_destination_views() {
-    let engine = &mut CpuEngine::serial();
-    let data = [
-        Complex64::new(1.0, 0.5),
-        Complex64::new(-2.0, 1.0),
-        Complex64::new(0.5, -0.25),
-        Complex64::new(4.0, 1.5),
-    ];
-    let input_shape = [2, 2];
-    let input_strides = [1, 2];
-    let input = DenseRead::C64(DenseView::new(&data, &input_shape, &input_strides, 0).unwrap());
-
-    let mut executor = DefaultDenseExecutor::new();
-    let expected = executor.qr(engine, input).unwrap();
-
-    let sentinel = Complex64::new(-99.0, 0.0);
-    let mut q = vec![sentinel; 8];
-    let mut r = vec![sentinel; 8];
-    let matrix_shape = [2, 2];
-    let matrix_strides = [1, 3];
-    executor
-        .qr_into(
-            engine,
-            input,
-            DenseWrite::C64(DenseViewMut::new(&mut q, &matrix_shape, &matrix_strides, 1).unwrap()),
-            DenseWrite::C64(DenseViewMut::new(&mut r, &matrix_shape, &matrix_strides, 1).unwrap()),
-        )
-        .unwrap();
-
-    let expected_q = expected[0].as_c64_slice().unwrap();
-    let expected_r = expected[1].as_c64_slice().unwrap();
-    for col in 0..2 {
-        for row in 0..2 {
-            assert_c64_close(q[1 + row + 3 * col], expected_q[row + 2 * col], 1e-12);
-            assert_c64_close(r[1 + row + 3 * col], expected_r[row + 2 * col], 1e-12);
-        }
-    }
-}
-#[cfg(feature = "tenferro")]
-#[test]
-fn default_executor_eigh_into_writes_strided_destination_views() {
-    let engine = &mut CpuEngine::serial();
-    let data = [
-        Complex64::new(4.0, 0.0),
-        Complex64::new(1.0, 0.5),
-        Complex64::new(1.0, -0.5),
-        Complex64::new(3.0, 0.0),
-    ];
-    let input_shape = [2, 2];
-    let input_strides = [1, 2];
-    let input = DenseRead::C64(DenseView::new(&data, &input_shape, &input_strides, 0).unwrap());
-
-    let mut executor = DefaultDenseExecutor::new();
-    let expected = executor.eigh(engine, input).unwrap();
-
-    let mut values = vec![-99.0; 4];
-    let sentinel = Complex64::new(-99.0, 0.0);
-    let mut vectors = vec![sentinel; 8];
-    let values_shape = [2];
-    let values_strides = [2];
-    let matrix_shape = [2, 2];
-    let matrix_strides = [1, 3];
-    executor
-        .eigh_into(
-            engine,
-            input,
-            DenseWrite::F64(
-                DenseViewMut::new(&mut values, &values_shape, &values_strides, 1).unwrap(),
-            ),
-            DenseWrite::C64(
-                DenseViewMut::new(&mut vectors, &matrix_shape, &matrix_strides, 1).unwrap(),
-            ),
-        )
-        .unwrap();
-
-    let expected_values = expected[0].as_f64_slice().unwrap();
-    let expected_vectors = expected[1].as_c64_slice().unwrap();
-    for index in 0..2 {
-        assert_f64_close(values[1 + 2 * index], expected_values[index], 1e-12);
-    }
-    for col in 0..2 {
-        for row in 0..2 {
-            assert_c64_close(
-                vectors[1 + row + 3 * col],
-                expected_vectors[row + 2 * col],
-                1e-12,
-            );
-        }
-    }
-}
-#[cfg(feature = "tenferro")]
-#[test]
 fn default_executor_rejects_integer_linalg_view() {
     let engine = &mut CpuEngine::serial();
     let data = [1_i32, 0, 0, 1];
@@ -807,7 +690,13 @@ fn default_executor_rejects_integer_linalg_view() {
     let view = DenseView::new(&data, &shape, &strides, 0).unwrap();
 
     let mut executor = DefaultDenseExecutor::new();
-    let err = executor.qr(engine, DenseRead::I32(view)).unwrap_err();
+    let err = factor_one(
+        &mut executor,
+        engine,
+        DenseFactorization::Qr,
+        DenseRead::I32(view),
+    )
+    .unwrap_err();
 
     assert!(matches!(
         err,
@@ -816,292 +705,6 @@ fn default_executor_rejects_integer_linalg_view() {
             ref message,
         } if message.contains("does not support dtype I32")
     ));
-}
-struct FullOnly(DefaultDenseExecutor);
-impl DenseExecutor for FullOnly {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
-    }
-
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eig(engine, input)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.0.dot_general_into(engine, output, lhs, rhs, config)
-    }
-}
-#[test]
-fn owned_full_svd_default_is_explicitly_unsupported() {
-    let engine = &mut CpuEngine::serial();
-    let mut executor = FullOnly(DefaultDenseExecutor::new());
-
-    assert!(!executor.supports_svd_full());
-    let error = executor
-        .svd_full_owned(engine, DenseOwned::F64(vec![1.0]), 1, 1)
-        .unwrap_err();
-
-    assert!(matches!(
-        error,
-        DenseError::Unsupported {
-            op: "svd_full_owned",
-            ..
-        }
-    ));
-}
-/// Implements only the required trait methods, so the accumulate-form matmul
-/// falls through to the [`DenseExecutor`] default.
-#[derive(Default)]
-struct NoAxpby {
-    dot_calls: usize,
-}
-impl DenseExecutor for NoAxpby {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the accumulate-form matmul default never factorizes")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the accumulate-form matmul default never factorizes")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the accumulate-form matmul default never factorizes")
-    }
-
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.dot_calls += 1;
-        Ok(())
-    }
-}
-#[test]
-fn accumulate_form_matmul_default_overwrites_then_reports_unsupported() {
-    let engine = &mut CpuEngine::serial();
-    let mut executor = NoAxpby::default();
-    let lhs = [1.0_f64];
-    let rhs = [1.0_f64];
-    let mut output = [0.0_f64];
-    let shape = [1, 1];
-    let strides = [1, 1];
-
-    executor
-        .matmul_axpby_into(
-            engine,
-            DenseWrite::F64(DenseViewMut::new(&mut output, &shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&lhs, &shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&rhs, &shape, &strides, 0).unwrap()),
-            DenseScalar::F64(1.0),
-            DenseScalar::F64(0.0),
-        )
-        .unwrap();
-    assert_eq!(
-        executor.dot_calls, 1,
-        "alpha = 1, beta = 0 must delegate to matmul_into"
-    );
-
-    let error = executor
-        .matmul_axpby_into(
-            engine,
-            DenseWrite::F64(DenseViewMut::new(&mut output, &shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&lhs, &shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&rhs, &shape, &strides, 0).unwrap()),
-            DenseScalar::F64(1.0),
-            DenseScalar::F64(1.0),
-        )
-        .unwrap_err();
-    assert!(
-        matches!(
-            error,
-            DenseError::Unsupported {
-                op: "matmul_axpby_into",
-                ..
-            }
-        ),
-        "a missing accumulate-form capability must be Unsupported, got {error:?}"
-    );
-    assert_eq!(
-        executor.dot_calls, 1,
-        "the unsupported arm must not drive a kernel"
-    );
-}
-#[cfg(feature = "tenferro")]
-#[test]
-fn default_executor_advertises_native_owned_full_svd() {
-    assert!(DefaultDenseExecutor::new().supports_svd_full());
-}
-#[cfg(feature = "tenferro")]
-#[test]
-fn native_owned_full_svd_validates_overflow_length_then_zero_extent() {
-    let engine = &mut CpuEngine::serial();
-    let mut executor = DefaultDenseExecutor::new();
-    let inputs = crate::probe::record();
-
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(Vec::new()), usize::MAX, 2),
-        Err(DenseError::ElementCountOverflow)
-    ));
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(vec![1.0]), 2, 2),
-        Err(DenseError::ShapeMismatch {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(Vec::new()), 0, 2),
-        Err(DenseError::Unsupported {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(Vec::new()), 2, 0),
-        Err(DenseError::Unsupported {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(Vec::new()), 0, 0),
-        Err(DenseError::Unsupported {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    assert!(matches!(
-        executor.svd_full_owned(engine, DenseOwned::F64(vec![1.0]), 0, 2),
-        Err(DenseError::ShapeMismatch {
-            op: "svd_full_owned",
-            ..
-        })
-    ));
-    assert!(inputs.owned_full_svd_inputs().is_empty());
-}
-#[cfg(feature = "tenferro")]
-#[test]
-fn native_owned_full_svd_moves_each_dtype_input_buffer() {
-    let engine = &mut CpuEngine::serial();
-    let mut executor = DefaultDenseExecutor::new();
-    let inputs = crate::probe::record();
-    let mut expected = Vec::new();
-
-    let f32 = vec![1.0_f32, 3.0, 2.0, 4.0];
-    expected.push(f32.as_ptr() as usize);
-    assert_eq!(
-        executor
-            .svd_full_owned(engine, DenseOwned::F32(f32), 2, 2)
-            .unwrap()
-            .len(),
-        3
-    );
-    let f64 = vec![1.0_f64, 3.0, 2.0, 4.0];
-    expected.push(f64.as_ptr() as usize);
-    assert_eq!(
-        executor
-            .svd_full_owned(engine, DenseOwned::F64(f64), 2, 2)
-            .unwrap()
-            .len(),
-        3
-    );
-    let c32 = vec![Complex32::new(1.0, 1.0); 4];
-    expected.push(c32.as_ptr() as usize);
-    assert_eq!(
-        executor
-            .svd_full_owned(engine, DenseOwned::C32(c32), 2, 2)
-            .unwrap()
-            .len(),
-        3
-    );
-    let c64 = vec![Complex64::new(1.0, 1.0); 4];
-    expected.push(c64.as_ptr() as usize);
-    assert_eq!(
-        executor
-            .svd_full_owned(engine, DenseOwned::C64(c64), 2, 2)
-            .unwrap()
-            .len(),
-        3
-    );
-
-    assert_eq!(inputs.owned_full_svd_inputs(), expected);
-}
-#[test]
-fn solve_default_is_explicitly_unsupported_without_writing() {
-    let engine = &mut CpuEngine::serial();
-    // What: executors without solve capability reject the operation before
-    // publishing anything into the caller's destination.
-    let a = [1.0_f64];
-    let b = [2.0_f64];
-    let mut x = [37.0_f64];
-    let shape = [1, 1];
-    let strides = [1, 1];
-    let mut executor = FullOnly(DefaultDenseExecutor::new());
-
-    let error = executor
-        .solve_into(
-            engine,
-            DenseRead::F64(DenseView::new(&a, &shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&b, &shape, &strides, 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut x, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap_err();
-
-    assert!(matches!(
-        error,
-        DenseError::Unsupported {
-            op: "solve_into",
-            ..
-        }
-    ));
-    assert_eq!(x, [37.0]);
 }
 #[test]
 fn default_executor_solves_f64_from_and_into_strided_views() {
@@ -1126,11 +729,17 @@ fn default_executor_solves_f64_from_and_into_strided_views() {
     let mut executor = DefaultDenseExecutor::new();
 
     executor
-        .solve_into(
+        .solve_batch_into(
             engine,
-            DenseRead::F64(DenseView::new(&a, &shape, &a_strides, 1).unwrap()),
-            DenseRead::F64(DenseView::new(&b, &shape, &b_strides, 2).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut x, &shape, &x_strides, 0).unwrap()),
+            &[DenseRead::F64(
+                DenseView::new(&a, &shape, &a_strides, 1).unwrap(),
+            )],
+            &[DenseRead::F64(
+                DenseView::new(&b, &shape, &b_strides, 2).unwrap(),
+            )],
+            &mut [DenseWrite::F64(
+                DenseViewMut::new(&mut x, &shape, &x_strides, 0).unwrap(),
+            )],
         )
         .unwrap();
 
@@ -1157,11 +766,17 @@ fn default_executor_solves_c64_system() {
     let mut executor = DefaultDenseExecutor::new();
 
     executor
-        .solve_into(
+        .solve_batch_into(
             engine,
-            DenseRead::C64(DenseView::new(&a, &a_shape, &strides, 0).unwrap()),
-            DenseRead::C64(DenseView::new(&b, &b_shape, &strides, 0).unwrap()),
-            DenseWrite::C64(DenseViewMut::new(&mut x, &b_shape, &strides, 0).unwrap()),
+            &[DenseRead::C64(
+                DenseView::new(&a, &a_shape, &strides, 0).unwrap(),
+            )],
+            &[DenseRead::C64(
+                DenseView::new(&b, &b_shape, &strides, 0).unwrap(),
+            )],
+            &mut [DenseWrite::C64(
+                DenseViewMut::new(&mut x, &b_shape, &strides, 0).unwrap(),
+            )],
         )
         .unwrap();
 
@@ -1183,11 +798,17 @@ fn solve_validates_destination_before_singular_factorization() {
 
     let mut wrong_dtype = [Complex64::new(19.0, 23.0); 2];
     let error = executor
-        .solve_into(
+        .solve_batch_into(
             engine,
-            DenseRead::F64(DenseView::new(&a, &a_shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&b, &b_shape, &strides, 0).unwrap()),
-            DenseWrite::C64(DenseViewMut::new(&mut wrong_dtype, &b_shape, &strides, 0).unwrap()),
+            &[DenseRead::F64(
+                DenseView::new(&a, &a_shape, &strides, 0).unwrap(),
+            )],
+            &[DenseRead::F64(
+                DenseView::new(&b, &b_shape, &strides, 0).unwrap(),
+            )],
+            &mut [DenseWrite::C64(
+                DenseViewMut::new(&mut wrong_dtype, &b_shape, &strides, 0).unwrap(),
+            )],
         )
         .unwrap_err();
     assert!(matches!(
@@ -1203,13 +824,17 @@ fn solve_validates_destination_before_singular_factorization() {
     let mut wrong_shape = [29.0_f64];
     let wrong_shape_dims = [1, 1];
     let error = executor
-        .solve_into(
+        .solve_batch_into(
             engine,
-            DenseRead::F64(DenseView::new(&a, &a_shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&b, &b_shape, &strides, 0).unwrap()),
-            DenseWrite::F64(
+            &[DenseRead::F64(
+                DenseView::new(&a, &a_shape, &strides, 0).unwrap(),
+            )],
+            &[DenseRead::F64(
+                DenseView::new(&b, &b_shape, &strides, 0).unwrap(),
+            )],
+            &mut [DenseWrite::F64(
                 DenseViewMut::new(&mut wrong_shape, &wrong_shape_dims, &strides, 0).unwrap(),
-            ),
+            )],
         )
         .unwrap_err();
     assert!(matches!(
@@ -1224,11 +849,17 @@ fn solve_validates_destination_before_singular_factorization() {
 
     let mut x = [13.0_f64, 17.0];
     let error = executor
-        .solve_into(
+        .solve_batch_into(
             engine,
-            DenseRead::F64(DenseView::new(&a, &a_shape, &strides, 0).unwrap()),
-            DenseRead::F64(DenseView::new(&b, &b_shape, &strides, 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut x, &b_shape, &strides, 0).unwrap()),
+            &[DenseRead::F64(
+                DenseView::new(&a, &a_shape, &strides, 0).unwrap(),
+            )],
+            &[DenseRead::F64(
+                DenseView::new(&b, &b_shape, &strides, 0).unwrap(),
+            )],
+            &mut [DenseWrite::F64(
+                DenseViewMut::new(&mut x, &b_shape, &strides, 0).unwrap(),
+            )],
         )
         .unwrap_err();
 
@@ -1242,57 +873,6 @@ fn solve_validates_destination_before_singular_factorization() {
     ));
     assert_eq!(x, [13.0, 17.0]);
 }
-// Exercises the values-only trait *defaults* (full decomposition minus the
-// vectors). `DefaultDenseExecutor` overrides them, so this wraps it in an
-// executor that implements svd/eigh/eig but leaves svd_vals/eigh_vals/eig_vals
-// at their trait default, then checks the fallback spectra agree with the
-// backend's no-vector override to LAPACK precision.
-#[test]
-fn values_only_defaults_fall_back_to_the_full_decomposition_spectrum() {
-    let engine = &mut CpuEngine::serial();
-    let shape = [2usize, 2];
-    let strides = [1usize, 2]; // column-major
-    let m = vec![2.0f64, 1.0, 1.0, 3.0]; // symmetric, so eigh applies too
-    fn view<'a>(data: &'a [f64], shape: &'a [usize], strides: &'a [usize]) -> DenseRead<'a> {
-        DenseRead::F64(DenseView::new(data, shape, strides, 0).unwrap())
-    }
-
-    let mut fallback = FullOnly(DefaultDenseExecutor::new());
-    let mut direct = DefaultDenseExecutor::new();
-    let tol = 1e-10;
-
-    let f = fallback
-        .svd_vals(engine, view(&m, &shape, &strides))
-        .unwrap();
-    let d = direct.svd_vals(engine, view(&m, &shape, &strides)).unwrap();
-    let (f, d) = (f.as_f64_slice().unwrap(), d.as_f64_slice().unwrap());
-    assert_eq!(f.len(), 2);
-    for (a, b) in f.iter().zip(d) {
-        assert_f64_close(*a, *b, tol);
-    }
-
-    let f = fallback
-        .eigh_vals(engine, view(&m, &shape, &strides))
-        .unwrap();
-    let d = direct
-        .eigh_vals(engine, view(&m, &shape, &strides))
-        .unwrap();
-    let (f, d) = (f.as_f64_slice().unwrap(), d.as_f64_slice().unwrap());
-    assert_eq!(f.len(), 2);
-    for (a, b) in f.iter().zip(d) {
-        assert_f64_close(*a, *b, tol);
-    }
-
-    let f = fallback
-        .eig_vals(engine, view(&m, &shape, &strides))
-        .unwrap();
-    let d = direct.eig_vals(engine, view(&m, &shape, &strides)).unwrap();
-    let (f, d) = (f.as_c64_slice().unwrap(), d.as_c64_slice().unwrap());
-    assert_eq!(f.len(), 2);
-    for (a, b) in f.iter().zip(d) {
-        assert_c64_close(*a, *b, tol);
-    }
-}
 #[test]
 fn default_executor_svd_vals_returns_literal_spectra_for_every_dense_dtype() {
     let engine = &mut CpuEngine::serial();
@@ -1303,12 +883,13 @@ fn default_executor_svd_vals_returns_literal_spectra_for_every_dense_dtype() {
     let f32_shape = [2, 3];
     let f32_data = [0.0_f32, 0.0, 3.0, 0.0, 4.0, 0.0];
     let f32_before = f32_data;
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F32(DenseView::new(&f32_data, &f32_shape, &[1, 2], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F32(DenseView::new(&f32_data, &f32_shape, &[1, 2], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F32);
     let values = values.as_f32_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1320,12 +901,13 @@ fn default_executor_svd_vals_returns_literal_spectra_for_every_dense_dtype() {
     let f64_shape = [3, 2];
     let f64_data = [3.0_f64, 4.0, 0.0, 0.0, 0.0, 0.0];
     let f64_before = f64_data;
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&f64_data, &f64_shape, &[1, 3], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&f64_data, &f64_shape, &[1, 3], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F64);
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1337,12 +919,13 @@ fn default_executor_svd_vals_returns_literal_spectra_for_every_dense_dtype() {
     let c32_shape = [2, 2];
     let c32_data = [c32(1.0, 0.0), c32(0.0, 1.0), c32(0.0, 1.0), c32(1.0, 0.0)];
     let c32_before = c32_data;
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::C32(DenseView::new(&c32_data, &c32_shape, &[1, 2], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::C32(DenseView::new(&c32_data, &c32_shape, &[1, 2], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F32);
     let values = values.as_f32_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1354,12 +937,13 @@ fn default_executor_svd_vals_returns_literal_spectra_for_every_dense_dtype() {
     let c64_shape = [2, 2];
     let c64_data = [c64(1.0, 0.0), c64(0.0, 1.0), c64(0.0, 1.0), c64(1.0, 0.0)];
     let c64_before = c64_data;
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::C64(DenseView::new(&c64_data, &c64_shape, &[1, 2], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::C64(DenseView::new(&c64_data, &c64_shape, &[1, 2], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F64);
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1379,12 +963,13 @@ fn default_executor_eigh_vals_returns_literal_spectra_for_every_dense_dtype() {
 
     let f32_data = [-2.0_f32, 0.0, 0.0, 3.0];
     let f32_before = f32_data;
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F32(DenseView::new(&f32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F32);
     let values = values.as_f32_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1395,12 +980,13 @@ fn default_executor_eigh_vals_returns_literal_spectra_for_every_dense_dtype() {
 
     let f64_data = [1.0_f64, 2.0, 2.0, 1.0];
     let f64_before = f64_data;
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&f64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F64);
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1411,12 +997,13 @@ fn default_executor_eigh_vals_returns_literal_spectra_for_every_dense_dtype() {
 
     let c32_data = [c32(2.0, 0.0), c32(0.0, -1.0), c32(0.0, 1.0), c32(2.0, 0.0)];
     let c32_before = c32_data;
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::C32(DenseView::new(&c32_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F32);
     let values = values.as_f32_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1427,12 +1014,13 @@ fn default_executor_eigh_vals_returns_literal_spectra_for_every_dense_dtype() {
 
     let c64_data = [c64(2.0, 0.0), c64(0.0, -1.0), c64(0.0, 1.0), c64(2.0, 0.0)];
     let c64_before = c64_data;
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::C64(DenseView::new(&c64_data, &shape, &strides, 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.dtype(), DenseDType::F64);
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
@@ -1454,12 +1042,13 @@ fn default_executor_values_only_reads_offset_padded_transposed_views() {
     svd_data[8] = 4.0;
     svd_data[11] = 0.0;
     let svd_before = svd_data.clone();
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&svd_data, &shape, &strides, 1).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&svd_data, &shape, &strides, 1).unwrap()),
+    )
+    .unwrap();
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
     for (actual, expected) in values.iter().zip([4.0, 3.0]) {
@@ -1474,12 +1063,13 @@ fn default_executor_values_only_reads_offset_padded_transposed_views() {
     eigh_data[8] = c(0.0, -1.0);
     eigh_data[11] = c(2.0, 0.0);
     let eigh_before = eigh_data.clone();
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::C64(DenseView::new(&eigh_data, &shape, &strides, 1).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::C64(DenseView::new(&eigh_data, &shape, &strides, 1).unwrap()),
+    )
+    .unwrap();
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
     for (actual, expected) in values.iter().zip([1.0, 3.0]) {
@@ -1488,12 +1078,13 @@ fn default_executor_values_only_reads_offset_padded_transposed_views() {
     assert_eq!(eigh_data, eigh_before);
 
     let overlap_data = [2.0_f64];
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&overlap_data, &shape, &[0, 0], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&overlap_data, &shape, &[0, 0], 0).unwrap()),
+    )
+    .unwrap();
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
     for (actual, expected) in values.iter().zip([4.0, 0.0]) {
@@ -1501,12 +1092,13 @@ fn default_executor_values_only_reads_offset_padded_transposed_views() {
     }
     assert_eq!(overlap_data, [2.0]);
 
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&overlap_data, &shape, &[0, 0], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&overlap_data, &shape, &[0, 0], 0).unwrap()),
+    )
+    .unwrap();
     let values = values.as_f64_slice().unwrap();
     assert_eq!(values.len(), 2);
     for (actual, expected) in values.iter().zip([0.0, 4.0]) {
@@ -1522,12 +1114,13 @@ fn default_executor_values_only_admits_batches_and_zero_extents() {
     let batch_shape = [2, 2, 2];
     let batch_data = [3.0_f64, 0.0, 0.0, 1.0, 4.0, 0.0, 0.0, 2.0];
     let batch_before = batch_data;
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&batch_data, &batch_shape, &[1, 2, 4], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&batch_data, &batch_shape, &[1, 2, 4], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.shape(), &[2, 2]);
     for (actual, expected) in values
         .as_f64_slice()
@@ -1539,12 +1132,13 @@ fn default_executor_values_only_admits_batches_and_zero_extents() {
     }
     assert_eq!(batch_data, batch_before);
 
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&batch_data, &batch_shape, &[1, 2, 4], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&batch_data, &batch_shape, &[1, 2, 4], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.shape(), &[2, 2]);
     for (actual, expected) in values
         .as_f64_slice()
@@ -1557,31 +1151,34 @@ fn default_executor_values_only_admits_batches_and_zero_extents() {
     assert_eq!(batch_data, batch_before);
 
     for (shape, strides) in [([0, 3], [1, 0]), ([3, 0], [1, 3]), ([0, 0], [1, 0])] {
-        let values = executor
-            .svd_vals(
-                engine,
-                DenseRead::F64(DenseView::new(&[] as &[f64], &shape, &strides, 0).unwrap()),
-            )
-            .unwrap();
+        let values = factor_value(
+            &mut executor,
+            engine,
+            DenseFactorization::SvdVals,
+            DenseRead::F64(DenseView::new(&[] as &[f64], &shape, &strides, 0).unwrap()),
+        )
+        .unwrap();
         assert_eq!(values.shape(), &[0]);
         assert!(values.as_f64_slice().unwrap().is_empty());
     }
 
-    let values = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&[] as &[f64], &[0, 0], &[1, 0], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&[] as &[f64], &[0, 0], &[1, 0], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.shape(), &[0]);
     assert!(values.as_f64_slice().unwrap().is_empty());
 
-    let values = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&[] as &[f64], &[2, 2, 0], &[1, 2, 4], 0).unwrap()),
-        )
-        .unwrap();
+    let values = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&[] as &[f64], &[2, 2, 0], &[1, 2, 4], 0).unwrap()),
+    )
+    .unwrap();
     assert_eq!(values.shape(), &[2, 0]);
     assert!(values.as_f64_slice().unwrap().is_empty());
 }
@@ -1841,10 +1438,8 @@ fn default_executor_eigen_and_values_batches_match_the_per_matrix_entries() {
     // on this executor and the trait default, without a panic.
     let overflowing =
         DenseRead::F64(DenseView::new(&empty, &[0, 0, usize::MAX, 2], &[1, 0, 0, 0], 0).unwrap());
-    for executor in [
-        &mut executor as &mut dyn DenseExecutor,
-        &mut FullOnly(DefaultDenseExecutor::new()),
-    ] {
+    {
+        let executor = &mut executor as &mut dyn DenseExecutor;
         for op in [
             DenseFactorization::Lq,
             DenseFactorization::QrFull,
@@ -1939,10 +1534,8 @@ fn default_executor_eigen_and_values_batches_match_the_per_matrix_entries() {
             }
         }
     };
-    for executor in [
-        &mut executor as &mut dyn DenseExecutor,
-        &mut FullOnly(DefaultDenseExecutor::new()),
-    ] {
+    {
+        let executor = &mut executor as &mut dyn DenseExecutor;
         let full =
             factorize_all(executor, engine, DenseFactorization::QrFull, &full_inputs).unwrap();
         let null =
@@ -1992,7 +1585,13 @@ fn default_executor_eigen_and_values_batches_match_the_per_matrix_entries() {
         for op in [DenseFactorization::QrFull, DenseFactorization::QrNull] {
             assert!(factorize_all(executor, engine, op, &[]).unwrap().is_empty());
             let error = factorize_all(executor, engine, op, &[rank_one]).unwrap_err();
-            assert_eq!(error, executor.qr(engine, rank_one).unwrap_err(), "{op:?}");
+            assert_eq!(
+                error,
+                DefaultDenseExecutor::new()
+                    .qr(engine, rank_one)
+                    .unwrap_err(),
+                "{op:?}"
+            );
         }
     }
 }
@@ -2134,54 +1733,19 @@ fn native_null_basis_is_allocated_at_its_final_size() {
     assert_eq!(basis.into_f64_vec().unwrap().capacity(), m);
 }
 
-#[cfg(feature = "tenferro")]
-#[test]
-fn native_lq_batch_stages_no_adjoint() {
-    // What: the native provider's LQ reads each input's transpose in place,
-    // so it stages no adjoint, while the executor default stages one per
-    // input (the positive control that makes the zero meaningful).
-    let engine = &mut CpuEngine::serial();
-    let data = [1.0_f64, 2.0, 0.0, 3.0, -1.0, 4.0];
-    let inputs = [
-        DenseRead::F64(DenseView::new(&data, &[2, 3], &[1, 2], 0).unwrap()),
-        DenseRead::F64(DenseView::new(&data, &[3, 2], &[1, 3], 0).unwrap()),
-    ];
-
-    let native = crate::probe::record();
-    factorize_all(
-        &mut DefaultDenseExecutor::new(),
-        engine,
-        DenseFactorization::Lq,
-        &inputs,
-    )
-    .unwrap();
-    assert_eq!(native.get(crate::probe::Event::LqAdjointStaging), 0);
-
-    let default = crate::probe::record();
-    factorize_all(
-        &mut FullOnly(DefaultDenseExecutor::new()),
-        engine,
-        DenseFactorization::Lq,
-        &inputs,
-    )
-    .unwrap();
-    assert_eq!(
-        default.get(crate::probe::Event::LqAdjointStaging),
-        inputs.len()
-    );
-}
 #[test]
 fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();
 
     let svd_rank_one = [1.0_f64, 2.0];
-    let error = executor
-        .svd_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&svd_rank_one, &[2], &[1], 0).unwrap()),
-        )
-        .unwrap_err();
+    let error = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::F64(DenseView::new(&svd_rank_one, &[2], &[1], 0).unwrap()),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         DenseError::Backend {
@@ -2192,12 +1756,13 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
     ));
 
     let rank_zero = [1.0_f64];
-    let error = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&rank_zero, &[], &[], 0).unwrap()),
-        )
-        .unwrap_err();
+    let error = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&rank_zero, &[], &[], 0).unwrap()),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         DenseError::Backend {
@@ -2208,12 +1773,13 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
     ));
 
     let nonsquare = [1.0_f64; 6];
-    let error = executor
-        .eigh_vals(
-            engine,
-            DenseRead::F64(DenseView::new(&nonsquare, &[2, 3], &[1, 2], 0).unwrap()),
-        )
-        .unwrap_err();
+    let error = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::F64(DenseView::new(&nonsquare, &[2, 3], &[1, 2], 0).unwrap()),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         DenseError::Backend {
@@ -2224,12 +1790,13 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
     ));
 
     let integers = [1_i32, 0, 0, 1];
-    let error = executor
-        .svd_vals(
-            engine,
-            DenseRead::I32(DenseView::new(&integers, &[2, 2], &[1, 2], 0).unwrap()),
-        )
-        .unwrap_err();
+    let error = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::SvdVals,
+        DenseRead::I32(DenseView::new(&integers, &[2, 2], &[1, 2], 0).unwrap()),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         DenseError::Unsupported {
@@ -2239,12 +1806,13 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
     ));
 
     let booleans = [true, false, false, true];
-    let error = executor
-        .eigh_vals(
-            engine,
-            DenseRead::Bool(DenseView::new(&booleans, &[2, 2], &[1, 2], 0).unwrap()),
-        )
-        .unwrap_err();
+    let error = factor_value(
+        &mut executor,
+        engine,
+        DenseFactorization::EighVals,
+        DenseRead::Bool(DenseView::new(&booleans, &[2, 2], &[1, 2], 0).unwrap()),
+    )
+    .unwrap_err();
     assert!(matches!(
         error,
         DenseError::Unsupported {
@@ -2448,6 +2016,7 @@ fn identity_overlapping_destinations_are_rejected_by_the_grouped_validator_witho
             DenseRead::F64(DenseView::new(&rhs, &[8], &strides, 0).unwrap()),
             &jobs,
             &[3],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2476,6 +2045,7 @@ fn identity_overlapping_destinations_are_rejected_by_the_grouped_validator_witho
             DenseRead::C64(DenseView::new(&lhs, &[6], &strides, 0).unwrap()),
             &jobs,
             &[1, 1],
+            [MatrixOp::Identity; 2],
             DenseScalar::C64(c64(1.0, 0.0)),
             DenseScalar::C64(c64(0.0, 0.0)),
         )
@@ -2503,6 +2073,7 @@ fn identity_empty_and_zero_dimension_batches_on_both_paths() {
             DenseRead::F64(DenseView::new(&[2.0], &[1], &strides, 0).unwrap()),
             &[],
             &[],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2661,6 +2232,7 @@ fn identity_grouped_out_of_range_span_fails_before_any_write() {
             DenseRead::F64(DenseView::new(&values, &[8], &strides, 0).unwrap()),
             &jobs,
             &[1, 1],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2694,6 +2266,7 @@ fn identity_grouped_out_of_range_span_fails_before_any_write() {
             DenseRead::C64(DenseView::new(&complex, &[7], &strides, 1).unwrap()),
             &jobs,
             &[1, 1],
+            [MatrixOp::Identity; 2],
             DenseScalar::C64(c64(1.0, 0.0)),
             DenseScalar::C64(c64(0.0, 0.0)),
         )
@@ -2747,6 +2320,7 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
             DenseRead::F64(DenseView::new(&rhs_f64, &[4], &strides, 0).unwrap()),
             &strided,
             &[2],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2767,6 +2341,7 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
             DenseRead::F64(DenseView::new(&rhs_f64, &[4], &strides, 0).unwrap()),
             &grouped,
             &[2],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2797,6 +2372,7 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
             DenseRead::C64(DenseView::new(&rhs_c64, &[4], &strides, 0).unwrap()),
             &strided,
             &[2],
+            [MatrixOp::Identity; 2],
             DenseScalar::C64(c64(0.5, -0.5)),
             DenseScalar::C64(c64(1.0, 1.0)),
         )
@@ -2815,6 +2391,7 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
             DenseRead::C64(DenseView::new(&rhs_c64, &[4], &strides, 0).unwrap()),
             &grouped,
             &[2],
+            [MatrixOp::Identity; 2],
             DenseScalar::C64(c64(0.5, -0.5)),
             DenseScalar::C64(c64(1.0, 1.0)),
         )
@@ -2872,6 +2449,7 @@ fn identity_batch_with_malformed_single_run_falls_back_to_grouped() {
             DenseRead::F64(DenseView::new(&rhs, &[24], &[1], 0).unwrap()),
             &jobs,
             &runs,
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -2927,6 +2505,7 @@ fn identity_single_job_batch_takes_the_strided_entry() {
                 DenseRead::F64(DenseView::new(&rhs, &[5], &[1], 0).unwrap()),
                 &[job],
                 runs,
+                [MatrixOp::Identity; 2],
                 DenseScalar::F64(alpha),
                 DenseScalar::F64(beta),
             )
@@ -2945,260 +2524,6 @@ fn identity_single_job_batch_takes_the_strided_entry() {
     }
 }
 
-/// Decomposition outputs one tensor short, to reach the arity checks of the
-/// `*_into` / values-only trait defaults.
-struct DropsLastOutput(DefaultDenseExecutor);
-impl DenseExecutor for DropsLastOutput {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut out = self.0.svd(engine, input)?;
-        out.pop();
-        Ok(out)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut out = self.0.qr(engine, input)?;
-        out.pop();
-        Ok(out)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut out = self.0.eigh(engine, input)?;
-        out.pop();
-        Ok(out)
-    }
-
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut out = self.0.eig(engine, input)?;
-        out.pop();
-        Ok(out)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.0.dot_general_into(engine, output, lhs, rhs, config)
-    }
-}
-
-#[test]
-fn default_decomposition_arity_disagreement_is_shape_mismatch() {
-    let engine = &mut CpuEngine::serial();
-    let data = [2.0_f64, 1.0, 1.0, 3.0];
-    let (shape, strides) = ([2, 2], [1, 2]);
-    let read = || DenseRead::F64(DenseView::new(&data, &shape, &strides, 0).unwrap());
-    let mut out = [[0.0_f64; 4]; 3];
-    let [o0, o1, o2] = &mut out;
-    fn write<'a>(buf: &'a mut [f64; 4]) -> DenseWrite<'a> {
-        DenseWrite::F64(DenseViewMut::new(buf, &[2, 2], &[1, 2], 0).unwrap())
-    }
-    let mut executor = DropsLastOutput(DefaultDenseExecutor::new());
-
-    let cases: [(&str, usize, usize, Result<(), DenseError>); 6] = [
-        ("svd_into", 3, 2, {
-            let (a, b, c) = (write(o0), write(o1), write(o2));
-            executor.svd_into(engine, read(), a, b, c)
-        }),
-        ("qr_into", 2, 1, {
-            let (a, b) = (write(o0), write(o1));
-            executor.qr_into(engine, read(), a, b)
-        }),
-        ("eigh_into", 2, 1, {
-            let (a, b) = (write(o0), write(o1));
-            executor.eigh_into(engine, read(), a, b)
-        }),
-        (
-            "svd_vals",
-            3,
-            2,
-            executor.svd_vals(engine, read()).map(drop),
-        ),
-        (
-            "eigh_vals",
-            2,
-            1,
-            executor.eigh_vals(engine, read()).map(drop),
-        ),
-        (
-            "eig_vals",
-            2,
-            1,
-            executor.eig_vals(engine, read()).map(drop),
-        ),
-    ];
-    for (op, expected, actual, result) in cases {
-        assert_eq!(
-            result.unwrap_err(),
-            DenseError::ShapeMismatch {
-                op,
-                expected: vec![expected],
-                actual: vec![actual],
-            }
-        );
-    }
-}
-
-#[test]
-fn default_copy_into_reports_dtype_and_shape_mismatch() {
-    let engine = &mut CpuEngine::serial();
-    let data = [2.0_f64, 1.0, 1.0, 3.0];
-    let (shape, strides) = ([2, 2], [1, 2]);
-    let read = || DenseRead::F64(DenseView::new(&data, &shape, &strides, 0).unwrap());
-    let mut executor = DefaultDenseExecutor::new();
-
-    // QR through the trait default: integer destination for Q.
-    let mut qi = [0_i32; 4];
-    let mut r = [0.0_f64; 4];
-    let error = executor
-        .qr_into(
-            engine,
-            read(),
-            DenseWrite::I32(DenseViewMut::new(&mut qi, &shape, &strides, 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut r, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap_err();
-    assert_eq!(
-        error,
-        DenseError::DTypeMismatch {
-            op: "qr_into",
-            expected: DenseDType::F64,
-            actual: DenseDType::I32,
-        }
-    );
-
-    // A float destination of another precision is the same own dtype check,
-    // ahead of the Tenferro slice accessor, never a backend error.
-    let mut qf = [0.0_f32; 4];
-    let error = executor
-        .qr_into(
-            engine,
-            read(),
-            DenseWrite::F32(DenseViewMut::new(&mut qf, &shape, &strides, 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut r, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap_err();
-    assert_eq!(
-        error,
-        DenseError::DTypeMismatch {
-            op: "qr_into",
-            expected: DenseDType::F64,
-            actual: DenseDType::F32,
-        }
-    );
-
-    // Wrong destination shape for the same tensor.
-    let mut q = [0.0_f64; 2];
-    let error = executor
-        .qr_into(
-            engine,
-            read(),
-            DenseWrite::F64(DenseViewMut::new(&mut q, &[2, 1], &[1, 2], 0).unwrap()),
-            DenseWrite::F64(DenseViewMut::new(&mut r, &shape, &strides, 0).unwrap()),
-        )
-        .unwrap_err();
-    assert!(matches!(
-        error,
-        DenseError::ShapeMismatch { op: "qr_into", ref expected, ref actual }
-            if expected == &[2, 1] && actual == &[2, 2]
-    ));
-}
-
-#[test]
-fn batched_matmul_mismatch_and_ops_gap_are_typed() {
-    let engine = &mut CpuEngine::serial();
-    let (a, b) = ([1.0_f64], [1.0_f32]);
-    let mut out = [0.0_f64];
-    let (shape, strides) = ([1, 1], [1, 1]);
-    fn batch_args<'a>(out: &'a mut [f64; 1], a: &'a [f64; 1]) -> (DenseWrite<'a>, DenseRead<'a>) {
-        (
-            DenseWrite::F64(DenseViewMut::new(out, &[1, 1], &[1, 1], 0).unwrap()),
-            DenseRead::F64(DenseView::new(a, &[1, 1], &[1, 1], 0).unwrap()),
-        )
-    }
-    let (alpha, beta) = (DenseScalar::F64(1.0), DenseScalar::F64(0.0));
-    let rhs_f32 = || DenseRead::F32(DenseView::new(&b, &shape, &strides, 0).unwrap());
-    let expected = DenseError::DTypeMismatch {
-        op: "matmul_batch_axpby_into",
-        expected: DenseDType::F64,
-        actual: DenseDType::F32,
-    };
-
-    // Trait default and the Tenferro adapter share one taxonomy.
-    let mut no_axpby = NoAxpby::default();
-    let (o, l) = batch_args(&mut out, &a);
-    let error = no_axpby
-        .matmul_batch_axpby_into(engine, o, l, rhs_f32(), &[], &[], alpha, beta)
-        .unwrap_err();
-    assert_eq!(error, expected);
-
-    let mut default = DefaultDenseExecutor::new();
-    let (o, l) = batch_args(&mut out, &a);
-    let error = default
-        .matmul_batch_axpby_into(engine, o, l, rhs_f32(), &[], &[], alpha, beta)
-        .unwrap_err();
-    assert_eq!(error, expected);
-
-    let (o, l) = batch_args(&mut out, &a);
-    let error = no_axpby
-        .matmul_batch_axpby_with_ops_into(
-            engine,
-            o,
-            l,
-            DenseRead::F64(DenseView::new(&a, &shape, &strides, 0).unwrap()),
-            &[],
-            &[],
-            MatrixOp::Adjoint,
-            MatrixOp::Identity,
-            alpha,
-            beta,
-        )
-        .unwrap_err();
-    assert!(matches!(
-        error,
-        DenseError::Unsupported {
-            op: "matmul_batch_axpby_with_ops_into",
-            ..
-        }
-    ));
-}
-
-#[test]
-fn copy_into_storage_length_disagreement_is_shape_mismatch() {
-    let mut dst = [0.0_f64; 2];
-    let view = DenseViewMut::new(&mut dst, &[2], &[1], 0).unwrap();
-    let error =
-        crate::executor::copy_contiguous_tensor_into_view(&[1.0_f64], &[2], view, "copy_probe")
-            .unwrap_err();
-    assert_eq!(
-        error,
-        DenseError::ShapeMismatch {
-            op: "copy_probe",
-            expected: vec![2],
-            actual: vec![1],
-        }
-    );
-}
-
 #[test]
 fn batched_matmul_with_ops_dtype_mismatch_and_integer_operands_are_typed() {
     let engine = &mut CpuEngine::serial();
@@ -3210,15 +2535,14 @@ fn batched_matmul_with_ops_dtype_mismatch_and_integer_operands_are_typed() {
 
     let mut default = DefaultDenseExecutor::new();
     let error = default
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut out, &shape, &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&a, &shape, &strides, 0).unwrap()),
             DenseRead::F32(DenseView::new(&b, &shape, &strides, 0).unwrap()),
             &[],
             &[],
-            MatrixOp::Adjoint,
-            MatrixOp::Identity,
+            [MatrixOp::Adjoint, MatrixOp::Identity],
             alpha,
             beta,
         )
@@ -3226,14 +2550,14 @@ fn batched_matmul_with_ops_dtype_mismatch_and_integer_operands_are_typed() {
     assert_eq!(
         error,
         DenseError::DTypeMismatch {
-            op: "matmul_batch_axpby_with_ops_into",
+            op: "matmul_batch_axpby_into",
             expected: DenseDType::F64,
             actual: DenseDType::F32,
         }
     );
 
     // All operands agree on a dtype the batched route does not cover.
-    let error = NoAxpby::default()
+    let error = default
         .matmul_batch_axpby_into(
             engine,
             DenseWrite::I32(DenseViewMut::new(&mut out_i, &shape, &strides, 0).unwrap()),
@@ -3241,6 +2565,7 @@ fn batched_matmul_with_ops_dtype_mismatch_and_integer_operands_are_typed() {
             DenseRead::I32(DenseView::new(&i, &shape, &strides, 0).unwrap()),
             &[],
             &[],
+            [MatrixOp::Identity; 2],
             alpha,
             beta,
         )

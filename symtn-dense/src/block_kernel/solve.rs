@@ -3,7 +3,7 @@
 //! rank-two system on the lane driver's lanes, each through the
 //! partial-pivot LU call tenferro's per-matrix `solve_into` makes on its
 //! direct route (`solve_in_place_view` with a copied right-hand side), and
-//! every other system through the executor's own per-matrix entry.
+//! every other system through tenferro's per-matrix `solve_into`.
 //!
 //! The provider copies each system's right-hand side into its destination
 //! only after that system's factorization and singularity check succeed, so
@@ -28,7 +28,7 @@ use super::factor::{grant, grant_row, linalg_error};
 use crate::lanes::{self, Grant, GrantKey, LaneTables};
 use crate::layout::strides_to_isize;
 use crate::tenferro_adapter::{tenferro_solve_error, NOT_A_CPU_ENGINE};
-use crate::{DenseError, DenseExecutor, DenseRead, DenseView, DenseViewMut, DenseWrite, Engine};
+use crate::{DenseError, DenseRead, DenseView, DenseViewMut, DenseWrite, Engine};
 
 /// The per-matrix entry's label.
 const ENTRY: &str = "solve_into";
@@ -331,7 +331,7 @@ fn solve_one(
     }
 }
 
-/// The native [`DenseExecutor::solve_batch_into`] over length-checked
+/// The native [`crate::DenseExecutor::solve_batch_into`] over length-checked
 /// slices: one reduction over the original system indices.
 ///
 /// With `f` the lowest admitted index: the per-matrix systems below `f` run
@@ -341,8 +341,7 @@ fn solve_one(
 /// outcome of system `f`, the first that needed them; then the per-matrix
 /// systems above `f` and below the lowest failing admitted index run in
 /// order. The lowest-indexed failure is returned.
-pub(crate) fn solve_batch_into<E: DenseExecutor + ?Sized>(
-    executor: &mut E,
+pub(crate) fn solve_batch_into(
     engine: &mut dyn Engine,
     a: &[DenseRead<'_>],
     b: &[DenseRead<'_>],
@@ -366,13 +365,13 @@ pub(crate) fn solve_batch_into<E: DenseExecutor + ?Sized>(
     }
     let Some(first) = jobs.first().map(|job| job.index) else {
         for (_, a, b, x) in serial {
-            executor.solve_into(engine, a, b, x.reborrow())?;
+            crate::tenferro_adapter::solve_into(engine, a, b, x.reborrow())?;
         }
         return Ok(());
     };
     let mut serial = serial.into_iter().peekable();
     while let Some((_, a, b, x)) = serial.next_if(|&(index, ..)| index < first) {
-        executor.solve_into(engine, a, b, x.reborrow())?;
+        crate::tenferro_adapter::solve_into(engine, a, b, x.reborrow())?;
     }
     let failed = match with_cpu_engine(engine, |cpu| {
         driver::drive(
@@ -394,7 +393,7 @@ pub(crate) fn solve_batch_into<E: DenseExecutor + ?Sized>(
     };
     let bound = failed.as_ref().map_or(usize::MAX, |&(index, _)| index);
     for (_, a, b, x) in serial.take_while(|&(index, ..)| index < bound) {
-        executor.solve_into(engine, a, b, x.reborrow())?;
+        crate::tenferro_adapter::solve_into(engine, a, b, x.reborrow())?;
     }
     failed.map_or(Ok(()), |(_, error)| Err(error))
 }

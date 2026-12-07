@@ -7,7 +7,7 @@ use std::hash::Hash;
 
 #[cfg(test)]
 use symtn_core::MultiplicityFreeRigidSymbols;
-use symtn_dense::{DenseExecutor, DenseView, DenseViewMut, Engine};
+use symtn_dense::{DenseExecutor, DenseGemmBatchJob, DenseView, DenseViewMut, Engine, MatrixOp};
 use symtn_tensors::OperationError;
 #[cfg(test)]
 use symtn_tensors::{
@@ -729,12 +729,25 @@ where
         DenseView::new(&rhs[..elements], &shape, &strides, 0).map_err(OperationError::Dense)?;
     let destination = DenseViewMut::new(&mut destination[..elements], &shape, &strides, 0)
         .map_err(OperationError::Dense)?;
+    let job = DenseGemmBatchJob {
+        dst_offset: 0,
+        lhs_offset: 0,
+        rhs_offset: 0,
+        rows: order,
+        contracted: order,
+        cols: order,
+    };
     dense
-        .matmul_into(
+        .matmul_batch_axpby_into(
             engine,
             D::dense_write(destination),
             D::dense_read(lhs),
             D::dense_read(rhs),
+            &[job],
+            &[1],
+            [MatrixOp::Identity; 2],
+            D::one().dense_scalar(),
+            D::zero().dense_scalar(),
         )
         .map_err(OperationError::Dense)
 }
@@ -762,11 +775,11 @@ where
     let solution = DenseViewMut::new(&mut solution[..elements], &shape, &strides, 0)
         .map_err(OperationError::Dense)?;
     dense
-        .solve_into(
+        .solve_batch_into(
             engine,
-            D::dense_read(matrix),
-            D::dense_read(rhs),
-            D::dense_write(solution),
+            &[D::dense_read(matrix)],
+            &[D::dense_read(rhs)],
+            &mut [D::dense_write(solution)],
         )
         .map_err(OperationError::Dense)
 }

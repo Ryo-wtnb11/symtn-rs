@@ -333,57 +333,6 @@ fn sweeps_at_every_width_match_the_reference_c32() {
     sweeps_at_every_width_match_the_reference::<Complex32>();
 }
 
-/// The owned compatibility route: [`DenseExecutor`]'s defaults over the
-/// native per-matrix entries.
-struct OwnedOnly;
-
-impl DenseExecutor for OwnedOnly {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().eigh(engine, input)
-    }
-
-    fn qr_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        q: DenseWrite<'_>,
-        r: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        DefaultDenseExecutor::new().qr_into(engine, input, q, r)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        out: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        DefaultDenseExecutor::new().dot_general_into(engine, out, lhs, rhs, config)
-    }
-}
-
 /// The placed `[first, last]` factor shapes of `op` on an `m x n` input.
 fn factor_shapes(
     op: DenseFactorization,
@@ -522,7 +471,7 @@ fn blocks<T: GaugeTestScalar>() -> Vec<Input<T>> {
         .collect()
 }
 
-fn lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
+fn lanes_match_the_reference<T: GaugeTestScalar>() {
     use DenseFactorization as Op;
     let pd = FactorGauge::PositiveDiagonal;
     let (left, right) = (FactorGauge::LargestInLeft, FactorGauge::LargestInRight);
@@ -557,13 +506,10 @@ fn lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
             engine().with_batch_policy(slow),
         ));
     }
-    routes.push(("owned".into(), Box::new(OwnedOnly), CpuEngine::serial()));
     let all = blocks::<T>();
     for (route, dense, engine) in &mut routes {
         for (op, placement, gauge) in ops {
-            // The owned route has no batched full SVD.
-            let owned_full = route == "owned" && op == Op::SvdFull;
-            let inputs = if owned_full { &all[..3] } else { &all[..] };
+            let inputs = &all[..];
             let solved = solve(
                 &mut **dense,
                 engine,
@@ -607,18 +553,18 @@ fn lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
 }
 
 #[test]
-fn lanes_and_owned_route_match_the_reference_f64() {
-    lanes_and_owned_route_match_the_reference::<f64>();
+fn lanes_match_the_reference_f64() {
+    lanes_match_the_reference::<f64>();
 }
 
 #[test]
-fn lanes_and_owned_route_match_the_reference_c64() {
-    lanes_and_owned_route_match_the_reference::<Complex64>();
+fn lanes_match_the_reference_c64() {
+    lanes_match_the_reference::<Complex64>();
 }
 
 #[test]
-fn lanes_and_owned_route_match_the_reference_c32() {
-    lanes_and_owned_route_match_the_reference::<Complex32>();
+fn lanes_match_the_reference_c32() {
+    lanes_match_the_reference::<Complex32>();
 }
 
 #[test]
@@ -794,11 +740,11 @@ fn solve_eigh<T: GaugeTestScalar>(
 }
 
 /// Eigh brought to [`FactorGauge::LargestInLeft`] on the lanes (every
-/// width, with and without splitting the gauge over the block's team) and on
-/// the owned route: the eigenvalues are the solver's, bit for bit, and each
+/// width, with and without splitting the gauge over the block's team): the
+/// eigenvalues are the solver's, bit for bit, and each
 /// eigenvector column is MatrixAlgebraKit's `gaugefix!(eigh_full!)` of the
 /// same solve's column, bit for bit.
-fn eigh_lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
+fn eigh_lanes_match_the_reference<T: GaugeTestScalar>() {
     let mut model = WorkModel::default();
     model.muladds_per_ns = 1e-6;
     let slow = BatchPolicy::new(BatchStrategy::Inner).with_model(model);
@@ -816,7 +762,6 @@ fn eigh_lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
             engine().with_batch_policy(slow),
         ));
     }
-    routes.push(("owned".into(), Box::new(OwnedOnly), CpuEngine::serial()));
     let inputs = hermitian_blocks::<T>();
     for (route, dense, engine) in &mut routes {
         let solved = solve_eigh(&mut **dense, engine, FactorGauge::AsSolved, &inputs);
@@ -853,23 +798,23 @@ fn eigh_lanes_and_owned_route_match_the_reference<T: GaugeTestScalar>() {
 }
 
 #[test]
-fn eigh_lanes_and_owned_route_match_the_reference_f64() {
-    eigh_lanes_and_owned_route_match_the_reference::<f64>();
+fn eigh_lanes_match_the_reference_f64() {
+    eigh_lanes_match_the_reference::<f64>();
 }
 
 #[test]
-fn eigh_lanes_and_owned_route_match_the_reference_c64() {
-    eigh_lanes_and_owned_route_match_the_reference::<Complex64>();
+fn eigh_lanes_match_the_reference_c64() {
+    eigh_lanes_match_the_reference::<Complex64>();
 }
 
 #[test]
-fn eigh_lanes_and_owned_route_match_the_reference_f32() {
-    eigh_lanes_and_owned_route_match_the_reference::<f32>();
+fn eigh_lanes_match_the_reference_f32() {
+    eigh_lanes_match_the_reference::<f32>();
 }
 
 #[test]
-fn eigh_lanes_and_owned_route_match_the_reference_c32() {
-    eigh_lanes_and_owned_route_match_the_reference::<Complex32>();
+fn eigh_lanes_match_the_reference_c32() {
+    eigh_lanes_match_the_reference::<Complex32>();
 }
 
 /// [`crate::gauge_eigenvectors`], the entry for eigenvectors solved outside a

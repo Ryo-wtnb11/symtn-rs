@@ -16,7 +16,7 @@ fn full_svd_late_error_preserves_input_and_publishes_no_factors() {
 
     assert!(matches!(result, Err(OperationError::Dense(_))));
     assert_eq!(tensor.data(), before);
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 2);
+    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
     assert_eq!(buffer_builds_rec.factor_buffer_builds(), (0, 0));
 }
 
@@ -70,13 +70,13 @@ fn full_svd_adjoint_builds_only_the_final_factor_buffers() {
 }
 
 #[test]
-fn full_svd_adjoint_completion_reconstructs_rectangular_input() {
+fn full_svd_adjoint_reconstructs_rectangular_input() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = one_sector_rectangular_matrix(vec![1.0, 2.0, 3.0, 4.0, 5.0, 7.0], 2, 3);
     let bound = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
     let mut dense = ScriptedExecutor::<SvdCallSpy>::default();
     let output = svd_full_adjoint_dyn(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
-    assert_eq!(dense.counts().svd, 1);
+    assert_eq!(dense.counts().svd_full, 1);
     let u = output.u().data();
     let s = output.s().data();
     let vh = output.vh().data();
@@ -179,54 +179,13 @@ fn svd_full_uses_native_owned_full_svd_without_orthonormal_completion() {
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 1)
     );
     assert!(!full.singular_values().is_empty());
-}
-
-#[test]
-fn svd_full_completion_solves_the_compact_factors_through_svd_into() {
-    // What: an executor without native full SVD has its compact factors
-    // solved by its own destination entry `svd_into`, not the owned `svd`:
-    // an `svd_into` failure is the result, and an executor whose owned `svd`
-    // is unavailable still factors.
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = rectangular_svd_tensor(2, 3);
-    let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-
-    let mut failing = ScriptedExecutor::<FailingSvdInto>::default();
-    let result = svd_full_dyn(engine, &mut failing, &input.as_ref().dynamic());
-    assert!(matches!(
-        result,
-        Err(OperationError::Dense(DenseError::Backend {
-            op: "svd_into",
-            ..
-        }))
-    ));
-
-    let mut destination_only = ScriptedExecutor::<DestinationSvdOnly>::default();
-    let full = svd_full_dyn(engine, &mut destination_only, &input.as_ref().dynamic()).unwrap();
-    // One 2x3 block: `U` 2x2, `S` 2x3, `Vh` 3x3, column-major.
-    let (u, sigma, vh) = (full.u().data(), full.s().data(), full.vh().data());
-    assert_eq!((u.len(), sigma.len(), vh.len()), (4, 6, 9));
-    for col in 0..3 {
-        for row in 0..2 {
-            let usv = (0..2)
-                .map(|mid| {
-                    (0..3)
-                        .map(|inner| {
-                            u[row + 2 * mid] * sigma[mid + 2 * inner] * vh[inner + 3 * col]
-                        })
-                        .sum::<f64>()
-                })
-                .sum::<f64>();
-            assert!((usv - tensor.data()[row + 2 * col]).abs() < 1e-10);
-        }
-    }
 }
 
 #[test]
@@ -288,8 +247,8 @@ fn assert_native_full_svd_uses_builtin_owned_dtype<D: FactorScalar>() {
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 2)
@@ -328,8 +287,8 @@ fn native_full_svd_reconstructs_complex_mixed_rectangular_sectors() {
     };
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 2)
@@ -639,8 +598,8 @@ fn native_full_svd_late_failure_does_not_publish_or_retry_compatibility() {
     let result = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic());
 
     assert!(matches!(result, Err(OperationError::Dense(_))));
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 2)
@@ -669,8 +628,8 @@ fn native_full_svd_reconstructs_complex_square_input() {
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
-    // One destination batch; its default solves each sector with one
-    // `svd_full_owned`.
+    // One destination batch, solved one sector at a time through the
+    // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
         (1, 1)

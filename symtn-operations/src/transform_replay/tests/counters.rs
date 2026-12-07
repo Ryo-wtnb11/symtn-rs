@@ -313,30 +313,6 @@ impl DenseExecutor for Batches {
         self.inner.honors_forced_batch_policy()
     }
 
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.eigh(engine, input)
-    }
-
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -358,12 +334,13 @@ impl DenseExecutor for Batches {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
         self.submissions.push((jobs.to_vec(), runs.to_vec()));
         self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, alpha, beta)
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 

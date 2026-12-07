@@ -78,24 +78,21 @@ use symtn_core::{
 use symtn_core::{ProductFusionRule, ProductSector};
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, MatrixOp,
+    DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
+    FactorDest, FactorFailure, MatrixOp,
 };
 
 include!("../../tests/common/spy_executor.rs");
 
 // The kernel sets the factorization gates allow; any other dense entry panics.
-const POLAR_SVD: &[Kernel] = &[Kernel::Svd, Kernel::SvdInto, Kernel::SvdVals];
+const POLAR_SVD: &[Kernel] = &[Kernel::Svd, Kernel::SvdVals];
 const POLAR: &[Kernel] = &[
     Kernel::Svd,
-    Kernel::SvdInto,
     Kernel::SvdVals,
     Kernel::DotGeneral,
-    Kernel::Matmul,
-    Kernel::MatmulAxpby,
     Kernel::MatmulBatch,
-    Kernel::MatmulBatchOps,
 ];
-const EIGH_FULL: &[Kernel] = &[Kernel::Eigh, Kernel::EighInto, Kernel::EighVals];
+const EIGH_FULL: &[Kernel] = &[Kernel::Eigh, Kernel::EighVals];
 const EIG_FULL: &[Kernel] = &[Kernel::Eig, Kernel::EigVals];
 
 /// SVD (`POLAR_SVD`) and GEMM (`Kernel::GEMM`) only.

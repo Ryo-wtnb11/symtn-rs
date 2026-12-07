@@ -101,7 +101,7 @@ OP_MATRIX_MIN_MS=0 benchmarks/operation_matrix.sh
 
 `OP_MATRIX_OPERATION=oriented_uniform_run` is an explicit-only #1179
 benchmark. It has two scopes. `DenseAdapter` calls the public
-`DenseExecutor::matmul_batch_axpby_with_ops_into` seam into caller-owned
+`DenseExecutor::matmul_batch_axpby_into` seam (with operand ops) into caller-owned
 destination storage; the destination remains allocated across calls. `U1Public`
 calls public owned `compose` and `contract`; every first, warm, and shape-cycle
 call copies the first payload value and length, observes them through

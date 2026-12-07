@@ -10,7 +10,7 @@ use crate::prepared;
 use num_complex::{Complex32, Complex64};
 use std::hint::black_box;
 use symtn::typed::{EighFullPlan, HermitianTol, Runtime, StackedTensorMap};
-use symtn_dense::{DefaultDenseExecutor, DenseExecutor, DenseRead, DenseView};
+use symtn_dense::{DefaultDenseExecutor, DenseExecutor, DenseFactorization, DenseRead, DenseView};
 
 use prepared::eigh::hermitian_members;
 use prepared::u1_legs;
@@ -40,7 +40,8 @@ fn warm_calls(runtime: &Runtime, count: usize) -> (u64, Vec<usize>) {
     (allocs.calls, orders)
 }
 
-/// Allocation calls of one dense `eigh` per order, on a serial engine.
+/// Allocation calls of one one-input dense `Eigh` batch per order, on a
+/// serial engine.
 fn solver_calls(orders: &[usize]) -> u64 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut dense = DefaultDenseExecutor::new();
@@ -56,7 +57,17 @@ fn solver_calls(orders: &[usize]) -> u64 {
         for (matrix, &n) in matrices.iter().zip(orders) {
             let (shape, strides) = ([n, n], [1, n]);
             let view = DenseView::new(matrix.as_slice(), &shape, &strides, 0).unwrap();
-            black_box(dense.eigh(engine, DenseRead::F64(view)).unwrap());
+            dense
+                .factorize_batch(
+                    engine,
+                    DenseFactorization::Eigh,
+                    &[DenseRead::F64(view)],
+                    &mut |_, outcome| {
+                        black_box(outcome?);
+                        Ok(())
+                    },
+                )
+                .unwrap();
         }
     };
     solve(&mut dense);

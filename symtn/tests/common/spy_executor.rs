@@ -7,88 +7,80 @@ use symtn_dense::Engine;
 // the includer brings the dense names into scope (`symtn::expert::*` in
 // integration tests, `symtn_dense::*` in the crate):
 // `DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError,
-// DenseExecutor, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor,
-// DenseWrite, MatrixOp`.
+// DenseExecutor, DenseFactorization, DenseGemmBatchJob, DenseRead,
+// DenseScalar, DenseTensor, DenseWrite, FactorDest, FactorFailure, MatrixOp`.
 //
-// Why the capability entries stay at the trait default instead of forwarding:
-// `supports_svd_full` stays false and `with_linalg_scope`/`factorize_batch`
-// run their bodies through this spy, so every kernel the operation reaches is
-// observed here rather than inside the wrapped backend.
+// The factorization batches forward one input at a time, counted as the
+// per-input kernel of their op, so every solve an operation reaches is
+// observed here rather than inside the wrapped backend; a fault on that kernel
+// is the input's outcome.
 
 /// One counted executor entry point.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kernel {
     Svd,
-    SvdInto,
     SvdVals,
     Qr,
-    QrInto,
     Eigh,
-    EighInto,
     EighVals,
     Eig,
     EigVals,
     Solve,
     DotGeneral,
-    Matmul,
-    MatmulAxpby,
     MatmulBatch,
-    MatmulBatchOps,
 }
 
 #[allow(dead_code)]
 impl Kernel {
-    const ALL: [Kernel; 16] = [
+    const ALL: [Kernel; 10] = [
         Kernel::Svd,
-        Kernel::SvdInto,
         Kernel::SvdVals,
         Kernel::Qr,
-        Kernel::QrInto,
         Kernel::Eigh,
-        Kernel::EighInto,
         Kernel::EighVals,
         Kernel::Eig,
         Kernel::EigVals,
         Kernel::Solve,
         Kernel::DotGeneral,
-        Kernel::Matmul,
-        Kernel::MatmulAxpby,
         Kernel::MatmulBatch,
-        Kernel::MatmulBatchOps,
     ];
-    /// The full SVD entries (owned and destination form).
-    const SVD: &'static [Kernel] = &[Kernel::Svd, Kernel::SvdInto];
-    const QR: &'static [Kernel] = &[Kernel::Qr, Kernel::QrInto];
-    const EIGH: &'static [Kernel] = &[Kernel::Eigh, Kernel::EighInto];
+    const SVD: &'static [Kernel] = &[Kernel::Svd];
+    const QR: &'static [Kernel] = &[Kernel::Qr];
+    const EIGH: &'static [Kernel] = &[Kernel::Eigh];
     /// Every GEMM entry.
-    const GEMM: &'static [Kernel] = &[
-        Kernel::DotGeneral,
-        Kernel::Matmul,
-        Kernel::MatmulAxpby,
-        Kernel::MatmulBatch,
-        Kernel::MatmulBatchOps,
-    ];
+    const GEMM: &'static [Kernel] = &[Kernel::DotGeneral, Kernel::MatmulBatch];
+
+    /// The per-input kernel of a factorization `op`.
+    fn of_factorization(op: DenseFactorization) -> Kernel {
+        match op {
+            DenseFactorization::Svd
+            | DenseFactorization::SvdFull
+            | DenseFactorization::LeftPolar
+            | DenseFactorization::RightPolar => Kernel::Svd,
+            DenseFactorization::SvdVals => Kernel::SvdVals,
+            DenseFactorization::Eigh | DenseFactorization::ExpViaEigh => Kernel::Eigh,
+            DenseFactorization::EighVals => Kernel::EighVals,
+            DenseFactorization::Eig => Kernel::Eig,
+            DenseFactorization::EigVals => Kernel::EigVals,
+            DenseFactorization::Inv => Kernel::Solve,
+            _ => Kernel::Qr,
+        }
+    }
 
     /// The executor method name, used as the `op` of an injected error.
     fn op(self) -> &'static str {
         match self {
             Kernel::Svd => "svd",
-            Kernel::SvdInto => "svd_into",
             Kernel::SvdVals => "svd_vals",
             Kernel::Qr => "qr",
-            Kernel::QrInto => "qr_into",
             Kernel::Eigh => "eigh",
-            Kernel::EighInto => "eigh_into",
             Kernel::EighVals => "eigh_vals",
             Kernel::Eig => "eig",
             Kernel::EigVals => "eig_vals",
             Kernel::Solve => "solve_into",
             Kernel::DotGeneral => "dot_general_into",
-            Kernel::Matmul => "matmul_into",
-            Kernel::MatmulAxpby => "matmul_axpby_into",
             Kernel::MatmulBatch => "matmul_batch_axpby_into",
-            Kernel::MatmulBatchOps => "matmul_batch_axpby_with_ops_into",
         }
     }
 }
@@ -97,7 +89,7 @@ impl Kernel {
 #[allow(dead_code)]
 #[derive(Default)]
 struct SpyCounts {
-    calls: [std::sync::atomic::AtomicUsize; 16],
+    calls: [std::sync::atomic::AtomicUsize; 10],
     /// Jobs submitted through the batched GEMM entries.
     batch_jobs: std::sync::atomic::AtomicUsize,
 }
@@ -337,74 +329,90 @@ impl SpyExecutor {
 }
 
 impl DenseExecutor for SpyExecutor {
-    fn svd(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        self.enter(Kernel::Svd)?;
-        self.inner.svd(engine, input)
-    }
-    fn svd_into(
+    fn factorize_batch(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        u: DenseWrite<'_>,
-        s: DenseWrite<'_>,
-        vt: DenseWrite<'_>,
+        op: DenseFactorization,
+        inputs: &[DenseRead<'_>],
+        sink: &mut dyn FnMut(usize, Result<Vec<DenseTensor>, DenseError>) -> Result<(), DenseError>,
     ) -> Result<(), DenseError> {
-        self.enter(Kernel::SvdInto)?;
-        self.inner.svd_into(engine, input, u, s, vt)
+        for (index, input) in inputs.iter().enumerate() {
+            let outcome = match self.enter(Kernel::of_factorization(op)) {
+                Err(error) => Err(error),
+                Ok(()) => {
+                    let mut outcome = None;
+                    self.inner.factorize_batch(
+                        engine,
+                        op,
+                        std::slice::from_ref(input),
+                        &mut |_, delivered| {
+                            outcome = Some(delivered);
+                            Ok(())
+                        },
+                    )?;
+                    outcome.expect("a one-input batch delivers its input")
+                }
+            };
+            sink(index, outcome)?;
+        }
+        Ok(())
     }
-    fn svd_vals(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<DenseTensor, DenseError> {
-        self.enter(Kernel::SvdVals)?;
-        self.inner.svd_vals(engine, input)
-    }
-    fn qr(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        self.enter(Kernel::Qr)?;
-        self.inner.qr(engine, input)
-    }
-    fn qr_into(
+    fn factorize_batch_into(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        q: DenseWrite<'_>,
-        r: DenseWrite<'_>,
+        op: DenseFactorization,
+        inputs: &[DenseRead<'_>],
+        dests: &mut [FactorDest<'_>],
+        sink: &mut dyn FnMut(
+            usize,
+            &mut FactorDest<'_>,
+            Result<(), FactorFailure>,
+        ) -> Result<(), DenseError>,
     ) -> Result<(), DenseError> {
-        self.enter(Kernel::QrInto)?;
-        self.inner.qr_into(engine, input, q, r)
+        if dests.len() != inputs.len() {
+            return self
+                .inner
+                .factorize_batch_into(engine, op, inputs, dests, sink);
+        }
+        for (index, (input, dest)) in inputs.iter().zip(dests.iter_mut()).enumerate() {
+            let outcome = match self.enter(Kernel::of_factorization(op)) {
+                Err(error) => Err(FactorFailure::Solver(error)),
+                Ok(()) => {
+                    let mut outcome = None;
+                    self.inner.factorize_batch_into(
+                        engine,
+                        op,
+                        std::slice::from_ref(input),
+                        std::slice::from_mut(dest),
+                        &mut |_, _, delivered| {
+                            outcome = Some(delivered);
+                            Ok(())
+                        },
+                    )?;
+                    outcome.expect("a one-input batch delivers its input")
+                }
+            };
+            sink(index, dest, outcome)?;
+        }
+        Ok(())
     }
-    fn eigh(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        self.enter(Kernel::Eigh)?;
-        self.inner.eigh(engine, input)
-    }
-    fn eigh_into(
+    fn solve_batch_into(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        values: DenseWrite<'_>,
-        vectors: DenseWrite<'_>,
+        a: &[DenseRead<'_>],
+        b: &[DenseRead<'_>],
+        x: &mut [DenseWrite<'_>],
     ) -> Result<(), DenseError> {
-        self.enter(Kernel::EighInto)?;
-        self.inner.eigh_into(engine, input, values, vectors)
-    }
-    fn eigh_vals(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<DenseTensor, DenseError> {
-        self.enter(Kernel::EighVals)?;
-        self.inner.eigh_vals(engine, input)
-    }
-    fn eig(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        self.enter(Kernel::Eig)?;
-        self.inner.eig(engine, input)
-    }
-    fn eig_vals(&mut self, engine: &mut dyn Engine, input: DenseRead<'_>) -> Result<DenseTensor, DenseError> {
-        self.enter(Kernel::EigVals)?;
-        self.inner.eig_vals(engine, input)
-    }
-    fn solve_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: DenseRead<'_>,
-        b: DenseRead<'_>,
-        x: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.enter(Kernel::Solve)?;
-        self.inner.solve_into(engine, a, b, x)
+        for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
+            self.enter(Kernel::Solve)?;
+            self.inner.solve_batch_into(
+                engine,
+                std::slice::from_ref(a),
+                std::slice::from_ref(b),
+                std::slice::from_mut(x),
+            )?;
+        }
+        Ok(())
     }
     fn dot_general_into(
         &mut self,
@@ -418,30 +426,6 @@ impl DenseExecutor for SpyExecutor {
         self.record_gemm(Kernel::DotGeneral, &output, &lhs, &rhs);
         self.inner.dot_general_into(engine, output, lhs, rhs, config)
     }
-    fn matmul_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-    ) -> Result<(), DenseError> {
-        self.enter(Kernel::Matmul)?;
-        self.record_gemm(Kernel::Matmul, &output, &lhs, &rhs);
-        self.inner.matmul_into(engine, output, lhs, rhs)
-    }
-    fn matmul_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        self.enter(Kernel::MatmulAxpby)?;
-        self.record_gemm(Kernel::MatmulAxpby, &output, &lhs, &rhs);
-        self.inner.matmul_axpby_into(engine, output, lhs, rhs, alpha, beta)
-    }
     #[allow(clippy::too_many_arguments)]
     fn matmul_batch_axpby_into(
         &mut self,
@@ -451,6 +435,7 @@ impl DenseExecutor for SpyExecutor {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
@@ -460,29 +445,6 @@ impl DenseExecutor for SpyExecutor {
             .batch_jobs
             .fetch_add(jobs.len(), std::sync::atomic::Ordering::Relaxed);
         self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, alpha, beta)
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_batch_axpby_with_ops_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        self.enter(Kernel::MatmulBatchOps)?;
-        self.record_gemm(Kernel::MatmulBatchOps, &output, &lhs, &rhs);
-        self.counts
-            .batch_jobs
-            .fetch_add(jobs.len(), std::sync::atomic::Ordering::Relaxed);
-        self.inner.matmul_batch_axpby_with_ops_into(engine,
-            output, lhs, rhs, jobs, runs, lhs_op, rhs_op, alpha, beta,
-        )
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }

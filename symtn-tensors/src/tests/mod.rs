@@ -1827,44 +1827,35 @@ where
 
 #[derive(Default)]
 struct CountingDenseExecutor {
-    dot_general_into_calls: usize,
+    gemm_jobs: usize,
 }
 
 impl DenseExecutor for CountingDenseExecutor {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tree transform does not call svd")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tree transform does not call qr")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tree transform does not call eigh")
-    }
-
     fn dot_general_into(
+        &mut self,
+        _engine: &mut dyn Engine,
+        _output: DenseWrite<'_>,
+        _lhs: DenseRead<'_>,
+        _rhs: DenseRead<'_>,
+        _config: &symtn_dense::DenseDotConfig,
+    ) -> Result<(), DenseError> {
+        panic!("the recoupling GEMM goes through the batch entry")
+    }
+
+    fn matmul_batch_axpby_into(
         &mut self,
         _engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
-        config: &symtn_dense::DenseDotConfig,
+        jobs: &[symtn_dense::DenseGemmBatchJob],
+        _runs: &[usize],
+        ops: [symtn_dense::MatrixOp; 2],
+        _alpha: symtn_dense::DenseScalar,
+        _beta: symtn_dense::DenseScalar,
     ) -> Result<(), DenseError> {
-        self.dot_general_into_calls += 1;
-        assert_eq!(config, &symtn_dense::DenseDotConfig::matmul());
+        self.gemm_jobs += jobs.len();
+        assert_eq!(ops, [symtn_dense::MatrixOp::Identity; 2]);
 
         // This mock pins the TensorKit-style `mul!` boundary only:
         // `buffer_src :: (blocksize, n_src)` times `U^T :: (n_src, n_dst)`
@@ -1876,28 +1867,23 @@ impl DenseExecutor for CountingDenseExecutor {
             }
             _ => panic!("counting executor only covers f64 recoupling"),
         };
-
-        assert_eq!(lhs.shape(), &[2, 3]);
-        assert_eq!(lhs.strides(), &[1, 2]);
-        assert_eq!(lhs.offset(), 0);
-        assert_eq!(lhs.data(), &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-
-        assert_eq!(rhs.shape(), &[3, 2]);
-        assert_eq!(rhs.strides(), &[1, 3]);
-        assert_eq!(rhs.offset(), 0);
-        assert_eq!(rhs.data(), &[10.0, 100.0, 1000.0, 20.0, 200.0, 2000.0]);
-
-        assert_eq!(output.shape(), &[2, 2]);
-        assert_eq!(output.strides(), &[1, 2]);
-        assert_eq!(output.offset(), 0);
-
-        let out_strides = output.strides().to_vec();
-        let out_offset = output.offset();
-        let out_data = output.data_mut();
-        out_data[out_offset] = 5310.0;
-        out_data[out_offset + out_strides[0]] = 6420.0;
-        out_data[out_offset + out_strides[1]] = 10620.0;
-        out_data[out_offset + out_strides[0] + out_strides[1]] = 12840.0;
+        let [job] = jobs else {
+            panic!("one recoupling GEMM, got {jobs:?}")
+        };
+        assert_eq!((job.rows, job.contracted, job.cols), (2, 3, 2));
+        let lhs_start = lhs.offset() + job.lhs_offset;
+        let rhs_start = rhs.offset() + job.rhs_offset;
+        assert_eq!(
+            &lhs.data()[lhs_start..lhs_start + 6],
+            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        );
+        assert_eq!(
+            &rhs.data()[rhs_start..rhs_start + 6],
+            &[10.0, 100.0, 1000.0, 20.0, 200.0, 2000.0]
+        );
+        let out_start = output.offset() + job.dst_offset;
+        output.data_mut()[out_start..out_start + 4]
+            .copy_from_slice(&[5310.0, 6420.0, 10620.0, 12840.0]);
         Ok(())
     }
 }
@@ -1908,30 +1894,6 @@ struct ContractLayoutCheckingDenseExecutor {
 }
 
 impl DenseExecutor for ContractLayoutCheckingDenseExecutor {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call svd")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call qr")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call eigh")
-    }
-
     fn dot_general_into(
         &mut self,
         _engine: &mut dyn Engine,
@@ -1980,36 +1942,27 @@ impl DenseExecutor for ContractLayoutCheckingDenseExecutor {
         }
         Ok(())
     }
+
+    fn matmul_batch_axpby_into(
+        &mut self,
+        _engine: &mut dyn Engine,
+        _output: DenseWrite<'_>,
+        _lhs: DenseRead<'_>,
+        _rhs: DenseRead<'_>,
+        _jobs: &[symtn_dense::DenseGemmBatchJob],
+        _runs: &[usize],
+        _ops: [symtn_dense::MatrixOp; 2],
+        _alpha: symtn_dense::DenseScalar,
+        _beta: symtn_dense::DenseScalar,
+    ) -> Result<(), DenseError> {
+        panic!("descriptor contraction goes through dot_general_into")
+    }
 }
 
 #[derive(Default)]
 struct PanicDenseExecutor;
 
 impl DenseExecutor for PanicDenseExecutor {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call svd")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call qr")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("tensor contraction does not call eigh")
-    }
-
     fn dot_general_into(
         &mut self,
         _engine: &mut dyn Engine,
@@ -2017,6 +1970,21 @@ impl DenseExecutor for PanicDenseExecutor {
         _lhs: DenseRead<'_>,
         _rhs: DenseRead<'_>,
         _config: &DenseDotConfig,
+    ) -> Result<(), DenseError> {
+        panic!("replay structure mismatch must be rejected before dense execution")
+    }
+
+    fn matmul_batch_axpby_into(
+        &mut self,
+        _engine: &mut dyn Engine,
+        _output: DenseWrite<'_>,
+        _lhs: DenseRead<'_>,
+        _rhs: DenseRead<'_>,
+        _jobs: &[symtn_dense::DenseGemmBatchJob],
+        _runs: &[usize],
+        _ops: [symtn_dense::MatrixOp; 2],
+        _alpha: symtn_dense::DenseScalar,
+        _beta: symtn_dense::DenseScalar,
     ) -> Result<(), DenseError> {
         panic!("replay structure mismatch must be rejected before dense execution")
     }

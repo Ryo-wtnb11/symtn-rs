@@ -278,30 +278,6 @@ struct BatchRecorder {
 }
 
 impl DenseExecutor for BatchRecorder {
-    fn svd(
-        &mut self,
-        engine: &mut dyn symtn_dense::Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn symtn_dense::Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn symtn_dense::Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.eigh(engine, input)
-    }
-
     fn dot_general_into(
         &mut self,
         engine: &mut dyn symtn_dense::Engine,
@@ -312,16 +288,6 @@ impl DenseExecutor for BatchRecorder {
     ) -> Result<(), DenseError> {
         self.inner
             .dot_general_into(engine, output, lhs, rhs, config)
-    }
-
-    fn solve_into(
-        &mut self,
-        engine: &mut dyn symtn_dense::Engine,
-        a: DenseRead<'_>,
-        b: DenseRead<'_>,
-        x: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.inner.solve_into(engine, a, b, x)
     }
 
     fn solve_batch_into(
@@ -345,6 +311,22 @@ impl DenseExecutor for BatchRecorder {
                 .collect(),
         );
         self.inner.solve_batch_into(engine, a, b, x)
+    }
+
+    fn matmul_batch_axpby_into(
+        &mut self,
+        engine: &mut dyn symtn_dense::Engine,
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[symtn_dense::DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [symtn_dense::MatrixOp; 2],
+        alpha: symtn_dense::DenseScalar,
+        beta: symtn_dense::DenseScalar,
+    ) -> Result<(), DenseError> {
+        self.inner
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 
@@ -541,7 +523,7 @@ fn solve_left_preserves_dense_singularity_and_capability_errors() {
     assert!(matches!(
         error,
         OperationError::Dense(DenseError::Unsupported {
-            op: "solve_into",
+            op: "solve_batch_into",
             ..
         })
     ));
@@ -1752,9 +1734,9 @@ fn exp_of_a_hermitian_endomorphism_is_the_spectral_route() {
     );
     assert_eq!(spy.counts().solve, 0, "the Hermitian route must not solve");
     assert_eq!(
-        spy.counts().dot_general,
-        2,
-        "one V exp(D) V^H GEMM per coupled sector"
+        spy.counts().dot_general + spy.counts().matmul_batch,
+        0,
+        "the V exp(D) V^H product runs inside the destination batch"
     );
     for charge in [0, 1] {
         let block = u1_block_matrix(exponential.tensor(), charge);
@@ -1923,8 +1905,8 @@ fn exp_sector_work_scales_with_the_sector_count_and_the_scaling_count() {
 
     assert_eq!(four_spy.counts().solve, 2 * two_spy.counts().solve);
     assert_eq!(
-        four_spy.counts().dot_general,
-        2 * two_spy.counts().dot_general
+        four_spy.counts().matmul_batch,
+        2 * two_spy.counts().matmul_batch
     );
 
     // ||A||_1 = 36 for this block, so s = ceil(log2(36 / theta_13)) = 3 and the
@@ -1937,7 +1919,7 @@ fn exp_sector_work_scales_with_the_sector_count_and_the_scaling_count() {
         &bound_tensor_ref!(Arc::new(U1FusionRule), &scaled),
     )
     .unwrap();
-    assert_eq!(scaled_spy.counts().dot_general, 9);
+    assert_eq!(scaled_spy.counts().matmul_batch, 9);
     assert_eq!(scaled_spy.counts().solve, 1);
 }
 
@@ -1963,7 +1945,7 @@ fn exp_balances_a_badly_scaled_block_before_the_pade_evaluation() {
     .unwrap();
 
     assert_eq!(
-        spy.counts().dot_general,
+        spy.counts().matmul_batch,
         6,
         "the balanced block is below theta_13: six GEMMs, no squaring"
     );
@@ -2297,7 +2279,7 @@ fn exp_reports_unsupported_when_the_executor_cannot_solve() {
         matches!(
             error,
             OperationError::Dense(DenseError::Unsupported {
-                op: "solve_into",
+                op: "solve_batch_into",
                 ..
             })
         ),
@@ -2593,7 +2575,7 @@ fn exp_of_a_general_endomorphism_runs_one_solve_per_sector_and_no_eigh() {
         "one solve per nonempty coupled sector"
     );
     assert_eq!(
-        spy.counts().dot_general,
+        spy.counts().matmul_batch,
         12,
         "six GEMMs per sector at s = 0"
     );
@@ -2613,7 +2595,7 @@ fn inv_propagates_unsupported_solve_without_svd_fallback() {
     assert!(matches!(
         error,
         OperationError::Dense(DenseError::Unsupported {
-            op: "solve_into",
+            op: "solve_batch_into",
             ..
         })
     ));

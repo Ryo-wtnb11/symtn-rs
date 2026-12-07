@@ -2,11 +2,11 @@ use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
-/// Destination QR only (`qr` must not be reached); the second call fails.
+/// QR only; the second call fails.
 fn fail_second_qr() -> SpyExecutor {
     SpyExecutor::default()
-        .only(&[Kernel::QrInto], "QR must use the destination API")
-        .failing(&[Kernel::QrInto], Some(2), "injected second-sector failure")
+        .only(&[Kernel::Qr], "only QR is reached")
+        .failing(&[Kernel::Qr], Some(2), "injected second-sector failure")
 }
 
 #[test]

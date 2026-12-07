@@ -1,5 +1,5 @@
-//! `DenseExecutor::solve_batch_into`: the default's per-matrix call order
-//! and length refusal; on the native provider the lanes' descriptor
+//! `DenseExecutor::solve_batch_into`: the length refusal; on the native
+//! provider the lanes' descriptor
 //! forwarding, copy and failure boundary, the ordered error reduction over
 //! the original system indices (ordinary failures and engine refusals),
 //! the per-matrix delegation of every system outside the lane set, and the
@@ -7,113 +7,27 @@
 
 use super::*;
 
-/// An executor whose `solve_into` records each call's divisor payload
-/// address and fails at call `fail_at`.
-struct Recording {
-    calls: Vec<usize>,
-    fail_at: Option<usize>,
-}
-
-impl DenseExecutor for Recording {
-    fn svd(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("only solves are issued")
-    }
-
-    fn qr(&mut self, _: &mut dyn Engine, _: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("only solves are issued")
-    }
-
-    fn eigh(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("only solves are issued")
-    }
-
-    fn dot_general_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        unreachable!("only solves are issued")
-    }
-
-    fn solve_into(
-        &mut self,
-        _: &mut dyn Engine,
-        a: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        let DenseRead::F64(a) = a else {
-            unreachable!("the fixture is f64")
-        };
-        self.calls.push(a.data().as_ptr() as usize);
-        if self.fail_at == Some(self.calls.len() - 1) {
-            return Err(DenseError::OutOfBounds);
-        }
-        Ok(())
-    }
-}
-
-/// Purpose: the default reaches `solve_into` once per system in index
-/// order and stops at the first error; an empty batch calls nothing; and a
-/// length mismatch of `b`, then of `x`, is `ShapeMismatch` with op
-/// `solve_batch_into` and the expected length `a.len()`, before any call.
+/// Purpose: an empty batch solves nothing, and a length mismatch of `b`,
+/// then of `x`, is `ShapeMismatch` with op `solve_batch_into` and the
+/// expected length `a.len()`, before any destination is written.
 #[test]
-fn default_solves_in_index_order_and_stops_at_the_first_error() {
+fn length_mismatch_is_refused_before_any_solve() {
     let blocks = [[1.0_f64], [2.0], [3.0]];
-    let mut outs = [[0.0_f64]; 3];
+    let mut outs = [[7.0_f64]; 3];
     let a: Vec<_> = blocks
         .iter()
         .map(|block| DenseRead::F64(DenseView::new(block, &[1, 1], &[1, 1], 0).unwrap()))
         .collect();
-    let address = |index: usize| blocks[index].as_ptr() as usize;
-    let run = |fail_at, b: &[DenseRead<'_>], outs: &mut [[f64; 1]]| {
-        let mut x: Vec<_> = outs
-            .iter_mut()
-            .map(|out| DenseWrite::F64(DenseViewMut::new(out, &[1, 1], &[1, 1], 0).unwrap()))
-            .collect();
-        let mut executor = Recording {
-            calls: Vec::new(),
-            fail_at,
-        };
-        let result = executor.solve_batch_into(&mut CpuEngine::serial(), &a, b, &mut x);
-        (executor.calls, result)
-    };
-    let b = a.clone();
-    assert_eq!(
-        run(None, &b, &mut outs),
-        (vec![address(0), address(1), address(2)], Ok(()))
-    );
-    assert_eq!(
-        run(Some(1), &b, &mut outs),
-        (vec![address(0), address(1)], Err(DenseError::OutOfBounds))
-    );
-
-    let mut executor = Recording {
-        calls: Vec::new(),
-        fail_at: None,
-    };
-    assert_eq!(
-        executor.solve_batch_into(&mut CpuEngine::serial(), &[], &[], &mut []),
-        Ok(())
-    );
+    let mut executor = DefaultDenseExecutor::new();
+    let engine = &mut CpuEngine::serial();
+    assert_eq!(executor.solve_batch_into(engine, &[], &[], &mut []), Ok(()));
     let mut x: Vec<_> = outs
         .iter_mut()
         .map(|out| DenseWrite::F64(DenseViewMut::new(out, &[1, 1], &[1, 1], 0).unwrap()))
         .collect();
-    let short_b = executor.solve_batch_into(&mut CpuEngine::serial(), &a, &a[..2], &mut x);
-    let short_x = executor.solve_batch_into(&mut CpuEngine::serial(), &a, &a, &mut x[..1]);
-    assert!(executor.calls.is_empty());
+    let short_b = executor.solve_batch_into(engine, &a, &a[..2], &mut x);
+    let short_x = executor.solve_batch_into(engine, &a, &a, &mut x[..1]);
+    drop(x);
     for (result, actual) in [(short_b, 2), (short_x, 1)] {
         assert_eq!(
             result,
@@ -124,6 +38,7 @@ fn default_solves_in_index_order_and_stops_at_the_first_error() {
             })
         );
     }
+    assert_eq!(outs, [[7.0]; 3]);
 }
 
 #[cfg(feature = "tenferro")]

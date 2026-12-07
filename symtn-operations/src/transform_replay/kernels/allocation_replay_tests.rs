@@ -1,35 +1,13 @@
 use super::*;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
-use symtn_dense::{DenseDotConfig, DenseError, DenseRead, DenseScalar, DenseTensor, DenseWrite};
+use symtn_dense::{
+    DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar, DenseWrite, MatrixOp,
+};
 
 #[derive(Default)]
 struct NoAllocDenseExecutor;
 
 impl DenseExecutor for NoAllocDenseExecutor {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("tree replay does not call SVD")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("tree replay does not call QR")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("tree replay does not call EIGH")
-    }
-
     fn dot_general_into(
         &mut self,
         _engine: &mut dyn Engine,
@@ -41,35 +19,44 @@ impl DenseExecutor for NoAllocDenseExecutor {
         unreachable!("tree replay uses the accumulate-form matmul")
     }
 
-    fn matmul_axpby_into(
+    fn matmul_batch_axpby_into(
         &mut self,
-        _engine: &mut dyn Engine,
+        engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
-        _alpha: DenseScalar,
-        _beta: DenseScalar,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
     ) -> Result<(), DenseError> {
+        let _ = (engine, runs, alpha, beta);
+        assert_eq!(
+            ops,
+            [MatrixOp::Identity; 2],
+            "the replay issues plain GEMMs"
+        );
         let (mut output, lhs, rhs) = match (output, lhs, rhs) {
             (DenseWrite::F64(output), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
                 (output, lhs, rhs)
             }
             _ => unreachable!("allocation oracle uses f64"),
         };
-        let [rows, contracted] = *lhs.shape() else {
-            unreachable!("a matrix product")
-        };
-        let cols = rhs.shape()[1];
         let (output_offset, lhs_offset, rhs_offset) = (output.offset(), lhs.offset(), rhs.offset());
         let output_data = output.data_mut();
-        for col in 0..cols {
-            for row in 0..rows {
-                let mut value = 0.0;
-                for k in 0..contracted {
-                    value += lhs.data()[lhs_offset + row + k * rows]
-                        * rhs.data()[rhs_offset + k + col * contracted];
+        for job in jobs {
+            let (rows, contracted) = (job.rows, job.contracted);
+            let (lhs_base, rhs_base) = (lhs_offset + job.lhs_offset, rhs_offset + job.rhs_offset);
+            for col in 0..job.cols {
+                for row in 0..rows {
+                    let mut value = 0.0;
+                    for k in 0..contracted {
+                        value += lhs.data()[lhs_base + row + k * rows]
+                            * rhs.data()[rhs_base + k + col * contracted];
+                    }
+                    output_data[output_offset + job.dst_offset + row + col * rows] = value;
                 }
-                output_data[output_offset + row + col * rows] = value;
             }
         }
         Ok(())

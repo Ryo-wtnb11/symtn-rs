@@ -36,7 +36,7 @@ fn op_bearing_batch_reuses_executor_across_shapes_offsets_and_alpha_beta() {
             [output.len() - view_offset],
         );
         executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::C64(
                     DenseViewMut::new(&mut output, &output_shape, &flat_strides, view_offset)
@@ -50,8 +50,7 @@ fn op_bearing_batch_reuses_executor_across_shapes_offsets_and_alpha_beta() {
                 ),
                 &jobs,
                 &[1],
-                MatrixOp::Adjoint,
-                MatrixOp::Adjoint,
+                [MatrixOp::Adjoint, MatrixOp::Adjoint],
                 DenseScalar::C64(alpha),
                 DenseScalar::C64(beta),
             )
@@ -90,15 +89,14 @@ fn op_bearing_singleton_with_overflowing_extents_is_a_typed_error() {
         }];
         let mut output = [7.0];
         let error = DefaultDenseExecutor::new()
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::F64(DenseViewMut::new(&mut output, &[1], &[1], 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[1], &[1], 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[1], &[1], 0).unwrap()),
                 &jobs,
                 &[1],
-                MatrixOp::Transpose,
-                MatrixOp::Identity,
+                [MatrixOp::Transpose, MatrixOp::Identity],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),
             )
@@ -129,15 +127,14 @@ fn op_bearing_batch_rejects_offset_overflow_before_view_construction() {
     let mut executor = DefaultDenseExecutor::new();
 
     let error = executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut output, &shape, &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&lhs, &shape, &strides, 1).unwrap()),
             DenseRead::F64(DenseView::new(&rhs, &shape, &strides, 0).unwrap()),
             &jobs,
             &[1],
-            MatrixOp::Adjoint,
-            MatrixOp::Identity,
+            [MatrixOp::Adjoint, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -188,15 +185,14 @@ fn op_bearing_rectangular_run_uses_strided_seam_for_other_float_dtypes() {
     let mut executor = DefaultDenseExecutor::new();
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F32(DenseViewMut::new(&mut output_f32, &[12], &strides, 0).unwrap()),
             DenseRead::F32(DenseView::new(&lhs_f32, &[14], &strides, 0).unwrap()),
             DenseRead::F32(DenseView::new(&rhs_f32, &[16], &strides, 0).unwrap()),
             &jobs,
             &[2],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F32(1.25),
             DenseScalar::F32(-0.5),
         )
@@ -231,15 +227,14 @@ fn op_bearing_rectangular_run_uses_strided_seam_for_other_float_dtypes() {
     let mut output_f64 = vec![3.0_f64; 12];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut output_f64, &[12], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&lhs_f64, &[14], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&rhs_f64, &[16], &strides, 0).unwrap()),
             &jobs,
             &[2],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.25),
             DenseScalar::F64(-0.5),
         )
@@ -279,15 +274,14 @@ fn op_bearing_rectangular_run_uses_strided_seam_for_other_float_dtypes() {
     let mut output_c32 = vec![initial; 12];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::C32(DenseViewMut::new(&mut output_c32, &[12], &strides, 0).unwrap()),
             DenseRead::C32(DenseView::new(&lhs_c32, &[14], &strides, 0).unwrap()),
             DenseRead::C32(DenseView::new(&rhs_c32, &[16], &strides, 0).unwrap()),
             &jobs,
             &[2],
-            MatrixOp::Adjoint,
-            MatrixOp::Adjoint,
+            [MatrixOp::Adjoint, MatrixOp::Adjoint],
             DenseScalar::C32(alpha),
             DenseScalar::C32(beta),
         )
@@ -332,15 +326,14 @@ fn op_bearing_mixed_runs_and_safe_subpartitions_use_absolute_jobs() {
     let mut executor = DefaultDenseExecutor::new();
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut output, &shape, &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&lhs, &[lhs.len()], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&rhs, &[rhs.len()], &strides, 0).unwrap()),
             &jobs,
             &runs,
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(2.0),
             DenseScalar::F64(-0.5),
         )
@@ -363,15 +356,14 @@ fn op_bearing_mixed_runs_and_safe_subpartitions_use_absolute_jobs() {
     let mut singleton_output = [1.0; 8];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut singleton_output, &shape, &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&lhs, &[lhs.len()], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&rhs, &[rhs.len()], &strides, 0).unwrap()),
             &jobs,
             &[1; 6],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(2.0),
             DenseScalar::F64(-0.5),
         )
@@ -389,15 +381,14 @@ fn op_bearing_mixed_runs_and_safe_subpartitions_use_absolute_jobs() {
     let mut split_output = [0.0; 4];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut split_output, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             &affine,
             &[2, 2],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -418,15 +409,14 @@ fn op_bearing_malformed_runs_fall_back_without_skipping_late_errors() {
         let mut output = [-1.0; 4];
         executor.reset_seam_dispatches();
         executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::F64(DenseViewMut::new(&mut output, &[4], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
                 &affine,
                 malformed_runs,
-                MatrixOp::Transpose,
-                MatrixOp::Identity,
+                [MatrixOp::Transpose, MatrixOp::Identity],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),
             )
@@ -440,15 +430,14 @@ fn op_bearing_malformed_runs_fall_back_without_skipping_late_errors() {
     let mut nonaffine_output = [-1.0; 4];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut nonaffine_output, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             &nonaffine,
             &[4],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -462,15 +451,14 @@ fn op_bearing_malformed_runs_fall_back_without_skipping_late_errors() {
         let mut output = [-1.0; 4];
         executor.reset_seam_dispatches();
         let error = executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::F64(DenseViewMut::new(&mut output, &[4], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&lhs, &[3], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&rhs, &[4], &strides, 0).unwrap()),
                 &affine,
                 runs,
-                MatrixOp::Transpose,
-                MatrixOp::Identity,
+                [MatrixOp::Transpose, MatrixOp::Identity],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),
             )
@@ -492,15 +480,14 @@ fn op_bearing_empty_zero_and_backend_failure_keep_serial_boundaries() {
     let mut output = [3.0];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut output, &[1], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&[1.0], &[1], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&[2.0], &[1], &strides, 0).unwrap()),
             &[],
             &[],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -515,15 +502,14 @@ fn op_bearing_empty_zero_and_backend_failure_keep_serial_boundaries() {
     let rhs = [2.0, 3.0];
     executor.reset_seam_dispatches();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut output, &[1], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&[], &[0], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&rhs, &[2], &strides, 0).unwrap()),
             &zero_jobs,
             &[2],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -539,15 +525,14 @@ fn op_bearing_empty_zero_and_backend_failure_keep_serial_boundaries() {
     let mut failed_output = [5.0, 7.0];
     executor.reset_seam_dispatches();
     let error = executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut failed_output, &[2], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&values, &[2], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&values, &[2], &strides, 0).unwrap()),
             &jobs,
             &[2],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::C64(Complex64::new(1.0, 0.0)),
             DenseScalar::F64(0.0),
         )
@@ -555,7 +540,7 @@ fn op_bearing_empty_zero_and_backend_failure_keep_serial_boundaries() {
     assert!(matches!(
         error,
         DenseError::Backend {
-            op: "matmul_batch_axpby_with_ops_into",
+            op: "matmul_batch_axpby_into",
             ..
         }
     ));
@@ -590,6 +575,7 @@ fn identity_strided_run_keeps_lhs_bounds_before_rhs_offset_error() {
             DenseRead::F64(DenseView::new(&rhs, &[1], &strides, 1).unwrap()),
             &jobs,
             &[4],
+            [MatrixOp::Identity; 2],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )

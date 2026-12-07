@@ -399,34 +399,10 @@ fn strided_offset3(coords: &[usize; 3], strides: &[usize; 3]) -> usize {
 
 #[derive(Default)]
 struct MatmulOnlyDenseExecutor {
-    matmul_into_calls: usize,
+    matmul_batch_calls: usize,
 }
 
 impl DenseExecutor for MatmulOnlyDenseExecutor {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("rank-2 matmul boundary does not call svd")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("rank-2 matmul boundary does not call qr")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _input: DenseRead<'_>,
-    ) -> Result<Vec<symtn_dense::DenseTensor>, DenseError> {
-        unreachable!("rank-2 matmul boundary does not call eigh")
-    }
-
     fn dot_general_into(
         &mut self,
         _engine: &mut dyn Engine,
@@ -435,29 +411,52 @@ impl DenseExecutor for MatmulOnlyDenseExecutor {
         _rhs: DenseRead<'_>,
         _config: &DenseDotConfig,
     ) -> Result<(), DenseError> {
-        panic!("rank-2 fusion-block matmul must call matmul_into directly")
+        panic!("rank-2 fusion-block matmul must call the GEMM batch directly")
     }
 
-    fn matmul_into(
+    fn matmul_batch_axpby_into(
         &mut self,
         _engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
+        jobs: &[symtn_dense::DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [symtn_dense::MatrixOp; 2],
+        alpha: symtn_dense::DenseScalar,
+        beta: symtn_dense::DenseScalar,
     ) -> Result<(), DenseError> {
-        self.matmul_into_calls += 1;
+        self.matmul_batch_calls += 1;
         let (mut output, lhs, rhs) = match (output, lhs, rhs) {
             (DenseWrite::F64(output), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
                 (output, lhs, rhs)
             }
             _ => panic!("test only covers f64 core fusion block matmul"),
         };
-        assert_eq!(lhs.shape(), &[2, 3]);
-        assert_eq!(lhs.strides(), &[1, 2]);
-        assert_eq!(rhs.shape(), &[3, 2]);
-        assert_eq!(rhs.strides(), &[1, 3]);
-        assert_eq!(output.shape(), &[2, 2]);
-        assert_eq!(output.strides(), &[1, 2]);
+        assert_eq!(
+            jobs,
+            [symtn_dense::DenseGemmBatchJob {
+                dst_offset: 0,
+                lhs_offset: 0,
+                rhs_offset: 0,
+                rows: 2,
+                contracted: 3,
+                cols: 2,
+            }]
+        );
+        assert_eq!(runs, [1]);
+        assert_eq!(ops, [symtn_dense::MatrixOp::Identity; 2]);
+        assert_eq!(
+            (alpha, beta),
+            (
+                symtn_dense::DenseScalar::F64(1.0),
+                symtn_dense::DenseScalar::F64(0.0)
+            )
+        );
+        assert_eq!(
+            (lhs.shape(), rhs.shape(), output.shape()),
+            (&[6][..], &[6][..], &[4][..])
+        );
         output
             .data_mut()
             .copy_from_slice(&[76.0, 100.0, 103.0, 136.0]);
@@ -466,7 +465,7 @@ impl DenseExecutor for MatmulOnlyDenseExecutor {
 }
 
 #[test]
-fn tensorcontract_backend_rank2_matmul_uses_matmul_boundary_not_descriptor_replay() {
+fn tensorcontract_backend_rank2_matmul_uses_gemm_batch_boundary_not_descriptor_replay() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut backend = DenseTreeTransformOperations::new(MatmulOnlyDenseExecutor::default());
     let mut workspace = TensorContractWorkspace::<f64>::default();
@@ -477,10 +476,29 @@ fn tensorcontract_backend_rank2_matmul_uses_matmul_boundary_not_descriptor_repla
     <DenseTreeTransformOperations<MatmulOnlyDenseExecutor> as TensorContractBackend<
         f64,
         f64,
-    >>::matmul_rank2_into_raw(&mut backend, engine, &mut workspace, &mut dst, &lhs, &rhs, 2, 3, 2)
+    >>::matmul_rank2_batch_axpby_into_raw(
+        &mut backend,
+        engine,
+        &mut workspace,
+        &mut dst,
+        &lhs,
+        &rhs,
+        &[symtn_dense::DenseGemmBatchJob {
+            dst_offset: 0,
+            lhs_offset: 0,
+            rhs_offset: 0,
+            rows: 2,
+            contracted: 3,
+            cols: 2,
+        }],
+        &[1],
+        [symtn_dense::MatrixOp::Identity; 2],
+        1.0,
+        0.0,
+    )
     .unwrap();
 
-    assert_eq!(backend.dense().matmul_into_calls, 1);
+    assert_eq!(backend.dense().matmul_batch_calls, 1);
     assert_eq!(dst, vec![76.0, 100.0, 103.0, 136.0]);
 }
 

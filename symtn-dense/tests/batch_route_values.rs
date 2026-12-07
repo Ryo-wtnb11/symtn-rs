@@ -70,15 +70,14 @@ fn serial_route_is_bitwise_equal_to_per_job_calls<T, W, R>(
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             wrap_write(DenseViewMut::new(&mut batched, &[initial.len()], &strides, 0).unwrap()),
             wrap_read(DenseView::new(&lhs, &[lhs.len()], &strides, 0).unwrap()),
             wrap_read(DenseView::new(&rhs, &[rhs.len()], &strides, 0).unwrap()),
             &jobs,
             &runs,
-            lhs_op,
-            rhs_op,
+            [lhs_op, rhs_op],
             alpha,
             beta,
         )
@@ -89,15 +88,14 @@ fn serial_route_is_bitwise_equal_to_per_job_calls<T, W, R>(
     let mut reference = DefaultDenseExecutor::new();
     for job in &jobs {
         reference
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 wrap_write(DenseViewMut::new(&mut per_job, &[initial.len()], &strides, 0).unwrap()),
                 wrap_read(DenseView::new(&lhs, &[lhs.len()], &strides, 0).unwrap()),
                 wrap_read(DenseView::new(&rhs, &[rhs.len()], &strides, 0).unwrap()),
                 std::slice::from_ref(job),
                 &[1],
-                lhs_op,
-                rhs_op,
+                [lhs_op, rhs_op],
                 alpha,
                 beta,
             )
@@ -173,15 +171,14 @@ fn op_bearing_serial_batch_error_keeps_executor_usable() {
 
     let error = {
         executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::F64(DenseViewMut::new(&mut output, &[4], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
                 DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
                 &[good, bad],
                 &[1, 1],
-                MatrixOp::Transpose,
-                MatrixOp::Identity,
+                [MatrixOp::Transpose, MatrixOp::Identity],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),
             )
@@ -195,15 +192,14 @@ fn op_bearing_serial_batch_error_keeps_executor_usable() {
     // The executor still works after the failed batch.
     let mut again = [0.0f64; 4];
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::F64(DenseViewMut::new(&mut again, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             DenseRead::F64(DenseView::new(&data, &[4], &strides, 0).unwrap()),
             &[good],
             &[1],
-            MatrixOp::Transpose,
-            MatrixOp::Identity,
+            [MatrixOp::Transpose, MatrixOp::Identity],
             DenseScalar::F64(1.0),
             DenseScalar::F64(0.0),
         )
@@ -278,10 +274,14 @@ fn factorize_batch_matches_per_call<T: Copy>(
         let mut reference = DefaultDenseExecutor::new();
         let per_call = inputs
             .iter()
-            .map(|&input| match op {
-                DenseFactorization::Qr => reference.qr(engine, input),
-                DenseFactorization::Svd => reference.svd(engine, input),
-                _ => unreachable!("fixture exercises QR and SVD only"),
+            .map(|&input| {
+                let mut outputs = None;
+                reference
+                    .factorize_batch(engine, op, &[input], &mut |_, outcome| {
+                        outputs = Some(outcome?);
+                        Ok(())
+                    })
+                    .map(|()| outputs.expect("one input is delivered"))
             })
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
@@ -331,15 +331,14 @@ fn partition_call(
     let strides = [1usize];
     let dst_len = dst.len();
     executor
-        .matmul_batch_axpby_with_ops_into(
+        .matmul_batch_axpby_into(
             engine,
             DenseWrite::C64(DenseViewMut::new(dst, &[dst_len], &strides, 0).unwrap()),
             DenseRead::C64(DenseView::new(lhs, &[lhs.len()], &strides, 0).unwrap()),
             DenseRead::C64(DenseView::new(rhs, &[rhs.len()], &strides, 0).unwrap()),
             jobs,
             runs,
-            MatrixOp::Adjoint,
-            MatrixOp::Identity,
+            [MatrixOp::Adjoint, MatrixOp::Identity],
             DenseScalar::C64(Complex64::new(0.75, -0.5)),
             DenseScalar::C64(Complex64::new(-0.25, 0.125)),
         )
@@ -457,6 +456,7 @@ fn single_job_gemms_of_alternating_shapes_reuse_their_plans_when_warm() {
                     DenseRead::F64(DenseView::new(&rhs, &[64], &strides, 0).unwrap()),
                     &[job],
                     &[1],
+                    [MatrixOp::Identity; 2],
                     DenseScalar::F64(1.0),
                     DenseScalar::F64(0.0),
                 )

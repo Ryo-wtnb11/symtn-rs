@@ -12,7 +12,8 @@ mod tests {
     use std::sync::Arc;
     use symtn_dense::{
         DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-        DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite, MatrixOp,
+        DenseFactorization, DenseGemmBatchJob, DenseRead, DenseScalar, DenseTensor, DenseWrite,
+        FactorDest, FactorFailure, MatrixOp,
     };
     use symtn_operations::{
         tree_transform_members_raw, Rank2Gemm, StridedHostKernelAdapter, TreeTransformWorkspace,
@@ -400,7 +401,7 @@ mod tests {
             assert_eq!(transform_jobs_per_member, 0);
             assert_eq!(
                 (
-                    transform_counts.of(&[Kernel::MatmulBatch, Kernel::MatmulBatchOps]),
+                    transform_counts.get(Kernel::MatmulBatch),
                     transform_counts.batch_jobs()
                 ),
                 (

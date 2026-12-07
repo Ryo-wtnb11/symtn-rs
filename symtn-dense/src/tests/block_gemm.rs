@@ -134,15 +134,14 @@ fn run<T: Scalar>(
     ];
     let runs = strided_batch_runs(jobs);
     let recording = crate::probe::record();
-    let result = executor.matmul_batch_axpby_with_ops_into(
+    let result = executor.matmul_batch_axpby_into(
         engine,
         T::write(DenseViewMut::new(out, &shapes[..1], &[1], base[0]).unwrap()),
         T::read(DenseView::new(lhs, &shapes[1..2], &[1], base[1]).unwrap()),
         T::read(DenseView::new(rhs, &shapes[2..], &[1], base[2]).unwrap()),
         jobs,
         &runs,
-        ops[0],
-        ops[1],
+        [ops[0], ops[1]],
         T::dense(alpha),
         T::dense(beta),
     );

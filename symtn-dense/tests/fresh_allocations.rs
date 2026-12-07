@@ -47,15 +47,14 @@ fn warm_fresh_op_bearing_batch_allocates_no_more_than_the_initialized_one() {
     let mut output = [0.0; 7];
     let mut initialized_call = |executor: &mut DefaultDenseExecutor, output: &mut [f64; 7]| {
         executor
-            .matmul_batch_axpby_with_ops_into(
+            .matmul_batch_axpby_into(
                 engine,
                 DenseWrite::F64(DenseViewMut::new(output, &[7], &[1], 0).unwrap()),
                 DenseRead::F64(DenseView::new(&lhs, &[12], &[1], 0).unwrap()),
                 DenseRead::F64(DenseView::new(&rhs, &[8], &[1], 0).unwrap()),
                 &jobs,
                 &runs,
-                ops[0],
-                ops[1],
+                [ops[0], ops[1]],
                 DenseScalar::F64(1.0),
                 DenseScalar::F64(0.0),
             )

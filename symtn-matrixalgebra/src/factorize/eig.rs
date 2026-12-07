@@ -998,9 +998,9 @@ where
 /// applies), and no allocation beyond the executor's outputs. The input must already be
 /// admitted (endomorphism stacking, finite, Hermitian).
 ///
-/// Why not the executor's `eigh_into`: its default copies the owned outputs
-/// into the destinations through a strided kernel that allocates per call,
-/// more than the one contiguous copy the caller makes.
+/// Why the owned one-input batch, not `factorize_batch_into`: the caller
+/// widens the spectrum to `f64` and reorders both outputs before placing
+/// them, so destinations would still need this scratch and a second copy.
 #[doc(hidden)]
 pub fn eigh_sector_into<E, D>(
     engine: &mut dyn Engine,
@@ -1257,10 +1257,18 @@ where
     let shape = [order, order];
     let strides = [1usize, order];
     let input = DenseView::new(input, &shape, &strides, 0).map_err(OperationError::Dense)?;
-    let outputs = dense
-        .eigh(engine, D::dense_read(input))
-        .map_err(OperationError::Dense)?;
-    eigh_output_pair(outputs)
+    let mut outputs = None;
+    factorize_batch_staged(
+        engine,
+        dense,
+        DenseFactorization::Eigh,
+        &[D::dense_read(input)],
+        |_, outcome| {
+            outputs = Some(outcome.map_err(OperationError::Dense)?);
+            Ok(())
+        },
+    )?;
+    eigh_output_pair(outputs.expect("the staged batch delivered its one input"))
 }
 
 pub(super) fn scaled_antihermitian_difference<D: FactorScalar, R: HermitianReal>(

@@ -1,11 +1,12 @@
 //! The one `DenseExecutor` test double of symtn-matrixalgebra.
 //!
-//! Each entry point has a scripted [`Action`]: forward to the wrapped
-//! `DefaultDenseExecutor`, keep the trait's default body (which funnels into
-//! the required `svd`/`qr`/`eigh`/`dot_general_into` entries of this same
-//! executor), or panic. Faults fail chosen calls with a backend error, and an
-//! [`Observer`] can inspect arguments and outputs, or answer a call itself.
-//! Every entry is counted where it enters, before its action runs.
+//! Each entry point has a scripted [`Action`]: forward the whole batch to
+//! the wrapped `DefaultDenseExecutor`, solve it one input at a time through
+//! this executor's per-input entries ([`Op::Svd`], [`Op::QrInto`], ...), or
+//! panic. Faults fail chosen calls with a backend error (a per-input entry's
+//! fault is that input's outcome), and an [`Observer`] can inspect arguments
+//! and outputs, or answer a per-input call itself. Every entry is counted
+//! where it enters, before its action runs.
 //!
 //! The crate's unit tests use it as `crate::tests::scripted_executor`;
 //! integration tests include this file with `#[path]`.
@@ -17,8 +18,8 @@ use symtn_dense::Engine;
 
 use symtn_dense::{
     DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseFactorization, DenseLinalgScopeBody, DenseOwned, DenseRead, DenseTensor, DenseWrite,
-    FactorDest, FactorFailure,
+    DenseFactorization, DenseGemmBatchJob, DenseLinalgScopeBody, DenseRead, DenseScalar,
+    DenseTensor, DenseWrite, FactorDest, FactorFailure, MatrixOp,
 };
 
 /// One scripted executor entry point.
@@ -39,18 +40,19 @@ pub enum Op {
     DotGeneral,
     FactorizeBatch,
     FactorizeBatchInto,
+    MatmulBatch,
 }
 
-const OPS: usize = 15;
+const OPS: usize = 16;
 
 /// What an entry point does once counted, faults and the observer allowing.
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     /// Call the wrapped executor's entry.
     Forward,
-    /// Run the trait's default body on this executor. For the required
-    /// entries (`svd`, `qr`, `eigh`, `dot_general_into`), which have none,
-    /// this forwards.
+    /// For the factorization batches, one input at a time through the
+    /// per-input entries; for solves, the refusal of an executor without
+    /// them; every other entry forwards.
     Default,
     /// Panic with the message: the test must not reach this entry.
     Panic(&'static str),
@@ -74,6 +76,7 @@ pub struct Counts {
     pub dot_general: usize,
     pub factorize_batch: usize,
     pub factorize_batch_into: usize,
+    pub matmul_batch: usize,
 }
 
 impl Counts {
@@ -94,6 +97,7 @@ impl Counts {
             Op::DotGeneral => &mut self.dot_general,
             Op::FactorizeBatch => &mut self.factorize_batch,
             Op::FactorizeBatchInto => &mut self.factorize_batch_into,
+            Op::MatmulBatch => &mut self.matmul_batch,
         }
     }
 
@@ -119,10 +123,10 @@ pub struct Fault {
 
 /// The arguments of one call, lent to the [`Observer`] before it runs.
 pub enum Call<'c, 'v> {
-    /// `svd`, `qr`, `eigh`, `eig` and the values-only entries.
+    /// One input of the owned batch's per-input route (see [`owned_op`]).
     Read(Op, &'c DenseRead<'v>),
-    /// `svd_into` (`[u, s, vt]`), `qr_into` (`[q, r]`), `eigh_into`
-    /// (`[values, vectors]`).
+    /// One input of the destination batch's per-input route (see
+    /// [`into_op`]), with its destination's outputs in the op's order.
     Into(Op, &'c DenseRead<'v>, &'c [&'c DenseWrite<'v>]),
     Solve {
         a: &'c DenseRead<'v>,
@@ -137,7 +141,7 @@ pub enum Call<'c, 'v> {
 }
 
 /// A reply that replaces the scripted action: owned outputs (empty for a
-/// destination entry) or an error. Values-only entries take none.
+/// destination entry, which is then left unwritten) or an error.
 pub type Reply = Result<Vec<DenseTensor>, DenseError>;
 
 /// Per-test observation and scripting. Every method defaults to doing nothing.
@@ -151,10 +155,8 @@ pub trait Observer {
         None
     }
 
-    /// Sees the owned outputs of a forwarded or defaulted `svd`, `qr`,
-    /// `eigh` or `eig`. Destination, values-only, full-SVD, solve and GEMM
-    /// entries have no owned outputs to show; `factorize_batch` has
-    /// [`Observer::batch_outcome`].
+    /// Sees the owned outputs of one input of the owned batch's per-input
+    /// route; a forwarded `factorize_batch` has [`Observer::batch_outcome`].
     fn outputs(&mut self, _op: Op, _outputs: &[DenseTensor]) {}
 
     /// Stands between a forwarded `factorize_batch` and its caller's sink:
@@ -205,14 +207,12 @@ pub type BatchIntoSink<'s> =
 
 impl Observer for () {}
 
-/// The scripted part of a [`ScriptedExecutor`]: actions, faults, counts and
-/// the full-SVD capability.
+/// The scripted part of a [`ScriptedExecutor`]: actions, faults and counts.
 pub struct Script {
     pub inner: DefaultDenseExecutor,
     actions: [Action; OPS],
     pub faults: Vec<Fault>,
     pub counts: Counts,
-    pub supports_svd_full: bool,
 }
 
 impl Script {
@@ -285,7 +285,6 @@ impl<O: Observer> ScriptedExecutor<O> {
             actions: [Action::Default; OPS],
             faults: Vec::new(),
             counts: Counts::default(),
-            supports_svd_full: false,
         };
         O::script(&mut script);
         Self { script, observer }
@@ -315,481 +314,98 @@ impl<O: Observer> DerefMut for ScriptedExecutor<O> {
     }
 }
 
-/// Runs a trait default body with this executor: implements only the
-/// required entries, by calling back into the scripted executor, so the
-/// default's inner calls are scripted and counted like direct ones.
-struct Defaulted<'a, O: Observer>(&'a mut ScriptedExecutor<O>);
-
-impl<O: Observer> DenseExecutor for Defaulted<'_, O> {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
-    }
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
-    }
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.0.dot_general_into(engine, output, lhs, rhs, config)
-    }
-    // The provided entries other default bodies call (`eig_vals`, and
-    // `factorize_batch` for its general, values-only, full-QR and full-SVD
-    // variants).
-    fn svd_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        u: DenseWrite<'_>,
-        s: DenseWrite<'_>,
-        vt: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.0.svd_into(engine, input, u, s, vt)
-    }
-    fn supports_svd_full(&self) -> bool {
-        self.0.supports_svd_full()
-    }
-    fn svd_full_owned(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseOwned,
-        rows: usize,
-        cols: usize,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd_full_owned(engine, input, rows, cols)
-    }
-    fn qr_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        q: DenseWrite<'_>,
-        r: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.0.qr_into(engine, input, q, r)
-    }
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eig(engine, input)
-    }
-    fn svd_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.0.svd_vals(engine, input)
-    }
-    fn eigh_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.0.eigh_vals(engine, input)
-    }
-    fn eig_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.0.eig_vals(engine, input)
+/// The per-input entry a factorization `op` counts as on the owned route.
+fn owned_op(op: DenseFactorization) -> Op {
+    match op {
+        DenseFactorization::Svd => Op::Svd,
+        DenseFactorization::SvdVals => Op::SvdVals,
+        DenseFactorization::SvdFull => Op::SvdFullOwned,
+        DenseFactorization::Eigh => Op::Eigh,
+        DenseFactorization::EighVals => Op::EighVals,
+        DenseFactorization::Eig => Op::Eig,
+        DenseFactorization::EigVals => Op::EigVals,
+        _ => Op::Qr,
     }
 }
 
-/// Runs the trait's default `factorize_batch_into` with this executor: it
-/// forwards the owned batch, `solve_into` and the required entries, so the
-/// default reaches the scripted `factorize_batch` and `solve_into`.
-struct OwnedBatch<'a, O: Observer>(&'a mut ScriptedExecutor<O>);
-
-impl<O: Observer> DenseExecutor for OwnedBatch<'_, O> {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
-    }
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
-    }
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.0.dot_general_into(engine, output, lhs, rhs, config)
-    }
-    fn factorize_batch(
-        &mut self,
-        engine: &mut dyn Engine,
-        op: DenseFactorization,
-        inputs: &[DenseRead<'_>],
-        sink: &mut BatchSink<'_>,
-    ) -> Result<(), DenseError> {
-        self.0.factorize_batch(engine, op, inputs, sink)
-    }
-    // The inverse's destination default solves through it.
-    fn solve_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: DenseRead<'_>,
-        b: DenseRead<'_>,
-        x: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.0.solve_into(engine, a, b, x)
+/// The per-input entry a factorization `op` counts as on the destination
+/// route: the owned entry of the solve it runs, `QrInto` for the full QR
+/// and null basis, `Solve` for the inverse.
+fn into_op(op: DenseFactorization) -> Op {
+    match op {
+        DenseFactorization::LeftPolar | DenseFactorization::RightPolar => Op::Svd,
+        DenseFactorization::ExpViaEigh => Op::Eigh,
+        DenseFactorization::Inv => Op::Solve,
+        DenseFactorization::QrFull | DenseFactorization::QrNull => Op::QrInto,
+        other => owned_op(other),
     }
 }
 
-/// Runs a values-only entry's or `qr_into`'s trait default body:
-/// [`Defaulted`] without its values-only, `qr_into`, `svd_into` and full-SVD
-/// forwards,
-/// which would route that entry back into itself.
-struct ValuesDefault<'d, 'a, O: Observer>(&'d mut Defaulted<'a, O>);
-
-impl<O: Observer> DenseExecutor for ValuesDefault<'_, '_, O> {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.svd(engine, input)
-    }
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.qr(engine, input)
-    }
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eigh(engine, input)
-    }
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.0.dot_general_into(engine, output, lhs, rhs, config)
-    }
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.0.eig(engine, input)
+/// A solve left at `Default`: the refusal of an executor without linear
+/// solves.
+fn solveless() -> DenseError {
+    DenseError::Unsupported {
+        op: "solve_batch_into",
+        message: "executor does not implement linear solves".to_string(),
     }
 }
 
-/// Runs the trait's default `eig` (which calls nothing), for `eig` itself:
-/// [`Defaulted`] routes `eig` back into the scripted executor.
-struct DefaultEig;
-
-impl DenseExecutor for DefaultEig {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the default eig calls no other entry")
-    }
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the default eig calls no other entry")
-    }
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the default eig calls no other entry")
-    }
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        unreachable!("the default eig calls no other entry")
+/// The label of a placed reply's malformed-output errors.
+fn output_label(entry: Op) -> &'static str {
+    match entry {
+        Op::Svd | Op::SvdFullOwned => "svd_into",
+        Op::Eigh => "eigh_into",
+        _ => "qr_into",
     }
 }
 
-impl<O: Observer> ScriptedExecutor<O> {
-    /// The owned-output entries: `svd`, `qr`, `eigh`, `eig`.
-    fn owned(
-        &mut self,
-        engine: &mut dyn Engine,
-        op: Op,
-        input: DenseRead<'_>,
-        forward: ForwardCall<Vec<DenseTensor>>,
-        default: DefaultCall<O, Vec<DenseTensor>>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let action = self.script.enter(op)?;
-        if let Some(reply) = self.observer.call(Call::Read(op, &input)) {
-            return reply;
+/// Writes an observer's owned reply into `dest` (as computed) as a custom
+/// executor would, refusing outputs that do not fit: the count, then per
+/// output its dtype, shape and length.
+fn place_reply(
+    entry: Op,
+    tensors: &[DenseTensor],
+    dest: &mut FactorDest<'_>,
+) -> Result<(), DenseError> {
+    assert_eq!(
+        dest.placement(),
+        symtn_dense::FactorPlacement::AsComputed,
+        "scripted replies are placed as computed"
+    );
+    let label = output_label(entry);
+    let outputs: Vec<&mut DenseWrite<'_>> = dest.outputs_mut().iter_mut().flatten().collect();
+    if outputs.len() != tensors.len() {
+        return Err(symtn_dense::arity_mismatch(
+            label,
+            outputs.len(),
+            tensors.len(),
+        ));
+    }
+    for (tensor, output) in tensors.iter().zip(outputs) {
+        fn copy<T: Copy>(
+            label: &'static str,
+            source: &[T],
+            shape: &[usize],
+            view: &mut symtn_dense::DenseViewMut<'_, T>,
+        ) -> Result<(), DenseError> {
+            symtn_dense::check_contiguous_output(label, source.len(), shape, view.shape())?;
+            let offset = view.offset();
+            view.data_mut()[offset..offset + source.len()].copy_from_slice(source);
+            Ok(())
         }
-        let outputs = match action {
-            Action::Forward => forward(&mut self.script.inner, engine, input),
-            _ => default(&mut Defaulted(self), engine, input),
-        }?;
-        self.observer.outputs(op, &outputs);
-        Ok(outputs)
-    }
-
-    /// The values-only entries.
-    fn values(
-        &mut self,
-        engine: &mut dyn Engine,
-        op: Op,
-        input: DenseRead<'_>,
-        forward: ForwardCall<DenseTensor>,
-        default: DefaultCall<O, DenseTensor>,
-    ) -> Result<DenseTensor, DenseError> {
-        let action = self.script.enter(op)?;
-        assert!(
-            self.observer.call(Call::Read(op, &input)).is_none(),
-            "values-only entries take no observer reply"
-        );
-        match action {
-            Action::Forward => forward(&mut self.script.inner, engine, input),
-            _ => default(&mut Defaulted(self), engine, input),
+        let shape = tensor.shape();
+        match output {
+            DenseWrite::F32(view) => copy(label, tensor.as_f32_slice()?, shape, view)?,
+            DenseWrite::F64(view) => copy(label, tensor.as_f64_slice()?, shape, view)?,
+            DenseWrite::C32(view) => copy(label, tensor.as_c32_slice()?, shape, view)?,
+            DenseWrite::C64(view) => copy(label, tensor.as_c64_slice()?, shape, view)?,
+            _ => unreachable!("factor destinations are floating"),
         }
     }
+    Ok(())
 }
-
-/// A forwarded call to the wrapped executor.
-type ForwardCall<T> =
-    fn(&mut DefaultDenseExecutor, &mut dyn Engine, DenseRead<'_>) -> Result<T, DenseError>;
-/// A call answered by the trait default over the scripted executor.
-type DefaultCall<O, T> =
-    for<'a> fn(&mut Defaulted<'a, O>, &mut dyn Engine, DenseRead<'_>) -> Result<T, DenseError>;
 
 impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.owned(
-            engine,
-            Op::Svd,
-            input,
-            |e, engine, i| e.svd(engine, i),
-            |e, engine, i| e.0.script.inner.svd(engine, i),
-        )
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.owned(
-            engine,
-            Op::Qr,
-            input,
-            |e, engine, i| e.qr(engine, i),
-            |e, engine, i| e.0.script.inner.qr(engine, i),
-        )
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.owned(
-            engine,
-            Op::Eigh,
-            input,
-            |e, engine, i| e.eigh(engine, i),
-            |e, engine, i| e.0.script.inner.eigh(engine, i),
-        )
-    }
-
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.owned(
-            engine,
-            Op::Eig,
-            input,
-            |e, engine, i| e.eig(engine, i),
-            |_, engine, i| DefaultEig.eig(engine, i),
-        )
-    }
-
-    fn svd_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.values(
-            engine,
-            Op::SvdVals,
-            input,
-            |e, engine, i| e.svd_vals(engine, i),
-            |e, engine, i| ValuesDefault(e).svd_vals(engine, i),
-        )
-    }
-
-    fn eigh_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.values(
-            engine,
-            Op::EighVals,
-            input,
-            |e, engine, i| e.eigh_vals(engine, i),
-            |e, engine, i| ValuesDefault(e).eigh_vals(engine, i),
-        )
-    }
-
-    fn eig_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        self.values(
-            engine,
-            Op::EigVals,
-            input,
-            |e, engine, i| e.eig_vals(engine, i),
-            |e, engine, i| ValuesDefault(e).eig_vals(engine, i),
-        )
-    }
-
-    fn svd_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        u: DenseWrite<'_>,
-        s: DenseWrite<'_>,
-        vt: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        let action = self.script.enter(Op::SvdInto)?;
-        if let Some(reply) = self
-            .observer
-            .call(Call::Into(Op::SvdInto, &input, &[&u, &s, &vt]))
-        {
-            return reply.map(drop);
-        }
-        match action {
-            Action::Forward => self.script.inner.svd_into(engine, input, u, s, vt),
-            _ => ValuesDefault(&mut Defaulted(self)).svd_into(engine, input, u, s, vt),
-        }
-    }
-
-    fn qr_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        q: DenseWrite<'_>,
-        r: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        let action = self.script.enter(Op::QrInto)?;
-        if let Some(reply) = self
-            .observer
-            .call(Call::Into(Op::QrInto, &input, &[&q, &r]))
-        {
-            return reply.map(drop);
-        }
-        match action {
-            Action::Forward => self.script.inner.qr_into(engine, input, q, r),
-            _ => ValuesDefault(&mut Defaulted(self)).qr_into(engine, input, q, r),
-        }
-    }
-
-    fn eigh_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-        values: DenseWrite<'_>,
-        vectors: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        let action = self.script.enter(Op::EighInto)?;
-        if let Some(reply) =
-            self.observer
-                .call(Call::Into(Op::EighInto, &input, &[&values, &vectors]))
-        {
-            return reply.map(drop);
-        }
-        match action {
-            Action::Forward => self.script.inner.eigh_into(engine, input, values, vectors),
-            _ => Defaulted(self).eigh_into(engine, input, values, vectors),
-        }
-    }
-
-    fn solve_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: DenseRead<'_>,
-        b: DenseRead<'_>,
-        x: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        let action = self.script.enter(Op::Solve)?;
-        if let Some(reply) = self.observer.call(Call::Solve {
-            a: &a,
-            b: &b,
-            x: &x,
-        }) {
-            return reply.map(drop);
-        }
-        match action {
-            Action::Forward => self.script.inner.solve_into(engine, a, b, x),
-            _ => Defaulted(self).solve_into(engine, a, b, x),
-        }
-    }
-
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -811,23 +427,30 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
             .dot_general_into(engine, output, lhs, rhs, config)
     }
 
-    fn supports_svd_full(&self) -> bool {
-        self.script.supports_svd_full
-    }
-
-    fn svd_full_owned(
+    fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
-        input: DenseOwned,
-        rows: usize,
-        cols: usize,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        match self.script.enter(Op::SvdFullOwned)? {
-            Action::Forward => self.script.inner.svd_full_owned(engine, input, rows, cols),
-            _ => ValuesDefault(&mut Defaulted(self)).svd_full_owned(engine, input, rows, cols),
-        }
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
+    ) -> Result<(), DenseError> {
+        self.script.enter(Op::MatmulBatch)?;
+        self.script
+            .inner
+            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 
+    /// `Forward` runs the wrapped executor's batch (the native lanes)
+    /// through [`Observer::batch_outcome`]; `Default` solves one input at a
+    /// time, each counted as its per-input entry ([`owned_op`]), failed by
+    /// its faults as that input's outcome, answered by [`Observer::call`] or
+    /// solved as a one-input wrapped batch and shown to
+    /// [`Observer::outputs`].
     fn factorize_batch(
         &mut self,
         engine: &mut dyn Engine,
@@ -844,13 +467,20 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
                         observer.batch_outcome(index, outcome, sink)
                     })
             }
-            _ => Defaulted(self).factorize_batch(engine, op, inputs, sink),
+            _ => {
+                for (index, input) in inputs.iter().enumerate() {
+                    let outcome = self.owned_one(engine, op, input);
+                    sink(index, outcome)?;
+                }
+                Ok(())
+            }
         }
     }
 
     /// `Forward` runs the wrapped executor's destination entry (the native
-    /// lanes) through [`Observer::batch_into_outcome`]; `Default` keeps the
-    /// trait default, which reaches this executor's own `factorize_batch`.
+    /// lanes) through [`Observer::batch_into_outcome`]; `Default` solves one
+    /// input at a time as [`Self::factorize_batch`]'s `Default` does, each
+    /// counted as [`into_op`], a reply leaving its destination unwritten.
     fn factorize_batch_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -873,8 +503,47 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
                 );
                 self.observer.batch_into_result(result)
             }
-            _ => OwnedBatch(self).factorize_batch_into(engine, op, inputs, dests, sink),
+            _ => {
+                if dests.len() != inputs.len() {
+                    return Err(symtn_dense::arity_mismatch(
+                        "factorize_batch_into",
+                        inputs.len(),
+                        dests.len(),
+                    ));
+                }
+                for (index, (input, dest)) in inputs.iter().zip(dests.iter_mut()).enumerate() {
+                    let outcome = self.destination_one(engine, op, input, dest);
+                    sink(index, dest, outcome)?;
+                }
+                Ok(())
+            }
         }
+    }
+
+    fn solve_batch_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        a: &[DenseRead<'_>],
+        b: &[DenseRead<'_>],
+        x: &mut [DenseWrite<'_>],
+    ) -> Result<(), DenseError> {
+        for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
+            let action = self.script.enter(Op::Solve)?;
+            if let Some(reply) = self.observer.call(Call::Solve { a, b, x }) {
+                reply?;
+                continue;
+            }
+            if !matches!(action, Action::Forward) {
+                return Err(solveless());
+            }
+            self.script.inner.solve_batch_into(
+                engine,
+                std::slice::from_ref(a),
+                std::slice::from_ref(b),
+                std::slice::from_mut(x),
+            )?;
+        }
+        Ok(())
     }
 
     fn with_linalg_scope(
@@ -885,5 +554,81 @@ impl<O: Observer> DenseExecutor for ScriptedExecutor<O> {
         body(self, engine)?;
         let counts = self.script.counts;
         self.observer.scope_exit(counts)
+    }
+}
+
+impl<O: Observer> ScriptedExecutor<O> {
+    /// One input of the owned `Default` route.
+    fn owned_one(
+        &mut self,
+        engine: &mut dyn Engine,
+        op: DenseFactorization,
+        input: &DenseRead<'_>,
+    ) -> Reply {
+        let entry = owned_op(op);
+        self.script.enter(entry)?;
+        if let Some(reply) = self.observer.call(Call::Read(entry, input)) {
+            return reply;
+        }
+        let mut outputs = None;
+        self.script.inner.factorize_batch(
+            engine,
+            op,
+            std::slice::from_ref(input),
+            &mut |_, outcome| {
+                outputs = Some(outcome);
+                Ok(())
+            },
+        )?;
+        let outputs = outputs.expect("a one-input batch delivers its input")?;
+        self.observer.outputs(entry, &outputs);
+        Ok(outputs)
+    }
+
+    /// One input of the destination `Default` route: an observer reply is
+    /// placed into the destination (an `Into` reply leaves it unwritten),
+    /// otherwise the wrapped executor solves the input into it.
+    fn destination_one(
+        &mut self,
+        engine: &mut dyn Engine,
+        op: DenseFactorization,
+        input: &DenseRead<'_>,
+        dest: &mut FactorDest<'_>,
+    ) -> Result<(), FactorFailure> {
+        let entry = into_op(op);
+        let action = self.script.enter(entry).map_err(FactorFailure::Solver)?;
+        let reply = match entry {
+            Op::Solve if !matches!(action, Action::Forward) => Some(Err(solveless())),
+            Op::Solve => None,
+            Op::QrInto => {
+                let writes: Vec<&DenseWrite<'_>> = dest.outputs_mut().iter().flatten().collect();
+                self.observer
+                    .call(Call::Into(entry, input, &writes))
+                    .map(|reply| reply.map(|_| Vec::new()))
+            }
+            _ => self.observer.call(Call::Read(entry, input)),
+        };
+        match reply {
+            Some(Err(error)) => Err(FactorFailure::Solver(error)),
+            Some(Ok(tensors)) if tensors.is_empty() => Ok(()),
+            Some(Ok(tensors)) => place_reply(entry, &tensors, dest).map_err(FactorFailure::Output),
+            None => {
+                let mut outcome = None;
+                self.script
+                    .inner
+                    .factorize_batch_into(
+                        engine,
+                        op,
+                        std::slice::from_ref(input),
+                        std::slice::from_mut(dest),
+                        &mut |_, _, delivered| {
+                            outcome = Some(delivered);
+                            Ok(())
+                        },
+                    )
+                    .map_err(FactorFailure::Solver)?;
+                outcome.expect("a one-input batch delivers its input")
+            }
+        }
     }
 }

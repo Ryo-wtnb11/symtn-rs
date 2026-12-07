@@ -7,7 +7,8 @@ use symtn_core::{
     ZNFusionRule, ZNIrrep,
 };
 use symtn_dense::{
-    DenseBackend, DenseDotConfig, DenseError, DenseRead, DenseScalar, DenseTensor, DenseWrite,
+    DenseBackend, DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar,
+    DenseWrite, MatrixOp,
 };
 
 fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
@@ -646,30 +647,6 @@ fn owned_overwrite_of_only_inactive_blocks_returns_zeros() {
 struct FailingGemm;
 
 impl DenseExecutor for FailingGemm {
-    fn svd(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("owned transform replay never factorizes")
-    }
-
-    fn qr(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("owned transform replay never factorizes")
-    }
-
-    fn eigh(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("owned transform replay never factorizes")
-    }
-
     fn dot_general_into(
         &mut self,
         _engine: &mut dyn Engine,
@@ -681,18 +658,22 @@ impl DenseExecutor for FailingGemm {
         unreachable!("owned transform replay uses the accumulate-form GEMM")
     }
 
-    fn matmul_axpby_into(
+    fn matmul_batch_axpby_into(
         &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: DenseScalar,
-        _: DenseScalar,
+        engine: &mut dyn Engine,
+        output: DenseWrite<'_>,
+        lhs: DenseRead<'_>,
+        rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
+        alpha: DenseScalar,
+        beta: DenseScalar,
     ) -> Result<(), DenseError> {
+        let _ = (engine, output, lhs, rhs, jobs, runs, ops, alpha, beta);
         Err(DenseError::Backend {
             backend: DenseBackend::Tenferro,
-            op: "matmul_axpby_into",
+            op: "matmul_batch_axpby_into",
             message: "injected recoupling failure".to_string(),
         })
     }

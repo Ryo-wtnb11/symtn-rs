@@ -1281,13 +1281,8 @@ impl<R, D> SvdFullDyn<R, D> {
 #[cfg(test)]
 /// Full fusion-tensor SVD through the device boundary: every sector in one
 /// [`DenseFactorization::SvdFull`] batch (see [`full_svd_packed`]). The
-/// native provider solves the blocks on its lanes; any other executor keeps
-/// its per-matrix route below the seam ([`DenseExecutor::svd_full_owned`]
-/// when it [`DenseExecutor::supports_svd_full`], otherwise the compact
-/// [`DenseExecutor::svd_into`] completed by an economy QR of `[U1 | I]`,
-/// exact because the matching rows/columns of `S` are zero). The routes
-/// agree on the reconstructed input, the spectrum and unitarity; the basis
-/// spanning the null space is not unique and may differ between them.
+/// native provider solves the blocks on its lanes; the basis spanning the
+/// null space is not unique and may differ between providers.
 pub(crate) fn svd_full<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,

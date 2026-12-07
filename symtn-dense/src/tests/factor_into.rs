@@ -1,6 +1,5 @@
 //! `DenseExecutor::factorize_batch_into`: whole-batch destination
-//! validation before any solve; the compatibility default's delivery,
-//! failure provenance and owned dispatch; the native lanes' destination
+//! validation before any solve; the native lanes' destination
 //! writes against the native owned batch, placed, their full QR and null
 //! basis laws on strided transposed reads and their full SVD laws; and the
 //! destination-only
@@ -1051,136 +1050,6 @@ mod native {
     }
 }
 
-/// An executor whose owned QR and destination QR disagree: its owned entry
-/// returns the scripted outcome of each call in turn (a well-formed factor
-/// pair where none is scripted), its `qr_into` always fails, and it counts
-/// both.
-#[derive(Default)]
-struct Scripted {
-    owned: std::collections::VecDeque<Option<Result<usize, DenseError>>>,
-    qr_calls: usize,
-    qr_into_calls: usize,
-}
-
-impl Scripted {
-    /// `Some(Ok(count))` keeps the first `count` factors.
-    fn new(owned: impl IntoIterator<Item = Option<Result<usize, DenseError>>>) -> Self {
-        Self {
-            owned: owned.into_iter().collect(),
-            ..Self::default()
-        }
-    }
-}
-
-impl DenseExecutor for Scripted {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.qr_calls += 1;
-        let mut factors = DefaultDenseExecutor::new().qr(engine, input)?;
-        match self.owned.pop_front().flatten() {
-            None => Ok(factors),
-            Some(Ok(count)) => {
-                factors.truncate(count);
-                Ok(factors)
-            }
-            Some(Err(error)) => Err(error),
-        }
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().eigh(engine, input)
-    }
-
-    fn qr_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-        _: DenseWrite<'_>,
-        _: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        self.qr_into_calls += 1;
-        Err(DenseError::OutOfBounds)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        Err(DenseError::OutOfBounds)
-    }
-}
-
-/// An executor that overrides the owned batch to deliver its first outcome
-/// at index `self.0`.
-struct Misdelivers(usize);
-
-impl DenseExecutor for Misdelivers {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        DefaultDenseExecutor::new().eigh(engine, input)
-    }
-
-    fn factorize_batch(
-        &mut self,
-        engine: &mut dyn Engine,
-        _: DenseFactorization,
-        inputs: &[DenseRead<'_>],
-        sink: &mut dyn FnMut(usize, Result<Vec<DenseTensor>, DenseError>) -> Result<(), DenseError>,
-    ) -> Result<(), DenseError> {
-        let outcome = self.qr(engine, inputs[0]);
-        sink(self.0, outcome)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        Err(DenseError::OutOfBounds)
-    }
-}
-
 /// Two `3 x 2` QR inputs over `data`.
 fn qr_inputs(data: &[f64]) -> [DenseRead<'_>; 2] {
     let view = || DenseRead::F64(DenseView::new(data, &[3, 2], &[1, 3], 0).unwrap());
@@ -1192,7 +1061,7 @@ fn qr_inputs(data: &[f64]) -> [DenseRead<'_>; 2] {
 /// one (count, missing output, dtype, shape, non-compact layout, adjoint
 /// eigh, LQ, full QR or null basis, an op without a destination form) is
 /// refused with its typed variant, every destination keeps its sentinel,
-/// and neither the native lanes nor a custom executor's owned entry runs.
+/// and the native lanes never run.
 #[test]
 fn destinations_are_validated_whole_before_any_solve() {
     for op in [
@@ -1233,62 +1102,53 @@ fn refuses_invalid_destinations(op: DenseFactorization) {
         ("layout", |e| matches!(e, DenseError::ShapeMismatch { .. })),
     ];
     for (case, is_expected) in cases {
-        for native in [true, false] {
-            let mut first: Buffers<f64> = Buffers::new(op, qr_shapes(), 7.0);
-            let mut second: Buffers<f64> = Buffers::new(op, qr_shapes(), 7.0);
-            let mut wide: Buffers<f64> = Buffers::new(op, wrong_shape.clone(), 7.0);
-            let padded_strides = [1usize, first_shape[0] + 1];
-            let mut padded = vec![7.0_f64; (first_shape[0] + 1) * first_shape[1]];
-            let mut dests = vec![first.dest(op, FactorPlacement::AsComputed)];
-            match case {
-                "count" => {}
-                "missing output" => {
-                    let mut dest = second.dest(op, FactorPlacement::AsComputed);
-                    dest.outputs_mut()[0] = None;
-                    dests.push(dest);
-                }
-                "dtype" => {
-                    let mut dest = second.dest(op, FactorPlacement::AsComputed);
-                    dest.outputs_mut()[0] = Some(DenseWrite::F32(
-                        DenseViewMut::new(&mut f32_q, &first_shape, &first_strides, 0).unwrap(),
-                    ));
-                    dests.push(dest);
-                }
-                "shape" => dests.push(wide.dest(op, FactorPlacement::AsComputed)),
-                _ => {
-                    let mut dest = second.dest(op, FactorPlacement::AsComputed);
-                    dest.outputs_mut()[0] = Some(DenseWrite::F64(
-                        DenseViewMut::new(&mut padded, &first_shape, &padded_strides, 0).unwrap(),
-                    ));
-                    dests.push(dest);
-                }
+        let mut first: Buffers<f64> = Buffers::new(op, qr_shapes(), 7.0);
+        let mut second: Buffers<f64> = Buffers::new(op, qr_shapes(), 7.0);
+        let mut wide: Buffers<f64> = Buffers::new(op, wrong_shape.clone(), 7.0);
+        let padded_strides = [1usize, first_shape[0] + 1];
+        let mut padded = vec![7.0_f64; (first_shape[0] + 1) * first_shape[1]];
+        let mut dests = vec![first.dest(op, FactorPlacement::AsComputed)];
+        match case {
+            "count" => {}
+            "missing output" => {
+                let mut dest = second.dest(op, FactorPlacement::AsComputed);
+                dest.outputs_mut()[0] = None;
+                dests.push(dest);
             }
-            let mut sink = |_: usize,
-                            _: &mut FactorDest<'_>,
-                            _: Result<(), FactorFailure>|
-             -> Result<(), DenseError> {
-                panic!("a refused batch delivers nothing")
-            };
-            let mut scripted = Scripted::default();
-            let error = if native {
-                DefaultDenseExecutor::new()
-                    .factorize_batch_into(engine, op, &inputs, &mut dests, &mut sink)
-            } else {
-                scripted.factorize_batch_into(engine, op, &inputs, &mut dests, &mut sink)
+            "dtype" => {
+                let mut dest = second.dest(op, FactorPlacement::AsComputed);
+                dest.outputs_mut()[0] = Some(DenseWrite::F32(
+                    DenseViewMut::new(&mut f32_q, &first_shape, &first_strides, 0).unwrap(),
+                ));
+                dests.push(dest);
             }
-            .unwrap_err();
-            drop(dests);
-            assert!(is_expected(&error), "{op:?} {case}: {error:?}");
-            assert_eq!(scripted.qr_calls, 0, "{op:?} {case}");
-            for buffers in [&first, &second, &wide] {
-                assert!(
-                    buffers.factors.iter().flatten().all(|&value| value == 7.0),
-                    "{case}"
-                );
+            "shape" => dests.push(wide.dest(op, FactorPlacement::AsComputed)),
+            _ => {
+                let mut dest = second.dest(op, FactorPlacement::AsComputed);
+                dest.outputs_mut()[0] = Some(DenseWrite::F64(
+                    DenseViewMut::new(&mut padded, &first_shape, &padded_strides, 0).unwrap(),
+                ));
+                dests.push(dest);
             }
-            assert!(padded.iter().all(|&value| value == 7.0), "{case}");
-            assert!(f32_q.iter().all(|&value| value == 7.0), "{case}");
         }
+        let mut sink =
+            |_: usize,
+             _: &mut FactorDest<'_>,
+             _: Result<(), FactorFailure>|
+             -> Result<(), DenseError> { panic!("a refused batch delivers nothing") };
+        let error = DefaultDenseExecutor::new()
+            .factorize_batch_into(engine, op, &inputs, &mut dests, &mut sink)
+            .unwrap_err();
+        drop(dests);
+        assert!(is_expected(&error), "{op:?} {case}: {error:?}");
+        for buffers in [&first, &second, &wide] {
+            assert!(
+                buffers.factors.iter().flatten().all(|&value| value == 7.0),
+                "{case}"
+            );
+        }
+        assert!(padded.iter().all(|&value| value == 7.0), "{case}");
+        assert!(f32_q.iter().all(|&value| value == 7.0), "{case}");
     }
 }
 
@@ -1345,134 +1205,6 @@ fn no_destination_form() {
         drop(dests);
         assert!(buffers.factors.iter().flatten().all(|&value| value == 7.0));
     }
-}
-
-/// Purpose: LQ's compatibility default is the owned default's: each input's
-/// adjoint factored by the executor's own `qr` (never `qr_into`), the
-/// outcome placed into the destination as the owned batch returns it.
-#[test]
-fn lq_compatibility_default_places_the_owned_adjoint_qr() {
-    let engine = &mut CpuEngine::serial();
-    let data = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 7.0];
-    let inputs = qr_inputs(&data);
-    let op = DenseFactorization::Lq;
-    let owned = factorize_all(&mut Scripted::default(), engine, op, &inputs).unwrap();
-    let mut executor = Scripted::default();
-    let mut buffers: Vec<Buffers<f64>> = (0..2)
-        .map(|_| {
-            Buffers::new(
-                op,
-                dest_shapes(op, &[3, 2], FactorPlacement::AsComputed),
-                7.0,
-            )
-        })
-        .collect();
-    let mut dests: Vec<_> = buffers
-        .iter_mut()
-        .map(|b| b.dest(op, FactorPlacement::AsComputed))
-        .collect();
-    let mut delivered = Vec::new();
-    executor
-        .factorize_batch_into(engine, op, &inputs, &mut dests, &mut |index, _, outcome| {
-            delivered.push((index, outcome));
-            Ok(())
-        })
-        .unwrap();
-    drop(dests);
-    assert_eq!(delivered, vec![(0, Ok(())), (1, Ok(()))]);
-    assert_eq!((executor.qr_calls, executor.qr_into_calls), (2, 0));
-    for (buffers, owned) in buffers.iter().zip(&owned) {
-        assert_eq!(
-            buffers.widened(op),
-            placed(op, owned, FactorPlacement::AsComputed)
-        );
-    }
-}
-
-/// Purpose: the compatibility default reaches a custom executor only
-/// through its owned entry (never its `*_into` entries), once per input
-/// and in the order and stopping points its sink decides; tags an owned
-/// `Err` as `Solver` and an owned `Ok` that does not fit as `Output`, even
-/// when both carry the identical error; delivers to a sink that accepts
-/// failures and continues; and refuses a first delivery at an out-of-range
-/// index with the batch-arity error before touching any destination or
-/// calling the sink.
-#[test]
-fn compatibility_default_keeps_the_owned_calls_and_tags_failures() {
-    let engine = &mut CpuEngine::serial();
-    let data = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 7.0];
-    let inputs = qr_inputs(&data);
-    let op = DenseFactorization::Qr;
-    let identical = arity_mismatch("qr_into", 2, 1);
-    let mut executor = Scripted::new([Some(Err(identical.clone())), Some(Ok(1))]);
-    let mut buffers: Vec<Buffers<f64>> = (0..2)
-        .map(|_| {
-            Buffers::new(
-                op,
-                dest_shapes(op, &[3, 2], FactorPlacement::AsComputed),
-                7.0,
-            )
-        })
-        .collect();
-    let mut dests: Vec<_> = buffers
-        .iter_mut()
-        .map(|b| b.dest(op, FactorPlacement::AsComputed))
-        .collect();
-    let mut delivered = Vec::new();
-    executor
-        .factorize_batch_into(engine, op, &inputs, &mut dests, &mut |index, _, outcome| {
-            delivered.push((index, outcome));
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(
-        delivered,
-        vec![
-            (0, Err(FactorFailure::Solver(identical.clone()))),
-            (1, Err(FactorFailure::Output(identical.clone()))),
-        ]
-    );
-    assert_eq!((executor.qr_calls, executor.qr_into_calls), (2, 0));
-
-    // A sink stop ends the owned loop before the next solve.
-    let mut executor = Scripted::default();
-    let result = executor.factorize_batch_into(engine, op, &inputs, &mut dests, &mut |_, _, _| {
-        Err(DenseError::OutOfBounds)
-    });
-    assert_eq!(result, Err(DenseError::OutOfBounds));
-    assert_eq!((executor.qr_calls, executor.qr_into_calls), (1, 0));
-    drop(dests);
-
-    // A well-formed outcome lands in its destination as the owned factors.
-    let owned = DefaultDenseExecutor::new().qr(engine, inputs[0]).unwrap();
-    assert_eq!(
-        buffers[0].widened(op),
-        placed(op, &owned, FactorPlacement::AsComputed)
-    );
-
-    let mut buffers: Vec<Buffers<f64>> = (0..2)
-        .map(|_| {
-            Buffers::new(
-                op,
-                dest_shapes(op, &[3, 2], FactorPlacement::AsComputed),
-                7.0,
-            )
-        })
-        .collect();
-    let mut dests: Vec<_> = buffers
-        .iter_mut()
-        .map(|b| b.dest(op, FactorPlacement::AsComputed))
-        .collect();
-    let error = Misdelivers(5)
-        .factorize_batch_into(engine, op, &inputs, &mut dests, &mut |_, _, _| {
-            panic!("a misdelivered outcome reaches no sink")
-        })
-        .unwrap_err();
-    drop(dests);
-    assert_eq!(error, arity_mismatch("factorize_batch", 0, 5));
-    assert!(buffers
-        .iter()
-        .all(|b| b.factors.iter().flatten().all(|&value| value == 7.0)));
 }
 
 /// Column-major `rows x cols` matrices widened to `Complex64`, the polar
@@ -1792,10 +1524,8 @@ fn polar_refuses_without_a_destination_and_per_input() {
         assert_eq!(delivered[4], (4, Ok(())), "{op:?}");
 
         let input = DenseRead::F64(DenseView::new(&good, &[3, 2], &[1, 3], 0).unwrap());
-        for executor in [
-            &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor,
-            &mut Scripted::default(),
-        ] {
+        {
+            let executor = &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor;
             let error = factorize_all(executor, engine, op, &[input]).unwrap_err();
             assert!(
                 matches!(
@@ -1808,145 +1538,6 @@ fn polar_refuses_without_a_destination_and_per_input() {
                 "{op:?}: {error:?}"
             );
         }
-    }
-}
-
-/// An executor whose SVD returns the factors of its input cast to `f32`.
-struct F32Svd;
-
-impl DenseExecutor for F32Svd {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let DenseRead::F64(view) = input else {
-            unreachable!("the fixture factors f64 inputs")
-        };
-        let data: Vec<f32> = view.data().iter().map(|&value| value as f32).collect();
-        let cast = DenseRead::F32(DenseView::new(&data, view.shape(), view.strides(), 0)?);
-        DefaultDenseExecutor::new().svd(engine, cast)
-    }
-
-    fn qr(&mut self, _: &mut dyn Engine, _: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("polar solves no QR")
-    }
-
-    fn eigh(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("polar solves no eigh")
-    }
-
-    fn dot_general_into(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        panic!("a malformed SVD output stops the input before its products")
-    }
-}
-
-/// Purpose: a custom executor's polar SVD factors of the wrong dtype are
-/// that input's `Output` failure with the per-matrix check's own typed
-/// error (the borrowed slice access of the expected scalar), for both
-/// directions.
-#[test]
-fn polar_composite_reports_a_wrong_dtype_factor_as_the_borrowed_check() {
-    let engine = &mut CpuEngine::serial();
-    let data = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 7.0];
-    for op in [
-        DenseFactorization::LeftPolar,
-        DenseFactorization::RightPolar,
-    ] {
-        let shape = if op == DenseFactorization::LeftPolar {
-            [3, 2]
-        } else {
-            [2, 3]
-        };
-        let layout = strides(&shape);
-        let inputs = [DenseRead::F64(
-            DenseView::new(&data, &shape, &layout, 0).unwrap(),
-        )];
-        let mut buffers: Buffers<f64> = Buffers::new(
-            op,
-            dest_shapes(op, &shape, FactorPlacement::AsComputed),
-            7.0,
-        );
-        let mut dests = vec![buffers.dest(op, FactorPlacement::AsComputed)];
-        let mut delivered = Vec::new();
-        F32Svd
-            .factorize_batch_into(engine, op, &inputs, &mut dests, &mut |index, _, outcome| {
-                delivered.push((index, outcome));
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(
-            delivered,
-            vec![(
-                0,
-                Err(FactorFailure::Output(DenseError::DTypeMismatch {
-                    op: "DenseTensor::as_f64_slice",
-                    expected: DenseDType::F64,
-                    actual: DenseDType::F32,
-                }))
-            )],
-            "{op:?}"
-        );
-    }
-}
-
-/// An executor that keeps the default destination batch, so the Hermitian
-/// exponential runs its composite: the default executor's `eigh` (its first
-/// eigenvalue replaced by NaN with `nan_value`) and products, counted.
-#[derive(Default)]
-struct CompositeExp {
-    nan_value: bool,
-    products: usize,
-}
-
-impl DenseExecutor for CompositeExp {
-    fn svd(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the exponential solves no SVD")
-    }
-
-    fn qr(&mut self, _: &mut dyn Engine, _: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("the exponential solves no QR")
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let mut outputs = DefaultDenseExecutor::new().eigh(engine, input)?;
-        if self.nan_value {
-            let mut values = outputs[0].as_f64_slice()?.to_vec();
-            values[0] = f64::NAN;
-            outputs[0] = DenseTensor::host_col_major(outputs[0].shape().to_vec(), values)?;
-        }
-        Ok(outputs)
-    }
-
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        out: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.products += 1;
-        DefaultDenseExecutor::new().dot_general_into(engine, out, lhs, rhs, config)
     }
 }
 
@@ -1981,8 +1572,7 @@ fn assert_exactly_hermitian(data: &[Complex64], n: usize, what: &str) {
 }
 
 /// Purpose: the Hermitian exponential's destinations hold the closed form
-/// on the default executor and on the per-matrix composite, for every
-/// scalar: `[[a, conj(b)], [b, a]]` (hand formula above), a diagonal
+/// on the default executor, for every scalar: `[[a, conj(b)], [b, a]]` (hand formula above), a diagonal
 /// `3 x 3`, a two-item trailing batch, `1 x 1`, exactly Hermitian; empty
 /// extents deliver success.
 fn exp_closed_form<T: Elem>(tol: f64) {
@@ -2027,19 +1617,14 @@ fn exp_closed_form<T: Elem>(tol: f64) {
     let shapes: Vec<_> = cases.iter().map(|case| case.0.clone()).collect();
     let data: Vec<_> = cases.iter().map(|case| case.1.clone()).collect();
     let op = DenseFactorization::ExpViaEigh;
-    for composite in [false, true] {
-        let (delivered, buffers) = if composite {
-            run_batch_into_on(&mut CompositeExp::default(), engine, op, &shapes, &data)
-        } else {
-            run_batch_into(engine, op, &shapes, &data)
-        };
+    {
+        let (delivered, buffers) = run_batch_into(engine, op, &shapes, &data);
         assert_eq!(
             delivered,
             (0..shapes.len()).map(|i| (i, Ok(()))).collect::<Vec<_>>(),
-            "composite {composite}"
         );
         for ((shape, _, expected), buffers) in cases.iter().zip(&buffers) {
-            let what = format!("composite {composite} {shape:?}");
+            let what = format!("{shape:?}");
             let exp = &buffers.widened(op)[0];
             assert_matrix_close(&exp[..expected.len()], expected, tol, &what);
             if !expected.is_empty() {
@@ -2061,7 +1646,7 @@ fn exp_destinations_hold_the_closed_form() {
 /// representable, even where `exp` of an eigenvalue alone overflows:
 /// `[[355, 355], [355, 355]]` has eigenvalues `0` and `710`, and every
 /// entry of its exponential is `(e^710 ± 1) / 2 = e^(710 - ln 2)` to double
-/// precision, on the default executor and on the composite.
+/// precision, on the default executor.
 #[test]
 fn exp_is_finite_where_only_the_eigenvalue_exponential_overflows() {
     let engine = &mut CpuEngine::serial();
@@ -2069,25 +1654,13 @@ fn exp_is_finite_where_only_the_eigenvalue_exponential_overflows() {
     let shapes = [vec![2, 2]];
     let data = [vec![355.0_f64; 4]];
     let expected = vec![Complex64::new((710.0 - std::f64::consts::LN_2).exp(), 0.0); 4];
-    for composite in [false, true] {
-        let (delivered, buffers) = if composite {
-            run_batch_into_on(&mut CompositeExp::default(), engine, op, &shapes, &data)
-        } else {
-            run_batch_into(engine, op, &shapes, &data)
-        };
-        assert_eq!(delivered, vec![(0, Ok(()))], "composite {composite}");
-        assert_matrix_close(
-            &buffers[0].widened(op)[0],
-            &expected,
-            1.0e-12,
-            &format!("composite {composite}"),
-        );
-    }
+    let (delivered, buffers) = run_batch_into(engine, op, &shapes, &data);
+    assert_eq!(delivered, vec![(0, Ok(()))]);
+    assert_matrix_close(&buffers[0].widened(op)[0], &expected, 1.0e-12, "exp");
 }
 
 /// Purpose: the Hermitian exponential has only a destination form, and each
-/// input's refusal is its own `Solver` outcome: the owned batch of either
-/// executor refuses it with `Unsupported` before any solve; in a destination
+/// input's refusal is its own `Solver` outcome: the owned batch refuses it with `Unsupported` before any solve; in a destination
 /// batch a rank-one input carries the eigensolver's own refusal and a
 /// non-square input its squareness refusal even when it is empty, while the
 /// inputs around them succeed; an empty batch delivers nothing.
@@ -2118,10 +1691,8 @@ fn exp_refuses_without_a_destination_and_per_input() {
             }
         })
         .collect();
-    for executor in [
-        &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor,
-        &mut CompositeExp::default(),
-    ] {
+    {
+        let executor = &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor;
         let (delivered, _) = run_batch_into_on(executor, engine, op, &shapes, &data);
         assert_eq!(delivered, expected);
         let (delivered, _) = run_batch_into_on(executor, engine, op, &[], &[] as &[Vec<f64>]);
@@ -2129,10 +1700,8 @@ fn exp_refuses_without_a_destination_and_per_input() {
     }
 
     let input = DenseRead::F64(DenseView::new(&good[..4], &[2, 2], &[1, 2], 0).unwrap());
-    for executor in [
-        &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor,
-        &mut CompositeExp::default(),
-    ] {
+    {
+        let executor = &mut DefaultDenseExecutor::new() as &mut dyn DenseExecutor;
         let error = factorize_all(executor, engine, op, &[input]).unwrap_err();
         assert!(
             matches!(
@@ -2154,26 +1723,6 @@ fn eigenvalue_check_failure() -> FactorFailure {
         op: crate::EIGH_EIGENVALUE_CHECK,
         message: "eigenvalues must be finite".to_string(),
     })
-}
-
-/// Purpose: the composite's nonfinite eigenvalue is that input's `Output`
-/// failure from symtn's eigenvalue check, reported before any product.
-#[test]
-fn exp_composite_tags_a_nonfinite_eigenvalue_as_an_output_failure() {
-    let engine = &mut CpuEngine::serial();
-    let mut executor = CompositeExp {
-        nan_value: true,
-        ..CompositeExp::default()
-    };
-    let (delivered, _) = run_batch_into_on(
-        &mut executor,
-        engine,
-        DenseFactorization::ExpViaEigh,
-        &[vec![2, 2]],
-        &[vec![1.0_f64, 0.5, 0.5, 2.0]],
-    );
-    assert_eq!(delivered, vec![(0, Err(eigenvalue_check_failure()))]);
-    assert_eq!(executor.products, 0);
 }
 
 /// Purpose: on the native provider a finite Hermitian input whose largest

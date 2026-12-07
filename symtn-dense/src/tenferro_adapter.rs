@@ -5,11 +5,11 @@ use crate::fresh::{dispatch_fresh, FreshParts, FRESH_OP};
 use crate::layout::strides_to_isize;
 use crate::{
     DenseBackend, DenseDotConfig, DenseError, DenseExecutor, DenseFreshSegments, DenseGemmBatchJob,
-    DenseOwned, DenseRead, DenseScalar, DenseTensor, DenseView, DenseViewMut, DenseWrite, MatrixOp,
+    DenseRead, DenseScalar, DenseTensor, DenseView, DenseViewMut, DenseWrite, MatrixOp,
 };
 
 use tenferro_cpu::{with_cpu_engine, CpuEngine};
-use tenferro_linalg::{LinalgBackend, LinalgOps};
+use tenferro_linalg::LinalgOps;
 use tenferro_tensor::{
     Dest, DotGeneralConfig, Engine, SessionCachedDot, TensorRead, TensorView, TensorViewMut,
     TensorWrite, TypedTensorView, TypedTensorViewMut,
@@ -57,7 +57,6 @@ fn descriptor_slot<T: 'static>(
 
 #[derive(Debug)]
 pub struct DefaultDenseExecutor {
-    matmul_config: DotGeneralConfig,
     strided_batch_matmul_config: DotGeneralConfig,
     // The native block kernel's staging, reused across this executor's
     // calls: a prepared workspace's executor replays without allocating.
@@ -76,12 +75,6 @@ impl DefaultDenseExecutor {
     /// threads or engine. Every call runs on the CPU engine the caller passes.
     pub fn new() -> Self {
         Self {
-            matmul_config: DotGeneralConfig {
-                lhs_contracting_dims: [1].into_iter().collect(),
-                rhs_contracting_dims: [0].into_iter().collect(),
-                lhs_batch_dims: Default::default(),
-                rhs_batch_dims: Default::default(),
-            },
             strided_batch_matmul_config: DotGeneralConfig {
                 lhs_contracting_dims: [1].into_iter().collect(),
                 rhs_contracting_dims: [0].into_iter().collect(),
@@ -133,11 +126,7 @@ impl DefaultDenseExecutor {
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        let op = if ops == [MatrixOp::Identity; 2] {
-            "matmul_batch_axpby_into"
-        } else {
-            "matmul_batch_axpby_with_ops_into"
-        };
+        let op = "matmul_batch_axpby_into";
         let (out_dtype, lhs_dtype, rhs_dtype) = (output.dtype(), lhs.dtype(), rhs.dtype());
         host_cpu(engine, op, |cpu| match (output, lhs, rhs) {
             (DenseWrite::F32(mut out), DenseRead::F32(lhs), DenseRead::F32(rhs)) => self
@@ -299,7 +288,7 @@ impl DefaultDenseExecutor {
                 if identity {
                     "strided_batch_gemm"
                 } else {
-                    "matmul_batch_axpby_with_ops_into"
+                    "matmul_batch_axpby_into"
                 },
                 wrap_write,
                 wrap_read,
@@ -542,151 +531,6 @@ impl Default for DefaultDenseExecutor {
 }
 
 impl DenseExecutor for DefaultDenseExecutor {
-    fn supports_svd_full(&self) -> bool {
-        // The faer provider factorizes the full matrices natively (its
-        // `SvdFull` batch on the lanes), so it never reaches the
-        // `[U1 | I]` QR completion.
-        true
-    }
-
-    fn svd_full_owned(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseOwned,
-        rows: usize,
-        cols: usize,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        if !self.supports_svd_full() {
-            return Err(DenseError::Unsupported {
-                op: "svd_full_owned",
-                message: "executor does not implement owned full-matrices SVD".to_string(),
-            });
-        }
-        let expected = rows
-            .checked_mul(cols)
-            .ok_or(DenseError::ElementCountOverflow)?;
-        let actual = match &input {
-            DenseOwned::F32(data) => data.len(),
-            DenseOwned::F64(data) => data.len(),
-            DenseOwned::C32(data) => data.len(),
-            DenseOwned::C64(data) => data.len(),
-        };
-        if actual != expected {
-            return Err(DenseError::ShapeMismatch {
-                op: "svd_full_owned",
-                expected: vec![expected],
-                actual: vec![actual],
-            });
-        }
-        if rows == 0 || cols == 0 {
-            return Err(DenseError::Unsupported {
-                op: "svd_full_owned",
-                message: "zero-extent full-matrices SVD is unsupported".to_string(),
-            });
-        }
-        let input = match input {
-            DenseOwned::F32(data) => {
-                tenferro_tensor::Tensor::from_vec_col_major(vec![rows, cols], data)
-            }
-            DenseOwned::F64(data) => {
-                tenferro_tensor::Tensor::from_vec_col_major(vec![rows, cols], data)
-            }
-            DenseOwned::C32(data) => {
-                tenferro_tensor::Tensor::from_vec_col_major(vec![rows, cols], data)
-            }
-            DenseOwned::C64(data) => {
-                tenferro_tensor::Tensor::from_vec_col_major(vec![rows, cols], data)
-            }
-        }
-        .map_err(|err| tenferro_error("svd_full_owned", err))?;
-        #[cfg(test)]
-        {
-            fn slice_ptr<T: tenferro_tensor::TensorScalar>(
-                input: &tenferro_tensor::Tensor,
-            ) -> Option<usize> {
-                input
-                    .as_typed::<T>()
-                    .map(|tensor| tensor.as_slice().unwrap().as_ptr() as usize)
-            }
-            let pointer = slice_ptr::<f32>(&input)
-                .or_else(|| slice_ptr::<f64>(&input))
-                .or_else(|| slice_ptr::<num_complex::Complex32>(&input))
-                .or_else(|| slice_ptr::<num_complex::Complex64>(&input))
-                .expect("DenseOwned only contains supported full-SVD dtypes");
-            crate::probe::owned_full_svd_input(pointer);
-        }
-        let svd = host_cpu(engine, "svd_full_owned", |cpu| {
-            LinalgBackend::svd_full(cpu, &input)
-                .map_err(|err| tenferro_error("svd_full_owned", err))
-        })?;
-        vec![svd.u, svd.s, svd.vh]
-            .into_iter()
-            .map(DenseTensor::from_tenferro)
-            .collect()
-    }
-
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let input = tenferro_view(input)?;
-        with_cpu_linalg(engine, "svd_read", |exec| {
-            TensorRead::from_view(input).svd(exec)
-        })
-        .map_err(|err| tenferro_error("svd_read", err))
-        .and_then(|svd| {
-            vec![svd.u, svd.s, svd.vh]
-                .into_iter()
-                .map(DenseTensor::from_tenferro)
-                .collect()
-        })
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let input = tenferro_view(input)?;
-        with_cpu_linalg(engine, "qr_read", |exec| {
-            TensorRead::from_view(input).qr(exec)
-        })
-        .map_err(|err| tenferro_error("qr_read", err))
-        .and_then(|qr| {
-            vec![qr.q, qr.r]
-                .into_iter()
-                .map(DenseTensor::from_tenferro)
-                .collect()
-        })
-    }
-
-    fn eig(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        eig_read(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        let input = tenferro_view(input)?;
-        with_cpu_linalg(engine, "eigh_read", |exec| {
-            TensorRead::from_view(input).eigh(exec)
-        })
-        .map_err(|err| tenferro_error("eigh_read", err))
-        .and_then(|eigh| {
-            vec![eigh.values, eigh.vectors]
-                .into_iter()
-                .map(DenseTensor::from_tenferro)
-                .collect()
-        })
-    }
-
     // The native provider's factorizations run the blocks on the lane driver
     // (`block_kernel::factor`).
     fn factorize_batch(
@@ -699,6 +543,15 @@ impl DenseExecutor for DefaultDenseExecutor {
         crate::executor::refuse_destination_only(op)?;
         if inputs.is_empty() {
             return Ok(());
+        }
+        // Why not the block kernel for a lone Hermitian block: the prepared
+        // per-sector eigh (`eigh_sector_into`) issues one single-input batch
+        // per sector, and the owned block route allocates per call its own
+        // provider workspace and fresh value and vector buffers (7 calls for
+        // a 13 x 13 f64 block), where tenferro's entry, the same provider
+        // call, takes them from the engine's buffer pool (2 calls).
+        if let (crate::DenseFactorization::Eigh, [input]) = (op, inputs) {
+            return sink(0, eigh_read(engine, *input));
         }
         crate::block_kernel::factor::factorize(engine, op, inputs, sink)
     }
@@ -734,84 +587,7 @@ impl DenseExecutor for DefaultDenseExecutor {
         x: &mut [DenseWrite<'_>],
     ) -> Result<(), DenseError> {
         crate::executor::check_solve_batch(a, b, x)?;
-        crate::block_kernel::solve::solve_batch_into(self, engine, a, b, x)
-    }
-
-    fn solve_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        a: DenseRead<'_>,
-        b: DenseRead<'_>,
-        x: DenseWrite<'_>,
-    ) -> Result<(), DenseError> {
-        if x.dtype() != b.dtype() {
-            return Err(DenseError::DTypeMismatch {
-                op: "solve_into",
-                expected: b.dtype(),
-                actual: x.dtype(),
-            });
-        }
-        if x.shape() != b.shape() {
-            return Err(DenseError::ShapeMismatch {
-                op: "solve_into",
-                expected: b.shape().to_vec(),
-                actual: x.shape().to_vec(),
-            });
-        }
-        let a = tenferro_view(a)?;
-        let b = tenferro_view(b)?;
-        let x = tenferro_view_mut(x)?;
-        with_cpu_linalg(engine, "solve_into", |exec| {
-            TensorRead::from_view(a).solve_into(
-                &TensorRead::from_view(b),
-                exec,
-                Dest::overwrite(TensorWrite::from_view(x)),
-            )
-        })
-        .map_err(tenferro_solve_error)
-    }
-
-    // SVD and EIGH values-only calls use Tenferro's documented borrowed
-    // no-vector extensions. General EIG below uses native owned `eigvals`.
-    fn svd_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        let input = tenferro_view(input)?;
-        with_cpu_linalg(engine, "svd_values", |exec| {
-            TensorRead::from_view(input).svdvals(exec)
-        })
-        .map_err(|err| tenferro_error("svd_values", err))
-        .and_then(DenseTensor::from_tenferro)
-    }
-
-    fn eigh_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        let input = tenferro_view(input)?;
-        with_cpu_linalg(engine, "eigh_values", |exec| {
-            TensorRead::from_view(input).eigvalsh(exec)
-        })
-        .map_err(|err| tenferro_error("eigh_values", err))
-        .and_then(DenseTensor::from_tenferro)
-    }
-
-    fn eig_vals(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<DenseTensor, DenseError> {
-        let input = tenferro_view(input)?;
-        // One engine lock for the contiguity pre-pass and the values call.
-        with_cpu_linalg(engine, "eig_values", |exec| {
-            let owned = exec.to_contiguous_read(TensorRead::from_view(input))?;
-            owned.eigvals(exec)
-        })
-        .map_err(|err| tenferro_error("eig_values", err))
-        .and_then(DenseTensor::from_tenferro)
+        crate::block_kernel::solve::solve_batch_into(engine, a, b, x)
     }
 
     fn dot_general_into(
@@ -847,54 +623,6 @@ impl DenseExecutor for DefaultDenseExecutor {
         }
     }
 
-    fn matmul_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-    ) -> Result<(), DenseError> {
-        // GEMM backend selection is owned by tenferro; this seam only
-        // lowers views and reuses the cached rank-2 contraction config.
-        let lhs = TensorRead::from_view(tenferro_view(lhs)?);
-        let rhs = TensorRead::from_view(tenferro_view(rhs)?);
-        let output = TensorWrite::from_view(tenferro_view_mut(output)?);
-        let config = &self.matmul_config;
-        with_cpu_linalg(engine, "dot_general_read_into", |cpu| {
-            cpu.dot_general_read_into(lhs, rhs, config, output)
-        })
-        .map_err(|err| tenferro_error("dot_general_read_into", err))
-    }
-
-    fn matmul_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        // Overwrite case keeps the cached-config fast path.
-        if alpha.is_one() && beta.is_zero() {
-            return self.matmul_into(engine, output, lhs, rhs);
-        }
-        let lhs = TensorRead::from_view(tenferro_view(lhs)?);
-        let rhs = TensorRead::from_view(tenferro_view(rhs)?);
-        let output = TensorWrite::from_view(tenferro_view_mut(output)?);
-        let accumulation = tenferro_tensor::DotGeneralAccumulation {
-            lhs_conj: false,
-            rhs_conj: false,
-            alpha: tenferro_scalar(alpha),
-            beta: tenferro_scalar(beta),
-        };
-        let config = &self.matmul_config;
-        with_cpu_linalg(engine, "dot_general_accum", |cpu| {
-            cpu.dot_general_read_into_accum(lhs, rhs, config, accumulation, output)
-        })
-        .map_err(|err| tenferro_error("dot_general_accum", err))
-    }
-
     fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -903,50 +631,11 @@ impl DenseExecutor for DefaultDenseExecutor {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        self.matmul_batch_axpby_dispatch(
-            engine,
-            output,
-            lhs,
-            rhs,
-            jobs,
-            runs,
-            [MatrixOp::Identity; 2],
-            alpha,
-            beta,
-        )
-    }
-
-    #[allow(clippy::redundant_closure)]
-    fn matmul_batch_axpby_with_ops_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        if lhs_op == MatrixOp::Identity && rhs_op == MatrixOp::Identity {
-            return self.matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, alpha, beta);
-        }
-        self.matmul_batch_axpby_dispatch(
-            engine,
-            output,
-            lhs,
-            rhs,
-            jobs,
-            runs,
-            [lhs_op, rhs_op],
-            alpha,
-            beta,
-        )
+        self.matmul_batch_axpby_dispatch(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 
     fn matmul_batch_fresh<'a>(
@@ -969,6 +658,124 @@ impl DenseExecutor for DefaultDenseExecutor {
     // The grouped GEMMs are placed by the engine's batch decision.
     fn honors_forced_batch_policy(&self) -> bool {
         true
+    }
+}
+
+/// Tenferro's own per-matrix entries, the independent oracle the native
+/// batch kernels are tested against.
+#[cfg(test)]
+impl DefaultDenseExecutor {
+    pub(crate) fn svd(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "svd_read", |exec| {
+            TensorRead::from_view(input).svd(exec)
+        })
+        .map_err(|err| tenferro_error("svd_read", err))
+        .and_then(|svd| {
+            vec![svd.u, svd.s, svd.vh]
+                .into_iter()
+                .map(DenseTensor::from_tenferro)
+                .collect()
+        })
+    }
+
+    pub(crate) fn qr(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "qr_read", |exec| {
+            TensorRead::from_view(input).qr(exec)
+        })
+        .map_err(|err| tenferro_error("qr_read", err))
+        .and_then(|qr| {
+            vec![qr.q, qr.r]
+                .into_iter()
+                .map(DenseTensor::from_tenferro)
+                .collect()
+        })
+    }
+
+    pub(crate) fn eig(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "eig_read", |exec| {
+            TensorRead::from_view(input).eig(exec)
+        })
+        .map_err(|err| tenferro_error("eig_read", err))
+        .and_then(|eig| {
+            vec![eig.values, eig.vectors]
+                .into_iter()
+                .map(DenseTensor::from_tenferro)
+                .collect()
+        })
+    }
+
+    pub(crate) fn eigh(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<Vec<DenseTensor>, DenseError> {
+        eigh_read(engine, input)
+    }
+
+    pub(crate) fn svd_vals(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<DenseTensor, DenseError> {
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "svd_values", |exec| {
+            TensorRead::from_view(input).svdvals(exec)
+        })
+        .map_err(|err| tenferro_error("svd_values", err))
+        .and_then(DenseTensor::from_tenferro)
+    }
+
+    pub(crate) fn eigh_vals(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<DenseTensor, DenseError> {
+        let input = tenferro_view(input)?;
+        with_cpu_linalg(engine, "eigh_values", |exec| {
+            TensorRead::from_view(input).eigvalsh(exec)
+        })
+        .map_err(|err| tenferro_error("eigh_values", err))
+        .and_then(DenseTensor::from_tenferro)
+    }
+
+    pub(crate) fn eig_vals(
+        &mut self,
+        engine: &mut dyn Engine,
+        input: DenseRead<'_>,
+    ) -> Result<DenseTensor, DenseError> {
+        let input = tenferro_view(input)?;
+        // One engine lock for the contiguity pre-pass and the values call.
+        with_cpu_linalg(engine, "eig_values", |exec| {
+            let owned = exec.to_contiguous_read(TensorRead::from_view(input))?;
+            owned.eigvals(exec)
+        })
+        .map_err(|err| tenferro_error("eig_values", err))
+        .and_then(DenseTensor::from_tenferro)
+    }
+
+    pub(crate) fn solve_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        a: DenseRead<'_>,
+        b: DenseRead<'_>,
+        x: DenseWrite<'_>,
+    ) -> Result<(), DenseError> {
+        solve_into(engine, a, b, x)
     }
 }
 
@@ -1247,21 +1054,56 @@ fn host_cpu<R>(
     })
 }
 
-/// tenferro's general eigendecomposition of one input on the whole engine:
-/// the per-matrix [`DenseExecutor::eig`] entry.
-pub(crate) fn eig_read(
+/// tenferro's Hermitian eigendecomposition `[values, vectors]` of one input
+/// on the whole engine.
+fn eigh_read(
     engine: &mut dyn Engine,
     input: DenseRead<'_>,
 ) -> Result<Vec<DenseTensor>, DenseError> {
     let input = tenferro_view(input)?;
-    with_cpu_linalg(engine, "eig_read", |exec| {
-        TensorRead::from_view(input).eig(exec)
+    with_cpu_linalg(engine, "eigh_read", |exec| {
+        TensorRead::from_view(input).eigh(exec)
     })
-    .map_err(|err| tenferro_error("eig_read", err))
-    .and_then(|eig| {
-        vec![eig.values, eig.vectors]
+    .map_err(|err| tenferro_error("eigh_read", err))
+    .and_then(|eigh| {
+        vec![eigh.values, eigh.vectors]
             .into_iter()
             .map(DenseTensor::from_tenferro)
             .collect()
     })
+}
+
+/// One linear solve `a * x = b` into `x` on the whole engine: the native
+/// batch's route for a system the lanes do not admit.
+pub(crate) fn solve_into(
+    engine: &mut dyn Engine,
+    a: DenseRead<'_>,
+    b: DenseRead<'_>,
+    x: DenseWrite<'_>,
+) -> Result<(), DenseError> {
+    if x.dtype() != b.dtype() {
+        return Err(DenseError::DTypeMismatch {
+            op: "solve_into",
+            expected: b.dtype(),
+            actual: x.dtype(),
+        });
+    }
+    if x.shape() != b.shape() {
+        return Err(DenseError::ShapeMismatch {
+            op: "solve_into",
+            expected: b.shape().to_vec(),
+            actual: x.shape().to_vec(),
+        });
+    }
+    let a = tenferro_view(a)?;
+    let b = tenferro_view(b)?;
+    let x = tenferro_view_mut(x)?;
+    with_cpu_linalg(engine, "solve_into", |exec| {
+        TensorRead::from_view(a).solve_into(
+            &TensorRead::from_view(b),
+            exec,
+            Dest::overwrite(TensorWrite::from_view(x)),
+        )
+    })
+    .map_err(tenferro_solve_error)
 }

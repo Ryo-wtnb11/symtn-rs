@@ -67,10 +67,9 @@ pub(crate) type Sink<'s> =
     dyn FnMut(usize, Result<Vec<DenseTensor>, DenseError>) -> Result<(), DenseError> + 's;
 
 /// Factorization `F` of every input, delivering each input's outcome to
-/// `sink` in input order exactly as the per-matrix entry
-/// ([`crate::DenseExecutor::svd`], `qr`, `eigh`, `eigh_vals`, `svd_vals`,
-/// `eig`, `eig_vals`) returns it; LQ, which has no per-matrix entry,
-/// reports the QR entry's errors.
+/// `sink` in input order exactly as tenferro's per-matrix entry (`svd`,
+/// `qr`, `eigh`, `eigvalsh`, `svdvals`, `eig`, `eigvals`) returns it; LQ,
+/// which has no per-matrix entry, reports the QR entry's errors.
 ///
 /// Checks run in the per-matrix entry's order: the engine kind, then per
 /// input the view and the dtype (before the engine is entered), then rank,

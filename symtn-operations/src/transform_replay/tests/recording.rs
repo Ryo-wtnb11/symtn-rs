@@ -272,9 +272,8 @@ pub(super) fn injected(group: usize) -> DenseError {
     }
 }
 
-/// A custom executor on the default batch entry forwarding to the built-in
-/// executor: each GEMM records its label and fails when that label is in
-/// `fail`.
+/// A custom executor forwarding each batch job to the built-in executor:
+/// each GEMM records its label and fails when that label is in `fail`.
 /// The label is the coefficients' first value (the fixture's group label)
 /// plus ten times the member, read as the packed source's first value over
 /// [`MEMBER_SPAN`] (the fixtures give member `b` the source values
@@ -311,38 +310,15 @@ impl Forwarding {
     }
 }
 
-fn first(read: &DenseRead<'_>) -> Option<f64> {
+/// The value of an `f64` operand at element `offset` past its view's own.
+fn first(read: &DenseRead<'_>, offset: usize) -> Option<f64> {
     match read {
-        DenseRead::F64(view) => view.data().get(view.offset()).copied(),
+        DenseRead::F64(view) => view.data().get(view.offset() + offset).copied(),
         _ => None,
     }
 }
 
 impl DenseExecutor for Forwarding {
-    fn svd(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.svd(engine, input)
-    }
-
-    fn qr(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.qr(engine, input)
-    }
-
-    fn eigh(
-        &mut self,
-        engine: &mut dyn Engine,
-        input: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        self.inner.eigh(engine, input)
-    }
-
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -355,18 +331,51 @@ impl DenseExecutor for Forwarding {
             .dot_general_into(engine, output, lhs, rhs, config)
     }
 
-    fn matmul_axpby_into(
+    fn matmul_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         output: DenseWrite<'_>,
         lhs: DenseRead<'_>,
         rhs: DenseRead<'_>,
+        jobs: &[DenseGemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
-        self.attempt(first(&lhs), first(&rhs))?;
-        self.inner
-            .matmul_axpby_into(engine, output, lhs, rhs, alpha, beta)
+        let _ = runs;
+        let mut output = output;
+        // One job at a time, so a failing label stops the batch after the
+        // jobs before it ran, as a per-GEMM executor would.
+        for job in jobs {
+            self.attempt(first(&lhs, job.lhs_offset), first(&rhs, job.rhs_offset))?;
+            let job = std::slice::from_ref(job);
+            macro_rules! one {
+                ($($variant:ident),*) => {
+                    match &mut output {
+                        $(DenseWrite::$variant(view) => {
+                            let (shape, strides, offset) =
+                                (view.shape().to_vec(), view.strides().to_vec(), view.offset());
+                            let view = DenseViewMut::new(view.data_mut(), &shape, &strides, offset)?;
+                            self.inner.matmul_batch_axpby_into(
+                                engine,
+                                DenseWrite::$variant(view),
+                                lhs,
+                                rhs,
+                                job,
+                                &[1],
+                                ops,
+                                alpha,
+                                beta,
+                            )?
+                        })*
+                        _ => unreachable!("the fixtures are floating"),
+                    }
+                };
+            }
+            one!(F32, F64, C32, C64);
+        }
+        Ok(())
     }
 }
 

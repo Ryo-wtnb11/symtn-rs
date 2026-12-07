@@ -245,23 +245,6 @@ impl ScalarLoop {
 }
 
 impl DenseExecutor for ScalarLoop {
-    fn svd(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("not a factorization test")
-    }
-    fn qr(&mut self, _: &mut dyn Engine, _: DenseRead<'_>) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("not a factorization test")
-    }
-    fn eigh(
-        &mut self,
-        _: &mut dyn Engine,
-        _: DenseRead<'_>,
-    ) -> Result<Vec<DenseTensor>, DenseError> {
-        unreachable!("not a factorization test")
-    }
     fn dot_general_into(
         &mut self,
         _: &mut dyn Engine,
@@ -272,7 +255,7 @@ impl DenseExecutor for ScalarLoop {
     ) -> Result<(), DenseError> {
         unreachable!("the batch entry is overridden")
     }
-    fn matmul_batch_axpby_with_ops_into(
+    fn matmul_batch_axpby_into(
         &mut self,
         _: &mut dyn Engine,
         output: DenseWrite<'_>,
@@ -280,8 +263,7 @@ impl DenseExecutor for ScalarLoop {
         rhs: DenseRead<'_>,
         jobs: &[DenseGemmBatchJob],
         _: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
+        ops: [MatrixOp; 2],
         alpha: DenseScalar,
         beta: DenseScalar,
     ) -> Result<(), DenseError> {
@@ -308,7 +290,7 @@ impl DenseExecutor for ScalarLoop {
             unreachable!("f64 fixture")
         };
         for job in jobs {
-            let block = oracle(lhs.data(), rhs.data(), job, [lhs_op, rhs_op], alpha);
+            let block = oracle(lhs.data(), rhs.data(), job, ops, alpha);
             let start = out.offset() + job.dst_offset;
             out.data_mut()[start..start + block.len()].copy_from_slice(&block);
         }

@@ -340,6 +340,19 @@ pub(crate) fn debug_assert_core_geometry<R>(
     );
 }
 
+/// The one job of a single GEMM over slices that hold exactly its
+/// column-major operands and destination.
+pub(crate) fn one_gemm(rows: usize, contracted: usize, cols: usize) -> Rank2GemmBatchJob {
+    Rank2GemmBatchJob {
+        dst_offset: 0,
+        lhs_offset: 0,
+        rhs_offset: 0,
+        rows,
+        contracted,
+        cols,
+    }
+}
+
 /// Adapts a [`TensorContractBackend`] + workspace pair onto the replay
 /// layer's [`Rank2Gemm`] seam.
 pub(crate) struct BackendRank2Gemm<'a, B: ?Sized, W, C = f64> {
@@ -376,15 +389,15 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError> {
-        self.backend.matmul_rank2_axpby_into_raw(
+        self.backend.matmul_rank2_batch_axpby_into_raw(
             engine,
             self.workspace,
             dst,
             lhs,
             rhs,
-            rows,
-            contracted,
-            cols,
+            &[one_gemm(rows, contracted, cols)],
+            &[1],
+            [MatrixOp::Identity; 2],
             alpha,
             beta,
         )
@@ -412,6 +425,7 @@ where
             rhs,
             jobs,
             runs,
+            [MatrixOp::Identity; 2],
             alpha,
             beta,
         )
@@ -433,7 +447,7 @@ where
     where
         D: Copy,
     {
-        self.backend.matmul_rank2_batch_with_ops_axpby_into_raw(
+        self.backend.matmul_rank2_batch_axpby_into_raw(
             engine,
             self.workspace,
             dst,
@@ -441,8 +455,7 @@ where
             rhs,
             jobs,
             runs,
-            lhs_op,
-            rhs_op,
+            [lhs_op, rhs_op],
             alpha,
             beta,
         )

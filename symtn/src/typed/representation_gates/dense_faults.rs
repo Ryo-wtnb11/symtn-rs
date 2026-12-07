@@ -22,14 +22,13 @@ include!("../../../tests/common/checked_only_toy.rs");
 mod backend_selection;
 mod batched;
 mod eig;
-mod error_kinds;
 mod null_polar;
 mod pinv;
 mod qr_lq;
 mod svd;
 
 /// The full and values-only SVD entries a pinv/polar call may reach.
-const PINV_SVD: &[Kernel] = &[Kernel::Svd, Kernel::SvdInto, Kernel::SvdVals];
+const PINV_SVD: &[Kernel] = &[Kernel::Svd, Kernel::SvdVals];
 
 /// Counts SVD (`PINV_SVD`) and GEMM (`Kernel::GEMM`) calls; the `fail_svd`-th
 /// SVD or the `fail_gemm`-th GEMM call fails.
