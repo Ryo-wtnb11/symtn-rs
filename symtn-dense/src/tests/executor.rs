@@ -973,12 +973,12 @@ fn accumulate_form_matmul_default_overwrites_then_reports_unsupported() {
         "the unsupported arm must not drive a kernel"
     );
 }
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_advertises_native_owned_full_svd() {
     assert!(DefaultDenseExecutor::new().supports_svd_full());
 }
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn native_owned_full_svd_validates_overflow_length_then_zero_extent() {
     let engine = &mut CpuEngine::serial();
@@ -1026,7 +1026,7 @@ fn native_owned_full_svd_validates_overflow_length_then_zero_extent() {
     ));
     assert!(inputs.owned_full_svd_inputs().is_empty());
 }
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn native_owned_full_svd_moves_each_dtype_input_buffer() {
     let engine = &mut CpuEngine::serial();
@@ -1888,7 +1888,7 @@ fn default_executor_eigen_and_values_batches_match_the_per_matrix_entries() {
             },
         );
         assert_eq!(result, Ok(()), "{op:?}");
-        let native = cfg!(feature = "cpu-faer");
+        let native = cfg!(feature = "tenferro");
         match &delivered[..] {
             [(0, Ok(()))] if native => {}
             [(0, Err(FactorFailure::Solver(DenseError::Backend { .. })))] if !native => {}
@@ -2038,7 +2038,7 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
     let nan = DenseRead::F64(DenseView::new(&nan, &[2, 2], &[1, 2], 0).unwrap());
     #[allow(unused_mut)]
     let mut policies = vec![(1, None), (4, None)];
-    #[cfg(feature = "cpu-faer")]
+    #[cfg(feature = "tenferro")]
     policies.push((
         4,
         Some(tcontract_exec::BatchPolicy::new(
@@ -2079,7 +2079,7 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
         }
         let batch = factorize_all(&mut executor, engine, DenseFactorization::Eig, &[nan]);
         let per_matrix = executor.eig(engine, nan);
-        #[cfg(feature = "cpu-faer")]
+        #[cfg(feature = "tenferro")]
         assert!(batch.is_err() && per_matrix.is_err(), "{threads} threads");
         assert_eq!(batch.err(), per_matrix.err(), "{threads} threads");
     }
@@ -2089,7 +2089,7 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
 /// which no public input is known to reach through the solver) reaches the
 /// caller as tenferro's `eig_read` publishes it: its `DenseError` under the
 /// `eig_read` label, carrying the normalizer's own failure.
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn eig_normalization_failure_is_the_eig_read_error() {
     use crate::block_kernel::factor::Scalar;
@@ -2113,7 +2113,7 @@ fn eig_normalization_failure_is_the_eig_read_error() {
 /// Purpose: the native QR null basis is retained at its final size: the
 /// owned outcome of an `m x (m - 1)` input holds exactly `m` scalars of
 /// capacity, not a full `m x m` `Q` with its leading columns dropped.
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn native_null_basis_is_allocated_at_its_final_size() {
     let engine = &mut CpuEngine::serial();
@@ -2134,7 +2134,7 @@ fn native_null_basis_is_allocated_at_its_final_size() {
     assert_eq!(basis.into_f64_vec().unwrap().capacity(), m);
 }
 
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn native_lq_batch_stages_no_adjoint() {
     // What: the native provider's LQ reads each input's transpose in place,
@@ -2253,7 +2253,7 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
         } if message.contains("does not support dtype Bool")
     ));
 }
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_values_only_runs_the_compiled_provider() {
     assert_values_only_for_compiled_cpu_provider();

@@ -194,7 +194,6 @@ pub(crate) fn erased_plan<T: Scalar>(geometry: Geometry) -> Result<Arc<ErasedPla
 /// `d = alpha a b` (each operand as `plan`'s geometry lays it out,
 /// conjugated as it records) on `exec`; `plan` came from [`erased_plan`] at
 /// `T`. No prior value of `d` is read.
-#[cfg_attr(not(feature = "cpu-faer"), allow(dead_code))]
 pub(crate) fn execute_erased<T: Scalar + Default>(
     plan: &ErasedPlan,
     exec: &mut Exec<'_>,

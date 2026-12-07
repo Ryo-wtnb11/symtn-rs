@@ -41,10 +41,8 @@ mod block_kernel {
     // kernel runs through.
     pub(crate) mod driver;
     // The native provider's block factorizations.
-    #[cfg(feature = "cpu-faer")]
     pub(crate) mod factor;
     // The native provider's batch of linear solves.
-    #[cfg(feature = "cpu-faer")]
     pub(crate) mod solve;
 }
 // The value symtn keeps in the caller's CPU engine between calls.

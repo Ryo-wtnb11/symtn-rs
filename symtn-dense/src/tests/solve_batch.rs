@@ -126,7 +126,7 @@ fn default_solves_in_index_order_and_stops_at_the_first_error() {
     }
 }
 
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 mod native {
     use super::*;
     use crate::tests::block_svd::{engine, numerics, PanicsAt};

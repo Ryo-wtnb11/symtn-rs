@@ -40,7 +40,7 @@ pub(crate) trait GaugeScalar:
     /// modulus one, so no phase equals it).
     const NO_PHASE: Self;
     /// Real multiplies per scaled entry, the gauges' work unit.
-    #[cfg_attr(not(feature = "cpu-faer"), allow(dead_code))]
+    #[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
     const MULTIPLIES: f64;
     fn widen(self) -> Complex64;
     fn narrow(value: Complex64) -> Self;
@@ -151,7 +151,7 @@ pub(crate) fn kind(
 
 /// The row multipliers one input of `m x n` gauged by `kind` needs: at most
 /// the row-scaled factor's rows.
-#[cfg_attr(not(feature = "cpu-faer"), allow(dead_code))]
+#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 pub(crate) fn multipliers_len(kind: Kind, m: usize, n: usize) -> usize {
     match kind.row_factor() {
         Some(_) => m.max(n),
@@ -164,9 +164,9 @@ pub(crate) enum Sweep<'s, 'e> {
     /// On the calling thread.
     Serial,
     /// Split over the team of a lane's item token, borrowed from the lane.
-    #[cfg(feature = "cpu-faer")]
+    #[cfg(feature = "tenferro")]
     Team(&'s mut tcontract_exec::Exec<'e>),
-    #[cfg(not(feature = "cpu-faer"))]
+    #[cfg(not(feature = "tenferro"))]
     #[allow(dead_code)]
     Unused(std::marker::PhantomData<(&'s (), &'e ())>),
 }
@@ -176,7 +176,7 @@ impl Sweep<'_, '_> {
     /// token's width rule over that work in the engine's work model.
     fn width<T: GaugeScalar>(&self, entries: usize) -> usize {
         match self {
-            #[cfg(feature = "cpu-faer")]
+            #[cfg(feature = "tenferro")]
             Sweep::Team(exec) => {
                 let work = entries as f64 * T::MULTIPLIES;
                 let model = &exec.batch_policy().model;
@@ -201,7 +201,7 @@ impl Sweep<'_, '_> {
         f: &(impl Fn(Range<usize>, S) + Sync),
     ) {
         match self {
-            #[cfg(feature = "cpu-faer")]
+            #[cfg(feature = "tenferro")]
             Sweep::Team(exec) => split_on(exec.token(), width, indices, part, split, f),
             _ => {
                 let _ = (width, split);
@@ -214,7 +214,7 @@ impl Sweep<'_, '_> {
 /// [`Sweep::split`] on a team token: the range is halved, each half on a
 /// share of the width proportional to its length, recursively, so every
 /// worker gets one contiguous range and no slot list is allocated.
-#[cfg(feature = "cpu-faer")]
+#[cfg(feature = "tenferro")]
 fn split_on<S: Default + Send>(
     token: tenferro_cpu::threadteam::Exec<'_>,
     width: usize,
