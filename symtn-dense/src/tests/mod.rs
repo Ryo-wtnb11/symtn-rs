@@ -9,6 +9,8 @@ mod block_gemm;
 mod block_qr;
 #[cfg(feature = "tenferro")]
 mod block_svd;
+#[cfg(feature = "tenferro")]
+mod cost_decisions;
 #[allow(unsafe_code)]
 #[path = "../../../tests/support/counting_alloc.rs"]
 pub(crate) mod counting_alloc;

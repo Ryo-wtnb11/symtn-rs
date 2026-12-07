@@ -1,6 +1,7 @@
 //! Test probes of symtn-operations: one thread-local ledger of
 //! [`Event`] counts, consumed through [`take`], plus the armed write
-//! bitmaps of the owned writers.
+//! bitmaps of the owned writers and a log of width decisions, read
+//! through [`decisions`].
 //!
 //! The ledger exists under the `testing` feature because symtn-tensors and
 //! symtn tests read its public takers; the bitmaps are this crate's own tests.
@@ -140,4 +141,29 @@ pub(crate) fn observe_write(writer: Writer, index: usize) {
 #[cfg(test)]
 pub(crate) fn take_writes(writer: Writer) -> Vec<usize> {
     PROBE.with(|probe| slot(&mut probe.borrow_mut(), writer).take().unwrap())
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static DECISIONS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// Logs one width decision, its inputs and its outcome as `line()`, when
+/// this thread runs inside [`decisions`]; otherwise does nothing.
+#[cfg(test)]
+pub(crate) fn decision(line: impl FnOnce() -> String) {
+    if DECISIONS.with(|log| log.borrow().is_some()) {
+        let line = line();
+        DECISIONS.with(|log| log.borrow_mut().as_mut().map(|log| log.push(line)));
+    }
+}
+
+/// Runs `f` and returns its result with the decisions this thread logged
+/// meanwhile, in order.
+#[cfg(test)]
+pub(crate) fn decisions<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
+    let outer = DECISIONS.with(|log| log.borrow_mut().replace(Vec::new()));
+    let result = f();
+    let lines = DECISIONS.with(|log| std::mem::replace(&mut *log.borrow_mut(), outer));
+    (result, lines.unwrap_or_default())
 }

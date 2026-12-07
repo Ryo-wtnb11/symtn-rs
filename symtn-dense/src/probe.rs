@@ -1,5 +1,6 @@
 //! Test probes of symtn-dense: one thread-local ledger of [`Event`]
-//! counts and a log of buffer identities, read through [`record`].
+//! counts and a log of buffer identities, read through [`record`], and a
+//! log of width and time decisions, read through [`decisions`].
 //!
 //! The always-compiled `cuda_transfer_stats` and the Tenferro session
 //! counters are public observability, not probes, and stay with their
@@ -90,4 +91,26 @@ impl Recording {
     pub(crate) fn owned_full_svd_inputs(&self) -> Vec<usize> {
         PROBE.with(|probe| probe.borrow().owned_full_svd_inputs[self.inputs_start..].to_vec())
     }
+}
+
+std::thread_local! {
+    static DECISIONS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// Logs one width or time decision, its inputs and its outcome as `line()`,
+/// when this thread runs inside [`decisions`]; otherwise does nothing.
+pub(crate) fn decision(line: impl FnOnce() -> String) {
+    if DECISIONS.with(|log| log.borrow().is_some()) {
+        let line = line();
+        DECISIONS.with(|log| log.borrow_mut().as_mut().map(|log| log.push(line)));
+    }
+}
+
+/// Runs `f` and returns its result with the decisions this thread logged
+/// meanwhile, in order.
+pub(crate) fn decisions<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
+    let outer = DECISIONS.with(|log| log.borrow_mut().replace(Vec::new()));
+    let result = f();
+    let lines = DECISIONS.with(|log| std::mem::replace(&mut *log.borrow_mut(), outer));
+    (result, lines.unwrap_or_default())
 }
