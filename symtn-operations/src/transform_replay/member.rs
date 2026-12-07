@@ -867,9 +867,9 @@ fn member_moves<A, D, C>(
     lens: MemberLens,
     members: usize,
     scatter: bool,
-    summary: &crate::movement::Summary,
-    other_summary: &crate::movement::Summary,
-    #[cfg(feature = "tenferro")] memo: &mut super::movement::WidthMemo,
+    summary: &crate::movement_counts::Summary,
+    other_summary: &crate::movement_counts::Summary,
+    #[cfg(feature = "tenferro")] memo: &mut super::movement_width::WidthMemo,
     #[cfg(feature = "tenferro")] split_tables: &mut symtn_dense::lanes::SplitTables,
     #[cfg(feature = "tenferro")] identity: Weak<()>,
 ) -> Result<usize, OperationError>
@@ -880,22 +880,23 @@ where
 {
     #[cfg(feature = "tenferro")]
     {
-        use super::movement::{self, Pricing};
+        use super::movement_width::{self, Pricing};
         use symtn_dense::lanes;
         // The pack decides both phases' widths (`widths[0]` pack,
         // `widths[1]` scatter), from member ranges that never plan.
-        let decide = |memo: &mut movement::WidthMemo,
+        let decide = |memo: &mut movement_width::WidthMemo,
                       pricing: &Pricing<'_>,
-                      constants: Option<&movement::Constants>| {
-            let key = movement::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
+                      constants: Option<&movement_width::Constants>| {
+            let key =
+                movement_width::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
             memo.update(
                 key,
                 identity.clone(),
-                movement::dispatch_key(pricing),
+                movement_width::dispatch_key(pricing),
                 pricing.is_token(),
                 |widths, _| {
                     for summary in [summary, other_summary] {
-                        widths.push(movement::width::<D, _>(
+                        widths.push(movement_width::width::<D, _>(
                             pricing,
                             constants,
                             members,
@@ -907,7 +908,7 @@ where
                                     .map(|count| count.elements as f64 * members as f64)
                             },
                             |_, _| false,
-                            |costs| movement::member_phase(summary, costs, members),
+                            |costs| movement_width::member_phase(summary, costs, members),
                         ));
                     }
                     Ok(())
@@ -987,7 +988,7 @@ where
         }
         // A pack at width one walks its members on the calling thread, so it
         // forks, and takes a token, only when the decision splits it.
-        movement::region(engine, |entry| {
+        movement_width::region(engine, |entry| {
             let fork = match entry.view() {
                 Some((view, constants)) => {
                     decide(memo, &view, constants)?;

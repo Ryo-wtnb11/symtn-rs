@@ -34,7 +34,7 @@ mod entry;
 mod kernels;
 mod member;
 #[cfg(feature = "tenferro")]
-pub(crate) mod movement;
+pub(crate) mod movement_width;
 mod owned;
 #[cfg(test)]
 mod tests;
@@ -181,7 +181,7 @@ pub struct TreeTransformWorkspace<T> {
     #[cfg(any(test, feature = "testing"))]
     movement_phases: usize,
     #[cfg(feature = "tenferro")]
-    movement_memo: movement::WidthMemo,
+    movement_memo: movement_width::WidthMemo,
     // The leaf tables of the replay's split movement phases.
     #[cfg(feature = "tenferro")]
     split_tables: symtn_dense::lanes::SplitTables,
@@ -215,7 +215,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             #[cfg(any(test, feature = "testing"))]
             movement_phases: 0,
             #[cfg(feature = "tenferro")]
-            movement_memo: movement::WidthMemo::default(),
+            movement_memo: movement_width::WidthMemo::default(),
             #[cfg(feature = "tenferro")]
             split_tables: symtn_dense::lanes::SplitTables::default(),
             chunk_jobs: Vec::new(),

@@ -780,7 +780,7 @@ mod allocation_replay_tests {
         };
 
         pool.install(|engine| {
-            super::super::movement::settle_movement_calibration(engine, &mut replay)
+            super::super::movement_width::settle_movement_calibration(engine, &mut replay)
         });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
@@ -838,7 +838,7 @@ mod allocation_replay_tests {
         };
 
         pool.install(|engine| {
-            super::super::movement::settle_movement_calibration(engine, &mut replay)
+            super::super::movement_width::settle_movement_calibration(engine, &mut replay)
         });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
@@ -901,7 +901,7 @@ mod allocation_replay_tests {
         };
 
         pool.install(|engine| {
-            super::super::movement::settle_movement_calibration(engine, &mut replay)
+            super::super::movement_width::settle_movement_calibration(engine, &mut replay)
         });
         let ((), allocations) =
             pool.install(|engine| crate::counting_alloc::measure(|| replay(engine)));
@@ -977,7 +977,7 @@ mod allocation_replay_tests {
         let mut workspace = TreeTransformWorkspace::default();
         let mut pool = crate::host_pool::test_pool(3);
         pool.install(|engine| {
-            super::super::movement::settle_movement_calibration(engine, |engine| {
+            super::super::movement_width::settle_movement_calibration(engine, |engine| {
                 tree_transform_structure_with_structural_recoupling_raw(
                     engine,
                     &mut kernels,

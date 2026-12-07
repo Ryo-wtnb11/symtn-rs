@@ -42,7 +42,7 @@ pub mod host_scratch;
 #[doc(hidden)]
 pub mod host_vector;
 pub mod kernel_adapter;
-mod movement;
+mod movement_counts;
 mod placement;
 pub mod replay_backend;
 mod scalar;
@@ -103,7 +103,7 @@ pub use transform_plan::{
 };
 #[cfg(all(feature = "tenferro", any(test, feature = "testing")))]
 #[doc(hidden)]
-pub use transform_replay::movement::settle_movement_calibration;
+pub use transform_replay::movement_width::settle_movement_calibration;
 pub use transform_replay::*;
 pub use transform_structure::*;
 pub use tree_profile::TreeTransformReplayProfile;

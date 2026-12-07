@@ -184,7 +184,7 @@ pub(super) fn compile_movement(
     layouts: &TreeTransformLayoutTable,
     extents: &[Option<(isize, isize)>],
 ) -> Result<(), OperationError> {
-    use crate::movement::{Counts, Job, Summary, CLASSES};
+    use crate::movement_counts::{Counts, Job, Summary, CLASSES};
     let extent = |buffer, layout: usize| {
         let (lo, hi) = extents[layout].unwrap_or((0, -1));
         (buffer, lo, hi)

@@ -59,13 +59,13 @@ pub(crate) enum TreeTransformDirectItem {
 /// may cut the destination at run starts and give each part one writer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TreeTransformParallelSchedule {
-    pub single_movement: crate::movement::Summary,
-    pub inactive_movement: crate::movement::Summary,
-    pub member_pack_movement: crate::movement::Summary,
-    pub member_scatter_movement: crate::movement::Summary,
-    pub pack_movement: Vec<crate::movement::Summary>,
-    pub scatter_movement: Vec<crate::movement::Summary>,
-    pub pack_prefix: Vec<crate::movement::Job>,
+    pub single_movement: crate::movement_counts::Summary,
+    pub inactive_movement: crate::movement_counts::Summary,
+    pub member_pack_movement: crate::movement_counts::Summary,
+    pub member_scatter_movement: crate::movement_counts::Summary,
+    pub pack_movement: Vec<crate::movement_counts::Summary>,
+    pub scatter_movement: Vec<crate::movement_counts::Summary>,
+    pub pack_prefix: Vec<crate::movement_counts::Job>,
     pub pack_columns: Vec<TreeTransformPackReplay>,
     pub scatter_columns: Vec<TreeTransformScatterReplay>,
     pub scatter_groups: Vec<TreeTransformScatterGroupReplay>,
@@ -96,7 +96,7 @@ impl TreeTransformParallelSchedule {
         let bytes = |capacity: usize, size: usize| capacity.saturating_mul(size);
         bytes(
             self.pack_prefix.capacity(),
-            core::mem::size_of::<crate::movement::Job>(),
+            core::mem::size_of::<crate::movement_counts::Job>(),
         )
         .saturating_add(bytes(
             self.pack_columns.capacity(),
@@ -130,10 +130,10 @@ impl TreeTransformParallelSchedule {
                 .map(|groups| {
                     bytes(
                         groups.capacity(),
-                        core::mem::size_of::<crate::movement::Summary>(),
+                        core::mem::size_of::<crate::movement_counts::Summary>(),
                     ) + groups
                         .iter()
-                        .map(crate::movement::Summary::retained_bytes)
+                        .map(crate::movement_counts::Summary::retained_bytes)
                         .sum::<usize>()
                 })
                 .sum::<usize>(),
