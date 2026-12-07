@@ -64,7 +64,8 @@ pub use axis::*;
 pub use checked_block_layout::CheckedBlockLayout;
 #[cfg(feature = "cuda")]
 pub use cuda_transform::{
-    CudaTreeTransformDestination, CudaTreeTransformExecutor, DEFAULT_COEFFICIENT_BUDGET_BYTES,
+    CudaTransformWorkspace, CudaTreeTransformDestination, CudaTreeTransformExecutor,
+    DEFAULT_COEFFICIENT_BUDGET_BYTES,
 };
 pub use error::{BraidingOp, OperationError};
 pub use fusion_replay::{

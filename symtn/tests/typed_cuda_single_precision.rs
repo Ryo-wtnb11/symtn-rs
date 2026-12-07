@@ -1478,15 +1478,14 @@ fn device_transforms_match_the_host_at_every_payload() {
 
 /// The `*_into` cost does not depend on the payload dtype: a replay
 /// over a caller-owned destination downloads nothing at single precision
-/// either. An eager `permute_into` has no workspace, so its device state —
-/// the transform coefficients and the call's scalar operands (the payload's
-/// `1` where a move contracts, and the zero or zero template its fills or
-/// scalings read) — is uploaded by
-/// every call: a repeated call costs exactly what the previous one did, each
-/// upload a fresh allocation.
+/// either. The engine keeps an eager `permute_into`'s device state — the
+/// transform coefficients and the scalar operands (the payload's `1` where a
+/// move contracts, and the zero or zero template its fills or scalings read)
+/// — so the first call of a mode uploads at most what that mode newly reads,
+/// each upload a fresh allocation, and a repeated call transfers nothing.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_single_precision_into_costs_the_same_every_call() {
+fn a_single_precision_into_is_transfer_free_when_repeated() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let runtime = cuda_runtime();
@@ -1547,7 +1546,7 @@ fn a_single_precision_into_costs_the_same_every_call() {
                 ]
             };
             let first = call();
-            assert_eq!(call(), first, "{what} [{}]: a repeated call", D::NAME);
+            assert_eq!(call(), [0; 4], "{what} [{}]: a repeated call", D::NAME);
             assert_eq!(
                 [first[2], first[3]],
                 [0, first[0]],

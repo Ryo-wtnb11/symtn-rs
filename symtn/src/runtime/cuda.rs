@@ -1,19 +1,71 @@
 use super::*;
 
-/// The device-local state of one CUDA operation: the dense context that
-/// borrows the caller's CUDA engine, the tree-transform executor holding the
-/// per-structure device state (uploaded coefficient vectors, pack/scatter
-/// workspaces), and the general contraction's operand and core-destination
-/// scratch.
+/// Structure-derived device state the caller's CUDA engine keeps between
+/// eager calls: the prepared transform structures (their uploaded coefficient
+/// vectors and device lowering) and the scalar operand templates.
 ///
-/// Invocation-local: it lives for one public operation and is dropped with
-/// it, so neither a Runtime nor any global holds an engine or device buffers
-/// for later calls. A replay needs the context and the executor at the same
-/// instant, which [`Self::split`] hands out.
+/// It is kept apart from [`CudaEngineScratch`] so each is admitted against the
+/// engine's extension-store limits on its own: an oversized scratch is dropped
+/// while this small state stays warm.
+#[derive(Default)]
+struct CudaEngineCache {
+    tree_transform: symtn_operations::CudaTreeTransformExecutor,
+    operands: symtn_dense::CudaScalarOperands,
+}
+
+impl CudaEngineCache {
+    fn charge(&self) -> usize {
+        self.tree_transform
+            .executor_device_bytes()
+            .saturating_add(self.tree_transform.prepared_host_bytes())
+            .saturating_add(self.operands.device_bytes())
+    }
+}
+
+/// Execution scratch the caller's CUDA engine keeps between eager calls: the
+/// tree-transform pack/scatter workspace and the general contraction's operand
+/// and core-destination buffers. Every element is written before it is read.
+#[derive(Default)]
+struct CudaEngineScratch {
+    transform: symtn_operations::CudaTransformWorkspace,
+    contract: symtn_tensors::CudaContractScratch,
+}
+
+impl CudaEngineScratch {
+    fn charge(&self) -> usize {
+        self.transform
+            .device_bytes()
+            .saturating_add(self.transform.host_bytes())
+            .saturating_add(self.contract.device_bytes())
+            .saturating_add(self.contract.host_bytes())
+    }
+}
+
+// The engine's extension store keeps only `Send` values.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<CudaEngineCache>();
+    send::<CudaEngineScratch>();
+};
+
+/// One CUDA operation on the caller's engine: the dense context that borrows
+/// the engine, and the device state checked out of that engine for the call
+/// (the tree-transform executor with its prepared structures and workspace,
+/// the contraction scratch, and the scalar templates lent to the context).
+///
+/// The engine owns that state between calls ([`crate::scratch`]); neither a
+/// Runtime nor any global holds an engine or device buffers. Dropping the call
+/// checks the state back into the engine, whether the operation succeeded or
+/// failed, under the engine's extension-store limits; a panic drops it. A
+/// replay needs the context and the executor at the same instant, which
+/// [`Self::split`] hands out.
 pub(crate) struct CudaCall<'e> {
     dense: symtn_dense::CudaDenseContext<'e>,
-    tree_transform: symtn_operations::CudaTreeTransformExecutor,
-    contract_scratch: symtn_tensors::CudaContractScratch,
+    /// The engine's cache, its templates lent to `dense`.
+    cache: CudaEngineCache,
+    /// The engine's scratch, its transform workspace lent to
+    /// `cache.tree_transform`.
+    scratch: CudaEngineScratch,
 }
 
 impl<'e> CudaCall<'e> {
@@ -28,8 +80,8 @@ impl<'e> CudaCall<'e> {
     ) {
         (
             &mut self.dense,
-            &mut self.tree_transform,
-            &mut self.contract_scratch,
+            &mut self.cache.tree_transform,
+            &mut self.scratch.contract,
         )
     }
 
@@ -42,7 +94,7 @@ impl<'e> CudaCall<'e> {
         &mut symtn_dense::CudaDenseContext<'e>,
         &mut symtn_operations::CudaTreeTransformExecutor,
     ) {
-        (&mut self.dense, &mut self.tree_transform)
+        (&mut self.dense, &mut self.cache.tree_transform)
     }
 }
 
@@ -60,14 +112,39 @@ impl std::ops::DerefMut for CudaCall<'_> {
     }
 }
 
-/// Opens one CUDA operation on the caller's engine. A non-CUDA engine is a
-/// typed refusal before any upload or output mutation.
+impl Drop for CudaCall<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let mut cache = std::mem::take(&mut self.cache);
+        let mut scratch = std::mem::take(&mut self.scratch);
+        self.dense.swap_scalar_operands(&mut cache.operands);
+        cache.tree_transform.swap_workspace(&mut scratch.transform);
+        let engine = self.dense.engine_mut();
+        // The cache first: when both do not fit, the small structure-derived
+        // state stays and the scratch is dropped.
+        symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge);
+        symtn_dense::engine_slot::checkin(engine, scratch, CudaEngineScratch::charge);
+    }
+}
+
+/// Opens one CUDA operation on the caller's engine, with the device state the
+/// engine kept from earlier calls (fresh state when it keeps none). A
+/// non-CUDA engine is a typed refusal before any upload or output mutation.
 pub(crate) fn cuda_call(engine: &mut dyn symtn_dense::Engine) -> Result<CudaCall<'_>, Error> {
-    let dense =
+    let mut dense =
         symtn_dense::CudaDenseContext::new(engine).map_err(symtn_tensors::OperationError::Dense)?;
+    let engine = dense.engine_mut();
+    let mut cache =
+        symtn_dense::engine_slot::checkout::<CudaEngineCache>(engine).unwrap_or_default();
+    let mut scratch =
+        symtn_dense::engine_slot::checkout::<CudaEngineScratch>(engine).unwrap_or_default();
+    dense.swap_scalar_operands(&mut cache.operands);
+    cache.tree_transform.swap_workspace(&mut scratch.transform);
     Ok(CudaCall {
         dense,
-        tree_transform: symtn_operations::CudaTreeTransformExecutor::default(),
-        contract_scratch: symtn_tensors::CudaContractScratch::default(),
+        cache,
+        scratch,
     })
 }

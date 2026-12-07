@@ -32,10 +32,7 @@
 use std::sync::Arc;
 
 use symtn_core::{BlockStructure, TensorStorage};
-use symtn_dense::{
-    cuda_region_scale, CudaDenseContext, CudaDenseStorage, CudaRegion, CudaScalar,
-    CudaScalarOperands,
-};
+use symtn_dense::{cuda_region_scale, CudaDenseContext, CudaDenseStorage, CudaRegion, CudaScalar};
 use symtn_operations::cuda::{CudaStackedStorageGemm, CudaStorage, CudaStorageGemm};
 use symtn_operations::cuda_transform::{CudaMemberZeroRegions, CudaSingleMemberRegions};
 use symtn_operations::fusion_replay::{FusionBlockContractPlan, StorageGemm};
@@ -587,11 +584,6 @@ pub struct CudaContractMembersWorkspace<S> {
     /// Member lengths of the core destination, the core's left operand and
     /// its right operand.
     lens: [usize; 3],
-    /// The zero and ones templates of this workspace's fills, lent to each
-    /// call's context so a warm call uploads none of them. Not counted by
-    /// [`Self::retained_bytes`], which reports the stacks and region
-    /// metadata the member count sizes.
-    operands: CudaScalarOperands,
     /// Test seam: the next output transform fails before it submits.
     #[cfg(any(test, feature = "testing"))]
     fail_before_output: bool,
@@ -609,7 +601,6 @@ impl<S> Default for CudaContractMembersWorkspace<S> {
             core_zeros: Vec::new(),
             core_zero_len: 0,
             lens: [0; 3],
-            operands: CudaScalarOperands::default(),
             #[cfg(any(test, feature = "testing"))]
             fail_before_output: false,
         }
@@ -864,8 +855,9 @@ where
         if !prepared {
             self.prepare(ctx, route, dst_structure, members)?;
         }
-        // The templates this call reads, held by the workspace so a later
-        // call uploads none of them. A zero fill (the transform stages always
+        // The templates this call reads, which the context's owner keeps (for
+        // symtn's calls, the caller's engine) so a later call uploads none of
+        // them. A zero fill (the transform stages always
         // run with `beta = 0`, and an `Axpby(0)` core fill) reads one resident
         // zero and is not reserved here; only a `beta` other than 0 and 1
         // reads the zero template packed over its region, together with the
@@ -1039,7 +1031,9 @@ where
 /// once, for every `B`, with [`StorageContractResolution::admit_cuda_members`].
 ///
 /// Every structural and region check finishes before the first device
-/// submission; a warm call at an unchanged `B` transfers nothing, and a
+/// submission; a warm call at an unchanged `B`, on a context whose scalar
+/// templates its owner kept from the previous call (symtn's calls keep them
+/// in the engine), transfers nothing, and a
 /// changed `B` at or below the high-water capacity allocates no stack. The
 /// submission count does not depend on `B`.
 #[doc(hidden)]
@@ -1058,8 +1052,7 @@ pub fn execute_storage_contract_members_cuda<D>(
 where
     D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero,
 {
-    ctx.swap_scalar_operands(&mut workspace.operands);
-    let result = execute_route_cuda(
+    execute_route_cuda(
         &mut MemberCudaStage {
             workspace,
             resolution,
@@ -1072,10 +1065,7 @@ where
         members,
         alpha,
         init,
-    );
-    // Back on every outcome: a failed call keeps what it already uploaded.
-    ctx.swap_scalar_operands(&mut workspace.operands);
-    result
+    )
 }
 
 #[cfg(test)]

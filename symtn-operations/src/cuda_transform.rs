@@ -600,6 +600,12 @@ struct PreparedStructure {
     /// block of zero element count submits nothing, so no workspace is grown
     /// for it and none is looked up.
     needs_workspace: bool,
+    /// The `(source, destination)` element counts the recouplings address in
+    /// the transform workspace. Kept with the entry, not reserved once at
+    /// preparation: the workspace is owned apart from the prepared
+    /// structures and may have been dropped or replaced since, so every
+    /// replay sizes it from these.
+    workspace_len: (usize, usize),
     zeros: Vec<CudaRegion>,
     max_zero_len: usize,
     /// The largest Single or scatter destination, the zero template a zero
@@ -636,6 +642,38 @@ impl SharedPayload for PreparedStructure {
             .as_ref()
             .map(|payload| Arc::as_ptr(payload).cast())
     }
+
+    fn host_bytes(&self) -> usize {
+        fn moves(moves: &Vec<DeviceMove>) -> usize {
+            moves.iter().fold(
+                moves.capacity().saturating_mul(size_of::<DeviceMove>()),
+                |total, entry| {
+                    total
+                        .saturating_add(entry.source.retained_heap_bytes())
+                        .saturating_add(entry.destination.retained_heap_bytes())
+                },
+            )
+        }
+        let recouplings = self.recouplings.iter().fold(
+            self.recouplings
+                .capacity()
+                .saturating_mul(size_of::<PreparedRecoupling>()),
+            |total, entry| {
+                total
+                    .saturating_add(moves(&entry.packs))
+                    .saturating_add(moves(&entry.scatters))
+            },
+        );
+        let zeros = self.zeros.iter().fold(
+            self.zeros
+                .capacity()
+                .saturating_mul(size_of::<CudaRegion>()),
+            |total, zero| total.saturating_add(zero.retained_heap_bytes()),
+        );
+        moves(&self.moves)
+            .saturating_add(recouplings)
+            .saturating_add(zeros)
+    }
 }
 
 /// The device scratch a Multi replay packs into and scatters out of, held per
@@ -654,30 +692,60 @@ struct DeviceWorkspace {
     bytes: usize,
 }
 
+/// The pack/scatter device scratch of Multi replays: one source and one
+/// destination buffer per (payload dtype, context) actually replayed, in
+/// practice one or two pairs, grown monotonically.
+///
+/// It is keyed rather than shared because a device buffer carries its payload
+/// dtype, and it is owned apart from any structure so that two structures of
+/// the same dtype reuse one allocation. It is a type of its own, apart from the
+/// prepared structures, because its owner retains scratch and structure-derived
+/// state under separate bounds: an oversized workspace is dropped while the
+/// small prepared structures stay warm.
+#[derive(Default)]
+pub struct CudaTransformWorkspace {
+    workspaces: Vec<DeviceWorkspace>,
+}
+
+impl CudaTransformWorkspace {
+    /// Device bytes the workspace buffers hold.
+    pub fn device_bytes(&self) -> usize {
+        self.workspaces.iter().fold(0usize, |total, workspace| {
+            total.saturating_add(workspace.bytes)
+        })
+    }
+
+    /// Host bytes of the workspace list itself.
+    pub fn host_bytes(&self) -> usize {
+        self.workspaces
+            .capacity()
+            .saturating_mul(size_of::<DeviceWorkspace>())
+    }
+}
+
 /// Placement-aware executor replaying tree transforms on device buffers.
 ///
 /// It owns the per-structure device state that makes a warm replay free of
 /// host↔device traffic: one uploaded coefficient-and-recoupling-matrix vector
 /// per (structure, payload dtype, engine), bounded by a byte budget and an
-/// entry count and purged when the structure itself is dropped, plus the pack/
-/// scatter workspace, grown monotonically per (payload dtype, engine). Neither
-/// is a semantic cache — the vector is a dtype conversion of data the structure
-/// already owns and the workspace is fully rewritten before it is read — so
-/// dropping them changes nothing but the cost of the next replay.
+/// entry count and purged when the structure itself is dropped, together with
+/// the structure's device lowering. During a replay it also holds the pack/
+/// scatter workspace ([`CudaTransformWorkspace`]), which its owner may lend in
+/// and take back with [`Self::swap_workspace`]. Neither is a semantic cache —
+/// the vector is a dtype conversion of data the structure already owns and the
+/// workspace is fully rewritten before it is read — so dropping them changes
+/// nothing but the cost of the next replay.
 ///
 /// Entries of another engine can never be read back, because the engine
 /// identity ([`CudaDenseContext::identity`], its allocation domain) is part of
-/// every key. The owner is the caller of one device operation, beside the
-/// `CudaDenseContext` it borrows the engine through: a replay needs `&mut
-/// self` and `&mut CudaDenseContext` at once. It is deliberately not global
-/// and not owned by any structure.
+/// every key. The owner is whoever holds the device state between operations:
+/// for symtn's eager operations, the caller's CUDA engine, which keeps the
+/// executor in its extension store between calls. A replay needs `&mut self`
+/// and `&mut CudaDenseContext` at once. It is deliberately not global and not
+/// owned by any structure.
 pub struct CudaTreeTransformExecutor {
     prepared: PreparedDeviceCache<PreparedStructure>,
-    /// One transform workspace per (payload dtype, context) actually replayed;
-    /// in practice one or two. It is keyed rather than shared because a device
-    /// buffer carries its payload dtype, and it is owned here rather than by a
-    /// structure so that two structures of the same dtype reuse one allocation.
-    workspaces: Vec<DeviceWorkspace>,
+    workspace: CudaTransformWorkspace,
     coefficient_budget_bytes: usize,
     structure_entries: usize,
 }
@@ -715,7 +783,7 @@ impl CudaTreeTransformExecutor {
     ) -> Self {
         Self {
             prepared: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
-            workspaces: Vec::new(),
+            workspace: CudaTransformWorkspace::default(),
             coefficient_budget_bytes,
             structure_entries,
         }
@@ -744,9 +812,24 @@ impl CudaTreeTransformExecutor {
     /// [`Self::retained_device_bytes`] so a test can pin that the workspace
     /// does not grow on a warm replay.
     pub fn workspace_device_bytes(&self) -> usize {
-        self.workspaces.iter().fold(0usize, |total, workspace| {
-            total.saturating_add(workspace.bytes)
-        })
+        self.workspace.device_bytes()
+    }
+
+    /// Host bytes the prepared structures retain beside their device state:
+    /// their device lowering (moves, recouplings, zero regions) and the entry
+    /// list.
+    #[doc(hidden)]
+    pub fn prepared_host_bytes(&self) -> usize {
+        self.prepared.retained_host_bytes()
+    }
+
+    /// Exchanges the transform workspace with `held`: lent in before a replay
+    /// and taken back after it, so the owner can keep the workspace under a
+    /// bound of its own. Any workspace may be lent, an empty one included: a
+    /// replay grows it to what its prepared structure needs.
+    #[doc(hidden)]
+    pub fn swap_workspace(&mut self, held: &mut CudaTransformWorkspace) {
+        std::mem::swap(&mut self.workspace, held);
     }
 
     /// Structures with device state currently held.
@@ -760,7 +843,7 @@ impl CudaTreeTransformExecutor {
     pub fn clear(&mut self) {
         self.prepared =
             PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
-        self.workspaces.clear();
+        self.workspace = CudaTransformWorkspace::default();
     }
 
     /// Replays `structure` from `src` into `dst` on `ctx`'s device.
@@ -845,15 +928,23 @@ impl CudaTreeTransformExecutor {
     /// wider than rank 8 and the GEMM scratch are not counted there. A zero
     /// `alpha` submits only the zero fills or scalings over the written
     /// layouts and nothing under `Axpby(1)`. The first replay of a structure
-    /// on a context and dtype uploads its coefficient vector and grows the
-    /// transform workspace to `Σ_b element_count_b × (src_count_b + dst_count_b)`
-    /// elements. The context's scalar templates are uploaded by the first
+    /// on a context and dtype uploads its coefficient vector, and every replay
+    /// grows the transform workspace to at least
+    /// `Σ_b element_count_b × (src_count_b + dst_count_b)` elements if it is
+    /// shorter: on the first replay, and again after the workspace was
+    /// dropped or replaced while the structure stayed prepared. The context's scalar templates are uploaded by the first
     /// replay that reads each of them: the one-element zero by the first zero
     /// fill, the zero template of the longest scaled layout by the first
     /// replay with a `beta` other than 0 and 1, and the one-element `1` by the
     /// first contraction-route move or scaling against it. After the first
     /// replay that needs each template on a context and dtype, replays of the
-    /// same structure transfer nothing and allocate no device buffer.
+    /// same structure transfer nothing and allocate no device buffer, as long
+    /// as the executor, its workspace and the context's templates are kept.
+    /// symtn's eager operations keep all three in the caller's CUDA engine
+    /// (`symtn::scratch`), so the contract holds across calls on the same
+    /// engine while that state fits the engine's extension-store limits; an
+    /// engine that cannot keep it, or one that was trimmed, pays the first
+    /// replay's transfers again.
     #[expect(
         clippy::too_many_arguments,
         reason = "the device replay boundary keeps context, structure, replay structures, buffers and destination mode explicit, exactly as the host raw entry points do"
@@ -1018,9 +1109,17 @@ impl CudaTreeTransformExecutor {
                     })?
             }
         };
+        let (source_len, destination_len) = self
+            .prepared
+            .at(index)
+            .map(|prepared| prepared.workspace_len)
+            .ok_or(OperationError::InvalidArgument {
+                message: "device tree transform state disappeared after preparation",
+            })?;
+        self.grow_workspace::<D>(ctx, key.context, source_len, destination_len)?;
         let Self {
             prepared,
-            workspaces,
+            workspace: CudaTransformWorkspace { workspaces },
             ..
         } = self;
         let prepared = prepared
@@ -1205,13 +1304,6 @@ impl CudaTreeTransformExecutor {
             task.workspace_requirements().converted_coefficient_len,
         )?;
 
-        self.grow_workspace::<D>(
-            ctx,
-            key.context,
-            plan.workspace_source_len,
-            plan.workspace_destination_len,
-        )?;
-
         // A move's coefficient index is a Single scalar's, and the scalars
         // lead the payload, so this reads the host scalars, not the upload.
         // The class is the payload dtype's: a coefficient that converts to
@@ -1286,12 +1378,12 @@ impl CudaTreeTransformExecutor {
             return Ok(());
         }
         let scalar = TypeId::of::<D>();
-        let resident = self
-            .workspaces
+        let workspaces = &mut self.workspace.workspaces;
+        let resident = workspaces
             .iter()
             .position(|workspace| workspace.scalar == scalar && workspace.context == context);
         let (have_source, have_destination) = resident.map_or((0, 0), |index| {
-            let workspace = &self.workspaces[index];
+            let workspace = &workspaces[index];
             (workspace.source.len(), workspace.destination.len())
         });
         if have_source >= source_len && have_destination >= destination_len {
@@ -1320,8 +1412,8 @@ impl CudaTreeTransformExecutor {
             bytes,
         };
         match resident {
-            Some(index) => self.workspaces[index] = grown,
-            None => self.workspaces.push(grown),
+            Some(index) => workspaces[index] = grown,
+            None => workspaces.push(grown),
         }
         Ok(())
     }
@@ -1388,6 +1480,7 @@ fn prepared_structure(
         moves,
         recouplings,
         needs_workspace: plan.workspace_source_len + plan.workspace_destination_len > 0,
+        workspace_len: (plan.workspace_source_len, plan.workspace_destination_len),
         zeros,
         max_zero_len: plan.max_zero_len,
         max_write_len,

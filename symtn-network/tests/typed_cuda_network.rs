@@ -2287,8 +2287,8 @@ fn general_cuda_networks_match_host_and_dense_oracles() {
 
 /// Device state a rejected or warm call must leave unchanged, or change only
 /// as its contract states: the Runtime plan cache and the calling thread's
-/// transfer counters. Device execution scratch is per call, so nothing else
-/// outlives a call.
+/// transfer counters. Eager device state lives in the engine
+/// (`symtn::scratch`) and is not part of this record.
 #[derive(Debug, PartialEq)]
 struct DeviceState {
     plans: symtn_network::PlanCacheStats,
@@ -2307,14 +2307,11 @@ fn device_state(runtime: &Runtime) -> DeviceState {
 /// the dual-leg twist — downloads nothing and creates no plan-cache entry or
 /// workspace. Every intermediate step overwrites its retained buffer.
 ///
-/// Not a contract: zero H2D beyond the returned output. Each network step
-/// is the eager `contract` / `contract_into` / `permute` on the caller's
-/// engine, and the network workspace hands those steps no device state, so
-/// every step's tree-transform coefficients, contraction scratch and scalar
-/// templates are created per call (the eager rule). A warm call therefore
-/// re-uploads them; the H2D count is printed for the record. Threading the
-/// network workspace's device state into the steps would restore the former
-/// one-H2D budget.
+/// Each network step is the eager `contract` / `contract_into` / `permute`
+/// on the caller's engine, which keeps every step's tree-transform
+/// coefficients, workspaces, contraction scratch and scalar templates
+/// (`symtn::scratch`). A warm call therefore uploads only its returned
+/// output: one H2D of the output's bytes and one device allocation.
 ///
 /// Transfer counters belong to this thread; the other state belongs to its Runtime.
 #[test]
@@ -2381,6 +2378,17 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             let output = run(cuda);
             let after = device_state(runtime);
             let what = format!("{what} {name}");
+            let output_bytes =
+                std::mem::size_of_val(output.to_host(cuda).unwrap().dense_data().unwrap()) as u64;
+            assert_eq!(
+                (
+                    after.transfers.h2d_calls - before.transfers.h2d_calls,
+                    after.transfers.h2d_bytes - before.transfers.h2d_bytes,
+                    after.transfers.device_allocs - before.transfers.device_allocs,
+                ),
+                (1, output_bytes, 1),
+                "{what}: a warm call uploads only its returned output"
+            );
             println!(
                 "{what}: warm h2d calls {}, bytes {}, device allocations {}",
                 after.transfers.h2d_calls - before.transfers.h2d_calls,

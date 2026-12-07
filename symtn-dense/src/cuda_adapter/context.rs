@@ -35,14 +35,14 @@ pub(super) struct ScalarOperands {
 }
 /// One [`ScalarOperands`] slot per admitted payload dtype.
 pub(super) const SCALAR_OPERAND_SLOTS: usize = 4;
-/// The scalar operand templates of one engine allocation domain, held by a
-/// prepared workspace between calls and lent to each call's
+/// The scalar operand templates of one engine allocation domain, kept by the
+/// caller's CUDA engine between symtn's eager calls and lent to each call's
 /// [`CudaDenseContext`] through [`CudaDenseContext::swap_scalar_operands`].
 ///
 /// A context is per call, so templates it creates alone are re-uploaded by
-/// every call; a workspace that keeps them makes its warm replays
-/// upload-free. They are bound to the engine whose context created them: lent
-/// to a context on another engine, they are dropped rather than submitted.
+/// every call; an owner that keeps them makes warm calls upload-free. They are
+/// bound to the engine whose context created them: lent to a context on
+/// another engine, they are dropped rather than submitted.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct CudaScalarOperands {
@@ -52,6 +52,19 @@ pub struct CudaScalarOperands {
     slots: [ScalarOperands; SCALAR_OPERAND_SLOTS],
 }
 impl CudaScalarOperands {
+    /// Device bytes the templates hold, over every dtype.
+    pub fn device_bytes(&self) -> usize {
+        self.slots
+            .iter()
+            .map(|operands| {
+                let elements = operands.ones.as_ref().map_or(0, CudaDenseStorage::len)
+                    + operands.zeros.as_ref().map_or(0, CudaDenseStorage::len)
+                    + operands.scaled.as_ref().map_or(0, CudaDenseStorage::len);
+                elements * operands.element_bytes
+            })
+            .sum()
+    }
+
     /// Keeps the templates only if they belong to the engine `identity`.
     fn bind(&mut self, identity: u64) {
         if self.identity != Some(identity) {
@@ -64,7 +77,8 @@ impl CudaScalarOperands {
 }
 /// One CUDA operation's view of the caller's engine: the borrowed engine every
 /// device kernel is submitted through, its runtime handle for explicit
-/// transfers, and the invocation-local scalar operands.
+/// transfers, and the scalar operands (created here, or lent in by an owner
+/// that keeps them between calls).
 ///
 /// The caller owns the engine; this context only borrows it for the
 /// operation, so nothing in symtn stores an engine. Every operand is checked
@@ -156,10 +170,20 @@ impl<'e> CudaDenseContext<'e> {
         })
     }
 
+    /// The borrowed engine, for an owner that keeps state in the engine
+    /// itself (its extension store) and must reach it while this context is
+    /// alive. Its one consumer is symtn's eager CUDA call (`cuda_call`), which
+    /// checks the engine's device state out and back in through it.
+    /// Submitting work through it bypasses this context's ownership checks.
+    #[doc(hidden)]
+    pub fn engine_mut(&mut self) -> &mut dyn Engine {
+        &mut *self.backend
+    }
+
     /// Exchanges this context's scalar operand templates with `held`: lent
-    /// before a prepared replay, so the replay finds the templates an earlier
+    /// at the start of a call, so the call finds the templates an earlier
     /// call left there, and swapped back after it, so `held` keeps what the
-    /// replay grew. Templates `held` keeps for another engine are dropped
+    /// call grew. Templates `held` keeps for another engine are dropped
     /// first, never submitted here.
     #[doc(hidden)]
     pub fn swap_scalar_operands(&mut self, held: &mut CudaScalarOperands) {
@@ -332,16 +356,7 @@ impl<'e> CudaDenseContext<'e> {
     /// every dtype. Observability for the caller that owns the device memory
     /// budget; nothing here reads it back.
     pub fn scalar_operand_bytes(&self) -> usize {
-        self.operands
-            .slots
-            .iter()
-            .map(|operands| {
-                let elements = operands.ones.as_ref().map_or(0, CudaDenseStorage::len)
-                    + operands.zeros.as_ref().map_or(0, CudaDenseStorage::len)
-                    + operands.scaled.as_ref().map_or(0, CudaDenseStorage::len);
-                elements * operands.element_bytes
-            })
-            .sum()
+        self.operands.device_bytes()
     }
 
     /// Frees every lazily created scalar operand. The next region call that
@@ -398,8 +413,9 @@ impl<'e> CudaDenseContext<'e> {
     /// long-lived engine per device pays it once. The cuTENSOR plan cache is
     /// also per contraction shape, so a user contraction still builds its own
     /// plan. The region primitive's
-    /// scalar operands are not warmed either: they belong to one context and
-    /// are created on first use of their dtype.
+    /// scalar operands are not warmed either: they are created on first use
+    /// of their dtype, and symtn's eager calls keep them in the engine
+    /// afterwards.
     ///
     /// Tenferro's runtime-owned
     /// blas1 cuBLAS handle is also not

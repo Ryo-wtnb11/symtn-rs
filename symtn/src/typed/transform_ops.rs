@@ -473,11 +473,12 @@ where
     ///
     /// A call downloads nothing. It uploads the output initialisation,
     /// one H2D of `required_len * size_of::<D>()` bytes from one host `Vec` of
-    /// that size, the returned output being its allocation. An eager call
-    /// keeps no device state between calls, so every call also uploads the
-    /// structure's coefficient payload, the scalar templates its regions read,
-    /// and allocates its pack/scatter workspace; a prepared workspace is what
-    /// keeps them across calls.
+    /// that size, the returned output being its allocation. The first call on
+    /// an engine also uploads the structure's coefficient payload and the
+    /// scalar templates its regions read, and allocates its pack/scatter
+    /// workspace; the engine keeps them ([`crate::scratch`]), so a repeated
+    /// call on the same engine uploads only its output while that state fits
+    /// the engine's extension-store limits.
     ///
     /// On device the replay runs in overwrite mode, so it also zero-fills
     /// every *inactive* destination layout on the device — redundant work over
@@ -491,7 +492,8 @@ where
     /// admits the structure: with a tree-transform cache byte budget of zero,
     /// or for a structure whose entry exceeds that budget, the store hands
     /// back a fresh allocation per call and the device therefore re-uploads
-    /// its coefficients per call.
+    /// its coefficients per call (a new structure identity is a miss of the
+    /// engine's prepared structures).
     ///
     /// Numerics are the device executor's: the block set written is the
     /// Host's exactly; coefficient-`1` `f64` moves are bitwise, and everything
