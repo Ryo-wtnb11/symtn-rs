@@ -69,7 +69,9 @@ fn forced_width_counts_job_leaves_and_caps_runnable_jobs() {
 /// The baseline placement of jobs of serial times `times` into `tables`:
 /// no grant, so no candidate is scored.
 fn place(exec: &Exec<'_>, times: &[Duration], tables: &mut LaneTables) {
-    let grant = None::<fn(usize, Duration, usize) -> usize>;
+    let grant = None::<
+        fn(usize, Duration) -> super::PerWidth<'static, fn(usize, Duration, usize) -> usize>,
+    >;
     // Without a grant the cache is not read.
     let cache = lane_allocations();
     allocate(
@@ -452,7 +454,15 @@ fn the_tables_charge_covers_what_they_retain() {
         let grant = |_, t: Duration, w| shared.width_for_within(w, t.as_nanos() as f64, 1);
         let cache = LaneAllocationCache::new(symtn_core::StructureCacheKind::LaneAllocations, 0);
         let key = (OpKind::Gemm, |_| [0; 4]);
-        allocate(shared, &times, key, 1e9, Some(grant), &cache, &mut tables);
+        allocate(
+            shared,
+            &times,
+            key,
+            1e9,
+            Some(super::per_width(&grant)),
+            &cache,
+            &mut tables,
+        );
         let lanes = tables.placement().lanes();
         run_native(
             exec.reborrow(),

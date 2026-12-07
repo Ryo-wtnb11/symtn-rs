@@ -33,6 +33,37 @@ mod solve_batch;
 mod tensor;
 mod view;
 
+/// A single-stage job model from a per-width grant `grant(j, serial, w)`,
+/// its time `cost::item_time`'s: job `j` of serial time `serial` as the
+/// placement's `CostModel`.
+#[cfg(feature = "tenferro")]
+pub(crate) struct PerWidth<'g, G> {
+    grant: &'g G,
+    job: usize,
+    serial: std::time::Duration,
+}
+
+#[cfg(feature = "tenferro")]
+impl<G: Fn(usize, std::time::Duration, usize) -> usize> crate::cost::CostModel for PerWidth<'_, G> {
+    type Time = std::time::Duration;
+
+    fn grant(&self, _: crate::cost::Place<'_>, budget: usize) -> crate::cost::Grant {
+        crate::cost::single((self.grant)(self.job, self.serial, budget))
+    }
+
+    fn time(&self, place: crate::cost::Place<'_>, grant: crate::cost::Grant) -> Self::Time {
+        crate::cost::item_time(place, self.serial, grant[0])
+    }
+}
+
+/// The placement's model factory of a per-width grant (see [`PerWidth`]).
+#[cfg(feature = "tenferro")]
+pub(crate) fn per_width<'g, G: Fn(usize, std::time::Duration, usize) -> usize>(
+    grant: &'g G,
+) -> impl Fn(usize, std::time::Duration) -> PerWidth<'g, G> {
+    move |job, serial| PerWidth { grant, job, serial }
+}
+
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;
 
