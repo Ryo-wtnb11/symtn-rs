@@ -59,18 +59,6 @@ fn sorted() {
     crate::probe::add(crate::probe::Event::PlacementSort, 1);
 }
 
-/// A job's modeled time in a lane where its provider grants it `width`
-/// slots: its serial time `serial` when the grant is one slot, otherwise
-/// `serial / width` plus the token's dispatch cost at that width, in integer
-/// nanoseconds.
-pub(crate) fn item_time(exec: &Exec<'_>, serial: Duration, width: usize) -> Duration {
-    match NonZeroUsize::new(width).filter(|w| w.get() > 1) {
-        None => serial,
-        Some(w) => (serial / u32::try_from(w.get()).unwrap_or(u32::MAX))
-            .saturating_add(exec.token_ref().dispatch_cost(w)),
-    }
-}
-
 /// Whether an allocation of jobs with serial times `times` and mean work
 /// `mean_work` on `exec` can search: Auto, at least two jobs, a batch
 /// decision of at least two lanes and at least two slots (the lane cap and

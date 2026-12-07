@@ -12,10 +12,11 @@ use tenferro_cpu::{CpuEngine, Pool};
 use symtn_core::{ErasedStructureCacheControl, StructureCacheKind};
 
 use super::counting_alloc;
-use crate::block_kernel::driver::{cost, estimate, work_model_ns, OpKind};
+use crate::block_kernel::driver::{cost, OpKind};
 use crate::block_kernel::factor::{self, Factor};
+use crate::cost::{estimate, item_time, work_model_ns};
 use crate::lanes::{
-    self, item_time, run_native, GrantKey, LaneAllocationCache, LaneTables, Placed, Placement, Work,
+    self, run_native, GrantKey, LaneAllocationCache, LaneTables, Placed, Placement, Work,
 };
 
 /// One lane of an [`Allocation`]: its share and its jobs, ascending.
@@ -1587,16 +1588,16 @@ struct Factorization<'a, 'e> {
 }
 
 impl lanes::JobModel for &Factorization<'_, '_> {
-    fn grant(&self, j: usize, _: Duration, width: usize) -> lanes::Grant {
+    fn grant(&self, j: usize, _: Duration, width: usize) -> crate::cost::Grant {
         self.cells.set(self.cells.get() + 1);
-        lanes::single(factor::grant(self.exec, width, self.items[j]))
+        crate::cost::single(factor::grant(self.exec, width, self.items[j]))
     }
 
     fn grant_row(
         &self,
         j: usize,
         serial: Duration,
-        row: &mut [lanes::Grant],
+        row: &mut [crate::cost::Grant],
         scratch: &mut Vec<NonZeroUsize>,
     ) {
         if self.profile {
@@ -1610,7 +1611,13 @@ impl lanes::JobModel for &Factorization<'_, '_> {
         }
     }
 
-    fn item(&self, exec: &Exec<'_>, _: usize, serial: Duration, grant: lanes::Grant) -> Duration {
+    fn item(
+        &self,
+        exec: &Exec<'_>,
+        _: usize,
+        serial: Duration,
+        grant: crate::cost::Grant,
+    ) -> Duration {
         item_time(exec, serial, grant[0])
     }
 }

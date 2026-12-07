@@ -59,12 +59,13 @@ use tenferro_tensor::{ShapeVec, StrideVec, Tensor, TensorScalar};
 
 use super::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
 use super::gemm::{self, ErasedPlan, Geometry};
+use crate::cost::{self, Grant, STAGES};
 use crate::factor_dest::{
     adjoint_items, compact_mut, copytri_items, map_transposed_items, polar_direction,
     project_hermitian_items, scale_exp_factor, scale_polar_factor, Element, FactorSink,
 };
 use crate::factor_gauge::{self, GaugeScalar, Sweep};
-use crate::lanes::{self, Grant, GrantKey, LaneTables, STAGES};
+use crate::lanes::{GrantKey, LaneTables};
 use crate::layout::strides_to_isize;
 use crate::tenferro_adapter::{
     tenferro_error, tenferro_solve_error, tenferro_view, NOT_A_CPU_ENGINE,

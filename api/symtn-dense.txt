@@ -3,6 +3,13 @@ pub use symtn_dense::CpuEngine
 pub use symtn_dense::Engine
 pub use symtn_dense::PinStrategy
 pub use symtn_dense::Pool
+pub mod symtn_dense::cost
+pub const symtn_dense::cost::STAGES: usize
+pub fn symtn_dense::cost::estimate(f64) -> core::time::Duration
+pub fn symtn_dense::cost::item_time(&tcontract_exec::exec::Exec<'_>, core::time::Duration, usize) -> core::time::Duration
+pub fn symtn_dense::cost::single(usize) -> symtn_dense::cost::Grant
+pub fn symtn_dense::cost::work_model_ns(&tcontract_exec::batch::WorkModel, f64) -> f64
+pub type symtn_dense::cost::Grant = [usize; 3]
 pub mod symtn_dense::engine_slot
 pub fn symtn_dense::engine_slot::checkin<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, T, fn(&T) -> usize)
 pub fn symtn_dense::engine_slot::checkout<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine) -> core::option::Option<T>

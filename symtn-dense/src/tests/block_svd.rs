@@ -713,8 +713,8 @@ impl BlockOp for PanicsAt {
         1.0
     }
 
-    fn grant(&self, _: usize, _: &(), _: &Exec<'_>, _: usize, _: Duration) -> crate::lanes::Grant {
-        [1; crate::lanes::STAGES]
+    fn grant(&self, _: usize, _: &(), _: &Exec<'_>, _: usize, _: Duration) -> crate::cost::Grant {
+        [1; crate::cost::STAGES]
     }
 
     fn grant_key(&self, _: usize, _: &()) -> GrantKey {

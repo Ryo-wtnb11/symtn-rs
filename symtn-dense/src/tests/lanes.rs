@@ -88,7 +88,8 @@ fn place(exec: &Exec<'_>, times: &[Duration], tables: &mut LaneTables) {
 #[test]
 fn single_job_driver_reserves_the_policy_slots() {
     use crate::block_kernel::driver::{self, BlockOp, Entry, LaneMembers};
-    use crate::lanes::{Grant, GrantKey};
+    use crate::cost::Grant;
+    use crate::lanes::GrantKey;
     use tcontract_exec::WorkModel;
 
     struct WidthSpy(Duration);
@@ -106,7 +107,7 @@ fn single_job_driver_reserves_the_policy_slots() {
             self.0
         }
         fn grant(&self, _: usize, _: &Self::Job, _: &Exec<'_>, _: usize, _: Duration) -> Grant {
-            crate::lanes::single(1)
+            crate::cost::single(1)
         }
         fn grant_key(&self, _: usize, _: &Self::Job) -> GrantKey {
             [0; 4]

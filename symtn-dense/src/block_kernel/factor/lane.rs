@@ -154,7 +154,7 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
     ) -> Grant {
         match stages::<F>(job, &exec.batch_policy().model, Some((exec, budget, None))) {
             Some(stages) => stages.map(|(_, width)| width),
-            None => lanes::single(
+            None => cost::single(
                 single_item::<F>(job.input).map_or(1, |item| grant(exec, budget, item)),
             ),
         }
@@ -196,9 +196,9 @@ impl<'a, 'd, 'w: 'd, F: FactorInto> BlockOp for IntoBlocks<'a, 'd, 'w, F> {
                 .iter()
                 .zip(grant)
                 .fold(Duration::ZERO, |sum, (&(time, _), width)| {
-                    sum.saturating_add(lanes::item_time(exec, time, width))
+                    sum.saturating_add(cost::item_time(exec, time, width))
                 }),
-            None => lanes::item_time(exec, serial, grant[0]),
+            None => cost::item_time(exec, serial, grant[0]),
         }
     }
 
