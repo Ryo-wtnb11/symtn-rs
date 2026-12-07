@@ -594,7 +594,7 @@ after deciding. The store additionally charges
 `entry_capacity * size_of::<WidthDecision>()`; every initialized entry and
 spare chunk contributes all of its vector capacities. Each initialized entry
 also conservatively charges the Weak marker's two-usize Arc control block,
-even while the structure shares it. All these charges are included in `HostTreeTransformWorkspace::retained_bytes`.
+even while the structure shares it. All these charges are included in `TreeTransformWorkspace::retained_bytes`.
 Gate keys retain direct budget indices
 (`size_of::<usize>() * capacity`) plus their existing distinct cost/scan slots;
 the existing O(p) preparation pass makes each admission lookup O(1).

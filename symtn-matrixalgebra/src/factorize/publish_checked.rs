@@ -995,7 +995,7 @@ where
         pairs,
         dimensions,
         side,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
 }
 

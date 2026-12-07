@@ -199,14 +199,12 @@ where
 /// execution should use a separate device workspace instead of hiding device
 /// storage behind this type.
 #[derive(Clone, Debug)]
-pub struct HostTensorContractWorkspace<T> {
+pub struct TensorContractWorkspace<T> {
     output: HostScratchBuffer<T>,
     zero_strides: Vec<isize>,
 }
 
-pub type TensorContractWorkspace<T> = HostTensorContractWorkspace<T>;
-
-impl<T> Default for HostTensorContractWorkspace<T> {
+impl<T> Default for TensorContractWorkspace<T> {
     fn default() -> Self {
         Self {
             output: HostScratchBuffer::default(),
@@ -215,7 +213,7 @@ impl<T> Default for HostTensorContractWorkspace<T> {
     }
 }
 
-impl<T> HostTensorContractWorkspace<T> {
+impl<T> TensorContractWorkspace<T> {
     #[inline]
     pub fn placement(&self) -> Placement {
         Placement::Host
@@ -251,7 +249,7 @@ impl<T> HostTensorContractWorkspace<T> {
     }
 }
 
-impl<T> ReportsPlacement for HostTensorContractWorkspace<T> {
+impl<T> ReportsPlacement for TensorContractWorkspace<T> {
     #[inline]
     fn placement(&self) -> Placement {
         Placement::Host

@@ -55,7 +55,7 @@ where
                 .prepare_keys(&mut workspace.gate_keys, layouts.max_planned_elements());
             #[cfg(test)]
             workspace.gate_keys.watch_as(gate);
-            let HostTreeTransformWorkspace {
+            let TreeTransformWorkspace {
                 zero_strides,
                 fused_indices,
                 ..
@@ -125,7 +125,7 @@ where
                 .prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
             let split_inactive = inactive_width > 1;
             let split_singles = singles_width > 1;
-            let HostTreeTransformWorkspace {
+            let TreeTransformWorkspace {
                 zero_strides,
                 fused_indices,
                 gate_keys,
@@ -259,7 +259,7 @@ where
         workspace.packed.destination().capacity(),
         1,
     );
-    let HostTreeTransformWorkspace {
+    let TreeTransformWorkspace {
         movement_memo,
         gate_keys,
         ..
@@ -531,7 +531,7 @@ where
         }
 
         let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let HostTreeTransformWorkspace {
+        let TreeTransformWorkspace {
             packed,
             fused_indices,
             gate_keys,
@@ -676,7 +676,7 @@ where
 {
     let layouts = task.layouts();
     let conjugate = task.storage_conjugate();
-    let HostTreeTransformWorkspace {
+    let TreeTransformWorkspace {
         packed,
         fused_indices,
         split_tables,

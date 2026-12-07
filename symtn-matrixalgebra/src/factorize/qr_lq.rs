@@ -338,7 +338,7 @@ where
 {
     let space = input.space().space();
     let matrices = input_matricizations(space.structure(), input.data(), space.nout())?;
-    let mut pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Direct)?;
+    let mut pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::AsComputed)?;
     let dimensions = MfAuthority(input.space()).coupled_dimensions(space.homspace().domain())?;
     {
         let geometry: &[CoupledSectorRegion] = &matrices.regions;
@@ -502,7 +502,7 @@ where
                     Some(dest_write(r, &layout[1])?),
                     None,
                 ],
-                symtn_dense::FactorPlacement::AsComputed,
+                FactorPlacement::AsComputed,
             )
             .with_gauge(FactorGauge::PositiveDiagonal))
         })
@@ -538,7 +538,7 @@ where
 /// `k = min(rows, cols)`, as one solver-first executor batch inside one
 /// linear-algebra scope; each solved block is positive-diagonal gauged in
 /// place on its final placement.
-/// Under [`FactorPlacement::Direct`] a block is `X`, factored by
+/// Under [`FactorPlacement::AsComputed`] a block is `X`, factored by
 /// [`DenseFactorization::Lq`]. Under [`FactorPlacement::Adjoint`] it is the
 /// parent block `A` of a lazy adjoint `X = A^H`, read in place and
 /// factored by [`DenseFactorization::Qr`] placed as the LQ of `A^H`
@@ -557,19 +557,13 @@ where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    let (op, dense_placement) = match placement {
-        FactorPlacement::Direct => (
-            DenseFactorization::Lq,
-            symtn_dense::FactorPlacement::AsComputed,
-        ),
-        FactorPlacement::Adjoint => (
-            DenseFactorization::Qr,
-            symtn_dense::FactorPlacement::Adjoint,
-        ),
+    let op = match placement {
+        FactorPlacement::AsComputed => DenseFactorization::Lq,
+        FactorPlacement::Adjoint => DenseFactorization::Qr,
     };
     // The `rows x cols` extents of `X`.
     let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::Direct => (rows, cols),
+        FactorPlacement::AsComputed => (rows, cols),
         FactorPlacement::Adjoint => (cols, rows),
     };
     let mut read_layouts = Vec::new();
@@ -597,7 +591,7 @@ where
                     Some(dest_write(q, &layout[1])?),
                     None,
                 ],
-                dense_placement,
+                placement,
             )
             .with_gauge(FactorGauge::PositiveDiagonal))
         })
@@ -640,7 +634,7 @@ where
     }
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
     let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::Direct => (rows, cols),
+        FactorPlacement::AsComputed => (rows, cols),
         FactorPlacement::Adjoint => (cols, rows),
     };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
@@ -686,7 +680,7 @@ where
 /// buffer per side in matrix order; `placement` as for
 /// [`compact_lq_packed`].
 ///
-/// Under [`FactorPlacement::Direct`] the batch reads each block's transpose
+/// Under [`FactorPlacement::AsComputed`] the batch reads each block's transpose
 /// in place (a strided view): `X^T = Q' R'` gives `X = R'^T Q'^T`, so
 /// `L = R'^T` and `Q = Q'^T` (`Q'^T conj(Q') = conj(Q'^H Q') = I`). Under
 /// [`FactorPlacement::Adjoint`] it reads the parent block `A = X^H`:
@@ -710,7 +704,7 @@ where
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`; the QR input is `cols x rows`.
     let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::Direct => (rows, cols),
+        FactorPlacement::AsComputed => (rows, cols),
         FactorPlacement::Adjoint => (cols, rows),
     };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
@@ -725,7 +719,7 @@ where
     let mut right = zeroed_payload::<D>(right_ranges.last().map_or(0, |range| range.end));
     let mut r_prime = zeroed_payload::<D>(left.len());
     let mut read_layouts = Vec::new();
-    let transposed = matches!(placement, FactorPlacement::Direct);
+    let transposed = matches!(placement, FactorPlacement::AsComputed);
     let inputs = block_reads(&blocks, &mut read_layouts, transposed)?;
     let layouts = blocks
         .iter()
@@ -749,7 +743,7 @@ where
                     Some(dest_write(r, &layout[1])?),
                     None,
                 ],
-                symtn_dense::FactorPlacement::AsComputed,
+                FactorPlacement::AsComputed,
             )
             .with_gauge(FactorGauge::PositiveDiagonal))
         })
@@ -763,7 +757,7 @@ where
         |_, _| Ok(()),
     )?;
     let map: fn(D) -> D = match placement {
-        FactorPlacement::Direct => |value| value,
+        FactorPlacement::AsComputed => |value| value,
         FactorPlacement::Adjoint => FactorScalar::adjoint,
     };
     let pairs = blocks
@@ -1154,7 +1148,7 @@ where
         .collect::<Vec<_>>();
     let (placement, blocks) = match &reader {
         LqRegionSource::Input(data) => (
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
             routes
                 .iter()
                 .map(|route| {
@@ -1273,7 +1267,7 @@ where
                     Some(dest_write(r, &layout[1])?),
                     None,
                 ],
-                symtn_dense::FactorPlacement::AsComputed,
+                FactorPlacement::AsComputed,
             )
             .with_gauge(FactorGauge::PositiveDiagonal))
         })
@@ -1343,7 +1337,7 @@ where
         engine,
         dense,
         &matrices,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
         |_matrix| {
             #[cfg(test)]
             crate::probe::checked_compact_input(
@@ -1401,7 +1395,7 @@ where
     let space = input.space().space();
     let matrices = input_matricizations(space.structure(), input.data(), space.nout())
         .map_err(CheckedGenericFactorPlanError::from)?;
-    let pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Direct)
+    let pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::AsComputed)
         .map_err(CheckedGenericFactorPlanError::from)?;
     let dimensions = CheckedAuthority(provider).coupled_dimensions(space.homspace().domain())?;
     {

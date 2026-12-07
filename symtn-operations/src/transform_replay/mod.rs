@@ -6,8 +6,6 @@ use crate::host_pool::Exec;
 use symtn_dense::Engine;
 
 use num_traits::{One, Zero};
-#[cfg(any(test, feature = "testing"))]
-use symtn_core::HostWritableStorage;
 use symtn_core::{BlockStructure, Placement};
 #[cfg(test)]
 use symtn_dense::DefaultDenseExecutor;
@@ -162,9 +160,9 @@ impl PhysicalOverwriteProof {
 /// execution should use a separate device workspace instead of hiding device
 /// storage behind this type.
 #[derive(Clone, Debug)]
-pub struct HostTreeTransformWorkspace<T> {
+pub struct TreeTransformWorkspace<T> {
     zero_strides: Vec<isize>,
-    packed: TreeTransformScratchBuffers<HostScratchBuffer<T>, HostScratchBuffer<T>>,
+    packed: TreeTransformScratchBuffers<T>,
     // Recoupling matrices converted into the data scalar type and packed in
     // recoupling_plan().entries() execution order. This order is layout
     // dependent and supplies the GEMM RHS offsets; it is not canonical
@@ -203,9 +201,7 @@ pub struct HostTreeTransformWorkspace<T> {
     member_ranges: Vec<(usize, usize)>,
 }
 
-pub type TreeTransformWorkspace<T> = HostTreeTransformWorkspace<T>;
-
-impl<T> Default for HostTreeTransformWorkspace<T> {
+impl<T> Default for TreeTransformWorkspace<T> {
     fn default() -> Self {
         Self {
             zero_strides: Vec::new(),
@@ -233,7 +229,7 @@ impl<T> Default for HostTreeTransformWorkspace<T> {
     }
 }
 
-impl<T> HostTreeTransformWorkspace<T> {
+impl<T> TreeTransformWorkspace<T> {
     /// Host capacity retained by member replay and ordinary transform
     /// scratch.
     #[doc(hidden)]
@@ -484,7 +480,7 @@ fn checked_fused_index_len(threads: usize, max_fused_rank: usize) -> Result<usiz
     Ok(len)
 }
 
-impl<T> ReportsPlacement for HostTreeTransformWorkspace<T> {
+impl<T> ReportsPlacement for TreeTransformWorkspace<T> {
     #[inline]
     fn placement(&self) -> Placement {
         Placement::Host

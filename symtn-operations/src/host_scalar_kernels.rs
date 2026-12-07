@@ -48,24 +48,7 @@ where
         + Send
         + Sync,
 {
-    if source_conjugate {
-        return tensoradd_raw_strided_conjugating_kernel(
-            exec,
-            zero_strides,
-            dst_data,
-            src_data,
-            shape,
-            dst_strides,
-            src_strides,
-            dst_offset,
-            src_offset,
-            alpha,
-            beta,
-        );
-    }
-    zero_strides.clear();
-    axpby_raw_strided_kernel(
-        exec,
+    validate_raw_strided_views(
         dst_data,
         src_data,
         shape,
@@ -73,11 +56,25 @@ where
         src_strides,
         dst_offset,
         src_offset,
+    )?;
+    tensoradd_raw_strided_kernel_trusted(
+        exec,
+        zero_strides,
+        dst_data,
+        src_data,
+        shape,
+        dst_strides,
+        src_strides,
+        dst_offset,
+        src_offset,
+        source_conjugate,
         alpha,
         beta,
     )
 }
 
+/// [`tensoradd_raw_strided_kernel`] over raw strided views the caller has
+/// already proved in bounds; only debug builds re-check them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tensoradd_raw_strided_kernel_trusted<T>(
     exec: crate::host_pool::Exec<'_>,
@@ -104,23 +101,18 @@ where
         + Send
         + Sync,
 {
-    if source_conjugate {
-        return tensoradd_raw_strided_conjugating_kernel_trusted(
-            exec,
-            zero_strides,
-            dst_data,
-            src_data,
-            shape,
-            dst_strides,
-            src_strides,
-            dst_offset,
-            src_offset,
-            alpha,
-            beta,
-        );
-    }
     zero_strides.clear();
-    axpby_raw_strided_kernel_trusted(
+    #[cfg(debug_assertions)]
+    validate_raw_strided_views(
+        dst_data,
+        src_data,
+        shape,
+        dst_strides,
+        src_strides,
+        dst_offset,
+        src_offset,
+    )?;
+    raw_strided_combine_loop(
         exec,
         dst_data,
         src_data,
@@ -129,8 +121,8 @@ where
         src_strides,
         dst_offset,
         src_offset,
-        alpha,
-        beta,
+        source_conjugate,
+        raw_strided_action(alpha, beta),
     )
 }
 
@@ -282,107 +274,6 @@ where
     Ok(sum)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn tensoradd_raw_strided_conjugating_kernel<T>(
-    exec: crate::host_pool::Exec<'_>,
-    zero_strides: &mut Vec<isize>,
-    dst_data: &mut [T],
-    src_data: &[T],
-    shape: &[usize],
-    dst_strides: &[isize],
-    src_strides: &[isize],
-    dst_offset: isize,
-    src_offset: isize,
-    alpha: T,
-    beta: T,
-) -> Result<(), OperationError>
-where
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + Send
-        + Sync,
-{
-    validate_raw_strided_views(
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-    )?;
-    raw_strided_combine_loop(
-        exec,
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-        true,
-        raw_strided_action(alpha, beta),
-    )?;
-    zero_strides.clear();
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn tensoradd_raw_strided_conjugating_kernel_trusted<T>(
-    exec: crate::host_pool::Exec<'_>,
-    zero_strides: &mut Vec<isize>,
-    dst_data: &mut [T],
-    src_data: &[T],
-    shape: &[usize],
-    dst_strides: &[isize],
-    src_strides: &[isize],
-    dst_offset: isize,
-    src_offset: isize,
-    alpha: T,
-    beta: T,
-) -> Result<(), OperationError>
-where
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + Send
-        + Sync,
-{
-    #[cfg(debug_assertions)]
-    validate_raw_strided_views(
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-    )?;
-    raw_strided_combine_loop(
-        exec,
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-        true,
-        raw_strided_action(alpha, beta),
-    )?;
-    zero_strides.clear();
-    Ok(())
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum RawStridedAction<T> {
     /// `alpha == 1, beta == 0`: bit-exact copy (or conjugate). Why not
@@ -417,53 +308,6 @@ where
     } else {
         RawStridedAction::Axpby { alpha, beta }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn axpby_raw_strided_kernel<T>(
-    exec: crate::host_pool::Exec<'_>,
-    dst_data: &mut [T],
-    src_data: &[T],
-    shape: &[usize],
-    dst_strides: &[isize],
-    src_strides: &[isize],
-    dst_offset: isize,
-    src_offset: isize,
-    alpha: T,
-    beta: T,
-) -> Result<(), OperationError>
-where
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue
-        + Send
-        + Sync,
-{
-    validate_raw_strided_views(
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-    )?;
-    raw_strided_combine_loop(
-        exec,
-        dst_data,
-        src_data,
-        shape,
-        dst_strides,
-        src_strides,
-        dst_offset,
-        src_offset,
-        false,
-        raw_strided_action(alpha, beta),
-    )
 }
 
 /// `dst = alpha * src + beta * dst` over raw strided views the caller has
@@ -547,65 +391,6 @@ where
     raw_strided_scale_loop(dst_data, shape, dst_strides, dst_offset, beta)
 }
 
-/// Adds a coefficient-weighted raw trace after validating all ranks and
-/// reachable ranges. Invalid layout metadata is returned before destination
-/// storage is changed.
-#[allow(clippy::too_many_arguments)]
-#[cfg(test)]
-pub(crate) fn tensortrace_raw_strided_kernel_add_with_coefficient<T, C>(
-    dst_data: &mut [T],
-    src_data: &[T],
-    output_shape: &[usize],
-    trace_shape: &[usize],
-    dst_strides: &[isize],
-    src_output_strides: &[isize],
-    src_trace_strides: &[isize],
-    dst_offset: isize,
-    src_offset: isize,
-    source_conjugate: bool,
-    alpha: T,
-    coefficient: C,
-) -> Result<(), OperationError>
-where
-    T: Copy
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + Zero
-        + One
-        + PartialEq
-        + ConjugateValue
-        + crate::RecouplingCoefficientAction<C>,
-    C: Copy,
-{
-    let (output_len, trace_len) = validate_tensortrace_raw_layout(
-        dst_data.len(),
-        src_data.len(),
-        output_shape,
-        trace_shape,
-        dst_strides,
-        src_output_strides,
-        src_trace_strides,
-        dst_offset,
-        src_offset,
-    )?;
-    tensortrace_raw_strided_kernel_add_with_coefficient_loop(
-        dst_data,
-        src_data,
-        output_shape,
-        trace_shape,
-        dst_strides,
-        src_output_strides,
-        src_trace_strides,
-        dst_offset,
-        src_offset,
-        source_conjugate,
-        alpha,
-        coefficient,
-        output_len,
-        trace_len,
-    )
-}
-
 /// Executes a coefficient-weighted raw trace layout already admitted by a
 /// tensor trace descriptor.
 ///
@@ -640,7 +425,7 @@ where
         + crate::RecouplingCoefficientAction<C>,
     C: Copy,
 {
-    #[cfg(debug_assertions)]
+    #[cfg(any(test, debug_assertions))]
     let (output_len, trace_len) = validate_tensortrace_raw_layout(
         dst_data.len(),
         src_data.len(),
@@ -652,7 +437,7 @@ where
         dst_offset,
         src_offset,
     )?;
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(test, debug_assertions)))]
     let (output_len, trace_len) = (
         crate::strided::element_count(output_shape)?,
         crate::strided::element_count(trace_shape)?,
@@ -732,8 +517,8 @@ where
     Ok(())
 }
 
-// Its callers are the test-only checked kernel and the debug-build guard of
-// the trusted kernel.
+// The trusted kernel's guard: checked in debug builds, and in this crate's
+// unit tests whatever the profile, since they assert its errors.
 #[cfg(any(test, debug_assertions))]
 #[allow(clippy::too_many_arguments)]
 fn validate_tensortrace_raw_layout(
@@ -1425,7 +1210,7 @@ mod tests {
     #[test]
     fn tensortrace_raw_rejects_short_destination_stride_rank() {
         let mut dst = [0.0; 4];
-        let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+        let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut dst,
             &[1.0, 2.0, 3.0, 4.0],
             &[2, 2],
@@ -1454,7 +1239,7 @@ mod tests {
     fn tensortrace_raw_rejects_combined_source_range_before_writing() {
         let mut dst = [7.0, 8.0];
         let original = dst;
-        let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+        let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut dst,
             &[1.0, 2.0, 3.0, 4.0],
             &[2],
@@ -1487,7 +1272,7 @@ mod tests {
         for (dst_strides, src_output_strides, src_trace_strides, expected, actual) in cases {
             let mut dst = [7.0, 8.0];
             let original = dst;
-            let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+            let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 &mut dst,
                 &[1.0, 2.0, 3.0],
                 &[2],
@@ -1514,7 +1299,7 @@ mod tests {
         {
             let mut dst = vec![7.0; dst_len];
             let original = dst.clone();
-            let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+            let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 &mut dst,
                 &vec![1.0; src_len],
                 &[2],
@@ -1542,7 +1327,7 @@ mod tests {
         ] {
             let mut dst = [9.0];
             let original = dst;
-            let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+            let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 &mut dst,
                 &[1.0],
                 output_shape,
@@ -1576,7 +1361,7 @@ mod tests {
         ] {
             let mut dst = [9.0];
             let original = dst;
-            let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+            let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 &mut dst,
                 &[1.0],
                 output_shape,
@@ -1603,7 +1388,7 @@ mod tests {
         {
             let mut dst = [7.0, 8.0];
             let original = dst;
-            let error = tensortrace_raw_strided_kernel_add_with_coefficient(
+            let error = tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 &mut dst,
                 &[1.0, 2.0],
                 &[2],
@@ -1626,7 +1411,7 @@ mod tests {
     #[test]
     fn coefficient_tensortrace_raw_empty_trace_keeps_unread_base_and_scalar_action() {
         let mut dst = [1.0, 2.0];
-        tensortrace_raw_strided_kernel_add_with_coefficient(
+        tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut dst,
             &[],
             &[2],
@@ -1682,7 +1467,7 @@ mod tests {
             + crate::RecouplingCoefficientAction<C>,
     {
         for (&(src_offset, dst_offset), coefficient) in TRACE_TERMS.iter().zip(coefficients) {
-            tensortrace_raw_strided_kernel_add_with_coefficient(
+            tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 dst,
                 src,
                 &[2],
@@ -1748,7 +1533,7 @@ mod tests {
 
         let coefficient = Complex64::new(0.6, 0.8);
         let mut got = vec![Complex64::zero(); 2];
-        tensortrace_raw_strided_kernel_add_with_coefficient(
+        tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut got,
             &src,
             &[2],
@@ -1773,7 +1558,7 @@ mod tests {
             .map(|k| Complex64::new(k as f64 * 0.37 - 2.0, 1.3 - k as f64 * 0.11))
             .collect();
         let mut got = vec![Complex64::zero(); 2];
-        tensortrace_raw_strided_kernel_add_with_coefficient(
+        tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut got,
             &finite,
             &[2],
@@ -1799,7 +1584,7 @@ mod tests {
     #[test]
     fn coefficient_tensortrace_raw_applies_conjugation_and_complex_coefficient() {
         let mut dst = [Complex64::new(1.0, 1.0)];
-        tensortrace_raw_strided_kernel_add_with_coefficient(
+        tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
             &mut dst,
             &[Complex64::new(1.0, 2.0), Complex64::new(3.0, -4.0)],
             &[],
@@ -2016,7 +1801,7 @@ mod tests {
     #[test]
     fn coefficient_trace_zero_scales_and_per_element_alpha() {
         let run = |dst: &mut [f64], src: &[f64], alpha: f64, coefficient: f64| {
-            tensortrace_raw_strided_kernel_add_with_coefficient(
+            tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 dst,
                 src,
                 &[],
@@ -2051,7 +1836,7 @@ mod tests {
         // Complex payload, real coefficient: `α = 0 + 0i` still gives zero
         // contributions for `(inf, NaN)` entries.
         let run = |dst: &mut [Complex64], src: &[Complex64], alpha: Complex64| {
-            tensortrace_raw_strided_kernel_add_with_coefficient(
+            tensortrace_raw_strided_kernel_add_with_coefficient_trusted(
                 dst,
                 src,
                 &[],

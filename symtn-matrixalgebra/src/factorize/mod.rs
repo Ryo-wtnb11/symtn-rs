@@ -17,7 +17,7 @@ use symtn_core::{
 use symtn_dense::{
     arity_mismatch, check_contiguous_output, DenseBackend, DenseDotConfig, DenseError,
     DenseExecutor, DenseFactorization, DenseRead, DenseTensor, DenseView, DenseViewMut, DenseWrite,
-    FactorDest, FactorFailure, FactorGauge,
+    FactorDest, FactorFailure, FactorGauge, FactorPlacement,
 };
 
 use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
