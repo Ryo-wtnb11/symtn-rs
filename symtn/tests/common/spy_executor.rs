@@ -168,8 +168,12 @@ struct SpyExecutor {
     gemms: Option<std::sync::Arc<std::sync::Mutex<Vec<SpyGemm>>>>,
     /// Where each destination-batch input's outputs point, in the op's
     /// output order, when a test asks.
-    destinations: Option<std::sync::Arc<std::sync::Mutex<Vec<Vec<std::ops::Range<usize>>>>>>,
+    destinations: Option<SpyDestinations>,
 }
+
+/// Each destination-batch input's output address ranges, in the op's order.
+#[allow(dead_code)]
+type SpyDestinations = std::sync::Arc<std::sync::Mutex<Vec<Vec<std::ops::Range<usize>>>>>;
 
 /// The address ranges of the buffers one GEMM entry wrote and read, so a test
 /// can prove which storage a kernel touched (an operand read in place, an
@@ -241,10 +245,7 @@ impl SpyExecutor {
 
     /// Logs the output buffer addresses of every destination-batch input into
     /// `log`, so a test can prove a factorization wrote its published storage.
-    fn recording_destinations(
-        mut self,
-        log: &std::sync::Arc<std::sync::Mutex<Vec<Vec<std::ops::Range<usize>>>>>,
-    ) -> Self {
+    fn recording_destinations(mut self, log: &SpyDestinations) -> Self {
         self.destinations = Some(std::sync::Arc::clone(log));
         self
     }
