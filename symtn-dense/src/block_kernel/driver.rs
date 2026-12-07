@@ -19,8 +19,9 @@ use tcontract_exec::{BatchQuery, Exec, WorkModel};
 use tenferro_cpu::CpuEngine;
 
 #[cfg(test)]
-use crate::lanes::STAGES;
-use crate::lanes::{self, Grant, GrantKey, JobModel, LaneAllocationCache, LaneTables};
+use crate::cost::STAGES;
+use crate::cost::{self, estimate, work_model_ns, Grant};
+use crate::lanes::{self, GrantKey, JobModel, LaneAllocationCache, LaneTables};
 use crate::tenferro_adapter::tenferro_error;
 use crate::DenseError;
 
@@ -46,30 +47,6 @@ pub(crate) enum OpKind {
     /// The engine's `WorkModel`, from which tlinalg makes its own width
     /// decision for a factorization (see `factor::grant`).
     Factorization,
-}
-
-/// A nanosecond estimate as the dependency normalizes it (`tcontract-exec`
-/// `exec.rs: ns_duration`): NaN and nonpositive are zero, huge saturates.
-pub(crate) fn estimate(ns: f64) -> Duration {
-    if ns.is_nan() || ns <= 0.0 {
-        Duration::ZERO
-    } else if ns >= 1e18 {
-        Duration::from_secs(u64::MAX / 4)
-    } else {
-        Duration::from_secs_f64(ns * 1e-9)
-    }
-}
-
-/// Serial time of `work` weighted multiply-adds under the engine's work model,
-/// mirroring `tcontract-exec` `batch.rs: item_ns` (a rate that is not `> 0`,
-/// NaN included, counts as 1).
-pub(crate) fn work_model_ns(model: &WorkModel, work: f64) -> f64 {
-    let rate = if model.muladds_per_ns > 0.0 {
-        model.muladds_per_ns
-    } else {
-        1.0
-    };
-    model.item_overhead_ns + work / rate
 }
 
 /// The estimated serial time of `work` weighted multiply-adds (four per
@@ -125,7 +102,7 @@ pub(crate) trait BlockOp: Sync {
     /// The widths block `index`'s stages take on a lane of `budget`
     /// reserved slots of `exec`, for a block of serial time `serial`: the
     /// placement's model of each stage provider's own width decision,
-    /// composed from that provider's public decisions ([`lanes::single`]
+    /// composed from that provider's public decisions ([`cost::single`]
     /// for a single-stage block). Consulted only for a batch whose every
     /// block is [`modeled`](Self::modeled).
     fn grant(
@@ -157,7 +134,7 @@ pub(crate) trait BlockOp: Sync {
     }
 
     /// Block `index`'s modeled time on a lane of `exec` where its stages
-    /// take `grant` (see [`lanes::item_time`]): a composite block sums its
+    /// take `grant` (see [`cost::item_time`]): a composite block sums its
     /// stages' times at their own widths, each parallel stage paying its own
     /// dispatch.
     fn item(
@@ -168,7 +145,7 @@ pub(crate) trait BlockOp: Sync {
         serial: Duration,
         grant: Grant,
     ) -> Duration {
-        lanes::item_time(exec, serial, grant[0])
+        cost::item_time(cost::Place::Exec(exec), serial, grant[0])
     }
 
     /// What block `index`'s [`grant`](Self::grant) depends on besides its
@@ -312,7 +289,7 @@ fn placement_line<B: BlockOp>(
         exec.batch_policy().strategy,
     );
     if modeled {
-        let mut row = vec![lanes::single(1); budget];
+        let mut row = vec![cost::single(1); budget];
         let mut scratch = Vec::new();
         let mut seen: Vec<(GrantKey, Duration)> = Vec::new();
         for (j, job) in jobs.iter().enumerate() {

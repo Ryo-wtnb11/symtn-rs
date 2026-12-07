@@ -256,23 +256,17 @@ pub(crate) mod sealed {
 
     impl GateKeys {
         /// Prepares keys for every balanced split's leaf budgets of a root
-        /// token of `budget` slots, which carries a team when `team` and
-        /// prices a section of `w` participants at `cost(w)`, for gates of
-        /// `bound`; none when no role is planned (`bound` zero) or the token
-        /// is serial or carries no team.
-        pub(crate) fn prepare(
-            &mut self,
-            budget: usize,
-            team: bool,
-            cost: impl Fn(core::num::NonZeroUsize) -> core::time::Duration,
-            bound: usize,
-        ) {
+        /// token at `place`, for gates of `bound`; none when no role is
+        /// planned (`bound` zero) or the place is serial or carries no team.
+        #[cfg(feature = "tenferro")]
+        pub(crate) fn prepare(&mut self, place: symtn_dense::cost::Place<'_>, bound: usize) {
             #[cfg(any(test, feature = "testing"))]
             crate::probe::add(crate::probe::Event::GateKeysPrepare, 1);
             self.clear();
             self.bound = bound;
             self.prepared = true;
-            if bound == 0 || budget <= 1 || !team {
+            let budget = place.budget();
+            if bound == 0 || budget <= 1 || !place.carries_team() {
                 return;
             }
             // A balanced q-way split grants floor(root/q) or ceil(root/q).
@@ -284,7 +278,7 @@ pub(crate) mod sealed {
             let mut cheapest = core::time::Duration::MAX;
             for budget in 2..=root {
                 let width = core::num::NonZeroUsize::new(budget).expect("budget >= 2");
-                cheapest = cheapest.min(cost(width));
+                cheapest = cheapest.min(place.dispatch(width));
                 if cheapest == core::time::Duration::MAX || !balanced_budget(root, budget) {
                     continue;
                 }

@@ -29,7 +29,7 @@ impl<'a, F: Factor> BlockOp for Blocks<'a, F> {
     }
 
     fn grant(&self, _: usize, job: &Job<'a>, exec: &Exec<'_>, budget: usize, _: Duration) -> Grant {
-        lanes::single(single_item::<F>(job.input).map_or(1, |item| grant(exec, budget, item)))
+        cost::single(single_item::<F>(job.input).map_or(1, |item| grant(exec, budget, item)))
     }
 
     fn grant_row(

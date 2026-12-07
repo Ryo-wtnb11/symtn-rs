@@ -23,8 +23,9 @@ use tcontract_exec::Exec;
 use tenferro_cpu::CpuEngine;
 
 use super::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
+use crate::cost::{self, Grant};
 use crate::fresh::{split_fresh_segments, split_single_fresh_segment, FreshParts};
-use crate::lanes::{self, recycle, Grant, GrantKey, LaneTables};
+use crate::lanes::{recycle, GrantKey, LaneTables};
 use crate::tenferro_adapter::{grouped_error, grouped_operand_lens, grouped_validate};
 use crate::{DenseError, DenseGemmBatchJob, DenseView, DenseViewMut, MatrixOp};
 
@@ -328,7 +329,7 @@ impl<'a, T: Scalar + Default> BlockOp for GemmBlocks<'a, T> {
         _: Duration,
     ) -> Grant {
         let plan = plan_of::<T>(self.plans, *plan);
-        lanes::single(grant(
+        cost::single(grant(
             plan,
             exec,
             budget,
@@ -410,7 +411,7 @@ impl<'a, T: Scalar + Default> BlockOp for FreshGemmBlocks<'_, 'a, T> {
         _: Duration,
     ) -> Grant {
         let plan = plan_of::<T>(self.plans, *plan);
-        lanes::single(grant(plan, exec, budget, self.alpha, OutputContract::Fresh))
+        cost::single(grant(plan, exec, budget, self.alpha, OutputContract::Fresh))
     }
 
     fn grant_key(&self, index: usize, _: &Self::Job) -> GrantKey {

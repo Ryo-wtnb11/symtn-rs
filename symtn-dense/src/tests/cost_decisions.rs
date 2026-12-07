@@ -29,8 +29,9 @@ use tenferro_cpu::{CpuEngine, Pool};
 use super::*;
 use crate::block_kernel::driver::{self, BlockOp, Entry, LaneMembers, OpKind};
 use crate::block_kernel::factor::{self, Eigh, Qr, Svd};
+use crate::cost::Grant;
 use crate::factor_gauge::{GaugeScalar, Sweep};
-use crate::lanes::{Grant, GrantKey, LaneTables};
+use crate::lanes::{GrantKey, LaneTables};
 
 const BUDGETS: [usize; 10] = [1, 2, 3, 4, 6, 8, 12, 16, 48, 64];
 
@@ -111,7 +112,7 @@ impl BlockOp for Synthetic {
     }
 
     fn grant(&self, _: usize, job: &f64, exec: &Exec<'_>, budget: usize, _: Duration) -> Grant {
-        crate::lanes::single(factor::grant(exec, budget, [*job; 2]))
+        crate::cost::single(factor::grant(exec, budget, [*job; 2]))
     }
 
     fn grant_row(
@@ -123,7 +124,7 @@ impl BlockOp for Synthetic {
         row: &mut [Grant],
         scratch: &mut Vec<NonZeroUsize>,
     ) {
-        row.fill(crate::lanes::single(1));
+        row.fill(crate::cost::single(1));
         factor::grant_row(exec, [*job; 2], row, scratch);
     }
 
