@@ -239,6 +239,9 @@ fn record_counters<R, D>(
     <R as symtn::sector::SectorCodec>::Sector: Debug,
     D: DevicePayload,
 {
+    // Each fixture's rows start from an engine holding no device state, so
+    // the table does not depend on which fixture ran first on this engine.
+    symtn::scratch::trim(cuda);
     let runtime = Runtime::new();
     let stacks = |cuda: &mut dyn symtn::typed::Engine, count, salt| {
         let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, salt);
@@ -349,7 +352,8 @@ fn device_counters_are_pinned_against_the_base() {
 /// Recorded on an A100 with these tests, less the plan-cache columns.
 /// An `execute_into` zero-fills the inactive core block with one in-place copy
 /// of a zero (column 5), not a contraction (column 4), so it reads one
-/// resident zero element (one upload on the workspace's first call) and no
+/// resident zero element (one upload on the engine's first call per fixture,
+/// which starts trimmed) and no
 /// zero template sized by the member count. Every column is
 /// structural (transfers, allocations, submissions); retained bytes
 /// (column 6) are checked as relations in [`record_counters`] instead, so a

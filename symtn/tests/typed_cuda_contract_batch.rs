@@ -211,8 +211,9 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
             .unwrap()
             .to_cuda(cuda)
             .unwrap();
-        // The first `execute_into` on a workspace uploads the one-element
-        // zero its inactive-block fills read, which `execute` never reads.
+        // The first `execute_into` on this engine uploads the one-element
+        // zero its inactive-block fills read, which `execute` never reads;
+        // the engine keeps it for later calls.
         let mut reserve = StackedTensorMap::pack(&poisoned.iter().collect::<Vec<_>>())
             .unwrap()
             .to_cuda(cuda)
@@ -959,7 +960,7 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
     let mut workspace = plan.workspace().unwrap();
     let oracle = blas_contract_oracle(engine, &case);
     // Template uploads of the first `execute_into` per B on this fresh
-    // workspace: the zero fill reads one resident zero, uploaded once at
+    // engine: the zero fill reads one resident zero, uploaded once at
     // B = 1 whatever the member count. `execute` reads none.
     for (count, template_uploads) in [(1, 1), (2, 0), (17, 0), (1, 0)] {
         let left = StackedTensorMap::pack(&vec![&case.lhs; count])
@@ -1044,7 +1045,9 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
 /// A workspace keeps its device state for the engine that created it: used
 /// with a second engine (another allocation domain on the same device), it
 /// rebuilds that state there instead of submitting the first engine's
-/// buffers, and returning to the first engine rebuilds again.
+/// buffers. The scalar templates its fills read belong to each engine, so
+/// the second engine uploads its own, and returning to the first engine finds
+/// that engine's templates still resident.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
@@ -1093,9 +1096,12 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
     };
     assert!(run(first) >= 1, "cold on the first engine");
     assert_eq!(run(first), 0, "warm on the first engine");
-    assert!(run(second) >= 1, "the second engine rebuilds the templates");
+    assert!(
+        run(second) >= 1,
+        "the second engine builds its own templates"
+    );
     assert_eq!(run(second), 0, "warm on the second engine");
-    assert!(run(first) >= 1, "back on the first engine rebuilds again");
+    assert_eq!(run(first), 0, "the first engine kept its templates");
 }
 
 #[test]

@@ -50,6 +50,7 @@ mod contract_candidate_core;
 mod contract_output_axes_allocations;
 mod contract_route_host_allocations;
 mod contraction_output_allocations;
+mod cuda_engine_state;
 mod direct_factor_publication;
 mod eager_copy_c_pool;
 mod engine_ownership;
