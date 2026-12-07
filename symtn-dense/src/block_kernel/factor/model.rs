@@ -124,6 +124,7 @@ pub(crate) fn grant_row(
     scratch: &mut Vec<NonZeroUsize>,
 ) {
     let token = exec.token_ref();
+    let place = cost::Place::Exec(exec);
     let Some(len) = NonZeroUsize::new(row.len()) else {
         return;
     };
@@ -139,7 +140,7 @@ pub(crate) fn grant_row(
     let (by_total, by_payback) = scratch.split_at_mut(n);
     for (work, out) in [(total, &mut *by_total), (payback, &mut *by_payback)] {
         let estimate = cost::estimate(cost::work_model_ns(model, work));
-        threadteam::width_profile_by(estimate, 1, ceiling, |k| token.dispatch_cost(k), out);
+        threadteam::width_profile_by(estimate, 1, ceiling, |k| place.dispatch(k), out);
     }
     for (b, cell) in row.iter_mut().enumerate() {
         let b = b.min(n - 1);

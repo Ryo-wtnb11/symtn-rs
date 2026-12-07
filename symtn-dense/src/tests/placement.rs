@@ -49,7 +49,8 @@ fn allocate_in(
     cache: &LaneAllocationCache,
     grant: Option<impl Fn(usize, Duration, usize) -> usize>,
 ) -> Allocation {
-    lanes::allocate(exec, times, family_key, mean_work, grant, cache, tables);
+    let model = grant.as_ref().map(super::per_width);
+    lanes::allocate(exec, times, family_key, mean_work, model, cache, tables);
     read_back(exec, times, mean_work, tables)
 }
 
@@ -1156,7 +1157,15 @@ fn warm_cached_allocation_allocates_nothing_and_scratch_is_charged() {
                     exec.width_for_within(w, t.as_nanos() as f64, 1)
                 };
                 let key = (OpKind::Gemm, |j: usize| keys[j]);
-                lanes::allocate(exec, t, key, 10075.0, Some(grant), &cache, tables);
+                lanes::allocate(
+                    exec,
+                    t,
+                    key,
+                    10075.0,
+                    Some(super::per_width(&grant)),
+                    &cache,
+                    tables,
+                );
             };
             let mut cold = Vec::new();
             for (t, lanes) in &batches {
@@ -1370,7 +1379,15 @@ fn keyed_run(
             let mut tables = LaneTables::default();
             let recording = crate::probe::record();
             let key = (OpKind::Gemm, |_: usize| [0; 4]);
-            lanes::allocate(exec, &t, key, 10075.0, Some(grant), cache, &mut tables);
+            lanes::allocate(
+                exec,
+                &t,
+                key,
+                10075.0,
+                Some(super::per_width(&grant)),
+                cache,
+                &mut tables,
+            );
             let reads = recording.get(crate::probe::Event::PlacementCostRead);
             let a = read_back(exec, &t, 10075.0, &tables);
             Ok((lanes(&a), queries.get() > 0, reads))
@@ -1593,38 +1610,42 @@ struct Factorization<'a, 'e> {
     cells: std::cell::Cell<usize>,
 }
 
-impl lanes::JobModel for &Factorization<'_, '_> {
-    fn grant(&self, j: usize, _: Duration, width: usize) -> crate::cost::Grant {
-        self.cells.set(self.cells.get() + 1);
-        crate::cost::single(factor::grant(self.exec, width, self.items[j]))
+/// Job `j` of serial time `serial` under a [`Factorization`] model.
+struct FactorizationJob<'m, 'a, 'e> {
+    model: &'m Factorization<'a, 'e>,
+    j: usize,
+    serial: Duration,
+}
+
+impl crate::cost::CostModel for FactorizationJob<'_, '_, '_> {
+    type Time = Duration;
+
+    fn grant(&self, _: crate::cost::Place<'_>, width: usize) -> crate::cost::Grant {
+        let model = self.model;
+        model.cells.set(model.cells.get() + 1);
+        crate::cost::single(factor::grant(model.exec, width, model.items[self.j]))
     }
 
     fn grant_row(
         &self,
-        j: usize,
-        serial: Duration,
+        place: crate::cost::Place<'_>,
         row: &mut [crate::cost::Grant],
         scratch: &mut Vec<NonZeroUsize>,
     ) {
-        if self.profile {
-            self.rows.set(self.rows.get() + 1);
+        let model = self.model;
+        if model.profile {
+            model.rows.set(model.rows.get() + 1);
             row.fill([1; 3]);
-            factor::grant_row(self.exec, self.items[j], row, scratch);
+            factor::grant_row(model.exec, model.items[self.j], row, scratch);
         } else {
             for (width, cell) in (1..).zip(row) {
-                *cell = self.grant(j, serial, width);
+                *cell = self.grant(place, width);
             }
         }
     }
 
-    fn item(
-        &self,
-        exec: &Exec<'_>,
-        _: usize,
-        serial: Duration,
-        grant: crate::cost::Grant,
-    ) -> Duration {
-        item_time(crate::cost::Place::Exec(exec), serial, grant[0])
+    fn time(&self, place: crate::cost::Place<'_>, grant: crate::cost::Grant) -> Duration {
+        item_time(place, self.serial, grant[0])
     }
 }
 
@@ -1681,7 +1702,11 @@ fn ramp_placement_from_grant_rows_equals_the_per_width_path() {
                             &times,
                             family,
                             mean,
-                            Some(&model),
+                            Some(|j, serial| FactorizationJob {
+                                model: &model,
+                                j,
+                                serial,
+                            }),
                             &uncached(),
                             &mut tables,
                         );

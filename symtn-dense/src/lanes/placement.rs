@@ -89,9 +89,10 @@ pub(crate) fn searchable(exec: &Exec<'_>, times: &[Duration], mean_work: f64) ->
 /// `BatchQuery`, while `times` feed `width_for`, so neither is converted
 /// twice) into `tables`, as the module documentation describes.
 ///
-/// `grant(j, times[j], w)` is the width job `j`'s provider takes in a lane of
-/// `w` reserved slots, `key(j)` its other inputs (see [`GrantKey`]) and
-/// `family` the op kind whose grant function `grant` is; Auto scores the
+/// `model(j, times[j])` is job `j`'s [`CostModel`] on the lanes of `exec`
+/// (its stage widths on a lane of `w` reserved slots and its time there),
+/// built per query, `key(j)` its other inputs (see [`GrantKey`]) and
+/// `family` the op kind whose models `model` builds; Auto scores the
 /// candidates with it, and takes a searched placement from `cache` when one
 /// was computed from the same inputs (see [`LaneAllocationKey`]), offering
 /// each new search for admission. Without a grant, and under a forced
@@ -101,12 +102,12 @@ pub(crate) fn searchable(exec: &Exec<'_>, times: &[Duration], mean_work: f64) ->
 /// Why a lookup and a publish rather than the cache's single-flight build:
 /// that build takes an owned key, which a hit would have to stage. Racing
 /// misses of one key each search, and the losers count as duplicate builds.
-pub(crate) fn allocate(
+pub(crate) fn allocate<M: CostModel<Time = Duration>>(
     exec: &Exec<'_>,
     times: &[Duration],
     (family, key): (OpKind, impl Fn(usize) -> GrantKey),
     mean_work: f64,
-    model: Option<impl JobModel>,
+    model: Option<impl Fn(usize, Duration) -> M>,
     cache: &LaneAllocationCache,
     tables: &mut LaneTables,
 ) {
@@ -166,12 +167,12 @@ pub(crate) fn slots(
     }
 }
 
-fn place(
+fn place<M: CostModel<Time = Duration>>(
     exec: &Exec<'_>,
     times: &[Duration],
     keys: &[GrantKey],
     mean_work: f64,
-    model: Option<impl JobModel>,
+    model: Option<impl Fn(usize, Duration) -> M>,
     placement: &mut Placement,
     scratch: &mut PlaceScratch,
 ) {
@@ -215,11 +216,12 @@ fn place(
         .shares
         .extend((0..lanes).map(|k| slots / lanes + usize::from(k < slots % lanes)));
     if let (BatchStrategy::Auto, Some(model)) = (exec.batch_policy().strategy, model) {
-        let grant = |j: usize, width: usize| model.grant(j, times[j], width);
-        let item_of = |j: usize, grant: Grant| model.item(exec, j, times[j], grant);
+        let place = Place::Exec(exec);
+        let grant = |j: usize, width: usize| model(j, times[j]).grant(place, width);
+        let item_of = |j: usize, grant: Grant| model(j, times[j]).time(place, grant);
         let fill = |j: usize, width: usize| item_of(j, grant(j, width));
         let row = |j: usize, cells: &mut [Grant], scratch: &mut Vec<NonZeroUsize>| {
-            model.grant_row(j, times[j], cells, scratch);
+            model(j, times[j]).grant_row(place, cells, scratch);
         };
         let mut columns = std::mem::take(&mut scratch.columns);
         let mut narrow = std::mem::take(&mut scratch.narrow);
@@ -868,7 +870,7 @@ impl Grants {
     }
 }
 
-/// A job model's [`JobModel::grant_row`] of representative `r`.
+/// A job model's [`CostModel::grant_row`] of representative `r`.
 trait RowQuery: Fn(usize, &mut [Grant], &mut Vec<NonZeroUsize>) {}
 
 impl<F: Fn(usize, &mut [Grant], &mut Vec<NonZeroUsize>)> RowQuery for F {}
@@ -953,7 +955,7 @@ impl Moldable {
     /// candidate must not exceed). `query(r, w)` is representative job `r`'s
     /// stage widths (see `columns`) on a lane of `w` slots, queried at most
     /// once per pair, `fill(r, ..)` the same at every width (see
-    /// [`JobModel::grant_row`]), which fills the rows of the jobs above the
+    /// [`CostModel::grant_row`]), which fills the rows of the jobs above the
     /// mean load, and `item_of(j, q)` job `j`'s modeled time under stage
     /// widths `q`.
     ///

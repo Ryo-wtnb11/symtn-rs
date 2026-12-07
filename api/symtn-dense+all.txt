@@ -14,19 +14,25 @@ pub symtn_dense::cost::Place::Engine::strategy: tcontract_exec::batch::BatchStra
 pub symtn_dense::cost::Place::Engine::team: bool
 pub symtn_dense::cost::Place::Exec(&'a tcontract_exec::exec::Exec<'a>)
 pub symtn_dense::cost::Place::Token(&'a threadteam::exec::Exec<'a>)
-impl symtn_dense::cost::Place<'_>
-pub fn symtn_dense::cost::Place<'_>::budget(&self) -> usize
-pub fn symtn_dense::cost::Place<'_>::carries_team(&self) -> bool
-pub fn symtn_dense::cost::Place<'_>::dispatch(&self, core::num::nonzero::NonZeroUsize) -> core::time::Duration
-pub fn symtn_dense::cost::Place<'_>::engine(&tenferro_cpu::engine::CpuEngine) -> symtn_dense::cost::Place<'static>
-pub fn symtn_dense::cost::Place<'_>::forced_width(&self, usize) -> core::option::Option<usize>
-pub fn symtn_dense::cost::Place<'_>::is_engine(&self) -> bool
-pub fn symtn_dense::cost::Place<'_>::strategy(&self) -> tcontract_exec::batch::BatchStrategy
+impl<'a> symtn_dense::cost::Place<'a>
+pub fn symtn_dense::cost::Place<'a>::budget(&self) -> usize
+pub fn symtn_dense::cost::Place<'a>::carries_team(&self) -> bool
+pub fn symtn_dense::cost::Place<'a>::dispatch(&self, core::num::nonzero::NonZeroUsize) -> core::time::Duration
+pub fn symtn_dense::cost::Place<'a>::engine(&tenferro_cpu::engine::CpuEngine) -> symtn_dense::cost::Place<'static>
+pub fn symtn_dense::cost::Place<'a>::exec(&self) -> core::option::Option<&'a tcontract_exec::exec::Exec<'a>>
+pub fn symtn_dense::cost::Place<'a>::forced_width(&self, usize) -> core::option::Option<usize>
+pub fn symtn_dense::cost::Place<'a>::is_engine(&self) -> bool
+pub fn symtn_dense::cost::Place<'a>::strategy(&self) -> tcontract_exec::batch::BatchStrategy
 impl<'a> core::clone::Clone for symtn_dense::cost::Place<'a>
 pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a>
 impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
 impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
 pub const symtn_dense::cost::STAGES: usize
+pub trait symtn_dense::cost::CostModel
+pub type symtn_dense::cost::CostModel::Time: core::marker::Copy + core::cmp::PartialOrd
+pub fn symtn_dense::cost::CostModel::grant(&self, symtn_dense::cost::Place<'_>, usize) -> symtn_dense::cost::Grant
+pub fn symtn_dense::cost::CostModel::grant_row(&self, symtn_dense::cost::Place<'_>, &mut [symtn_dense::cost::Grant], &mut alloc::vec::Vec<core::num::nonzero::NonZeroUsize>)
+pub fn symtn_dense::cost::CostModel::time(&self, symtn_dense::cost::Place<'_>, symtn_dense::cost::Grant) -> Self::Time
 pub fn symtn_dense::cost::estimate(f64) -> core::time::Duration
 pub fn symtn_dense::cost::item_time(symtn_dense::cost::Place<'_>, core::time::Duration, usize) -> core::time::Duration
 pub fn symtn_dense::cost::single(usize) -> symtn_dense::cost::Grant

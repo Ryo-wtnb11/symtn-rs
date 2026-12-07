@@ -8,8 +8,9 @@
 //! The model reaches the placement along one path: [`BlockOp::serial`] gives
 //! the per-block times, and [`BlockOp::grant`] (or [`BlockOp::grant_row`],
 //! its row at every width) with [`BlockOp::item`] the stage widths and the
-//! modeled time at every lane width, which every
-//! candidate scores with and the reservations widen by. The weighted work
+//! modeled time at every lane width, seen by the placement as one
+//! [`CostModel`] view per block (`BlockCost`), which every candidate scores
+//! with and the reservations widen by. The weighted work
 //! ([`BlockOp::work`]) feeds only the batch decision's query.
 
 use std::num::NonZeroUsize;
@@ -20,8 +21,8 @@ use tenferro_cpu::CpuEngine;
 
 #[cfg(test)]
 use crate::cost::STAGES;
-use crate::cost::{self, estimate, work_model_ns, Grant};
-use crate::lanes::{self, GrantKey, JobModel, LaneAllocationCache, LaneTables};
+use crate::cost::{self, estimate, work_model_ns, CostModel, Grant, Place};
+use crate::lanes::{self, GrantKey, LaneAllocationCache, LaneTables};
 use crate::tenferro_adapter::tenferro_error;
 use crate::DenseError;
 
@@ -251,7 +252,12 @@ pub(crate) fn place<B: BlockOp>(
             .iter()
             .enumerate()
             .all(|(index, job)| op.modeled(index, job));
-    let model = modeled.then_some(Modeled { op, jobs, exec });
+    let model = modeled.then_some(|index, serial| BlockCost {
+        op,
+        index,
+        job: &jobs[index],
+        serial,
+    });
     lanes::allocate(
         exec,
         &times,
@@ -325,32 +331,60 @@ fn placement_line<B: BlockOp>(
     line
 }
 
-/// A kernel's blocks as the placement's [`JobModel`].
-struct Modeled<'a, 'e, B: BlockOp> {
+/// Block `index` of a kernel, of serial time `serial`, as the placement's
+/// [`CostModel`]: a view of borrows built per query, so pricing a block
+/// copies nothing and dispatches statically.
+///
+/// Why the kernels keep `&Exec` rather than take a [`Place`]: every block
+/// model is a provider query on a lane context (a GEMM plan's width, the
+/// factorization's width rule over the engine work model), so this view is
+/// the one place a [`Place`] becomes that context. The lanes price blocks
+/// only on [`Place::Exec`]; any other place reserves the lane, as a GEMM
+/// plan that decides no width asks.
+struct BlockCost<'a, B: BlockOp> {
     op: &'a B,
-    jobs: &'a [B::Job],
-    exec: &'a Exec<'e>,
+    index: usize,
+    job: &'a B::Job,
+    serial: Duration,
 }
 
-impl<B: BlockOp> JobModel for Modeled<'_, '_, B> {
-    fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant {
-        self.op.grant(j, &self.jobs[j], self.exec, width, serial)
+impl<B: BlockOp> CostModel for BlockCost<'_, B> {
+    type Time = Duration;
+
+    fn grant(&self, place: Place<'_>, budget: usize) -> Grant {
+        match lane(place) {
+            Some(exec) => self
+                .op
+                .grant(self.index, self.job, exec, budget, self.serial),
+            None => cost::single(budget),
+        }
     }
 
-    fn grant_row(
-        &self,
-        j: usize,
-        serial: Duration,
-        row: &mut [Grant],
-        scratch: &mut Vec<NonZeroUsize>,
-    ) {
-        self.op
-            .grant_row(j, &self.jobs[j], self.exec, serial, row, scratch);
+    fn grant_row(&self, place: Place<'_>, row: &mut [Grant], scratch: &mut Vec<NonZeroUsize>) {
+        match lane(place) {
+            Some(exec) => self
+                .op
+                .grant_row(self.index, self.job, exec, self.serial, row, scratch),
+            None => {
+                for (budget, cell) in (1..).zip(row) {
+                    *cell = cost::single(budget);
+                }
+            }
+        }
     }
 
-    fn item(&self, exec: &Exec<'_>, j: usize, serial: Duration, grant: Grant) -> Duration {
-        self.op.item(j, &self.jobs[j], exec, serial, grant)
+    fn time(&self, place: Place<'_>, grant: Grant) -> Duration {
+        match lane(place) {
+            Some(exec) => self.op.item(self.index, self.job, exec, self.serial, grant),
+            None => cost::item_time(place, self.serial, grant[0]),
+        }
     }
+}
+
+/// The lane context of `place`, which the lanes always price on.
+fn lane<'p>(place: Place<'p>) -> Option<&'p Exec<'p>> {
+    debug_assert!(place.exec().is_some(), "a block is priced on its lane");
+    place.exec()
 }
 
 fn on_lanes<B: BlockOp>(
