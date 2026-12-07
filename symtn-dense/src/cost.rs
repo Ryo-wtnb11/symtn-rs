@@ -146,9 +146,8 @@ pub fn single(width: usize) -> Grant {
 
 /// One unit of work's model on a [`Place`]: the widths its stages take there
 /// and its time at those widths. Each implementation is one owner's model (a
-/// block kernel's provider, the gauge sweep's width rule); the decision that
-/// reads it (the lane placement's search, the sweep's split) stays with its
-/// caller. Implementations are small views built per query, dispatched
+/// block kernel's provider); the decision that reads it (the lane
+/// placement's search) stays with its caller. Implementations are small views built per query, dispatched
 /// statically.
 pub trait CostModel {
     /// The model's own time unit. Why per model rather than one unit: the

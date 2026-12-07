@@ -140,16 +140,17 @@ measure both on your host. An operand's pages live on the node of the thread
 that first touched them, so a tensor built by one thread sits on one node,
 which matters most at high thread counts.
 
-Every width and time decision below reads its model through one internal
-interface, `symtn_dense::cost`: a `Place` (a lane context, a bare token, or
-an engine before a token exists) is the one reader of the budget, the team,
-the batch policy and the dispatch row, and a `CostModel` gives the widths a
-unit of work's stages take on a place and its time there, in the model's
-own unit. Each model stays with its owner: a block's grant is its
-provider's (tcontract's `Plan::execution_width` for a GEMM, tlinalg's
-public width rule for a factorization), the gauge sweep's is threadteam's
-`width_for` over the engine work model, and the decisions that read them
-(the lane placement below, the sweep's split) stay with their callers.
+The lane placement below prices blocks through one internal interface,
+`symtn_dense::cost`: a `Place` describes where work runs (a lane context,
+a bare token, or an engine before a token exists), and a `CostModel` gives
+the widths a unit of work's stages take on a place and its time there, in
+the model's own unit. Each model stays with its owner: a block's grant is
+its provider's (tcontract's `Plan::execution_width` for a GEMM, tlinalg's
+public width rule for a factorization), and the placement's search stays
+in the lanes. A block's model is a provider query on its lane context, so
+the block kernels, the lanes' slot count and the gauge sweep's width
+(threadteam's `width_for` over the engine work model) still read that
+context's budget, team, batch policy and work model directly.
 
 Host parallelism is the engine's own decision. Dense kernels split work by
 Tenferro's batch policy on the engine, an engine-owned setting symtn never
