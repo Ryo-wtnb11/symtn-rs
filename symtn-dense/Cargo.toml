@@ -20,12 +20,12 @@ tenferro = [
     "dep:tenferro-cpu",
     "dep:tenferro-linalg",
     "dep:tenferro-runtime",
-]
-cpu-faer = [
-    "tenferro",
     "dep:tlinalg",
     "dep:strided-view",
 ]
+# The host backend: tenferro's faer-backed CPU stack. `tenferro` already
+# carries it, so CUDA builds keep the native host factorizations too.
+cpu-faer = ["tenferro"]
 cuda = [
     "tenferro",
     "dep:tenferro-gpu",

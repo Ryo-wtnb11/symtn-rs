@@ -7,7 +7,7 @@
 //! Scope: one serial engine (one lane), so every allocation is on the
 //! measured thread.
 
-#![cfg(feature = "cpu-faer")]
+#![cfg(feature = "tenferro")]
 
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
