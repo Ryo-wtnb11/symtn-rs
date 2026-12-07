@@ -117,6 +117,38 @@ fn store_bytes(cuda: &mut CudaEngine) -> usize {
     bytes
 }
 
+/// symtn's slots in an engine's store. A slot's cache name is its value's
+/// type name, which is internal: a renamed type reads as absent, and the
+/// tests that use these assert presence first.
+const FAMILY: &str = "symtn.host-scratch.v1";
+const CACHE_SLOT: &str = "symtn::runtime::cuda::CudaEngineCache";
+const SCRATCH_SLOT: &str = "symtn::runtime::cuda::CudaEngineScratch";
+/// The Host staging context an eager transform leases around its device
+/// replay; on a CUDA engine it is kept in the same store.
+const HOST_SLOT: &str = "alloc::boxed::Box<symtn::runtime::leases::ContextLease>";
+
+/// `(entries, retained bytes)` of one symtn slot.
+fn slot(cuda: &mut CudaEngine, cache_name: &'static str) -> (usize, usize) {
+    let store = cuda.take_extension_caches();
+    let stats = store.stats(ExtensionCacheSelector::Cache {
+        family_id: FAMILY,
+        cache_name,
+    });
+    cuda.restore_extension_caches(store);
+    (stats.entries, stats.retained_bytes)
+}
+
+fn report(cuda: &mut CudaEngine, when: &str) {
+    println!(
+        "{when}: store {} symtn {} cache {:?} scratch {:?} host {:?}",
+        store_bytes(cuda),
+        symtn::scratch::retained_bytes(cuda),
+        slot(cuda, CACHE_SLOT),
+        slot(cuda, SCRATCH_SLOT),
+        slot(cuda, HOST_SLOT),
+    );
+}
+
 fn engine() -> CudaEngine {
     crate::common::cuda_engine()
 }
@@ -194,25 +226,47 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     assert_eq!(bits(&first, starved), reference);
     assert_eq!(bits(&again, starved), reference);
 
-    // Room for everything but one byte: the cache is checked in first and
-    // kept, the scratch does not fit next to it and is dropped. A check-in is
+    // Room for the cache but not the scratch next to it. A check-in is
     // admitted against every entry of the engine's store, tenferro's own
-    // included, so the limit is read off this engine after one warm call:
-    // its foreign entries plus symtn's full state, less one byte. The trim
-    // then removes symtn's slots only.
+    // included. The transform leases its Host staging context around the
+    // device call, so that slot is checked out (and, after a trim, absent)
+    // while the device slots are checked in, and is checked in last. The
+    // limit is therefore read off this engine after one warm call: the whole
+    // store less the Host slot, less one byte. The trim removes symtn's
+    // slots only.
     let partial = &mut engine();
     let source = tensor.to_cuda(partial).unwrap();
     permute(partial, &source);
+    report(partial, "warm");
+    let (cache, scratch, host) = (
+        slot(partial, CACHE_SLOT),
+        slot(partial, SCRATCH_SLOT),
+        slot(partial, HOST_SLOT),
+    );
+    assert!(
+        cache.0 == 1 && scratch.0 == 1,
+        "both device slots are kept: cache {cache:?} scratch {scratch:?}"
+    );
     let ours = symtn::scratch::retained_bytes(partial);
-    let limit = store_bytes(partial) - 1;
+    let whole = store_bytes(partial);
+    let limit = whole - host.1 - 1;
     symtn::scratch::trim(partial);
     assert_eq!(
         store_bytes(partial),
-        limit + 1 - ours,
+        whole - ours,
         "trim keeps foreign entries"
     );
     set_byte_limit(partial, limit);
+    println!("limit {limit}");
     let (first, first_cost) = uploads(|| permute(partial, &source));
+    report(partial, "after the cold call");
+    // A later device call of the same operation may check in an empty
+    // scratch slot, charged only its fixed size, so compare bytes.
+    assert_eq!(slot(partial, CACHE_SLOT), cache, "the cache is kept");
+    assert!(
+        slot(partial, SCRATCH_SLOT).1 < scratch.1,
+        "the scratch is dropped"
+    );
     let kept = symtn::scratch::retained_bytes(partial);
     assert!(0 < kept && kept <= limit, "kept {kept} of limit {limit}");
     let (again, again_cost) = uploads(|| permute(partial, &source));

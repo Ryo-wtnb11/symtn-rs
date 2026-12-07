@@ -29,6 +29,10 @@
 //! - a scratch slot: the tree-transform pack/scatter workspaces and the
 //!   general contraction's transformed-operand and core-destination buffers.
 //!
+//! An eager transform or contraction also leases the Host staging context
+//! around its device call, the same slot a CPU engine keeps; on a CUDA engine
+//! it is kept too, and checked in after the device slots.
+//!
 //! A repeated eager transform or contraction on a warm CUDA engine therefore
 //! uploads none of them, only its owned output. A dropped structure's entry is
 //! purged on the next miss of that engine; [`crate::cache::clear`] does not
