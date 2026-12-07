@@ -342,6 +342,7 @@ pub(crate) fn debug_assert_core_geometry<R>(
 
 /// The one job of a single GEMM over slices that hold exactly its
 /// column-major operands and destination.
+#[cfg(test)]
 pub(crate) fn one_gemm(rows: usize, contracted: usize, cols: usize) -> Rank2GemmBatchJob {
     Rank2GemmBatchJob {
         dst_offset: 0,
@@ -377,15 +378,15 @@ where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: Copy + num_traits::One,
 {
-    fn matmul_rank2(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         dst: &mut [D],
         lhs: &[D],
         rhs: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
+        jobs: &[Rank2GemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError> {
@@ -395,67 +396,9 @@ where
             dst,
             lhs,
             rhs,
-            &[one_gemm(rows, contracted, cols)],
-            &[1],
-            [MatrixOp::Identity; 2],
-            alpha,
-            beta,
-        )
-    }
-
-    fn matmul_rank2_batch(
-        &mut self,
-        engine: &mut dyn Engine,
-        dst: &mut [D],
-        lhs: &[D],
-        rhs: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: Copy,
-    {
-        self.backend.matmul_rank2_batch_axpby_into_raw(
-            engine,
-            self.workspace,
-            dst,
-            lhs,
-            rhs,
             jobs,
             runs,
-            [MatrixOp::Identity; 2],
-            alpha,
-            beta,
-        )
-    }
-
-    fn matmul_rank2_batch_with_ops(
-        &mut self,
-        engine: &mut dyn Engine,
-        dst: &mut [D],
-        lhs: &[D],
-        rhs: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: Copy,
-    {
-        self.backend.matmul_rank2_batch_axpby_into_raw(
-            engine,
-            self.workspace,
-            dst,
-            lhs,
-            rhs,
-            jobs,
-            runs,
-            [lhs_op, rhs_op],
+            ops,
             alpha,
             beta,
         )
@@ -495,23 +438,7 @@ where
 pub(crate) struct ZeroThenInto<G>(pub(crate) G);
 
 impl<D, G: Rank2Gemm<D>> Rank2Gemm<D> for ZeroThenInto<G> {
-    fn matmul_rank2(
-        &mut self,
-        engine: &mut dyn Engine,
-        dst: &mut [D],
-        lhs: &[D],
-        rhs: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        self.0
-            .matmul_rank2(engine, dst, lhs, rhs, rows, contracted, cols, alpha, beta)
-    }
-
-    fn matmul_rank2_batch_with_ops(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         dst: &mut [D],
@@ -519,17 +446,12 @@ impl<D, G: Rank2Gemm<D>> Rank2Gemm<D> for ZeroThenInto<G> {
         rhs: &[D],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
+        ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: Copy,
-    {
-        self.0.matmul_rank2_batch_with_ops(
-            engine, dst, lhs, rhs, jobs, runs, lhs_op, rhs_op, alpha, beta,
-        )
+    ) -> Result<(), OperationError> {
+        self.0
+            .matmul_rank2_batch_axpby_into(engine, dst, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 }
 

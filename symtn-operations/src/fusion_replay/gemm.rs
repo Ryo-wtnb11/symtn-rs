@@ -4,93 +4,32 @@ use super::*;
 /// half needs from a contraction backend. The symmetric layer adapts its
 /// contraction backends onto this.
 pub trait Rank2Gemm<D> {
-    /// `dst = alpha * lhs * rhs + beta * dst` over column-major matrices
-    /// (BLAS gemm semantics).
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2(
+    /// Batched accumulate-form GEMM addressed by offsets into shared
+    /// buffers: for each job, the column-major `rows x cols` destination
+    /// matrix at `dst[job.dst_offset..]` receives
+    /// `alpha * ops[0](lhs_part) * ops[1](rhs_part) + beta * dst_part` (BLAS
+    /// gemm semantics). One GEMM is a one-job batch. The plan layer
+    /// guarantees the destination ranges of a batch are pairwise disjoint, so
+    /// implementations may run jobs in any order or concurrently.
+    ///
+    /// `runs` is the batch's plan-time run partition, a routing hint for
+    /// backends that route runs.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the replay backend boundary keeps shared buffers, jobs, run partition, operand ops and alpha/beta explicit"
+    )]
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         dst: &mut [D],
         lhs: &[D],
         rhs: &[D],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
+        jobs: &[Rank2GemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError>;
-
-    /// Executes a batch of independent GEMMs addressed by offsets into shared
-    /// buffers: for each job, the `rows x cols` destination matrix at
-    /// `dst[job.dst_offset..]` receives `alpha * lhs_part * rhs_part + beta *
-    /// dst_part` (column-major). The plan layer guarantees the destination
-    /// ranges of a batch are pairwise disjoint, so implementations may run
-    /// jobs in any order or concurrently. The default executes them in order.
-    ///
-    /// `runs` is the batch's plan-time run partition; backends
-    /// that route runs read it, the serial default ignores it.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the replay backend boundary keeps shared buffers, jobs, run partition, and alpha/beta explicit"
-    )]
-    fn matmul_rank2_batch(
-        &mut self,
-        engine: &mut dyn Engine,
-        dst: &mut [D],
-        lhs: &[D],
-        rhs: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: Copy,
-    {
-        let _ = runs;
-        for job in jobs {
-            let lhs_slice = direct_slice(lhs, job.lhs_offset, job.rows, job.contracted)?;
-            let rhs_slice = direct_slice(rhs, job.rhs_offset, job.contracted, job.cols)?;
-            let dst_slice = direct_slice_mut(dst, job.dst_offset, job.rows, job.cols)?;
-            self.matmul_rank2(
-                engine,
-                dst_slice,
-                lhs_slice,
-                rhs_slice,
-                job.rows,
-                job.contracted,
-                job.cols,
-                alpha,
-                beta,
-            )?;
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn matmul_rank2_batch_with_ops(
-        &mut self,
-        engine: &mut dyn Engine,
-        dst: &mut [D],
-        lhs: &[D],
-        rhs: &[D],
-        jobs: &[Rank2GemmBatchJob],
-        runs: &[usize],
-        lhs_op: MatrixOp,
-        rhs_op: MatrixOp,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        D: Copy,
-    {
-        if lhs_op == MatrixOp::Identity && rhs_op == MatrixOp::Identity {
-            return self.matmul_rank2_batch(engine, dst, lhs, rhs, jobs, runs, alpha, beta);
-        }
-        Err(OperationError::Internal {
-            message: "rank-2 GEMM backend does not implement transpose/adjoint batches",
-        })
-    }
 
     /// Batched overwrite GEMM into uninitialized memory: each job's
     /// column-major `rows x cols` output at `dst_offset` becomes
@@ -106,7 +45,7 @@ pub trait Rank2Gemm<D> {
     /// what lets the caller treat it as proof that the piece is initialized.
     ///
     /// The default zero-fills each job's piece, runs it as a one-job
-    /// [`Self::matmul_rank2_batch_with_ops`] with `beta = 0`, and reports
+    /// [`Self::matmul_rank2_batch_axpby_into`] with `beta = 0`, and reports
     /// every job once all succeed.
     #[doc(hidden)]
     #[allow(clippy::too_many_arguments)]
@@ -129,7 +68,7 @@ pub trait Rank2Gemm<D> {
         for (job, piece) in jobs.iter().zip(pieces) {
             let output = crate::owned_overwrite_buffer::write_zeros(piece);
             if !output.is_empty() {
-                self.matmul_rank2_batch_with_ops(
+                self.matmul_rank2_batch_axpby_into(
                     engine,
                     &mut *output,
                     lhs,
@@ -139,8 +78,7 @@ pub trait Rank2Gemm<D> {
                         ..*job
                     }],
                     &[1],
-                    ops[0],
-                    ops[1],
+                    ops,
                     alpha,
                     D::zero(),
                 )?;

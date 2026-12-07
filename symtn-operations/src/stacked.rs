@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use num_traits::{One, Zero};
 use symtn_core::{HostReadableStorage, HostWritableStorage, Placement, TensorStorage};
-use symtn_dense::{strided_batch_runs, Engine};
+use symtn_dense::{strided_batch_runs, Engine, MatrixOp};
 
 use crate::fusion_replay::{FusionBlockContractPlan, Rank2Gemm, Rank2GemmBatchJob};
 use crate::RecouplingCoefficientAction;
@@ -472,25 +472,27 @@ where
             }
         }
         if !self.jobs.is_empty() {
-            gemm.matmul_rank2_batch(
+            gemm.matmul_rank2_batch_axpby_into(
                 engine,
                 dst_data,
                 lhs.storage.as_slice(),
                 rhs.storage.as_slice(),
                 &self.jobs,
                 &self.runs,
+                [MatrixOp::Identity; 2],
                 alpha,
                 beta,
             )?;
         }
         if let Some(negative) = negative_alpha.filter(|_| !self.negative_jobs.is_empty()) {
-            gemm.matmul_rank2_batch(
+            gemm.matmul_rank2_batch_axpby_into(
                 engine,
                 dst_data,
                 lhs.storage.as_slice(),
                 rhs.storage.as_slice(),
                 &self.negative_jobs,
                 &self.negative_runs,
+                [MatrixOp::Identity; 2],
                 negative * alpha,
                 beta,
             )?;

@@ -85,31 +85,42 @@ impl<T> Rank2Gemm<T> for NaiveGemm
 where
     T: Copy + Zero + Add<Output = T> + Mul<Output = T>,
 {
-    fn matmul_rank2(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         _engine: &mut dyn Engine,
         dst: &mut [T],
         lhs: &[T],
         rhs: &[T],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
+        jobs: &[Rank2GemmBatchJob],
+        _runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: T,
         beta: T,
     ) -> Result<(), OperationError> {
-        for col in 0..cols {
-            for row in 0..rows {
-                let mut value = T::zero();
-                for inner in 0..contracted {
-                    value = value + lhs[row + inner * rows] * rhs[inner + col * contracted];
+        if ops != [MatrixOp::Identity; 2] {
+            return Err(OperationError::Internal {
+                message: "naive GEMM does not implement transpose/adjoint batches",
+            });
+        }
+        for job in jobs {
+            let (rows, contracted) = (job.rows, job.contracted);
+            let lhs = &lhs[job.lhs_offset..];
+            let rhs = &rhs[job.rhs_offset..];
+            let dst = &mut dst[job.dst_offset..];
+            for col in 0..job.cols {
+                for row in 0..rows {
+                    let mut value = T::zero();
+                    for inner in 0..contracted {
+                        value = value + lhs[row + inner * rows] * rhs[inner + col * contracted];
+                    }
+                    let index = row + col * rows;
+                    // BLAS semantics: `beta == 0` never reads the destination.
+                    dst[index] = if beta.is_zero() {
+                        alpha * value
+                    } else {
+                        alpha * value + beta * dst[index]
+                    };
                 }
-                let index = row + col * rows;
-                // BLAS semantics: `beta == 0` never reads the destination.
-                dst[index] = if beta.is_zero() {
-                    alpha * value
-                } else {
-                    alpha * value + beta * dst[index]
-                };
             }
         }
         Ok(())
@@ -651,29 +662,12 @@ fn op_bearing_plan_rejects_unsupported_storage_gemm_before_mutation() {
 
 #[derive(Default)]
 struct CountingBatchGemm {
-    rank2_calls: usize,
     batch_calls: usize,
     last_batch_len: usize,
 }
 
 impl Rank2Gemm<f64> for CountingBatchGemm {
-    fn matmul_rank2(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _dst: &mut [f64],
-        _lhs: &[f64],
-        _rhs: &[f64],
-        _rows: usize,
-        _contracted: usize,
-        _cols: usize,
-        _alpha: f64,
-        _beta: f64,
-    ) -> Result<(), OperationError> {
-        self.rank2_calls += 1;
-        Ok(())
-    }
-
-    fn matmul_rank2_batch(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         _engine: &mut dyn Engine,
         _dst: &mut [f64],
@@ -681,6 +675,7 @@ impl Rank2Gemm<f64> for CountingBatchGemm {
         _rhs: &[f64],
         jobs: &[Rank2GemmBatchJob],
         runs: &[usize],
+        _ops: [MatrixOp; 2],
         _alpha: f64,
         _beta: f64,
     ) -> Result<(), OperationError> {
@@ -746,7 +741,6 @@ fn direct_replay_uses_one_batched_gemm_call() {
     .unwrap();
 
     assert_eq!(gemm.batch_calls, 1);
-    assert_eq!(gemm.rank2_calls, 0);
     assert_eq!(gemm.last_batch_len, 2);
 }
 
@@ -1042,26 +1036,39 @@ struct FailingAtJob {
 }
 
 impl Rank2Gemm<f64> for FailingAtJob {
-    fn matmul_rank2(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         dst: &mut [f64],
         lhs: &[f64],
         rhs: &[f64],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
+        jobs: &[Rank2GemmBatchJob],
+        _runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), OperationError> {
-        let call = self.calls;
-        self.calls += 1;
-        if call == self.fail_at {
-            return Err(OperationError::StridedKernel {
-                message: "injected GEMM failure".into(),
-            });
+        for job in jobs {
+            let call = self.calls;
+            self.calls += 1;
+            if call == self.fail_at {
+                return Err(OperationError::StridedKernel {
+                    message: "injected GEMM failure".into(),
+                });
+            }
+            NaiveGemm.matmul_rank2_batch_axpby_into(
+                engine,
+                dst,
+                lhs,
+                rhs,
+                &[*job],
+                &[1],
+                ops,
+                alpha,
+                beta,
+            )?;
         }
-        NaiveGemm.matmul_rank2(engine, dst, lhs, rhs, rows, contracted, cols, alpha, beta)
+        Ok(())
     }
 }
 

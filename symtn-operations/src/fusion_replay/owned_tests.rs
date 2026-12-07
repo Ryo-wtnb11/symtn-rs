@@ -35,19 +35,19 @@ enum Script {
 struct ScriptedGemm(Script);
 
 impl Rank2Gemm<f64> for ScriptedGemm {
-    fn matmul_rank2(
+    fn matmul_rank2_batch_axpby_into(
         &mut self,
         engine: &mut dyn Engine,
         dst: &mut [f64],
         lhs: &[f64],
         rhs: &[f64],
-        rows: usize,
-        contracted: usize,
-        cols: usize,
+        jobs: &[Rank2GemmBatchJob],
+        runs: &[usize],
+        ops: [MatrixOp; 2],
         alpha: f64,
         beta: f64,
     ) -> Result<(), OperationError> {
-        NaiveGemm.matmul_rank2(engine, dst, lhs, rhs, rows, contracted, cols, alpha, beta)
+        NaiveGemm.matmul_rank2_batch_axpby_into(engine, dst, lhs, rhs, jobs, runs, ops, alpha, beta)
     }
 
     fn matmul_rank2_batch_fresh<'a>(
@@ -64,14 +64,17 @@ impl Rank2Gemm<f64> for ScriptedGemm {
         let mut outputs = Vec::new();
         for (job, piece) in jobs.iter().zip(job_pieces(segments, jobs)?) {
             let output = write_zeros(piece);
-            NaiveGemm.matmul_rank2(
+            NaiveGemm.matmul_rank2_batch_axpby_into(
                 engine,
                 output,
-                &lhs[job.lhs_offset..],
-                &rhs[job.rhs_offset..],
-                job.rows,
-                job.contracted,
-                job.cols,
+                lhs,
+                rhs,
+                &[Rank2GemmBatchJob {
+                    dst_offset: 0,
+                    ..*job
+                }],
+                &[1],
+                [MatrixOp::Identity; 2],
                 alpha,
                 0.0,
             )?;
