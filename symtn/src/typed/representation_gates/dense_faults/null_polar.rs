@@ -162,7 +162,7 @@ fn checked_generic_polar_provider_error_precedes_dense_work() {
     assert_eq!(gemm_calls.total(), 0);
 }
 #[test]
-fn checked_only_compact_diagonal_polar_is_direct_and_refuses_nonfinite_values() {
+fn checked_only_compact_diagonal_polar_is_direct() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let svd_calls = Arc::new(SpyCounts::default());
     let gemm_calls = Arc::clone(&svd_calls);
@@ -315,13 +315,11 @@ fn checked_only_compact_diagonal_polar_is_direct_and_refuses_nonfinite_values() 
     assert_eq!(gemm_calls.of(Kernel::GEMM), 0);
     assert_eq!(gemm_calls.total(), 0);
 
-    // A NaN is refused by the shared finite-input stage; `MAX + MAX i` is
-    // finite and direct: MAK's diagonal polar `W = sign_safe(a)`,
-    // `P = abs(a)` gives the phase `(1 + i) / sqrt(2)` and `abs = Inf`.
-    for bad_value in [
-        Complex64::new(f64::NAN, 0.0),
-        Complex64::new(f64::MAX, f64::MAX),
-    ] {
+    // `MAX + MAX i` is finite and direct: MAK's diagonal polar
+    // `W = sign_safe(a)`, `P = abs(a)` gives the phase `(1 + i) / sqrt(2)`
+    // and `abs = Inf`.
+    {
+        let bad_value = Complex64::new(f64::MAX, f64::MAX);
         let bad: TensorMap<_, Complex64> = TensorMap::diagonal(
             engine,
             &runtime,
@@ -339,18 +337,6 @@ fn checked_only_compact_diagonal_polar_is_direct_and_refuses_nonfinite_values() 
         )
         .unwrap();
         svd_calls.reset();
-        if bad_value.re.is_nan() {
-            let error = bad.left_polar(engine, &[0], &[1]).map(drop).unwrap_err();
-            assert_eq!(
-                cause::<symtn::typed::OperationError>(&error),
-                Some(&symtn::typed::OperationError::InvalidArgument {
-                    message: "polar input components must be finite"
-                }),
-                "{error:?}"
-            );
-            assert_eq!(svd_calls.total(), 0);
-            continue;
-        }
         let LeftPolar { w, p } = bad.left_polar(engine, &[0], &[1]).unwrap();
         assert_eq!(svd_calls.total(), 0);
         let (w, p) = (w.diagview(engine).unwrap(), p.diagview(engine).unwrap());

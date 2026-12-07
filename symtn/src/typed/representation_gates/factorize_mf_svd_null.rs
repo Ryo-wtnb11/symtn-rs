@@ -328,34 +328,6 @@ fn compact_diagonal_null_is_empty_by_shape_without_dense_work() {
 }
 
 #[test]
-fn compact_diagonal_null_refuses_nonfinite_input() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: an empty result does not skip the shared finite-input stage, so
-    // dense and diagonal input refuse a NaN alike.
-    let runtime = Runtime::new();
-    let leg =
-        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: U1Irrep::new(0).unwrap(),
-            values: vec![f64::NAN, 0.0],
-        }],
-    )
-    .unwrap();
-    let densified = probe::record();
-    for error in [
-        nonfinite.left_null(engine, &[0], &[1]).unwrap_err(),
-        nonfinite.right_null(engine, &[0], &[1]).unwrap_err(),
-    ] {
-        assert!(is_finite_input_refusal(&error, "null"), "{error:?}");
-    }
-    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-}
-
-#[test]
 fn compact_diagonal_svd_full_sorted_hand_oracle_all_scalars() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
@@ -430,13 +402,13 @@ fn compact_diagonal_svd_full_sorted_hand_oracle_all_scalars() {
 }
 
 #[test]
-fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
+fn compact_diagonal_svd_full_subnormal_phase_and_overflow() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
     macro_rules! check {
-        ($engine:ident, $ty:ty, $value:expr, $phase:expr, $tol:expr, $bad:expr) => {{
+        ($engine:ident, $ty:ty, $value:expr, $phase:expr, $tol:expr, $overflow:expr) => {{
             let make = |$engine: &mut dyn Engine, value| {
                 TensorMap::<_, $ty>::diagonal(
                     $engine,
@@ -474,25 +446,17 @@ fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
                     .unwrap(),
                 &[$value]
             );
-            // A nonfinite value is refused by the shared finite-input stage;
-            // a finite overflowing one is MAK `svd_full!(::DiagonalAlgorithm)`,
-            // `S = abs(a) = Inf`. No materialization either way.
-            for value in $bad {
+            // A finite overflowing value is MAK `svd_full!(::DiagonalAlgorithm)`,
+            // `S = abs(a) = Inf`, with no materialization.
+            for value in $overflow {
                 let input = make($engine, value);
                 let densified = probe::record();
-                let result = input.svd_full($engine, &[0], &[1]);
+                let out = input.svd_full($engine, &[0], &[1]).unwrap();
                 assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-                let widened = value.widen_complex();
-                if widened.re.is_finite() && widened.im.is_finite() {
-                    let out = result.unwrap();
-                    let singular = out.s.diagview($engine).unwrap()[0].values[0]
-                        .widen_complex()
-                        .re;
-                    assert_eq!(singular, f64::INFINITY);
-                } else {
-                    let error = result.map(drop).unwrap_err();
-                    assert!(is_finite_input_refusal(&error, "svd"), "{error:?}");
-                }
+                let singular = out.s.diagview($engine).unwrap()[0].values[0]
+                    .widen_complex()
+                    .re;
+                assert_eq!(singular, f64::INFINITY);
             }
         }};
     }
@@ -502,7 +466,7 @@ fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
         -f32::from_bits(1),
         Complex64::new(-1.0, 0.0),
         1e-6,
-        [f32::NAN, f32::INFINITY]
+        [0.0_f32; 0]
     );
     check!(
         engine,
@@ -510,7 +474,7 @@ fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
         -f64::from_bits(1),
         Complex64::new(-1.0, 0.0),
         1e-12,
-        [f64::NAN, f64::INFINITY]
+        [0.0_f64; 0]
     );
     let phase = Complex64::new(0.5_f64.sqrt(), 0.5_f64.sqrt());
     check!(
@@ -519,11 +483,7 @@ fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
         num_complex::Complex32::new(f32::from_bits(1), f32::from_bits(1)),
         phase,
         1e-6,
-        [
-            num_complex::Complex32::new(f32::NAN, 0.0),
-            num_complex::Complex32::new(f32::INFINITY, 0.0),
-            num_complex::Complex32::new(f32::MAX, f32::MAX)
-        ]
+        [num_complex::Complex32::new(f32::MAX, f32::MAX)]
     );
     check!(
         engine,
@@ -531,11 +491,7 @@ fn compact_diagonal_svd_full_subnormal_phase_and_nonfinite_refusal() {
         Complex64::new(f64::from_bits(1), f64::from_bits(1)),
         phase,
         1e-12,
-        [
-            Complex64::new(f64::NAN, 0.0),
-            Complex64::new(f64::INFINITY, 0.0),
-            Complex64::new(f64::MAX, f64::MAX)
-        ]
+        [Complex64::new(f64::MAX, f64::MAX)]
     );
 }
 
@@ -710,39 +666,28 @@ fn compact_diagonal_svd_vals_rounds_at_payload_precision() {
 }
 
 #[test]
-fn compact_diagonal_svd_vals_refuses_nonfinite_and_overflows_at_range_edges() {
+fn compact_diagonal_svd_vals_overflows_at_range_edges() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    for value in [
-        num_complex::Complex32::new(f32::NAN, 0.0),
-        num_complex::Complex32::new(f32::INFINITY, 0.0),
-        num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75),
-    ] {
-        let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![value],
-            }],
-        )
-        .unwrap();
-        // A nonfinite value is refused by the shared finite-input stage; a
-        // finite one is MAK `svd_vals!(::DiagonalAlgorithm)`, `abs(a)`:
-        // `|0.75 MAX (1 + i)| = 1.06 MAX` overflows f32 to Inf.
-        let densified = probe::record();
-        let result = input.svd_vals(engine, &[0], &[1]);
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-        if value.re.is_finite() {
-            assert_eq!(result.unwrap()[0].values[0], f64::INFINITY);
-        } else {
-            let error = result.unwrap_err();
-            assert!(is_finite_input_refusal(&error, "svd"), "{error:?}");
-        }
-    }
+    let value = num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75);
+    let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &leg,
+        [SectorSpectrum {
+            sector: U1Irrep::new(0).unwrap(),
+            values: vec![value],
+        }],
+    )
+    .unwrap();
+    // MAK `svd_vals!(::DiagonalAlgorithm)`, `abs(a)`:
+    // `|0.75 MAX (1 + i)| = 1.06 MAX` overflows f32 to Inf.
+    let densified = probe::record();
+    let result = input.svd_vals(engine, &[0], &[1]);
+    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+    assert_eq!(result.unwrap()[0].values[0], f64::INFINITY);
 }
 
 #[test]

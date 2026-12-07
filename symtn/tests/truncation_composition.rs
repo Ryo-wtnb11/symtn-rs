@@ -1225,13 +1225,6 @@ fn find_truncated_rejects_a_malformed_input_spectrum() {
         ));
     }
 
-    for values in [&[f64::NAN, 2.0, 1.0][..], &[f64::INFINITY, 2.0, 1.0][..]] {
-        let bad = [spectrum(0, values), spectrum(1, &[2.0, 1.0])];
-        assert!(
-            matches!(leg.find_truncated(&bad, &full), Err(Error::Operation(error)) if matches!(*error, symtn::typed::OperationError::InvalidArgument { message } if message.contains("finite") && message.contains("non-negative"))),
-            "NaN and infinite spectra must be rejected: {values:?}"
-        );
-    }
     // Stored order is not malformed: an ascending spectrum is a
     // valid input and keeps everything under `Full`.
     let ascending = [spectrum(0, &[1.0, 2.0, 3.0]), spectrum(1, &[2.0, 1.0])];

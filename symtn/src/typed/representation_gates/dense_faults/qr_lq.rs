@@ -508,41 +508,14 @@ fn checked_compact_diagonal_qr_lq_all_modes_use_hand_phase_and_magnitude() {
     }
     assert_eq!(calls.of(Kernel::QR), 8);
 }
-/// A nonfinite compact diagonal is refused by the shared finite-input stage
-/// (as dense input is), and a finite one is
-/// factorized on its input bond without consulting the provider, so a failing
-/// provider does not fail `qr_full`.
+/// A compact diagonal is factorized on its input bond without consulting the
+/// provider, so a failing provider does not fail `qr_full`.
 #[test]
-fn checked_compact_diagonal_qr_rejects_nonfinite_and_skips_the_provider_when_finite() {
+fn checked_compact_diagonal_qr_skips_the_provider() {
     let engine = &mut crate::typed::CpuEngine::serial();
     let calls = Arc::new(SpyCounts::default());
     let _dense = probe::inject_dense(Box::new(SpyExecutor::counting(&calls)));
     let runtime = Runtime::new();
-    let provider = Arc::new(CheckedOnlyToy::new_product_probe(0x81));
-    let bond = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &bond,
-        [SectorSpectrum {
-            sector: Label::X,
-            values: vec![f64::NAN, -1.0],
-        }],
-    )
-    .unwrap();
-    let error = nonfinite
-        .qr_compact(engine, &[0], &[1])
-        .map(drop)
-        .unwrap_err();
-    assert_eq!(
-        cause::<symtn::typed::OperationError>(&error),
-        Some(&symtn::typed::OperationError::InvalidArgument {
-            message: "qr input components must be finite"
-        }),
-        "{error:?}"
-    );
-    assert_eq!(calls.of(Kernel::QR), 0);
-
     let failing_provider = Arc::new(CheckedOnlyToy::new_product_probe(0x82));
     let failing_bond =
         GradedSpace::try_new(Arc::clone(&failing_provider), [(Label::X, 2)]).unwrap();

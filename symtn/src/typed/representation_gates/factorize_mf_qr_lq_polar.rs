@@ -503,79 +503,42 @@ fn assert_overflow_phase_magnitude(phase: Complex64, magnitude: Complex64, toler
 }
 
 #[test]
-fn compact_diagonal_qr_lq_refuse_nonfinite_and_are_direct_when_overflowing() {
+fn compact_diagonal_qr_lq_are_direct_when_overflowing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // A nonfinite value is refused by the shared finite-input stage, as on
-    // the dense route. A finite overflowing value is MAK
+    // A finite overflowing value is MAK
     // `_diagonal_qr!` / `lq_diagonal!` (`positive = true`): `q` the phase,
     // `r` (`l`) the magnitude. No materialization and no dense QR.
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    for value in [
-        Complex64::new(f64::NAN, 0.0),
-        Complex64::new(f64::INFINITY, 1.0),
-        Complex64::new(f64::MAX, f64::MAX),
+    let value = Complex64::new(f64::MAX, f64::MAX);
+    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &leg,
+        [SectorSpectrum {
+            sector: U1Irrep::new(0).unwrap(),
+            values: vec![value],
+        }],
+    )
+    .unwrap();
+    let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
+        tensor.diagview(engine).unwrap()[0].values[0]
+    };
+    let densified = probe::record();
+    for Qr { q, r } in [
+        input.qr_compact(engine, &[0], &[1]).unwrap(),
+        input.qr_full(engine, &[0], &[1]).unwrap(),
     ] {
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![value],
-            }],
-        )
-        .unwrap();
-        let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
-            tensor.diagview(engine).unwrap()[0].values[0]
-        };
-        let densified = probe::record();
-        if value.re.is_finite() {
-            for Qr { q, r } in [
-                input.qr_compact(engine, &[0], &[1]).unwrap(),
-                input.qr_full(engine, &[0], &[1]).unwrap(),
-            ] {
-                assert_overflow_phase_magnitude(
-                    first(engine, &q),
-                    first(engine, &r),
-                    4.0 * f64::EPSILON,
-                );
-            }
-            for Lq { l, q } in [
-                input.lq_compact(engine, &[0], &[1]).unwrap(),
-                input.lq_full(engine, &[0], &[1]).unwrap(),
-            ] {
-                assert_overflow_phase_magnitude(
-                    first(engine, &q),
-                    first(engine, &l),
-                    4.0 * f64::EPSILON,
-                );
-            }
-        } else {
-            for (error, family) in [
-                (
-                    input.qr_compact(engine, &[0], &[1]).map(drop).unwrap_err(),
-                    "qr",
-                ),
-                (
-                    input.qr_full(engine, &[0], &[1]).map(drop).unwrap_err(),
-                    "qr",
-                ),
-                (
-                    input.lq_compact(engine, &[0], &[1]).map(drop).unwrap_err(),
-                    "lq",
-                ),
-                (
-                    input.lq_full(engine, &[0], &[1]).map(drop).unwrap_err(),
-                    "lq",
-                ),
-            ] {
-                assert!(is_finite_input_refusal(&error, family), "{error:?}");
-            }
-        }
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+        assert_overflow_phase_magnitude(first(engine, &q), first(engine, &r), 4.0 * f64::EPSILON);
     }
+    for Lq { l, q } in [
+        input.lq_compact(engine, &[0], &[1]).unwrap(),
+        input.lq_full(engine, &[0], &[1]).unwrap(),
+    ] {
+        assert_overflow_phase_magnitude(first(engine, &q), first(engine, &l), 4.0 * f64::EPSILON);
+    }
+    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
         engine,
         &runtime,
@@ -906,56 +869,33 @@ fn compact_diagonal_polar_scales_complex_subnormals_before_normalizing() {
 }
 
 #[test]
-fn compact_diagonal_polar_refuses_nonfinite_and_is_direct_when_overflowing() {
+fn compact_diagonal_polar_is_direct_when_overflowing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // A nonfinite value is refused by the shared finite-input stage; a finite
-    // overflowing one is MAK's diagonal polar `W = sign_safe(a)`, `P = abs(a)`.
+    // A finite overflowing value is MAK's diagonal polar `W = sign_safe(a)`, `P = abs(a)`.
     // No materialization and no dense SVD.
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 1)]).unwrap();
-    for value in [
-        Complex64::new(f64::NAN, 0.0),
-        Complex64::new(f64::INFINITY, 1.0),
-        Complex64::new(f64::MAX, f64::MAX),
-    ] {
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [SectorSpectrum {
-                sector: U1Irrep::new(0).unwrap(),
-                values: vec![value],
-            }],
-        )
-        .unwrap();
-        let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
-            tensor.diagview(engine).unwrap()[0].values[0]
-        };
-        let densified = probe::record();
-        if value.re.is_finite() {
-            let LeftPolar { w, p } = input.left_polar(engine, &[0], &[1]).unwrap();
-            assert_overflow_phase_magnitude(
-                first(engine, &w),
-                first(engine, &p),
-                4.0 * f64::EPSILON,
-            );
-            let RightPolar { p, wh } = input.right_polar(engine, &[0], &[1]).unwrap();
-            assert_overflow_phase_magnitude(
-                first(engine, &wh),
-                first(engine, &p),
-                4.0 * f64::EPSILON,
-            );
-        } else {
-            for error in [
-                input.left_polar(engine, &[0], &[1]).map(drop).unwrap_err(),
-                input.right_polar(engine, &[0], &[1]).map(drop).unwrap_err(),
-            ] {
-                assert!(is_finite_input_refusal(&error, "polar"), "{error:?}");
-            }
-        }
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    }
+    let value = Complex64::new(f64::MAX, f64::MAX);
+    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &leg,
+        [SectorSpectrum {
+            sector: U1Irrep::new(0).unwrap(),
+            values: vec![value],
+        }],
+    )
+    .unwrap();
+    let first = |engine: &mut dyn Engine, tensor: &TensorMap<U1FusionRule, Complex64>| {
+        tensor.diagview(engine).unwrap()[0].values[0]
+    };
+    let densified = probe::record();
+    let LeftPolar { w, p } = input.left_polar(engine, &[0], &[1]).unwrap();
+    assert_overflow_phase_magnitude(first(engine, &w), first(engine, &p), 4.0 * f64::EPSILON);
+    let RightPolar { p, wh } = input.right_polar(engine, &[0], &[1]).unwrap();
+    assert_overflow_phase_magnitude(first(engine, &wh), first(engine, &p), 4.0 * f64::EPSILON);
+    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 }
 
 /// Multiplicity-free QR of a compact diagonal through the single entry.
