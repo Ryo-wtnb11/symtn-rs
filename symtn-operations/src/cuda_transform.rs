@@ -600,6 +600,12 @@ struct PreparedStructure {
     /// block of zero element count submits nothing, so no workspace is grown
     /// for it and none is looked up.
     needs_workspace: bool,
+    /// The `(source, destination)` element counts the recouplings address in
+    /// the transform workspace. Kept with the entry, not reserved once at
+    /// preparation: the workspace is owned apart from the prepared
+    /// structures and may have been dropped or replaced since, so every
+    /// replay sizes it from these.
+    workspace_len: (usize, usize),
     zeros: Vec<CudaRegion>,
     max_zero_len: usize,
     /// The largest Single or scatter destination, the zero template a zero
@@ -819,7 +825,8 @@ impl CudaTreeTransformExecutor {
 
     /// Exchanges the transform workspace with `held`: lent in before a replay
     /// and taken back after it, so the owner can keep the workspace under a
-    /// bound of its own.
+    /// bound of its own. Any workspace may be lent, an empty one included: a
+    /// replay grows it to what its prepared structure needs.
     #[doc(hidden)]
     pub fn swap_workspace(&mut self, held: &mut CudaTransformWorkspace) {
         std::mem::swap(&mut self.workspace, held);
@@ -921,9 +928,11 @@ impl CudaTreeTransformExecutor {
     /// wider than rank 8 and the GEMM scratch are not counted there. A zero
     /// `alpha` submits only the zero fills or scalings over the written
     /// layouts and nothing under `Axpby(1)`. The first replay of a structure
-    /// on a context and dtype uploads its coefficient vector and grows the
-    /// transform workspace to `Σ_b element_count_b × (src_count_b + dst_count_b)`
-    /// elements. The context's scalar templates are uploaded by the first
+    /// on a context and dtype uploads its coefficient vector, and every replay
+    /// grows the transform workspace to at least
+    /// `Σ_b element_count_b × (src_count_b + dst_count_b)` elements if it is
+    /// shorter: on the first replay, and again after the workspace was
+    /// dropped or replaced while the structure stayed prepared. The context's scalar templates are uploaded by the first
     /// replay that reads each of them: the one-element zero by the first zero
     /// fill, the zero template of the longest scaled layout by the first
     /// replay with a `beta` other than 0 and 1, and the one-element `1` by the
@@ -1100,6 +1109,14 @@ impl CudaTreeTransformExecutor {
                     })?
             }
         };
+        let (source_len, destination_len) = self
+            .prepared
+            .at(index)
+            .map(|prepared| prepared.workspace_len)
+            .ok_or(OperationError::InvalidArgument {
+                message: "device tree transform state disappeared after preparation",
+            })?;
+        self.grow_workspace::<D>(ctx, key.context, source_len, destination_len)?;
         let Self {
             prepared,
             workspace: CudaTransformWorkspace { workspaces },
@@ -1287,13 +1304,6 @@ impl CudaTreeTransformExecutor {
             task.workspace_requirements().converted_coefficient_len,
         )?;
 
-        self.grow_workspace::<D>(
-            ctx,
-            key.context,
-            plan.workspace_source_len,
-            plan.workspace_destination_len,
-        )?;
-
         // A move's coefficient index is a Single scalar's, and the scalars
         // lead the payload, so this reads the host scalars, not the upload.
         // The class is the payload dtype's: a coefficient that converts to
@@ -1470,6 +1480,7 @@ fn prepared_structure(
         moves,
         recouplings,
         needs_workspace: plan.workspace_source_len + plan.workspace_destination_len > 0,
+        workspace_len: (plan.workspace_source_len, plan.workspace_destination_len),
         zeros,
         max_zero_len: plan.max_zero_len,
         max_write_len,

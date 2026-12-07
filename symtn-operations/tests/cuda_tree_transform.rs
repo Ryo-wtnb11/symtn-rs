@@ -30,9 +30,10 @@ use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::CudaSingleMemberRegions;
 use symtn_operations::{
     tree_transform_structure_overwrite_with_strided_kernel_raw,
-    tree_transform_structure_with_strided_kernel_raw, CudaTreeTransformDestination,
-    CudaTreeTransformExecutor, OperationError, StridedHostKernelAdapter, TreeTransformBlockSpec,
-    TreeTransformStructure, TreeTransformWorkspace,
+    tree_transform_structure_with_strided_kernel_raw, CudaTransformWorkspace,
+    CudaTreeTransformDestination, CudaTreeTransformExecutor, OperationError,
+    StridedHostKernelAdapter, TreeTransformBlockSpec, TreeTransformStructure,
+    TreeTransformWorkspace,
 };
 
 #[test]
@@ -1220,6 +1221,62 @@ fn a_warm_recoupling_replay_transfers_nothing_and_reuses_the_workspace() {
     assert_eq!(delta.h2d_calls, 0, "re-upload after growth: {delta:?}");
     assert_eq!(delta.device_allocs, 0, "re-allocation after growth");
     assert_eq!(executor.workspace_device_bytes(), grown, "workspace shrank");
+}
+
+/// Purpose: the workspace is owned apart from the prepared structures, so a
+/// prepared structure replays correctly with a workspace that was dropped
+/// (or replaced by a smaller one) since its preparation, growing it again.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_prepared_structure_regrows_a_dropped_workspace() {
+    let mut ctx_engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    let mut executor = CudaTreeTransformExecutor::default();
+    let fixture = mixed_single_and_multi();
+    let structure = fixture.compile();
+    let source = fixture.source::<f64>();
+    let destination = vec![0.0_f64; fixture.dst_len()];
+    let device_src = CudaStorage::<f64>::upload(&ctx, &source).unwrap();
+    let replay = |ctx: &mut CudaDenseContext, executor: &mut CudaTreeTransformExecutor| {
+        let mut dst = CudaStorage::<f64>::upload(ctx, &destination).unwrap();
+        executor
+            .replay(
+                ctx,
+                &structure,
+                &fixture.dst_structure(),
+                &fixture.src_structure(),
+                &mut dst,
+                &device_src,
+                1.0,
+                CudaTreeTransformDestination::Overwrite,
+            )
+            .unwrap();
+        dst.download(ctx).unwrap()
+    };
+    let expected = fixture.expected(&source, &destination, true);
+    assert_close(&replay(&mut ctx, &mut executor), &expected, "cold replay");
+    let grown = executor.workspace_device_bytes();
+    assert!(grown > 0, "a Multi structure needs a workspace");
+
+    let mut dropped = CudaTransformWorkspace::default();
+    executor.swap_workspace(&mut dropped);
+    drop(dropped);
+    assert_eq!(executor.workspace_device_bytes(), 0);
+    assert_eq!(
+        executor.prepared_structures(),
+        1,
+        "the structure stays prepared"
+    );
+    assert_close(
+        &replay(&mut ctx, &mut executor),
+        &expected,
+        "replay after the workspace was dropped",
+    );
+    assert_eq!(
+        executor.workspace_device_bytes(),
+        grown,
+        "regrown to the need"
+    );
 }
 
 /// A recoupling structure with `columns` sources and `columns` destinations of

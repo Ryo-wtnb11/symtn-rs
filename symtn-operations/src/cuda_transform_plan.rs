@@ -430,6 +430,11 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
         self.entries.iter().position(|entry| entry.key.matches(key))
     }
 
+    /// The entry at `index`, without changing the recency order.
+    pub(crate) fn at(&self, index: usize) -> Option<&V> {
+        self.entries.get(index).map(|entry| &entry.value)
+    }
+
     /// The entry at `index`, promoted to most-recently-used.
     pub(crate) fn touch(&mut self, index: usize) -> Option<&V> {
         if index >= self.entries.len() {
