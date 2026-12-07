@@ -864,37 +864,43 @@ where
         if !prepared {
             self.prepare(ctx, route, dst_structure, members)?;
         }
-        // The templates of the fills this call submits, so they upload
-        // nothing. The transform stages fill on every call; the core fills
-        // only for `Axpby`, so a caller that never fills it pins no template
-        // for it.
+        // The templates this call reads, held by the workspace so a later
+        // call uploads none of them. A zero fill (the transform stages always
+        // run with `beta = 0`, and an `Axpby(0)` core fill) reads one resident
+        // zero and is not reserved here; only a `beta` other than 0 and 1
+        // reads the zero template packed over its region, together with the
+        // `1`, and the output's contraction-route moves read the `1`.
         let workspace = &*self.workspace;
-        let core_fill = (inactive_blocks_need_beta(core_init) && !workspace.core_zeros.is_empty())
-            .then_some(workspace.core_zero_len);
-        let stages = workspace.stages.iter().flatten();
-        let zero_len = stages
-            .clone()
-            .map(CudaSingleMemberRegions::max_zero_len)
-            .chain(core_fill)
-            .max()
-            .unwrap_or(0)
-            // An `alpha = 0` output fills or scales every written region from
-            // the zero template instead of reading the core.
-            .max(match &workspace.stages[Stage::Output as usize] {
-                Some(output) if alpha == D::ZERO && init_beta(init) != D::ONE => {
+        let scaled = |beta: D| beta != D::ZERO && beta != D::ONE;
+        let output_beta = init_beta(init);
+        let core_fill = matches!(core_init, ContractDestinationInit::Axpby(beta) if scaled(beta))
+            && !workspace.core_zeros.is_empty();
+        let output_fill = match &workspace.stages[Stage::Output as usize] {
+            Some(output) if scaled(output_beta) => {
+                // An `alpha = 0` output scales every written region instead of
+                // reading the core.
+                let written = if alpha == D::ZERO {
                     output.max_write_len()
-                }
-                _ => 0,
-            });
-        ctx.reserve_zero_template::<D>(stack_len(zero_len, members)?)
-            .map_err(OperationError::Dense)?;
-        // The output axpby's unscaled moves read the `1` template.
-        let output_axpby =
-            route.output.is_some() && (alpha != D::ONE || init_beta(init) != D::ZERO);
-        if output_axpby
-            || core_fill.is_some()
-            || stages.into_iter().any(|stage| !stage.zeros().is_empty())
-        {
+                } else {
+                    0
+                };
+                output.max_zero_len().max(written)
+            }
+            _ => 0,
+        };
+        let zero_len = output_fill.max(if core_fill {
+            workspace.core_zero_len
+        } else {
+            0
+        });
+        if zero_len > 0 {
+            ctx.reserve_zero_template::<D>(stack_len(zero_len, members)?)
+                .map_err(OperationError::Dense)?;
+        }
+        let output_contracts = route.output.is_some()
+            && alpha != D::ZERO
+            && (alpha != D::ONE || output_beta != D::ZERO);
+        if output_contracts || zero_len > 0 {
             ctx.reserve_ones_template::<D>(1)
                 .map_err(OperationError::Dense)?;
         }

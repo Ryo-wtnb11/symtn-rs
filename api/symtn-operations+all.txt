@@ -143,7 +143,7 @@ pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::execute<D: sym
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::has_scaled_moves(&self) -> bool
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::max_write_len(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::max_zero_len(&self) -> usize
-pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::moves(&self) -> &[(symtn_dense::cuda_region::CudaRegion, symtn_dense::cuda_region::CudaRegion, f64, core::option::Option<usize>)]
+pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::move_count(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::prepare(&symtn_operations::TreeTransformStructure<f64>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, usize, usize, usize, usize) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::prepare_scaled(&symtn_operations::TreeTransformStructure<f64>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, usize, usize, usize, usize, &[(usize, f64)]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::retained_bytes(&self) -> usize

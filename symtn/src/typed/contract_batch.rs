@@ -430,9 +430,10 @@ where
     /// its metadata stays valid. Any error follows the batched module's
     /// failure rule.
     ///
-    /// On CUDA the first call at a new high-water member count that fills an
-    /// inactive region grows the workspace's zero template, and later calls
-    /// transfer nothing.
+    /// On CUDA the first call that zero-fills an inactive region uploads the
+    /// workspace's one-element zero; with a `beta` other than 0 and 1, the
+    /// first call at a new high-water member count grows the zero template it
+    /// scales from. Later calls transfer nothing.
     pub fn execute_into(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

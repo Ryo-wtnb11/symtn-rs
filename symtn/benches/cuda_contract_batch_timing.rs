@@ -80,6 +80,7 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
         gemm_calls: after.gemm_calls - before.gemm_calls,
         solver_calls: after.solver_calls - before.solver_calls,
         copy_calls: after.copy_calls - before.copy_calls,
+        elementwise_calls: after.elementwise_calls - before.elementwise_calls,
         gauge_ops: after.gauge_ops - before.gauge_ops,
     };
     (

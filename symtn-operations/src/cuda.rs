@@ -145,6 +145,15 @@ impl<D: CudaScalar> TensorStorage<D> for CudaStorage<D> {
     }
 }
 
+/// The typed capability error for an operand orientation the device GEMM
+/// seam does not serve: the caller may replay the plan on the host.
+fn unsupported_operands(op: &'static str, message: &str) -> OperationError {
+    OperationError::Dense(symtn_dense::DenseError::Unsupported {
+        op,
+        message: message.to_string(),
+    })
+}
+
 /// Operand orientations the device GEMM seam accepts. `Transpose` has no
 /// conjugation-free device analogue here and is rejected before device work.
 fn cuda_operand_is_supported(op: MatrixOp) -> bool {
@@ -205,9 +214,10 @@ impl<D: CudaScalar> StorageGemm<D, CudaStorage<D>, CudaStorage<D>, CudaStorage<D
         alpha: D,
     ) -> Result<(), OperationError> {
         if !(cuda_operand_is_supported(lhs_op) && cuda_operand_is_supported(rhs_op)) {
-            return Err(OperationError::Internal {
-                message: "CUDA storage GEMM supports only identity and adjoint operands",
-            });
+            return Err(unsupported_operands(
+                "cuda_storage_gemm",
+                "CUDA storage GEMM supports only identity and adjoint operands",
+            ));
         }
         cuda_gemm_region_with_ops_into::<D>(
             self.ctx,
@@ -245,9 +255,10 @@ impl<D: CudaScalar> StorageGemm<D, CudaStorage<D>, CudaStorage<D>, CudaStorage<D
         beta: D,
     ) -> Result<(), OperationError> {
         if !(cuda_operand_is_supported(lhs_op) && cuda_operand_is_supported(rhs_op)) {
-            return Err(OperationError::Internal {
-                message: "CUDA storage GEMM supports only identity and adjoint operands",
-            });
+            return Err(unsupported_operands(
+                "cuda_storage_gemm",
+                "CUDA storage GEMM supports only identity and adjoint operands",
+            ));
         }
         cuda_gemm_region_with_ops_into::<D>(
             self.ctx, &mut dst.0, dst_offset, &lhs.0, lhs_offset, &rhs.0, rhs_offset, rows,
@@ -344,9 +355,10 @@ impl<D: CudaScalar>
         alpha: D,
     ) -> Result<(), OperationError> {
         if lhs_op != MatrixOp::Identity || rhs_op != MatrixOp::Identity {
-            return Err(OperationError::Internal {
-                message: "stacked CUDA GEMM requires identity operand orientations",
-            });
+            return Err(unsupported_operands(
+                "cuda_stacked_storage_gemm",
+                "stacked CUDA GEMM requires identity operand orientations",
+            ));
         }
         let members = dst.members();
         if lhs.members() != members || rhs.members() != members {
@@ -392,9 +404,10 @@ impl<D: CudaScalar>
         beta: D,
     ) -> Result<(), OperationError> {
         if lhs_op != MatrixOp::Identity || rhs_op != MatrixOp::Identity {
-            return Err(OperationError::Internal {
-                message: "stacked CUDA GEMM requires identity operand orientations",
-            });
+            return Err(unsupported_operands(
+                "cuda_stacked_storage_gemm",
+                "stacked CUDA GEMM requires identity operand orientations",
+            ));
         }
         let members = dst.members();
         if lhs.members() != members || rhs.members() != members {

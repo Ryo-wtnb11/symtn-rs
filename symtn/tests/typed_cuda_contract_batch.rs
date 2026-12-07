@@ -211,8 +211,8 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
             .unwrap()
             .to_cuda(cuda)
             .unwrap();
-        // The first `execute_into` at a new high-water B reserves the zero
-        // template of its inactive-block fills, which `execute` never reads.
+        // The first `execute_into` on a workspace uploads the one-element
+        // zero its inactive-block fills read, which `execute` never reads.
         let mut reserve = StackedTensorMap::pack(&poisoned.iter().collect::<Vec<_>>())
             .unwrap()
             .to_cuda(cuda)
@@ -672,6 +672,7 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
         gemm_calls: after.gemm_calls - before.gemm_calls,
         solver_calls: after.solver_calls - before.solver_calls,
         copy_calls: after.copy_calls - before.copy_calls,
+        elementwise_calls: after.elementwise_calls - before.elementwise_calls,
         gauge_ops: after.gauge_ops - before.gauge_ops,
     };
     (
@@ -958,9 +959,9 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
     let mut workspace = plan.workspace().unwrap();
     let oracle = blas_contract_oracle(engine, &case);
     // Template uploads of the first `execute_into` per B on this fresh
-    // workspace: zero and ones templates at B = 1, then the zero template's
-    // growth to each new high-water B. `execute` reserves none.
-    for (count, template_uploads) in [(1, 2), (2, 1), (17, 1), (1, 0)] {
+    // workspace: the zero fill reads one resident zero, uploaded once at
+    // B = 1 whatever the member count. `execute` reads none.
+    for (count, template_uploads) in [(1, 1), (2, 0), (17, 0), (1, 0)] {
         let left = StackedTensorMap::pack(&vec![&case.lhs; count])
             .unwrap()
             .to_cuda(cuda)
@@ -1000,9 +1001,12 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
         .unwrap();
         let after = cuda_transfer_stats();
         assert_eq!(
-            after.gemm_calls - before.gemm_calls,
-            core_calls + 1,
-            "one inactive region is zeroed once over all B members"
+            (
+                after.gemm_calls - before.gemm_calls,
+                after.copy_calls - before.copy_calls
+            ),
+            (core_calls, 1),
+            "one inactive region is zeroed once over all B members, by a copy"
         );
         assert_eq!(after.h2d_calls - before.h2d_calls, template_uploads);
         assert_eq!(after.d2h_calls - before.d2h_calls, 0);

@@ -114,20 +114,21 @@ where
     /// device replay does not use the staging's Host context, and nothing
     /// under the device lease leases again.
     ///
-    /// `beta` rides the `dot_general` epilogue of the move or scatter that
-    /// writes each destination layout, once per element; the layouts no move
-    /// writes become `beta * destination` through a zero-source move (zeros
-    /// for `beta = 0`, which never reads the destination; nothing for
-    /// `beta = 1`).
+    /// `beta` rides the move or scatter that writes each destination layout,
+    /// once per element; the layouts no move writes become
+    /// `beta * destination` (a zero fill for `beta = 0`, which never reads the
+    /// destination; nothing for `beta = 1`).
     ///
     /// No payload crosses the host boundary and nothing is downloaded. Unlike
     /// the returning [`Self::permute`] it pays no output initialisation. The
     /// device state of the replay — the structure's coefficient payload, the
-    /// pack/scatter workspace, the one-element `1` and the zero template — is
-    /// created by each call on the caller's engine, as for every eager
+    /// pack/scatter workspace, and the scalar templates it reads (the
+    /// one-element `1` and zero, and for a `beta` other than 0 and 1 the zero
+    /// template) — is created by each call on the caller's engine, as for every eager
     /// operation: there is no workspace to keep it in. `alpha == 0` writes
-    /// `beta * destination` over every written layout through that zero
-    /// template, sized to the largest written layout.
+    /// `beta * destination` over every written layout: zero fills, or for a
+    /// `beta` other than 0 and 1 a scaling through that zero template, sized
+    /// to the largest written layout.
     ///
     /// Numerics are [`Self::permute`]'s, with the caller scale applied as the
     /// executor's rule: a Single block rounds as `alpha * (c * x)` where the

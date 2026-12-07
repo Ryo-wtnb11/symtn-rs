@@ -136,14 +136,34 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
 /// This is the single strided data-movement primitive the device structural
 /// operations are built on: one strided, offset, rank-N source region of one
 /// buffer moved into a strided, offset, rank-N destination region of another,
-/// with the axis permutation carried by the destination strides. It submits
-/// one `dot_general` against the one-element coefficient and allocates no device
-/// buffer of its own.
+/// with the axis permutation carried by the destination strides. It allocates
+/// no device buffer of its own (transfers and allocations in this
+/// documentation are those [`cuda_transfer_stats`] counts, not Tenferro's
+/// internal staging), and picks the Tenferro primitive by the case:
+///
+/// - unconjugated (or a real payload), overwriting (`beta = 0`) and `alpha = 1`
+///   with [`CudaRegionCoefficient::One`]: one `copy_read_into`, which writes
+///   the destination view in place. For regions of rank at most 8 the source
+///   bits arrive unchanged, NaN payloads, signed zeros and complex infinities
+///   included; a wider region uploads its geometry per call inside Tenferro
+///   and may be carried by a cuTENSOR permutation, which can canonicalize a
+///   NaN payload (counts one `copy_calls`);
+/// - the same with [`CudaRegionCoefficient::Buffer`] or
+///   [`CudaRegionCoefficient::Zero`]: one `mul_read_into` of the source by the
+///   one-element coefficient read through zero strides, `c * x` with one
+///   rounding, the destination not read; in place for rank at most 8, staged
+///   inside Tenferro above that (counts one `elementwise_calls`);
+/// - every other case (a conjugated complex read, a caller scale, an
+///   accumulating `beta`): one `dot_general` against the one-element
+///   coefficient (counts one `gemm_calls`); Tenferro stages offset operands
+///   and the destination view in scratch it allocates. Why not Tenferro's
+///   `axpby_read_into_accum`: it uploads its two coefficients on every call, so
+///   a warm replay would no longer be transfer-free.
 ///
 /// Transfer contract: a call with [`CudaRegionCoefficient::Buffer`] moves
-/// nothing across the host boundary, ever. A call with
+/// nothing across the host boundary, ever. A contraction-route call with
 /// [`CudaRegionCoefficient::One`] uploads this context's one-element `1` the
-/// first time that dtype is used, and a call with
+/// first time that dtype is used (the copy route reads none), and a call with
 /// [`CudaRegionCoefficient::Zero`] its one-element zero template, and nothing
 /// afterwards (see [`CudaDenseContext::scalar_operand_bytes`] and
 /// [`CudaDenseContext::reserve_zero_template`]).
@@ -166,11 +186,11 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
 /// `0 * src` alone, not the sign of the caller's `-0.0` or of `c`.
 ///
 /// One numerical deviation from the host is disclosed and pinned by the device
-/// tests: the host copies bit-exactly when the coefficient is 1, while this
-/// path always multiplies, and an infinite complex payload is observed to come
-/// back as `NaN` in both components: `inf * 0` in the complex product already
-/// yields a `NaN` component, which the remaining multiply spreads across both.
-/// `f64` infinities and every finite payload are unaffected. See
+/// tests: every route except the copy multiplies, and an infinite complex
+/// payload is observed to come back with a `NaN` component: `inf * 0` in the
+/// complex product already yields one. The unscaled overwriting copy of a
+/// region of rank at most 8 is bit-exact like the host's; real infinities and every finite payload are
+/// unaffected on every route. See
 /// `benchmarks/history/cuda-region-axpby-2026-09-20.md`.
 ///
 /// Validation order, all of it before any device work:
@@ -253,6 +273,39 @@ pub fn cuda_region_axpby<D: CudaScalar>(
     validate_region(src_region, src.len)?;
     validate_region(dst_region, dst.len)?;
 
+    // `c * src` alone: nothing to conjugate, no caller scale and no
+    // destination read, so Tenferro writes the destination view in place.
+    let overwrite = match beta {
+        CudaRegionBeta::Overwrite => true,
+        CudaRegionBeta::Accumulate => false,
+        CudaRegionBeta::Scale(beta) => beta == D::ZERO,
+    };
+    if overwrite && alpha == D::ONE && !(conj && D::IS_COMPLEX) {
+        return match coeff {
+            CudaRegionCoefficient::One => {
+                submit_copy::<D>(&mut *ctx.backend, OP, src, src_region, dst, dst_region)
+            }
+            CudaRegionCoefficient::Buffer(coeff, offset) => submit_multiply::<D>(
+                &mut *ctx.backend,
+                OP,
+                src,
+                src_region,
+                coeff,
+                offset,
+                dst,
+                dst_region,
+            ),
+            CudaRegionCoefficient::Zero => {
+                ctx.ensure_zeros::<D>(1)?;
+                let (backend, operands) = ctx.split_operands::<D>();
+                let Some(zeros) = operands.zeros.as_ref() else {
+                    return Err(cuda_error(OP, "context scalar operand is missing"));
+                };
+                submit_multiply::<D>(backend, OP, src, src_region, zeros, 0, dst, dst_region)
+            }
+        };
+    }
+
     match coeff {
         CudaRegionCoefficient::Buffer(coeff, offset) => submit_region_axpby::<D>(
             &mut *ctx.backend,
@@ -311,21 +364,20 @@ pub enum CudaRegionCoefficient<'a> {
     /// structure's uploaded coefficients is the one-element view at offset `b`.
     Buffer(&'a CudaDenseStorage, usize),
 }
-/// Writes zeros over `dst_region`, reading the context's zero template as a
-/// packed source of the same extents.
+/// Writes `+0` over `dst_region`: one `copy_read_into` from the context's
+/// one-element zero read through zero strides, written in place (counts one
+/// `copy_calls`; a region wider than rank 8 uploads its geometry per call
+/// inside Tenferro).
 ///
-/// This is the overwrite-mode destination rule expressed with the same
-/// primitive: an inactive destination layout is zeroed rather than left
-/// alone, so the result is independent of what the caller's buffer held —
-/// including a NaN. It is a region move, not a fill kernel, so it inherits
-/// exactly the validation of [`cuda_region_axpby`].
+/// This is the overwrite-mode destination rule: an inactive destination layout
+/// is zeroed rather than left alone, so the result is independent of what the
+/// caller's buffer held — including a NaN. Why a copy and not Tenferro's
+/// `Engine::fill_scalar`: that returns a fresh tensor, so a region of an
+/// existing buffer would need a second copy out of it. Validation is
+/// [`cuda_region_axpby`]'s for the destination.
 ///
-/// Transfer contract: it uploads the context's `1` and its zero template on
-/// first use of a dtype, and re-uploads the template whenever a fill is longer
-/// than the resident one. Size the template once with
-/// [`CudaDenseContext::reserve_zero_template`] to make every later fill of a
-/// replay transfer-free; otherwise a sequence of ascending fills pays one
-/// upload each.
+/// Transfer contract: it uploads the context's one-element zero on first use
+/// of a dtype and nothing afterwards, whatever the region's length.
 pub fn cuda_region_zero<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     dst: &mut CudaDenseStorage,
@@ -342,12 +394,14 @@ pub fn cuda_region_zero<D: CudaScalar>(
 /// `dst_region = beta * dst_region`: the destination rule of a
 /// beta-accumulating write for a region no source move writes.
 ///
-/// Why not Tenferro's `axpby_read_into_accum`: it uploads its two
-/// coefficients on every call, while this is the [`cuda_region_zero`] move — the context zero template times the
-/// context `1` — with `beta` in its `dot_general` epilogue, `0 + beta * dst`.
 /// A zero `beta` is exactly [`cuda_region_zero`] (the destination is not
-/// read); a unit `beta` submits nothing. Transfer contract and validation are
-/// [`cuda_region_zero`]'s.
+/// read); a unit `beta` submits nothing. Any other `beta` is one `dot_general`
+/// of the context zero template times the context `1` with `beta` in its
+/// epilogue, `0 + beta * dst`. Why not Tenferro's `axpby_read_into_accum`: it
+/// uploads its two coefficients on every call. That route uploads the `1` and a
+/// zero template of the region's length on first use, and re-uploads the
+/// template whenever a scaled region is longer than the resident one; size it
+/// once with [`CudaDenseContext::reserve_zero_template`].
 pub fn cuda_region_scale<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     dst: &mut CudaDenseStorage,
@@ -382,6 +436,19 @@ fn zero_source_move<D: CudaScalar>(
     let count = dst_region.element_count()?;
     validate_destination_layout(op, dst_region)?;
     validate_region(dst_region, dst.len)?;
+    if matches!(beta, CudaRegionBeta::Overwrite) {
+        ctx.ensure_zeros::<D>(1)?;
+        let zero = CudaRegion::new(
+            dst_region.dims().to_vec(),
+            vec![0; dst_region.dims().len()],
+            0,
+        )?;
+        let (backend, operands) = ctx.split_operands::<D>();
+        let Some(zeros) = operands.zeros.as_ref() else {
+            return Err(cuda_error(op, "context scalar operand is missing"));
+        };
+        return submit_copy::<D>(backend, op, zeros, &zero, dst, dst_region);
+    }
     let src_region = CudaRegion::packed(dst_region.dims(), 0)?;
 
     ctx.ensure_ones::<D>(1)?;
@@ -792,10 +859,11 @@ pub fn cuda_gather_member_elements<D: CudaScalar>(
     CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx.device)
 }
 /// Moves `src_region` of `src` into `dst_region` of `dst` (equal `dims`,
-/// any strides and offsets, an injective destination) with one cuTENSOR
-/// permutation: the source bits arrive unchanged (a NaN payload may be
-/// canonicalized). Unlike [`cuda_region_axpby`] it submits no contraction,
-/// so it needs no plan-entry reservation. Counts one `copy_calls`.
+/// any strides and offsets, an injective destination) with one Tenferro
+/// `copy_read_into`, which writes the destination view in place: for regions
+/// of rank at most 8 the source bits arrive unchanged; a wider region may be
+/// carried by a cuTENSOR permutation, which can canonicalize a NaN payload.
+/// Counts one `copy_calls`.
 #[doc(hidden)]
 pub fn cuda_copy_strided_into<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -819,6 +887,19 @@ pub fn cuda_copy_strided_into<D: CudaScalar>(
     validate_region(src_region, src.len)?;
     validate_destination_layout(OP, dst_region)?;
     validate_region(dst_region, dst.len)?;
+    submit_copy::<D>(&mut *ctx.backend, OP, src, src_region, dst, dst_region)
+}
+/// One validated region copy: `copy_read_into` reads the source through its
+/// own layout (zero strides included) and writes the destination view in
+/// place.
+fn submit_copy<D: CudaScalar>(
+    backend: &mut dyn Engine,
+    op: &'static str,
+    src: &CudaDenseStorage,
+    src_region: &CudaRegion,
+    dst: &mut CudaDenseStorage,
+    dst_region: &CudaRegion,
+) -> Result<(), DenseError> {
     let src_view = src.region_view_nd::<D>(
         src_region.dims(),
         &isize_strides(src_region.strides())?,
@@ -830,12 +911,51 @@ pub fn cuda_copy_strided_into<D: CudaScalar>(
         dst_region.offset_isize()?,
     )?;
     record(|stats| stats.copy_calls += 1);
-    ctx.backend
+    backend
         .copy_read_into(
             TensorRead::from_view(src_view),
             TensorWrite::from_view(dst_view),
         )
-        .map_err(|err| cuda_error(OP, err))
+        .map_err(|err| cuda_error(op, err))
+}
+/// One validated `dst_region = coeff[coeff_offset] * src_region`: the
+/// coefficient element is read through zero strides, and Tenferro's
+/// layout-taking elementwise entry writes the destination view in place
+/// without reading it.
+#[allow(clippy::too_many_arguments)]
+fn submit_multiply<D: CudaScalar>(
+    backend: &mut dyn Engine,
+    op: &'static str,
+    src: &CudaDenseStorage,
+    src_region: &CudaRegion,
+    coeff: &CudaDenseStorage,
+    coeff_offset: usize,
+    dst: &mut CudaDenseStorage,
+    dst_region: &CudaRegion,
+) -> Result<(), DenseError> {
+    let dims = src_region.dims();
+    let coeff_offset = isize::try_from(coeff_offset).map_err(|_| DenseError::OffsetOverflow {
+        value: coeff_offset,
+    })?;
+    let src_view = src.region_view_nd::<D>(
+        dims,
+        &isize_strides(src_region.strides())?,
+        src_region.offset_isize()?,
+    )?;
+    let scale = coeff.region_view_nd::<D>(dims, &vec![0; dims.len()], coeff_offset)?;
+    let dst_view = dst.region_view_nd_mut::<D>(
+        dst_region.dims(),
+        &isize_strides(dst_region.strides())?,
+        dst_region.offset_isize()?,
+    )?;
+    record(|stats| stats.elementwise_calls += 1);
+    backend
+        .mul_read_into(
+            TensorRead::from_view(src_view),
+            TensorRead::from_view(scale),
+            TensorWrite::from_view(dst_view),
+        )
+        .map_err(|err| cuda_error(op, err))
 }
 /// Gathers single elements of `src` into a new flat buffer: element `p` of
 /// the result is element `elements[p]` of `src`, by linear (first axis

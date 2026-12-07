@@ -54,9 +54,9 @@ where
     /// and by Tenferro's `conj`, which is a float negate).
     ///
     /// Every step moves bits rather than computing them, because a device
-    /// copy that scales by a complex `1` does not: cuTENSOR's permutation and
-    /// `cuda_region_axpby` both multiply by `(1, 0)`, which turns
-    /// `(0, -inf)` into `(NaN, -inf)` and loses `-0`. The lazy adjoint's
+    /// copy that scales by a complex `1` does not: `cuda_region_axpby`'s
+    /// conjugating route multiplies by `(1, 0)`, which turns `(0, -inf)` into
+    /// `(NaN, -inf)` and loses `-0`. The lazy adjoint's
     /// block map is the Host one; the device only lowers it.
     /// - Owned: one Tenferro gather of the whole allocation, which allocates
     ///   the output.

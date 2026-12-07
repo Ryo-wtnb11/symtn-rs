@@ -406,6 +406,7 @@ pub symtn_dense::CudaTransferStats::copy_calls: u64
 pub symtn_dense::CudaTransferStats::d2h_bytes: u64
 pub symtn_dense::CudaTransferStats::d2h_calls: u64
 pub symtn_dense::CudaTransferStats::device_allocs: u64
+pub symtn_dense::CudaTransferStats::elementwise_calls: u64
 pub symtn_dense::CudaTransferStats::gauge_ops: u64
 pub symtn_dense::CudaTransferStats::gemm_calls: u64
 pub symtn_dense::CudaTransferStats::h2d_bytes: u64

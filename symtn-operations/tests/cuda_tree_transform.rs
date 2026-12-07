@@ -67,7 +67,7 @@ fn single_member_admission_accepts_nonzero_and_rejects_zero() {
             CudaSingleMemberRegions::prepare(&transform, &structure, &structure, 2, 2, 34, 34, 17)
                 .unwrap();
         assert!(regions.has_scaled_moves());
-        assert_eq!(regions.moves()[0].2, coefficient);
+        assert_eq!(regions.scaled_coefficients::<f64>(), [coefficient]);
     }
 
     let zero = TreeTransformStructure::compile_structures(
@@ -118,7 +118,7 @@ fn unit_single_member_overwrite_zeros_inactive_layouts() {
                 members,
             )
             .unwrap();
-            assert_eq!(regions.moves().len(), 1);
+            assert_eq!(regions.move_count(), 1);
             assert_eq!(regions.zeros().len(), 1);
             ctx.reserve_zero_template::<D>(regions.max_zero_len() * members)
                 .unwrap();
@@ -138,7 +138,13 @@ fn unit_single_member_overwrite_zeros_inactive_layouts() {
                     .execute(&mut ctx, &input, None, D::ONE, D::ZERO, &mut output)
                     .unwrap();
                 let after = cuda_transfer_stats();
-                assert_eq!(after.copy_calls - before.copy_calls, 1);
+                // One in-place copy per move and per inactive-layout zero
+                // fill, whatever the member count; no contraction.
+                assert_eq!(
+                    after.copy_calls - before.copy_calls,
+                    (regions.move_count() + regions.zeros().len()) as u64
+                );
+                assert_eq!(after.gemm_calls - before.gemm_calls, 0);
                 assert_eq!(after.h2d_calls - before.h2d_calls, 0);
                 assert_eq!(after.d2h_calls - before.d2h_calls, 0);
                 let actual = output.download(&ctx).unwrap();
@@ -439,6 +445,12 @@ fn overwrite_cleans_a_nan_poisoned_destination_including_inactive_layouts() {
     );
 }
 
+/// Device submissions of every route: contractions, copies and in-place
+/// elementwise multiplies.
+fn submissions(stats: CudaTransferStats) -> u64 {
+    stats.gemm_calls + stats.copy_calls + stats.elementwise_calls
+}
+
 fn stats_delta(before: CudaTransferStats, after: CudaTransferStats) -> CudaTransferStats {
     CudaTransferStats {
         h2d_calls: after.h2d_calls - before.h2d_calls,
@@ -449,6 +461,7 @@ fn stats_delta(before: CudaTransferStats, after: CudaTransferStats) -> CudaTrans
         gemm_calls: after.gemm_calls - before.gemm_calls,
         solver_calls: after.solver_calls - before.solver_calls,
         copy_calls: after.copy_calls - before.copy_calls,
+        elementwise_calls: after.elementwise_calls - before.elementwise_calls,
         gauge_ops: after.gauge_ops - before.gauge_ops,
     }
 }
@@ -500,8 +513,8 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
     // The per-block submissions are the whole warm cost: the same ones the
     // cold replay made.
     assert_eq!(
-        warm.gemm_calls,
-        stats_delta(before, cold).gemm_calls,
+        submissions(warm),
+        submissions(stats_delta(before, cold)),
         "submissions changed: {warm:?}"
     );
 
@@ -523,6 +536,55 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
         delta.h2d_calls > 0,
         "a new structure must upload its coefficients: {delta:?}"
     );
+}
+
+/// Purpose: each scalar template is uploaded by the first replay that reads
+/// it on a context, and never again: a mode switch pays once, not per call.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_mode_switch_uploads_its_templates_once_per_context() {
+    // A Single-only structure with inactive layouts: Overwrite zero-fills
+    // them (the one-element zero); `Axpby(2)` scales them, reading the zero
+    // template packed over the longest layout and the context `1`.
+    let mut ctx_engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    let mut executor = CudaTreeTransformExecutor::default();
+    let fixture = inactive_destination_layouts();
+    let structure = fixture.compile();
+    let source = fixture.source::<f64>();
+    let mut dst = CudaStorage::<f64>::upload(&ctx, &vec![0.5_f64; fixture.dst_len()]).unwrap();
+    let src = CudaStorage::<f64>::upload(&ctx, &source).unwrap();
+    let mut replay = |ctx: &mut CudaDenseContext, mode| {
+        let before = cuda_transfer_stats();
+        executor
+            .replay(
+                ctx,
+                &structure,
+                &fixture.dst_structure(),
+                &fixture.src_structure(),
+                &mut dst,
+                &src,
+                1.0,
+                mode,
+            )
+            .unwrap();
+        stats_delta(before, cuda_transfer_stats())
+    };
+    replay(&mut ctx, CudaTreeTransformDestination::Overwrite);
+    let switch = replay(&mut ctx, CudaTreeTransformDestination::Axpby(2.0));
+    assert_eq!(
+        (switch.h2d_calls, switch.device_allocs),
+        (2, 2),
+        "the first scaled replay uploads the zero template and the `1`: {switch:?}"
+    );
+    let warm = replay(&mut ctx, CudaTreeTransformDestination::Axpby(2.0));
+    assert_eq!(
+        (warm.h2d_calls, warm.d2h_calls, warm.device_allocs),
+        (0, 0, 0),
+        "{warm:?}"
+    );
+    let back = replay(&mut ctx, CudaTreeTransformDestination::Overwrite);
+    assert_eq!((back.h2d_calls, back.device_allocs), (0, 0), "{back:?}");
 }
 
 #[test]
@@ -641,40 +703,86 @@ fn a_dropped_structure_releases_its_cached_coefficients() {
     );
 }
 
+/// A payload value that a multiply by `1` would not necessarily transport:
+/// a NaN with a payload, signed zero, both infinities, subnormals of either
+/// precision and a plain value, paired so complex payloads mix them.
+fn special_payload<T: TestScalar>(index: usize) -> T {
+    const VALUES: [f64; 7] = [
+        f64::from_bits(0x7ff8_0000_dead_beef),
+        -0.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        1.0e-40,
+        f64::from_bits(1),
+        1.5,
+    ];
+    T::from_parts(VALUES[index % 7], VALUES[(index + 3) % 7])
+}
+
+/// Purpose: an unscaled, unconjugated overwriting move transports the payload
+/// bits unchanged in every payload dtype, as the host copy does, and is no
+/// contraction.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_coefficient_of_one_moves_f64_payloads_bitwise() {
-    // What: where the host copies bit-exactly, the device's multiply by the
-    // uploaded `1` is exact too, so the two agree to the last bit for finite
-    // f64 payloads. (Not a contract for other coefficients or for complex
-    // payloads: the device multiply can deviate from the host at +-inf.)
+fn unit_coefficient_moves_transport_payload_bits_exactly() {
+    fn check<T: DeviceScalar>(
+        ctx: &mut CudaDenseContext,
+        executor: &mut CudaTreeTransformExecutor,
+    ) {
+        // A conjugated complex read is not a copy (it contracts).
+        for fixture in unit_coefficient_fixtures()
+            .into_iter()
+            .filter(|fixture| !fixture.conjugate)
+        {
+            // Which source element lands on each destination element: the
+            // explicit-walk oracle over a 1-based index payload (0 = a zeroed
+            // inactive element).
+            let index: Vec<f64> = (1..=fixture.src_len()).map(|i| i as f64).collect();
+            let origin = fixture.expected(&index, &vec![0.0; fixture.dst_len()], true);
+            let source: Vec<T> = (0..fixture.src_len()).map(special_payload::<T>).collect();
+            let expected: Vec<T> = origin
+                .iter()
+                .map(|&from| {
+                    if from == 0.0 {
+                        T::from_parts(0.0, 0.0)
+                    } else {
+                        source[from as usize - 1]
+                    }
+                })
+                .collect();
+            let poisoned = vec![T::from_parts(f64::NAN, -7.0); fixture.dst_len()];
+            let before = cuda_transfer_stats();
+            let device = device_replay(ctx, executor, &fixture, &source, &poisoned, true);
+            let delta = stats_delta(before, cuda_transfer_stats());
+            let bits = |values: &[T]| {
+                values
+                    .iter()
+                    .map(|value| value.bit_pattern())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                bits(&device),
+                bits(&expected),
+                "{} / {}: bits",
+                fixture.name,
+                T::NAME
+            );
+            assert_eq!(
+                delta.gemm_calls,
+                0,
+                "{} / {}: {delta:?}",
+                fixture.name,
+                T::NAME
+            );
+        }
+    }
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
-    for fixture in unit_coefficient_fixtures() {
-        let source = fixture.source::<f64>();
-        let destination = vec![0.0_f64; fixture.dst_len()];
-        let device = device_replay(
-            &mut ctx,
-            &mut executor,
-            &fixture,
-            &source,
-            &destination,
-            true,
-        );
-        assert_eq!(
-            device,
-            host_replay(&fixture, &source, &destination, true),
-            "{} must match the host bitwise",
-            fixture.name
-        );
-        assert_eq!(
-            device,
-            fixture.expected(&source, &destination, true),
-            "{} must match the oracle bitwise",
-            fixture.name
-        );
-    }
+    check::<f32>(&mut ctx, &mut executor);
+    check::<f64>(&mut ctx, &mut executor);
+    check::<Complex32>(&mut ctx, &mut executor);
+    check::<Complex64>(&mut ctx, &mut executor);
 }
 
 #[test]
@@ -1071,8 +1179,8 @@ fn a_warm_recoupling_replay_transfers_nothing_and_reuses_the_workspace() {
     // Every GEMM job, pack, scatter, Single block and inactive destination
     // layout is a submission, on the cold replay as on the warm one.
     assert_eq!(
-        warm.gemm_calls,
-        stats_delta(before, cold).gemm_calls,
+        submissions(warm),
+        submissions(stats_delta(before, cold)),
         "submissions changed: {warm:?}"
     );
     assert_close(
@@ -1654,11 +1762,10 @@ fn a_nan_caller_scale_reproduces_the_hosts_nan_pattern() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_zero_scale_sizes_the_template_of_a_structure_with_no_zero_fill() {
-    // What: a structure whose destination layouts are all written sizes no zero
-    // template of its own, so the zero fills a zero scale writes over its
-    // written layouts are the only reason one exists. It must still be
-    // reserved — before the first submission — and the result must be the
-    // host's: zeros, NaN source included.
+    // What: a structure whose destination layouts are all written has no
+    // inactive-layout fill, so the zero fills a zero scale writes over its
+    // written layouts are the only reason the context zero exists. The result
+    // must be the host's: zeros, NaN source included.
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
@@ -1707,10 +1814,10 @@ fn a_zero_scale_sizes_the_template_of_a_structure_with_no_zero_fill() {
 #[ignore = "requires a real CUDA device"]
 fn a_warm_replay_is_transfer_free_for_every_caller_scale() {
     // What: the caller scale is an execution-time argument — it is in no cache
-    // key, and the zero fills a zero scale writes read the same context zero
-    // template the inactive-layout fills read. So a warm replay stays
-    // transfer-free and allocation-free for every scale including 0, and the
-    // prepared-structure count does not grow.
+    // key, and every route a scale selects reads a context operand that
+    // persists on the context once created. So after one replay of each route
+    // a replay stays transfer-free and allocation-free for every scale
+    // including 0, and the prepared-structure count does not grow.
     warm_scale_sweep::<f32>();
     warm_scale_sweep::<f64>();
 }
@@ -1754,11 +1861,13 @@ fn warm_scale_sweep<T: DeviceScalar>() {
             .unwrap();
     };
 
-    // Cold, and cold again with a zero scale: the first call uploads the
-    // coefficients and sizes the zero template, the second may grow that
-    // template to the largest written layout its zero fills cover.
+    // Cold, once per route: the unit scale uploads the coefficients (its moves
+    // are copies and in-place multiplies), the zero scale the one-element zero
+    // its fills read, and a non-unit scale the context `1` its scatters
+    // contract against.
     replay(&mut ctx, &mut executor, &mut dst, T::from_parts(1.0, 0.0));
     replay(&mut ctx, &mut executor, &mut dst, T::from_parts(0.0, 0.0));
+    replay(&mut ctx, &mut executor, &mut dst, T::from_parts(-1.0, 0.0));
     let structures = executor.prepared_structures();
     let workspace = executor.workspace_device_bytes();
     let before = cuda_transfer_stats();
@@ -1828,7 +1937,7 @@ fn a_zero_caller_scale_is_rejected_in_the_same_order() {
     let delta = stats_delta(before, cuda_transfer_stats());
     assert_eq!(delta.h2d_calls, 0, "a rejection uploaded: {delta:?}");
     assert_eq!(delta.device_allocs, 0, "a rejection allocated: {delta:?}");
-    assert_eq!(delta.gemm_calls, 0, "a rejection submitted: {delta:?}");
+    assert_eq!(submissions(delta), 0, "a rejection submitted: {delta:?}");
     assert_eq!(executor.prepared_structures(), 0);
 }
 
@@ -2048,6 +2157,10 @@ fn destination_scales_reuse_the_unscaled_structure_and_transfer_nothing_warm() {
     };
     replay(&mut ctx, &[]);
     replay(&mut ctx, &[]);
+    // The first scaled replay is the first whose scatters contract against
+    // the context `1` (unscaled ones are copies), so it uploads that one
+    // element; the replays after it transfer nothing.
+    replay(&mut ctx, &scales);
     let before = cuda_transfer_stats();
     replay(&mut ctx, &scales);
     replay(&mut ctx, &scales);

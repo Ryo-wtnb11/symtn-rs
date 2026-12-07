@@ -11,8 +11,8 @@
 //! the same plan and against eager device `contract`.
 //!
 //! The transfer and submission counters
-//! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls)`
-//! are held to the documented costs of `TensorMap::contract`,
+//! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
+//! elementwise_calls)` are held to the documented costs of `TensorMap::contract`,
 //! `TensorMap::contract_into`, `ContractPlan::execute` and
 //! `ContractPlan::execute_into`, not to counts recorded at a base revision.
 //!
@@ -35,8 +35,9 @@ use symtn::expert::cuda_transfer_stats;
 use symtn::typed::GradedSpace;
 use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
 
-/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls)`.
-type Counters = [u64; 6];
+/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
+/// elementwise_calls)`.
+type Counters = [u64; 7];
 
 fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
     let before = cuda_transfer_stats();
@@ -51,6 +52,7 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
             after.device_allocs - before.device_allocs,
             after.gemm_calls - before.gemm_calls,
             after.copy_calls - before.copy_calls,
+            after.elementwise_calls - before.elementwise_calls,
         ],
     )
 }
@@ -201,11 +203,14 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             submissions.push(((alpha_label, beta_label), counters[4..].to_vec()));
         }
     }
-    let at = |alpha: &str, beta: &str| {
+    // Submissions of every route: which primitive a move takes depends on
+    // alpha and beta (a copy or an in-place multiply where it overwrites
+    // unscaled, a contraction elsewhere), their number does not.
+    let at = |alpha: &str, beta: &str| -> u64 {
         submissions
             .iter()
             .find(|(labels, _)| *labels == (alpha, beta))
-            .map(|(_, counters)| counters.clone())
+            .map(|(_, counters)| counters.iter().sum())
             .unwrap()
     };
     let overwrite = at("1", "0");
@@ -215,12 +220,14 @@ fn eager<R: DeviceRule, D: DevicePayload>(
         "{name}: beta = 2 against beta = 0"
     );
     assert_eq!(at("0", "0 poisoned"), overwrite, "{name}: alpha = 0");
-    let [gemm, copy] = [0, 1].map(|index| (at("1", "1")[index], overwrite[index]));
-    assert_eq!(copy.0, copy.1, "{name}: beta = 1 copy_calls");
+    let accumulate = (at("1", "1"), overwrite);
     if UNREACHED_CORE_SECTORS.contains(&case.name) {
-        assert!(gemm.0 < gemm.1, "{name}: beta = 1 skips no move: {gemm:?}");
+        assert!(
+            accumulate.0 < accumulate.1,
+            "{name}: beta = 1 skips no move: {accumulate:?}"
+        );
     } else {
-        assert_eq!(gemm.0, gemm.1, "{name}: beta = 1 gemm_calls");
+        assert_eq!(accumulate.0, accumulate.1, "{name}: beta = 1 submissions");
     }
 }
 
@@ -319,7 +326,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
 ) {
     let spec = case.spec();
     let member_bytes = std::mem::size_of_val(case.host(engine).dense_data().unwrap()) as u64;
-    // Per call form, the `(gemm_calls, copy_calls)` of every call.
+    // Per call form, the counters of every call.
     let mut submissions: [Vec<Counters>; 3] = Default::default();
     let host_one =
         |pick: fn(&Case<R, D>) -> &TensorMap<R, D>| StackedTensorMap::pack(&[pick(case)]).unwrap();
