@@ -582,6 +582,10 @@ const CANDIDATES: [usize; 12] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
 /// One phase's movement model: its candidate time is the split's fork
 /// D_item(q) (none inline) plus the slowest leaf `phase(q)`, floored by the
 /// phase's traffic over the bandwidth of all the place's slots.
+///
+/// `grant` and `time` are valid only at `budget == place.budget()`: `phase`
+/// prices each leaf at the budget its builder ([`width_with`]) captured,
+/// while the roof reads the budget each method is given.
 pub(super) struct MovementPhase<P, D, B> {
     jobs: usize,
     traffic: f64,

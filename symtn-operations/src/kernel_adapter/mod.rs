@@ -17,9 +17,11 @@ mod fused_layout;
 pub(crate) mod movement;
 #[cfg(test)]
 pub(crate) mod observed;
+mod strided_copy;
 
 pub use self::adapter::*;
 pub use self::fused_layout::*;
+pub(crate) use self::strided_copy::StridedCopy;
 
 #[cfg(test)]
 mod tests;
