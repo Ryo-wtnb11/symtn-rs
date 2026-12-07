@@ -96,13 +96,12 @@ fn filled_destination<R: DeviceRule, D: DevicePayload>(
 }
 
 /// Eager device `contract` and an alpha/beta grid of `contract_into`, each
-/// bit-equal to the Host call, within the documented costs. An eager call
-/// builds its device state per call (transform coefficients and scalar
-/// templates are uploaded by every call; only a prepared workspace keeps
-/// them), so a repeated call costs exactly what the first one did, every
-/// upload is a fresh allocation and nothing is downloaded. A `contract`
-/// uploads at least its zeroed output; on a core route that is all it
-/// uploads, and a warm core `contract_into` transfers nothing. Submissions do not
+/// bit-equal to the Host call, within the documented costs. The engine keeps
+/// an eager call's device state (transform coefficients, scalar templates,
+/// transform workspaces and contraction scratch) for its later calls, so a
+/// repeated `contract` uploads only its zeroed output and submits what the
+/// first one did; every upload is a fresh allocation and nothing is
+/// downloaded. A warm core `contract_into` transfers nothing. Submissions do not
 /// depend on alpha or on beta, except that at `beta = 1` a core route skips
 /// the region moves that write `beta * destination` into the coupled sectors
 /// no GEMM reaches ([`UNREACHED_CORE_SECTORS`]).
@@ -129,22 +128,17 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     );
     let (_, warm) = delta(|| lhs.contract(cuda, &rhs, &spec).unwrap());
     assert_eq!(
-        warm, cold,
-        "{name} contract: a repeated eager call costs the first"
+        warm[4..],
+        cold[4..],
+        "{name} contract: a repeated eager call submits what the first did"
     );
-    if family == "core" {
-        assert_eq!(
-            warm[..4],
-            [1, output_bytes, 0, 1],
-            "{name} contract warm: (h2d_calls, h2d_bytes, d2h_calls, device_allocs)"
-        );
-    } else {
-        assert!(
-            warm[1] >= output_bytes,
-            "{name} contract uploads its output"
-        );
-        assert_eq!([warm[2], warm[0]], [0, warm[3]], "{name} contract warm");
-    }
+    assert_eq!([cold[2], cold[0]], [0, cold[3]], "{name} contract cold");
+    assert_eq!(
+        warm[..4],
+        [1, output_bytes, 0, 1],
+        "{name} contract warm uploads only its output: \
+         (h2d_calls, h2d_bytes, d2h_calls, device_allocs)"
+    );
     let mut submissions = Vec::new();
     let filled = filled_destination(engine, runtime, case);
     let poisoned = poisoned_destination(engine, case);
@@ -191,8 +185,10 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                 destination.to_host(cuda).unwrap().dense_data().unwrap(),
                 expected.dense_data().unwrap(),
             );
-            // Eager per-call device state: only a warm core call (after the
-            // grid's first `contract_into` of this structure) uploads nothing.
+            // A warm core call (after the grid's first `contract_into` of
+            // this structure) uploads nothing. A non-core call may still grow
+            // an engine-kept template or scratch for a new alpha or beta, as a
+            // fresh allocation.
             if family == "core" {
                 if !submissions.is_empty() {
                     assert_eq!(counters[..4], [0; 4], "{what}: a warm call transfers");

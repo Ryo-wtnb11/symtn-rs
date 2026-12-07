@@ -149,15 +149,23 @@ pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::prepare_scaled
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::retained_bytes(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::scaled_coefficients<D: symtn_operations::RecouplingCoefficientAction<f64>>(&self) -> alloc::vec::Vec<D>
 pub fn symtn_operations::cuda_transform::CudaSingleMemberRegions::zeros(&self) -> &[symtn_dense::cuda_region::CudaRegion]
+pub struct symtn_operations::cuda_transform::CudaTransformWorkspace
+impl symtn_operations::cuda_transform::CudaTransformWorkspace
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::device_bytes(&self) -> usize
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::host_bytes(&self) -> usize
+impl core::default::Default for symtn_operations::cuda_transform::CudaTransformWorkspace
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::default() -> symtn_operations::cuda_transform::CudaTransformWorkspace
 pub struct symtn_operations::cuda_transform::CudaTreeTransformExecutor
 impl symtn_operations::cuda_transform::CudaTreeTransformExecutor
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::clear(&mut self)
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::executor_device_bytes(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::new(usize) -> Self
+pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::prepared_host_bytes(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::prepared_structures(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::replay<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut symtn_operations::cuda::CudaStorage<D>, &symtn_operations::cuda::CudaStorage<D>, D, symtn_operations::cuda_transform::CudaTreeTransformDestination<D>) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + core::cmp::PartialEq + 'static, C: core::marker::Copy
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::replay_with_destination_scales<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut symtn_operations::cuda::CudaStorage<D>, &symtn_operations::cuda::CudaStorage<D>, D, symtn_operations::cuda_transform::CudaTreeTransformDestination<D>, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + core::cmp::PartialEq + 'static, C: core::marker::Copy
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::retained_device_bytes(&self, &symtn_dense::cuda_adapter::context::CudaDenseContext<'_>) -> usize
+pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::swap_workspace(&mut self, &mut symtn_operations::cuda_transform::CudaTransformWorkspace)
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::with_structure_entries(usize, usize) -> Self
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::workspace_device_bytes(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_transform::CudaTreeTransformExecutor
@@ -1039,15 +1047,23 @@ impl core::fmt::Debug for symtn_operations::CheckedBlockPasses
 pub fn symtn_operations::CheckedBlockPasses::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_operations::CheckedBlockPasses
 impl core::marker::StructuralPartialEq for symtn_operations::CheckedBlockPasses
+pub struct symtn_operations::CudaTransformWorkspace
+impl symtn_operations::cuda_transform::CudaTransformWorkspace
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::device_bytes(&self) -> usize
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::host_bytes(&self) -> usize
+impl core::default::Default for symtn_operations::cuda_transform::CudaTransformWorkspace
+pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::default() -> symtn_operations::cuda_transform::CudaTransformWorkspace
 pub struct symtn_operations::CudaTreeTransformExecutor
 impl symtn_operations::cuda_transform::CudaTreeTransformExecutor
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::clear(&mut self)
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::executor_device_bytes(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::new(usize) -> Self
+pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::prepared_host_bytes(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::prepared_structures(&self) -> usize
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::replay<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut symtn_operations::cuda::CudaStorage<D>, &symtn_operations::cuda::CudaStorage<D>, D, symtn_operations::cuda_transform::CudaTreeTransformDestination<D>) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + core::cmp::PartialEq + 'static, C: core::marker::Copy
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::replay_with_destination_scales<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut symtn_operations::cuda::CudaStorage<D>, &symtn_operations::cuda::CudaStorage<D>, D, symtn_operations::cuda_transform::CudaTreeTransformDestination<D>, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + core::cmp::PartialEq + 'static, C: core::marker::Copy
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::retained_device_bytes(&self, &symtn_dense::cuda_adapter::context::CudaDenseContext<'_>) -> usize
+pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::swap_workspace(&mut self, &mut symtn_operations::cuda_transform::CudaTransformWorkspace)
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::with_structure_entries(usize, usize) -> Self
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::workspace_device_bytes(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_transform::CudaTreeTransformExecutor

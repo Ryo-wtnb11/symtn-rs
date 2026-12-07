@@ -1,9 +1,11 @@
-//! One value per payload type kept in the caller's CPU engine between calls:
-//! entries of the engine's extension store (`ExecutionEngine::take_extension_caches`),
-//! under the store's own entry and retained-byte limits.
+//! One value per payload type kept in the caller's CPU or CUDA engine between
+//! calls: entries of the engine's extension store
+//! (`ExecutionEngine::take_extension_caches`), under the store's own entry and
+//! retained-byte limits.
 //!
 //! Internal and unstable despite being public for sibling crates, which keep
-//! eager Host contraction scratch and movement calibration here.
+//! eager Host contraction scratch, movement calibration and (under `cuda`)
+//! eager device state here.
 //!
 //! The store is reachable only by taking it out of the engine and restoring
 //! it. Every access runs inside one transaction that restores the store on
@@ -18,7 +20,8 @@
 //! dynamic reporter while it inserts, and offers no insertion that skips its
 //! own eviction.
 //!
-//! Without a CPU engine, or without the `tenferro` feature, nothing is kept:
+//! On any other engine (a CUDA engine without the `cuda` feature, a custom
+//! engine), or without the `tenferro` feature, nothing is kept:
 //! [`checkout`] finds nothing, [`checkin`] drops the value, [`retained_bytes`]
 //! is 0 and [`clear`] does nothing.
 
@@ -36,6 +39,9 @@ mod store {
         ExecutionEngine, ExtensionCacheKey, ExtensionCacheSelector, ExtensionCacheStore,
     };
     use tenferro_tensor::Engine;
+
+    #[cfg(feature = "cuda")]
+    use tenferro_gpu::cuda::raw::with_cuda_engine;
 
     const FAMILY: &str = "symtn.host-scratch.v1";
     const SELECTOR: ExtensionCacheSelector = ExtensionCacheSelector::Family { family_id: FAMILY };
@@ -63,34 +69,47 @@ mod store {
     }
 
     /// The engine's store, out of the engine until drop.
-    struct StoreTxn<'e> {
-        cpu: &'e mut CpuEngine,
+    struct StoreTxn<'e, E: ExecutionEngine> {
+        engine: &'e mut E,
         store: Option<ExtensionCacheStore>,
     }
 
-    impl Drop for StoreTxn<'_> {
+    impl<E: ExecutionEngine> Drop for StoreTxn<'_, E> {
         fn drop(&mut self) {
             if let Some(store) = self.store.take() {
-                self.cpu.restore_extension_caches(store);
+                self.engine.restore_extension_caches(store);
             }
         }
     }
 
-    /// Runs `f` on the CPU engine's extension store; `None` on any other
-    /// engine.
+    fn lend<E: ExecutionEngine, R>(
+        engine: &mut E,
+        f: Option<impl FnOnce(&mut ExtensionCacheStore) -> R>,
+    ) -> Option<R> {
+        let f = f?;
+        let store = engine.take_extension_caches();
+        let mut txn = StoreTxn {
+            engine,
+            store: Some(store),
+        };
+        txn.store.as_mut().map(f)
+    }
+
+    /// Runs `f` on the CPU or CUDA engine's extension store; `None` on any
+    /// other engine.
     pub(super) fn with_store<R>(
         engine: &mut dyn Engine,
         f: impl FnOnce(&mut ExtensionCacheStore) -> R,
     ) -> Option<R> {
-        with_cpu_engine(engine, |cpu| {
-            let store = cpu.take_extension_caches();
-            let mut txn = StoreTxn {
-                cpu,
-                store: Some(store),
-            };
-            txn.store.as_mut().map(f)
-        })
-        .flatten()
+        let mut f = Some(f);
+        if let Some(result) = with_cpu_engine(engine, |cpu: &mut CpuEngine| lend(cpu, f.take())) {
+            return result;
+        }
+        #[cfg(feature = "cuda")]
+        if let Some(result) = with_cuda_engine(engine, |cuda| lend(cuda, f.take())) {
+            return result;
+        }
+        None
     }
 
     pub(super) fn checkout<T: Send + 'static>(store: &mut ExtensionCacheStore) -> Option<T> {

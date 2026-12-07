@@ -39,12 +39,13 @@ where
     /// A factor-1 block is a bit-exact copy, as on Host; under a factor -1 an
     /// infinite *complex* entry can gain a NaN component through the device
     /// multiply (the deviation `cuda_region_axpby` discloses); `f64` and
-    /// every finite payload are exact. No θ table is uploaded. An eager call
-    /// keeps no device state between calls, so every call transfers the zero
-    /// output initialisation (one H2D of the output bytes) and, when some
-    /// block's factor is not 1, the region's one-element `1` template (one H2D
-    /// of one element): at most two H2D and two device allocations, no
-    /// download, and one strided move per non-empty block. Residual: a whole-buffer bitwise device copy followed
+    /// every finite payload are exact. No θ table is uploaded. Every call
+    /// transfers the zero output initialisation (one H2D of the output bytes);
+    /// when some block's factor is not 1, the first call on an engine also
+    /// uploads the region's one-element `1` template (one H2D of one element),
+    /// which the engine keeps ([`crate::scratch`]): at most two H2D and two
+    /// device allocations, no download, and one strided move per non-empty
+    /// block. Residual: a whole-buffer bitwise device copy followed
     /// by in-place per-block scaling would submit fewer kernels, but Tenferro
     /// has no in-place strided scale (`cuda_region_axpby` cannot alias its
     /// source and destination), so it is not expressible.

@@ -254,11 +254,13 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     // `$arithmetic` is `(zero uploads, kernels)`. The thread's transfer
     // counters pin that the output's zero initialization and, when a kernel
     // runs, the call's one-element `1` operand are the only uploads: no
-    // coefficient is uploaded and nothing is downloaded. The `1` is
-    // per call because an eager operation's CUDA context is (it was once per
-    // Runtime); the output upload is the eager owned-output cost.
+    // coefficient is uploaded and nothing is downloaded. The engine keeps
+    // the `1` between calls, so each window trims it first and the `1` is
+    // uploaded on first need; the output upload is the eager owned-output
+    // cost.
     macro_rules! observed_arithmetic {
         ($expression:expr, $arithmetic:expr, $reduction:expr) => {{
+            crate::scratch::trim(cuda);
             let recording = probe::record();
             let before = symtn_dense::cuda_transfer_stats();
             let result = $expression;
@@ -352,9 +354,8 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         assert!((device - host).abs() <= 1e-12 * (1.0 + host.abs()));
     }
     // A warm lazy-source `axpby_into` reads the parent in place: no
-    // download and no payload upload. An eager `*_into` has no workspace to
-    // keep its call's one-element `1` operand in, so that one element is
-    // uploaded (and allocated) per call.
+    // download and no payload upload. The engine keeps the one-element `1`
+    // operand the first call uploaded, so a warm `*_into` transfers nothing.
     let mut destination = mixed;
     lazy_device
         .axpby_into(cuda, Dest::scaled(&mut destination, 2.0, 0.0))
@@ -364,10 +365,15 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         .axpby_into(cuda, Dest::scaled(&mut destination, -1.5, 0.5))
         .unwrap();
     let after = symtn_dense::cuda_transfer_stats();
-    assert_eq!(after.h2d_calls - before.h2d_calls, 1);
-    assert_eq!(after.h2d_bytes - before.h2d_bytes, 8);
+    assert_eq!(
+        (
+            after.h2d_calls - before.h2d_calls,
+            after.h2d_bytes - before.h2d_bytes,
+            after.device_allocs - before.device_allocs,
+        ),
+        (0, 0, 0)
+    );
     assert_eq!(after.d2h_calls, before.d2h_calls);
-    assert_eq!(after.device_allocs - before.device_allocs, 1);
 
     assert!(matches!(
         lazy_device.inner(cuda, &lazy_device),

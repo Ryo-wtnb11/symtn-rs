@@ -59,6 +59,28 @@ impl CudaContractScratch {
             .fold(0usize, |total, entry| total.saturating_add(entry.bytes))
     }
 
+    /// Host bytes the scratch keeps: the entry list, each entry's boxed
+    /// buffer handles, and the zero-region list with its regions' heap.
+    pub fn host_bytes(&self) -> usize {
+        let entries = self
+            .entries
+            .capacity()
+            .saturating_mul(size_of::<ScratchEntry>())
+            .saturating_add(
+                self.entries
+                    .len()
+                    .saturating_mul(size_of::<ScratchBuffers<f64>>()),
+            );
+        self.zero_regions.iter().fold(
+            entries.saturating_add(
+                self.zero_regions
+                    .capacity()
+                    .saturating_mul(size_of::<CudaRegion>()),
+            ),
+            |total, region| total.saturating_add(region.retained_heap_bytes()),
+        )
+    }
+
     /// Releases every scratch buffer. A memory decision, never a correctness
     /// one: the next contraction grows what it needs again.
     pub fn clear(&mut self) {

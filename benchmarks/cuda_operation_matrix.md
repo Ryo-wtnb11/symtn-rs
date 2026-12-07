@@ -28,10 +28,10 @@ Mirrors `benchmarks/operation_matrix.md`:
   cuSOLVER/cuBLAS handles, `CudaDenseContext::warm_up`), so `cold` does not
   contain that one-time handle initialization. What a `cold`
   cell carries beyond the warm cost is CubeCL's NVRTC compile of each kernel
-  family it first touches, the cuTENSOR plan for its shape, and the call's
-  device execution scratch (tree-transform coefficient uploads and
-  workspaces), which is invocation-local and so is also paid by every `warm`
-  call. The dated record
+  family it first touches, the cuTENSOR plan for its shape, and the first
+  call's eager device state (tree-transform coefficient uploads, workspaces,
+  contraction scratch and scalar templates), which the engine keeps
+  (`symtn::scratch`), so a `warm` call does not pay it again. The dated record
   `cuda-baseline-2026-09-20.md` predates the warm-up and includes the
   initialization in every `cold` cell.
 - `first_after_setup`: used instead of `cold` for the two transfer rows, whose

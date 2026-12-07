@@ -161,6 +161,7 @@ pub struct symtn_tensors::CudaContractScratch
 impl symtn_tensors::CudaContractScratch
 pub fn symtn_tensors::CudaContractScratch::clear(&mut self)
 pub fn symtn_tensors::CudaContractScratch::device_bytes(&self) -> usize
+pub fn symtn_tensors::CudaContractScratch::host_bytes(&self) -> usize
 impl core::default::Default for symtn_tensors::CudaContractScratch
 pub fn symtn_tensors::CudaContractScratch::default() -> symtn_tensors::CudaContractScratch
 pub struct symtn_tensors::DynamicFusionMapSpace
