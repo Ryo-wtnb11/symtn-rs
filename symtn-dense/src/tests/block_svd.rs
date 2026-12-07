@@ -628,10 +628,18 @@ fn allocation(threads: usize, policy: BatchPolicy, work: &[f64]) -> (Vec<usize>,
                 .collect();
             let mean = work.iter().sum::<f64>() / work.len() as f64;
             let mut tables = LaneTables::default();
-            let grant = Some(|_, _, _| 1);
+            let grant = |_, _, _| 1;
             let cache = lanes::LaneAllocationCache::new(StructureCacheKind::LaneAllocations, 0);
             let key = (OpKind::Factorization, |_| [0; 4]);
-            lanes::allocate(exec, &times, key, mean, grant, &cache, &mut tables);
+            lanes::allocate(
+                exec,
+                &times,
+                key,
+                mean,
+                Some(super::per_width(&grant)),
+                &cache,
+                &mut tables,
+            );
             let placement = tables.placement();
             let shares = (0..placement.lanes()).map(|l| placement.share(l)).collect();
             let decision = exec.batch_decision(&tcontract_exec::BatchQuery::new(work.len(), mean));

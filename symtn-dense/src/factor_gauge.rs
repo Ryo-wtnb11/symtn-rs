@@ -170,9 +170,13 @@ impl Sweep<'_, '_> {
         match self {
             #[cfg(feature = "tenferro")]
             Sweep::Team(exec) => {
+                use crate::cost::{CostModel, Place};
                 let work = entries as f64 * T::MULTIPLIES;
                 let model = &exec.batch_policy().model;
-                let width = exec.width_for(crate::cost::work_model_ns(model, work), 1);
+                let sweep = GaugeSweep {
+                    ns: crate::cost::work_model_ns(model, work),
+                };
+                let width = sweep.grant(Place::Exec(exec), exec.budget())[0];
                 #[cfg(test)]
                 crate::probe::decision(|| {
                     format!(
@@ -208,6 +212,36 @@ impl Sweep<'_, '_> {
                 f(indices, part)
             }
         }
+    }
+}
+
+/// One gauge sweep of `ns` serial nanoseconds under the engine's work model,
+/// priced by its lane token's width rule.
+#[cfg(feature = "tenferro")]
+struct GaugeSweep {
+    ns: f64,
+}
+
+#[cfg(feature = "tenferro")]
+impl crate::cost::CostModel for GaugeSweep {
+    type Time = std::time::Duration;
+
+    /// The token's `width_for` over the sweep's time, one section, on its
+    /// own lane context at that context's budget; one worker elsewhere.
+    ///
+    /// Why not `width_for_within(budget, ..)`, which takes any budget:
+    /// threadteam prices `width_for` by the token's section cost and
+    /// `width_for_within` by its dispatch row, which may differ, and the
+    /// sweep has always taken the former.
+    fn grant(&self, place: crate::cost::Place<'_>, budget: usize) -> crate::cost::Grant {
+        crate::cost::single(match place.exec() {
+            Some(exec) if budget == exec.budget() => exec.width_for(self.ns, 1),
+            _ => 1,
+        })
+    }
+
+    fn time(&self, place: crate::cost::Place<'_>, grant: crate::cost::Grant) -> Self::Time {
+        crate::cost::item_time(place, crate::cost::estimate(self.ns), grant[0])
     }
 }
 

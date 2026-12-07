@@ -23,8 +23,9 @@
 //! The baseline is `L0` lanes of equal shares of S (the remainder one slot
 //! each to the lowest lanes), jobs largest serial time first on the lane of
 //! least accumulated serial time, then fewest jobs, then lowest index.
-//! Under Auto, given a job model (`JobModel`: the widths a job's stages'
-//! providers take on a lane of `w` slots and its modeled time there), the
+//! Under Auto, given a job model (a `cost::CostModel` per job: the widths a
+//! job's stages' providers take on a lane of `w` slots and its modeled time
+//! there), the
 //! baseline is scored, then an equal-share placement for every lane count
 //! from `L0` down to one, and two large-job reservations on uneven lanes
 //! (each discarded when more than `L0` of its lanes hold jobs), all under
@@ -82,7 +83,7 @@ pub use tcontract_exec::{BatchPolicy, Exec};
 use tcontract_exec::{BatchQuery, BatchStrategy};
 use tenferro_cpu::threadteam;
 
-use crate::cost::{item_time, single, Grant, Place, STAGES};
+use crate::cost::{CostModel, Grant, Place, STAGES};
 
 mod placement;
 mod runner;
@@ -100,48 +101,6 @@ pub use runner::{
 /// context and its op's kind: jobs with equal keys and equal serial times get
 /// equal stage widths and equal item times at every width.
 pub(crate) type GrantKey = [u64; 4];
-
-/// The placement's model of each job: the widths its stages' providers take
-/// on a lane, and its modeled time there. A single-stage closure
-/// `grant(j, serial, w) -> width` is a model whose time is [`item_time`]'s.
-pub(crate) trait JobModel {
-    /// The stage widths job `j` of serial time `serial` takes on a lane of
-    /// `width` reserved slots. The placement assumes a stage's width never
-    /// grows as the lane narrows; a provider's answer (a GEMM plan's
-    /// `Plan::execution_width`) does not promise it, and none is known to
-    /// break it.
-    fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant;
-
-    /// [`grant`](Self::grant) at every lane width: `row[w - 1]` is job `j`'s
-    /// stage widths on a lane of `w` slots, for each `w` in `1..=row.len()`;
-    /// `scratch` is the caller's reusable buffer. One query per width unless
-    /// the model fills the row from width profiles (see `factor::grant_row`).
-    fn grant_row(
-        &self,
-        j: usize,
-        serial: Duration,
-        row: &mut [Grant],
-        _scratch: &mut Vec<NonZeroUsize>,
-    ) {
-        for (width, cell) in (1..).zip(row) {
-            *cell = self.grant(j, serial, width);
-        }
-    }
-
-    /// Job `j`'s modeled time on a lane of `exec` where its stages take
-    /// `grant`: its serial time `serial` when every stage takes one slot.
-    fn item(&self, exec: &Exec<'_>, j: usize, serial: Duration, grant: Grant) -> Duration;
-}
-
-impl<F: Fn(usize, Duration, usize) -> usize> JobModel for F {
-    fn grant(&self, j: usize, serial: Duration, width: usize) -> Grant {
-        single(self(j, serial, width))
-    }
-
-    fn item(&self, exec: &Exec<'_>, _: usize, serial: Duration, grant: Grant) -> Duration {
-        item_time(Place::Exec(exec), serial, grant[0])
-    }
-}
 
 /// A placed batch: lanes of nonzero shares summing to at most the budget,
 /// every job in exactly one lane, each lane's jobs ascending.

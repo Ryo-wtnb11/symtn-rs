@@ -1,7 +1,8 @@
 //! What symtn's width and time decisions share: the [`Place`] work is priced
-//! on, a provider's nanosecond estimate as a [`Duration`], the engine work
-//! model's serial time, a job's modeled time at a granted width, and the
-//! stage widths ([`Grant`]) a job's model reports.
+//! on, the [`CostModel`] each site's model implements, a provider's
+//! nanosecond estimate as a [`Duration`], the engine work model's serial
+//! time, a job's modeled time at a granted width, and the stage widths
+//! ([`Grant`]) a job's model reports.
 //!
 //! Each site keeps its own model and its own decision procedure (the lane
 //! placement, the movement width, the copy gate); this module holds only
@@ -47,7 +48,7 @@ pub enum Place<'a> {
     },
 }
 
-impl Place<'_> {
+impl<'a> Place<'a> {
     /// The place a token of `cpu`'s team would have.
     pub fn engine(cpu: &CpuEngine) -> Place<'static> {
         Place::Engine {
@@ -55,6 +56,16 @@ impl Place<'_> {
             team: cpu.has_team(),
             strategy: cpu.batch_policy().strategy,
             row: *cpu.dispatch_costs(),
+        }
+    }
+
+    /// The lane or region context, for a model whose width is a provider's
+    /// own query on it (a GEMM plan's, a factorization's); `None` on a bare
+    /// token or an engine view.
+    pub fn exec(&self) -> Option<&'a Exec<'a>> {
+        match *self {
+            Place::Exec(exec) => Some(exec),
+            Place::Token(_) | Place::Engine { .. } => None,
         }
     }
 
@@ -131,6 +142,38 @@ pub fn single(width: usize) -> Grant {
     let mut grant = [1; STAGES];
     grant[0] = width;
     grant
+}
+
+/// One unit of work's model on a [`Place`]: the widths its stages take there
+/// and its time at those widths. Each implementation is one owner's model (a
+/// block kernel's provider, the gauge sweep's width rule); the decision that
+/// reads it (the lane placement's search, the sweep's split) stays with its
+/// caller. Implementations are small views built per query, dispatched
+/// statically.
+pub trait CostModel {
+    /// The model's own time unit. Why per model rather than one unit: the
+    /// lane placement scores integer [`Duration`]s and the movement width
+    /// `f64` nanoseconds, and converting either changes its decisions.
+    type Time: Copy + PartialOrd;
+
+    /// The widths the work's stages take when offered `budget` slots of
+    /// `place`: the owning provider's own decision, or a composition of its
+    /// public ones.
+    fn grant(&self, place: Place<'_>, budget: usize) -> Grant;
+
+    /// [`grant`](Self::grant) at every budget: `row[b - 1]` is the grant at
+    /// `b` slots, for each `b` in `1..=row.len()`; `scratch` is the caller's
+    /// reusable buffer. One query per budget unless the model fills the row
+    /// from width profiles (see `factor::grant_row`).
+    fn grant_row(&self, place: Place<'_>, row: &mut [Grant], _scratch: &mut Vec<NonZeroUsize>) {
+        for (budget, cell) in (1..).zip(row) {
+            *cell = self.grant(place, budget);
+        }
+    }
+
+    /// The time on `place` when the stages take `grant`, dispatch included;
+    /// at one slot per stage it is the serial time.
+    fn time(&self, place: Place<'_>, grant: Grant) -> Self::Time;
 }
 
 /// A nanosecond estimate as the dependency normalizes it (`tcontract-exec`
