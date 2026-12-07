@@ -29,6 +29,8 @@ jobs:
         run: |
           git -C symtn log -1 --format='symtn %H'
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: symtn
@@ -37,17 +39,27 @@ jobs:
       - uses: ./symtn/.github/actions/cargo-build-script-cache
         with:
           key: test-macos
+      # The Linux lint job cannot see the `aarch64`+`apple` cfg paths; mirror
+      # its two clippy passes here. Tests run even when this step fails.
+      - name: clippy
+        run: |
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo clippy --locked --workspace -- -D warnings
+        working-directory: symtn
       # Serial targets guard every test; integration targets contain only tests
       # that neither observe nor reset global state and retain default concurrency.
       # `--test '*'` selects integration targets only, so the lib runs once.
       - name: Run symtn-tensors tests with isolated cache snapshots
+        if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p symtn-tensors --lib -- --test-threads=1
           cargo test --locked -p symtn-tensors --test '*'
         working-directory: symtn
       - name: Run remaining workspace tests
+        if: ${{ !cancelled() }}
         run: cargo test --locked --workspace --exclude symtn-tensors --tests
         working-directory: symtn
       - name: Run workspace doctests
+        if: ${{ !cancelled() }}
         run: cargo test --locked --workspace --doc
         working-directory: symtn
