@@ -459,15 +459,4 @@ impl WideScalar for Complex32 {
 }
 
 #[cfg(test)]
-mod zero_bytes_bound_tests {
-    use super::{DenseBlockScalar, RecouplingCoefficientAction};
-    use crate::{DenseTreeTransformOperations, TreeTransformBackend};
-
-    // What: the base payload bounds alone still imply the recoupling scalar
-    // a tree-transform backend needs; this must compile.
-    #[allow(dead_code)]
-    fn replay_backend<D: DenseBlockScalar + RecouplingCoefficientAction<D>>(
-    ) -> impl TreeTransformBackend<D, D> {
-        DenseTreeTransformOperations::default()
-    }
-}
+mod zero_bytes_bound_tests;
