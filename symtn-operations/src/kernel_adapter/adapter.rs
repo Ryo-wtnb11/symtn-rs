@@ -6,7 +6,6 @@ use strided_kernel::UpdatePlan;
 
 pub(crate) mod sealed {
     use super::*;
-    use strided_kernel::execution;
 
     /// The smallest paying element count of one token shape, found at most
     /// once per call and token shape on one thread.
@@ -104,11 +103,10 @@ pub(crate) mod sealed {
             #[cfg(test)]
             gate_counts::add(self.watched, |counts| counts.scans += 1);
             let (cheapest, _) = Self::cheapest(exec)?;
-            let class = execution::KernelClass::Copy;
             let pays = |elements: usize| {
                 #[cfg(test)]
                 gate_counts::add(self.watched, |counts| counts.pays += 1);
-                exec.pays(class.estimate(elements), 1, cheapest)
+                StridedCopy::new(elements).pays_on(exec, cheapest)
             };
             if !pays(bound) {
                 return None;
@@ -181,8 +179,7 @@ pub(crate) mod sealed {
                 Some(min) if elements >= min => {
                     #[cfg(test)]
                     gate_counts::add(self.watched, |counts| counts.widths += 1);
-                    execution::parallel_width(exec, execution::KernelClass::Copy, elements).get()
-                        > 1
+                    StridedCopy::new(elements).width(exec).get() > 1
                 }
                 _ => false,
             };
@@ -296,11 +293,11 @@ pub(crate) mod sealed {
         /// The same cheapest-width Copy admission used by LeafGate's scan.
         #[cfg(feature = "tenferro")]
         pub(crate) fn admits(&self, budget: usize, elements: usize) -> bool {
-            let estimate = execution::KernelClass::Copy.estimate(elements);
-            let admits = !estimate.is_zero()
+            let copy = StridedCopy::new(elements);
+            let admits = !copy.serial().is_zero()
                 && self
                     .slot(budget)
-                    .is_some_and(|(cost, _)| tenferro_cpu::threadteam::pays_at(estimate, 1, *cost));
+                    .is_some_and(|(cost, _)| copy.pays_at_cost(*cost));
             #[cfg(test)]
             crate::probe::decision(|| {
                 format!("gate_admits budget={budget} elements={elements} admits={admits}")
@@ -329,13 +326,8 @@ pub(crate) mod sealed {
         #[cfg(feature = "tenferro")]
         pub(crate) fn widens(&self) -> bool {
             let widens = self.budgets.len().checked_sub(1).is_some_and(|root| {
-                self.slot(root).is_some_and(|(cost, _)| {
-                    tenferro_cpu::threadteam::pays_at(
-                        execution::KernelClass::Copy.estimate(self.bound),
-                        1,
-                        *cost,
-                    )
-                })
+                self.slot(root)
+                    .is_some_and(|(cost, _)| StridedCopy::new(self.bound).pays_at_cost(*cost))
             });
             #[cfg(test)]
             crate::probe::decision(|| {

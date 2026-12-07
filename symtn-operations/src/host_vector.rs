@@ -16,7 +16,6 @@ use core::mem::MaybeUninit;
 use core::num::NonZeroUsize;
 use std::ops::Range;
 
-use strided_kernel::execution::{parallel_width, KernelClass};
 use strided_kernel::{
     replay_map_raw_fused, replay_map_raw_uninit_fused, RawStridedMut, RawStridedRef,
 };
@@ -30,7 +29,7 @@ use crate::OperationError;
 /// one-section `Copy` rule (the rule its replay applies), capped at `n` so
 /// every chunk is nonempty.
 fn width(exec: &Exec<'_>, n: usize) -> NonZeroUsize {
-    let width = parallel_width(exec, KernelClass::Copy, n);
+    let width = crate::kernel_adapter::StridedCopy::new(n).width(exec);
     let width = NonZeroUsize::new(width.get().min(n)).unwrap_or(NonZeroUsize::MIN);
     #[cfg(test)]
     crate::probe::decision(|| {

@@ -179,23 +179,15 @@ pub fn vector_region<R>(
 fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
     #[cfg(feature = "tenferro")]
     {
-        use core::num::NonZeroUsize;
-        use tenferro_cpu::threadteam::{pays_at, width_for_by, DispatchKind};
+        use symtn_dense::cost::{CostModel, Place};
         let forks = tenferro_cpu::with_cpu_engine(engine, |cpu| {
-            let Some(budget) = NonZeroUsize::new(cpu.num_threads()) else {
-                return false;
-            };
-            if !cpu.has_team() || budget.get() < 2 || elements < 2 {
-                return false;
-            }
-            let costs = cpu.dispatch_costs();
-            let estimate = strided_kernel::execution::KernelClass::Copy.estimate(elements);
-            if !pays_at(estimate, 1, costs.min_cost(DispatchKind::Team)) {
+            // Why ahead of the model: an engine that cannot fork answers
+            // without copying its dispatch row into a place.
+            if elements < 2 || cpu.num_threads() < 2 || !cpu.has_team() {
                 return false;
             }
-            let place = symtn_dense::cost::Place::engine(cpu);
-            width_for_by(estimate, 1, budget, |k| place.dispatch(k))
-                .get()
+            let place = Place::engine(cpu);
+            crate::kernel_adapter::StridedCopy::new(elements).grant(place, place.budget())[0]
                 .min(elements)
                 >= 2
         })

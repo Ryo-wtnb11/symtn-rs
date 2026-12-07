@@ -150,7 +150,11 @@ public width rule for a factorization), and the placement's search stays
 in the lanes. The movement width below is a `CostModel` of the same
 interface: its grant is the candidate argmin over its `f64` phase time,
 while the forced policy and the uncalibrated fallback are answered before a
-phase is priced. A block's model is a provider query on its lane context, so
+phase is priced. Strided copies are priced by one model too, Strided's
+flat `Copy` rule (`StridedCopy`): the leaf gate and its prepared keys, the
+vector operations' width and their engine-side fork decision, and the
+layout table's plan retention all read it, while the gate's rejection,
+search and memo stay in the gate. A block's model is a provider query on its lane context, so
 the block kernels, the lanes' slot count and the gauge sweep's width
 (threadteam's `width_for` over the engine work model) still read that
 context's budget, team, batch policy and work model directly.

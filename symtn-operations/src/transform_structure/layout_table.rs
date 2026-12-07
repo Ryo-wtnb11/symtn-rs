@@ -413,8 +413,8 @@ impl RoleKind {
     fn is_planned(self, fused: &FusedLayoutScratch) -> bool {
         let planned = matches!(self, Self::Single { .. } | Self::Scatter)
             && fused.dims().len() <= strided_kernel::RAW_FUSED_RANK_LIMIT
-            && !strided_kernel::execution::KernelClass::Copy
-                .estimate(fused.dims().iter().product())
+            && !crate::kernel_adapter::StridedCopy::new(fused.dims().iter().product())
+                .serial()
                 .is_zero();
         #[cfg(test)]
         crate::probe::decision(|| format!("is_planned dims={:?} planned={planned}", fused.dims()));
