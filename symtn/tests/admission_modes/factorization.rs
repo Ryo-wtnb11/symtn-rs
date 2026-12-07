@@ -480,8 +480,8 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// `eigh` refuses a non-endomorphism, a non-Hermitian block (for the
-    /// values too) and a nonfinite block, each with its own reason.
+    /// `eigh` refuses a non-endomorphism and a non-Hermitian block (for the
+    /// values too), each with its own reason.
     fn eigh_refuses_invalid_inputs<M>() {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let runtime = Runtime::new();
@@ -511,15 +511,6 @@ in_both_modes! {
             assert!(matches!(error, OperationError::InvalidArgument { .. }), "{error:?}");
             assert!(reason(error).contains("Hermitian coupled-sector blocks"));
         }
-
-        let nonfinite: TensorMap<_, f64> =
-            TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, ij| {
-                if ij[0] == ij[1] { f64::NAN } else { 0.0 }
-            })
-            .unwrap();
-        let error = operation_err(nonfinite.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT));
-        assert!(matches!(error, OperationError::InvalidArgument { .. }), "{error:?}");
-        assert!(reason(error).contains("input components must be finite"));
     }
 }
 

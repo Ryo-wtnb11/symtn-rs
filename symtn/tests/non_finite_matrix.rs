@@ -1,6 +1,6 @@
 //! Non-finite payloads, one table per operation family, over dense, lazy
-//! adjoint and compact diagonal storage, `f64` and `Complex64`, U(1) and
-//! SU(2). Every fixture puts the non-finite component in the *last*
+//! adjoint and compact diagonal storage, `f64` and `Complex64` (the
+//! factorizations also `f32` and `Complex32`), U(1) and SU(2). Every fixture puts the non-finite component in the *last*
 //! coupled sector, so a fold that skipped it would still see finite values
 //! from the earlier blocks.
 //!
@@ -14,7 +14,7 @@
 //!   finite-input stage; structure is reported before values.
 //! - `pinv` refuses non-finite singular values (`pinv singular values must
 //!   be finite`) after validating `rcond`.
-//! - `find_truncated` refuses a NaN spectrum under every policy.
+//! - `find_truncated` refuses a NaN or infinite spectrum under every policy.
 //!
 //! Neither reference defines the last three: MatrixAlgebraKit `findtruncated`
 //! compares against a NaN-poisoned norm and keeps nothing, and TensorKit
@@ -24,7 +24,7 @@
 
 use symtn::typed::HermitianTol;
 
-use num_complex::Complex64;
+use num_complex::{Complex32, Complex64};
 use symtn::sector::U1Irrep;
 use symtn::typed::{Error, OperationError, SectorSpectrum, TensorMap, Truncation};
 
@@ -246,6 +246,8 @@ fn factorizations_and_pinv_refuse_non_finite_input_on_every_storage() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let real = |z: Complex64| z.re;
     let complex = |z: Complex64| z;
+    let single = |z: Complex64| z.re as f32;
+    let single_complex = |z: Complex64| Complex32::new(z.re as f32, z.im as f32);
     factor_and_pinv_cells!(engine, "U(1) f64", u1_leg_2_2(), f64, real, real_bads());
     factor_and_pinv_cells!(
         engine,
@@ -262,6 +264,15 @@ fn factorizations_and_pinv_refuse_non_finite_input_on_every_storage() {
         su2_leg_2_2(),
         Complex64,
         complex,
+        complex_bads()
+    );
+    factor_and_pinv_cells!(engine, "U(1) f32", u1_leg_2_2(), f32, single, real_bads());
+    factor_and_pinv_cells!(
+        engine,
+        "SU(2) c32",
+        su2_leg_2_2(),
+        Complex32,
+        single_complex,
         complex_bads()
     );
 }
@@ -355,16 +366,17 @@ macro_rules! truncation_cells {
         let leg = $leg;
         let conv = $conv;
         let sectors = leg.sectors().unwrap();
-        // The NaN sits in the second sector, after a finite maximum.
+        // The bad value sits in the second sector, after a finite maximum.
+        for bad in [NAN, INF] {
         let spectra: Vec<_> = sectors
-            .into_iter()
+            .iter()
             .enumerate()
             .map(|(position, sector)| SectorSpectrum {
-                sector,
+                sector: sector.clone(),
                 values: if position == 0 {
                     vec![conv(4.0), conv(1.0)]
                 } else {
-                    vec![conv(f64::NAN), conv(0.5)]
+                    vec![conv(bad), conv(0.5)]
                 },
             })
             .collect();
@@ -378,15 +390,16 @@ macro_rules! truncation_cells {
                             if message.contains("finite") && message.contains("non-negative")
                     )
                 ),
-                "{}: find_truncated accepted a NaN spectrum under {policy:?}",
+                "{}: find_truncated accepted a {bad} spectrum under {policy:?}",
                 $label
             );
+        }
         }
     }};
 }
 
 #[test]
-fn find_truncated_refuses_a_nan_spectrum_under_every_policy() {
+fn find_truncated_refuses_a_non_finite_spectrum_under_every_policy() {
     let real = |x: f64| x;
     let complex = |x: f64| Complex64::new(x, 0.0);
     truncation_cells!("U(1) f64", u1_leg_2_2(), real);

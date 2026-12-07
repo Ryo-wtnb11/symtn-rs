@@ -958,32 +958,6 @@ fn eig_full_never_returns_nonfinite_eigenvectors_of_finite_input_in_both_modes()
 }
 
 #[test]
-fn checked_generic_eig_rejects_nonfinite_input() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let _serial = crate::counting_alloc::serial();
-    let runtime = Runtime::new();
-    let provider = Arc::new(CheckedOnlyToy::new(0));
-    let leg = GradedSpace::try_new(Arc::clone(&provider), [(Label::X, 2)]).unwrap();
-    let nonfinite: TensorMap<_, f64> =
-        TensorMap::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
-            if index == [0, 0] {
-                f64::NAN
-            } else {
-                0.0
-            }
-        })
-        .unwrap();
-    let error = nonfinite.eig_full(engine, &[0], &[1]).unwrap_err();
-    assert_eq!(
-        crate::report::cause::<symtn::typed::OperationError>(&error),
-        Some(&symtn::typed::OperationError::InvalidArgument {
-            message: "eig input components must be finite"
-        }),
-        "{error:?}"
-    );
-}
-
-#[test]
 fn checked_generic_eig_lazy_calls_leave_the_source_view_lazy() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();

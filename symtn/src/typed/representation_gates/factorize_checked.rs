@@ -642,35 +642,23 @@ fn checked_compact_diagonal_svd_vals_rounds_at_payload_precision() {
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 
-    for value in [
-        num_complex::Complex32::new(f32::NAN, 0.0),
-        num_complex::Complex32::new(f32::INFINITY, 0.0),
-        num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75),
-    ] {
-        let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![value, num_complex::Complex32::new(0.0, 0.0)],
-            }],
-        )
-        .unwrap();
-        // A nonfinite value is refused by the shared finite-input stage; a
-        // finite one is MAK `svd_vals!(::DiagonalAlgorithm)`, `abs` then a
-        // descending sort: `|0.75 MAX (1 + i)| = 1.06 MAX` overflows f32 to Inf.
-        let densified = probe::record();
-        let result = input.svd_vals(engine, &[0], &[1]);
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-        if value.re.is_finite() {
-            let values = result.unwrap().remove(0).values;
-            assert_eq!(values, [f64::INFINITY, 0.0]);
-        } else {
-            let error = result.unwrap_err();
-            assert!(is_finite_input_refusal(&error, "svd"), "{error:?}");
-        }
-    }
+    let value = num_complex::Complex32::new(f32::MAX * 0.75, f32::MAX * 0.75);
+    let input: TensorMap<_, num_complex::Complex32> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &leg,
+        [SectorSpectrum {
+            sector: su_irrep(&[1, 0]),
+            values: vec![value, num_complex::Complex32::new(0.0, 0.0)],
+        }],
+    )
+    .unwrap();
+    // MAK `svd_vals!(::DiagonalAlgorithm)`, `abs` then a descending sort:
+    // `|0.75 MAX (1 + i)| = 1.06 MAX` overflows f32 to Inf.
+    let densified = probe::record();
+    let values = input.svd_vals(engine, &[0], &[1]).unwrap().remove(0).values;
+    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+    assert_eq!(values, [f64::INFINITY, 0.0]);
 }
 
 #[cfg(feature = "cgc-gen")]

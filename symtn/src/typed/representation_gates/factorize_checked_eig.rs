@@ -278,27 +278,6 @@ fn checked_compact_diagonal_eigh_vals_applies_the_dense_hermiticity_check_direct
     );
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(calls.total(), 0);
-
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [SectorSpectrum {
-            sector: su_irrep(&[0, 0]),
-            values: vec![f64::NAN],
-        }],
-    )
-    .unwrap();
-    // NaN is refused first by the shared finite-input stage.
-    let densified = probe::record();
-    let compact_error = nonfinite
-        .eigh_vals(engine, &[0], &[1], HermitianTol::DEFAULT)
-        .unwrap_err();
-    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    assert!(
-        is_finite_input_refusal(&compact_error, "eigh"),
-        "{compact_error:?}"
-    );
 }
 
 #[cfg(feature = "cgc-gen")]
@@ -715,7 +694,7 @@ fn checked_compact_diagonal_eig_vals_rejects_inconsistent_spectrum_admission() {
 
 #[cfg(feature = "cgc-gen")]
 #[test]
-fn checked_compact_diagonal_eig_vals_refuses_nonfinite_values() {
+fn checked_compact_diagonal_eig_vals_refuses_overflowing_values() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
@@ -730,52 +709,44 @@ fn checked_compact_diagonal_eig_vals_refuses_nonfinite_values() {
     );
     let leg =
         GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 1)]).unwrap();
-    for bad in [
-        Complex64::new(f64::NAN, 0.0),
-        Complex64::new(0.0, f64::INFINITY),
-        Complex64::new(f64::MAX, f64::MAX),
-    ] {
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [
-                SectorSpectrum {
-                    sector: su_irrep(&[0, 0]),
-                    values: vec![Complex64::new(1.0, 0.0)],
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[1, 0]),
-                    values: vec![bad],
-                },
-            ],
-        )
-        .unwrap();
-        // A nonfinite value is refused by the shared finite-input stage, and
-        // the overflowing `MAX + MAX i` by the dense route's eigenvalue check;
-        // no dense solver either way.
-        calls.reset();
-        let densified = probe::record();
-        let error = input.eig_vals(engine, &[0], &[1]).unwrap_err();
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-        assert_eq!(calls.total(), 0);
-        let operation = match &error {
-            GenericTensorError::Facade(Error::Operation(error)) => Some(&**error),
-            GenericTensorError::Plan(CheckedGenericPlanError::Operation(error)) => Some(error),
-            _ => None,
-        };
-        let expected_kind = if bad.re.is_finite() && bad.im.is_finite() {
-            matches!(
-                operation,
-                Some(OperationError::Dense(
-                    symtn_dense::DenseError::NumericalFailure { .. }
-                ))
-            )
-        } else {
-            matches!(operation, Some(OperationError::InvalidArgument { .. }))
-        };
-        assert!(expected_kind, "{error:?}");
-    }
+    let bad = Complex64::new(f64::MAX, f64::MAX);
+    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
+        engine,
+        &runtime,
+        &leg,
+        [
+            SectorSpectrum {
+                sector: su_irrep(&[0, 0]),
+                values: vec![Complex64::new(1.0, 0.0)],
+            },
+            SectorSpectrum {
+                sector: su_irrep(&[1, 0]),
+                values: vec![bad],
+            },
+        ],
+    )
+    .unwrap();
+    // The overflowing `MAX + MAX i` is refused by the dense route's
+    // eigenvalue check, with no dense solver.
+    calls.reset();
+    let densified = probe::record();
+    let error = input.eig_vals(engine, &[0], &[1]).unwrap_err();
+    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+    assert_eq!(calls.total(), 0);
+    let operation = match &error {
+        GenericTensorError::Facade(Error::Operation(error)) => Some(&**error),
+        GenericTensorError::Plan(CheckedGenericPlanError::Operation(error)) => Some(error),
+        _ => None,
+    };
+    assert!(
+        matches!(
+            operation,
+            Some(OperationError::Dense(
+                symtn_dense::DenseError::NumericalFailure { .. }
+            ))
+        ),
+        "{error:?}"
+    );
 }
 
 #[cfg(feature = "cgc-gen")]
@@ -1458,7 +1429,7 @@ fn checked_compact_diagonal_eig_full_matches_independent_dense_oracle() {
 
 #[cfg(feature = "cgc-gen")]
 #[test]
-fn checked_compact_diagonal_eig_full_refuses_nonfinite_values() {
+fn checked_compact_diagonal_eig_full_refuses_overflowing_values_like_dense() {
     let engine = &mut crate::typed::CpuEngine::serial();
     use symtn_core::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
@@ -1473,72 +1444,36 @@ fn checked_compact_diagonal_eig_full_refuses_nonfinite_values() {
     );
     let leg =
         GradedSpace::try_new(provider, [(su_irrep(&[0, 0]), 1), (su_irrep(&[1, 0]), 2)]).unwrap();
-    for bad in [
-        Complex64::new(f64::NAN, 0.0),
-        Complex64::new(0.0, f64::INFINITY),
-        Complex64::new(f64::MAX, f64::MAX),
-    ] {
-        let input: TensorMap<_, Complex64> = TensorMap::diagonal(
-            engine,
-            &runtime,
-            &leg,
-            [
-                SectorSpectrum {
-                    sector: su_irrep(&[0, 0]),
-                    values: vec![Complex64::new(1.0, 0.0)],
-                },
-                SectorSpectrum {
-                    sector: su_irrep(&[1, 0]),
-                    values: vec![bad, Complex64::new(3.0, 0.0)],
-                },
-            ],
-        )
-        .unwrap();
-        // The shared finite-input stage (the dense route's own checked
-        // pre-check, same error), or the dense eigenvalue check for the
-        // overflowing `MAX + MAX i`; no dense solver either way.
-        let dense_error = input
-            .materialize(engine)
-            .unwrap()
-            .eig_full(engine, &[0], &[1])
-            .map(drop)
-            .unwrap_err();
-        calls.reset();
-        let densified = probe::record();
-        let compact_error = input.eig_full(engine, &[0], &[1]).map(drop).unwrap_err();
-        assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-        assert_eq!(calls.total(), 0);
-        assert_eq!(format!("{compact_error:?}"), format!("{dense_error:?}"));
-    }
-
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
+    let bad = Complex64::new(f64::MAX, f64::MAX);
+    let input: TensorMap<_, Complex64> = TensorMap::diagonal(
         engine,
         &runtime,
         &leg,
         [
             SectorSpectrum {
                 sector: su_irrep(&[0, 0]),
-                values: vec![1.0],
+                values: vec![Complex64::new(1.0, 0.0)],
             },
             SectorSpectrum {
                 sector: su_irrep(&[1, 0]),
-                values: vec![f64::NAN, 2.0],
+                values: vec![bad, Complex64::new(3.0, 0.0)],
             },
         ],
     )
     .unwrap();
-    let dense_error = nonfinite
+    // The dense eigenvalue check refuses the overflowing `MAX + MAX i`
+    // with the dense route's error, and no dense solver runs.
+    let dense_error = input
         .materialize(engine)
         .unwrap()
         .eig_full(engine, &[0], &[1])
         .map(drop)
         .unwrap_err();
+    calls.reset();
     let densified = probe::record();
-    let compact_error = nonfinite
-        .eig_full(engine, &[0], &[1])
-        .map(drop)
-        .unwrap_err();
+    let compact_error = input.eig_full(engine, &[0], &[1]).map(drop).unwrap_err();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
+    assert_eq!(calls.total(), 0);
     assert_eq!(format!("{compact_error:?}"), format!("{dense_error:?}"));
 }
 
@@ -1678,33 +1613,6 @@ fn checked_compact_diagonal_eigh_full_applies_the_dense_hermiticity_check_direct
         .unwrap_err();
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
     assert_eq!(compact_error.to_string(), dense_error.to_string());
-
-    let nonfinite: TensorMap<_, f64> = TensorMap::diagonal(
-        engine,
-        &runtime,
-        &leg,
-        [
-            SectorSpectrum {
-                sector: su_irrep(&[0, 0]),
-                values: vec![1.0],
-            },
-            SectorSpectrum {
-                sector: su_irrep(&[1, 0]),
-                values: vec![f64::NAN, 2.0],
-            },
-        ],
-    )
-    .unwrap();
-    let densified = probe::record();
-    let compact_error = nonfinite
-        .eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT)
-        .map(drop)
-        .unwrap_err();
-    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    assert!(
-        is_finite_input_refusal(&compact_error, "eigh"),
-        "{compact_error:?}"
-    );
 }
 
 #[cfg(feature = "cgc-gen")]
