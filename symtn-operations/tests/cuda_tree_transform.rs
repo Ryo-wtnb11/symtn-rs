@@ -1224,8 +1224,9 @@ fn a_warm_recoupling_replay_transfers_nothing_and_reuses_the_workspace() {
 }
 
 /// Purpose: the workspace is owned apart from the prepared structures, so a
-/// prepared structure replays correctly with a workspace that was dropped
-/// (or replaced by a smaller one) since its preparation, growing it again.
+/// prepared structure replays correctly with a workspace that was dropped, or
+/// replaced by one a narrower structure grew, since its preparation, growing
+/// it to its need.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_prepared_structure_regrows_a_dropped_workspace() {
@@ -1276,6 +1277,36 @@ fn a_prepared_structure_regrows_a_dropped_workspace() {
         executor.workspace_device_bytes(),
         grown,
         "regrown to the need"
+    );
+
+    // A workspace grown only by a narrower structure is too short here.
+    let narrow = recoupling_non_symmetric_u();
+    let mut other = CudaTreeTransformExecutor::default();
+    device_replay(
+        &mut ctx,
+        &mut other,
+        &narrow,
+        &narrow.source::<f64>(),
+        &vec![0.0_f64; narrow.dst_len()],
+        true,
+    );
+    let mut short = CudaTransformWorkspace::default();
+    other.swap_workspace(&mut short);
+    assert!(
+        0 < short.device_bytes() && short.device_bytes() < grown,
+        "a narrower workspace: {} of {grown} bytes",
+        short.device_bytes()
+    );
+    executor.swap_workspace(&mut short);
+    assert_close(
+        &replay(&mut ctx, &mut executor),
+        &expected,
+        "replay with a narrower structure's workspace",
+    );
+    assert_eq!(
+        executor.workspace_device_bytes(),
+        grown,
+        "grown to the need"
     );
 }
 

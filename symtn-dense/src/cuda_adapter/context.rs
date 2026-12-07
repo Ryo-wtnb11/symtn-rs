@@ -172,8 +172,9 @@ impl<'e> CudaDenseContext<'e> {
 
     /// The borrowed engine, for an owner that keeps state in the engine
     /// itself (its extension store) and must reach it while this context is
-    /// alive. Submitting work through it bypasses this context's ownership
-    /// checks.
+    /// alive. Its one consumer is symtn's eager CUDA call (`cuda_call`), which
+    /// checks the engine's device state out and back in through it.
+    /// Submitting work through it bypasses this context's ownership checks.
     #[doc(hidden)]
     pub fn engine_mut(&mut self) -> &mut dyn Engine {
         &mut *self.backend

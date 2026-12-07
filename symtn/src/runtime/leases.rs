@@ -3,14 +3,14 @@ use symtn_dense::Engine;
 
 /// The execution scratch of one operation (tree-transform and contraction
 /// lanes): kept by a prepared workspace for its replays, or checked out of the
-/// caller's CPU engine for an eager transform or contraction and checked back
+/// caller's CPU or CUDA engine for an eager transform or contraction and checked back
 /// in ([`crate::scratch`]).
 /// It holds only the lanes the operation used (the first inline, any later
 /// one boxed; see [`Ctxs`]), structural state and scratch; the operation runs
 /// on the caller's engine.
 pub(crate) struct ContextLease(TensorExecutionContext);
 
-/// A transform or contraction lease, as the caller's CPU engine keeps it.
+/// A transform or contraction lease, as the caller's CPU or CUDA engine keeps it.
 ///
 /// Why boxed: the context is about 9.7 KB inline, and checkout and check-in
 /// move the lease by value through the engine's store; inline, those moves
@@ -31,7 +31,7 @@ impl ContextLease {
         Self(TensorExecutionContext::new())
     }
 
-    /// The lease the caller's CPU engine keeps from an earlier eager
+    /// The lease the caller's CPU or CUDA engine keeps from an earlier eager
     /// transform or contraction, else a fresh one (one allocation, its box).
     /// The engine keeps an empty slot meanwhile, so a nested call builds its
     /// own.
@@ -40,14 +40,14 @@ impl ContextLease {
             .unwrap_or_else(|| Box::new(Self::new()))
     }
 
-    /// Returns this lease to the caller's CPU engine, which keeps it when its
+    /// Returns this lease to the caller's CPU or CUDA engine, which keeps it when its
     /// whole ledger, its box included, fits the engine's extension-store
     /// limits next to every other entry, and drops it otherwise.
     fn checkin(self: EngineLease, engine: &mut dyn Engine) {
         symtn_dense::engine_slot::checkin(engine, self, Self::engine_charge);
     }
 
-    /// Runs `f` on the lease the caller's CPU engine keeps (a fresh one when it
+    /// Runs `f` on the lease the caller's CPU or CUDA engine keeps (a fresh one when it
     /// keeps none) and checks the lease back in when `f` returns, whatever it
     /// returns: an operation that failed leaves only scratch behind, never
     /// results. A panic in `f` drops the lease, and the next call builds a
