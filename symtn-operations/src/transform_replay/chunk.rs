@@ -51,7 +51,7 @@ where
         }
         let replay = |exec: lanes::Exec<'_>| {
             workspace.prepare_fused_indices(1, rank)?;
-            movement::Pricing::token(&exec)
+            movement_width::Pricing::token(&exec)
                 .prepare_keys(&mut workspace.gate_keys, layouts.max_planned_elements());
             #[cfg(test)]
             workspace.gate_keys.watch_as(gate);
@@ -88,7 +88,7 @@ where
         return serial?;
     }
     let bound = layouts.max_planned_elements();
-    let admitted = movement::region(engine, |entry| {
+    let admitted = movement_width::region(engine, |entry| {
         // Keys a view prepares (on a memo miss) only price the decision; a
         // forking body prepares the leaves' keys on its token.
         let fork = match entry.view() {
@@ -108,7 +108,7 @@ where
                 || (exec.budget() > 1
                     && exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto);
             if fork {
-                let pricing = movement::Pricing::token(&exec);
+                let pricing = movement_width::Pricing::token(&exec);
                 pricing.prepare_keys(&mut workspace.gate_keys, bound);
                 prepare_decisions::<W, T, D, C>(
                     workspace, task, schedule, writer, &pricing, constants, bound,
@@ -216,8 +216,8 @@ where
 pub(super) struct ChunkMovement {
     groups: Vec<usize>,
     runs: Vec<u32>,
-    prefix: Vec<crate::movement::Job>,
-    planned: Vec<crate::movement::Planned>,
+    prefix: Vec<crate::movement_counts::Job>,
+    planned: Vec<crate::movement_counts::Planned>,
     warm_pack_width: usize,
 }
 
@@ -225,8 +225,8 @@ impl ChunkMovement {
     pub fn retained_bytes(&self) -> usize {
         self.groups.capacity() * core::mem::size_of::<usize>()
             + self.runs.capacity() * core::mem::size_of::<u32>()
-            + self.prefix.capacity() * core::mem::size_of::<crate::movement::Job>()
-            + self.planned.capacity() * core::mem::size_of::<crate::movement::Planned>()
+            + self.prefix.capacity() * core::mem::size_of::<crate::movement_counts::Job>()
+            + self.planned.capacity() * core::mem::size_of::<crate::movement_counts::Planned>()
     }
 }
 
@@ -240,8 +240,8 @@ fn prepare_decisions<W, T, D, C>(
     task: TreeTransformTaskView<'_, C>,
     schedule: &TreeTransformParallelSchedule,
     writer: &W,
-    pricing: &movement::Pricing<'_>,
-    constants: Option<&movement::Constants>,
+    pricing: &movement_width::Pricing<'_>,
+    constants: Option<&movement_width::Constants>,
     bound: usize,
 ) -> Result<(), OperationError>
 where
@@ -250,7 +250,7 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
     C: Copy + Sync,
 {
-    let key = movement::decision_key::<D>(
+    let key = movement_width::decision_key::<D>(
         pricing,
         constants,
         writer.reads_destination(),
@@ -268,7 +268,7 @@ where
     movement_memo.update(
         key,
         task.admission_identity(),
-        movement::dispatch_key(pricing),
+        movement_width::dispatch_key(pricing),
         pricing.is_token(),
         |widths, movement_chunks| {
             built = true;
@@ -276,8 +276,8 @@ where
                 pricing.prepare_keys(gate_keys, bound);
             }
             let gate_keys = &*gate_keys;
-            let fixed = |summary: &crate::movement::Summary| {
-                movement::width::<D, _>(
+            let fixed = |summary: &crate::movement_counts::Summary| {
+                movement_width::width::<D, _>(
                     pricing,
                     constants,
                     summary.prefix.len(),
@@ -285,7 +285,7 @@ where
                     summary.logical_traffic(key.reads_destination) as u128,
                     || summary.counts.map(|count| count.elements as f64),
                     |slots, elements| key.replays_plans && gate_keys.admits(slots, elements),
-                    |costs| movement::fixed(summary, costs),
+                    |costs| movement_width::fixed(summary, costs),
                 )
             };
             let jobs = task.recoupling_plan().jobs();
@@ -317,11 +317,11 @@ where
                 let columns = end - first;
                 let extra = (fill && columns != 0).then_some(destination_len);
                 fill &= columns == 0;
-                let summary = crate::movement::Summary::totals(
+                let summary = crate::movement_counts::Summary::totals(
                     &schedule.pack_movement[first_group..=last_group],
                 )?;
                 let pack_width = |extra: Option<usize>| {
-                    movement::width::<D, _>(
+                    movement_width::width::<D, _>(
                         pricing,
                         constants,
                         columns,
@@ -334,7 +334,7 @@ where
                         },
                         |_, _| false,
                         |costs| {
-                            movement::prefix_phase(
+                            movement_width::prefix_phase(
                                 &schedule.pack_prefix,
                                 first,
                                 columns,
@@ -369,16 +369,16 @@ where
                 );
                 groups.sort_unstable_by_key(|&group| schedule.group_spans[group].lo);
                 group_runs(groups, &schedule.group_spans, runs);
-                let summary = crate::movement::Summary::totals(
+                let summary = crate::movement_counts::Summary::totals(
                     groups
                         .iter()
                         .map(|&group| &schedule.scatter_movement[group]),
                 )?;
                 prefix.clear();
-                let mut cumulative = crate::movement::Job::default();
+                let mut cumulative = crate::movement_counts::Job::default();
                 for (run, &start) in runs.iter().enumerate() {
                     let end = runs.get(run + 1).map_or(groups.len(), |&end| end as usize);
-                    let mut roles = crate::movement::Planned::default();
+                    let mut roles = crate::movement_counts::Planned::default();
                     for &group in &groups[start as usize..end] {
                         cumulative = cumulative.add(schedule.scatter_movement[group].job())?;
                         roles = roles.join(schedule.scatter_movement[group].planned_roles);
@@ -387,8 +387,8 @@ where
                     job.roles = roles;
                     prefix.push(job);
                 }
-                crate::movement::planned_tree(&prefix[..], planned);
-                let scatter_width = movement::width::<D, _>(
+                crate::movement_counts::planned_tree(&prefix[..], planned);
+                let scatter_width = movement_width::width::<D, _>(
                     pricing,
                     constants,
                     runs.len(),
@@ -396,7 +396,9 @@ where
                     summary.logical_traffic(key.reads_destination) as u128,
                     || summary.counts.map(|count| count.elements as f64),
                     |slots, elements| key.replays_plans && gate_keys.admits(slots, elements),
-                    |costs| movement::prefix_phase(prefix, 0, runs.len(), planned, costs, None),
+                    |costs| {
+                        movement_width::prefix_phase(prefix, 0, runs.len(), planned, costs, None)
+                    },
                 );
                 widths.extend([cold_pack_width, scatter_width]);
             }
@@ -405,7 +407,7 @@ where
     )?;
     if built {
         let current = movement_memo.current_mut();
-        current.serial = movement::fails_closed(pricing, constants);
+        current.serial = movement_width::fails_closed(pricing, constants);
         current.widens = pricing.widens(gate_keys, key.replays_plans, bound);
     }
     Ok(())
@@ -576,7 +578,7 @@ where
         } else {
             crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
                 if !gate_keys.is_prepared() {
-                    movement::Pricing::token(&exec)
+                    movement_width::Pricing::token(&exec)
                         .prepare_keys(gate_keys, layouts.max_planned_elements());
                 }
                 scatter(exec, gate_keys)
@@ -822,7 +824,7 @@ struct Moves<'a, 'd, W, T, D> {
     items: Items<'a, D>,
     /// The cumulative movement of the phase's jobs, one per run: the split's
     /// weights.
-    prefix: &'a [crate::movement::Job],
+    prefix: &'a [crate::movement_counts::Job],
     rank: usize,
     target: core::marker::PhantomData<fn(&'d mut [T])>,
 }
@@ -848,7 +850,7 @@ fn run_moves<W, T, D>(
     schedule: &TreeTransformParallelSchedule,
     keys: &GateKeys,
     items: Items<'_, D>,
-    prefix: &[crate::movement::Job],
+    prefix: &[crate::movement_counts::Job],
     threads: usize,
     dst: &mut [T],
     fused_indices: &mut [usize],
@@ -973,7 +975,7 @@ where
     }
 
     fn prefix_weight(&self, end: usize) -> u64 {
-        crate::movement::prefix_elements(self.prefix, 0, end)
+        crate::movement_counts::prefix_elements(self.prefix, 0, end)
     }
 
     fn run(
@@ -1047,7 +1049,7 @@ struct Pack<'a, 'l, D> {
     columns: &'a [TreeTransformPackReplay],
     /// The cumulative movement of every pack column, and the index of this
     /// pack's first: the split's weights.
-    prefix: &'a [crate::movement::Job],
+    prefix: &'a [crate::movement_counts::Job],
     first: usize,
     layouts: &'a TreeTransformLayoutTable,
     src: &'a [D],
@@ -1112,7 +1114,7 @@ where
     }
 
     fn prefix_weight(&self, end: usize) -> u64 {
-        crate::movement::prefix_elements(self.prefix, self.first, end)
+        crate::movement_counts::prefix_elements(self.prefix, self.first, end)
     }
 
     fn run(
@@ -1139,119 +1141,7 @@ where
 }
 
 #[cfg(test)]
-pub(super) mod replay_paths {
-    use std::cell::Cell;
-
-    std::thread_local! {
-        static COUNTS: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
-    }
-
-    pub fn pack_runner() {
-        COUNTS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
-    }
-
-    pub fn moves() {
-        COUNTS.with(|counts| counts.set((counts.get().0, counts.get().1 + 1)));
-    }
-
-    pub fn take() -> (usize, usize) {
-        COUNTS.with(|counts| counts.replace((0, 0)))
-    }
-
-    /// The split phase whose lane a recorded cut divides.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Phase {
-        Moves,
-        Pack,
-    }
-
-    std::thread_local! {
-        static CUTS: std::cell::RefCell<Option<Vec<(Phase, usize)>>> =
-            const { std::cell::RefCell::new(None) };
-    }
-
-    /// Starts recording this thread's split cuts; unrecorded threads
-    /// allocate nothing, so allocation tests stay exact.
-    pub fn record_cuts() {
-        CUTS.with(|cuts| *cuts.borrow_mut() = Some(Vec::new()));
-    }
-
-    /// Records a split's cut before `job` of its phase when recording; the
-    /// cut descent runs on the calling thread, before the fork.
-    pub fn cut(phase: Phase, job: usize) {
-        CUTS.with(|cuts| {
-            if let Some(cuts) = cuts.borrow_mut().as_mut() {
-                cuts.push((phase, job));
-            }
-        });
-    }
-
-    /// The cuts recorded since [`record_cuts`], ending the recording.
-    pub fn take_cuts() -> Vec<(Phase, usize)> {
-        CUTS.with(|cuts| cuts.take().unwrap_or_default())
-    }
-}
+pub(super) mod replay_paths;
 
 #[cfg(test)]
-mod memo_capacity_tests {
-    use super::*;
-
-    /// Purpose: evicting a same-sized structure reuses every decision buffer
-    /// without allocating, freeing buffers, or growing its capacity charge.
-    #[test]
-    fn movement_eviction_reuses_chunk_buffer_capacities() {
-        let _serial = crate::counting_alloc::serial();
-        let identities: Vec<_> = (0..=16).map(|_| Arc::new(())).collect();
-        let key = movement::DecisionKey {
-            budget: 2,
-            carries_team: true,
-            generation: 0,
-            strategy: tenferro_cpu::CpuBatchStrategy::Auto,
-            bytes: core::mem::size_of::<f64>(),
-            reads_destination: false,
-            replays_plans: false,
-            destination_len: 0,
-            destination_capacity: 0,
-            members: 1,
-        };
-        let build = |widths: &mut Vec<usize>, chunks: &mut Vec<ChunkMovement>| {
-            widths.extend([1, 2, 3]);
-            if chunks.is_empty() {
-                chunks.push(ChunkMovement::default());
-            }
-            let chunk = &mut chunks[0];
-            chunk.groups.clear();
-            chunk.groups.extend([0, 1]);
-            chunk.runs.clear();
-            chunk.runs.extend([0, 1]);
-            chunk.prefix.clear();
-            chunk.prefix.extend([crate::movement::Job::default(); 2]);
-            Ok(())
-        };
-        let mut memo = movement::WidthMemo::default();
-        for identity in &identities[..identities.len() - 1] {
-            memo.update(
-                key,
-                Arc::downgrade(identity),
-                core::iter::once(std::time::Duration::ZERO),
-                false,
-                build,
-            )
-            .unwrap();
-        }
-        let retained = memo.retained_bytes();
-        let ((), allocations) = crate::counting_alloc::measure(|| {
-            memo.update(
-                key,
-                Arc::downgrade(identities.last().unwrap()),
-                core::iter::once(std::time::Duration::ZERO),
-                false,
-                build,
-            )
-            .unwrap();
-        });
-        assert_eq!(allocations.calls, 0);
-        assert_eq!(allocations.frees, 0);
-        assert_eq!(memo.retained_bytes(), retained);
-    }
-}
+mod memo_capacity_tests;

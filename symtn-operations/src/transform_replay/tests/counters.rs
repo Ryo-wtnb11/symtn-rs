@@ -954,7 +954,7 @@ fn a_failed_calibration_runs_modeled_movement_on_one_slot() {
         let mut free = flat_engine(4, 0, CpuBatchStrategy::Auto);
         if !calibrated {
             symtn_dense::engine_slot::clear(&mut free);
-            super::super::movement::install_test_constants(&mut free, None);
+            super::super::movement_width::install_test_constants(&mut free, None);
         }
         crate::host_pool::take_host_pool_observations();
         crate::host_pool::observe_host_pools(true);
@@ -967,7 +967,7 @@ fn a_failed_calibration_runs_modeled_movement_on_one_slot() {
         let mut engine = flat_engine(4, 100, CpuBatchStrategy::Auto);
         if !calibrated {
             symtn_dense::engine_slot::clear(&mut engine);
-            super::super::movement::install_test_constants(&mut engine, None);
+            super::super::movement_width::install_test_constants(&mut engine, None);
         }
         let offer = if calibrated { 4 } else { 1 };
         crate::host_pool::take_host_pool_observations();

@@ -34,7 +34,7 @@ mod entry;
 mod kernels;
 mod member;
 #[cfg(feature = "tenferro")]
-pub(crate) mod movement;
+pub(crate) mod movement_width;
 mod owned;
 #[cfg(test)]
 mod tests;
@@ -181,7 +181,7 @@ pub struct TreeTransformWorkspace<T> {
     #[cfg(any(test, feature = "testing"))]
     movement_phases: usize,
     #[cfg(feature = "tenferro")]
-    movement_memo: movement::WidthMemo,
+    movement_memo: movement_width::WidthMemo,
     // The leaf tables of the replay's split movement phases.
     #[cfg(feature = "tenferro")]
     split_tables: symtn_dense::lanes::SplitTables,
@@ -215,7 +215,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             #[cfg(any(test, feature = "testing"))]
             movement_phases: 0,
             #[cfg(feature = "tenferro")]
-            movement_memo: movement::WidthMemo::default(),
+            movement_memo: movement_width::WidthMemo::default(),
             #[cfg(feature = "tenferro")]
             split_tables: symtn_dense::lanes::SplitTables::default(),
             chunk_jobs: Vec::new(),
@@ -490,42 +490,4 @@ impl<T> ReportsPlacement for TreeTransformWorkspace<T> {
 /// Test observation of the destination-scale lookups of one watched scale
 /// table, on every thread; a test watches a table no other test passes.
 #[cfg(test)]
-pub(crate) mod alpha_lookups {
-    use std::sync::{Mutex, MutexGuard, PoisonError};
-
-    static WATCHED: Mutex<Option<(usize, usize)>> = Mutex::new(None);
-    static WATCHERS: Mutex<()> = Mutex::new(());
-
-    pub(super) fn add(table: usize) {
-        let mut watched = WATCHED.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((watched, count)) = watched.as_mut() {
-            if *watched == table {
-                *count += 1;
-            }
-        }
-    }
-
-    /// Counts the lookups in `table` (its address) until the watch drops.
-    pub(crate) struct Watch {
-        _one_at_a_time: MutexGuard<'static, ()>,
-    }
-
-    pub(crate) fn watch(table: usize) -> Watch {
-        let guard = WATCHERS.lock().unwrap_or_else(PoisonError::into_inner);
-        *WATCHED.lock().unwrap_or_else(PoisonError::into_inner) = Some((table, 0));
-        Watch {
-            _one_at_a_time: guard,
-        }
-    }
-
-    impl Watch {
-        /// The lookups counted so far.
-        pub(crate) fn take(self) -> usize {
-            WATCHED
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-                .map_or(0, |(_, count)| count)
-        }
-    }
-}
+pub(crate) mod alpha_lookups;
