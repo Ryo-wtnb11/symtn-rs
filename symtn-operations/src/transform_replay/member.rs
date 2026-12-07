@@ -760,7 +760,7 @@ where
         packed_src_stride: strides[2],
         packed_dst_stride: strides[3],
     };
-    let HostTreeTransformWorkspace {
+    let TreeTransformWorkspace {
         packed,
         member_alpha,
         member_scratch,
@@ -809,7 +809,7 @@ where
             &workspace.chunk_runs,
         )?;
     }
-    let HostTreeTransformWorkspace {
+    let TreeTransformWorkspace {
         packed,
         member_alpha,
         member_scratch,

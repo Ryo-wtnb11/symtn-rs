@@ -995,7 +995,7 @@ where
                     Some(dest_write(vectors, &layout[1])?),
                     None,
                 ],
-                symtn_dense::FactorPlacement::AsComputed,
+                FactorPlacement::AsComputed,
             ))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;

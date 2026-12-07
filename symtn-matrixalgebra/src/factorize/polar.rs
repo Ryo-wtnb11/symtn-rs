@@ -407,10 +407,7 @@ where
                     PolarDirection::Left => [Some(w), Some(p), None],
                     PolarDirection::Right => [Some(p), Some(w), None],
                 };
-                Ok(FactorDest::new(
-                    outputs,
-                    symtn_dense::FactorPlacement::AsComputed,
-                ))
+                Ok(FactorDest::new(outputs, FactorPlacement::AsComputed))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         // Why one scope around the batch: the backend admits its dense work

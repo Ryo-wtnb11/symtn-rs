@@ -23,12 +23,6 @@ pub(super) enum FactorSide {
     Right,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum FactorPlacement {
-    Direct,
-    Adjoint,
-}
-
 pub(super) fn build_bound_factor_space<R>(
     authority: &BoundDynamicFusionMapSpace<R>,
     homspace: &FusionTreeHomSpace,
@@ -94,7 +88,7 @@ where
         pairs,
         dimensions,
         side,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
 }
 
@@ -155,9 +149,9 @@ where
         FactorSide::Right => FusionTreeHomSpace::new(bond, homspace.domain().clone()),
     };
     let source_trees = match (side, placement) {
-        (FactorSide::Left, FactorPlacement::Direct)
+        (FactorSide::Left, FactorPlacement::AsComputed)
         | (FactorSide::Right, FactorPlacement::Adjoint) => FactorSide::Left,
-        (FactorSide::Right, FactorPlacement::Direct)
+        (FactorSide::Right, FactorPlacement::AsComputed)
         | (FactorSide::Left, FactorPlacement::Adjoint) => FactorSide::Right,
     };
     let staged = authority.stage(output_hom)?;

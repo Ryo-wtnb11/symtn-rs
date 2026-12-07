@@ -271,7 +271,7 @@ where
         .checked_mul(dst_count)
         .ok_or_else(|| OperationError::ElementCountOverflow)?;
     workspace.prepare_packed_buffers(source_len, destination_len, D::zero());
-    let HostTreeTransformWorkspace {
+    let TreeTransformWorkspace {
         zero_strides,
         packed,
         fused_indices,
@@ -300,18 +300,12 @@ where
 
 #[cfg(any(test, feature = "testing"))]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn tree_transform_multi_with_scratch_buffers<
-    A,
-    D,
-    C,
-    SourceScratch,
-    DestinationScratch,
->(
+pub(super) fn tree_transform_multi_with_scratch_buffers<A, D, C>(
     mut exec: crate::host_pool::Exec<'_>,
     kernels: &mut A,
     zero_strides: &mut Vec<isize>,
     mut fused_index: Option<&mut [usize]>,
-    scratch: &mut TreeTransformScratchBuffers<SourceScratch, DestinationScratch>,
+    scratch: &mut TreeTransformScratchBuffers<D>,
     layouts: &TreeTransformLayoutTable,
     dst_layout_start: usize,
     dst_count: usize,
@@ -329,8 +323,6 @@ where
     A: HostKernelAdapter<D>,
     D: Copy + One + RecouplingCoefficientAction<C>,
     C: Copy,
-    SourceScratch: HostWritableStorage<D>,
-    DestinationScratch: HostWritableStorage<D>,
 {
     for src_index in 0..src_count {
         pack_layout_into_column(

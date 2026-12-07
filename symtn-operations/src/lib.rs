@@ -70,8 +70,8 @@ pub use error::{BraidingOp, OperationError};
 pub use fusion_replay::{
     fusion_scale_block_layouts_excluding, ContractDestinationInit, FusionBlockContractGroupPlan,
     FusionBlockContractPlan, FusionBlockContractWorkspace, FusionBlockMatrixGroup,
-    FusionScaleBlockLayout, FusionStridedBlockLayout, FusionSubblockMatrixLayout,
-    HostFusionBlockContractWorkspace, Rank2Gemm, StorageGemm,
+    FusionScaleBlockLayout, FusionStridedBlockLayout, FusionSubblockMatrixLayout, Rank2Gemm,
+    StorageGemm,
 };
 pub(crate) use host_scalar_kernels::tensoradd_raw_strided_kernel_trusted;
 pub use host_scalar_kernels::{

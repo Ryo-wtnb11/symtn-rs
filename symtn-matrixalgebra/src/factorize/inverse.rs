@@ -82,7 +82,7 @@ where
                         None,
                         None,
                     ],
-                    symtn_dense::FactorPlacement::AsComputed,
+                    FactorPlacement::AsComputed,
                 ))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
@@ -204,7 +204,7 @@ where
         input,
         output_space,
         rcond,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
 }
 
@@ -268,7 +268,7 @@ where
         });
     }
     let expected_homspace = match placement {
-        FactorPlacement::Direct => FusionTreeHomSpace::new(
+        FactorPlacement::AsComputed => FusionTreeHomSpace::new(
             source_space.homspace().domain().clone(),
             source_space.homspace().codomain().clone(),
         ),
@@ -305,7 +305,7 @@ where
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
     // `A^+` is `domain <- codomain`: its rows are the input's column trees.
     let (rows, cols) = match placement {
-        FactorPlacement::Direct => (FactorSide::Right, FactorSide::Left),
+        FactorPlacement::AsComputed => (FactorSide::Right, FactorSide::Left),
         FactorPlacement::Adjoint => (FactorSide::Left, FactorSide::Right),
     };
     let landings = {
@@ -363,7 +363,7 @@ where
             // transposed; `(A^H)^+ = U S^+ Vh` reads them as stored.
             let (out_rows, out_cols, left, left_strides, right, right_strides, conjugate) =
                 match placement {
-                    FactorPlacement::Direct => (cols, rows, vt, [rank, 1], u, [rows, 1], true),
+                    FactorPlacement::AsComputed => (cols, rows, vt, [rank, 1], u, [rows, 1], true),
                     FactorPlacement::Adjoint => (rows, cols, u, [1, rows], vt, [1, rank], false),
                 };
             let output = &mut output_data[output_regions[landing.output].range()];
@@ -390,7 +390,7 @@ where
         Ok(())
     })?;
     let (nout, nin) = match placement {
-        FactorPlacement::Direct => (source_space.nin(), source_space.nout()),
+        FactorPlacement::AsComputed => (source_space.nin(), source_space.nout()),
         FactorPlacement::Adjoint => (source_space.nout(), source_space.nin()),
     };
     BoundDynFactor::from_bound(output_space, output_data, nout, nin)
@@ -826,7 +826,7 @@ where
                         None,
                         None,
                     ],
-                    symtn_dense::FactorPlacement::AsComputed,
+                    FactorPlacement::AsComputed,
                 ))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;

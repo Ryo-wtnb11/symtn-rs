@@ -169,7 +169,7 @@ fn mf_one_sided_placement_uses_direct_and_adjoint_source_sides() {
             &authority,
             authority.space().homspace(),
             FactorSide::Left,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
             2,
             FactorPair {
                 sector: SectorId::new(0),
@@ -185,7 +185,7 @@ fn mf_one_sided_placement_uses_direct_and_adjoint_source_sides() {
             &authority,
             authority.space().homspace(),
             FactorSide::Right,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
             3,
             FactorPair {
                 sector: SectorId::new(0),
@@ -282,7 +282,7 @@ fn mf_one_sided_pair_errors_precede_tree_traversal() {
         &mut [pair(SectorId::new(0)), pair(SectorId::new(1))],
         &dimensions,
         FactorSide::Left,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
     .unwrap_err();
     assert!(matches!(
@@ -303,7 +303,7 @@ fn mf_one_sided_pair_errors_precede_tree_traversal() {
         &mut [],
         &dimensions,
         FactorSide::Right,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
     .unwrap_err();
     assert!(matches!(
@@ -478,7 +478,7 @@ fn mf_one_sided_duplicate_source_trees_publish_the_first_entry() {
                 std::slice::from_mut(&mut pair),
                 &BTreeMap::from([(SectorId::new(0), bond)]),
                 side,
-                FactorPlacement::Direct,
+                FactorPlacement::AsComputed,
             )
             .unwrap();
             let pick = |indices: &[usize]| indices.iter().map(|&i| source[i]).collect::<Vec<_>>();
@@ -525,8 +525,8 @@ fn mf_one_sided_many_tree_fallback_indexes_each_populated_sector_once() {
             .iter()
             .all(|m| m.row_trees.len() == 8 && m.col_trees.len() == 8));
         for (side, placement) in [
-            (FactorSide::Left, FactorPlacement::Direct),
-            (FactorSide::Right, FactorPlacement::Direct),
+            (FactorSide::Left, FactorPlacement::AsComputed),
+            (FactorSide::Right, FactorPlacement::AsComputed),
         ] {
             let source_trees = source_trees_for(side, placement);
             let dimensions = matrices
@@ -672,9 +672,9 @@ fn z2_two_sector_geometry<D: FactorScalar>() -> (
 
 fn source_trees_for(side: FactorSide, placement: FactorPlacement) -> FactorSide {
     match (side, placement) {
-        (FactorSide::Left, FactorPlacement::Direct)
+        (FactorSide::Left, FactorPlacement::AsComputed)
         | (FactorSide::Right, FactorPlacement::Adjoint) => FactorSide::Left,
-        (FactorSide::Right, FactorPlacement::Direct)
+        (FactorSide::Right, FactorPlacement::AsComputed)
         | (FactorSide::Left, FactorPlacement::Adjoint) => FactorSide::Right,
     }
 }
@@ -700,8 +700,8 @@ where
     assert_ne!(matrices[0].rows, matrices[1].rows);
 
     let cases = [
-        (&authority, FactorSide::Left, FactorPlacement::Direct),
-        (&authority, FactorSide::Right, FactorPlacement::Direct),
+        (&authority, FactorSide::Left, FactorPlacement::AsComputed),
+        (&authority, FactorSide::Right, FactorPlacement::AsComputed),
         (&adjoint, FactorSide::Left, FactorPlacement::Adjoint),
         (&adjoint, FactorSide::Right, FactorPlacement::Adjoint),
     ];
@@ -773,7 +773,7 @@ fn mf_one_sided_fallbacks_match_canonical_output_and_keep_buffers() {
     let (authority, matrices) = z2_two_sector_geometry::<f64>();
     let homspace = authority.space().homspace();
     let side = FactorSide::Left;
-    let placement = FactorPlacement::Direct;
+    let placement = FactorPlacement::AsComputed;
     let row_dimensions = matrices
         .iter()
         .map(|matrix| (matrix.sector, matrix.rows))
@@ -974,7 +974,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
             pairs,
             &col_dimensions,
             side,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
         )
         .unwrap();
         (
@@ -1015,7 +1015,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
         &mut pairs,
         &col_dimensions,
         side,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
     .unwrap();
     let probe = one_sided_rec.one_sided_publication();
@@ -1095,7 +1095,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
             &mut packed,
             &col_dimensions,
             side,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
         )
         .unwrap();
         let probe = one_sided_rec.one_sided_publication();
@@ -1313,7 +1313,7 @@ fn mf_one_sided_zero_bond_sector_between_populated_sectors() {
         &mut pairs,
         &dimensions,
         side,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
     .unwrap();
 
@@ -1402,7 +1402,7 @@ where
             &mut pairs,
             &dimensions,
             side,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
         )
         .unwrap();
         let probe = one_sided_rec.one_sided_publication();

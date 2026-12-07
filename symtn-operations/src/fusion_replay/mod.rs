@@ -43,7 +43,7 @@ pub use plan::*;
 use validate::*;
 
 #[derive(Default)]
-pub struct HostFusionBlockContractWorkspace {
+pub struct FusionBlockContractWorkspace {
     // Zero-stride source layout of the `Axpby(0)` inactive-block assignment,
     // kept here so a warmed replay allocates nothing.
     zero_strides: Vec<isize>,
@@ -52,9 +52,7 @@ pub struct HostFusionBlockContractWorkspace {
     fresh_reported: Vec<bool>,
 }
 
-pub type FusionBlockContractWorkspace = HostFusionBlockContractWorkspace;
-
-impl HostFusionBlockContractWorkspace {
+impl FusionBlockContractWorkspace {
     /// Bytes of every buffer's capacity: the zero-stride and fresh-report
     /// bookkeeping.
     #[doc(hidden)]
@@ -70,7 +68,7 @@ impl HostFusionBlockContractWorkspace {
     }
 }
 
-impl ReportsPlacement for HostFusionBlockContractWorkspace {
+impl ReportsPlacement for FusionBlockContractWorkspace {
     #[inline]
     fn placement(&self) -> Placement {
         Placement::Host

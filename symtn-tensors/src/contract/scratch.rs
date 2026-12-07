@@ -11,15 +11,13 @@ use super::route_host::HostRouteScratch;
 /// the buffers carry no space tag. Device lowering uses a separate device
 /// scratch workspace.
 #[derive(Clone, Debug)]
-pub(crate) struct HostDynamicFusionScratchWorkspace<T> {
+pub(crate) struct DynamicFusionScratchWorkspace<T> {
     lhs: HostScratchBuffer<T>,
     rhs: HostScratchBuffer<T>,
     dst: HostScratchBuffer<T>,
 }
 
-pub(crate) type DynamicFusionScratchWorkspace<T> = HostDynamicFusionScratchWorkspace<T>;
-
-impl<T> Default for HostDynamicFusionScratchWorkspace<T> {
+impl<T> Default for DynamicFusionScratchWorkspace<T> {
     fn default() -> Self {
         Self {
             lhs: HostScratchBuffer::default(),
@@ -29,7 +27,7 @@ impl<T> Default for HostDynamicFusionScratchWorkspace<T> {
     }
 }
 
-impl<T> HostDynamicFusionScratchWorkspace<T> {
+impl<T> DynamicFusionScratchWorkspace<T> {
     /// The eager route scratch: no core slot, so a core destination's
     /// inactive blocks are zero-filled on every call.
     pub(super) fn route_scratch<C>(&mut self) -> HostRouteScratch<'_, T, C> {
@@ -55,7 +53,7 @@ impl<T> HostDynamicFusionScratchWorkspace<T> {
     }
 }
 
-impl<T> ReportsPlacement for HostDynamicFusionScratchWorkspace<T> {
+impl<T> ReportsPlacement for DynamicFusionScratchWorkspace<T> {
     #[inline]
     fn placement(&self) -> Placement {
         Placement::Host
@@ -112,7 +110,7 @@ mod tests {
 
     #[test]
     fn dynamic_fusion_scratch_retained_bytes_use_capacity() {
-        let mut workspace = HostDynamicFusionScratchWorkspace::<f64>::default();
+        let mut workspace = DynamicFusionScratchWorkspace::<f64>::default();
         prepare(&mut workspace.lhs, 3);
         prepare(&mut workspace.rhs, 5);
         prepare(&mut workspace.dst, 7);

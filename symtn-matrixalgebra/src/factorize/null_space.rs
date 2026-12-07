@@ -36,7 +36,7 @@ where
         &mut Vec::new(),
         &null_dimensions,
         side,
-        FactorPlacement::Direct,
+        FactorPlacement::AsComputed,
     )
 }
 
@@ -277,7 +277,7 @@ where
             &mut pairs,
             &null_dimensions,
             side,
-            FactorPlacement::Direct,
+            FactorPlacement::AsComputed,
         )
     }
 }
@@ -352,7 +352,7 @@ where
         .map(|(basis, layout)| {
             Ok(FactorDest::new(
                 [Some(dest_write(basis, &layout[0])?), None, None],
-                symtn_dense::FactorPlacement::AsComputed,
+                FactorPlacement::AsComputed,
             ))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;

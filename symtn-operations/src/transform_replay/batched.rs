@@ -41,7 +41,7 @@ where
     #[cfg(not(feature = "tenferro"))]
     let (threads, sequential, modeled) = {
         workspace.prepare_fused_indices(1, layouts.max_fused_rank())?;
-        let HostTreeTransformWorkspace {
+        let TreeTransformWorkspace {
             zero_strides,
             fused_indices,
             ..
@@ -258,7 +258,7 @@ where
             profile.multi_workspace_prepare += start.elapsed();
         }
         let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let HostTreeTransformWorkspace {
+        let TreeTransformWorkspace {
             packed,
             fused_indices,
             ..
@@ -313,7 +313,7 @@ where
         }
 
         let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let HostTreeTransformWorkspace {
+        let TreeTransformWorkspace {
             packed,
             zero_strides,
             fused_indices,

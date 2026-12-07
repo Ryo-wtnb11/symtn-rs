@@ -664,7 +664,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     D: FactorScalar,
 {
-    svd_compact_factors_dyn_with_gauge(engine, dense, input, CompactSvdGauge::Left)
+    svd_compact_factors_dyn_placed(engine, dense, input, FactorPlacement::AsComputed)
 }
 
 /// Compact SVD factors for the logical adjoint without constructing its input:
@@ -681,7 +681,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     D: FactorScalar,
 {
-    svd_compact_factors_dyn_with_gauge(engine, dense, input, CompactSvdGauge::AdjointLeft)
+    svd_compact_factors_dyn_placed(engine, dense, input, FactorPlacement::Adjoint)
 }
 
 /// One sector of [`compact_svd_sectors_staged`]: its gauged factors, in
@@ -704,7 +704,7 @@ pub(super) enum SvdStorage {
     /// One packed transient per factor, written by the destination batch in
     /// the given gauge: for a caller that scatters or publishes the factors,
     /// where it replaces the per-sector owners and their copy.
-    Packed(CompactSvdGauge),
+    Packed(FactorGauge),
     /// The owned batch's per-sector factors, as the executor publishes
     /// them, in the solver's gauge: for a gauge-invariant caller that only
     /// reads the factors in place. Why not
@@ -820,10 +820,7 @@ where
         Ok(())
     };
     let gauge = match storage {
-        SvdStorage::Packed(CompactSvdGauge::Left) => symtn_dense::FactorGauge::LargestInLeft,
-        SvdStorage::Packed(CompactSvdGauge::AdjointLeft) => {
-            symtn_dense::FactorGauge::LargestInRight
-        }
+        SvdStorage::Packed(gauge) => gauge,
         SvdStorage::PerSector => {
             let mut sectors = (0..blocks.len())
                 .map(|_| (Vec::new(), Vec::new()))
@@ -893,7 +890,7 @@ where
                             &layout[2],
                         )?),
                     ],
-                    symtn_dense::FactorPlacement::AsComputed,
+                    FactorPlacement::AsComputed,
                 )
                 .with_gauge(gauge))
             })
@@ -923,17 +920,11 @@ where
     Ok(StagedSvdFactors::Packed { u, vt })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CompactSvdGauge {
-    Left,
-    AdjointLeft,
-}
-
-fn svd_compact_factors_dyn_with_gauge<E, R, D>(
+fn svd_compact_factors_dyn_placed<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
-    gauge: CompactSvdGauge,
+    placement: FactorPlacement,
 ) -> Result<SvdFactorsDyn<R, D>, OperationError>
 where
     E: DenseExecutor + ?Sized,
@@ -942,7 +933,7 @@ where
 {
     let space = input.space().space();
     let plan = compact_factor_plan(input.space())?;
-    let adjoint_spaces = if matches!(gauge, CompactSvdGauge::AdjointLeft) {
+    let adjoint_spaces = if placement == FactorPlacement::Adjoint {
         let adjoint_hom = symtn_tensors::FusionOperand::adjoint(space).logical_homspace();
         let bond = compact_bond_leg(&plan.source_regions);
         Some((
@@ -952,7 +943,7 @@ where
     } else {
         None
     };
-    svd_compact_direct_regions(engine, dense, input, &plan, gauge, adjoint_spaces)
+    svd_compact_direct_regions(engine, dense, input, &plan, placement, adjoint_spaces)
 }
 
 /// Compact SVD into final factor regions: each sector's outcome, gauge and
@@ -963,7 +954,7 @@ pub(super) fn svd_compact_direct_regions<E, R, D>(
     dense: &mut E,
     input: &BoundDynamicTensorRef<'_, R, D>,
     plan: &CompactFactorPlan,
-    gauge: CompactSvdGauge,
+    placement: FactorPlacement,
     adjoint_spaces: Option<(BoundDynamicFusionMapSpace<R>, BoundDynamicFusionMapSpace<R>)>,
 ) -> Result<SvdFactorsDyn<R, D>, OperationError>
 where
@@ -986,7 +977,7 @@ where
     // in the parent's order, and every sector has a nonzero rank (a leg keeps
     // no zero-degeneracy sector), so each route's adjoint factors are one
     // contiguous region.
-    let adjoint_regions = if matches!(gauge, CompactSvdGauge::AdjointLeft) {
+    let adjoint_regions = if placement == FactorPlacement::Adjoint {
         let left = input_regions(left_space.space().structure(), left_space.space().nout())?;
         let right = input_regions(right_space.space().structure(), right_space.space().nout())?;
         let left_by_sector = SectorRegionIndex::new(&left)?;
@@ -1040,7 +1031,7 @@ where
 
     // Where each solved route's factors land: the final regions, as computed
     // or as the adjoint problem's factors in the adjoint's regions.
-    let (u_ranges, vh_ranges, placement) = match &adjoint_regions {
+    let (u_ranges, vh_ranges) = match &adjoint_regions {
         None => (
             solved
                 .iter()
@@ -1060,12 +1051,10 @@ where
                     .range()
                 })
                 .collect::<Vec<_>>(),
-            symtn_dense::FactorPlacement::AsComputed,
         ),
         Some(routes) => (
             solved.iter().map(|&p| routes[p].0.clone()).collect(),
             solved.iter().map(|&p| routes[p].1.clone()).collect(),
-            symtn_dense::FactorPlacement::Adjoint,
         ),
     };
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
@@ -1076,7 +1065,7 @@ where
         .map(|&(_, rows, cols)| {
             let rank = rows.min(cols);
             match placement {
-                symtn_dense::FactorPlacement::Adjoint => [
+                FactorPlacement::Adjoint => [
                     matrix_layout(cols, rank),
                     vector_layout(rank),
                     matrix_layout(rank, rows),
@@ -1109,7 +1098,7 @@ where
                 )
                 // The adjoint's `u` columns are the conjugated parent `Vh`
                 // rows, so its left gauge is the parent-row gauge.
-                .with_gauge(symtn_dense::FactorGauge::LargestInLeft))
+                .with_gauge(FactorGauge::LargestInLeft))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         let mut layouts = Vec::new();
@@ -1134,9 +1123,9 @@ where
     let u = BoundDynFactor::from_bound(
         left_space,
         u_data,
-        match gauge {
-            CompactSvdGauge::Left => space.nout(),
-            CompactSvdGauge::AdjointLeft => space.nin(),
+        match placement {
+            FactorPlacement::AsComputed => space.nout(),
+            FactorPlacement::Adjoint => space.nin(),
         },
         1,
     )?;
@@ -1144,9 +1133,9 @@ where
         right_space,
         vh_data,
         1,
-        match gauge {
-            CompactSvdGauge::Left => space.nin(),
-            CompactSvdGauge::AdjointLeft => space.nout(),
+        match placement {
+            FactorPlacement::AsComputed => space.nin(),
+            FactorPlacement::Adjoint => space.nout(),
         },
     )?;
     Ok((u, vh, singular_values))
@@ -1329,7 +1318,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     D: FactorScalar,
 {
-    svd_full_oriented_dyn(engine, dense, input, FactorPlacement::Direct)
+    svd_full_oriented_dyn(engine, dense, input, FactorPlacement::AsComputed)
 }
 
 /// Full-SVD numerical factors without publishing a dense `S` tensor.
@@ -1344,7 +1333,7 @@ where
     R: MultiplicityFreeRigidSymbols,
     D: FactorScalar,
 {
-    svd_full_oriented_factors_dyn(engine, dense, input, FactorPlacement::Direct)
+    svd_full_oriented_factors_dyn(engine, dense, input, FactorPlacement::AsComputed)
 }
 
 #[doc(hidden)]
@@ -1401,7 +1390,7 @@ where
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
     let dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::Direct => (rows, cols),
+        FactorPlacement::AsComputed => (rows, cols),
         FactorPlacement::Adjoint => (cols, rows),
     };
     let left_ranges = packed_ranges(blocks.iter().map(|block| dims(block).0.pow(2)));
@@ -1424,10 +1413,6 @@ where
             ]
         })
         .collect::<Vec<DestLayouts>>();
-    let dense_placement = match placement {
-        FactorPlacement::Direct => symtn_dense::FactorPlacement::AsComputed,
-        FactorPlacement::Adjoint => symtn_dense::FactorPlacement::Adjoint,
-    };
     let mut singular_values = sectors
         .iter()
         .map(|&sector| SectorSpectrum {
@@ -1448,9 +1433,9 @@ where
                         Some(dest_write(s, &layout[1])?),
                         Some(dest_write(vh, &layout[2])?),
                     ],
-                    dense_placement,
+                    placement,
                 )
-                .with_gauge(symtn_dense::FactorGauge::LargestInLeft))
+                .with_gauge(FactorGauge::LargestInLeft))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         factorize_into_solver_first(
@@ -1533,7 +1518,7 @@ where
     let (mut pairs, singular_values) = full_svd_packed(engine, dense, &matrices, placement)?;
 
     let adjoint_space = match placement {
-        FactorPlacement::Direct => None,
+        FactorPlacement::AsComputed => None,
         FactorPlacement::Adjoint => Some(<MultiplicityFreeAdmissionMode as CoefficientAlgebra<
             R,
         >>::adjoint_space(input.space())?),
@@ -1541,7 +1526,7 @@ where
     let authority = adjoint_space.as_ref().unwrap_or(input.space());
     let homspace = authority.space().homspace();
     let (row_dimensions, col_dimensions) = match placement {
-        FactorPlacement::Direct => (row_dimensions, col_dimensions),
+        FactorPlacement::AsComputed => (row_dimensions, col_dimensions),
         FactorPlacement::Adjoint => (col_dimensions, row_dimensions),
     };
     // The left/right bond legs differ in the full SVD (rows vs columns), so
@@ -1778,7 +1763,12 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    svd_compact_oriented_factors_dyn_checked_generic(engine, dense, input, FactorPlacement::Direct)
+    svd_compact_oriented_factors_dyn_checked_generic(
+        engine,
+        dense,
+        input,
+        FactorPlacement::AsComputed,
+    )
 }
 
 /// Checked compact SVD factors of the logical adjoint of `parent`, read in
@@ -1818,9 +1808,11 @@ where
     let space = input.space().space();
     let matrices = input_matricizations(space.structure(), input.data(), space.nout())
         .map_err(CheckedGenericFactorPlanError::from)?;
+    // The adjoint's left factor is the parent's `Vh` adjointed, so its gauge
+    // is the parent's right gauge.
     let gauge = match placement {
-        FactorPlacement::Direct => CompactSvdGauge::Left,
-        FactorPlacement::Adjoint => CompactSvdGauge::AdjointLeft,
+        FactorPlacement::AsComputed => FactorGauge::LargestInLeft,
+        FactorPlacement::Adjoint => FactorGauge::LargestInRight,
     };
     let mut pairs = Vec::with_capacity(matrices.len());
     let mut ranks = BTreeMap::new();
@@ -1844,7 +1836,7 @@ where
             SvdStorage::Packed(gauge),
             |_u, _vt| {
                 #[cfg(test)]
-                if matches!(gauge, CompactSvdGauge::Left) {
+                if placement == FactorPlacement::AsComputed {
                     crate::probe::checked_svd_stage(_u, _vt);
                 }
             },
@@ -1862,7 +1854,7 @@ where
                 } = stage;
                 singular_values.push(SectorSpectrum { sector, values });
                 pairs.push(match placement {
-                    FactorPlacement::Direct => PackedFactorPair {
+                    FactorPlacement::AsComputed => PackedFactorPair {
                         sector,
                         kept: rank,
                         left: u_range,
@@ -1898,7 +1890,7 @@ where
     else {
         unreachable!("the packed storage was requested")
     };
-    if matches!(placement, FactorPlacement::Direct) {
+    if matches!(placement, FactorPlacement::AsComputed) {
         let pairs = PackedFactorPairs {
             pairs,
             left: packed_u,
@@ -1978,7 +1970,7 @@ where
     R: CheckedGenericFusion,
     D: FactorScalar,
 {
-    svd_full_oriented_factors_dyn_checked_generic(engine, dense, input, FactorPlacement::Direct)
+    svd_full_oriented_factors_dyn_checked_generic(engine, dense, input, FactorPlacement::AsComputed)
 }
 
 /// Checked full-SVD factors of the logical adjoint of `parent`, read in
@@ -2017,7 +2009,7 @@ where
     let (mut pairs, singular_values) = full_svd_packed(engine, dense, &matrices, placement)
         .map_err(CheckedGenericFactorPlanError::from)?;
     let (homspace, row_dimensions, col_dimensions) = match placement {
-        FactorPlacement::Direct => (space.homspace().clone(), row_dimensions, col_dimensions),
+        FactorPlacement::AsComputed => (space.homspace().clone(), row_dimensions, col_dimensions),
         FactorPlacement::Adjoint => (
             FusionTreeHomSpace::new(
                 space.homspace().domain().clone(),

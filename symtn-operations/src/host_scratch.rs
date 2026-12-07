@@ -3,7 +3,6 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::kernel_adapter::movement::{span_injective_dst, Uninit, Write};
 use crate::kernel_adapter::BakedFusedLayout;
-use crate::storage_scratch::SamePlacementScratchAllocator;
 use crate::{zeroed_payload, OperationError, ZeroBytes};
 use symtn_core::{HostReadableStorage, HostWritableStorage, Placement, TensorStorage};
 
@@ -27,10 +26,8 @@ impl<T> HostScratchBuffer<T> {
     where
         T: Clone,
     {
-        let reference = Vec::<T>::new();
-        let allocator = SamePlacementScratchAllocator;
         Self {
-            data: allocator.filled_like(&reference, len, value),
+            data: vec![value; len],
         }
     }
 
