@@ -33,9 +33,9 @@
 //! single-stage job's modeled time on a lane is its serial time when its
 //! provider would run it on one thread there, otherwise its time over the
 //! provider's granted width plus the token's dispatch cost at that width
-//! (`item_time`); a composite job of sequential stages sums that time over
-//! its stages, each at its own provider's width, and its serial time is its
-//! stages' sum. The shared reservation places the jobs below its target on
+//! (`cost::item_time`); a composite job of sequential stages sums that time
+//! over its stages, each at its own provider's width, and its serial time is
+//! its stages' sum. The shared reservation places the jobs below its target on
 //! any lane; the exclusive one gives each reserved job a lane of its own and
 //! requires the other jobs' serial time to fit the one-slot lanes left.
 //! The granted width is the provider's own answer where it publishes one
@@ -82,10 +82,11 @@ pub use tcontract_exec::{BatchPolicy, Exec};
 use tcontract_exec::{BatchQuery, BatchStrategy};
 use tenferro_cpu::threadteam;
 
+use crate::cost::{item_time, single, Grant, Place, STAGES};
+
 mod placement;
 mod runner;
 
-pub(crate) use placement::item_time;
 pub(crate) use placement::{allocate, lane_allocations, searchable, slots, LaneAllocationCache};
 use placement::{words, PlaceScratch};
 pub(crate) use runner::recycle;
@@ -95,38 +96,10 @@ pub use runner::{
     run_native, split_leaves, Assignment, Cut, Each, Outcome, Refusal, Split, SplitTables, Work,
 };
 
-/// The forced policy's executed-job leaves, capped by the token and jobs.
-/// `Auto` leaves width selection to the caller's model.
-#[doc(hidden)]
-pub fn forced_width(exec: &Exec<'_>, jobs: usize) -> Option<usize> {
-    (exec.batch_policy().strategy != BatchStrategy::Auto).then(|| {
-        // Inner threads remain inside each job's token; they are not more leaves.
-        exec.batch_decision(&BatchQuery::new(jobs, 0.0))
-            .lanes
-            .clamp(1, exec.budget().max(1))
-            .min(jobs.max(1))
-    })
-}
-
 /// What a job's model depends on besides its serial time, the execution
 /// context and its op's kind: jobs with equal keys and equal serial times get
 /// equal stage widths and equal item times at every width.
 pub(crate) type GrantKey = [u64; 4];
-
-/// The most sequential stages one job's model prices: a factorization and
-/// its two products (a polar decomposition).
-pub(crate) const STAGES: usize = 3;
-
-/// The widths a job's sequential stages take on one lane, in stage order: a
-/// single-stage job's provider width first, the unused stages at one slot.
-pub(crate) type Grant = [usize; STAGES];
-
-/// `width` as the grant of a single-stage job.
-pub(crate) fn single(width: usize) -> Grant {
-    let mut grant = [1; STAGES];
-    grant[0] = width;
-    grant
-}
 
 /// The placement's model of each job: the widths its stages' providers take
 /// on a lane, and its modeled time there. A single-stage closure
@@ -166,7 +139,7 @@ impl<F: Fn(usize, Duration, usize) -> usize> JobModel for F {
     }
 
     fn item(&self, exec: &Exec<'_>, _: usize, serial: Duration, grant: Grant) -> Duration {
-        item_time(exec, serial, grant[0])
+        item_time(Place::Exec(exec), serial, grant[0])
     }
 }
 

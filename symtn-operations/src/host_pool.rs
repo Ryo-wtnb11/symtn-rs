@@ -193,7 +193,8 @@ fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
             if !pays_at(estimate, 1, costs.min_cost(DispatchKind::Team)) {
                 return false;
             }
-            width_for_by(estimate, 1, budget, |k| costs.cost(DispatchKind::Team, k))
+            let place = symtn_dense::cost::Place::engine(cpu);
+            width_for_by(estimate, 1, budget, |k| place.dispatch(k))
                 .get()
                 .min(elements)
                 >= 2

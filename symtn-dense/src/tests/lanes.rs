@@ -58,7 +58,7 @@ fn forced_width_counts_job_leaves_and_caps_runnable_jobs() {
         let mut engine = engine(8, BatchPolicy::new(strategy), row(60));
         on(&mut engine, 8, |exec| {
             assert_eq!(
-                [0, 1, 3, 12].map(|jobs| crate::lanes::forced_width(&exec, jobs)),
+                [0, 1, 3, 12].map(|jobs| crate::cost::Place::Exec(&exec).forced_width(jobs)),
                 expected,
                 "{strategy:?}"
             );
@@ -88,7 +88,8 @@ fn place(exec: &Exec<'_>, times: &[Duration], tables: &mut LaneTables) {
 #[test]
 fn single_job_driver_reserves_the_policy_slots() {
     use crate::block_kernel::driver::{self, BlockOp, Entry, LaneMembers};
-    use crate::lanes::{Grant, GrantKey};
+    use crate::cost::Grant;
+    use crate::lanes::GrantKey;
     use tcontract_exec::WorkModel;
 
     struct WidthSpy(Duration);
@@ -106,7 +107,7 @@ fn single_job_driver_reserves_the_policy_slots() {
             self.0
         }
         fn grant(&self, _: usize, _: &Self::Job, _: &Exec<'_>, _: usize, _: Duration) -> Grant {
-            crate::lanes::single(1)
+            crate::cost::single(1)
         }
         fn grant_key(&self, _: usize, _: &Self::Job) -> GrantKey {
             [0; 4]

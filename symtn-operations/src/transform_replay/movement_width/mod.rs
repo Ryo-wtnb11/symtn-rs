@@ -5,6 +5,7 @@ use crate::movement_counts::{job_range, planned_range, Counts, Job, Planned, Sum
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use symtn_dense::cost::Place;
 use symtn_dense::lanes;
 use tenferro_cpu::threadteam::HostClass;
 
@@ -373,112 +374,28 @@ impl WidthMemo {
     }
 }
 
-/// What a width decision reads from its execution context: a minted
-/// token's budget, team authority, policy and dispatch row, or, before any
-/// token exists, the same values from the engine.
-///
-/// Why both describe one decision: a team engine mints tokens of its whole
-/// team (`budget = num_threads`, team authority) under its own batch policy,
-/// priced by the row `CpuEngine::dispatch_costs` copies, so the engine's
-/// [`DecisionKey`] and dispatch key equal its token's and the two share one
-/// retained decision. Two cases price the token higher: a pool with a
-/// multi-node term (see [`WidthMemo::update`]), and a pool calibrated
-/// through a token after the engine was built, whose row may also be lower.
-/// Width never changes values, so a view that misses a fork the token would
-/// take loses parallelism only.
-#[derive(Clone, Copy)]
-pub(super) struct Pricing<'a> {
-    budget: usize,
-    carries_team: bool,
-    strategy: tenferro_cpu::CpuBatchStrategy,
-    row: CostRow<'a>,
-}
-
-// Why the engine's row inline: a pricing lives on the stack for one call,
-// and boxing it would allocate on every call.
-#[allow(clippy::large_enum_variant)]
-#[derive(Clone, Copy)]
-enum CostRow<'a> {
-    Token(&'a lanes::Exec<'a>),
-    Engine(tenferro_cpu::threadteam::DispatchCosts),
-}
-
-impl<'a> Pricing<'a> {
-    /// A minted token's pricing.
-    pub fn token(exec: &'a lanes::Exec<'a>) -> Self {
-        Self {
-            budget: exec.budget(),
-            carries_team: exec.token_ref().carries_team(),
-            strategy: exec.batch_policy().strategy,
-            row: CostRow::Token(exec),
-        }
-    }
-
-    /// The pricing a token of `cpu`'s team would have.
-    fn engine(cpu: &tenferro_cpu::CpuEngine) -> Pricing<'static> {
-        Pricing {
-            budget: cpu.num_threads(),
-            carries_team: cpu.has_team(),
-            strategy: cpu.batch_policy().strategy,
-            row: CostRow::Engine(*cpu.dispatch_costs()),
-        }
-    }
-
-    pub fn is_token(&self) -> bool {
-        matches!(self.row, CostRow::Token(_))
-    }
-
-    fn dispatch_cost(&self, width: NonZeroUsize) -> Duration {
-        match self.row {
-            CostRow::Token(exec) => exec.token_ref().dispatch_cost(width),
-            CostRow::Engine(costs) => {
-                costs.cost(tenferro_cpu::threadteam::DispatchKind::Team, width)
-            }
-        }
-    }
-
-    /// A forced policy's width; an engine view only exists under `Auto`.
-    pub fn forced_width(&self, jobs: usize) -> Option<usize> {
-        match self.row {
-            CostRow::Token(exec) => lanes::forced_width(exec, jobs),
-            CostRow::Engine(_) => None,
-        }
-    }
-
-    /// The call's gate keys for planned roles of at most `bound` elements.
-    pub fn prepare_keys(&self, keys: &mut crate::kernel_adapter::sealed::GateKeys, bound: usize) {
-        keys.prepare(
-            self.budget,
-            self.carries_team,
-            |width| self.dispatch_cost(width),
-            bound,
-        );
-    }
-
-    /// Whether a gate of these keys can widen a planned role. A token
-    /// without team authority prepares no keys, so it is assumed to.
-    pub fn widens(
-        &self,
-        keys: &crate::kernel_adapter::sealed::GateKeys,
-        replays_plans: bool,
-        bound: usize,
-    ) -> bool {
-        let widens =
-            replays_plans && bound > 0 && self.budget > 1 && (!self.carries_team || keys.widens());
-        #[cfg(test)]
-        crate::probe::decision(|| {
-            format!(
-                "pricing_widens budget={} team={} replays_plans={replays_plans} bound={bound} \
-                 widens={widens}",
-                self.budget, self.carries_team
-            )
-        });
-        widens
-    }
+/// Whether a gate of these keys can widen a planned role. A token without
+/// team authority prepares no keys, so it is assumed to.
+pub(super) fn widens(
+    place: &Place<'_>,
+    keys: &crate::kernel_adapter::sealed::GateKeys,
+    replays_plans: bool,
+    bound: usize,
+) -> bool {
+    let (budget, team) = (place.budget(), place.carries_team());
+    let widens = replays_plans && bound > 0 && budget > 1 && (!team || keys.widens());
+    #[cfg(test)]
+    crate::probe::decision(|| {
+        format!(
+            "pricing_widens budget={budget} team={team} replays_plans={replays_plans} \
+             bound={bound} widens={widens}"
+        )
+    });
+    widens
 }
 
 pub(super) fn decision_key<D>(
-    pricing: &Pricing<'_>,
+    pricing: &Place<'_>,
     constants: Option<&Constants>,
     reads_destination: bool,
     replays_plans: bool,
@@ -487,10 +404,10 @@ pub(super) fn decision_key<D>(
     members: usize,
 ) -> DecisionKey {
     DecisionKey {
-        budget: pricing.budget,
-        carries_team: pricing.carries_team,
+        budget: pricing.budget(),
+        carries_team: pricing.carries_team(),
         generation: constants.map_or(0, |constants| constants.generation),
-        strategy: pricing.strategy,
+        strategy: pricing.strategy(),
         bytes: core::mem::size_of::<D>(),
         reads_destination,
         replays_plans,
@@ -501,14 +418,14 @@ pub(super) fn decision_key<D>(
 }
 
 pub(super) fn dispatch_key<'a>(
-    pricing: &'a Pricing<'_>,
+    pricing: &'a Place<'_>,
 ) -> impl Iterator<Item = Duration> + Clone + 'a {
-    let budget = if pricing.strategy == tenferro_cpu::CpuBatchStrategy::Auto {
-        pricing.budget
+    let budget = if pricing.strategy() == tenferro_cpu::CpuBatchStrategy::Auto {
+        pricing.budget()
     } else {
         1
     };
-    (2..=budget).map(|q| pricing.dispatch_cost(NonZeroUsize::new(q).unwrap()))
+    (2..=budget).map(|q| pricing.dispatch(NonZeroUsize::new(q).unwrap()))
 }
 
 /// Calibrations one retained entry runs before it stays uncalibrated.
@@ -546,7 +463,7 @@ fn region_with<R>(
             .then(|| {
                 (
                     cpu.num_threads(),
-                    cpu.has_team().then(|| Pricing::engine(cpu)),
+                    cpu.has_team().then(|| Place::engine(cpu)),
                 )
             })
     })
@@ -597,7 +514,7 @@ pub(super) struct Entry<'a> {
 
 struct Model<'a> {
     /// The engine's pricing; `None` without a team.
-    view: Option<Pricing<'static>>,
+    view: Option<Place<'static>>,
     constants: Option<&'a mut Constants>,
     /// Whether the constants are absent or still calibrate: only a token
     /// measures them.
@@ -608,7 +525,7 @@ struct Model<'a> {
 impl Entry<'_> {
     /// The engine's pricing and settled constants, or `None` when only a
     /// token can decide.
-    pub fn view(&self) -> Option<(Pricing<'static>, Option<&Constants>)> {
+    pub fn view(&self) -> Option<(Place<'static>, Option<&Constants>)> {
         let model = self.model.as_ref().filter(|model| !model.pending)?;
         Some((model.view?, model.constants.as_deref()))
     }
@@ -851,9 +768,9 @@ pub(super) fn member_phase(
 /// phase takes width one, and its movement runs on one slot, so
 /// no planned role fans out inside it either. Forced policies keep their
 /// widths and whole tokens.
-pub(super) fn fails_closed(pricing: &Pricing<'_>, constants: Option<&Constants>) -> bool {
-    pricing.strategy == tenferro_cpu::CpuBatchStrategy::Auto
-        && pricing.budget > 1
+pub(super) fn fails_closed(pricing: &Place<'_>, constants: Option<&Constants>) -> bool {
+    pricing.strategy() == tenferro_cpu::CpuBatchStrategy::Auto
+        && pricing.budget() > 1
         && !constants.is_some_and(|constants| constants.calibrated)
 }
 
@@ -862,7 +779,7 @@ pub(super) fn fails_closed(pricing: &Pricing<'_>, constants: Option<&Constants>)
 /// D_plan. Without calibrated constants every modeled phase runs serially.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
-    pricing: &Pricing<'_>,
+    pricing: &Place<'_>,
     constants: Option<&Constants>,
     jobs: usize,
     working_set: u128,
@@ -871,7 +788,7 @@ pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) 
     admits: impl Fn(usize, usize) -> bool,
     prepare: impl Fn(&Costs) -> F,
 ) -> usize {
-    let budget = pricing.budget;
+    let budget = pricing.budget();
     if budget.min(jobs) <= 1 {
         return 1;
     }
@@ -903,7 +820,7 @@ pub(super) use decide as width;
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
-    pricing: &Pricing<'_>,
+    pricing: &Place<'_>,
     constants: Option<&Constants>,
     jobs: usize,
     working_set: u128,
@@ -926,9 +843,9 @@ pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -
         format!(
             "movement budget={} team={} strategy={:?} bytes={} calibrated={:?} jobs={jobs} \
              working_set={working_set} traffic={traffic} width={width}",
-            pricing.budget,
-            pricing.carries_team,
-            pricing.strategy,
+            pricing.budget(),
+            pricing.carries_team(),
+            pricing.strategy(),
             std::mem::size_of::<D>(),
             constants.map(|constants| constants.calibrated),
         )

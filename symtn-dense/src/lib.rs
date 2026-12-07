@@ -45,6 +45,11 @@ mod block_kernel {
     // The native provider's batch of linear solves.
     pub(crate) mod solve;
 }
+// The arithmetic the width and time decisions of the lanes, the block
+// kernels and the tree replays share.
+#[cfg(feature = "tenferro")]
+#[doc(hidden)]
+pub mod cost;
 // The value symtn keeps in the caller's CPU engine between calls.
 #[doc(hidden)]
 pub mod engine_slot;

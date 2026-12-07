@@ -101,7 +101,7 @@ pub(crate) fn grant(exec: &Exec<'_>, budget: usize, [total, payback]: [f64; 2]) 
         return 1;
     }
     let model = &exec.batch_policy().model;
-    let width = |work| exec.width_for_within(budget, driver::work_model_ns(model, work), 1);
+    let width = |work| exec.width_for_within(budget, cost::work_model_ns(model, work), 1);
     width(total).min(width(payback))
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn grant(exec: &Exec<'_>, budget: usize, [total, payback]: [f64; 2]) 
 /// profiles.
 ///
 /// Why exact: `width_for_within(b, ns, 1)` is threadteam's `width_for_by`
-/// over `ns_duration(ns)` (which [`driver::estimate`] mirrors), one section,
+/// over `ns_duration(ns)` (which [`cost::estimate`] mirrors), one section,
 /// the ceiling `min(b, B)` for the token's budget B and the token's dispatch
 /// cost, and `width_profile_by` returns that rule at every ceiling up to its
 /// own from one scan, so the ceilings above B read the profile at B. The
@@ -138,7 +138,7 @@ pub(crate) fn grant_row(
     scratch.resize(2 * n, NonZeroUsize::MIN);
     let (by_total, by_payback) = scratch.split_at_mut(n);
     for (work, out) in [(total, &mut *by_total), (payback, &mut *by_payback)] {
-        let estimate = driver::estimate(driver::work_model_ns(model, work));
+        let estimate = cost::estimate(cost::work_model_ns(model, work));
         threadteam::width_profile_by(estimate, 1, ceiling, |k| token.dispatch_cost(k), out);
     }
     for (b, cell) in row.iter_mut().enumerate() {

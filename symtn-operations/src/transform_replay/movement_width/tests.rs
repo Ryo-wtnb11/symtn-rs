@@ -1024,14 +1024,14 @@ fn a_cheaper_view_never_suppresses_a_fork() {
     };
     let decide = |phases: &[Summary], constants: &Constants, budget, bound, ns| {
         let row = WidthCosts::flat(Duration::from_nanos(ns));
-        let pricing = Pricing {
+        let pricing = Place::Engine {
             budget,
-            carries_team: true,
+            team: true,
             strategy: tenferro_cpu::CpuBatchStrategy::Auto,
-            row: CostRow::Engine(DispatchCosts::new(row, row, row)),
+            row: DispatchCosts::new(row, row, row),
         };
         let mut keys = GateKeys::default();
-        pricing.prepare_keys(&mut keys, bound);
+        keys.prepare(pricing, bound);
         let widths: Vec<_> = phases
             .iter()
             .map(|phase| {
@@ -1047,7 +1047,7 @@ fn a_cheaper_view_never_suppresses_a_fork() {
                 )
             })
             .collect();
-        let forks = widths.iter().any(|&width| width > 1) || pricing.widens(&keys, true, bound);
+        let forks = widths.iter().any(|&width| width > 1) || widens(&pricing, &keys, true, bound);
         (widths, forks)
     };
     let mut seen = [false; 2];
@@ -1108,7 +1108,7 @@ fn effective_single_width_skips_cost_preparation() {
             |exec| {
                 assert_eq!(
                     width::<f64, _>(
-                        &Pricing::token(&exec),
+                        &Place::Exec(&exec),
                         None,
                         jobs,
                         0,
