@@ -99,9 +99,9 @@ fn filled_destination<R: DeviceRule, D: DevicePayload>(
 /// bit-equal to the Host call, within the documented costs. The engine keeps
 /// an eager call's device state (transform coefficients, scalar templates,
 /// transform workspaces and contraction scratch) for its later calls, so a
-/// repeated `contract` uploads only its zeroed output and submits what the
-/// first one did; every upload is a fresh allocation and nothing is
-/// downloaded. A warm core `contract_into` transfers nothing. Submissions do not
+/// repeated `contract` uploads nothing, allocates only its zeroed output
+/// and submits what the first one did; every upload is a fresh allocation and
+/// nothing is downloaded. A warm core `contract_into` transfers nothing. Submissions do not
 /// depend on alpha or on beta, except that at `beta = 1` a core route skips
 /// the region moves that write `beta * destination` into the coupled sectors
 /// no GEMM reaches ([`UNREACHED_CORE_SECTORS`]).
@@ -115,7 +115,6 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     let name = format!("eager {family} {} {}", case.name, D::NAME);
     let spec = case.spec();
     let host = case.host(engine);
-    let output_bytes = std::mem::size_of_val(host.dense_data().unwrap()) as u64;
     let (lhs, rhs) = (
         case.lhs.to_cuda(cuda).unwrap(),
         case.rhs.to_cuda(cuda).unwrap(),
@@ -132,11 +131,14 @@ fn eager<R: DeviceRule, D: DevicePayload>(
         cold[4..],
         "{name} contract: a repeated eager call submits what the first did"
     );
-    assert_eq!([cold[2], cold[0]], [0, cold[3]], "{name} contract cold");
+    assert!(
+        cold[2] == 0 && cold[0] < cold[3],
+        "{name} contract cold: {cold:?}"
+    );
     assert_eq!(
         warm[..4],
-        [1, output_bytes, 0, 1],
-        "{name} contract warm uploads only its output: \
+        [0, 0, 0, 1],
+        "{name} contract warm allocates only its zeroed output: \
          (h2d_calls, h2d_bytes, d2h_calls, device_allocs)"
     );
     let mut submissions = Vec::new();
@@ -194,7 +196,10 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                     assert_eq!(counters[..4], [0; 4], "{what}: a warm call transfers");
                 }
             } else {
-                assert_eq!([counters[2], counters[0]], [0, counters[3]], "{what}");
+                assert!(
+                    counters[2] == 0 && counters[0] <= counters[3],
+                    "{what}: {counters:?}"
+                );
             }
             submissions.push(((alpha_label, beta_label), counters[4..].to_vec()));
         }
@@ -310,7 +315,7 @@ fn rescaled<R: DeviceRule, D: DevicePayload>(
 /// destination through a second workspace.
 /// Every member is bit-equal to the Host member replay of the same plan and
 /// to eager device `contract`, within the documented costs: `execute` at a
-/// new member count uploads its zeroed output, and a reused output transfers
+/// new member count allocates its zeroed output, and a reused output transfers
 /// nothing; `execute_into` transfers nothing below the member count's high
 /// water; nothing is downloaded; and the submissions of each call do not
 /// depend on `B`.
@@ -321,7 +326,6 @@ fn members<R: DeviceRule, D: DevicePayload>(
     case: &Case<R, D>,
 ) {
     let spec = case.spec();
-    let member_bytes = std::mem::size_of_val(case.host(engine).dense_data().unwrap()) as u64;
     // Per call form, the counters of every call.
     let mut submissions: [Vec<Counters>; 3] = Default::default();
     let host_one =
@@ -425,11 +429,11 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     }
                 }
             }
-            // Consecutive counts differ, so `first` meets a new member count.
-            let output_bytes = count as u64 * member_bytes;
+            // Consecutive counts differ, so `first` meets a new member count
+            // and allocates its zeroed output on the device.
             assert!(
-                first[0] >= 1 && first[1] >= output_bytes && first[2] == 0,
-                "{key} execute first: {first:?} for a {output_bytes}-byte output"
+                first[3] >= 1 && first[2] == 0,
+                "{key} execute first: {first:?}"
             );
             assert_eq!(warm[..4], [0; 4], "{key} execute warm");
             assert_eq!(written_counters[2], 0, "{key} execute_into downloads");

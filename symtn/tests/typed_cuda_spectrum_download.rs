@@ -2,13 +2,12 @@
 //! number of coupled sectors.
 //!
 //! - Compact SVD writes each sector's singular values into `s` on the device:
-//!   it downloads nothing, and uploads only the three zero-initialized
-//!   factors (the only device allocation path), so `s` costs no
-//!   upload beyond its zero initialization.
+//!   it downloads nothing, and its three factors are zeroed on the device, so
+//!   `s` costs no upload; only the gauge's row weights are uploaded.
 //! - Full EIGH must read its eigenvalues on the host (non-finite check, ascending
 //!   order, factor-space plan), all sectors' with one download, and
-//!   uploads `d` once, already filled, together with `v`'s zeros; with
-//!   cuSOLVER's ascending order no selector is uploaded.
+//!   uploads only those sorted values onto the diagonal of the zeroed `d`;
+//!   with cuSOLVER's ascending order no selector is uploaded.
 //!
 //! [`cuda_transfer_stats`] snapshots count only the calling thread.
 //!
@@ -61,33 +60,22 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         let device = host.to_cuda(cuda).unwrap();
 
         let before = cuda_transfer_stats();
-        let Svd { u, s, vh } = device
+        let Svd { s, .. } = device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
         let svd = delta(before);
-        let (u, s, vh) = (
-            u.to_host(cuda).unwrap(),
-            s.to_host(cuda).unwrap(),
-            vh.to_host(cuda).unwrap(),
-        );
+        let s = s.to_host(cuda).unwrap();
         // Only the finite-input scan's one real scalar comes back.
         assert_eq!(
             (svd.d2h_calls, svd.d2h_bytes),
             (1, bytes(1)),
             "{charges} sectors"
         );
-        // Exactly the three zero uploads plus one upload of the gauge's
-        // row weights (every route has 3 rows), so `s` adds nothing beyond
-        // its zero initialization.
-        assert_eq!(svd.h2d_calls, 4, "{charges} sectors");
+        // Exactly one upload, the gauge's row weights (every route has 3
+        // rows): the factors are zeroed on the device.
         assert_eq!(
-            svd.h2d_bytes,
-            bytes(
-                u.materialize(engine).unwrap().dense_data().unwrap().len()
-                    + s.materialize(engine).unwrap().dense_data().unwrap().len()
-                    + vh.materialize(engine).unwrap().dense_data().unwrap().len()
-                    + 3
-            ),
+            (svd.h2d_calls, svd.h2d_bytes),
+            (1, bytes(3)),
             "{charges} sectors"
         );
         // Per aligned real route: 13 phase ops, then a broadcast and a mul on
@@ -111,7 +99,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         let hermitian = host.axpby(engine, 1.0, &host_adjoint, 1.0).unwrap();
         let device = hermitian.to_cuda(cuda).unwrap();
         let before = cuda_transfer_stats();
-        let Eigh { d, v } = device
+        let Eigh { d, .. } = device
             .eigh_full(
                 cuda,
                 &codomain_axes(&device),
@@ -120,24 +108,22 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             )
             .unwrap();
         let eigh = delta(before);
-        let (d, v) = (d.to_host(cuda).unwrap(), v.to_host(cuda).unwrap());
+        let d = d.to_host(cuda).unwrap();
         let eigenvalues = 3 * charges;
         // The eigenvalues must reach the host; the rest of the download is
         // the O(1)-per-sector Hermiticity verdicts.
         assert!(eigh.d2h_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
-        // `d` arrives filled in its one dense upload, beside `v`'s zeros; the
-        // remainder is per-sector scalars. cuSOLVER's order is already the
-        // published ascending one, so no `n_c x n_c` selector is
-        // uploaded.
-        let d_len = d.materialize(engine).unwrap().dense_data().unwrap().len();
-        let v_len = v.materialize(engine).unwrap().dense_data().unwrap().len();
-        assert!(
-            eigh.h2d_bytes >= bytes(d_len + v_len),
+        // Exactly the documented uploads: the sorted eigenvalues in one
+        // upload for `d`, whose zero off-diagonal never crosses, and one
+        // rank-0 Hermiticity normalizer per sector entering stage 2 (every
+        // sector: its maximum is nonzero and finite). `host + host†` is
+        // exactly symmetric, so stage 2 decides every sector and no stage-3
+        // normalizer is uploaded; cuSOLVER's order is already the published
+        // ascending one, so no selector is uploaded either.
+        assert_eq!(
+            (eigh.h2d_calls, eigh.h2d_bytes),
+            (1 + charges as u64, bytes(eigenvalues + charges)),
             "{charges}: {eigh:?}"
-        );
-        assert!(
-            eigh.h2d_bytes < bytes(2 * d_len + v_len),
-            "{charges}: no selector upload: {eigh:?}"
         );
         let Eigh { d: expected, .. } = hermitian
             .eigh_full(

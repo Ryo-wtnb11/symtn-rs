@@ -1095,7 +1095,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
 /// performs no host-to-device traffic, no device allocation and no copy for
 /// its N-2 intermediate steps: every destination block of this chain has a
 /// GEMM, so a retained destination needs no reset at all. Only the final,
-/// returned output still uploads its zeros.
+/// returned output is still allocated, zeroed on the device.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
@@ -1134,8 +1134,8 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
     };
     // Call 1 has nothing retained yet, so every step returns.
     drop(run());
-    // Call 2 is the first to overwrite: nothing but the returned output's own
-    // zeros is uploaded, and nothing is reset.
+    // Call 2 is the first to overwrite: nothing is uploaded (the returned
+    // output is zeroed on the device), and nothing is reset.
     let before_second = cuda_transfer_stats();
     drop(run());
     let after_second = cuda_transfer_stats();
@@ -1144,7 +1144,7 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
             after_second.h2d_calls - before_second.h2d_calls,
             after_second.copy_calls - before_second.copy_calls,
         ),
-        (1, 0),
+        (0, 0),
         "overwriting a retained destination uploads and copies nothing"
     );
 
@@ -1163,7 +1163,7 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
         ),
         // One GEMM per coupled sector (charges 0 and 1) of each of the
         // three steps.
-        (1, 1, 0, 0, 3 * 2),
+        (0, 1, 0, 0, 3 * 2),
         "(h2d, device_allocs, d2d_copies, d2h, gemm) for the warm 4-tensor chain"
     );
     drop(warm);
@@ -1396,13 +1396,13 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
 }
 
 /// The warm single-precision chain costs the same device
-/// calls as the `f64` chain of the same fixture and moves half the bytes.
+/// calls as the `f64` chain of the same fixture, and neither uploads.
 ///
 /// Relative, same-process comparison: both dtypes run the same fixture in this
 /// binary, so no absolute platform constant appears.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_warm_single_precision_chain_costs_the_same_calls_and_half_the_bytes() {
+fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
     use symtn::expert::cuda_transfer_stats;
 
     let engine = &mut symtn::typed::CpuEngine::serial();
@@ -1474,11 +1474,11 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_half_the_bytes() {
             "{name}: (h2d_calls, d2h_calls, device_allocs, copy_calls, gemm_calls) must not \
              depend on the dtype"
         );
-        assert!(double.1 > 0, "{name}: vacuous byte count");
+        assert!(double.3 > 0, "{name}: vacuous allocation count");
         assert_eq!(
-            single.1 * 2,
-            double.1,
-            "{name}: warm h2d bytes must be halved"
+            (single.1, double.1),
+            (0, 0),
+            "{name}: a warm chain uploads nothing"
         );
     }
 }
@@ -2310,8 +2310,8 @@ fn device_state(runtime: &Runtime) -> DeviceState {
 /// Each network step is the eager `contract` / `contract_into` / `permute`
 /// on the caller's engine, which keeps every step's tree-transform
 /// coefficients, workspaces, contraction scratch and scalar templates
-/// (`symtn::scratch`). A warm call therefore uploads only its returned
-/// output: one H2D of the output's bytes and one device allocation.
+/// (`symtn::scratch`). A warm call therefore uploads nothing and allocates
+/// only its returned output, zeroed on the device.
 ///
 /// Transfer counters belong to this thread; the other state belongs to its Runtime.
 #[test]
@@ -2378,16 +2378,14 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
             let output = run(cuda);
             let after = device_state(runtime);
             let what = format!("{what} {name}");
-            let output_bytes =
-                std::mem::size_of_val(output.to_host(cuda).unwrap().dense_data().unwrap()) as u64;
             assert_eq!(
                 (
                     after.transfers.h2d_calls - before.transfers.h2d_calls,
                     after.transfers.h2d_bytes - before.transfers.h2d_bytes,
                     after.transfers.device_allocs - before.transfers.device_allocs,
                 ),
-                (1, output_bytes, 1),
-                "{what}: a warm call uploads only its returned output"
+                (0, 0, 1),
+                "{what}: a warm call allocates only its returned output"
             );
             println!(
                 "{what}: warm h2d calls {}, bytes {}, device allocations {}",

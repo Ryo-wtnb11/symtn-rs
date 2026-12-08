@@ -471,13 +471,13 @@ where
     /// not use the staging's Host context, and nothing under the device lease
     /// leases again: one device lease per replay.
     ///
-    /// A call downloads nothing. It uploads the output initialisation,
-    /// one H2D of `required_len * size_of::<D>()` bytes from one host `Vec` of
-    /// that size, the returned output being its allocation. The first call on
+    /// A call downloads nothing. Its output is one zeroed device allocation
+    /// of `required_len * size_of::<D>()` bytes (a device memset, no H2D),
+    /// the returned output being that allocation. The first call on
     /// an engine also uploads the structure's coefficient payload and the
     /// scalar templates its regions read, and allocates its pack/scatter
     /// workspace; the engine keeps them ([`crate::scratch`]), so a repeated
-    /// call on the same engine uploads only its output while that state fits
+    /// call on the same engine uploads nothing while that state fits
     /// the engine's extension-store limits.
     ///
     /// On device the replay runs in overwrite mode, so it also zero-fills

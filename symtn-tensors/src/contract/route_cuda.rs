@@ -770,18 +770,14 @@ where
                 }
             }
         }
-        // Fresh device stacks cost one zero upload each; their
+        // Fresh device stacks cost one device memset each; their
         // contents are irrelevant except a core stack's inactive blocks.
         if members > workspace.capacity {
-            let zeros = |present: bool, len: usize| -> Result<_, OperationError> {
+            let mut zeros = |present: bool, len: usize| -> Result<_, OperationError> {
                 present
                     .then(|| {
-                        CudaStorage::upload_members(
-                            ctx,
-                            vec![D::ZERO; stack_len(len, members)?],
-                            len,
-                            members,
-                        )
+                        stack_len(len, members)?;
+                        CudaStorage::zeros_members(ctx, len, members)
                     })
                     .transpose()
             };

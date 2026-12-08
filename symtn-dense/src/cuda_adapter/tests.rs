@@ -788,6 +788,89 @@ fn assert_finite_scan_decides_every_component<D: FiniteFixture>(ctx: &mut CudaDe
     }
 }
 
+/// Every value is an exact `+0`: equal to zero and printed without a sign,
+/// so a `-0` the device left behind is caught too.
+fn assert_positive_zeros<D: FiniteFixture + std::fmt::Debug>(values: &[D], what: &str) {
+    for (index, value) in values.iter().enumerate() {
+        assert!(
+            *value == D::ZERO && !format!("{value:?}").contains('-'),
+            "{what} [{index}] = {value:?}"
+        );
+    }
+}
+
+fn assert_device_zeros<D: FiniteFixture + std::fmt::Debug>(ctx: &mut CudaDenseContext) {
+    for len in [0_usize, 1, 17, 4097] {
+        reset_cuda_transfer_stats();
+        let zeros = CudaDenseStorage::zeros::<D>(ctx, len).unwrap();
+        let stats = cuda_transfer_stats();
+        assert_eq!(
+            (stats.h2d_calls, stats.h2d_bytes, stats.device_allocs),
+            (0, 0, 1),
+            "zeros({len}): no upload, one allocation"
+        );
+        assert_eq!(
+            (zeros.len(), zeros.dtype()),
+            (len, D::DTYPE),
+            "zeros({len})"
+        );
+        assert_eq!(zeros.device, ctx.device, "zeros({len})");
+        assert_positive_zeros(&zeros.download::<D>(ctx).unwrap(), &format!("zeros({len})"));
+
+        let (member_len, members) = (len, 3);
+        reset_cuda_transfer_stats();
+        let stack = CudaDenseStorage::zeros_members::<D>(ctx, member_len, members).unwrap();
+        let stats = cuda_transfer_stats();
+        assert_eq!(
+            (stats.h2d_calls, stats.h2d_bytes, stats.device_allocs),
+            (0, 0, 1),
+            "zeros_members({member_len}, {members})"
+        );
+        assert_eq!(stack.tensor.shape(), &[member_len, members][..]);
+        assert_eq!(stack.len(), member_len * members);
+        assert_positive_zeros(
+            &stack.download::<D>(ctx).unwrap(),
+            &format!("zeros_members({member_len}, {members})"),
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_zeros_are_exact_positive_zeros_without_an_upload() {
+    // What: `zeros` and `zeros_members` give exact `+0` of the requested
+    // dtype and length on the context's engine, costing one device
+    // allocation and no host-to-device transfer.
+    let mut ctx_engine = cuda_engine(0);
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    assert_device_zeros::<f32>(&mut ctx);
+    assert_device_zeros::<f64>(&mut ctx);
+    assert_device_zeros::<Complex32>(&mut ctx);
+    assert_device_zeros::<Complex64>(&mut ctx);
+    reset_cuda_transfer_stats();
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_zeros_reuse_no_stale_pool_memory() {
+    // What: a recycled pool block holds the previous buffer's bytes, so a
+    // zeroed allocation of the same size after a NaN buffer was dropped must
+    // still be exact `+0`.
+    let mut ctx_engine = cuda_engine(0);
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    for len in [1_usize, 17, 4097] {
+        let poison = CudaDenseStorage::upload_owned(&ctx, vec![f64::NAN; len]).unwrap();
+        assert!(poison.download::<f64>(&ctx).unwrap()[0].is_nan());
+        drop(poison);
+        let zeros = CudaDenseStorage::zeros::<f64>(&mut ctx, len).unwrap();
+        assert_positive_zeros(
+            &zeros.download::<f64>(&ctx).unwrap(),
+            &format!("reuse {len}"),
+        );
+    }
+    reset_cuda_transfer_stats();
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn the_finite_scan_refuses_exactly_nan_and_infinite_components() {

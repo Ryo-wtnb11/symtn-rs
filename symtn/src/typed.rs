@@ -392,11 +392,13 @@ use block_layout::{fuse_sector_content, uncoupled_sector_of_leg};
 pub use block_layout::{Direction, Duality, Side};
 #[cfg(feature = "cuda")]
 mod cuda_factor;
+#[cfg(all(feature = "cuda", test))]
+pub(crate) use cuda_factor::fill_diagonal_values;
 #[cfg(feature = "cuda")]
 pub(crate) use cuda_factor::{
     assemble_aligned_left_factor, copy_whole_factor, cuda_download_spectra, cuda_hermitian_regions,
-    cuda_qr_region, cuda_svd_region, dense_err, ensure_cuda_owns, fill_diagonal_values,
-    require_finite_cuda_input, typed_cuda_eigh_region, upload_selector,
+    cuda_qr_region, cuda_svd_region, dense_err, ensure_cuda_owns, require_finite_cuda_input,
+    typed_cuda_eigh_region, upload_selector, write_diagonal_values,
 };
 #[cfg(feature = "cuda")]
 use cuda_factor::{

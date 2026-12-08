@@ -204,17 +204,16 @@ where
                 &source.0,
                 symtn_matrixalgebra::seam::FactorFamily::Svd,
             )?;
-            let mut left_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; left_len])?;
+            let mut left_data = CudaStorage::zeros(cuda, left_len)?;
             #[cfg(test)]
-            probe::hit(probe::Event::CudaSvdOutputUpload);
-            let mut right_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; right_len])?;
+            probe::hit(probe::Event::CudaSvdZeroOutput);
+            let mut right_data = CudaStorage::zeros(cuda, right_len)?;
             #[cfg(test)]
-            probe::hit(probe::Event::CudaSvdOutputUpload);
-            // The zero upload is the only device allocation path;
-            // every value then arrives by a device copy.
-            let mut middle_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; middle_len])?;
+            probe::hit(probe::Event::CudaSvdZeroOutput);
+            // Every value of the zeroed outputs then arrives by a device copy.
+            let mut middle_data = CudaStorage::zeros(cuda, middle_len)?;
             #[cfg(test)]
-            probe::hit(probe::Event::CudaSvdOutputUpload);
+            probe::hit(probe::Event::CudaSvdZeroOutput);
 
             let max_rows = executed_routes(&plan)
                 .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
@@ -400,18 +399,18 @@ where
         let middle_space = plan.bond_space(self.logical_space())?;
         let vector_len = left_space.space().required_len()?;
         let diagonal_len = middle_space.space().required_len()?;
-        let mut diagonal_host = vec![D::ZERO; diagonal_len];
-        fill_diagonal_values(
-            middle_space.space().structure(),
-            &mut diagonal_host,
-            &spectra,
-        )?;
 
         let (diagonal_data, vector_data) = {
             let mut lease = crate::runtime::cuda_call(engine)?;
             let cuda = &mut *lease;
-            let diagonal_data = CudaStorage::upload_owned(cuda, diagonal_host)?;
-            let mut vector_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; vector_len])?;
+            let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
+            write_diagonal_values(
+                cuda,
+                middle_space.space().structure(),
+                &mut diagonal_data,
+                &spectra,
+            )?;
+            let mut vector_data = CudaStorage::zeros(cuda, vector_len)?;
             // Every route's `full_rank x kept` column selector, packed back
             // to back so the call makes one upload whatever its route count.
             let mut selector_offsets = Vec::with_capacity(plan.routes().len());
@@ -568,12 +567,12 @@ where
                 &source.0,
                 symtn_matrixalgebra::seam::FactorFamily::Qr,
             )?;
-            let mut left_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; left_len])?;
+            let mut left_data = CudaStorage::zeros(cuda, left_len)?;
             #[cfg(test)]
-            probe::hit(probe::Event::CudaQrOutputUpload);
-            let mut right_data = CudaStorage::upload_owned(cuda, vec![D::ZERO; right_len])?;
+            probe::hit(probe::Event::CudaQrZeroOutput);
+            let mut right_data = CudaStorage::zeros(cuda, right_len)?;
             #[cfg(test)]
-            probe::hit(probe::Event::CudaQrOutputUpload);
+            probe::hit(probe::Event::CudaQrZeroOutput);
             for (route, left, right) in executed_routes(&plan) {
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];

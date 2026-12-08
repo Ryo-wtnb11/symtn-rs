@@ -1371,12 +1371,12 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
 }
 
 /// Complex device QR does the real path's device work: the same calls,
-/// allocations, copies and GEMMs, one scalar download, and exactly twice the uploaded
-/// bytes (a complex element is two real ones). Relative and same-process, so
-/// no platform constant appears.
+/// allocations, copies and GEMMs, one scalar download, and no upload (both
+/// factors are zeroed on the device). Relative and same-process, so no
+/// platform constant appears.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn complex_device_qr_costs_the_real_calls_and_twice_the_bytes() {
+fn complex_device_qr_costs_the_real_calls_and_uploads_nothing() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     type Cost = (u64, u64, u64, u64, u64, u64, u64, u64);
@@ -1440,8 +1440,12 @@ fn complex_device_qr_costs_the_real_calls_and_twice_the_bytes() {
             complex.2, 1,
             "{name}: device QR downloads only its finite-input scalar"
         );
-        assert!(real.1 > 0 && real.7 > 0, "{name}: vacuous cost");
-        assert_eq!(complex.1, real.1 * 2, "{name}: h2d bytes must be doubled");
+        assert!(real.7 > 0, "{name}: vacuous cost");
+        assert_eq!(
+            (complex.0, complex.1),
+            (0, 0),
+            "{name}: device QR uploads nothing"
+        );
     }
 }
 

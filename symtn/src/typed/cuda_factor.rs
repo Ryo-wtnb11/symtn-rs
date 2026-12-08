@@ -188,8 +188,65 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
     Ok(())
 }
 
-/// Fills the diagonal of a coupled-layout `W <- W` buffer from per-sector
-/// spectra, mirroring the host `symtn_matrixalgebra::diagonal_bond_data`.
+/// Writes per-sector spectra onto the diagonal of a zeroed coupled-layout
+/// `W <- W` device buffer, mirroring the host
+/// `symtn_matrixalgebra::diagonal_bond_data`: one upload of the `Σ n` values
+/// and one strided copy per block, so the zero off-diagonal never crosses
+/// the bus.
+pub(crate) fn write_diagonal_values<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    structure: &BlockStructure,
+    data: &mut CudaStorage<D>,
+    spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
+) -> Result<(), Error> {
+    let mut cursor = super::fusion_tree::SpectrumCursor::default();
+    let mut values = Vec::new();
+    let mut runs = Vec::new();
+    for index in 0..structure.block_count() {
+        let block = structure.block(index)?;
+        let BlockKey::FusionTree(tree) = block.key() else {
+            continue;
+        };
+        let sector = tree.codomain_tree().coupled();
+        let Some(entry) = cursor.find(spectra, sector) else {
+            continue;
+        };
+        let strides = block.strides();
+        let count = block.shape()[0].min(block.shape()[1]);
+        if count == 0 {
+            continue;
+        }
+        runs.push((values.len(), block.offset(), strides[0] + strides[1], count));
+        values.extend(
+            entry.values[..count]
+                .iter()
+                .map(|&value| D::from_real(value)),
+        );
+    }
+    if values.is_empty() {
+        return Ok(());
+    }
+    let values = CudaStorage::upload_owned(cuda, values)?;
+    for (source, offset, step, count) in runs {
+        let region = |stride: usize, offset: usize| {
+            symtn_dense::CudaRegion::new(vec![count], vec![stride], offset).map_err(dense_err)
+        };
+        symtn_dense::cuda_copy_strided_into::<D>(
+            cuda,
+            &values.0,
+            &region(1, source)?,
+            &mut data.0,
+            &region(step, offset)?,
+        )
+        .map_err(dense_err)?;
+    }
+    Ok(())
+}
+
+/// Fills the diagonal of a coupled-layout `W <- W` host buffer from
+/// per-sector spectra: the tests' host reference for
+/// [`write_diagonal_values`], kept as its own loop so it stays independent.
+#[cfg(test)]
 pub(crate) fn fill_diagonal_values<D: CudaPayload>(
     structure: &BlockStructure,
     data: &mut [D],

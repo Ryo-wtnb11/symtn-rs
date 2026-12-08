@@ -351,11 +351,11 @@ where
     /// (see [`ContractWorkspace`]).
     ///
     /// On CUDA a new member count, or an engine other than the one the
-    /// retained output belongs to, uploads one zeroed output buffer;
+    /// retained output belongs to, allocates one zeroed output buffer;
     /// an output of another engine is dropped, never written or kept. A
     /// reused buffer, including one kept after a failed call, transfers no
     /// payload. Operands of another engine are refused
-    /// ([`Error::PlacementMismatch`]) before any upload.
+    /// ([`Error::PlacementMismatch`]) before any allocation.
     pub fn execute<'a>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

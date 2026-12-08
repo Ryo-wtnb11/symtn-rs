@@ -2,11 +2,11 @@ use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
 
-/// `(zero uploads, kernels)` of the device arithmetic in `recording`.
+/// `(zeroed outputs, kernels)` of the device arithmetic in `recording`.
 #[cfg(feature = "cuda")]
 fn arithmetic(recording: &probe::Recording) -> (usize, usize) {
     (
-        recording.get(Event::CudaZeroUpload),
+        recording.get(Event::CudaZeroOutput),
         recording.get(Event::CudaArithmeticKernel),
     )
 }
@@ -251,13 +251,12 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     assert_eq!(observed, (1, sector_count.max(1), sector_count.max(1)));
     assert!(source.dense_data().unwrap().len() > sector_count.max(1));
 
-    // `$arithmetic` is `(zero uploads, kernels)`. The thread's transfer
-    // counters pin that the output's zero initialization and, when a kernel
-    // runs, the call's one-element `1` operand are the only uploads: no
+    // `$arithmetic` is `(zeroed outputs, kernels)`. The thread's transfer
+    // counters pin that, when a kernel runs, the call's one-element `1`
+    // operand is the only upload: the output is zeroed on the device, no
     // coefficient is uploaded and nothing is downloaded. The engine keeps
     // the `1` between calls, so each window trims it first and the `1` is
-    // uploaded on first need; the output upload is the eager owned-output
-    // cost.
+    // uploaded on first need.
     macro_rules! observed_arithmetic {
         ($expression:expr, $arithmetic:expr, $reduction:expr) => {{
             crate::scratch::trim(cuda);
@@ -265,12 +264,8 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
             let before = symtn_dense::cuda_transfer_stats();
             let result = $expression;
             let after = symtn_dense::cuda_transfer_stats();
-            let (zero_uploads, kernels): (usize, usize) = $arithmetic;
-            let one = u64::from(kernels > 0);
-            assert_eq!(
-                after.h2d_calls - before.h2d_calls,
-                zero_uploads as u64 + one
-            );
+            let (_, kernels): (usize, usize) = $arithmetic;
+            assert_eq!(after.h2d_calls - before.h2d_calls, u64::from(kernels > 0));
             assert_eq!(after.d2h_calls, before.d2h_calls);
             assert_eq!(arithmetic(&recording), $arithmetic);
             assert_eq!(reduction(&recording), $reduction);
@@ -297,7 +292,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     ));
     assert_eq!(arithmetic(&recording), (0, 0));
 
-    // One `combine` body for every representation: one zero upload,
+    // One `combine` body for every representation: one zeroed output,
     // then one strided read per stored block of each nonzero-coefficient
     // operand, an owned operand being one packed block.
     let owned_reads = 1;
@@ -328,7 +323,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     for result in [&lazy_scale, &lazy_add, &lazy_zero] {
         assert!(matches!(result.repr, TypedTensorRepr::Adjoint(_)));
     }
-    // Mixed lazy/owned: one zero output upload, no coefficient
+    // Mixed lazy/owned: one zeroed output, no coefficient
     // upload, one strided read per lazy block plus one for the owned operand.
     let blocks = lazy_device
         .logical_space()
@@ -414,7 +409,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
 }
 
 /// A `Complex64` device payload must perform exactly the same
-/// number of device allocations, zero uploads, kernels, and
+/// number of device allocations, zeroed outputs, kernels, and
 /// reduction downloads as the `f64` payload on the same structure. Only
 /// the bytes per element change (covered in `symtn-dense`).
 #[cfg(feature = "cuda")]

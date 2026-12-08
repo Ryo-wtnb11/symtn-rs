@@ -264,7 +264,7 @@ where
     /// before any output exists.
     ///
     /// The finite-input check above holds on the device too, after the
-    /// structural admission and before any output upload or solver call: it
+    /// structural admission and before any output allocation or solver call: it
     /// costs one device scan of the payload and one scalar download, which
     /// synchronizes the host with the device.
     pub fn qr_compact(
@@ -362,13 +362,12 @@ where
     /// device permute. A lazy adjoint device operand returns
     /// [`Error::UnsupportedOnDevice`] before any output exists. The
     /// finite-input check above holds on the device too, after the structural
-    /// admission and before any output upload or solver call.
+    /// admission and before any output allocation or solver call.
     ///
-    /// Transfers, exactly: host to device, one zero upload per factor
-    /// (`u`, `s`, `vh`: the dense output sizes, `s` being `Σ_c k_c²`
-    /// elements, since a host zero buffer is the only device allocation
-    /// path) plus one upload of `max_c rows_c` `i64` gauge weights
-    /// when any route is nonempty. Device to host, no tensor payload: one
+    /// Transfers, exactly: host to device, one upload of `max_c rows_c` `i64`
+    /// gauge weights when any route is nonempty; the factors `u`, `s` and
+    /// `vh` (`s` being `Σ_c k_c²` elements) are zeroed device allocations
+    /// (a memset each, no H2D). Device to host, no tensor payload: one
     /// real scalar, the finite-input scan's sum over the payload (a host
     /// sync); the singular values never cross to the host, so the call ends
     /// without a spectrum download. The backend still reads O(1)
@@ -478,7 +477,7 @@ where
     /// A nonfinite entry returns [`Error::Operation`] (an `InvalidArgument`:
     /// `eigh input components must be finite`) as on the Host: after the
     /// endomorphism, stacking and placement admission, before the Hermiticity
-    /// check, and before any output upload or solver call.
+    /// check, and before any output allocation or solver call.
     ///
     /// Transfers, exactly:
     ///
@@ -495,15 +494,11 @@ where
     /// - Device to host: all sectors' eigenvalues (`Σ_c n_c` real values) in
     ///   one download, which the non-finite check, the host ascending order and
     ///   the factor-space plan consume.
-    /// - Host to device: `d` as one dense upload of `Σ_c n_c²` elements with
-    ///   the sorted eigenvalues already on its diagonal, one zero upload for
-    ///   `v`, and a packed selector upload only when some sector's solver
-    ///   order is not ascending (none for cuSOLVER `syevd`).
-    ///
-    /// Why `d` is filled on the host rather than scattered on the
-    /// device: the only device allocation path is a zero upload of the same
-    /// `Σ_c n_c²` elements, so a device scatter would add a
-    /// `Σ_c n_c` upload and move nothing less.
+    /// - Host to device: the `Σ_c n_c` sorted eigenvalues in one upload,
+    ///   copied onto the diagonal of the zeroed `d` with one strided device
+    ///   copy per block, and a packed selector upload only when some
+    ///   sector's solver order is not ascending (none for cuSOLVER `syevd`).
+    ///   `d` and `v` are zeroed device allocations (a memset each, no H2D).
     pub fn eigh_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

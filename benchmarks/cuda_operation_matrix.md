@@ -150,7 +150,7 @@ The `blocks` column records the requested value.
 | `alloc_calls`, `alloc_bytes` | caller-thread Rust allocation calls and requested bytes during the timed region; excludes worker threads, frees, and device memory |
 | `h2d_calls`, `h2d_bytes` | host-to-device transfers at the CUDA dense boundary |
 | `d2h_calls`, `d2h_bytes` | device-to-host transfers at the same boundary |
-| `device_allocs` | device buffers created or taken ownership of: uploads plus tenferro tensors wrapped as `CudaDenseStorage`; excludes tenferro-internal solver workspaces and the intermediate tensors of the Hermiticity check |
+| `device_allocs` | device buffers created or taken ownership of: uploads, zeroed device allocations and tenferro tensors wrapped as `CudaDenseStorage`; excludes tenferro-internal solver workspaces and the intermediate tensors of the Hermiticity check |
 | `gemm_calls` | `dot_general` submissions |
 | `solver_calls` | cuSOLVER region calls (SVD, QR, EIGH) |
 | `copy_calls` | `cuda_copy_region_into` calls that move data |

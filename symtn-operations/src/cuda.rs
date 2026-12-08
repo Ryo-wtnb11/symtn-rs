@@ -65,6 +65,27 @@ impl<D: CudaScalar> CudaStorage<D> {
             .map_err(OperationError::Dense)
     }
 
+    /// Zero-filled buffer of `len` elements, allocated on the device without
+    /// an upload; see [`CudaDenseStorage::zeros`].
+    pub fn zeros(ctx: &mut CudaDenseContext, len: usize) -> Result<Self, OperationError> {
+        CudaDenseStorage::zeros::<D>(ctx, len)
+            .map(|storage| Self(storage, PhantomData))
+            .map_err(OperationError::Dense)
+    }
+
+    /// [`Self::zeros`] for a `[member_len, members]` stack; see
+    /// [`CudaDenseStorage::zeros_members`].
+    #[doc(hidden)]
+    pub fn zeros_members(
+        ctx: &mut CudaDenseContext,
+        member_len: usize,
+        members: usize,
+    ) -> Result<Self, OperationError> {
+        CudaDenseStorage::zeros_members::<D>(ctx, member_len, members)
+            .map(|storage| Self(storage, PhantomData))
+            .map_err(OperationError::Dense)
+    }
+
     pub fn download(&self, ctx: &CudaDenseContext) -> Result<Vec<D>, OperationError> {
         self.0.download(ctx).map_err(OperationError::Dense)
     }

@@ -3,7 +3,7 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use crate::typed::probe::{Fault, Gauge};
 
-/// `(qr calls, factor copies, selector uploads, output uploads, assembly
+/// `(qr calls, factor copies, selector uploads, zeroed outputs, assembly
 /// GEMMs, live route scratch, peak route scratch)` in `recording`.
 fn qr_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize, usize, usize) {
     let (live, peak) = recording.gauge(Gauge::CudaQrScratch);
@@ -11,21 +11,21 @@ fn qr_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize
         recording.get(Event::CudaQrDecomposition),
         recording.get(Event::CudaFactorCopy),
         recording.get(Event::CudaSelectorUpload),
-        recording.get(Event::CudaQrOutputUpload),
+        recording.get(Event::CudaQrZeroOutput),
         recording.get(Event::CudaAssemblyGemm),
         live,
         peak,
     )
 }
 
-/// `(successful results, spectrum scalars, output uploads, live route
+/// `(successful results, spectrum scalars, zeroed outputs, live route
 /// scratch, peak route scratch)` of device SVD in `recording`.
 fn svd_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize) {
     let (live, peak) = recording.gauge(Gauge::CudaSvdScratch);
     (
         recording.get(Event::CudaSvdDecomposition),
         recording.get(Event::CudaSvdSpectrumScalar),
-        recording.get(Event::CudaSvdOutputUpload),
+        recording.get(Event::CudaSvdZeroOutput),
         live,
         peak,
     )
@@ -1124,7 +1124,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
             .sum();
         let recording = probe::record();
         let before = symtn_dense::cuda_transfer_stats();
-        let Svd { u, s, vh } = device
+        device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
         let after = symtn_dense::cuda_transfer_stats();
@@ -1133,14 +1133,12 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
         // The finite-input scan's one scalar; nothing else.
         assert_eq!(after.d2h_calls - before.d2h_calls, 1);
-        assert_eq!(after.h2d_calls - before.h2d_calls, 4);
-        let len = |t: &TensorMap<U1FusionRule, D, CudaStorage<D>>| {
-            t.logical_space().space().required_len().unwrap()
-        };
-        let payload = |len: usize| (len * std::mem::size_of::<D>()) as u64;
+        // The factors are zeroed on the device; the gauge weights are the
+        // only upload.
+        assert_eq!(after.h2d_calls - before.h2d_calls, 1);
         assert_eq!(
             after.h2d_bytes - before.h2d_bytes,
-            payload(len(&u) + len(&s) + len(&vh)) + (max_rows * std::mem::size_of::<i64>()) as u64
+            (max_rows * std::mem::size_of::<i64>()) as u64
         );
     }
     check::<f64>(&runtime, &leg, 31);

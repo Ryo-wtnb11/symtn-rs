@@ -95,6 +95,8 @@ pub fn symtn_operations::cuda::CudaStorage<D>::upload(&symtn_dense::cuda_adapter
 pub fn symtn_operations::cuda::CudaStorage<D>::upload_members(&symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, alloc::vec::Vec<D>, usize, usize) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::upload_owned(&symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, alloc::vec::Vec<D>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::widened<W: symtn_dense::cuda_adapter::CudaScalar>(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>) -> core::result::Result<symtn_operations::cuda::CudaStorage<W>, symtn_operations::OperationError>
+pub fn symtn_operations::cuda::CudaStorage<D>::zeros(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, usize) -> core::result::Result<Self, symtn_operations::OperationError>
+pub fn symtn_operations::cuda::CudaStorage<D>::zeros_members(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, usize, usize) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<D: symtn_dense::cuda_adapter::CudaScalar> core::fmt::Debug for symtn_operations::cuda::CudaStorage<D>
 pub fn symtn_operations::cuda::CudaStorage<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<D: symtn_dense::cuda_adapter::CudaScalar> symtn_core::storage::TensorStorage<D> for symtn_operations::cuda::CudaStorage<D>

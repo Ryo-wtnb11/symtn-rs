@@ -309,8 +309,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   including the one-element scalar uploads and reduction/spectrum
 ///   downloads. Bytes are the host-side payload bytes.
 /// - `device_allocs`: device buffers this module creates or takes ownership
-///   of, i.e. uploads plus tenferro-produced tensors wrapped as
-///   [`CudaDenseStorage`] (factorization factors). Tenferro's own solver
+///   of, i.e. uploads, zeroed allocations ([`CudaDenseStorage::zeros`]) and
+///   tenferro-produced tensors wrapped as [`CudaDenseStorage`] (factorization
+///   factors). Tenferro's own solver
 ///   workspaces and the intermediate tensors of `cuda_hermitian_regions`
 ///   (`abs`, `div`, `sub`, the reductions) allocate on device but are not
 ///   visible as buffers here and are therefore not counted.

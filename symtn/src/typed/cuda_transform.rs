@@ -74,11 +74,8 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform", &[&source.0])?;
-        // ponytail: the device seam initializes an output by uploading
-        // zeros; replace only with a measured native allocation.
-        //
         // Why not report an inexpressible destination layout before spending
-        // this upload: a returning transform cannot produce one. Its
+        // this allocation: a returning transform cannot produce one. Its
         // destination is the staged one, i.e. the canonical final-homspace
         // layout, never derived from the source's strides, and block strides
         // are `usize`, so both arms of the executor's layout rejection are
@@ -86,8 +83,7 @@ where
         // any error, so no caller-visible state is touched either way. An
         // existing destination is the caller's, so `replay_into` has no such
         // argument and the executor validates before it writes.
-        let mut output = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])
-            .map_err(Error::from)?;
+        let mut output = CudaStorage::zeros(cuda, required_len).map_err(Error::from)?;
         executor
             .replay(
                 cuda,
@@ -179,9 +175,7 @@ where
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;
-        // ponytail: the device seam initializes an output by uploading
-        // zeros; replace only with a measured native allocation.
-        let mut dst = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])?;
+        let mut dst = CudaStorage::zeros(cuda, required_len)?;
         for (region, factor) in &blocks {
             // A ribbon twist is never zero, so the factor rides the descriptor
             // scale: no coefficient buffer, and CUDA still has to read the

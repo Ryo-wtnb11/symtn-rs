@@ -13,7 +13,7 @@ where
         + SectorCodec,
     D: CudaPayload,
 {
-    /// The zero output upload, then every term accumulates (`beta = 1`), so
+    /// The zeroed device output, then every term accumulates (`beta = 1`), so
     /// no `beta` pass is submitted.
     fn trace_owned(
         engine: &mut dyn Engine,
@@ -32,11 +32,8 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace", &[&src.0])?;
-        // ponytail: the device seam initializes an output by uploading
-        // zeros; replace only with a measured native allocation. The zeros are
-        // also what the accumulating replay starts from.
-        let mut output = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])
-            .map_err(Error::from)?;
+        // The accumulating replay starts from these zeros.
+        let mut output = CudaStorage::zeros(cuda, required_len).map_err(Error::from)?;
         symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
             cuda,
             structure,
@@ -134,9 +131,9 @@ where
         member_len: usize,
         members: usize,
     ) -> Result<Self, Error> {
-        Ok(CudaStorage::upload_members(
-            &lease.0,
-            symtn_tensors::zeroed_payload(total),
+        debug_assert_eq!(member_len.checked_mul(members), Some(total));
+        Ok(CudaStorage::zeros_members(
+            &mut lease.0,
             member_len,
             members,
         )?)
@@ -212,10 +209,7 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let (cuda, transforms, scratch) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract", &[&lhs.0, &rhs.0])?;
-        // ponytail: the device seam initializes an output by uploading
-        // zeros; replace only with a measured native allocation.
-        let mut dst = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); destination_len])
-            .map_err(Error::from)?;
+        let mut dst = CudaStorage::zeros(cuda, destination_len).map_err(Error::from)?;
         symtn_tensors::execute_storage_contract_resolution_on_cuda(
             cuda,
             transforms,
