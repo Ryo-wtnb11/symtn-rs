@@ -113,15 +113,17 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         // The eigenvalues must reach the host; the rest of the download is
         // the O(1)-per-sector Hermiticity verdicts.
         assert!(eigh.d2h_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
-        // Only the sorted eigenvalues are uploaded for `d`, whose zero
-        // off-diagonal never crosses; the remainder is per-sector scalars.
-        // cuSOLVER's order is already the published ascending one, so no
-        // `n_c x n_c` selector (`d_len` elements in all) is uploaded.
-        let d_len = d.materialize(engine).unwrap().dense_data().unwrap().len();
-        assert!(eigh.h2d_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
-        assert!(
-            eigh.h2d_bytes < bytes(eigenvalues + d_len),
-            "{charges}: no selector upload: {eigh:?}"
+        // Exactly the documented uploads: the sorted eigenvalues in one
+        // upload for `d`, whose zero off-diagonal never crosses, and one
+        // rank-0 Hermiticity normalizer per sector entering stage 2 (every
+        // sector: its maximum is nonzero and finite). `host + host†` is
+        // exactly symmetric, so stage 2 decides every sector and no stage-3
+        // normalizer is uploaded; cuSOLVER's order is already the published
+        // ascending one, so no selector is uploaded either.
+        assert_eq!(
+            (eigh.h2d_calls, eigh.h2d_bytes),
+            (1 + charges as u64, bytes(eigenvalues + charges)),
+            "{charges}: {eigh:?}"
         );
         let Eigh { d: expected, .. } = hermitian
             .eigh_full(

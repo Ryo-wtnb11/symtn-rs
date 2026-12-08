@@ -1547,10 +1547,16 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
             };
             let first = call();
             assert_eq!(call(), [0; 4], "{what} [{}]: a repeated call", D::NAME);
+            // The first zero-scale call of a dtype fills its destination from
+            // the engine's one-element zero template, created then by a
+            // zeroed device allocation rather than an upload; the repeated
+            // call above proves the engine keeps it.
+            let template = u64::from(what == "zero-scale overwrite");
             assert_eq!(
                 [first[2], first[3]],
-                [0, first[0]],
-                "{what} [{}]: nothing downloaded, nothing allocated but the uploads",
+                [0, first[0] + template],
+                "{what} [{}]: nothing downloaded, nothing allocated but the uploads \
+                 and the zero template",
                 D::NAME
             );
         }
