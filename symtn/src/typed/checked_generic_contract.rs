@@ -442,9 +442,9 @@ where
     /// adjoint traces its parent with the Host's parent axes and a conjugated
     /// read.
     ///
-    /// A call transfers the output initialisation (one H2D of
-    /// `required_len * size_of::<D>()` bytes, one device allocation: the
-    /// output) and sizes the call's ones and scaled templates to the largest
+    /// A call allocates its output zeroed on the device (one device
+    /// allocation of `required_len * size_of::<D>()` bytes, a memset, no H2D)
+    /// and sizes the call's ones and scaled templates to the largest
     /// traced extent `prod t_k` (one upload each); it downloads nothing.
     /// cuTENSOR plans are cached by the engine's own fixed-size plan cache.
     /// One submission per term with a non-zero coefficient, plus one device

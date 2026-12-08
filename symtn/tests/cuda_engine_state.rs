@@ -4,7 +4,8 @@
 //! the contraction scratch.
 //!
 //! Each test pins one ownership contract on a real device: a repeated eager
-//! call on the same engine uploads only its owned output, state beyond the
+//! call on the same engine uploads nothing and allocates only its owned
+//! output, state beyond the
 //! engine's store limit is dropped and stays correct, `trim` resets it, and
 //! two engines on one device never share it. The fixtures are SU(2) with
 //! recoupling, so every transform has a coefficient vector and Multi blocks.
@@ -39,15 +40,9 @@ fn uploads<T>(body: impl FnOnce() -> T) -> (T, [u64; 3]) {
     )
 }
 
-/// What an eager call costs when only its owned output is uploaded: one zero
-/// upload of the output's elements, one allocation.
-fn output_only(output: &TensorMap<Su2, f64, Device>, cuda: &mut CudaEngine) -> [u64; 3] {
-    [1, bytes(output, cuda), 1]
-}
-
-fn bytes(output: &TensorMap<Su2, f64, Device>, cuda: &mut CudaEngine) -> u64 {
-    std::mem::size_of_val(output.to_host(cuda).unwrap().dense_data().unwrap()) as u64
-}
+/// What an eager call costs when its owned output is its only device state:
+/// one zeroed device allocation, no upload.
+const OUTPUT_ONLY: [u64; 3] = [0, 0, 1];
 
 fn bits(tensor: &TensorMap<Su2, f64, Device>, cuda: &mut CudaEngine) -> Vec<u64> {
     let host = tensor.to_host(cuda).unwrap();
@@ -154,23 +149,26 @@ fn engine() -> CudaEngine {
 }
 
 /// T1: the engine owner makes the device transfer contract hold across eager
-/// transforms: the second permute on one engine uploads only its output.
+/// transforms: the second permute on one engine uploads nothing and
+/// allocates only its output.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_warm_eager_transform_uploads_only_its_output() {
+fn a_warm_eager_transform_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let cuda = &mut engine();
     let source = su2_tensor(host, &runtime, 0.0).to_cuda(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| permute(cuda, &source));
-    let output = output_only(&cold, cuda);
     assert!(
-        cold_cost[1] > output[1],
+        cold_cost[1] > 0,
         "the cold call uploads coefficients: {cold_cost:?}"
     );
     let (warm, warm_cost) = uploads(|| permute(cuda, &source));
-    assert_eq!(warm_cost, output, "(h2d_calls, h2d_bytes, device_allocs)");
+    assert_eq!(
+        warm_cost, OUTPUT_ONLY,
+        "(h2d_calls, h2d_bytes, device_allocs)"
+    );
     assert_eq!(bits(&warm, cuda), bits(&cold, cuda));
 }
 
@@ -178,7 +176,7 @@ fn a_warm_eager_transform_uploads_only_its_output() {
 /// reused across eager contractions on one engine.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_warm_eager_contraction_uploads_only_its_output() {
+fn a_warm_eager_contraction_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let cuda = &mut engine();
@@ -186,13 +184,15 @@ fn a_warm_eager_contraction_uploads_only_its_output() {
     let rhs = su2_tensor(host, &runtime, 0.5).to_cuda(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| contract(cuda, &lhs, &rhs));
-    let output = output_only(&cold, cuda);
     assert!(
-        cold_cost[0] > output[0],
-        "the cold call uploads coefficients and scratch: {cold_cost:?}"
+        cold_cost[0] > 0 && cold_cost[2] > OUTPUT_ONLY[2],
+        "the cold call uploads coefficients and allocates scratch: {cold_cost:?}"
     );
     let (warm, warm_cost) = uploads(|| contract(cuda, &lhs, &rhs));
-    assert_eq!(warm_cost, output, "(h2d_calls, h2d_bytes, device_allocs)");
+    assert_eq!(
+        warm_cost, OUTPUT_ONLY,
+        "(h2d_calls, h2d_bytes, device_allocs)"
+    );
     assert_eq!(bits(&warm, cuda), bits(&cold, cuda));
 }
 
@@ -271,11 +271,10 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     assert!(0 < kept && kept <= limit, "kept {kept} of limit {limit}");
     let (again, again_cost) = uploads(|| permute(partial, &source));
     assert!(symtn::scratch::retained_bytes(partial) <= limit);
-    let output = output_only(&again, partial);
     assert!(
-        output[0] < again_cost[0] && again_cost[0] < first_cost[0],
-        "the workspace is uploaded again, the coefficients are not: \
-         output {output:?}, first {first_cost:?}, again {again_cost:?}"
+        again_cost[0] == 0 && OUTPUT_ONLY[2] < again_cost[2] && again_cost[2] < first_cost[2],
+        "the workspace is allocated again, the coefficients are not uploaded \
+         again: first {first_cost:?}, again {again_cost:?}"
     );
     assert_eq!(bits(&first, partial), reference);
     assert_eq!(bits(&again, partial), reference);
@@ -296,9 +295,8 @@ fn trim_makes_the_next_call_cold() {
     symtn::scratch::trim(cuda);
     assert_eq!(symtn::scratch::retained_bytes(cuda), 0);
     let (cold, cold_cost) = uploads(|| permute(cuda, &source));
-    let output = output_only(&cold, cuda);
     assert!(
-        cold_cost[1] > output[1],
+        cold_cost[1] > 0,
         "the coefficient vector is uploaded again: {cold_cost:?}"
     );
     assert_eq!(bits(&cold, cuda), bits(&warm, cuda));
@@ -316,17 +314,16 @@ fn two_engines_on_one_device_keep_separate_state() {
     let (source_a, source_b) = (tensor.to_cuda(a).unwrap(), tensor.to_cuda(b).unwrap());
 
     let reference = permute(a, &source_a);
-    let output = output_only(&reference, a);
     // The upload of B's source kept only B's empty slots, no device state.
     let (on_b, b_cost) = uploads(|| permute(b, &source_b));
-    assert!(b_cost[1] > output[1], "B starts cold: {b_cost:?}");
+    assert!(b_cost[1] > 0, "B starts cold: {b_cost:?}");
     assert!(symtn::scratch::retained_bytes(b) > 0);
 
     symtn::scratch::trim(b);
     assert_eq!(symtn::scratch::retained_bytes(b), 0);
     assert!(symtn::scratch::retained_bytes(a) > 0, "trimming B keeps A");
     let (on_a, a_cost) = uploads(|| permute(a, &source_a));
-    assert_eq!(a_cost, output, "A stays warm");
+    assert_eq!(a_cost, OUTPUT_ONLY, "A stays warm");
     assert_eq!(bits(&on_a, a), bits(&reference, a));
     assert_eq!(bits(&on_b, b), bits(&reference, a));
 }

@@ -93,7 +93,7 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
             .to_cuda(cuda)
             .unwrap();
         let (_, cold) = observe(|| plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap());
-        assert!(cold.cuda.h2d_calls >= 1);
+        assert!(cold.cuda.device_allocs >= 1);
         assert_eq!(
             cold.cuda.gemm_calls, 3,
             "three signed structural jobs for this fixture"
@@ -731,23 +731,11 @@ fn check<R: DeviceRule, D: DevicePayload>(
         let cold_before = cuda_transfer_stats();
         let device_output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         let cold_after = cuda_transfer_stats();
-        let cold_h2d = cold_after.h2d_calls - cold_before.h2d_calls;
-        let cold_bytes = cold_after.h2d_bytes - cold_before.h2d_bytes;
+        let cold_allocs = cold_after.device_allocs - cold_before.device_allocs;
         let cold_gemms = cold_after.gemm_calls - cold_before.gemm_calls;
-        assert!(cold_h2d >= 1, "new B needs an output zero upload");
+        assert!(cold_allocs >= 1, "new B needs a zeroed output allocation");
         assert!(cold_gemms > 0, "direct core must submit work");
         let output = device_output.to_host(cuda).unwrap();
-        assert!(
-            cold_bytes
-                >= (output
-                    .member(engine, 0)
-                    .unwrap()
-                    .dense_data()
-                    .unwrap()
-                    .len()
-                    * count
-                    * std::mem::size_of::<D>()) as u64
-        );
         let warm_before = cuda_transfer_stats();
         plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         let warm_after = cuda_transfer_stats();
@@ -959,10 +947,11 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
     let plan = ContractPlan::new(engine, &first_lhs, &first_rhs, &case.spec()).unwrap();
     let mut workspace = plan.workspace().unwrap();
     let oracle = blas_contract_oracle(engine, &case);
-    // Template uploads of the first `execute_into` per B on this fresh
-    // engine: the zero fill reads one resident zero, uploaded once at
-    // B = 1 whatever the member count. `execute` reads none.
-    for (count, template_uploads) in [(1, 1), (2, 0), (17, 0), (1, 0)] {
+    // Template allocations of the first `execute_into` per B on this fresh
+    // engine: the zero fill reads one resident zero, allocated zeroed on the
+    // device (no upload) once at B = 1 whatever the member count. `execute`
+    // reads none.
+    for (count, template_allocs) in [(1, 1), (2, 0), (17, 0), (1, 0)] {
         let left = StackedTensorMap::pack(&vec![&case.lhs; count])
             .unwrap()
             .to_cuda(cuda)
@@ -1009,7 +998,8 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
             (core_calls, 1),
             "one inactive region is zeroed once over all B members, by a copy"
         );
-        assert_eq!(after.h2d_calls - before.h2d_calls, template_uploads);
+        assert_eq!(after.h2d_calls - before.h2d_calls, 0);
+        assert_eq!(after.device_allocs - before.device_allocs, template_allocs);
         assert_eq!(after.d2h_calls - before.d2h_calls, 0);
         let actual = dst.to_host(cuda).unwrap();
         for i in 0..count {
@@ -1046,7 +1036,7 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
 /// with a second engine (another allocation domain on the same device), it
 /// rebuilds that state there instead of submitting the first engine's
 /// buffers. The scalar templates its fills read belong to each engine, so
-/// the second engine uploads its own, and returning to the first engine finds
+/// the second engine allocates its own, and returning to the first engine finds
 /// that engine's templates still resident.
 #[test]
 #[ignore = "requires a real CUDA device"]
@@ -1082,7 +1072,7 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
         let before = cuda_transfer_stats();
         plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut workspace)
             .unwrap();
-        let uploads = cuda_transfer_stats().h2d_calls - before.h2d_calls;
+        let allocs = cuda_transfer_stats().device_allocs - before.device_allocs;
         let written = dst.to_host(cuda).unwrap();
         for i in 0..2 {
             numerics::assert_nonzero_slices_close(
@@ -1092,7 +1082,7 @@ fn a_workspace_moved_to_another_engine_rebuilds_its_device_state() {
                 case.terms(),
             );
         }
-        uploads
+        allocs
     };
     assert!(run(first) >= 1, "cold on the first engine");
     assert_eq!(run(first), 0, "warm on the first engine");
@@ -1407,8 +1397,8 @@ fn copy_c_nonzero_single_public_admission() {
                 });
                 assert_eq!(into.cuda.copy_calls, cold.cuda.copy_calls);
                 assert!(
-                    into.cuda.h2d_calls >= 1,
-                    "cold second workspace uploads its temporary"
+                    into.cuda.device_allocs >= 1,
+                    "cold second workspace allocates its temporary"
                 );
                 assert_eq!(into.cuda.d2h_calls, 0);
                 let (_, warm_into) = observe(|| {
@@ -1715,7 +1705,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
 /// inactive output block must be written zero on device) matches `oracle`.
 /// Through `execute_into`, which owns no output, a B at or below the high
 /// water allocates and uploads nothing and keeps the retained bytes; through
-/// `execute` the only upload is the owned output of the new B.
+/// `execute` the only allocation is the zeroed owned output of the new B.
 fn check_high_water<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut dyn symtn::typed::Engine,
@@ -1815,13 +1805,13 @@ fn check_high_water<R: DeviceRule, D: DevicePayload>(
                 );
                 assert_eq!(
                     (owned.cuda.h2d_calls, owned.cuda.device_allocs),
-                    (1, 1),
-                    "{}: B={count} execute uploads only its owned output",
+                    (0, 1),
+                    "{}: B={count} execute allocates only its zeroed owned output",
                     case.name
                 );
             } else {
                 assert!(
-                    into_counts.0 >= 1,
+                    into_counts.1 >= 1,
                     "{}: B={count} grows the stacks",
                     case.name
                 );

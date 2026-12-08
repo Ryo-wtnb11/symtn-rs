@@ -431,9 +431,8 @@ where
     ///
     /// `d` and `v` are reused across calls at the same `B`. A new `B`, or a
     /// call after [`EighFullWorkspace::take_output`], allocates both with one
-    /// zero upload each (`B · Σ n²` and `B · L_v` elements, the only device
-    /// allocation path); `d`'s off-diagonal entries are never
-    /// written.
+    /// zeroed device allocation each (`B · Σ n²` and `B · L_v` elements, no
+    /// H2D); `d`'s off-diagonal entries are never written.
     ///
     /// # Errors
     ///
@@ -958,13 +957,12 @@ where
             return Err(BatchError::MemberRejected { members: faults });
         }
 
-        // `d` and `v` are allocated zeroed once per `B` (the only device
-        // allocation path). The workspace never writes `d` off its
-        // diagonal, so each call moves only the `B · Σ n` sorted values.
+        // `d` and `v` are allocated zeroed on the device once per `B`. The
+        // workspace never writes `d` off its diagonal, so each call moves only
+        // the `B · Σ n` sorted values.
         if buffers.is_none() {
-            let zeros = |len: usize| {
-                CudaStorage::<D>::upload_members(cuda, vec![D::zero(); len * members], len, members)
-                    .map_err(Error::from)
+            let mut zeros = |len: usize| {
+                CudaStorage::<D>::zeros_members(cuda, len, members).map_err(Error::from)
             };
             *buffers = Some((
                 self.stack(

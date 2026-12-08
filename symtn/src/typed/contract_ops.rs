@@ -274,12 +274,12 @@ where
     /// and QSpace's `contract` dataflow. A contraction whose canonical core
     /// resolves from the operands alone builds no Host execution context.
     ///
-    /// **Cost.** The output initialisation is one H2D of
-    /// `required_len * size_of::<D>()` bytes, from one host `Vec` of that
-    /// size; nothing is downloaded. The device execution scratch belongs to
+    /// **Cost.** The output is one zeroed device allocation of
+    /// `required_len * size_of::<D>()` bytes (a device memset, no H2D);
+    /// nothing is downloaded. The device execution scratch belongs to
     /// the call on the caller's engine: each call uploads the coefficient
     /// payload of every transform structure it replays and sizes its operand
-    /// and core-destination scratch with one zero upload per buffer, and
+    /// and core-destination scratch with one zeroed allocation per buffer, and
     /// drops them on return. Per
     /// call the device submits one region move per Single block / pack /
     /// scatter column, one GEMM per recoupling job and per coupled-sector

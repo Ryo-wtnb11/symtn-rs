@@ -27,9 +27,9 @@ pub(crate) enum Event {
     /// Host-side partial elements those downloads returned.
     #[cfg(feature = "cuda")]
     CudaReductionHostPartials,
-    /// A device arithmetic output was zero-initialized by upload.
+    /// A device arithmetic output was allocated zeroed on the device.
     #[cfg(feature = "cuda")]
-    CudaZeroUpload,
+    CudaZeroOutput,
     /// A device arithmetic kernel ran on a non-empty region.
     #[cfg(feature = "cuda")]
     CudaArithmeticKernel,
@@ -42,9 +42,9 @@ pub(crate) enum Event {
     /// A host-built assembly selector was uploaded.
     #[cfg(feature = "cuda")]
     CudaSelectorUpload,
-    /// A device QR output was zero-initialized by upload.
+    /// A device QR output was allocated zeroed on the device.
     #[cfg(feature = "cuda")]
-    CudaQrOutputUpload,
+    CudaQrZeroOutput,
     /// A device factor assembly GEMM ran.
     #[cfg(feature = "cuda")]
     CudaAssemblyGemm,
@@ -54,16 +54,16 @@ pub(crate) enum Event {
     /// Singular values those decompositions returned.
     #[cfg(feature = "cuda")]
     CudaSvdSpectrumScalar,
-    /// A device SVD output was zero-initialized by upload.
+    /// A device SVD output was allocated zeroed on the device.
     #[cfg(feature = "cuda")]
-    CudaSvdOutputUpload,
+    CudaSvdZeroOutput,
 }
 
 const EVENTS: usize = 32;
 #[cfg(not(feature = "cuda"))]
 const _: () = assert!((Event::DiagonalMaterialization as usize) < EVENTS);
 #[cfg(feature = "cuda")]
-const _: () = assert!((Event::CudaSvdOutputUpload as usize) < EVENTS);
+const _: () = assert!((Event::CudaSvdZeroOutput as usize) < EVENTS);
 
 /// Objects alive at once, whose peak a test bounds.
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]

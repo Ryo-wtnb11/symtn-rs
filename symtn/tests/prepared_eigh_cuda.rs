@@ -272,9 +272,9 @@ fn submissions_and_transfers_do_not_depend_on_b() {
             "B={count}: gathers and copies"
         );
         assert_eq!(
-            cold.h2d_calls,
-            warm.h2d_calls + 2,
-            "B={count}: cold allocates d and v"
+            (cold.h2d_calls, cold.device_allocs),
+            (warm.h2d_calls, warm.device_allocs + 2),
+            "B={count}: cold allocates d and v zeroed on the device"
         );
         let f64_bytes = std::mem::size_of::<f64>();
         let values = count * sum_n * f64_bytes;

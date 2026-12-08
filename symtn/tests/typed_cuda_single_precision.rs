@@ -870,7 +870,7 @@ fn a_warm_single_precision_reduction_costs_one_extra_device_allocation_per_opera
             eprintln!("{what} {op}: single {single:?} double {double:?}");
             assert_eq!(
                 (double.0, double.2, double.4, double.5),
-                (1, 1, 1, 3),
+                (0, 1, 1, 3),
                 "{what} {op}: double-precision (h2d_calls, d2h_calls, device_allocs, gemm_calls)"
             );
             assert_eq!(

@@ -501,7 +501,8 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
             .unwrap();
     };
 
-    // Cold: the coefficient vector and the zero template are uploaded here.
+    // Cold: the coefficient vector is uploaded and the zero template
+    // allocated here.
     let before = cuda_transfer_stats();
     replay(&mut ctx, &mut executor, &mut device_dst);
     let cold = cuda_transfer_stats();
@@ -539,11 +540,11 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
     );
 }
 
-/// Purpose: each scalar template is uploaded by the first replay that reads
+/// Purpose: each scalar template is created by the first replay that reads
 /// it on a context, and never again: a mode switch pays once, not per call.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_mode_switch_uploads_its_templates_once_per_context() {
+fn a_mode_switch_creates_its_templates_once_per_context() {
     // A Single-only structure with inactive layouts: Overwrite zero-fills
     // them (the one-element zero); `Axpby(2)` scales them, reading the zero
     // template packed over the longest layout and the context `1`.
@@ -575,8 +576,9 @@ fn a_mode_switch_uploads_its_templates_once_per_context() {
     let switch = replay(&mut ctx, CudaTreeTransformDestination::Axpby(2.0));
     assert_eq!(
         (switch.h2d_calls, switch.device_allocs),
-        (2, 2),
-        "the first scaled replay uploads the zero template and the `1`: {switch:?}"
+        (1, 2),
+        "the first scaled replay allocates the zero template on the device and \
+         uploads the `1`: {switch:?}"
     );
     let warm = replay(&mut ctx, CudaTreeTransformDestination::Axpby(2.0));
     assert_eq!(

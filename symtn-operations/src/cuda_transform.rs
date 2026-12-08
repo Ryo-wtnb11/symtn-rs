@@ -1369,7 +1369,7 @@ impl CudaTreeTransformExecutor {
     /// structure of the same dtype would only have to allocate again.
     fn grow_workspace<D: CudaScalar + 'static>(
         &mut self,
-        ctx: &CudaDenseContext,
+        ctx: &mut CudaDenseContext,
         context: u64,
         source_len: usize,
         destination_len: usize,
@@ -1395,15 +1395,13 @@ impl CudaTreeTransformExecutor {
             .checked_add(destination_len)
             .and_then(|len| len.checked_mul(core::mem::size_of::<D>()))
             .ok_or(OperationError::ElementCountOverflow)?;
-        // Growth costs one host↔device transfer of zeros per buffer, the same
-        // way every other device allocation in symtn is made: Tenferro's
-        // `Engine` surface has no device allocation entry. The values are
-        // irrelevant — every column is fully written before it is read — and a
-        // warm replay pays none of it.
-        let source = CudaDenseStorage::upload_owned::<D>(ctx, vec![D::ZERO; source_len])
-            .map_err(OperationError::Dense)?;
-        let destination = CudaDenseStorage::upload_owned::<D>(ctx, vec![D::ZERO; destination_len])
-            .map_err(OperationError::Dense)?;
+        // Why zeroed although every column is fully written before it is
+        // read: Tenferro exposes no uninitialized device allocation, so
+        // growth pays one device memset per buffer; a warm replay pays none.
+        let source =
+            CudaDenseStorage::zeros::<D>(ctx, source_len).map_err(OperationError::Dense)?;
+        let destination =
+            CudaDenseStorage::zeros::<D>(ctx, destination_len).map_err(OperationError::Dense)?;
         let grown = DeviceWorkspace {
             scalar,
             context,

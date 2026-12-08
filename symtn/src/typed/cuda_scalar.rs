@@ -50,9 +50,9 @@ where
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "zeros_like", &[&source.0])?;
         Self::validate_cuda_owned_len(required_len, source.len())?;
-        let output = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])?;
+        let output = CudaStorage::zeros(cuda, required_len)?;
         #[cfg(test)]
-        probe::hit(probe::Event::CudaZeroUpload);
+        probe::hit(probe::Event::CudaZeroOutput);
         Ok(output)
     }
 
@@ -182,10 +182,7 @@ where
         let mut lease = crate::runtime::cuda_call(engine)?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
-        // ponytail: keeps the proven host-zero upload until a native
-        // allocation has correct cross-stream publication and measured value.
-        let mut partials =
-            CudaStorage::upload_owned(cuda, vec![E::from_real(0.0); regions.len().max(1)])?;
+        let mut partials = CudaStorage::zeros(cuda, regions.len().max(1))?;
         {
             let mut gemm = CudaStorageGemm::new(cuda);
             for (index, region) in regions.iter().enumerate() {
@@ -316,12 +313,9 @@ where
         for (read, _) in &reads {
             TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, read.source.len())?;
         }
-        // ponytail: keeps this proven Host upload (the output is born
-        // zero) until native device allocation publishes cross-stream writes
-        // correctly and wins a bench.
-        let mut output = CudaStorage::upload_owned(cuda, vec![D::from_real(0.0); required_len])?;
+        let mut output = CudaStorage::zeros(cuda, required_len)?;
         #[cfg(test)]
-        probe::hit(probe::Event::CudaZeroUpload);
+        probe::hit(probe::Event::CudaZeroOutput);
         let mut mode = symtn_dense::CudaRegionBeta::Overwrite;
         for (read, coefficient) in reads.iter().filter(|(_, c)| !c.is_zero()) {
             for (source_region, output_region) in &read.moves {

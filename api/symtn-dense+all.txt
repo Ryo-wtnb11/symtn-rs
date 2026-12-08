@@ -393,6 +393,8 @@ pub fn symtn_dense::CudaDenseStorage::set_active_len(&mut self, usize) -> core::
 pub fn symtn_dense::CudaDenseStorage::upload<D: symtn_dense::CudaScalar>(&symtn_dense::CudaDenseContext<'_>, &[D]) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseStorage::upload_members<D: symtn_dense::CudaScalar>(&symtn_dense::CudaDenseContext<'_>, alloc::vec::Vec<D>, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseStorage::upload_owned<D: symtn_dense::CudaScalar>(&symtn_dense::CudaDenseContext<'_>, alloc::vec::Vec<D>) -> core::result::Result<Self, symtn_dense::DenseError>
+pub fn symtn_dense::CudaDenseStorage::zeros<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, usize) -> core::result::Result<Self, symtn_dense::DenseError>
+pub fn symtn_dense::CudaDenseStorage::zeros_members<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
 pub struct symtn_dense::CudaRegion
 impl symtn_dense::CudaRegion
 pub fn symtn_dense::CudaRegion::assign(&mut self, &[usize], impl core::iter::traits::collect::IntoIterator<Item = usize>, usize) -> core::result::Result<(), symtn_dense::DenseError>

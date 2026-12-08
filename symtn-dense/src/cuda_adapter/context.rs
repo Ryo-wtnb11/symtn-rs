@@ -309,7 +309,7 @@ impl<'e> CudaDenseContext<'e> {
         self.ensure_ones::<D>(len)
     }
 
-    /// Uploads this dtype's zero template unless a resident one already holds
+    /// Allocates this dtype's zero template unless a resident one already holds
     /// at least `len` elements. A prefix of a compact zero buffer is itself a
     /// compact zero buffer, so a longer template serves every shorter fill.
     pub(super) fn ensure_zeros<D: CudaScalar>(&mut self, len: usize) -> Result<(), DenseError> {
@@ -322,7 +322,7 @@ impl<'e> CudaDenseContext<'e> {
             // Drop the short template before allocating the longer one, so the
             // device holds one of them rather than both.
             self.operands_mut::<D>().zeros = None;
-            let zeros = CudaDenseStorage::upload_owned(self, vec![D::ZERO; len])?;
+            let zeros = CudaDenseStorage::zeros::<D>(self, len)?;
             let slot = self.operands_mut::<D>();
             slot.element_bytes = std::mem::size_of::<D>();
             slot.zeros = Some(zeros);
@@ -334,7 +334,7 @@ impl<'e> CudaDenseContext<'e> {
     ///
     /// A [`cuda_region_scale`] with a `beta` other than 0 and 1 reads the
     /// template packed over its region and grows it to that length, so a
-    /// caller that visits `k` regions in ascending size pays `k` uploads for
+    /// caller that visits `k` regions in ascending size pays `k` allocations for
     /// what is one buffer. A caller that knows its largest scaled region — a
     /// device transform knows the largest inactive destination layout of its
     /// structure on the host, before any replay — reserves once here and pays

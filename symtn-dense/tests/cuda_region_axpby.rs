@@ -596,18 +596,22 @@ fn the_context_zero_template_overwrites_exactly_its_region() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
+fn the_scale_template_is_created_once_per_dtype_and_grows_monotonically() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
 
     // A `beta` other than 0 and 1 reads the zero template packed over its
     // region. First scaling of this dtype: the `1` operand and a 16-element
-    // template.
+    // template, zeroed on the device rather than uploaded.
     reset_cuda_transfer_stats();
     cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[4, 4], &[1, 4], 0), 2.0).expect("first");
     let first = cuda_transfer_stats();
-    assert_eq!(first.h2d_calls, 2, "ones plus the zero template");
+    assert_eq!(
+        (first.h2d_calls, first.device_allocs),
+        (1, 2),
+        "ones plus the zero template"
+    );
     assert_eq!(first.d2h_calls, 0);
 
     // A shorter region is a prefix of the same template, and the `1` operand
@@ -621,7 +625,8 @@ fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     reset_cuda_transfer_stats();
     cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
         .expect("longer");
-    assert_eq!(cuda_transfer_stats().h2d_calls, 1);
+    let longer = cuda_transfer_stats();
+    assert_eq!((longer.h2d_calls, longer.device_allocs), (0, 1));
     reset_cuda_transfer_stats();
     cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
         .expect("again");
@@ -631,13 +636,19 @@ fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
     // the others: the operands are payload-typed, so a slot shared between
     // `f32` and `f64` (or between the two complex dtypes) would hand the next
     // call a buffer of the wrong dtype. Each of the three remaining dtypes
-    // therefore pays its own two uploads, and the `f64` pair stays resident
+    // therefore pays its own pair (one upload, one zeroed allocation), and the
+    // `f64` pair stays resident
     // throughout.
     let mut single_dst = upload::<f32>(&ctx, &[1.0f32; 64]);
     reset_cuda_transfer_stats();
     cuda_region_scale::<f32>(&mut ctx, &mut single_dst, &region(&[4, 4], &[1, 4], 0), 2.0)
         .expect("f32");
-    assert_eq!(cuda_transfer_stats().h2d_calls, 2, "f32 owns its own pair");
+    let stats = cuda_transfer_stats();
+    assert_eq!(
+        (stats.h2d_calls, stats.device_allocs),
+        (1, 2),
+        "f32 owns its own pair"
+    );
 
     let mut single_complex_dst = upload::<Complex32>(&ctx, &[Complex32::new(1.0, 1.0); 64]);
     reset_cuda_transfer_stats();
@@ -648,9 +659,10 @@ fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
         Complex32::new(2.0, 0.0),
     )
     .expect("Complex32");
+    let stats = cuda_transfer_stats();
     assert_eq!(
-        cuda_transfer_stats().h2d_calls,
-        2,
+        (stats.h2d_calls, stats.device_allocs),
+        (1, 2),
         "Complex32 owns its own pair"
     );
 
@@ -663,7 +675,8 @@ fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
         Complex64::new(2.0, 0.0),
     )
     .expect("complex");
-    assert_eq!(cuda_transfer_stats().h2d_calls, 2);
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_calls, stats.device_allocs), (1, 2));
     reset_cuda_transfer_stats();
     cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[8, 4], &[1, 8], 32), 2.0)
         .expect("f64 again");
@@ -682,18 +695,23 @@ fn the_scale_template_is_uploaded_once_per_dtype_and_grows_monotonically() {
 }
 
 /// Purpose: a zero fill reads one resident zero through zero strides, so it
-/// uploads that element once per dtype and nothing for any later region,
+/// allocates that element zeroed once per dtype and nothing for any later region,
 /// whatever its length, and is one copy rather than a contraction.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_zero_fill_uploads_one_element_once_whatever_the_region_length() {
+fn a_zero_fill_allocates_one_element_once_whatever_the_region_length() {
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
 
     reset_cuda_transfer_stats();
     cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0)).expect("first");
-    assert_eq!(cuda_transfer_stats().h2d_calls, 1, "the one-element zero");
+    let stats = cuda_transfer_stats();
+    assert_eq!(
+        (stats.h2d_calls, stats.device_allocs),
+        (0, 1),
+        "the one-element zero, allocated zeroed on the device"
+    );
     assert_eq!(ctx.scalar_operand_bytes(), std::mem::size_of::<f64>());
 
     reset_cuda_transfer_stats();
@@ -884,10 +902,10 @@ fn a_reserved_zero_template_makes_every_later_scale_transfer_free() {
             .expect("fill");
     }
     // Only the one-element `1` is still missing; the template is never
-    // re-uploaded, where ascending scalings without the reservation would have
-    // paid one upload each.
+    // reallocated, where ascending scalings without the reservation would have
+    // paid one allocation each.
     let stats = cuda_transfer_stats();
-    assert_eq!(stats.h2d_calls, 1, "{stats:?}");
+    assert_eq!((stats.h2d_calls, stats.device_allocs), (1, 1), "{stats:?}");
     assert_eq!(
         ctx.scalar_operand_bytes(),
         reserved + std::mem::size_of::<f64>()
@@ -899,7 +917,8 @@ fn a_reserved_zero_template_makes_every_later_scale_transfer_free() {
     reset_cuda_transfer_stats();
     cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0), 2.0)
         .expect("after release");
-    assert_eq!(cuda_transfer_stats().h2d_calls, 2);
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_calls, stats.device_allocs), (1, 2));
     reset_cuda_transfer_stats();
 }
 
@@ -1096,7 +1115,7 @@ fn the_call_phase_moves_nothing_across_the_host_boundary() {
     let dst_host = vec![0.0f64; 8 * block];
     let mut dst = upload::<f64>(&ctx, &dst_host);
 
-    // Warm both context operands so the lazy per-dtype upload is not counted
+    // Warm both context operands so the lazy per-dtype creation is not counted
     // as call-phase traffic; it is a one-off, asserted in its own test.
     cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&dims, &dst_strides, 0)).expect("warm");
 
@@ -1197,8 +1216,8 @@ fn the_zero_coefficient_operand_multiplies_on_a_fresh_context() {
     // What: `CudaRegionCoefficient::Zero` is an exact zero *operand*, so the
     // source is still read and multiplied — a NaN survives it, where a
     // descriptor scale of zero (rejected) would erase it. The context
-    // is fresh, so this also executes the lazy one-element template upload and
-    // proves the second call needs none.
+    // is fresh, so this also executes the lazy one-element template
+    // allocation and proves the second call needs none.
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let dims = [2usize, 2];
@@ -1228,7 +1247,7 @@ fn the_zero_coefficient_operand_multiplies_on_a_fresh_context() {
     assert_eq!(actual[1], 0.0, "0 * finite must be zero: {actual:?}");
     assert_eq!(actual[3], 0.0, "0 * finite must be zero: {actual:?}");
     assert!(
-        cold.h2d_calls > before.h2d_calls,
+        cold.device_allocs > before.device_allocs,
         "a fresh context must create its scalar operands: {before:?} -> {cold:?}"
     );
 
@@ -1249,8 +1268,9 @@ fn the_zero_coefficient_operand_multiplies_on_a_fresh_context() {
     .expect("a warm zero coefficient operand");
     let warm = cuda_transfer_stats();
     assert_eq!(
-        warm.h2d_calls, warm_before.h2d_calls,
-        "a warm zero operand must upload nothing: {warm_before:?} -> {warm:?}"
+        (warm.h2d_calls, warm.device_allocs),
+        (warm_before.h2d_calls, warm_before.device_allocs),
+        "a warm zero operand must transfer and allocate nothing: {warm_before:?} -> {warm:?}"
     );
     assert!(download::<f64>(&ctx, &dst)
         .iter()
@@ -1261,7 +1281,7 @@ fn the_zero_coefficient_operand_multiplies_on_a_fresh_context() {
 #[ignore = "requires a real CUDA device"]
 fn a_zero_descriptor_scale_and_a_rejected_zero_operand_cost_nothing() {
     // What: the zero-scale rejection and every other rejection happen before
-    // any device work — including before the lazy zero-template upload the
+    // any device work — including before the lazy zero-template allocation the
     // accepted call would have done.
     let mut engine = engine();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
@@ -1296,7 +1316,7 @@ fn a_zero_descriptor_scale_and_a_rejected_zero_operand_cost_nothing() {
         );
     }
 
-    // A zero *operand* call that fails validation must not upload the template
+    // A zero *operand* call that fails validation must not allocate the template
     // either: the extents disagree, which is checked first.
     let err = cuda_region_axpby::<f64>(
         &mut ctx,

@@ -19,8 +19,8 @@ impl CudaDenseStorage {
     /// `cuda/transfer.rs`), so borrowed data costs exactly one host copy
     /// here: the payload is duplicated into the host tensor that is then
     /// staged to the device. That copy is required by the backend contract,
-    /// not by symtn. A caller that already owns its buffer — a zero buffer, a
-    /// selector, a coefficient or diagonal vector — uses
+    /// not by symtn. A caller that already owns its buffer — a selector, a
+    /// coefficient or diagonal vector — uses
     /// [`Self::upload_owned`] instead and pays none.
     pub fn upload<D: CudaScalar>(ctx: &CudaDenseContext, data: &[D]) -> Result<Self, DenseError> {
         Self::upload_owned(ctx, data.to_vec())
@@ -80,6 +80,41 @@ impl CudaDenseStorage {
         })
     }
 
+    /// Zero-filled device buffer of `len` elements: one stream-ordered device
+    /// memset, no host buffer and no H2D.
+    pub fn zeros<D: CudaScalar>(
+        ctx: &mut CudaDenseContext,
+        len: usize,
+    ) -> Result<Self, DenseError> {
+        Self::zeros_shaped::<D>(ctx, &[len])
+    }
+
+    /// [`Self::zeros`] for a member-major `[member_len, members]` stack, the
+    /// shape [`Self::upload_members`] produces.
+    #[doc(hidden)]
+    pub fn zeros_members<D: CudaScalar>(
+        ctx: &mut CudaDenseContext,
+        member_len: usize,
+        members: usize,
+    ) -> Result<Self, DenseError> {
+        Self::zeros_shaped::<D>(ctx, &[member_len, members])
+    }
+
+    fn zeros_shaped<D: CudaScalar>(
+        ctx: &mut CudaDenseContext,
+        shape: &[usize],
+    ) -> Result<Self, DenseError> {
+        let tensor = with_cuda_engine(&mut *ctx.backend, |cuda| {
+            cuda.alloc_output(D::dtype(), shape)
+        })
+        .ok_or_else(|| DenseError::Unsupported {
+            op: "cuda_zeros",
+            message: "device storage needs the caller's CUDA engine".to_string(),
+        })?
+        .map_err(|err| cuda_error("cuda_zeros", err))?;
+        Self::from_tensor::<D>("cuda_zeros", tensor, ctx.device)
+    }
+
     /// Downloads the flat device buffer back to host data.
     ///
     /// The returned vector is the one Tenferro's download produced: the host
@@ -135,7 +170,7 @@ impl CudaDenseStorage {
     ///
     /// Why: a grow-only device scratch reused across operands of different
     /// sizes must present exactly the length each consumer admits without a
-    /// reallocation (and without the zero upload a reallocation costs).
+    /// reallocation (and without the zeroed allocation a reallocation costs).
     /// Only the bound narrows; the allocation and its contents are unchanged.
     #[doc(hidden)]
     pub fn set_active_len(&mut self, len: usize) -> Result<(), DenseError> {
