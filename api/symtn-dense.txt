@@ -417,7 +417,6 @@ impl symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::bounds(&self) -> symtn_dense::CudaMoveBounds
 pub fn symtn_dense::CudaMoveTableHost::build([&[symtn_dense::CudaMoveItem]; 2]) -> core::result::Result<Self, symtn_dense::CudaMoveTableError>
 pub fn symtn_dense::CudaMoveTableHost::is_empty(&self) -> bool
-pub fn symtn_dense::CudaMoveTableHost::wave(&self, usize) -> symtn_dense::CudaMoveWave
 pub fn symtn_dense::CudaMoveTableHost::words(&self) -> &[i64]
 impl core::clone::Clone for symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::clone(&self) -> symtn_dense::CudaMoveTableHost
@@ -426,23 +425,6 @@ pub fn symtn_dense::CudaMoveTableHost::eq(&self, &symtn_dense::CudaMoveTableHost
 impl core::fmt::Debug for symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveTableHost
-pub struct symtn_dense::CudaMoveWave
-pub symtn_dense::CudaMoveWave::first: u32
-pub symtn_dense::CudaMoveWave::segments: u32
-pub symtn_dense::CudaMoveWave::tiles: u32
-impl core::clone::Clone for symtn_dense::CudaMoveWave
-pub fn symtn_dense::CudaMoveWave::clone(&self) -> symtn_dense::CudaMoveWave
-impl core::clone::TrivialClone for symtn_dense::CudaMoveWave
-impl core::cmp::Eq for symtn_dense::CudaMoveWave
-pub fn symtn_dense::CudaMoveWave::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_dense::CudaMoveWave
-pub fn symtn_dense::CudaMoveWave::eq(&self, &symtn_dense::CudaMoveWave) -> bool
-impl core::default::Default for symtn_dense::CudaMoveWave
-pub fn symtn_dense::CudaMoveWave::default() -> symtn_dense::CudaMoveWave
-impl core::fmt::Debug for symtn_dense::CudaMoveWave
-pub fn symtn_dense::CudaMoveWave::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for symtn_dense::CudaMoveWave
-impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveWave
 pub struct symtn_dense::DefaultDenseExecutor
 impl symtn_dense::DefaultDenseExecutor
 pub fn symtn_dense::DefaultDenseExecutor::new() -> Self

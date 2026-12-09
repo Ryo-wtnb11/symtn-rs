@@ -101,10 +101,10 @@ pub struct CudaMoveTableHost {
 /// The segments and tiles of one wave: `segments` segments from `first`, and
 /// `tiles`, the launch's grid size.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct CudaMoveWave {
-    pub first: u32,
-    pub segments: u32,
-    pub tiles: u32,
+pub(crate) struct CudaMoveWave {
+    pub(crate) first: u32,
+    pub(crate) segments: u32,
+    pub(crate) tiles: u32,
 }
 
 pub(crate) const HEADER_WORDS: usize = 8;
@@ -135,8 +135,11 @@ impl CudaMoveTableHost {
     /// and duplicate block owners are rejected there), and canonical layouts
     /// interleave tree blocks by column, so a range test here would reject
     /// them and an element test would cost `O(E log E)` per structure. Two
-    /// items writing one element would race (an unspecified value, within
-    /// the operands' bounds).
+    /// items writing one element would be a data race in the kernel —
+    /// undefined behaviour under the CUDA memory model, not a benign
+    /// unspecified value — so a caller must never pass such a list; the
+    /// tree-transform executor passes only lists its structure proved
+    /// disjoint.
     ///
     /// An item whose destination-fastest and source-fastest axes differ, both
     /// spanning a whole 32-element tile side, is reordered so the
@@ -311,8 +314,9 @@ impl CudaMoveTableHost {
         &self.words
     }
 
-    /// Wave `0` or `1`.
-    pub fn wave(&self, wave: usize) -> CudaMoveWave {
+    /// Wave `0` or `1`; read by the CUDA launch alone.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(crate) fn wave(&self, wave: usize) -> CudaMoveWave {
         self.waves.get(wave).copied().unwrap_or_default()
     }
 

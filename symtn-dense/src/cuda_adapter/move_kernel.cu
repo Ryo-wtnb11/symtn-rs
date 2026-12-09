@@ -154,6 +154,13 @@ __device__ void transpose_tile(const Args<T>& a, const i64* it, const i64* geom,
   }
 }
 
+// The last item in [lo, hi) whose prefix is at or before g (prefix[lo] <= g).
+__device__ inline unsigned last_at_or_before(const i64* prefix, unsigned lo, unsigned hi, i64 g) {
+  unsigned r = hi - 1;
+  while (lo < r) { unsigned mid = (lo + r + 1) / 2; if (prefix[mid] <= g) lo = mid; else r = mid - 1; }
+  return lo;
+}
+
 template <typename T, typename R>
 __device__ void move_tile(const Args<T>& a) {
   const i64* h = a.table;
@@ -175,11 +182,19 @@ __device__ void move_tile(const Args<T>& a) {
     return;
   }
   i64 gbase = prefix[ib] + 1024 * local, gend = prefix[ie];
+  // The tile's own items, found once per block: the run may hold thousands
+  // of items, a tile only those overlapping its 1024 elements.
+  __shared__ unsigned tile_first, tile_past;
+  if (threadIdx.x == 0) {
+    i64 last = (gbase + 1024 < gend ? gbase + 1024 : gend) - 1;
+    tile_first = last_at_or_before(prefix, ib, ie, gbase);
+    tile_past = last_at_or_before(prefix, tile_first, ie, last) + 1;
+  }
+  __syncthreads();
   for (int e = 0; e < 4; ++e) {
     i64 g = gbase + threadIdx.x + 256 * e;
     if (g >= gend) break;
-    unsigned l = ib, r = ie - 1;  // the last item with prefix <= g
-    while (l < r) { unsigned mid = (l + r + 1) / 2; if (prefix[mid] <= g) l = mid; else r = mid - 1; }
+    unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
     const i64* it = items + 8 * (i64)l;
     int rank = rank_of(it);
     const i64* gm = geom + it[4];

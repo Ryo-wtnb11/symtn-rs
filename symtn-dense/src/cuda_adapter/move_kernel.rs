@@ -274,9 +274,9 @@ struct MoveArgs<D> {
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
-/// against the table's bounds. The result is defined when distinct items
-/// write disjoint destination elements, the caller's obligation stated on
-/// [`CudaMoveTableHost::build`]. A wave with no tiles launches nothing. Each
+/// against the table's bounds. Distinct items must write disjoint
+/// destination elements, the caller's obligation stated on
+/// [`CudaMoveTableHost::build`]: overlapping items would be a data race. A wave with no tiles launches nothing. Each
 /// launch counts one `move_launches` in [`cuda_transfer_stats`].
 ///
 /// # Errors
@@ -398,12 +398,13 @@ fn launch(
     // table never touches (its bound is 0). The kernel reads the table within
     // its words and each operand within the bounds the table builder proved
     // per item, which `cuda_move_launch` checked against the operand lengths;
-    // it writes only the destination and workspace source. Memory safety
-    // rests on those bounds alone: a race between two items writing one
-    // element (excluded by the caller's obligation on
-    // `CudaMoveTableHost::build`; within one item, by the injectivity the
-    // builder proves) could only leave an unspecified value inside the
-    // operands, never touch memory outside them. The stream is the
+    // it writes only the destination and workspace source. No element is
+    // written by two threads: within one item by the injectivity the
+    // builder proves, across items by the caller's obligation on
+    // `CudaMoveTableHost::build` (a list violating it would be a data race,
+    // undefined behaviour under the CUDA memory model; the executor passes
+    // only structures whose compile proved their destinations disjoint, and
+    // pack columns are proven disjoint by the builder). The stream is the
     // session's own, so every operand outlives the work (tenferro frees in
     // stream order).
     unsafe {

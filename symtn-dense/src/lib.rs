@@ -73,7 +73,7 @@ mod tests;
 
 #[doc(hidden)]
 pub use cuda_move_table::{
-    CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost, CudaMoveWave,
+    CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost,
 };
 pub use dot::DenseDotConfig;
 pub use dtype::{DenseBackend, DenseDType};

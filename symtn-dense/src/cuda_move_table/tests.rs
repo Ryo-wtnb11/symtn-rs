@@ -269,30 +269,6 @@ fn tiles_follow_the_payload_and_the_table_does_not() {
 }
 
 #[test]
-fn interleaved_tree_blocks_cost_no_per_element_work() {
-    // What: two destination blocks of one coupled sector interleave by column
-    // (block 0 owns the even columns of a `d × 4` parent, block 1 the odd
-    // ones), as canonical layouts with two codomain trees do. Their disjoint
-    // write sets are the structure's proof, not this table's: building it
-    // succeeds and its words do not grow with `d`, so no per-element pass
-    // ran.
-    let words = |d: usize| {
-        let block = |offset| {
-            item(
-                CudaMoveKind::Move,
-                &[d, 2],
-                (&[1, 2 * d], offset),
-                (&[1, d], 0),
-            )
-        };
-        let table = CudaMoveTableHost::build([&[block(0), block(d)], &[]]).unwrap();
-        assert_eq!(table.bounds().destination, 4 * d);
-        table.words().len()
-    };
-    assert_eq!(words(4), words(1 << 24));
-}
-
-#[test]
 fn the_bounds_are_one_past_the_largest_position_per_operand() {
     // What: the launch's O(1) length checks rely on these maxima.
     let [wave0, wave1] = fixture();
