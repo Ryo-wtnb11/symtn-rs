@@ -23,8 +23,9 @@
 //! - SU(3) (checked only) with outer multiplicity two (`8 ⊗ 8 → 8`) and a
 //!   dual leg against (i).
 //!
-//! Host only: checked Generic has no device API; the multiplicity-free
-//! device lazy-adjoint gates live in `representation_gates/cuda.rs`.
+//! Host only: the multiplicity-free device lazy-adjoint gates live in
+//! `representation_gates/cuda.rs`, the checked-Generic ones in
+//! `typed_cuda_checked_generic.rs`.
 
 #![cfg(feature = "cgc-gen")]
 

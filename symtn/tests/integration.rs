@@ -143,6 +143,7 @@ mod truncation_range;
 mod truncation_tie_order;
 mod truncspace;
 mod typed_contract_batch;
+mod typed_cuda_checked_generic;
 mod typed_cuda_contract_stages;
 mod typed_cuda_eigh_assembly;
 mod typed_cuda_materialize;

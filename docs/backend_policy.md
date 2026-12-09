@@ -86,10 +86,12 @@ explicit `to_cuda` / `to_host` transfers. A missing device implementation is
 a compile-time boundary or a typed unsupported error, never a silent Host
 fallback.
 
-Device operations require multiplicity-free providers with `f64` categorical
-coefficients and the operation's payload bounds (`f32`, `f64`, `Complex32`,
-`Complex64` where implemented). Checked Generic and complex-symbol table
-operations are Host-only. Uploading a table payload does not enable device
+Device operations require `f64` categorical coefficients, in either admission
+mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
+`Complex64` where implemented). Checked Generic rules have device transforms,
+twist, contraction, trace, elementwise operations, inner/norm and materialize;
+their factorizations, prepared plans and network contraction are Host-only.
+Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
 
@@ -827,8 +829,9 @@ CUDA_VISIBLE_DEVICES=<free ordinal> scripts/run-device-tests.sh [--two-gpu] [--o
 ```
 
 The caller selects unoccupied devices. The script runs workspace tests with
-`--locked --no-default-features --features cuda,cpu-faer`, including ignored
-device tests serially, then doctests. Its `non_device` list excludes ignored
+`--locked --no-default-features --features cuda,cpu-faer,cgc-gen`, including
+ignored device tests serially, then doctests; `cgc-gen` builds the generated
+Lie categories the checked-Generic (SU(3)) device tests need. Its `non_device` list excludes ignored
 CPU measurements, exhaustive sweeps and external-tool tests; add new ignored
 non-device tests there.
 

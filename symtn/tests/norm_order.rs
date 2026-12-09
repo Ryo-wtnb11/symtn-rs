@@ -272,8 +272,8 @@ fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
 /// device Frobenius arm then gives the same value as the Host compact arm and
 /// the hand oracle `Σ_c dim(c) Σ_k conj(a_k) b_k`, and every other exponent
 /// stays `UnsupportedOnDevice` on the uploaded compact operand.
-/// Device storage is multiplicity-free only, so there is no checked
-/// Generic device row.
+/// The checked-Generic device norm is gated against the same `dim`-weighted
+/// hand oracle in `typed_cuda_checked_generic.rs`.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]

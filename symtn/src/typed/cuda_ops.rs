@@ -47,19 +47,15 @@ use super::*;
 ///
 /// Compact QR is not here: it lives in its own impl below.
 ///
-/// Checked Generic providers deliberately have no device factorizations, and
-/// compact SVD has the same deliberately narrow typed CUDA surface:
+/// Checked Generic providers have no device factorizations yet (their factor
+/// plan is built by the multiplicity-free authority only), and compact SVD has
+/// the same deliberately narrow typed CUDA surface:
 ///
 /// ```compile_fail
-/// use symtn::sector::{CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols, TypedSectorAdmission};
+/// use symtn::sector::LieGroupFusionRule;
 /// use symtn::typed::{CudaStorage, TensorMap};
 ///
-/// fn no_checked_generic_cuda_svd<R>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<R, f64, CudaStorage>)
-/// where
-///     R: TypedSectorAdmission<Mode = CheckedGenericAdmissionMode>
-///         + CheckedGenericFusion
-///         + CheckedGenericRigidSymbols<Scalar = f64>,
-/// {
+/// fn no_checked_generic_cuda_svd(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
@@ -515,15 +511,10 @@ where
 /// Checked Generic providers have no device QR:
 ///
 /// ```compile_fail
-/// use symtn::sector::{CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols, TypedSectorAdmission};
+/// use symtn::sector::LieGroupFusionRule;
 /// use symtn::typed::{CudaStorage, TensorMap};
 ///
-/// fn no_checked_generic_cuda_qr<R>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<R, f64, CudaStorage>)
-/// where
-///     R: TypedSectorAdmission<Mode = CheckedGenericAdmissionMode>
-///         + CheckedGenericFusion
-///         + CheckedGenericRigidSymbols<Scalar = f64>,
-/// {
+/// fn no_checked_generic_cuda_qr(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
 ///     let _ = tensor.qr_compact(engine, &[0], &[1]);
 /// }
 /// ```
