@@ -121,21 +121,19 @@ where
     ///
     /// No payload crosses the host boundary and nothing is downloaded. Unlike
     /// the returning [`Self::permute`] it pays no output initialisation. The
-    /// device state of the replay — the structure's coefficient payload, the
-    /// pack/scatter workspace, and the scalar templates it reads (the
-    /// one-element `1` and zero, and for a `beta` other than 0 and 1 the zero
-    /// template) — is created by each call on the caller's engine, as for every eager
-    /// operation: there is no workspace to keep it in. `alpha == 0` writes
-    /// `beta * destination` over every written layout: zero fills, or for a
-    /// `beta` other than 0 and 1 a scaling through that zero template, sized
-    /// to the largest written layout.
+    /// device state of the replay — the structure's coefficient payload, its
+    /// move table and the pack/scatter workspace — is kept by the caller's
+    /// engine between calls, as for every eager operation; `alpha` and `beta`
+    /// are launch arguments, never device operands. `alpha == 0` writes
+    /// `beta * destination` over every written layout (nothing at all for
+    /// `beta = 1`).
     ///
     /// Numerics are [`Self::permute`]'s, with the caller scale applied as the
-    /// executor's rule: a Single block rounds as `alpha * (c * x)` where the
-    /// Host folds the scales and rounds as `(alpha * c) * x`; Multi blocks
-    /// agree in order with the Host (`alpha * (U x)`). `alpha == 0` — `-0.0`
-    /// included, by IEEE comparison — does not read the source, as on Host;
-    /// only the sign of an exact zero may differ.
+    /// Host applies it: a Single block writes `(alpha * c) * x` (`c * x` when
+    /// `alpha = 1`), so an overwrite agrees with the Host bit for bit, and
+    /// Multi blocks agree with the Host to the GEMM's summation order.
+    /// `alpha == 0` — `-0.0` included, by IEEE comparison — does not read the
+    /// source, as on Host; only the sign of an exact zero may differ.
     ///
     /// # Failure
     ///
@@ -482,8 +480,9 @@ where
     ///
     /// On device the replay runs in overwrite mode, so it also zero-fills
     /// every *inactive* destination layout on the device — redundant work over
-    /// an output that was just uploaded as zeros, costing one submission and
-    /// `Σ(inactive layout elements)` device writes per call. It is kept
+    /// an output that was just uploaded as zeros, costing
+    /// `Σ(inactive layout elements)` device writes per call inside the
+    /// replay's one launch. It is kept
     /// because it is what makes the executor's destination mode independent of
     /// what the destination held, which `*_into` with `beta = 0` relies on;
     /// removing it here would need a second replay mode for no transfer saving.
@@ -496,11 +495,10 @@ where
     /// engine's prepared structures).
     ///
     /// Numerics are the device executor's: the block set written is the
-    /// Host's exactly; coefficient-`1` `f64` moves are bitwise, and everything
-    /// else agrees to dtype tolerance, with one rounding position moved for
-    /// Single blocks (`alpha * (c * x)` where the Host folds the scales and
-    /// rounds as `(alpha * c) * x`) and with the recoupling GEMM's summation
-    /// order that of cuTENSOR rather than the Host kernel.
+    /// Host's exactly; Single-block moves follow the Host's arithmetic and
+    /// agree with it bit for bit in every dtype, non-finite values included,
+    /// and recoupling blocks agree to dtype tolerance, the GEMM's summation
+    /// order being cuTENSOR's rather than the Host kernel's.
     ///
     /// ```
     /// use std::sync::Arc;

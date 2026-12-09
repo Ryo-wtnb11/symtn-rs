@@ -147,6 +147,7 @@ mod typed_cuda_checked_generic;
 mod typed_cuda_contract_stages;
 mod typed_cuda_eigh_assembly;
 mod typed_cuda_materialize;
+mod typed_cuda_move_kernel;
 mod typed_cuda_single_precision;
 mod typed_cuda_single_precision_factorizations;
 mod typed_cuda_spectrum_download;

@@ -55,6 +55,7 @@ mod cuda {
             copy_calls: after.copy_calls - before.copy_calls,
             elementwise_calls: after.elementwise_calls - before.elementwise_calls,
             gauge_ops: after.gauge_ops - before.gauge_ops,
+            move_launches: after.move_launches - before.move_launches,
         }
     }
 }

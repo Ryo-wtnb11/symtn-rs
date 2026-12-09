@@ -195,6 +195,7 @@ fn stats_delta(before: CudaTransferStats, after: CudaTransferStats) -> CudaTrans
         copy_calls: after.copy_calls - before.copy_calls,
         elementwise_calls: after.elementwise_calls - before.elementwise_calls,
         gauge_ops: after.gauge_ops - before.gauge_ops,
+        move_launches: after.move_launches - before.move_launches,
     }
 }
 
@@ -354,15 +355,20 @@ fn independent_small() -> Compiled {
     )
 }
 
+/// What one replay uploaded: `(transfers, bytes)`.
+type Uploads = (u64, usize);
+
 /// Replays `fixture` (overwrite, unit scale), checks it against the oracle and
 /// returns the host-to-device uploads the replay itself made. Its operands are
-/// uploaded before counting, so on a context whose workspace and templates
-/// already fit, every counted upload is a coefficient upload.
+/// uploaded before counting, so on a context whose workspace already fits,
+/// every counted upload is the structure's coefficient payload or its move
+/// table: two transfers for a structure with a payload of its own, one (the
+/// table) for a structure bound to a resident payload.
 fn replay_uploads<T: DeviceScalar>(
     ctx: &mut CudaDenseContext,
     executor: &mut CudaTreeTransformExecutor,
     fixture: &Compiled,
-) -> u64 {
+) -> Uploads {
     let source = fixture.source::<T>();
     let destination = vec![T::from_parts(-1.0, 0.5); fixture.len()];
     let mut device_dst = CudaStorage::<T>::upload(ctx, &destination).unwrap();
@@ -380,36 +386,47 @@ fn replay_uploads<T: DeviceScalar>(
             CudaTreeTransformDestination::Overwrite,
         )
         .unwrap();
-    let uploads = cuda_transfer_stats().h2d_calls - before.h2d_calls;
+    let after = cuda_transfer_stats();
     assert_close(
         &device_dst.download(ctx).unwrap(),
         &expected(fixture, &source, &destination, true),
         &format!("{} / {}", fixture.name, T::NAME),
     );
-    uploads
+    (
+        after.h2d_calls - before.h2d_calls,
+        (after.h2d_bytes - before.h2d_bytes) as usize,
+    )
 }
 
-/// Device bytes the executor's prepared structures retain (its coefficient
-/// payloads), without the workspace.
-fn payload_bytes(executor: &CudaTreeTransformExecutor) -> usize {
+/// Device bytes the executor's prepared structures retain (coefficient
+/// payloads and move tables), without the workspace.
+fn retained(executor: &CudaTreeTransformExecutor) -> usize {
     executor.executor_device_bytes() - executor.workspace_device_bytes()
 }
+
+/// A structure that brings its own payload uploads it and its table.
+const OWN_PAYLOAD: u64 = 2;
+/// A structure bound to a resident payload uploads its table alone.
+const SHARED_PAYLOAD: u64 = 1;
 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn degeneracy_only_structures_upload_and_charge_one_coefficient_payload() {
+    // What: two structures differing only in degeneracies share one
+    // coefficient payload — the second uploads and is charged its own table
+    // alone — while an equal payload from another plan is another payload.
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
     let (large, small) = degeneracy_pair();
-    // Larger first, so the smaller one grows no workspace or template.
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &large) > 0);
-    let one = payload_bytes(&executor);
-    assert!(one > 0);
+    // Larger first, so the smaller one grows no workspace.
+    let (calls, large_bytes) = replay_uploads::<f64>(&mut ctx, &mut executor, &large);
+    assert_eq!(calls, OWN_PAYLOAD);
+    assert_eq!(retained(&executor), large_bytes, "charged what it uploaded");
 
+    let (calls, small_bytes) = replay_uploads::<f64>(&mut ctx, &mut executor, &small);
     assert_eq!(
-        replay_uploads::<f64>(&mut ctx, &mut executor, &small),
-        0,
+        calls, SHARED_PAYLOAD,
         "a structure bound to a resident payload must not upload it again"
     );
     assert_eq!(
@@ -418,15 +435,19 @@ fn degeneracy_only_structures_upload_and_charge_one_coefficient_payload() {
         "entries are per structure"
     );
     assert_eq!(
-        payload_bytes(&executor),
-        one,
+        retained(&executor),
+        large_bytes + small_bytes,
         "the shared payload is charged once"
     );
 
     // Control: an equal payload from another plan is another payload.
     let independent = independent_small();
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &independent) > 0);
-    assert!(payload_bytes(&executor) > one);
+    let (calls, independent_bytes) = replay_uploads::<f64>(&mut ctx, &mut executor, &independent);
+    assert_eq!(calls, OWN_PAYLOAD);
+    assert_eq!(
+        retained(&executor),
+        large_bytes + small_bytes + independent_bytes
+    );
     assert_eq!(executor.prepared_structures(), 3);
 }
 
@@ -440,29 +461,37 @@ fn a_shared_payload_outlives_one_evicted_holder_and_is_released_with_the_last() 
         CudaTreeTransformExecutor::with_structure_entries(DEFAULT_COEFFICIENT_BUDGET_BYTES, 1);
     let (large, small) = degeneracy_pair();
     let other = non_symmetric_fixture();
-    let other_bytes = {
-        let mut alone = CudaTreeTransformExecutor::default();
-        replay_uploads::<f64>(&mut ctx, &mut alone, &other);
-        payload_bytes(&alone)
-    };
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &other) > 0);
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &large) > 0);
-    let one = payload_bytes(&executor);
-    assert_ne!(one, other_bytes, "the control must be told apart by size");
+    let (calls, other_bytes) = replay_uploads::<f64>(&mut ctx, &mut executor, &other);
+    assert_eq!(calls, OWN_PAYLOAD);
+    let (calls, large_bytes) = replay_uploads::<f64>(&mut ctx, &mut executor, &large);
+    assert_eq!(calls, OWN_PAYLOAD);
+    assert_eq!(retained(&executor), large_bytes, "`other` was evicted");
 
-    // `small` shares `large`'s payload, then its insert evicts `large`.
-    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &small), 0);
+    // `small` shares `large`'s payload, then its insert evicts `large`: the
+    // payload's charge moves to `small`, beside `small`'s own table.
+    let (calls, small_table) = replay_uploads::<f64>(&mut ctx, &mut executor, &small);
+    assert_eq!(calls, SHARED_PAYLOAD);
     assert_eq!(executor.prepared_structures(), 1);
-    assert_eq!(payload_bytes(&executor), one, "the charge moved to `small`");
-    // `large` is re-prepared from the payload `small` kept alive.
-    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &large), 0);
-    assert_eq!(payload_bytes(&executor), one);
+    let with_small = retained(&executor);
+    // `large` is re-prepared from the payload `small` kept alive: its table
+    // alone is uploaded, and the entry is charged exactly as when it first
+    // brought the payload.
+    let (calls, large_table) = replay_uploads::<f64>(&mut ctx, &mut executor, &large);
+    assert_eq!(calls, SHARED_PAYLOAD);
+    assert_eq!(retained(&executor), large_bytes);
+    assert_eq!(
+        with_small,
+        large_bytes - large_table + small_table,
+        "the charge moved to `small`"
+    );
 
     // Evicting the last holder releases the payload.
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &other) > 0);
-    assert_eq!(payload_bytes(&executor), other_bytes);
-    assert!(
-        replay_uploads::<f64>(&mut ctx, &mut executor, &small) > 0,
+    let (calls, _) = replay_uploads::<f64>(&mut ctx, &mut executor, &other);
+    assert_eq!(calls, OWN_PAYLOAD);
+    assert_eq!(retained(&executor), other_bytes);
+    assert_eq!(
+        replay_uploads::<f64>(&mut ctx, &mut executor, &small).0,
+        OWN_PAYLOAD,
         "a released payload is uploaded again"
     );
 }
@@ -476,17 +505,20 @@ fn dead_holders_are_purged_and_reset_releases_every_payload() {
     let (large, small) = degeneracy_pair();
     let other = non_symmetric_fixture();
     replay_uploads::<f64>(&mut ctx, &mut executor, &large);
-    let one = payload_bytes(&executor);
-    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &small), 0);
+    let one = retained(&executor);
+    assert_eq!(
+        replay_uploads::<f64>(&mut ctx, &mut executor, &small).0,
+        SHARED_PAYLOAD
+    );
 
     // `large`'s core dies; the next insert purges its entry, and its charge
     // moves to `small`, which still holds the payload.
     drop(large);
     replay_uploads::<f64>(&mut ctx, &mut executor, &other);
-    let with_other = payload_bytes(&executor);
+    let with_other = retained(&executor);
     assert_eq!(executor.prepared_structures(), 2);
     assert!(with_other > one);
-    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &small), 0);
+    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &small).0, 0);
 
     // The last holder dies: the next insert releases the payload.
     drop(small);
@@ -494,15 +526,18 @@ fn dead_holders_are_purged_and_reset_releases_every_payload() {
     replay_uploads::<f64>(&mut ctx, &mut executor, &independent);
     assert_eq!(executor.prepared_structures(), 2);
     assert_eq!(
-        payload_bytes(&executor),
+        retained(&executor),
         with_other,
-        "`independent` replaced the released payload byte for byte"
+        "`independent` replaced the released payload and table byte for byte"
     );
 
     executor.clear();
     assert_eq!(executor.prepared_structures(), 0);
     assert_eq!(executor.executor_device_bytes(), 0);
-    assert!(replay_uploads::<f64>(&mut ctx, &mut executor, &independent) > 0);
+    assert_eq!(
+        replay_uploads::<f64>(&mut ctx, &mut executor, &independent).0,
+        OWN_PAYLOAD
+    );
 }
 
 #[test]
@@ -512,25 +547,30 @@ fn another_dtype_or_context_never_shares_a_payload() {
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
     let (large, small) = degeneracy_pair();
-    replay_uploads::<f64>(&mut ctx, &mut executor, &large);
-    replay_uploads::<Complex64>(&mut ctx, &mut executor, &large);
-    let both = payload_bytes(&executor);
+    assert_eq!(
+        replay_uploads::<f64>(&mut ctx, &mut executor, &large).0,
+        OWN_PAYLOAD
+    );
+    assert_eq!(
+        replay_uploads::<Complex64>(&mut ctx, &mut executor, &large).0,
+        OWN_PAYLOAD
+    );
+    let both = retained(&executor);
 
     // Each dtype shares within itself only.
-    assert_eq!(
-        replay_uploads::<Complex64>(&mut ctx, &mut executor, &small),
-        0
-    );
-    assert_eq!(replay_uploads::<f64>(&mut ctx, &mut executor, &small), 0);
-    assert_eq!(payload_bytes(&executor), both);
+    let (calls, complex_table) = replay_uploads::<Complex64>(&mut ctx, &mut executor, &small);
+    assert_eq!(calls, SHARED_PAYLOAD);
+    let (calls, real_table) = replay_uploads::<f64>(&mut ctx, &mut executor, &small);
+    assert_eq!(calls, SHARED_PAYLOAD);
+    assert_eq!(retained(&executor), both + complex_table + real_table);
 
     let mut other_ctx_engine = engine();
 
     let mut other_ctx = CudaDenseContext::new(&mut other_ctx_engine).unwrap();
     assert_ne!(ctx.identity(), other_ctx.identity());
-    assert!(
-        replay_uploads::<f64>(&mut other_ctx, &mut executor, &small) > 0,
+    assert_eq!(
+        replay_uploads::<f64>(&mut other_ctx, &mut executor, &small).0,
+        OWN_PAYLOAD,
         "another context must upload its own payload"
     );
-    assert!(payload_bytes(&executor) > both);
 }

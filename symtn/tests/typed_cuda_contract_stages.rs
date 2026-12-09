@@ -12,7 +12,7 @@
 //!
 //! The transfer and submission counters
 //! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
-//! elementwise_calls)` are held to the documented costs of `TensorMap::contract`,
+//! elementwise_calls, move_launches)` are held to the documented costs of `TensorMap::contract`,
 //! `TensorMap::contract_into`, `ContractPlan::execute` and
 //! `ContractPlan::execute_into`, not to counts recorded at a base revision.
 //!
@@ -36,8 +36,8 @@ use symtn::typed::GradedSpace;
 use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
 
 /// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
-/// elementwise_calls)`.
-type Counters = [u64; 7];
+/// elementwise_calls, move_launches)`.
+type Counters = [u64; 8];
 
 fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
     let before = cuda_transfer_stats();
@@ -53,6 +53,7 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
             after.gemm_calls - before.gemm_calls,
             after.copy_calls - before.copy_calls,
             after.elementwise_calls - before.elementwise_calls,
+            after.move_launches - before.move_launches,
         ],
     )
 }
@@ -204,9 +205,11 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             submissions.push(((alpha_label, beta_label), counters[4..].to_vec()));
         }
     }
-    // Submissions of every route: which primitive a move takes depends on
-    // alpha and beta (a copy or an in-place multiply where it overwrites
-    // unscaled, a contraction elsewhere), their number does not.
+    // Submissions of every route: which primitive a core region move takes
+    // depends on alpha and beta (a copy or an in-place multiply where it
+    // overwrites unscaled, a contraction elsewhere), their number does not,
+    // and a transform is one move-kernel launch per wave at every alpha and
+    // beta.
     let at = |alpha: &str, beta: &str| -> u64 {
         submissions
             .iter()

@@ -24,8 +24,9 @@
 //!
 //! - a cache slot: the prepared tree-transform structures (each structure's
 //!   coefficients and recoupling matrices converted to the payload dtype and
-//!   uploaded, and its device lowering), bounded inside by 16 MiB of
-//!   coefficients and 256 structures, and the scalar operand templates;
+//!   uploaded, and its move table per θ list), bounded inside by 16 MiB of
+//!   coefficients and tables and 256 structures, and the scalar operand
+//!   templates;
 //! - a scratch slot: the tree-transform pack/scatter workspaces and the
 //!   general contraction's transformed-operand and core-destination buffers.
 //!

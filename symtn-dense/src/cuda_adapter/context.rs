@@ -439,8 +439,16 @@ impl<'e> CudaDenseContext<'e> {
     /// use is the NVRTC compile of its dtype's kernels and the context's `f32`/
     /// `Complex32` scalar operands, both of which are lazy per dtype.
     ///
+    /// symtn's own move kernel (the tree-transform replay,
+    /// [`cuda_move_launch`]) is compiled with NVRTC once per process and
+    /// device architecture and loaded once per engine; the warm-up does
+    /// both, so the first transform does not. That adds no transfer and no
+    /// counter delta: the module lives in the engine's vendor-resource store,
+    /// not in a device buffer.
+    ///
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {
+        super::move_kernel::ensure_loaded(self)?;
         // cuTENSOR: handle, library load and one plan, through the same seam
         // every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;

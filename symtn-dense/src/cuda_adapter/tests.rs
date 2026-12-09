@@ -655,6 +655,65 @@ fn cuda_transfer_counters_attribute_one_upload_download_and_gemm() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
+fn the_move_kernel_module_is_loaded_once_per_engine() {
+    // What: the warm-up loads the move kernel into the engine's vendor
+    // resource store, and a later warm-up or launch on the same engine adds
+    // no resource; a second engine loads its own.
+    let mut engine = cuda_engine(0);
+    let before = engine.vendor_resource_inits();
+    {
+        let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+        ctx.warm_up().unwrap();
+    }
+    let warmed = engine.vendor_resource_inits();
+    assert!(warmed > before, "the warm-up loads the module");
+    {
+        let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+        ctx.warm_up().unwrap();
+        let src = CudaDenseStorage::upload::<f64>(&ctx, &[1.0, 2.0]).unwrap();
+        let mut dst = CudaDenseStorage::upload::<f64>(&ctx, &[0.0, 0.0]).unwrap();
+        let item = crate::CudaMoveItem {
+            kind: crate::CudaMoveKind::Move,
+            dims: vec![2],
+            dst_strides: vec![1],
+            src_strides: vec![1],
+            dst_offset: 0,
+            src_offset: 0,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: false,
+        };
+        let host = crate::CudaMoveTableHost::build([&[item], &[]], 8).unwrap();
+        let table = CudaMoveTable::upload(&ctx, &host).unwrap().unwrap();
+        let operands = CudaMoveOperands {
+            source: &src,
+            destination: &mut dst,
+            workspace: None,
+            coefficients: None,
+        };
+        cuda_move_launch::<f64>(
+            &mut ctx,
+            &table,
+            0,
+            operands,
+            1.0,
+            CudaRegionBeta::Overwrite,
+        )
+        .unwrap();
+        assert_eq!(dst.download::<f64>(&ctx).unwrap(), vec![1.0, 2.0]);
+    }
+    assert_eq!(engine.vendor_resource_inits(), warmed, "no second load");
+    let mut other = cuda_engine(0);
+    let other_before = other.vendor_resource_inits();
+    CudaDenseContext::new(&mut other)
+        .unwrap()
+        .warm_up()
+        .unwrap();
+    assert!(other.vendor_resource_inits() > other_before, "per engine");
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
 fn warm_up_costs_one_gemm_one_solver_call_and_a_bounded_fixed_traffic() {
     // A context built directly here has never submitted work, so this is a
     // cold backend.
@@ -682,6 +741,7 @@ fn warm_up_costs_one_gemm_one_solver_call_and_a_bounded_fixed_traffic() {
             copy_calls: 0,
             elementwise_calls: 0,
             gauge_ops: 0,
+            move_launches: 0,
         }
     );
 

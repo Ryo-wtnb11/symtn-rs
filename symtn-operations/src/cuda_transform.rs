@@ -12,8 +12,13 @@
 //! A Multi block is the one place where a block pair is not a single move: the
 //! host packs each source layout into a compact column, multiplies the column
 //! block by the transposed recoupling matrix, and scatters the result columns
-//! back out. This executor submits exactly that sequence, in the compile-time
-//! recoupling plan's own job order.
+//! back out. This executor runs exactly that sequence, but in waves rather than
+//! per block: one launch of symtn's descriptor-table move kernel
+//! ([`cuda_move_launch`]) does every Single move, zero fill and pack of a
+//! replay, one GEMM per recoupling job follows, and a second launch does every
+//! scatter. Every destination element has exactly one writer within a wave
+//! (the table builder proves it), so the waves need no order beyond the
+//! stream's.
 //!
 //! Reference record for the replayed dataflow: TensorKit
 //! `add_transform!` / `add_transform_kernel!`
@@ -30,14 +35,16 @@ use std::sync::{Arc, Weak};
 
 use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::{
-    cuda_matmul_region_into, cuda_region_axpby, cuda_region_scale, CudaDenseContext,
-    CudaDenseStorage, CudaRegion, CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
+    cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
+    CudaDenseContext, CudaDenseStorage, CudaMoveOperands, CudaMoveTable, CudaMoveTableError,
+    CudaMoveTableHost, CudaRegion, CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
 use crate::cuda_transform_plan::{
-    compile_device_plan, DeviceMoveSpec, DeviceRegionSpec, DeviceTransformPlan,
-    PreparedDeviceCache, SharedPayload, StructureKey, DEFAULT_STRUCTURE_CACHE_ENTRIES,
+    compile_device_plan, move_waves, DeviceMoveSpec, DeviceRegionSpec, DeviceTransformPlan,
+    PreparedDeviceCache, SharedPayload, SingleCoefficient, StructureKey,
+    DEFAULT_STRUCTURE_CACHE_ENTRIES,
 };
 use crate::fusion_replay::{FusionScaleBlockLayout, FusionStridedBlockLayout};
 use crate::opaque_admission::{
@@ -164,9 +171,9 @@ const MEMBER_REPLAY_UNSUPPORTED: &str =
     "CUDA member replay requires unconjugated nonzero Single moves";
 
 /// The validated B-appended views of a nonzero-Single CopyC output transform,
-/// lowered by the same region construction and move submission as
-/// [`CudaTreeTransformExecutor`]. No tensor payload or backend handle is
-/// retained here.
+/// lowered by the same region construction as [`CudaTreeTransformExecutor`]
+/// and submitted per move through the region primitive. No tensor payload or
+/// backend handle is retained here.
 #[doc(hidden)]
 pub struct CudaSingleMemberRegions {
     moves: Vec<DeviceMove>,
@@ -351,8 +358,8 @@ impl CudaSingleMemberRegions {
     }
 
     /// `destination = alpha · transform(source) + beta · destination` per
-    /// member, each move submitted as [`CudaTreeTransformExecutor`] submits
-    /// its Single blocks; each inactive layout becomes `beta · destination` (a
+    /// member, one region submission per move; each inactive layout becomes
+    /// `beta · destination` (a
     /// zero fill for `beta = 0`, nothing for `beta = 1`). `beta = 0` never
     /// reads the destination. `alpha = 0` does not read the source either, as
     /// VectorInterface's `scale(x, 0)`: every written layout becomes
@@ -432,7 +439,7 @@ impl CudaSingleMemberRegions {
 }
 
 /// A Single move's coefficient times θ of the destination block it writes
-/// (the lookup of [`destination_scaled`]).
+/// (a binary search of the sorted θ list).
 fn scaled_coefficient(
     task: TreeTransformTaskView<'_, f64>,
     entry: &DeviceMoveSpec,
@@ -462,29 +469,20 @@ struct MemberAxis {
     stack_len: usize,
 }
 
-/// What a move multiplies its source by, besides the caller scale.
+/// What a member move multiplies its source by, besides the caller scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum MoveCoefficient {
-    /// Unscaled, as the host copies a pack or scatter column or a member
-    /// move whose coefficient is 1: an overwriting replay copies it bit for
-    /// bit, and any other replay contracts against the context's `1`.
+    /// Unscaled, a member move whose coefficient is 1: an overwriting replay
+    /// copies it bit for bit, and any other replay contracts against the
+    /// context's `1`.
     One,
-    /// A Single block whose coefficient is 1 in the payload dtype, resident
-    /// at this index of the device coefficient vector: copied bit for bit
-    /// like [`Self::One`] where that is a copy, and otherwise contracted
-    /// against its own resident `1`, so it needs no context template.
-    Unit(usize),
-    /// A Single block whose coefficient is zero in the payload dtype: like
-    /// the host (VectorInterface's `scale(x, 0) = 0`) it leaves `beta * dst`
-    /// (zeros under `Overwrite`), without reading the source.
-    Zero,
     /// The one-element operand at this index of the device coefficient vector.
     Buffer(usize),
 }
 
-/// One block, pack column or scatter column as the region pair the device
-/// primitive takes: the one lowering both device replays submit, built when
-/// the structure is prepared so a replay allocates nothing on the host.
+/// One member move as the region pair the device primitive takes, built when
+/// the member replay is prepared so a replay allocates nothing on the host.
+/// The eager executor validates its moves through the same lowering.
 struct DeviceMove {
     source: CudaRegion,
     destination: CudaRegion,
@@ -575,11 +573,9 @@ pub enum CudaTreeTransformDestination<D> {
     Axpby(D),
 }
 
-/// One Multi block's pack → `Uᵀ` GEMM → scatter sequence, with every offset
+/// One recoupling job's GEMM between the two move waves, with every offset
 /// already resolved against the structure-wide device workspace.
-struct PreparedRecoupling {
-    packs: Vec<DeviceMove>,
-    scatters: Vec<DeviceMove>,
+struct RecouplingJob {
     /// Workspace destination offset, workspace source offset, and the offset of
     /// this block's recoupling matrix inside the uploaded coefficient vector —
     /// the block's own `coefficient_start`, because the device holds the whole
@@ -592,10 +588,14 @@ struct PreparedRecoupling {
     cols: usize,
 }
 
-/// Device state prepared once per completed structure.
+/// Device state prepared once per completed structure, payload dtype, engine
+/// and θ list.
 struct PreparedStructure {
-    moves: Vec<DeviceMove>,
-    recouplings: Vec<PreparedRecoupling>,
+    /// Every Single move, zero fill and pack (wave 0) and every scatter
+    /// (wave 1) of the structure, uploaded once. `None` for a structure that
+    /// writes nothing.
+    table: Option<CudaMoveTable>,
+    recouplings: Vec<RecouplingJob>,
     /// Whether the recouplings address any workspace element at all. A Multi
     /// block of zero element count submits nothing, so no workspace is grown
     /// for it and none is looked up.
@@ -606,13 +606,8 @@ struct PreparedStructure {
     /// structures and may have been dropped or replaced since, so every
     /// replay sizes it from these.
     workspace_len: (usize, usize),
-    zeros: Vec<CudaRegion>,
-    max_zero_len: usize,
-    /// The largest Single or scatter destination, the zero template a zero
-    /// caller scale needs to write zeros over every written layout.
-    max_write_len: usize,
     /// The structure's whole coefficient payload converted to the payload dtype
-    /// and uploaded as one device vector. Block `b`'s scalar is the 1x1 operand
+    /// and uploaded as one device vector. Block `b`'s scalar is the element
     /// at its own index and Multi block `b`'s recoupling matrix is the
     /// `S_b x D_b` run at its own `coefficient_start`, both addressed exactly as
     /// the structure indexes them. `None` only for a structure with no
@@ -620,8 +615,8 @@ struct PreparedStructure {
     ///
     /// Shared by every entry of this dtype and context whose structure is bound
     /// to the same host payload (`coefficient_identity`): the vector is a
-    /// function of that payload and the dtype alone, never of a layout, so
-    /// structures differing only in degeneracies upload it once.
+    /// function of that payload and the dtype alone, never of a layout or θ,
+    /// so structures differing only in degeneracies or θ upload it once.
     coefficients: Option<Arc<CudaDenseStorage>>,
     /// The host payload `coefficients` was converted from. The `Weak` pins the
     /// payload's identity marker, so a live payload at the same address is
@@ -644,35 +639,13 @@ impl SharedPayload for PreparedStructure {
     }
 
     fn host_bytes(&self) -> usize {
-        fn moves(moves: &Vec<DeviceMove>) -> usize {
-            moves.iter().fold(
-                moves.capacity().saturating_mul(size_of::<DeviceMove>()),
-                |total, entry| {
-                    total
-                        .saturating_add(entry.source.retained_heap_bytes())
-                        .saturating_add(entry.destination.retained_heap_bytes())
-                },
-            )
-        }
-        let recouplings = self.recouplings.iter().fold(
-            self.recouplings
-                .capacity()
-                .saturating_mul(size_of::<PreparedRecoupling>()),
-            |total, entry| {
-                total
-                    .saturating_add(moves(&entry.packs))
-                    .saturating_add(moves(&entry.scatters))
-            },
-        );
-        let zeros = self.zeros.iter().fold(
-            self.zeros
-                .capacity()
-                .saturating_mul(size_of::<CudaRegion>()),
-            |total, zero| total.saturating_add(zero.retained_heap_bytes()),
-        );
-        moves(&self.moves)
-            .saturating_add(recouplings)
-            .saturating_add(zeros)
+        self.recouplings
+            .capacity()
+            .saturating_mul(size_of::<RecouplingJob>())
+    }
+
+    fn own_device_bytes(&self) -> usize {
+        self.table.as_ref().map_or(0, CudaMoveTable::device_bytes)
     }
 }
 
@@ -727,14 +700,16 @@ impl CudaTransformWorkspace {
 ///
 /// It owns the per-structure device state that makes a warm replay free of
 /// host↔device traffic: one uploaded coefficient-and-recoupling-matrix vector
-/// per (structure, payload dtype, engine), bounded by a byte budget and an
-/// entry count and purged when the structure itself is dropped, together with
-/// the structure's device lowering. During a replay it also holds the pack/
-/// scatter workspace ([`CudaTransformWorkspace`]), which its owner may lend in
-/// and take back with [`Self::swap_workspace`]. Neither is a semantic cache —
-/// the vector is a dtype conversion of data the structure already owns and the
-/// workspace is fully rewritten before it is read — so dropping them changes
-/// nothing but the cost of the next replay.
+/// per (structure, payload dtype, engine) and one uploaded move table per
+/// (structure, payload dtype, engine, θ list), bounded together by a byte
+/// budget and an entry count and purged when the structure itself is
+/// dropped. During a replay it also holds the pack/scatter workspace
+/// ([`CudaTransformWorkspace`]), which its owner may lend in and take back
+/// with [`Self::swap_workspace`]. None of it is a semantic cache — the vector
+/// is a dtype conversion of data the structure already owns, the table an
+/// encoding of its baked layouts, and the workspace is fully rewritten before
+/// it is read — so dropping them changes nothing but the cost of the next
+/// replay.
 ///
 /// Entries of another engine can never be read back, because the engine
 /// identity ([`CudaDenseContext::identity`], its allocation domain) is part of
@@ -750,8 +725,8 @@ pub struct CudaTreeTransformExecutor {
     structure_entries: usize,
 }
 
-/// Default device budget for uploaded coefficient vectors: 16 MiB, i.e. two
-/// million f64 coefficients held for reuse. A structure larger than the whole
+/// Default device budget for uploaded coefficient vectors and move tables:
+/// 16 MiB, i.e. two million f64 coefficients held for reuse. A structure larger than the whole
 /// budget is still prepared; the budget bounds what is *retained* for other
 /// structures, and evicting the structure under replay would only re-upload it.
 pub const DEFAULT_COEFFICIENT_BUDGET_BYTES: usize = 16 * 1024 * 1024;
@@ -790,7 +765,8 @@ impl CudaTreeTransformExecutor {
     }
 
     /// Device bytes this executor retains for reuse: the uploaded coefficient
-    /// and recoupling vectors, the transform workspaces, and the bytes the
+    /// and recoupling vectors, the move tables, the transform workspaces, and
+    /// the bytes the
     /// context's shared scalar operands (the ones and zero templates) pin on
     /// its behalf. This is the number the device workspace budget charges.
     pub fn retained_device_bytes(&self, ctx: &CudaDenseContext) -> usize {
@@ -799,7 +775,8 @@ impl CudaTreeTransformExecutor {
     }
 
     /// Device bytes the executor itself retains: the uploaded coefficient and
-    /// recoupling vectors plus the transform workspaces, and nothing the
+    /// recoupling vectors and move tables plus the transform workspaces, and
+    /// nothing the
     /// context owns. This is [`Self::retained_device_bytes`] without the shared
     /// context operands, so a caller reporting both can count each once.
     pub fn executor_device_bytes(&self) -> usize {
@@ -816,8 +793,8 @@ impl CudaTreeTransformExecutor {
     }
 
     /// Host bytes the prepared structures retain beside their device state:
-    /// their device lowering (moves, recouplings, zero regions) and the entry
-    /// list.
+    /// their recoupling job lists and the entry list. The moves themselves
+    /// live in the device tables.
     #[doc(hidden)]
     pub fn prepared_host_bytes(&self) -> usize {
         self.prepared.retained_host_bytes()
@@ -852,11 +829,10 @@ impl CudaTreeTransformExecutor {
     /// block writes `coefficient * [conj] src_block` into its destination
     /// layout, each Multi block packs its source layouts into compact columns,
     /// multiplies them by the transposed recoupling matrix and scatters the
-    /// result columns into its destination layouts, `Overwrite` additionally
-    /// zeroes every inactive destination layout, and the order is the
-    /// structure's own block order followed by the recoupling plan's job order.
-    /// The source conjugation baked into the structure (`storage_conjugate`) is
-    /// honoured as a flag on the read, never as a materialized buffer.
+    /// result columns into its destination layouts, and `Overwrite`
+    /// additionally zeroes every inactive destination layout. The source
+    /// conjugation baked into the structure (`storage_conjugate`) is honoured
+    /// as a flag on the read, never as a materialized buffer.
     ///
     /// # Caller scale
     ///
@@ -866,36 +842,42 @@ impl CudaTreeTransformExecutor {
     /// it: every Single-block move and every Multi-block *scatter*, never the
     /// pack columns and never the recoupling GEMM, which the host runs with
     /// `1`. The inactive destination layouts ignore it, as they do on the
-    /// host: they become `beta * dst` ([`cuda_region_scale`]: a zero fill for
-    /// `beta = 0`, so [`Overwrite`] still cleans a poisoned destination, and
-    /// nothing for `beta = 1`).
+    /// host: they become `beta * dst` (zeros for `beta = 0`, so [`Overwrite`]
+    /// still cleans a poisoned destination, and nothing for `beta = 1`).
     ///
-    /// `beta` rides the move or scatter that writes each active layout; every destination layout is written by exactly one of
-    /// them, so `beta` is applied once per element and never as a separate
-    /// pass.
+    /// `beta` rides the move or scatter that writes each active layout; every
+    /// destination element is written by exactly one of them, so `beta` is
+    /// applied once per element and never as a separate pass. `beta = 0`
+    /// never reads the destination.
     ///
     /// `alpha == 0` (IEEE comparison, so `-0.0` is a zero scale) follows
     /// VectorInterface's `scale(x, 0) = zero(x) * 0`, as the host does:
     /// whatever the source holds, every written and inactive layout
-    /// becomes `beta * dst` (region zero fills under `Overwrite`, nothing under
+    /// becomes `beta * dst` (zeros under `Overwrite`, nothing at all under
     /// `Axpby(1)`; no pack, GEMM or source read). A Single block whose
-    /// structural coefficient is zero is treated the same way.
+    /// structural coefficient is zero in the payload dtype is treated the
+    /// same way.
     ///
-    /// Disclosed differences from the host's arithmetic, all within dtype
-    /// tolerance and none of them a change of the written block set:
+    /// # Arithmetic
     ///
-    /// - a Single block rounds as `alpha * (c * x)` where the host folds the
-    ///   scales first and rounds as `(alpha * c) * x`; the overflow position
-    ///   moves with it. Multi blocks agree exactly in order (`alpha * (U x)`);
+    /// The device follows the host's order of operations: the structural
+    /// coefficient `c` stays in the real lane (a complex payload is scaled
+    /// componentwise, as `num_complex`'s `Complex * T`), and a move writes
+    /// `c · x` when `alpha · θ_b = 1` and `(alpha · θ_b · c) · x` otherwise,
+    /// the host's `TransformScale`. The kernel is compiled without FMA
+    /// contraction or fast math, so copies, packs, scatters with a unit scale
+    /// and overwriting scaled Single blocks agree with the host bit for bit,
+    /// non-finite payloads included. What may still differ, within dtype
+    /// tolerance:
+    ///
+    /// - `Axpby` with `beta` other than 0 and 1 rounds as `beta * dst + y`,
+    ///   which a vectorized host kernel may round differently;
+    /// - the recoupling GEMM's summation order is the vendor GEMM's;
     /// - a zero scale writes `+0` under `Overwrite` and leaves a `-0` under
     ///   `Axpby(1)`, where the host writes `0 * α′` and `dst + 0 * α′`: only
-    ///   the sign of a zero may differ;
-    /// - the caller scale is not part of any cache or plan key, so an
-    ///   `alpha == 0` replay adds no prepared-structure entry, and its zero
-    ///   fills reuse the region-zero plan signatures.
+    ///   the sign of a zero may differ.
     ///
     /// [`Overwrite`]: CudaTreeTransformDestination::Overwrite
-    /// [`Axpby(1)`]: CudaTreeTransformDestination::Axpby
     /// [`Axpby(beta)`]: CudaTreeTransformDestination::Axpby
     ///
     /// # Capability boundaries
@@ -903,48 +885,38 @@ impl CudaTreeTransformExecutor {
     /// All of these are reported before any device work — no upload, no
     /// allocation, no plan-cache change:
     ///
-    /// - a layout the device region primitive cannot express (a negative
-    ///   stride or offset, or a destination that is not proven injective).
+    /// - a layout the device cannot express (a negative stride or offset, a
+    ///   destination that is not proven injective, a geometry of rank above
+    ///   255, more than `u32::MAX` items, or more than `i32::MAX` tiles in one wave):
+    ///   [`OperationError::UnsupportedDeviceTreeTransform`].
     ///
     /// # Cost
     ///
-    /// One submission per non-empty Single block, per pack and scatter column
-    /// and per inactive destination layout, plus one GEMM per recoupling job —
-    /// the same counts as the host's strided passes and its
-    /// `matmul_batch_axpby_into` jobs. Which primitive a move is depends on
-    /// its case (see [`cuda_region_axpby`]):
-    ///
-    /// | Case | Primitive |
-    /// |---|---|
-    /// | unscaled, unconjugated, `Overwrite`, `alpha · θ_b = 1` (packs, and Single blocks whose coefficient is 1 in the payload dtype) | `copy_read_into` in place; bit-exact for regions of rank ≤ 8 |
-    /// | scaled Single block, unconjugated, `Overwrite`, `alpha · θ_b = 1` | `mul_read_into` in place against the resident coefficient (rank ≤ 8; a wider region is staged inside Tenferro) |
-    /// | any other move (a conjugated complex read, a caller scale or twist, `Axpby`) | `dot_general` against the one-element coefficient (Tenferro stages offset operands and the destination view in scratch it allocates) |
-    /// | inactive layout, a zero coefficient or a zero `alpha`, `beta = 0` | `copy_read_into` of a zero read through zero strides |
-    /// | the same with `beta` other than 0 and 1 | `dot_general` of the zero template (staged as above) |
-    /// | recoupling job | one GEMM (`cuda_matmul_region_into`; Tenferro allocates its scratch internally) |
+    /// One launch of symtn's move kernel ([`cuda_move_launch`]) for every
+    /// Single block, inactive destination layout and pack column together,
+    /// then one GEMM per recoupling job (`cuda_matmul_region_into`; Tenferro
+    /// allocates its scratch internally), then one launch for every scatter
+    /// column — a structure without Multi blocks is one launch. A zero
+    /// `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
     ///
     /// Transfers and allocations below are those [`symtn_dense::cuda_transfer_stats`]
-    /// sees; Tenferro's own staging, its per-call geometry uploads for regions
-    /// wider than rank 8 and the GEMM scratch are not counted there. A zero
-    /// `alpha` submits only the zero fills or scalings over the written
-    /// layouts and nothing under `Axpby(1)`. The first replay of a structure
-    /// on a context and dtype uploads its coefficient vector, and every replay
-    /// grows the transform workspace to at least
-    /// `Σ_b element_count_b × (src_count_b + dst_count_b)` elements if it is
-    /// shorter: on the first replay, and again after the workspace was
-    /// dropped or replaced while the structure stayed prepared. The context's scalar templates are uploaded by the first
-    /// replay that reads each of them: the one-element zero by the first zero
-    /// fill, the zero template of the longest scaled layout by the first
-    /// replay with a `beta` other than 0 and 1, and the one-element `1` by the
-    /// first contraction-route move or scaling against it. After the first
-    /// replay that needs each template on a context and dtype, replays of the
-    /// same structure transfer nothing and allocate no device buffer, as long
-    /// as the executor, its workspace and the context's templates are kept.
-    /// symtn's eager operations keep all three in the caller's CUDA engine
-    /// (`symtn::scratch`), so the contract holds across calls on the same
-    /// engine while that state fits the engine's extension-store limits; an
-    /// engine that cannot keep it, or one that was trimmed, pays the first
-    /// replay's transfers again.
+    /// sees. The first replay of a structure on a context, dtype and θ list
+    /// uploads its move table (an `i64` descriptor per item, kept with the
+    /// prepared structure and charged to the same byte budget), and the first
+    /// on a context and dtype also uploads its coefficient vector, which
+    /// every θ list of the structure shares. Every replay grows the transform
+    /// workspace to at least `Σ_b element_count_b × (src_count_b +
+    /// dst_count_b)` elements if it is shorter: on the first replay, and
+    /// again after the workspace was dropped or replaced while the structure
+    /// stayed prepared. After that, replays of the same structure transfer
+    /// nothing and allocate no device buffer, as long as the executor and
+    /// its workspace are kept. symtn's eager operations keep both in the
+    /// caller's CUDA engine (`symtn::scratch`), so the contract holds across
+    /// calls on the same engine while that state fits the engine's
+    /// extension-store limits; an engine that cannot keep it, or one that was
+    /// trimmed, pays the first replay's transfers again. The kernel itself is
+    /// compiled once per process and loaded once per engine
+    /// ([`CudaDenseContext::warm_up`] does both).
     #[expect(
         clippy::too_many_arguments,
         reason = "the device replay boundary keeps context, structure, replay structures, buffers and destination mode explicit, exactly as the host raw entry points do"
@@ -991,18 +963,22 @@ impl CudaTreeTransformExecutor {
     /// and the host folds into the same moves
     /// (`tree_transform_structure_overwrite_with_structural_recoupling_raw`).
     ///
-    /// The θ reaches only the descriptor alpha of the Single move or Multi
-    /// scatter that writes block `b`, which becomes `alpha * θ_b`. Packs, the
-    /// recoupling GEMM and the inactive-layout zero fills stay unscaled, so the
-    /// write pass also applies the twist: one pass fewer than TensorKit. A
-    /// Multi block's GEMM is shared by its destination layouts, and scaling
-    /// each scatter by its own θ is exact either way; the contraction
-    /// compiler additionally asserts θ is uniform per Multi block, which is
-    /// what makes this TensorKit's "scale after the transform".
+    /// The θ reaches only the Single move or Multi scatter that writes block
+    /// `b`, whose caller scale becomes `alpha.scale_by_coefficient(θ_b)` as on
+    /// the host. Packs, the recoupling GEMM and the inactive-layout zero fills
+    /// stay unscaled, so the write pass also applies the twist: one pass fewer
+    /// than TensorKit. A Multi block's GEMM is shared by its destination
+    /// layouts, and scaling each scatter by its own θ is exact either way; the
+    /// contraction compiler additionally asserts θ is uniform per Multi
+    /// block, which is what makes this TensorKit's "scale after the
+    /// transform".
     ///
-    /// The prepared structure, its uploaded coefficient vector and its cache
-    /// key are those of the unscaled replay — θ is in no key — and a scaled
-    /// replay uploads nothing more: θ is a descriptor scalar, not an operand.
+    /// θ is baked into the move table, so the θ list (in the payload's real
+    /// lane) is part of the prepared structure's key: its first replay
+    /// uploads a table of its own, while the coefficient vector stays shared
+    /// with every other θ list of the structure. The list's only producer is
+    /// a compiled contraction artifact, so it is fixed per artifact and a
+    /// warm contraction transfers nothing.
     ///
     /// `alpha == 0` takes the zero route of [`Self::replay`] and ignores θ:
     /// `beta * dst` everywhere — zeros under `Overwrite`, the destination
@@ -1095,6 +1071,10 @@ impl CudaTreeTransformExecutor {
             structure: task.admission_identity(),
             scalar: TypeId::of::<D>(),
             context: ctx.identity(),
+            scales: destination_scales
+                .iter()
+                .map(|&(offset, theta)| (offset, D::coefficient_as_data(theta).bit_pattern()))
+                .collect(),
         };
         // One key scan per replay: the entry is resolved to an index here and
         // everything below reads it through that index.
@@ -1145,135 +1125,77 @@ impl CudaTreeTransformExecutor {
         // zero caller scale leaves `beta * dst` over every written layout —
         // zeros under Overwrite, the destination as it is under Axpby(1) —
         // without reading the source. `-0.0 == 0.0` under IEEE comparison, so
-        // `-0.0` is zero too.
+        // `-0.0` is zero too. The kernel's zero mode does exactly that, so a
+        // zero scale under Axpby(1), which writes nothing, launches nothing.
         let zero_scale = alpha == D::ZERO;
-        let destination_beta = match beta {
-            CudaRegionBeta::Overwrite => D::ZERO,
-            CudaRegionBeta::Accumulate => D::ONE,
-            CudaRegionBeta::Scale(beta) => beta,
+        let Some(table) = prepared.table.as_ref() else {
+            return Ok(());
         };
-
-        // Only a `beta` other than 0 and 1 reads the zero template packed over
-        // a region (a zero fill reads one element). Sized from the
-        // structure's longest scaled layout rather than grown one region at a
-        // time; idempotent once long enough. After Stage C, so no admission
-        // verdict is still outstanding when it uploads (the rejection-order
-        // contract); still before every submission. The context `1` is not
-        // reserved: the first contraction-route move or scaling that reads
-        // it on this context and dtype uploads it once.
-        if matches!(beta, CudaRegionBeta::Scale(_)) {
-            let template_len = if zero_scale {
-                prepared.max_zero_len.max(prepared.max_write_len)
-            } else {
-                prepared.max_zero_len
-            };
-            ctx.reserve_zero_template::<D>(template_len)
-                .map_err(OperationError::Dense)?;
-        }
-
-        let conjugate = task.storage_conjugate();
-        // Inactive layouts receive no move to carry `beta`, so they become
-        // `beta * dst` on their own (a zero fill for `beta = 0`, nothing for
-        // `beta = 1`).
-        for zero in &prepared.zeros {
-            cuda_region_scale::<D>(ctx, &mut dst.0, zero, destination_beta)
-                .map_err(OperationError::Dense)?;
-        }
-        if zero_scale {
-            let written = prepared.moves.iter().chain(
-                prepared
-                    .recouplings
-                    .iter()
-                    .flat_map(|recoupling| &recoupling.scatters),
-            );
-            for entry in written {
-                cuda_region_scale::<D>(ctx, &mut dst.0, &entry.destination, destination_beta)
-                    .map_err(OperationError::Dense)?;
-            }
+        if zero_scale && matches!(beta, CudaRegionBeta::Accumulate) {
             return Ok(());
         }
-        for entry in &prepared.moves {
-            submit_move::<D>(
-                ctx,
-                &src.0,
-                prepared.coefficients.as_deref(),
-                entry,
-                conjugate,
-                destination_scaled(alpha, destination_scales, entry),
-                beta,
-                &mut dst.0,
-            )?;
-        }
-        if !prepared.needs_workspace {
-            return Ok(());
-        }
-        let scratch = scratch.map(|index| &mut workspaces[index]).ok_or(
-            OperationError::InvalidArgument {
-                message:
-                    "device tree transform workspace disappeared between preparation and replay",
-            },
-        )?;
-        let coefficients =
-            prepared
-                .coefficients
-                .as_deref()
-                .ok_or(OperationError::InvalidArgument {
-                    message: "device tree transform recoupling block has no uploaded matrix",
-                })?;
-        // Host order exactly: pack every source column of one job, multiply,
-        // scatter every destination column, then move to the next job
-        // (`transform_replay/batched.rs`, the serial `recoupling_plan.entries()` loop).
-        for recoupling in &prepared.recouplings {
-            for pack in &recoupling.packs {
-                submit_move::<D>(
-                    ctx,
-                    &src.0,
-                    None,
-                    pack,
-                    conjugate,
-                    // The host packs and multiplies unscaled and applies the
-                    // caller scale at the scatter alone.
-                    D::ONE,
-                    CudaRegionBeta::Overwrite,
-                    &mut scratch.source,
-                )?;
+        let mut scratch = match (prepared.needs_workspace, scratch) {
+            (false, _) => None,
+            (true, Some(index)) => Some(&mut workspaces[index]),
+            (true, None) => {
+                return Err(OperationError::InvalidArgument {
+                    message: "device tree transform workspace disappeared between preparation \
+                              and replay",
+                })
             }
-            if recoupling.rows != 0 && recoupling.contracted != 0 && recoupling.cols != 0 {
-                // `dst[rows x cols] = lhs[rows x contracted] * rhs[contracted x
-                // cols]` with the row-major `U[dst, src]` buffer read as the
+        };
+        let coefficients = prepared.coefficients.as_deref();
+        for wave in 0..2 {
+            if wave == 1 && !zero_scale {
+                // `dst[rows x cols] = lhs[rows x contracted] * rhs[contracted
+                // x cols]` with the row-major `U[dst, src]` buffer read as the
                 // column-major `(src_count x dst_count)` matrix `Uᵀ`: leading
                 // dimension `contracted` makes element `(s, d)` of the operand
                 // the host's `U[d][s]`. This is the host's
                 // `recoupling_gemm_batch` contract and TensorKit's
                 // `mul!(dst, src, transpose(U))`.
-                cuda_matmul_region_into::<D>(
-                    ctx,
-                    &mut scratch.destination,
-                    recoupling.dst_offset,
-                    &scratch.source,
-                    recoupling.lhs_offset,
+                for job in &prepared.recouplings {
+                    if job.rows == 0 || job.contracted == 0 || job.cols == 0 {
+                        continue;
+                    }
+                    let (Some(scratch), Some(coefficients)) = (scratch.as_mut(), coefficients)
+                    else {
+                        return Err(OperationError::InvalidArgument {
+                            message: "device tree transform recoupling block has no workspace \
+                                      or uploaded matrix",
+                        });
+                    };
+                    cuda_matmul_region_into::<D>(
+                        ctx,
+                        &mut scratch.destination,
+                        job.dst_offset,
+                        &scratch.source,
+                        job.lhs_offset,
+                        coefficients,
+                        job.matrix_offset,
+                        job.rows,
+                        job.contracted,
+                        job.cols,
+                    )
+                    .map_err(OperationError::Dense)?;
+                }
+            }
+            cuda_move_launch::<D>(
+                ctx,
+                table,
+                wave,
+                CudaMoveOperands {
+                    source: &src.0,
+                    destination: &mut dst.0,
+                    workspace: scratch
+                        .as_mut()
+                        .map(|scratch| (&mut scratch.source, &scratch.destination)),
                     coefficients,
-                    recoupling.matrix_offset,
-                    recoupling.rows,
-                    recoupling.contracted,
-                    recoupling.cols,
-                )
-                .map_err(OperationError::Dense)?;
-            }
-            for scatter in &recoupling.scatters {
-                submit_move::<D>(
-                    ctx,
-                    &scratch.destination,
-                    None,
-                    scatter,
-                    // The host scatter copies the packed column unconjugated:
-                    // the conjugation was already applied on the pack.
-                    false,
-                    destination_scaled(alpha, destination_scales, scatter),
-                    beta,
-                    &mut dst.0,
-                )?;
-            }
+                },
+                alpha,
+                beta,
+            )
+            .map_err(OperationError::Dense)?;
         }
         Ok(())
     }
@@ -1291,51 +1213,61 @@ impl CudaTreeTransformExecutor {
         // Everything that can reject the structure runs here, before the first
         // byte crosses to the device: every region's expressibility and
         // destination-writability, the recoupling plan's agreement with its
-        // blocks, and the workspace size arithmetic.
+        // blocks, the table's encoding limits and disjointness, and the
+        // workspace size arithmetic.
         let plan = compile_device_plan(task)?;
         task.validate_workspace_requirements::<D>()?;
-        let mut prepared = prepared_structure(
-            &plan,
-            CoefficientReadiness {
-                structure_and_layout: key.structure.clone(),
-                scalar: TypeId::of::<D>(),
-                context: ContextIdentity(key.context),
-            },
-            task.workspace_requirements().converted_coefficient_len,
-        )?;
-
-        // A move's coefficient index is a Single scalar's, and the scalars
-        // lead the payload, so this reads the host scalars, not the upload.
-        // The class is the payload dtype's: a coefficient that converts to
-        // exactly 1 is the host's bit-exact unscaled copy.
+        validate_plan_layouts(&plan)?;
+        // A Single block's coefficient index is a Single scalar's, and the
+        // scalars lead the payload, so this reads the host scalars, not the
+        // upload. The class is the payload dtype's: a coefficient that
+        // converts to exactly 1 is the host's bit-exact unscaled copy.
         let singles = task.single_coefficients();
-        for entry in &mut prepared.moves {
-            if let MoveCoefficient::Buffer(index) = entry.coefficient {
-                match singles
-                    .get(index)
-                    .map(|&value| D::coefficient_as_data(value))
-                {
-                    Some(value) if value == D::ZERO => entry.coefficient = MoveCoefficient::Zero,
-                    Some(value) if value == D::ONE => {
-                        entry.coefficient = MoveCoefficient::Unit(index)
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let waves = move_waves(
+            &plan,
+            task.storage_conjugate(),
+            |index| match singles
+                .get(index)
+                .map(|&value| D::coefficient_as_data(value))
+            {
+                Some(value) if value == D::ZERO => SingleCoefficient::Zero,
+                Some(value) if value == D::ONE => SingleCoefficient::Unit,
+                _ => SingleCoefficient::Scaled,
+            },
+            |offset| {
+                key.scales
+                    .binary_search_by_key(&offset, |&(offset, _)| offset)
+                    .ok()
+                    .map(|index| key.scales[index].1[0])
+            },
+        );
+        let host = CudaMoveTableHost::build([&waves[0], &waves[1]], size_of::<D>())
+            .map_err(table_error)?;
+        let recouplings = plan
+            .recouplings
+            .iter()
+            .map(|entry| RecouplingJob {
+                dst_offset: entry.job.dst_offset,
+                lhs_offset: entry.job.lhs_offset,
+                matrix_offset: entry.matrix_offset,
+                rows: entry.job.rows,
+                contracted: entry.job.contracted,
+                cols: entry.job.cols,
+            })
+            .collect();
+        let coefficient_identity = task.coefficient_identity();
         let device_bytes = task
             .coefficient_len()
             .saturating_mul(core::mem::size_of::<D>());
-        prepared.coefficient_identity = task.coefficient_identity();
         let resident = self
             .prepared
             .values_on(key.context)
             .find(|entry| {
                 entry.readiness.scalar == key.scalar
-                    && Weak::ptr_eq(&entry.coefficient_identity, &prepared.coefficient_identity)
+                    && Weak::ptr_eq(&entry.coefficient_identity, &coefficient_identity)
             })
             .and_then(|entry| entry.coefficients.clone());
-        prepared.coefficients = match resident {
+        let coefficients = match resident {
             Some(payload) => Some(payload),
             None => {
                 // The whole payload, converted once, indexed exactly as the
@@ -1355,6 +1287,21 @@ impl CudaTreeTransformExecutor {
                     ))
                 }
             }
+        };
+        let table = CudaMoveTable::upload(ctx, &host).map_err(OperationError::Dense)?;
+        let prepared = PreparedStructure {
+            table,
+            recouplings,
+            needs_workspace: plan.workspace_source_len + plan.workspace_destination_len > 0,
+            workspace_len: (plan.workspace_source_len, plan.workspace_destination_len),
+            coefficients,
+            coefficient_identity,
+            recoupling_len: task.workspace_requirements().converted_coefficient_len,
+            readiness: CoefficientReadiness {
+                structure_and_layout: key.structure.clone(),
+                scalar: TypeId::of::<D>(),
+                context: ContextIdentity(key.context),
+            },
         };
         self.prepared.insert(key.clone(), prepared, device_bytes);
         Ok(())
@@ -1417,85 +1364,45 @@ impl CudaTreeTransformExecutor {
     }
 }
 
-/// Turns the host plan into the device regions the primitive takes, rejecting
-/// every destination layout the device cannot write before the caller's
-/// structure has cost anything on device.
+/// Rejects every layout the device cannot address before the caller's
+/// structure has cost anything on device: each Single move, pack and scatter
+/// as a region pair and each inactive layout as a destination region, through
+/// the same construction the member replay submits.
 ///
-/// The layout verdict depends on the region alone, so checking it here is the
-/// same answer the submission would give — only early enough to be an
+/// The layout verdict depends on the region alone, so checking it here is an
 /// all-or-nothing capability boundary instead of a partial overwrite. Pack
 /// columns are checked too: they write the workspace, and a source layout the
 /// device cannot read is caught by the same region construction.
-fn prepared_structure(
-    plan: &DeviceTransformPlan,
-    readiness: CoefficientReadiness,
-    recoupling_len: usize,
-) -> Result<PreparedStructure, OperationError> {
-    let mut moves = Vec::with_capacity(plan.moves.len());
-    for entry in &plan.moves {
-        moves.push(prepared_move(entry)?);
-    }
-    // Pack and scatter columns are unscaled, as on the host.
-    let mut recouplings = Vec::with_capacity(plan.recouplings.len());
-    for entry in &plan.recouplings {
-        let mut packs = Vec::with_capacity(entry.packs.len());
-        for pack in &entry.packs {
-            packs.push(lower_move(pack, MoveCoefficient::One, None, None)?);
-        }
-        let mut scatters = Vec::with_capacity(entry.scatters.len());
-        for scatter in &entry.scatters {
-            scatters.push(lower_move(scatter, MoveCoefficient::One, None, None)?);
-        }
-        recouplings.push(PreparedRecoupling {
-            packs,
-            scatters,
-            dst_offset: entry.job.dst_offset,
-            lhs_offset: entry.job.lhs_offset,
-            matrix_offset: entry.matrix_offset,
-            rows: entry.job.rows,
-            contracted: entry.job.contracted,
-            cols: entry.job.cols,
-        });
-    }
-    let max_write_len = moves
+fn validate_plan_layouts(plan: &DeviceTransformPlan) -> Result<(), OperationError> {
+    let columns = plan
+        .recouplings
         .iter()
-        .chain(
-            recouplings
-                .iter()
-                .flat_map(|recoupling| &recoupling.scatters),
-        )
-        .map(|entry| entry.destination.element_count())
-        .try_fold(0usize, |largest, count| {
-            count.map(|count| largest.max(count))
-        })
-        .map_err(OperationError::Dense)?;
-    let zeros = plan
-        .zeros
-        .iter()
-        .map(|zero| lower_zero(zero, None))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(PreparedStructure {
-        moves,
-        recouplings,
-        needs_workspace: plan.workspace_source_len + plan.workspace_destination_len > 0,
-        workspace_len: (plan.workspace_source_len, plan.workspace_destination_len),
-        zeros,
-        max_zero_len: plan.max_zero_len,
-        max_write_len,
-        coefficients: None,
-        coefficient_identity: Weak::new(),
-        recoupling_len,
-        readiness,
-    })
+        .flat_map(|recoupling| recoupling.packs.iter().chain(&recoupling.scatters));
+    for entry in plan.moves.iter().chain(columns) {
+        lower_move(entry, MoveCoefficient::One, None, None)?;
+    }
+    for zero in &plan.zeros {
+        lower_zero(zero, None)?;
+    }
+    Ok(())
 }
 
-/// A Single block's move, its coefficient classified per payload dtype in
-/// `prepare`.
-fn prepared_move(entry: &DeviceMoveSpec) -> Result<DeviceMove, OperationError> {
-    let coefficient = entry
-        .coefficient
-        .map_or(MoveCoefficient::One, MoveCoefficient::Buffer);
-    lower_move(entry, coefficient, None, None)
+/// A table the encoding cannot hold is this executor's capability boundary;
+/// overlapping writes are unreachable from a canonical layout, so they are
+/// internal.
+fn table_error(error: CudaMoveTableError) -> OperationError {
+    match error {
+        CudaMoveTableError::OverlappingDestinations => OperationError::Internal {
+            message: "device tree transform items write overlapping destinations",
+        },
+        CudaMoveTableError::TooLarge => OperationError::UnsupportedDeviceTreeTransform {
+            message: "device tree transform exceeds the move table's rank or count limits",
+        },
+        CudaMoveTableError::Overflow => OperationError::ElementCountOverflow,
+        CudaMoveTableError::Malformed => OperationError::Internal {
+            message: "device tree transform item has mismatched geometry ranks",
+        },
+    }
 }
 
 fn validate_destination(region: &CudaRegion) -> Result<(), OperationError> {
@@ -1522,29 +1429,13 @@ fn unsupported_layout(error: DenseError) -> OperationError {
     }
 }
 
-/// The caller scale of the submission writing `entry`'s destination block:
-/// `alpha * θ_b` where `scales` lists that block. A non-zero `alpha` times θ
-/// is non-zero, which the replay checked before any device work; a zero
-/// `alpha` never reaches a submission.
-fn destination_scaled<D, C>(alpha: D, scales: &[(usize, C)], entry: &DeviceMove) -> D
-where
-    D: RecouplingCoefficientAction<C>,
-    C: Copy,
-{
-    match scales.binary_search_by_key(&entry.destination.offset(), |&(offset, _)| offset) {
-        Ok(index) => alpha.scale_by_coefficient(scales[index].1),
-        Err(_) => alpha,
-    }
-}
-
-/// Submits one move with a non-zero caller scale `alpha`:
-/// `dst = alpha * c * [conj] src + beta * dst`, `c` the move's coefficient.
+/// Submits one member move with a non-zero caller scale `alpha`:
+/// `dst = alpha * c * src + beta * dst`, `c` the move's coefficient.
 ///
-/// The one move submission both device replays use. The primitive is
-/// [`cuda_region_axpby`]'s choice: an unscaled, unconjugated overwriting move
-/// is an exact copy, a scaled one with `alpha = 1` multiplies by its resident
-/// coefficient in place, and every other move is one contraction against it. A
-/// zero coefficient leaves `beta * dst` without reading the source.
+/// The primitive is [`cuda_region_axpby`]'s choice: an unscaled overwriting
+/// move is an exact copy, a scaled one with `alpha = 1` multiplies by its
+/// resident coefficient in place, and every other move is one contraction
+/// against it.
 #[allow(clippy::too_many_arguments)]
 fn submit_move<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -1558,32 +1449,13 @@ fn submit_move<D: CudaScalar>(
 ) -> Result<(), OperationError> {
     let coefficient = match entry.coefficient {
         MoveCoefficient::One => CudaRegionCoefficient::One,
-        // `cuda_region_axpby`'s copy condition: there `One` is the exact copy;
-        // on every other route the resident `1` keeps the context's `1`
-        // template unneeded.
-        MoveCoefficient::Unit(_)
-            if matches!(beta, CudaRegionBeta::Overwrite)
-                && alpha == D::ONE
-                && !(conjugate && D::IS_COMPLEX) =>
-        {
-            CudaRegionCoefficient::One
-        }
-        MoveCoefficient::Unit(index) | MoveCoefficient::Buffer(index) => {
+        MoveCoefficient::Buffer(index) => {
             let Some(coefficients) = coefficients else {
                 return Err(OperationError::InvalidArgument {
                     message: "device tree transform block has no uploaded coefficient",
                 });
             };
             CudaRegionCoefficient::Buffer(coefficients, index)
-        }
-        MoveCoefficient::Zero => {
-            let beta = match beta {
-                CudaRegionBeta::Overwrite => D::ZERO,
-                CudaRegionBeta::Accumulate => D::ONE,
-                CudaRegionBeta::Scale(beta) => beta,
-            };
-            return cuda_region_scale::<D>(ctx, dst, &entry.destination, beta)
-                .map_err(OperationError::Dense);
         }
     };
     cuda_region_axpby::<D>(
