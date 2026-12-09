@@ -85,7 +85,7 @@ fixtures that implement
 | Mode | Capabilities |
 | --- | --- |
 | `MultiplicityFreeAdmissionMode` | Infallible `FusionRule`, fallible `CheckedFusionAlgebra`, `SectorCodec` and multiplicity-free symbol/rigidity traits; label and error types must agree |
-| `CheckedGenericAdmissionMode` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; Host-only |
+| `CheckedGenericAdmissionMode` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; CUDA for transforms, twist, contraction, trace, elementwise, inner/norm and materialize |
 
 Each operation adds its coefficient and payload bounds. Outer multiplicity
 (`N_ab^c > 1`) requires the checked Generic path.
@@ -399,9 +399,12 @@ not a perfect square. `LieGroupFusionRule` instead implements the checked Generi
 traits directly; its bounded interner falls back to per-call conversion when
 full.
 
-Checked Generic execution is Host-only; CUDA typed execution is limited to
-supported multiplicity-free paths over `f32`, `f64`, `Complex32` and `Complex64`.
-See [backend policy](backend_policy.md) for device bounds.
+CUDA typed execution admits either admission mode with `f64` categorical
+coefficients, over `f32`, `f64`, `Complex32` and `Complex64` payloads. Checked
+Generic rules have the device transforms, twist, contraction, trace,
+elementwise operations, inner/norm and materialize; their factorizations,
+prepared plans and network contraction are Host-only. See
+[backend policy](backend_policy.md) for device bounds.
 
 ## Products
 
@@ -440,7 +443,8 @@ Product construction clones factor category values; queries reconstruct objects
 without a product-object cache. Generic F/R/A/B materialization allocates
 product storage in fusion-symbols and copies its entries into symtn's owned
 checked blocks. Scalar promotion does not widen tensor backend support:
-checked-Generic tensor execution remains Host-only with `f64` coefficients.
+checked-Generic tensor execution uses `f64` coefficients, on the Host and on
+the device operations listed above.
 Products gain no physical-dense expansion capability.
 
 ## Current typed API boundaries
@@ -449,9 +453,10 @@ Bounds are operation-specific; there is no blanket `Scalar = f64` requirement
 on Host. Built-in and `CategoryRule` providers use the same public bounds.
 
 - Multiplicity-free real-symbol rules admit supported `f32`, `f64`,
-  `Complex32` and `Complex64` payloads. Checked Generic execution remains
-  Host-only and uses the checked fusion, rigid, pivotal and symbol traits
-  named by each operation.
+  `Complex32` and `Complex64` payloads. Checked Generic execution uses the
+  checked fusion, rigid, pivotal and symbol traits named by each operation;
+  on CUDA it has the operations listed above, not factorizations, prepared
+  plans or network contraction.
 - A table `CategoryRule` uses `Complex64` coefficients and payloads. Its Host scope
   includes transformations, composition, planar contraction, reductions,
   structural degeneracy operations and blockwise factorizations; see the

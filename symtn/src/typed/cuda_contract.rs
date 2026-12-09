@@ -1,16 +1,12 @@
+use super::cuda_storage::CudaAdmission;
 use super::*;
 
 /// The device trace kernel: the terms compiled on the Host, replayed on the
 /// caller's CUDA engine, the placement checked first.
 impl<R, D> TraceExec<R, D> for CudaStorage<D>
 where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     /// The zeroed device output, then every term accumulates (`beta = 1`), so
@@ -101,7 +97,10 @@ pub struct CudaMembersLease<'e>(crate::runtime::CudaCall<'e>);
 /// upload and replay of the one prepared plan body.
 impl<R, D> PreparedExec<R, D> for CudaStorage<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission<Mode = MultiplicityFreeAdmissionMode>
+        + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
     D: CudaPayload,
 {
     type MembersLease<'e> = CudaMembersLease<'e>;
@@ -184,7 +183,8 @@ where
 /// fully-direct-core capabilities of the device executor.
 impl<R, D> ContractExec<R, D> for CudaStorage<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     fn contract_owned<C: symtn_tensors::DenseBlockScalar>(

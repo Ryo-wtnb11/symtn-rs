@@ -1,45 +1,35 @@
+use super::cuda_storage::CudaAdmission;
 use super::*;
 
 /// Device transfer, arithmetic, reductions, and contraction over a
 /// [`CudaStorage`] payload.
 ///
 /// The payload dtype is the only degree of freedom: structural coefficients
-/// stay real (`R::Scalar = f64`), and operand conjugation is carried as a GEMM
-/// flag, never as a materialized conjugated buffer. All four payload dtypes are
-/// admitted; see [`CudaPayload`].
+/// stay real (`f64` in either admission mode), and operand conjugation is
+/// carried as a GEMM flag, never as a materialized conjugated buffer. All four
+/// payload dtypes are admitted; see [`CudaPayload`].
 ///
-/// Checked Generic providers deliberately have no device execution methods:
+/// Checked Generic providers have them too, with `inner` and `norm` weighted by
+/// the mode's `dim(c)`:
 ///
-/// ```compile_fail
-/// use symtn::sector::{CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols, TypedSectorAdmission};
+/// ```
+/// use symtn::sector::LieGroupFusionRule;
 /// use symtn::typed::{CudaStorage, TensorMap};
 ///
-/// fn no_checked_generic_cuda_operations<R>(engine: &mut dyn symtn::typed::Engine,
-///     lhs: &TensorMap<R, f64, CudaStorage>,
-///     rhs: &TensorMap<R, f64, CudaStorage>,
-/// ) where
-///     R: TypedSectorAdmission<Mode = CheckedGenericAdmissionMode>
-///         + CheckedGenericFusion
-///         + CheckedGenericRigidSymbols<Scalar = f64>,
-/// {
+/// fn checked_generic_device_operations(engine: &mut dyn symtn::typed::Engine,
+///     lhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
+///     rhs: &TensorMap<LieGroupFusionRule, f64, CudaStorage>,
+/// ) {
 ///     let _ = lhs.norm(engine, 2.0);
 ///     let _ = lhs.inner(engine, rhs);
 ///     let _ = lhs.scale(engine, 2.0);
 ///     let _ = lhs.axpby(engine, 2.0, rhs, -3.0);
 ///     let _ = lhs.zeros_like(engine);
+///     let _ = lhs.compose(engine, rhs);
+///     let _ = lhs.trace_pairs(engine, &[(0, 1)]);
 /// }
 /// ```
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
-where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
-    D: CudaPayload,
-{
+impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     fn cuda_zeros_owned(
         &self,
         engine: &mut dyn Engine,
@@ -55,7 +45,14 @@ where
         probe::hit(probe::Event::CudaZeroOutput);
         Ok(output)
     }
+}
 
+impl<R, D> TensorMap<R, D, CudaStorage<D>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: CudaPayload,
+{
     /// Quantum-dimension-weighted Frobenius reduction over owned CUDA storage,
     /// **conjugate-linear in `lhs`** like the Host `coupled_region_inner`,
     /// returned in the wide `f64` lane before any narrowing to `D`.
@@ -107,7 +104,7 @@ where
         engine: &mut dyn Engine,
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
-    ) -> Result<num_complex::Complex64, Error> {
+    ) -> Result<num_complex::Complex64, FacadeError<R>> {
         match D::DTYPE {
             symtn_dense::DenseDType::F32 => {
                 self.weighted_inner_widened_cuda::<f64>(engine, lhs, rhs)
@@ -153,7 +150,7 @@ where
         engine: &mut dyn Engine,
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
-    ) -> Result<num_complex::Complex64, Error> {
+    ) -> Result<num_complex::Complex64, FacadeError<R>> {
         let mut lease = crate::runtime::cuda_call(engine)?;
         ensure_cuda_owns(&lease, "inner", &[&lhs.0, &rhs.0])?;
         let wide_lhs = lhs.widened::<E>(&mut lease)?;
@@ -176,7 +173,7 @@ where
         engine: &mut dyn Engine,
         lhs: &CudaStorage<E>,
         rhs: &CudaStorage<E>,
-    ) -> Result<<E as symtn_tensors::WideScalar>::Wide, Error> {
+    ) -> Result<<E as symtn_tensors::WideScalar>::Wide, FacadeError<R>> {
         let space = self.logical_space().space();
         let regions = sector_regions(space.structure(), space.nout())?;
         let mut lease = crate::runtime::cuda_call(engine)?;
@@ -212,7 +209,11 @@ where
         regions.iter().zip(values).try_fold(
             <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(0.0),
             |total, (region, value)| {
-                let dim = multiplicity_free_dim(self.logical_space().provider(), region.coupled())?;
+                let dim = <R::Mode as TypedSpaceModeDispatch<R>>::dim(
+                    EXEC,
+                    self.logical_space().provider(),
+                    region.coupled(),
+                )?;
                 Ok(total
                     + value.widen()
                         * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(dim))
@@ -223,13 +224,8 @@ where
 
 impl<R, D> ReduceExec<R, D> for CudaStorage<D>
 where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R> + TypedSpaceModeDispatch<R>,
     D: CudaPayload,
 {
     fn dense_norm(
@@ -237,11 +233,12 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<f64, Error> {
+    ) -> Result<f64, FacadeError<R>> {
         if p != 2.0 {
             return Err(Error::UnsupportedOnDevice(format!(
                 "device norm supports only p = 2, got {p}"
-            )));
+            ))
+            .into());
         }
         let storage = t.direct_cuda_storage("norm")?;
         // `<t, t>` is real up to rounding; the norm is its real part's root,
@@ -254,7 +251,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<D, Error> {
+    ) -> Result<D, FacadeError<R>> {
         let lhs = x.direct_cuda_storage("inner")?;
         let rhs = y.direct_cuda_storage("inner")?;
         x.weighted_inner_cuda(engine, lhs, rhs)
@@ -264,13 +261,8 @@ where
 
 impl<R, D> ElementwiseExec<R, D> for CudaStorage<D>
 where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     fn zeros(
@@ -420,11 +412,7 @@ struct CudaOrientedRead<'a, D: CudaPayload> {
     conj: bool,
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
-where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
-    D: CudaPayload,
-{
+impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     /// An owned payload is one packed move. A lazy adjoint is its parent's
     /// blocks through the one [`symtn_tensors::AdjointBlockMap`] lowering
     /// (`materialize` uses the same), conjugated in the strided read: the

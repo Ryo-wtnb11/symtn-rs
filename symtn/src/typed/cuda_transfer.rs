@@ -1,3 +1,4 @@
+use super::cuda_storage::CudaAdmission;
 use super::*;
 
 impl<R, D: CudaPayload> TensorMap<R, D> {
@@ -157,11 +158,7 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     }
 }
 
-impl<R, D> TensorMap<R, D, CudaStorage<D>>
-where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
-    D: CudaPayload,
-{
+impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
     pub(super) fn direct_cuda_storage(
         &self,
         operation: &'static str,
@@ -207,7 +204,8 @@ where
 
 impl<R, D> MaterializeExec<R, D> for CudaStorage<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     fn materialize(

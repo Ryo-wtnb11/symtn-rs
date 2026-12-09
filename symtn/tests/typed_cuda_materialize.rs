@@ -95,7 +95,7 @@ fn check<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission,
+        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>,
     R::Mode: symtn::typed::TypedAdjointSpace<R>
         + symtn::typed::TypedTensorConstructionDispatch<R, D>
         + symtn::typed::TypedTensorTransformDispatch<R, D>
@@ -248,7 +248,7 @@ fn fixtures<R, D>(
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec
-        + symtn::sector::TypedSectorAdmission,
+        + symtn::sector::TypedSectorAdmission<Mode = symtn::sector::MultiplicityFreeAdmissionMode>,
     R::Mode: symtn::typed::TypedAdjointSpace<R>
         + symtn::typed::TypedTensorConstructionDispatch<R, D>
         + symtn::typed::TypedTensorTransformDispatch<R, D>

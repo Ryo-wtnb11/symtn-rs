@@ -537,8 +537,8 @@ where
 ///
 /// Why not a subtrait of [`super::TypedStorage`]: these kernels move member
 /// elements and never read the rule, and the CUDA `TypedStorage` impl is
-/// bounded by the multiplicity-free rules, which would remove the device
-/// `select` and `restrict_leg` of a checked Generic stack.
+/// bounded by the device admission, which would remove the device `select`
+/// and `restrict_leg` of a stack whose rule has none.
 #[doc(hidden)]
 pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Sized {
     /// The stack of `stack`'s members `members`, whose checked payload

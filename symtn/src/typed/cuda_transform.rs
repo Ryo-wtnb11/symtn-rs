@@ -1,3 +1,4 @@
+use super::cuda_storage::CudaAdmission;
 use super::*;
 
 /// The device replay of the one tree-transform body
@@ -8,22 +9,23 @@ use super::*;
 /// (`std::sync::Mutex` is not re-entrant); the placement check is the first
 /// thing under it, before any device write.
 ///
-/// Checked-Generic, Generic and complex-coefficient providers are excluded
-/// by this impl's bound, so they are a compile-time boundary:
+/// Rules of either admission mode with `f64` categorical coefficients have
+/// it, checked Generic (outer multiplicity) included:
 ///
-/// ```compile_fail
-/// use symtn::sector::{CheckedGenericAdmissionMode, CheckedGenericFusion, CheckedGenericRigidSymbols, TypedSectorAdmission};
-/// use symtn::typed::{CudaStorage, TensorMap};
+/// ```
+/// use symtn::sector::LieGroupFusionRule;
+/// use symtn::typed::{CudaPayload, CudaStorage, TensorMap};
 ///
-/// fn no_checked_generic_cuda_permute<R>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<R, f64, CudaStorage>)
-/// where
-///     R: TypedSectorAdmission<Mode = CheckedGenericAdmissionMode>
-///         + CheckedGenericFusion
-///         + CheckedGenericRigidSymbols<Scalar = f64>,
-/// {
+/// fn checked_generic_device_transforms<D: CudaPayload>(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, D, CudaStorage<D>>) {
 ///     let _ = tensor.permute(engine, &[1], &[0]);
+///     let _ = tensor.braid(engine, &[1], &[0], &[0, 1]);
+///     let _ = tensor.transpose(engine, &[1], &[0]);
+///     let _ = tensor.repartition(engine, 0);
 /// }
 /// ```
+///
+/// A provider with complex categorical coefficients is excluded by this
+/// impl's bound, so it is a compile-time boundary:
 ///
 /// ```compile_fail
 /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
@@ -50,7 +52,8 @@ use super::*;
 /// ```
 impl<R, D> TransformExec<R, D> for CudaStorage<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     fn replay_owned<C: Copy>(
@@ -156,7 +159,8 @@ fn cuda_transform_source<D: CudaPayload>(
 
 impl<R, D> TwistExec<R, D> for CudaStorage<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
     fn scale_blocks<C: TwistCoefficient<D>>(

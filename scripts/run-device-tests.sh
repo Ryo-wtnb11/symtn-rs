@@ -55,7 +55,7 @@ nvidia-smi -i "$CUDA_VISIBLE_DEVICES" --query-gpu=name,driver_version --format=c
 echo "logs: $out"
 echo "skipped by name: ${skips[*]}"
 
-F=(--locked --no-default-features --features "cuda,cpu-faer")
+F=(--locked --no-default-features --features "cuda,cpu-faer,cgc-gen")
 rc=0
 # Whole workspace: the ignored device tests plus the non-ignored tests.
 cargo test "${F[@]}" --workspace --lib --bins --tests --no-fail-fast -- \
