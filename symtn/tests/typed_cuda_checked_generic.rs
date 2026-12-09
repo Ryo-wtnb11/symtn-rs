@@ -761,6 +761,26 @@ fn device_checked_su3_materialize_matches_the_conjugate_transpose() {
     materialize::<Complex64>(cpu, cuda, "SU(3) c64");
 }
 
+/// Runs a device factorization that, as for every rule
+/// (`typed_cuda_spectrum_download.rs`), downloads only the one scalar of its
+/// finite-input scan (`require_finite_cuda_input`): no factor and no
+/// spectrum reaches the Host.
+fn finite_scan_only<D, T>(what: &str, body: impl FnOnce() -> T) -> T {
+    let before = cuda_transfer_stats();
+    let value = body();
+    let after = cuda_transfer_stats();
+    assert_eq!(
+        after.d2h_calls - before.d2h_calls,
+        1,
+        "{what}: one download"
+    );
+    assert!(
+        after.d2h_bytes - before.d2h_bytes <= std::mem::size_of::<D>() as u64,
+        "{what}: the download is one scalar"
+    );
+    value
+}
+
 trait FactorPayload:
     Payload + CudaFactorizationPayload + FactorizationScalar + SpectrumMagnitude
 {
@@ -909,8 +929,8 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
         .unwrap();
 
     // Compact SVD: a device repartition with Multi blocks, then one
-    // factorization per coupled sector. No download.
-    let Svd { u, s, vh } = on_device(&format!("{what}: svd"), || {
+    // factorization per coupled sector.
+    let Svd { u, s, vh } = finite_scan_only::<D, _>(&format!("{what}: svd"), || {
         device.svd_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
     let (u, s, vh) = (download(cuda, &u), download(cuda, &s), download(cuda, &vh));
@@ -970,7 +990,7 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
     );
 
     // Compact QR: positive diagonal.
-    let Qr { q, r } = on_device(&format!("{what}: qr"), || {
+    let Qr { q, r } = finite_scan_only::<D, _>(&format!("{what}: qr"), || {
         device.qr_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
     let (q, r) = (download(cuda, &q), download(cuda, &r));
@@ -1006,8 +1026,9 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
         }
     }
 
-    // Hermitian eigh of h = a a†: one download (the spectra), ascending, and
-    // eig(h)_c = σ(a)_c² padded with zeros.
+    // Hermitian eigh of h = a a†: the spectra reach the Host (with the
+    // finite-input scan and the Hermiticity verdicts), the eigenvectors do
+    // not; ascending, and eig(h)_c = σ(a)_c² padded with zeros.
     let a_adjoint = a.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     let h = a.compose(cpu, &a_adjoint).unwrap();
     let device_h = h.to_cuda(cuda).unwrap();
@@ -1015,10 +1036,13 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
     let Eigh { d, v } = device_h
         .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap();
-    assert_eq!(
-        cuda_transfer_stats().d2h_calls - before.d2h_calls,
-        1,
-        "{what}: eigh downloads its spectra once"
+    let downloaded = cuda_transfer_stats().d2h_bytes - before.d2h_bytes;
+    let eigenvalues: usize = coupled_blocks(&h).iter().map(|(_, n, ..)| n).sum();
+    let vectors = std::mem::size_of_val(h.dense_data().unwrap());
+    assert!(
+        (eigenvalues * std::mem::size_of::<f32>()) as u64 <= downloaded
+            && downloaded < vectors as u64,
+        "{what}: eigh downloads its spectra, not its eigenvectors ({downloaded} bytes)"
     );
     let (d, v) = (download(cuda, &d), download(cuda, &v));
     let host = h
