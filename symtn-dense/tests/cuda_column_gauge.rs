@@ -159,4 +159,54 @@ fn stacked_factor_gauges_every_member_column() {
         let expected: Vec<f64> = raw.iter().map(|x| sign * x).collect();
         assert_eq!(gauged, expected.as_slice(), "column {column}");
     }
+
+    // Complex: the phase of each member's pivot is a unit complex number,
+    // so each gauged column is `raw * conj(pivot / |pivot|)` to rounding and
+    // its first largest entry becomes real and non-negative.
+    let h = |a: f64, b: f64, e: f64, x: Complex64, y: Complex64, z: Complex64| {
+        // Column-major Hermitian [[a, x, y], [x*, b, z], [y*, z*, e]].
+        vec![
+            c(a, 0.0),
+            x.conj(),
+            y.conj(),
+            x,
+            c(b, 0.0),
+            z.conj(),
+            y,
+            z,
+            c(e, 0.0),
+        ]
+    };
+    let matrices = [
+        h(2.0, 3.0, -1.0, c(-1.0, 0.5), c(0.5, -0.25), c(0.25, 1.0)),
+        h(-4.0, 1.0, 0.5, c(0.5, 1.5), c(1.0, 0.0), c(-2.0, -0.5)),
+    ]
+    .concat();
+    let src = CudaDenseStorage::upload_owned(&ctx, matrices).unwrap();
+    let (_, raw) =
+        cuda_eigh_region_batched::<Complex64>(&mut ctx, &src, 0, n, members, n * n).unwrap();
+    let before = cuda_transfer_stats().gauge_ops;
+    let gauged = cuda_column_gauge_phases::<Complex64>(&mut ctx, &raw, &weights)
+        .and_then(|phases| phases.scale_left::<Complex64>(&mut ctx, &raw))
+        .unwrap();
+    assert_eq!(cuda_transfer_stats().gauge_ops - before, 16);
+    let (raw, gauged) = (
+        raw.download::<Complex64>(&ctx).unwrap(),
+        gauged.download::<Complex64>(&ctx).unwrap(),
+    );
+    for (column, (raw, gauged)) in raw.chunks(n).zip(gauged.chunks(n)).enumerate() {
+        let pivot = raw
+            .iter()
+            .copied()
+            .reduce(|best, x| if best.norm() < x.norm() { x } else { best })
+            .unwrap();
+        let phase = pivot / pivot.norm();
+        for (row, (raw, gauged)) in raw.iter().zip(gauged).enumerate() {
+            let expected = raw * phase.conj();
+            assert!(
+                (gauged - expected).norm() <= 1e-14,
+                "column {column} row {row}: {gauged} vs {expected}"
+            );
+        }
+    }
 }

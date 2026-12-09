@@ -810,6 +810,21 @@ where
         .unwrap()
 }
 
+/// The column gauge rule: the first entry of largest magnitude (a later
+/// entry must be strictly larger to replace it) is real and non-negative.
+#[track_caller]
+fn assert_first_pivot_real_nonnegative(what: &str, column: &[Complex64], tolerance: f64) {
+    let pivot = column
+        .iter()
+        .copied()
+        .reduce(|best, x| if best.norm() < x.norm() { x } else { best })
+        .unwrap();
+    assert!(
+        pivot.im.abs() <= tolerance && pivot.re >= 0.0,
+        "{what}: first largest entry {pivot} is not real non-negative: {column:?}"
+    );
+}
+
 /// Device SVD consistency contract, Host SVD as the oracle: (1) singular
 /// values agree; (2) a vector of a non-degenerate singular value with a
 /// clear pivot agrees entrywise (same sign/phase gauge); (3) a degenerate
@@ -882,13 +897,10 @@ where
             |vh: &[Complex64], j: usize| (0..cols).map(|c| vh[j + k * c]).collect::<Vec<_>>();
         // Device pivot: the first largest-|u| entry is real and >= 0.
         for j in 0..k {
-            let column = u_col(&u_device, j);
-            let top = column.iter().map(|x| x.norm()).fold(0.0, f64::max);
-            assert!(
-                column
-                    .iter()
-                    .any(|x| x.norm() >= top - tolerance && x.im.abs() <= tolerance && x.re >= 0.0),
-                "device u column {j} of {sector:?} has no real non-negative pivot: {column:?}"
+            assert_first_pivot_real_nonnegative(
+                &format!("device u column {j} of {sector:?}"),
+                &u_col(&u_device, j),
+                tolerance,
             );
         }
         // Group singular values into degenerate runs.
@@ -1279,13 +1291,10 @@ where
         let column = |v: &[Complex64], j: usize| v[j * n..(j + 1) * n].to_vec();
         // Device pivot: the first largest-|v| entry is real and >= 0.
         for j in 0..n {
-            let column = column(&v_device, j);
-            let top = column.iter().map(|x| x.norm()).fold(0.0, f64::max);
-            assert!(
-                column
-                    .iter()
-                    .any(|x| x.norm() >= top - tolerance && x.im.abs() <= tolerance && x.re >= 0.0),
-                "device v column {j} of {sector:?} has no real non-negative pivot: {column:?}"
+            assert_first_pivot_real_nonnegative(
+                &format!("device v column {j} of {sector:?}"),
+                &column(&v_device, j),
+                tolerance,
             );
         }
         let mut start = 0;

@@ -258,8 +258,28 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         assert!(retained > 0, "B={count}: workspace owns capacity");
 
         let before = cuda_transfer_stats();
-        plan.execute(cuda, &stack, &mut workspace).unwrap();
+        let output = plan.execute(cuda, &stack, &mut workspace).unwrap();
         let warm = delta(cuda_transfer_stats(), before);
+        // Every member's eigenvectors carry the gauge, so the stacked gauge
+        // reads each member at its own offset: the first largest-|v| entry
+        // of each column is non-negative (exact, a sign flip).
+        let v_stack = output.v.to_host(cuda).unwrap();
+        for member in 0..count {
+            let v = v_stack.member(engine, member).unwrap();
+            for (sector, matrix) in sector_matrices(&v) {
+                for (j, column) in matrix.data.chunks(matrix.rows).enumerate() {
+                    let pivot = column
+                        .iter()
+                        .copied()
+                        .reduce(|best, x| if best.abs() < x.abs() { x } else { best })
+                        .unwrap();
+                    assert!(
+                        pivot >= 0.0,
+                        "B={count} member {member} {sector} column {j}: pivot {pivot}"
+                    );
+                }
+            }
+        }
         assert_eq!(
             workspace.retained_bytes(),
             retained,
