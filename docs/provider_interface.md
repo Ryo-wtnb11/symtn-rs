@@ -245,7 +245,7 @@ braid-free transposes and composition with no twist or R-symbol queries.
 `UnsupportedContractionBraiding` carries the operation and style for
 non-symmetric ordinary contraction or trace, whatever the storage form.
 
-Checked contraction supports Host storage and real f64 categorical
+Checked contraction supports Host and CUDA storage and real f64 categorical
 coefficients, with `TensorScalar` payloads (f32, f64, Complex32 or Complex64). Complex-coefficient providers
 (table `CategoryRule`s and products containing one) remain outside this contraction
 lane. On this lane production Fermionic providers include SU(3) × fZ2 with

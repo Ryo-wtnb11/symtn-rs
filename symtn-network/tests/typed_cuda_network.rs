@@ -2775,7 +2775,13 @@ mod checked_generic {
                     &expected,
                 );
             }
+            let before = cuda_transfer_stats();
             let cached = network.contract(cuda, &refs).unwrap();
+            assert_eq!(
+                cuda_transfer_stats().d2h_calls,
+                before.d2h_calls,
+                "{what}: Network::contract downloads nothing"
+            );
             assert_matches(
                 &format!("{what}: Network::contract"),
                 &cached.to_host(cuda).unwrap(),

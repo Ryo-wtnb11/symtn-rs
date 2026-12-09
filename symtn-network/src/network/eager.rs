@@ -57,8 +57,8 @@ impl Network {
     ///
     /// # Errors
     ///
-    /// The typed error of the operands' mode, as [`PlannedNetwork::execute`]
-    /// returns it, or [`Error`] for device operands.
+    /// The typed error of the operands' mode (`FacadeError<R>`), on Host and
+    /// device alike, as [`PlannedNetwork::execute`] returns it.
     pub fn contract<T: NetworkOperand>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
