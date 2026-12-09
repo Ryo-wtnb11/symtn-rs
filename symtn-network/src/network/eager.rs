@@ -57,8 +57,8 @@ impl Network {
     ///
     /// # Errors
     ///
-    /// The typed error of the operands' mode, as [`PlannedNetwork::execute`]
-    /// returns it, or [`Error`] for device operands.
+    /// The typed error of the operands' mode (`FacadeError<R>`), on Host and
+    /// device alike, as [`PlannedNetwork::execute`] returns it.
     pub fn contract<T: NetworkOperand>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -168,20 +168,15 @@ where
 #[cfg(feature = "cuda")]
 impl<R, D> NetworkOperandStorage<R, D> for CudaStorage<D>
 where
-    R: TypedSectorAdmission<
-            Sector = <R as SectorCodec>::Sector,
-            Error = FusionAlgebraError,
-            Mode = MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: NetworkModeDispatch<R, D, Self>,
     D: CudaPayload,
 {
     fn admit_operands(
         engine: &mut dyn symtn::typed::Engine,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<(), FacadeError<R>> {
         cuda_operand_admission(engine, tensors, contracts)
     }
 
@@ -190,10 +185,11 @@ where
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
-    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), Error> {
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no device implementation".to_string(),
-        ))
+        )
+        .into())
     }
 }
 
