@@ -1052,6 +1052,7 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
     assert_eq!(v.domain(), host.v.domain(), "{what}: eigh v domain");
     assert_eq!(d.domain(), host.d.domain(), "{what}: eigh bond");
     let (db, vb, hb) = (wide_blocks(&d), wide_blocks(&v), wide_blocks(&h));
+    let host_vb = wide_blocks(&host.v);
     let scale = sb
         .iter()
         .flat_map(|(_, s)| s.diagonal())
@@ -1068,7 +1069,43 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
         );
         assert_block_close::<D>(&case, &h_c.times(v_c), &v_c.times(d_c), terms * terms);
         assert_block_close::<D>(&case, &v_c.adjoint().times(v_c), &Block::identity(n), terms);
-        assert_column_gauge::<D>(&case, v_c);
+        // Why no gauge check here: device `eigh_full` keeps cuSOLVER's
+        // eigenvector phase for every rule (`typed_cuda_eigh_assembly.rs`),
+        // so the eigenvectors are compared with the Host through each
+        // eigenspace's projector, which no phase or basis choice changes.
+        let host_v = block_of(&host_vb, sector);
+        let mut start = 0;
+        while start < n {
+            let mut end = start + 1;
+            while end < n && lambda[end] - lambda[end - 1] <= scale * 1e-6 {
+                end += 1;
+            }
+            let gap = [
+                start.checked_sub(1).map(|i| lambda[start] - lambda[i]),
+                (end < n).then(|| lambda[end] - lambda[end - 1]),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(f64::INFINITY, f64::min);
+            let columns = |v: &Block| Block {
+                rows: n,
+                cols: end - start,
+                data: v.data[start * n..end * n].to_vec(),
+            };
+            let projector = |v: &Block| {
+                let v = columns(v);
+                v.times(&v.adjoint())
+            };
+            let (got, want) = (projector(v_c), projector(host_v));
+            let bound = numerics::tolerance::<D>(terms * terms, 1.0) * (scale / gap).max(1.0);
+            for (g, w) in got.data.iter().zip(&want.data) {
+                assert!(
+                    (g - w).norm() <= bound,
+                    "{case}: eigenspace {start}..{end} projector {g} vs Host {w} (> {bound:e})"
+                );
+            }
+            start = end;
+        }
         let mut want = vec![0.0; n];
         let sigma = block_of(&sb, sector).diagonal();
         for (slot, value) in want[n - sigma.len()..].iter_mut().zip(sigma.iter().rev()) {
