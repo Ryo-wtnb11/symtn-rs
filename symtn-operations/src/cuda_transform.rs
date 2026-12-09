@@ -1202,6 +1202,7 @@ impl CudaTreeTransformExecutor {
             &workspace,
             executor,
             &admission,
+            (source_len, destination_len),
         )?;
 
         // VectorInterface's `scale(x, 0) = zero(x) * 0`, as on the host: a
