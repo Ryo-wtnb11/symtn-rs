@@ -41,8 +41,7 @@ impl<D> sealed::Sealed for Vec<D> {
 ///
 /// The family execution traits (e.g. [`ReduceExec`]) are its subtraits. The
 /// CUDA impls admit the rules of either admission mode with `f64` categorical
-/// coefficients; factorizations and prepared plans keep multiplicity-free
-/// bounds. A rule or payload outside a family's bound has no device method
+/// coefficients; prepared plans keep multiplicity-free bounds. A rule or payload outside a family's bound has no device method
 /// for it at all. The dispatch pattern is
 /// described in the "Operation dispatch" section of the `symtn::typed` module
 /// documentation.

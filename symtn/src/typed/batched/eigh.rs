@@ -739,10 +739,14 @@ where
         source: &StackedTensorMap<R, D, S>,
         labels: &[(SectorId, <R as SectorCodec>::Sector)],
     ) -> Result<Self, Error> {
-        let plan = symtn_matrixalgebra::seam::compact_factor_routes(&source.space)?;
+        let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
+            symtn_core::MultiplicityFreeAdmissionMode,
+            R,
+        >(&source.space)?;
         let routes: Vec<_> = plan.executed_routes().map(|(route, _, _)| *route).collect();
         let left_space = plan.left_space(&source.space)?;
-        let middle_space = plan.bond_space(&source.space)?;
+        let middle_space =
+            plan.bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(&source.space)?;
         let label_routes = labels
             .iter()
             .map(|(sector, _)| routes.iter().position(|route| route.sector() == *sector))
@@ -846,7 +850,8 @@ fn route_diagonals<R>(
 #[cfg(feature = "cuda")]
 impl<R, D> EighFullPlan<R, D, CudaStorage<D>>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission + MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Mode: super::super::cuda_storage::CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
     /// The device call into `buffers`, allocated zeroed when absent; returns

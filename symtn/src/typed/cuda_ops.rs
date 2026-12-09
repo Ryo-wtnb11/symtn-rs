@@ -1,4 +1,41 @@
+use super::cuda_storage::CudaAdmission;
 use super::*;
+
+/// A factor-plan failure of the rule's fusion mode, as the facade reports it
+/// on the Host.
+fn plan_error<R>(
+    error: <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::Error,
+) -> FacadeError<R>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    R::Mode::map_factor_error(EXEC, error)
+}
+
+fn operation_plan_error<R>(error: OperationError) -> FacadeError<R>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    plan_error::<R>(error.into())
+}
+
+/// A failure of a check or stage the Host factorization also runs (input
+/// admission, the Hermitian check, a dense solver failure): an operation error
+/// is classified as the Host classifies the same failure, so both placements
+/// report one variant. Engine and placement refusals are device-only and never
+/// pass through here; they stay facade errors, as for every device operation.
+fn device_error<R>(error: Error) -> FacadeError<R>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    match error {
+        Error::Operation(error) => operation_plan_error::<R>(*error),
+        other => other.into(),
+    }
+}
 
 /// Device compact SVD (`svd_compact`) and Hermitian eigendecomposition
 /// (`eigh_full`) over either device payload (`f64` or `Complex64`).
@@ -47,19 +84,28 @@ use super::*;
 ///
 /// Compact QR is not here: it lives in its own impl below.
 ///
-/// Checked Generic providers have no device factorizations yet (their factor
-/// plan is built by the multiplicity-free authority only), and compact SVD has
-/// the same deliberately narrow typed CUDA surface:
+/// Checked Generic providers (multiplicity included) have the same device
+/// factorizations: the plan publishes their factor spaces through the checked
+/// authority the Host factorization uses, and the per-sector kernels and gauges
+/// do not depend on the fusion mode.
 ///
-/// ```compile_fail
+/// ```
+/// use num_complex::Complex64;
 /// use symtn::sector::LieGroupFusionRule;
-/// use symtn::typed::{CudaStorage, TensorMap};
+/// use symtn::typed::{CudaStorage, HermitianTol, TensorMap};
 ///
-/// fn no_checked_generic_cuda_svd(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
+/// fn checked_generic_device_factorizations(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
+///     let _ = tensor.svd_compact(engine, &[0], &[1]);
+///     let _ = tensor.qr_compact(engine, &[0], &[1]);
+///     let _ = tensor.eigh_full(engine, &[0], &[1], HermitianTol::DEFAULT);
+/// }
+///
+/// fn checked_generic_complex_device_svd(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, Complex64, CudaStorage<Complex64>>) {
 ///     let _ = tensor.svd_compact(engine, &[0], &[1]);
 /// }
 /// ```
 ///
+/// Compact SVD has a deliberately narrow typed CUDA surface.
 /// The device payload marker alone does not admit a device factorization, and
 /// neither does it together with the *host* factorization marker: the gate is
 /// [`CudaFactorizationPayload`]. Every payload implements it, but
@@ -130,42 +176,80 @@ use super::*;
 /// ```
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
     /// The Host compact factor plan of this tensor's matrix view: the one
-    /// authority for the bond, the factor spaces and the sector routes.
-    pub(super) fn compact_factor_plan(&self) -> Result<CompactFactorPlan, Error> {
-        Ok(compact_factor_routes(self.logical_space())?)
+    /// authority for the bond, the factor spaces and the sector routes, built
+    /// by the rule's own fusion mode.
+    pub(super) fn compact_factor_plan(&self) -> Result<CompactFactorPlan, FacadeError<R>> {
+        compact_factor_routes::<R::Mode, R>(self.logical_space()).map_err(plan_error::<R>)
+    }
+
+    /// The left factor space `codomain <- W` of `plan`.
+    fn left_factor_space(
+        &self,
+        plan: &CompactFactorPlan,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.left_space(self.logical_space())
+            .map_err(operation_plan_error::<R>)
+    }
+
+    /// The right factor space `W <- domain` of `plan`.
+    fn right_factor_space(
+        &self,
+        plan: &CompactFactorPlan,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.right_space(self.logical_space())
+            .map_err(operation_plan_error::<R>)
+    }
+
+    /// The bond factor space `W <- W` of `plan`, by the rule's fusion mode.
+    fn bond_factor_space(
+        &self,
+        plan: &CompactFactorPlan,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.bond_space::<R::Mode, R>(self.logical_space())
+            .map_err(plan_error::<R>)
     }
 
     /// The admission every device factorization shares, in one order:
     /// dense storage, the matrix algebra's endomorphism admission of
     /// `endomorphism` (if any), regions, placement, then the Host compact
-    /// factor plan. No device lock is taken and no output exists yet.
+    /// factor plan. No device lock is held and no output exists yet; each
+    /// operation then builds only the factor spaces it publishes.
+    ///
+    /// The input checks the Host factorization also makes are classified as
+    /// the Host classifies them; the engine and placement refusals are facade
+    /// errors, as for every device operation.
     fn cuda_factor_preflight(
         &self,
         engine: &mut dyn Engine,
         operation: &'static str,
         endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
-    ) -> Result<(&CudaStorage<D>, CompactFactorPlan), Error> {
+    ) -> Result<(&CudaStorage<D>, CompactFactorPlan), FacadeError<R>> {
         let source = self.direct_cuda_storage(operation)?;
         let source_space = self.logical_space().space();
-        if let Some(family) = endomorphism {
-            family.require_endomorphism(source_space.homspace())?;
-        }
-        let required_len = source_space.required_len()?;
-        // Region admission precedes the placement preflight; the plan reads
-        // the same cached regions.
-        let regions = sector_regions(source_space.structure(), source_space.nout())?;
-        if let Some(family) = endomorphism {
-            if regions.iter().any(|region| region.rows() != region.cols()) {
-                return Err(internal_layout_error(
-                    "CUDA EIGH source contains a non-square coupled-sector region",
-                ));
+        let admit = || -> Result<_, Error> {
+            if let Some(family) = endomorphism {
+                family.require_endomorphism(source_space.homspace())?;
             }
-            symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
-        }
+            let required_len = source_space.required_len()?;
+            // Region admission precedes the placement preflight; the plan
+            // reads the same cached regions.
+            let regions = sector_regions(source_space.structure(), source_space.nout())?;
+            if let Some(family) = endomorphism {
+                if regions.iter().any(|region| region.rows() != region.cols()) {
+                    return Err(internal_layout_error(
+                        "CUDA EIGH source contains a non-square coupled-sector region",
+                    ));
+                }
+                symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
+            }
+            Ok(required_len)
+        };
+        let required_len = admit().map_err(device_error::<R>)?;
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
@@ -176,19 +260,37 @@ where
         Ok((source, self.compact_factor_plan()?))
     }
 
-    /// The device kernel of [`TensorMap::svd_compact`] on the current split.
-    fn svd_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, Error> {
+    /// [`TensorMap::svd_compact`] on the current split.
+    fn svd_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, FacadeError<R>> {
         // As for typed CUDA QR, all provider work and final-space admission
         // complete before the execution lock and before any output exists.
         let (source, plan) = self.cuda_factor_preflight(engine, "svd_compact", None)?;
-        let left_space = plan.left_space(self.logical_space())?;
-        let right_space = plan.right_space(self.logical_space())?;
-        let middle_space = plan.bond_space(self.logical_space())?;
+        let spaces = (
+            self.left_factor_space(&plan)?,
+            self.right_factor_space(&plan)?,
+            self.bond_factor_space(&plan)?,
+        );
+        self.svd_compact_device(engine, source, &plan, spaces)
+            .map_err(device_error::<R>)
+    }
+
+    /// The device stage of [`Self::svd_compact_matrix`].
+    fn svd_compact_device(
+        &self,
+        engine: &mut dyn Engine,
+        source: &CudaStorage<D>,
+        plan: &CompactFactorPlan,
+        (left_space, right_space, middle_space): (
+            BoundDynamicFusionMapSpace<R>,
+            BoundDynamicFusionMapSpace<R>,
+            BoundDynamicFusionMapSpace<R>,
+        ),
+    ) -> Result<Svd<Self>, Error> {
         let middle_regions = sector_regions(
             middle_space.space().structure(),
             middle_space.space().nout(),
         )?;
-        let diagonals = validate_cuda_svd_middle_regions(&plan, &middle_regions)?;
+        let diagonals = validate_cuda_svd_middle_regions(plan, &middle_regions)?;
         let left_len = left_space.space().required_len()?;
         let middle_len = middle_space.space().required_len()?;
         let right_len = right_space.space().required_len()?;
@@ -211,19 +313,19 @@ where
             #[cfg(test)]
             probe::hit(probe::Event::CudaSvdZeroOutput);
 
-            let max_rows = executed_routes(&plan)
+            let max_rows = executed_routes(plan)
                 .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
                 .max();
             let weights = max_rows
                 .map(|rows| CudaSvdGaugeWeights::upload(cuda, rows))
                 .transpose()
                 .map_err(dense_err)?;
-            for ((route, left, right), &diagonal) in executed_routes(&plan).zip(&diagonals) {
+            for ((route, left, right), &diagonal) in executed_routes(plan).zip(&diagonals) {
                 let rank = route.rank();
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];
                 let right_region = &plan.right_regions()[right];
-                require_aligned_route(&plan, route)?;
+                require_aligned_route(plan, route)?;
                 let (raw_left, spectrum, raw_right) = cuda_svd_region::<D>(
                     cuda,
                     &source.0,
@@ -292,12 +394,12 @@ where
         })
     }
 
-    /// The device kernel of [`TensorMap::eigh_full`] on the current split.
+    /// [`TensorMap::eigh_full`] on the current split.
     fn eigh_full_matrix(
         &self,
         engine: &mut dyn Engine,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<Self>, Error> {
+    ) -> Result<Eigh<Self>, FacadeError<R>> {
         // The Host compact factor plan: an endomorphism's compact bond keeps
         // every eigenpair (`min(n, n) = n`), so its left route is EIGH's.
         let (source, plan) = self.cuda_factor_preflight(
@@ -305,7 +407,29 @@ where
             "eigh_full",
             Some(symtn_matrixalgebra::seam::EndomorphismFamily::EighFull),
         )?;
+        let left_space = self.left_factor_space(&plan)?;
+        let middle_space = self.bond_factor_space(&plan)?;
+        self.eigh_full_device(
+            engine,
+            source,
+            &plan,
+            left_space,
+            middle_space,
+            hermitian_tol,
+        )
+        .map_err(device_error::<R>)
+    }
 
+    /// The device stage of [`Self::eigh_full_matrix`].
+    fn eigh_full_device(
+        &self,
+        engine: &mut dyn Engine,
+        source: &CudaStorage<D>,
+        plan: &CompactFactorPlan,
+        left_space: BoundDynamicFusionMapSpace<R>,
+        middle_space: BoundDynamicFusionMapSpace<R>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<Eigh<Self>, Error> {
         // Admission is complete. Validate every block before the first EIGH so
         // a late nonfinite or non-Hermitian sector cannot trigger partial
         // numerical work; finiteness first, as on the Host.
@@ -389,10 +513,6 @@ where
             (spectra, vectors, orders, permuted)
         };
 
-        // Every factor-space admission is provider work on the host: no CUDA
-        // lease is held from here until the assembly below.
-        let left_space = plan.left_space(self.logical_space())?;
-        let middle_space = plan.bond_space(self.logical_space())?;
         let vector_len = left_space.space().required_len()?;
         let diagonal_len = middle_space.space().required_len()?;
 
@@ -411,7 +531,7 @@ where
             // to back so the call makes one upload whatever its route count.
             let mut selector_offsets = Vec::with_capacity(plan.routes().len());
             let mut selector_len = 0usize;
-            for (route, _, _) in executed_routes(&plan) {
+            for (route, _, _) in executed_routes(plan) {
                 if route.rank() > orders[route.source_region()].len() {
                     return Err(internal_layout_error(
                         "CUDA EIGH rank exceeds its eigenvector order",
@@ -430,7 +550,7 @@ where
                     cuda,
                     selector_len,
                     1,
-                    executed_routes(&plan).zip(&selector_offsets).flat_map(
+                    executed_routes(plan).zip(&selector_offsets).flat_map(
                         |((route, _, _), &offset)| {
                             let n = route.rank();
                             orders[route.source_region()][..n]
@@ -441,8 +561,7 @@ where
                     ),
                 )?)
             };
-            for ((route, left, _), &selector_offset) in
-                executed_routes(&plan).zip(&selector_offsets)
+            for ((route, left, _), &selector_offset) in executed_routes(plan).zip(&selector_offsets)
             {
                 #[cfg(test)]
                 Self::inject_cuda_eigh_failure("assembly")?;
@@ -508,16 +627,7 @@ where
 /// The payload dtype is the only degree of freedom; the plan, the routes and
 /// the assembly are the ones the device SVD shares.
 ///
-/// Checked Generic providers have no device QR:
-///
-/// ```compile_fail
-/// use symtn::sector::LieGroupFusionRule;
-/// use symtn::typed::{CudaStorage, TensorMap};
-///
-/// fn no_checked_generic_cuda_qr(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<LieGroupFusionRule, f64, CudaStorage>) {
-///     let _ = tensor.qr_compact(engine, &[0], &[1]);
-/// }
-/// ```
+/// Checked Generic providers have it too (see the example above).
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
@@ -531,22 +641,30 @@ where
 /// ```
 impl<R, D> TensorMap<R, D, CudaStorage<D>>
 where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
-    /// The device kernel of [`TensorMap::qr_compact`] on the current split.
-    fn qr_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Qr<Self>, Error> {
+    /// [`TensorMap::qr_compact`] on the current split.
+    fn qr_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Qr<Self>, FacadeError<R>> {
         // Provider queries and final HomSpace admission belong outside the
         // execution lock; the plan owns every source-to-factor route.
         let (source, plan) = self.cuda_factor_preflight(engine, "qr_compact", None)?;
-        let left_space = plan.left_space(self.logical_space())?;
-        let right_space = plan.right_space(self.logical_space())?;
+        let left_space = self.left_factor_space(&plan)?;
+        let right_space = self.right_factor_space(&plan)?;
+        self.qr_compact_device(engine, source, &plan, left_space, right_space)
+            .map_err(device_error::<R>)
+    }
+
+    /// The device stage of [`Self::qr_compact_matrix`].
+    fn qr_compact_device(
+        &self,
+        engine: &mut dyn Engine,
+        source: &CudaStorage<D>,
+        plan: &CompactFactorPlan,
+        left_space: BoundDynamicFusionMapSpace<R>,
+        right_space: BoundDynamicFusionMapSpace<R>,
+    ) -> Result<Qr<Self>, Error> {
         let left_len = left_space.space().required_len()?;
         let right_len = right_space.space().required_len()?;
 
@@ -564,11 +682,11 @@ where
             let mut right_data = CudaStorage::zeros(cuda, right_len)?;
             #[cfg(test)]
             probe::hit(probe::Event::CudaQrZeroOutput);
-            for (route, left, right) in executed_routes(&plan) {
+            for (route, left, right) in executed_routes(plan) {
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];
                 let right_region = &plan.right_regions()[right];
-                require_aligned_route(&plan, route)?;
+                require_aligned_route(plan, route)?;
                 let (raw_left, raw_right) = cuda_qr_region::<D>(
                     cuda,
                     &source.0,
@@ -598,20 +716,15 @@ where
 
 impl<R, D> FactorExec<R, D> for CudaStorage<D>
 where
-    R: symtn_core::TypedSectorAdmission<
-            Sector = <R as symtn_core::SectorCodec>::Sector,
-            Error = symtn_core::FusionAlgebraError,
-            Mode = symtn_core::MultiplicityFreeAdmissionMode,
-        > + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
     fn qr_compact(
         engine: &mut dyn Engine,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Qr<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
         t.qr_compact_matrix(engine)
     }
 
@@ -619,7 +732,7 @@ where
         engine: &mut dyn Engine,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
-    ) -> Result<Svd<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
         t.svd_compact_matrix(engine)
     }
 
@@ -628,7 +741,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
-    ) -> Result<Eigh<TensorMap<R, D, Self>>, Error> {
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
         t.eigh_full_matrix(engine, hermitian_tol)
     }
 
@@ -639,7 +752,10 @@ where
         source: &StackedTensorMap<R, D, Self>,
         buffers: &mut Option<super::batched::StackPair<R, D, Self>>,
         workspace: &mut EighFullWorkspace<R, D, Self>,
-    ) -> Result<(), BatchError> {
+    ) -> Result<(), BatchError>
+    where
+        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    {
         plan.run_cuda(
             engine,
             source,

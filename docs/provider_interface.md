@@ -85,7 +85,7 @@ fixtures that implement
 | Mode | Capabilities |
 | --- | --- |
 | `MultiplicityFreeAdmissionMode` | Infallible `FusionRule`, fallible `CheckedFusionAlgebra`, `SectorCodec` and multiplicity-free symbol/rigidity traits; label and error types must agree |
-| `CheckedGenericAdmissionMode` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; CUDA for transforms, twist, contraction, trace, elementwise, inner/norm and materialize |
+| `CheckedGenericAdmissionMode` | Checked fusion, rigidity, pivotal and symbol traits required by the operation; CUDA for transforms, twist, contraction, trace, elementwise, inner/norm, materialize and the compact factorizations |
 
 Each operation adds its coefficient and payload bounds. Outer multiplicity
 (`N_ab^c > 1`) requires the checked Generic path.
@@ -402,8 +402,9 @@ full.
 CUDA typed execution admits either admission mode with `f64` categorical
 coefficients, over `f32`, `f64`, `Complex32` and `Complex64` payloads. Checked
 Generic rules have the device transforms, twist, contraction, trace,
-elementwise operations, inner/norm and materialize; their factorizations,
-prepared plans and network contraction are Host-only. See
+elementwise operations, inner/norm, materialize and the compact
+factorizations (`qr_compact`, `svd_compact`, `eigh_full`); their prepared
+plans and network contraction are Host-only. See
 [backend policy](backend_policy.md) for device bounds.
 
 ## Products
@@ -455,8 +456,8 @@ on Host. Built-in and `CategoryRule` providers use the same public bounds.
 - Multiplicity-free real-symbol rules admit supported `f32`, `f64`,
   `Complex32` and `Complex64` payloads. Checked Generic execution uses the
   checked fusion, rigid, pivotal and symbol traits named by each operation;
-  on CUDA it has the operations listed above, not factorizations, prepared
-  plans or network contraction.
+  on CUDA it has the operations listed above, not prepared plans or network
+  contraction.
 - A table `CategoryRule` uses `Complex64` coefficients and payloads. Its Host scope
   includes transformations, composition, planar contraction, reductions,
   structural degeneracy operations and blockwise factorizations; see the

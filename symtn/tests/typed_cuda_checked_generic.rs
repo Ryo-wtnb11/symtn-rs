@@ -1,7 +1,8 @@
 //! Real-device gates for checked-Generic rules (SU(3) through
 //! `LieGroupFusionRule`, outer multiplicity two in `8 ⊗ 8 → 8`) on CUDA:
-//! transforms, twist, contraction, trace, elementwise, inner/norm and
-//! materialize.
+//! transforms, twist, contraction, trace, elementwise, inner/norm,
+//! materialize, and the compact factorizations (QR, SVD, Hermitian eigh) with
+//! the truncation composition.
 //!
 //! Every case checks the device against the Host result of the same public
 //! call. The Host checked path has its own oracles
@@ -10,8 +11,10 @@
 //! inline oracle that shares no staging code with either engine: an inverse
 //! round trip, a per-coupled-sector block product, the identity contraction
 //! of a trace, the elementwise `a·x + b·y`, `Σ_c dim(c)⟨x_c, y_c⟩` with
-//! `dim` from the SU(3) closed formula, and the conjugate-transposed adjoint
-//! block.
+//! `dim` from the SU(3) closed formula, the conjugate-transposed adjoint
+//! block, and per coupled block the factorization laws (reconstruction,
+//! orthogonality, triangularity, the gauge rule, `eig(a a†) = svd(a)²`) and
+//! the `dim`-weighted truncation error.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features
 //! cuda,cpu-faer,cgc-gen --test integration typed_cuda_checked_generic:: --
@@ -30,8 +33,10 @@ use symtn::sector::{
     LieIrrep, ProductFusionRule, ProductSector,
 };
 use symtn::typed::{
-    ContractSpec, CudaPayload, CudaStorage, Dest, Direction, Engine, FacadeError, GradedSpace,
-    Runtime, TensorMap, TensorScalar, TypedTensorModeDispatch,
+    CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
+    Dest, Direction, Eigh, Engine, FacadeError, FactorizationScalar, GenericTensorError,
+    GradedSpace, HermitianTol, Qr, Runtime, SpectrumMagnitude, Svd, TensorMap, TensorScalar,
+    Truncation, TypedTensorModeDispatch,
 };
 
 type Su3 = LieGroupFusionRule;
@@ -255,6 +260,27 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let t = rank4::<f64>(cpu, &Runtime::new(), 3);
     let device = t.to_cuda(cuda).unwrap();
     assert!(device.permute(cpu, &[3, 0], &[2, 1]).is_err());
+    // The factorizations' own admission, on the current split (no transform
+    // runs first): an engine refusal, so a facade error as for every device
+    // op, not a factor-plan error.
+    let refused = |result: Result<(), GenericTensorError<_>>| {
+        assert!(
+            matches!(result, Err(GenericTensorError::Facade(_))),
+            "{result:?}"
+        );
+    };
+    refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
+    refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
+    let v = leg();
+    let square = TensorMap::<Su3, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
+        .unwrap()
+        .to_cuda(cuda)
+        .unwrap();
+    refused(
+        square
+            .eigh_full(cpu, &[0], &[1], HermitianTol::DEFAULT)
+            .map(drop),
+    );
 }
 
 type FermionSu3 = ProductFusionRule<LieGroupFusionRule, FermionParityFusionRule>;
@@ -733,4 +759,495 @@ fn device_checked_su3_materialize_matches_the_conjugate_transpose() {
     let cuda = &mut crate::common::cuda_engine();
     materialize::<f64>(cpu, cuda, "SU(3) f64");
     materialize::<Complex64>(cpu, cuda, "SU(3) c64");
+}
+
+/// Runs a device factorization that, as for every rule
+/// (`typed_cuda_spectrum_download.rs`), downloads only the one scalar of its
+/// finite-input scan (`require_finite_cuda_input`): no factor and no
+/// spectrum reaches the Host.
+fn finite_scan_only<D, T>(what: &str, body: impl FnOnce() -> T) -> T {
+    let before = cuda_transfer_stats();
+    let value = body();
+    let after = cuda_transfer_stats();
+    assert_eq!(
+        after.d2h_calls - before.d2h_calls,
+        1,
+        "{what}: one download"
+    );
+    assert!(
+        after.d2h_bytes - before.d2h_bytes <= std::mem::size_of::<D>() as u64,
+        "{what}: the download is one scalar"
+    );
+    value
+}
+
+trait FactorPayload:
+    Payload + CudaFactorizationPayload + FactorizationScalar + SpectrumMagnitude
+{
+}
+impl<D: Payload + CudaFactorizationPayload + FactorizationScalar + SpectrumMagnitude> FactorPayload
+    for D
+{
+}
+
+/// A column-major `rows x cols` block, widened.
+struct Block {
+    rows: usize,
+    cols: usize,
+    data: Vec<Complex64>,
+}
+
+impl Block {
+    fn at(&self, row: usize, col: usize) -> Complex64 {
+        self.data[row + self.rows * col]
+    }
+
+    fn adjoint(&self) -> Block {
+        Block {
+            rows: self.cols,
+            cols: self.rows,
+            data: (0..self.rows * self.cols)
+                .map(|index| self.at(index / self.cols, index % self.cols).conj())
+                .collect(),
+        }
+    }
+
+    fn times(&self, other: &Block) -> Block {
+        assert_eq!(self.cols, other.rows);
+        let data = (0..self.rows * other.cols)
+            .map(|index| {
+                let (row, col) = (index % self.rows, index / self.rows);
+                (0..self.cols)
+                    .map(|k| self.at(row, k) * other.at(k, col))
+                    .sum()
+            })
+            .collect();
+        Block {
+            rows: self.rows,
+            cols: other.cols,
+            data,
+        }
+    }
+
+    fn identity(n: usize) -> Block {
+        Block {
+            rows: n,
+            cols: n,
+            data: (0..n * n)
+                .map(|index| Complex64::new(f64::from(u8::from(index % n == index / n)), 0.0))
+                .collect(),
+        }
+    }
+
+    fn diagonal(&self) -> Vec<f64> {
+        (0..self.rows.min(self.cols))
+            .map(|index| self.at(index, index).re)
+            .collect()
+    }
+}
+
+/// Every coupled block of `t`, widened, keyed by coupled sector.
+fn wide_blocks<D: Payload>(t: &Host<D>) -> Vec<(LieIrrep, Block)> {
+    coupled_blocks(t)
+        .into_iter()
+        .map(|(sector, rows, cols, data)| {
+            let data = data.into_iter().map(Numeric::wide).collect();
+            (sector, Block { rows, cols, data })
+        })
+        .collect()
+}
+
+fn block_of<'a>(blocks: &'a [(LieIrrep, Block)], sector: &LieIrrep) -> &'a Block {
+    &blocks.iter().find(|(s, _)| s == sector).unwrap().1
+}
+
+#[track_caller]
+fn assert_block_close<D: Numeric>(what: &str, got: &Block, want: &Block, terms: usize) {
+    assert_eq!(
+        (got.rows, got.cols),
+        (want.rows, want.cols),
+        "{what}: shape"
+    );
+    let scale = want.data.iter().map(|v| v.norm()).fold(0.0, f64::max);
+    let bound = numerics::tolerance::<D>(terms, scale);
+    for (index, (g, w)) in got.data.iter().zip(&want.data).enumerate() {
+        let error = (g - w).norm();
+        assert!(
+            error <= bound,
+            "{what}: entry {index} is {g} against {w} (error {error:e} > {bound:e})"
+        );
+    }
+}
+
+/// The gauge rule of every column of `factor`: its first largest-magnitude
+/// entry is real and non-negative.
+#[track_caller]
+fn assert_column_gauge<D: Numeric>(what: &str, factor: &Block) {
+    for col in 0..factor.cols {
+        let column = (0..factor.rows).map(|row| factor.at(row, col));
+        let pivot = column
+            .clone()
+            .reduce(|best, value| {
+                if value.norm() > best.norm() {
+                    value
+                } else {
+                    best
+                }
+            })
+            .unwrap();
+        let bound = numerics::tolerance::<D>(factor.rows, 1.0);
+        assert!(
+            pivot.im.abs() <= bound && pivot.re >= 0.0,
+            "{what}: column {col} pivot {pivot}"
+        );
+    }
+}
+
+/// `Σ_c dim(c) ‖t_c‖²`.
+fn weighted_norm_sqr<D: Payload>(t: &Host<D>) -> f64 {
+    wide_blocks(t)
+        .iter()
+        .map(|(sector, block)| {
+            crate::su3::su3_dim(sector) * block.data.iter().map(|v| v.norm_sqr()).sum::<f64>()
+        })
+        .sum()
+}
+
+fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+    let runtime = Runtime::new();
+    let t = rank4::<D>(cpu, &runtime, 23);
+    assert_has_second_vertex(&t, what);
+    let device = t.to_cuda(cuda).unwrap();
+    // The matrix view the factorizations decompose, as an independent Host
+    // reference for the per-block oracles.
+    let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
+    let source = wide_blocks(&a);
+    let terms = source
+        .iter()
+        .map(|(_, b)| b.rows.max(b.cols))
+        .max()
+        .unwrap();
+
+    // Compact SVD: a device repartition with Multi blocks, then one
+    // factorization per coupled sector.
+    let Svd { u, s, vh } = finite_scan_only::<D, _>(&format!("{what}: svd"), || {
+        device.svd_compact(cuda, &[0, 1], &[2, 3]).unwrap()
+    });
+    let (u, s, vh) = (download(cuda, &u), download(cuda, &s), download(cuda, &vh));
+    let host = t.svd_compact(cpu, &[0, 1], &[2, 3]).unwrap();
+    for (got, want, name) in [(&u, &host.u, "u"), (&vh, &host.vh, "vh")] {
+        assert_eq!(
+            got.codomain(),
+            want.codomain(),
+            "{what}: svd {name} codomain"
+        );
+        assert_eq!(got.domain(), want.domain(), "{what}: svd {name} domain");
+    }
+    assert_eq!(s.domain(), host.s.domain(), "{what}: svd bond");
+    let host_s = host.s.diagview(cpu).unwrap();
+    for entry in s.diagview(cpu).unwrap() {
+        let want = host_s.iter().find(|e| e.sector == entry.sector).unwrap();
+        numerics::assert_slices_close(
+            &format!("{what}: singular values {:?}", entry.sector),
+            &entry.values,
+            &want.values,
+            terms,
+        );
+    }
+    let (ub, sb, vb) = (wide_blocks(&u), wide_blocks(&s), wide_blocks(&vh));
+    let mut weighted = 0.0;
+    for (sector, a_c) in &source {
+        let (u_c, s_c, v_c) = (
+            block_of(&ub, sector),
+            block_of(&sb, sector),
+            block_of(&vb, sector),
+        );
+        let k = a_c.rows.min(a_c.cols);
+        let sigma = s_c.diagonal();
+        assert_eq!(sigma.len(), k, "{what}: rank of {sector:?}");
+        assert!(
+            sigma.windows(2).all(|pair| pair[0] >= pair[1]) && sigma[k - 1] >= 0.0,
+            "{what}: {sector:?} singular values {sigma:?}"
+        );
+        weighted += crate::su3::su3_dim(sector) * sigma.iter().map(|x| x * x).sum::<f64>();
+        let case = format!("{what}: svd {sector:?}");
+        assert_block_close::<D>(&case, &u_c.times(s_c).times(v_c), a_c, terms);
+        assert_block_close::<D>(&case, &u_c.adjoint().times(u_c), &Block::identity(k), terms);
+        assert_block_close::<D>(
+            &case,
+            &v_c.times(&v_c.adjoint()),
+            &Block::identity(k),
+            terms,
+        );
+        assert_column_gauge::<D>(&case, u_c);
+    }
+    // Every coupled sector of the source reaches the bond with its whole
+    // spectrum (a dropped or extra sector breaks this sum).
+    let want = weighted_norm_sqr(&a);
+    assert!(
+        (weighted - want).abs() <= numerics::tolerance::<D>(terms, want),
+        "{what}: Σ dim(c) σ² = {weighted} vs ‖a‖² = {want}"
+    );
+
+    // Compact QR: positive diagonal.
+    let Qr { q, r } = finite_scan_only::<D, _>(&format!("{what}: qr"), || {
+        device.qr_compact(cuda, &[0, 1], &[2, 3]).unwrap()
+    });
+    let (q, r) = (download(cuda, &q), download(cuda, &r));
+    let host = t.qr_compact(cpu, &[0, 1], &[2, 3]).unwrap();
+    for (got, want, name) in [(&q, &host.q, "q"), (&r, &host.r, "r")] {
+        assert_eq!(
+            got.codomain(),
+            want.codomain(),
+            "{what}: qr {name} codomain"
+        );
+        assert_eq!(got.domain(), want.domain(), "{what}: qr {name} domain");
+    }
+    let (qb, rb) = (wide_blocks(&q), wide_blocks(&r));
+    for (sector, a_c) in &source {
+        let (q_c, r_c) = (block_of(&qb, sector), block_of(&rb, sector));
+        let k = a_c.rows.min(a_c.cols);
+        let case = format!("{what}: qr {sector:?}");
+        assert_block_close::<D>(&case, &q_c.times(r_c), a_c, terms);
+        assert_block_close::<D>(&case, &q_c.adjoint().times(q_c), &Block::identity(k), terms);
+        for col in 0..r_c.cols {
+            for row in 0..r_c.rows {
+                let value = r_c.at(row, col);
+                if row > col {
+                    assert!(value.norm() == 0.0, "{case}: R({row}, {col}) = {value}");
+                } else if row == col {
+                    let bound = numerics::tolerance::<D>(terms, value.norm());
+                    assert!(
+                        value.im.abs() <= bound && value.re >= 0.0,
+                        "{case}: R({row}, {row}) = {value}"
+                    );
+                }
+            }
+        }
+    }
+
+    // Hermitian eigh of h = a a†: the spectra reach the Host (with the
+    // finite-input scan and the Hermiticity verdicts), the eigenvectors do
+    // not; ascending, and eig(h)_c = σ(a)_c² padded with zeros.
+    let a_adjoint = a.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    let h = a.compose(cpu, &a_adjoint).unwrap();
+    let device_h = h.to_cuda(cuda).unwrap();
+    let before = cuda_transfer_stats();
+    let Eigh { d, v } = device_h
+        .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap();
+    let downloaded = cuda_transfer_stats().d2h_bytes - before.d2h_bytes;
+    let eigenvalues: usize = coupled_blocks(&h).iter().map(|(_, n, ..)| n).sum();
+    let vectors = std::mem::size_of_val(h.dense_data().unwrap());
+    assert!(
+        (eigenvalues * std::mem::size_of::<f32>()) as u64 <= downloaded
+            && downloaded < vectors as u64,
+        "{what}: eigh downloads its spectra, not its eigenvectors ({downloaded} bytes)"
+    );
+    let (d, v) = (download(cuda, &d), download(cuda, &v));
+    let host = h
+        .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap();
+    assert_eq!(v.codomain(), host.v.codomain(), "{what}: eigh v codomain");
+    assert_eq!(v.domain(), host.v.domain(), "{what}: eigh v domain");
+    assert_eq!(d.domain(), host.d.domain(), "{what}: eigh bond");
+    let (db, vb, hb) = (wide_blocks(&d), wide_blocks(&v), wide_blocks(&h));
+    let host_vb = wide_blocks(&host.v);
+    let scale = sb
+        .iter()
+        .flat_map(|(_, s)| s.diagonal())
+        .fold(0.0, f64::max)
+        .powi(2);
+    for (sector, h_c) in &hb {
+        let (d_c, v_c) = (block_of(&db, sector), block_of(&vb, sector));
+        let lambda = d_c.diagonal();
+        let n = h_c.rows;
+        let case = format!("{what}: eigh {sector:?}");
+        assert!(
+            lambda.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{case}: ascending"
+        );
+        assert_block_close::<D>(&case, &h_c.times(v_c), &v_c.times(d_c), terms * terms);
+        assert_block_close::<D>(&case, &v_c.adjoint().times(v_c), &Block::identity(n), terms);
+        // Why no gauge check here: device `eigh_full` keeps cuSOLVER's
+        // eigenvector phase for every rule (`typed_cuda_eigh_assembly.rs`),
+        // so the eigenvectors are compared with the Host through each
+        // eigenspace's projector, which no phase or basis choice changes.
+        let host_v = block_of(&host_vb, sector);
+        let mut start = 0;
+        while start < n {
+            let mut end = start + 1;
+            while end < n && lambda[end] - lambda[end - 1] <= scale * 1e-6 {
+                end += 1;
+            }
+            let gap = [
+                start.checked_sub(1).map(|i| lambda[start] - lambda[i]),
+                (end < n).then(|| lambda[end] - lambda[end - 1]),
+            ]
+            .into_iter()
+            .flatten()
+            .fold(f64::INFINITY, f64::min);
+            let columns = |v: &Block| Block {
+                rows: n,
+                cols: end - start,
+                data: v.data[start * n..end * n].to_vec(),
+            };
+            let projector = |v: &Block| {
+                let v = columns(v);
+                v.times(&v.adjoint())
+            };
+            let (got, want) = (projector(v_c), projector(host_v));
+            let bound = numerics::tolerance::<D>(terms * terms, 1.0) * (scale / gap).max(1.0);
+            for (g, w) in got.data.iter().zip(&want.data) {
+                assert!(
+                    (g - w).norm() <= bound,
+                    "{case}: eigenspace {start}..{end} projector {g} vs Host {w} (> {bound:e})"
+                );
+            }
+            start = end;
+        }
+        let mut want = vec![0.0; n];
+        let sigma = block_of(&sb, sector).diagonal();
+        for (slot, value) in want[n - sigma.len()..].iter_mut().zip(sigma.iter().rev()) {
+            *slot = value * value;
+        }
+        for (got, want) in lambda.iter().zip(&want) {
+            assert!(
+                (got - want).abs() <= numerics::tolerance::<D>(terms * terms, scale),
+                "{case}: λ {lambda:?} vs σ² {want:?}"
+            );
+        }
+    }
+
+    // A non-Hermitian input fails as on the Host.
+    let v_leg = leg();
+    let skew =
+        TensorMap::<Su3, D>::rand_with_seed(cpu, &runtime, [&v_leg, &v_leg], [&v_leg, &v_leg], 29)
+            .unwrap();
+    let host_error = skew
+        .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap_err();
+    let device_error = skew
+        .to_cuda(cuda)
+        .unwrap()
+        .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap_err();
+    assert!(
+        matches!(
+            device_error,
+            GenericTensorError::Plan(CheckedGenericPlanError::Operation(_))
+        ),
+        "{what}: non-Hermitian eigh is a factor-plan error: {device_error:?}"
+    );
+    assert_eq!(
+        format!("{device_error:?}"),
+        format!("{host_error:?}"),
+        "{what}: non-Hermitian eigh"
+    );
+}
+
+fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+    let runtime = Runtime::new();
+    let t = rank4::<D>(cpu, &runtime, 31);
+    let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
+    let terms = a.dense_data().unwrap().len();
+    let Svd { u, s, vh } = t
+        .to_cuda(cuda)
+        .unwrap()
+        .svd_compact(cuda, &[0, 1], &[2, 3])
+        .unwrap();
+    let (u, s, vh) = (download(cuda, &u), download(cuda, &s), download(cuda, &vh));
+    let host = t.svd_compact(cpu, &[0, 1], &[2, 3]).unwrap();
+    let bond = s.domain()[0].clone();
+    let spectra = s.diagview(cpu).unwrap();
+    let rank = 7;
+    for (truncation, by_rank) in [
+        (Truncation::rank(rank), true),
+        (Truncation::relative_error(0.3).unwrap(), false),
+    ] {
+        let case = format!("{what}: {truncation:?}");
+        let found = bond.find_truncated(&spectra, &truncation).unwrap();
+        let want = host.s.domain()[0]
+            .find_truncated(&host.s.diagview(cpu).unwrap(), &truncation)
+            .unwrap();
+        let u_k = u
+            .restrict_leg(cpu, &[(u.codomain_rank(), &found.selection)])
+            .unwrap();
+        let s_k = s
+            .restrict_leg(cpu, &[(0, &found.selection), (1, &found.selection)])
+            .unwrap();
+        let vh_k = vh.restrict_leg(cpu, &[(0, &found.selection)]).unwrap();
+        let host_s = host
+            .s
+            .restrict_leg(cpu, &[(0, &want.selection), (1, &want.selection)])
+            .unwrap();
+        assert_eq!(s_k.domain(), host_s.domain(), "{case}: kept bond");
+        assert!(
+            !s_k.domain()[0].sectors().unwrap().is_empty() && s_k.domain() != s.domain(),
+            "{case}: the policy must truncate"
+        );
+        // ‖a − u_k s_k vh_k‖² = Σ_c dim(c) Σ_discarded σ² = error².
+        let kept = s_k.diagview(cpu).unwrap();
+        if by_rank {
+            // TensorKit `findtruncated(::TruncationByOrder)`: cumulative
+            // `dim(c)` of the kept values within the rank.
+            let weighted: f64 = kept
+                .iter()
+                .map(|entry| crate::su3::su3_dim(&entry.sector) * entry.values.len() as f64)
+                .sum();
+            assert!(weighted <= rank as f64, "{case}: Σ dim(c) k_c = {weighted}");
+        }
+        let discarded: f64 = spectra
+            .iter()
+            .map(|entry| {
+                let kept = kept
+                    .iter()
+                    .find(|k| k.sector == entry.sector)
+                    .map_or(0, |k| k.values.len());
+                crate::su3::su3_dim(&entry.sector)
+                    * entry.values[kept..]
+                        .iter()
+                        .map(|v| v.wide().norm_sqr())
+                        .sum::<f64>()
+            })
+            .sum();
+        let s_vh = s_k.compose(cpu, &vh_k).unwrap();
+        let product = u_k.compose(cpu, &s_vh).unwrap();
+        let residual = a
+            .axpby(cpu, D::from_real(1.0), &product, D::from_real(-1.0))
+            .unwrap();
+        let scale = weighted_norm_sqr(&a);
+        for (got, name) in [
+            (weighted_norm_sqr(&residual), "residual"),
+            (found.error * found.error, "error"),
+        ] {
+            assert!(
+                (got - discarded).abs() <= numerics::tolerance::<D>(terms, scale),
+                "{case}: {name}² {got} vs Σ dim(c) σ²_discarded {discarded}"
+            );
+        }
+        assert!(
+            (found.error - want.error).abs() <= numerics::tolerance::<D>(terms, scale.sqrt()),
+            "{case}: error vs Host"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_checked_su3_factorizations_obey_the_laws_and_match_the_host() {
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    factorizations::<f64>(cpu, cuda, "SU(3) f64");
+    factorizations::<Complex64>(cpu, cuda, "SU(3) c64");
+    factorizations::<f32>(cpu, cuda, "SU(3) f32");
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_checked_su3_truncated_svd_matches_the_dim_weighted_error() {
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    truncation::<f64>(cpu, cuda, "SU(3) f64");
+    truncation::<Complex64>(cpu, cuda, "SU(3) c64");
 }

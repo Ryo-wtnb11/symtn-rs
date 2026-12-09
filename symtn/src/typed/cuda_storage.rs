@@ -10,8 +10,8 @@ impl<D: CudaPayload> sealed::Sealed for CudaStorage<D> {
 
 /// The admission modes whose rules have device kernels, as a bound on
 /// `R::Mode`: either mode, with `f64` categorical coefficients, which the
-/// device converts to the payload once per prepared structure. Factorizations
-/// and prepared plans keep their own multiplicity-free bounds.
+/// device converts to the payload once per prepared structure. Prepared plans
+/// keep their own multiplicity-free bounds.
 ///
 /// Why a marker on the mode rather than on the rule: the multiplicity-free and
 /// checked-Generic rule bounds are not disjoint to the coherence checker, while

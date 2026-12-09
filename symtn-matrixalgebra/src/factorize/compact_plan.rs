@@ -90,10 +90,7 @@ impl CompactFactorPlan {
     pub fn left_space<R>(
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
-    where
-        R: MultiplicityFreeRigidSymbols,
-    {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
         input.rebind_validated(&self.left_layout)
     }
 
@@ -101,26 +98,20 @@ impl CompactFactorPlan {
     pub fn right_space<R>(
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
-    where
-        R: MultiplicityFreeRigidSymbols,
-    {
+    ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
         input.rebind_validated(&self.right_layout)
     }
 
     /// The spectrum factor space `W <- W` of the compact bond, by the one
-    /// spectrum-bond rule of [`spectrum_bond`].
-    pub fn bond_space<R>(
+    /// spectrum-bond rule of [`spectrum_bond`] in fusion mode `M`.
+    pub fn bond_space<M, R>(
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
-    ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
+    ) -> Result<BoundDynamicFusionMapSpace<R>, M::Error>
     where
-        R: MultiplicityFreeRigidSymbols,
+        M: FactorMode<R>,
     {
-        leg_bond_space::<MultiplicityFreeAdmissionMode, R>(
-            input,
-            compact_bond_leg(&self.source_regions),
-        )
+        leg_bond_space::<M, R>(input, compact_bond_leg(&self.source_regions))
     }
 
     /// Whether `route`'s left factor region lists the source's codomain
@@ -209,7 +200,8 @@ where
 {
     let space = input.space();
     let regions = input_regions(space.structure(), space.nout())?;
-    let plan = route_compact_factors(input, source_layout, regions)?;
+    let plan =
+        route_compact_factors::<MultiplicityFreeAdmissionMode, R>(input, source_layout, regions)?;
     // The direct path publishes each dense factor region positionally, so it
     // is sound only when each factor lists the source's trees in the source's
     // order. Why an internal error, not a by-tree scatter: the source and both
@@ -239,30 +231,42 @@ where
 /// The regions are cached per structure, so a caller that admitted them
 /// first (a device op does, before its placement checks) pays no second
 /// compilation here.
-pub fn compact_factor_routes<R>(
+///
+/// The factor spaces come from fusion mode `M`'s factor-space authority, the
+/// one the Host factorization of that mode publishes through.
+pub fn compact_factor_routes<M, R>(
     input: &BoundDynamicFusionMapSpace<R>,
-) -> Result<CompactFactorPlan, OperationError>
+) -> Result<CompactFactorPlan, M::Error>
 where
-    R: MultiplicityFreeRigidSymbols,
+    M: FactorMode<R>,
 {
     let space = input.space();
     let regions = input_regions(space.structure(), space.nout())?;
-    route_compact_factors(input, input.validated_layout(), regions)
+    route_compact_factors::<M, R>(input, input.validated_layout(), regions)
 }
 
-fn route_compact_factors<R>(
+fn route_compact_factors<M, R>(
     input: &BoundDynamicFusionMapSpace<R>,
     source_layout: ValidatedDynamicFusionLayout,
     regions: Arc<[CoupledSectorRegion]>,
-) -> Result<CompactFactorPlan, OperationError>
+) -> Result<CompactFactorPlan, M::Error>
 where
-    R: MultiplicityFreeRigidSymbols,
+    M: FactorMode<R>,
 {
     let space = input.space();
-    let bond = compact_bond_leg(&regions);
-    let u_space =
-        build_bound_factor_space(input, space.homspace(), bond.clone(), FactorSide::Left)?;
-    let vh_space = build_bound_factor_space(input, space.homspace(), bond, FactorSide::Right)?;
+    let bond = FusionProductSpace::new([compact_bond_leg(&regions)]);
+    let authority = M::authority(input);
+    // Why no pre-commit check: the routes compiled below and the callers'
+    // per-route tree comparison are this plan's placement proof.
+    let factor_space = |homspace| authority.commit(authority.stage(homspace)?, |_| Ok(()));
+    let u_space = factor_space(FusionTreeHomSpace::new(
+        space.homspace().codomain().clone(),
+        bond.clone(),
+    ))?;
+    let vh_space = factor_space(FusionTreeHomSpace::new(
+        bond,
+        space.homspace().domain().clone(),
+    ))?;
     let left_regions = input_regions(u_space.space().structure(), u_space.space().nout())?;
     let right_regions = input_regions(vh_space.space().structure(), vh_space.space().nout())?;
     let routes = compile_compact_factor_routes(&regions, &left_regions, &right_regions)?;
