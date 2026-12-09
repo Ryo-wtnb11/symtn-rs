@@ -810,6 +810,21 @@ where
         .unwrap()
 }
 
+/// The column gauge rule: the first entry of largest magnitude (a later
+/// entry must be strictly larger to replace it) is real and non-negative.
+#[track_caller]
+fn assert_first_pivot_real_nonnegative(what: &str, column: &[Complex64], tolerance: f64) {
+    let pivot = column
+        .iter()
+        .copied()
+        .reduce(|best, x| if best.norm() < x.norm() { x } else { best })
+        .unwrap();
+    assert!(
+        pivot.im.abs() <= tolerance && pivot.re >= 0.0,
+        "{what}: first largest entry {pivot} is not real non-negative: {column:?}"
+    );
+}
+
 /// Device SVD consistency contract, Host SVD as the oracle: (1) singular
 /// values agree; (2) a vector of a non-degenerate singular value with a
 /// clear pivot agrees entrywise (same sign/phase gauge); (3) a degenerate
@@ -882,13 +897,10 @@ where
             |vh: &[Complex64], j: usize| (0..cols).map(|c| vh[j + k * c]).collect::<Vec<_>>();
         // Device pivot: the first largest-|u| entry is real and >= 0.
         for j in 0..k {
-            let column = u_col(&u_device, j);
-            let top = column.iter().map(|x| x.norm()).fold(0.0, f64::max);
-            assert!(
-                column
-                    .iter()
-                    .any(|x| x.norm() >= top - tolerance && x.im.abs() <= tolerance && x.re >= 0.0),
-                "device u column {j} of {sector:?} has no real non-negative pivot: {column:?}"
+            assert_first_pivot_real_nonnegative(
+                &format!("device u column {j} of {sector:?}"),
+                &u_col(&u_device, j),
+                tolerance,
             );
         }
         // Group singular values into degenerate runs.
@@ -1026,7 +1038,7 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
     // exact, so these magnitudes are cuSOLVER's. No column or `vh` row may
     // be zeroed (a tie-break that summed tied entries would do that).
     // The exact-tie contract (first row wins) is pinned on hand-built
-    // factors in `symtn-dense/tests/cuda_svd_gauge.rs`.
+    // factors in `symtn-dense/tests/cuda_column_gauge.rs`.
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
@@ -1148,6 +1160,284 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
     }
     check::<f64>(&runtime, &leg, 31);
     check::<Complex64>(&runtime, &leg, 32);
+}
+
+/// `H + Hᴴ` for a seeded random endomorphism `H` on `leg ⊗ leg`.
+fn hermitian_fixture<R, D>(runtime: &Runtime, leg: &GradedSpace<R>, seed: u64) -> TensorMap<R, D>
+where
+    R: symtn_core::TypedSectorAdmission<
+            Sector = <R as symtn_core::SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: CudaFactorizationPayload,
+{
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let h = TensorMap::<R, D>::rand_with_seed(cpu, runtime, [leg, leg], [leg, leg], seed).unwrap();
+    let adjoint = h.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    h.axpby(cpu, D::from_real(1.0), &adjoint, D::from_real(1.0))
+        .unwrap()
+}
+
+/// `V diag(g) Vᴴ` from the Host eigendecomposition of `host`, with every
+/// sector's eigenvalues replaced by `g(i) = 2` for `i < 2` and `1 / (2 + i)`
+/// after: an exactly degenerate pair in every sector of dimension >= 2.
+fn with_degenerate_eigenvalues<R, D>(host: &TensorMap<R, D>) -> TensorMap<R, D>
+where
+    R: symtn_core::TypedSectorAdmission<
+            Sector = <R as symtn_core::SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: CudaFactorizationPayload,
+{
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let Eigh { d, v } = host
+        .eigh_full(
+            cpu,
+            &codomain_axes(host),
+            &domain_axes(host),
+            HermitianTol::DEFAULT,
+        )
+        .unwrap();
+    let bond = d.domain();
+    let spectrum =
+        TensorMap::<R, D>::from_subblock_fn(cpu, host.runtime(), &bond, &bond, |_, index| {
+            if index[0] != index[1] {
+                D::zero()
+            } else if index[0] < 2 {
+                D::from_real(2.0)
+            } else {
+                D::from_real(1.0 / (2 + index[0]) as f64)
+            }
+        })
+        .unwrap();
+    let inverse = v.adjoint(cpu).unwrap();
+    let rebuilt = v
+        .compose(cpu, &spectrum)
+        .unwrap()
+        .compose(cpu, &inverse)
+        .unwrap();
+    // Exactly Hermitian again, so admission does not depend on rounding.
+    let adjoint = rebuilt.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    rebuilt
+        .axpby(cpu, D::from_real(0.5), &adjoint, D::from_real(0.5))
+        .unwrap()
+}
+
+/// Device EIGH consistency contract, Host EIGH as the oracle: (1)
+/// eigenvalues agree; (2) the vector of a non-degenerate eigenvalue with a
+/// clear pivot agrees entrywise (same sign/phase gauge); (3) a degenerate
+/// group, or a vector whose pivot is ambiguous at solver rounding, agrees
+/// by its projector. Also: the pivot of every device column is real and
+/// non-negative. Returns how many vectors were compared entrywise.
+fn assert_device_eigh_gauge_matches_host<R, D>(host: &TensorMap<R, D>) -> usize
+where
+    R: symtn_core::TypedSectorAdmission<
+            Sector = <R as symtn_core::SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: CudaFactorizationPayload,
+{
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let cuda =
+        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let tolerance = 1.0e3 * D::epsilon();
+    let (rows, cols) = (codomain_axes(host), domain_axes(host));
+    let expected = host
+        .eigh_full(cpu, &rows, &cols, HermitianTol::DEFAULT)
+        .unwrap();
+    let actual = host
+        .to_cuda(cuda)
+        .unwrap()
+        .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
+        .unwrap();
+    let (host_d, host_v) = (
+        gauge_sector_matrices(&expected.d),
+        gauge_sector_matrices(&expected.v),
+    );
+    let (device_d, device_v) = (
+        gauge_sector_matrices(&actual.d.to_host(cuda).unwrap()),
+        gauge_sector_matrices(&actual.v.to_host(cuda).unwrap()),
+    );
+    assert_eq!(host_v.len(), device_v.len());
+    let find = |list: &[(SectorId, usize, usize, Vec<Complex64>)], sector: SectorId| {
+        list.iter()
+            .find(|entry| entry.0 == sector)
+            .map(|entry| entry.3.clone())
+            .expect("every sector has both factors")
+    };
+    let mut entrywise = 0;
+    for (sector, n, _, v_host) in &host_v {
+        let n = *n;
+        let v_device = find(&device_v, *sector);
+        let (lambda_host, lambda_device) = (find(&host_d, *sector), find(&device_d, *sector));
+        let lambda = |d: &[Complex64], i: usize| d[i * (n + 1)].re;
+        let scale = (0..n)
+            .map(|i| lambda(&lambda_host, i).abs())
+            .fold(1.0, f64::max);
+        // (1) eigenvalues.
+        for i in 0..n {
+            let (d, h) = (lambda(&lambda_device, i), lambda(&lambda_host, i));
+            assert!((d - h).abs() <= tolerance * scale, "λ: {d} vs {h}");
+        }
+        let column = |v: &[Complex64], j: usize| v[j * n..(j + 1) * n].to_vec();
+        // Device pivot: the first largest-|v| entry is real and >= 0.
+        for j in 0..n {
+            assert_first_pivot_real_nonnegative(
+                &format!("device v column {j} of {sector:?}"),
+                &column(&v_device, j),
+                tolerance,
+            );
+        }
+        let mut start = 0;
+        while start < n {
+            let mut end = start + 1;
+            while end < n
+                && lambda(&lambda_host, end) - lambda(&lambda_host, end - 1)
+                    <= 1.0e2 * tolerance * scale
+            {
+                end += 1;
+            }
+            let clear_pivot = |j: usize| {
+                let mut magnitudes: Vec<f64> = column(v_host, j).iter().map(|x| x.norm()).collect();
+                magnitudes.sort_by(|a, b| b.partial_cmp(a).unwrap());
+                magnitudes.len() < 2 || magnitudes[0] - magnitudes[1] > 1.0e2 * tolerance
+            };
+            if end - start == 1 && clear_pivot(start) {
+                // (2) same gauge, entrywise.
+                for (d, h) in column(&v_device, start).iter().zip(column(v_host, start)) {
+                    assert!(
+                        (d - h).norm() <= tolerance * 10.0,
+                        "v {sector:?}[{start}]: {d} vs {h}"
+                    );
+                }
+                entrywise += 1;
+            } else {
+                // (3) the run's projector.
+                let projector = |v: &[Complex64]| {
+                    let mut p = vec![Complex64::new(0.0, 0.0); n * n];
+                    for j in start..end {
+                        let c = column(v, j);
+                        for a in 0..n {
+                            for b in 0..n {
+                                p[a + n * b] += c[a] * c[b].conj();
+                            }
+                        }
+                    }
+                    p
+                };
+                let difference = projector(v_host)
+                    .iter()
+                    .zip(&projector(&v_device))
+                    .map(|(a, b)| (a - b).norm_sqr())
+                    .sum::<f64>()
+                    .sqrt();
+                assert!(
+                    difference <= tolerance * 10.0,
+                    "projector {sector:?}[{start}..{end}]: {difference:e}"
+                );
+            }
+            start = end;
+        }
+    }
+    entrywise
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() {
+    // What: the three-part consistency contract against the Host EIGH over
+    // U(1) and SU(2), every device payload, generic and exactly degenerate
+    // spectra.
+    let runtime = Runtime::new();
+    let u1 = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [
+            (U1Irrep::new(-1).unwrap(), 2),
+            (U1Irrep::new(0).unwrap(), 3),
+            (U1Irrep::new(1).unwrap(), 2),
+        ],
+    )
+    .unwrap();
+    let su2 =
+        GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(1), 2)]).unwrap();
+    fn cases<R, D>(runtime: &Runtime, leg: &GradedSpace<R>) -> usize
+    where
+        R: symtn_core::TypedSectorAdmission<
+                Sector = <R as symtn_core::SectorCodec>::Sector,
+                Error = symtn_core::FusionAlgebraError,
+                Mode = symtn_core::MultiplicityFreeAdmissionMode,
+            > + MultiplicityFreeRigidSymbols<Scalar = f64>
+            + CheckedFusionAlgebra
+            + SectorCodec,
+        D: CudaFactorizationPayload,
+    {
+        let host = hermitian_fixture::<R, D>(runtime, leg, 41);
+        let entrywise = assert_device_eigh_gauge_matches_host(&host);
+        assert_device_eigh_gauge_matches_host(&with_degenerate_eigenvalues(&host));
+        entrywise
+    }
+    // The entrywise (sign/phase) statement must not be vacuous.
+    for entrywise in [
+        cases::<_, f64>(&runtime, &u1),
+        cases::<_, Complex64>(&runtime, &u1),
+        cases::<_, f32>(&runtime, &u1),
+        cases::<_, Complex32>(&runtime, &u1),
+        cases::<_, f64>(&runtime, &su2),
+        cases::<_, Complex64>(&runtime, &su2),
+    ] {
+        assert!(entrywise > 4, "{entrywise}");
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
+    // What: the rustdoc's cost of the eigenvector gauge: per nonempty
+    // route, 13 ops for the phases, 2 for the scaling and 1 conj for a
+    // complex payload.
+    let runtime = Runtime::new();
+    let leg = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [
+            (U1Irrep::new(-1).unwrap(), 2),
+            (U1Irrep::new(0).unwrap(), 1),
+            (U1Irrep::new(1).unwrap(), 2),
+        ],
+    )
+    .unwrap();
+    fn check<D: CudaFactorizationPayload>(runtime: &Runtime, leg: &GradedSpace<U1FusionRule>) {
+        let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
+            .unwrap();
+        let device = hermitian_fixture::<U1FusionRule, D>(runtime, leg, 43)
+            .to_cuda(cuda)
+            .unwrap();
+        let plan = device.compact_factor_plan().unwrap();
+        let expected_ops: u64 = executed_routes(&plan)
+            .map(|_| 13 + 2 + u64::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX))
+            .sum();
+        let before = symtn_dense::cuda_transfer_stats();
+        device
+            .eigh_full(
+                cuda,
+                &codomain_axes(&device),
+                &domain_axes(&device),
+                HermitianTol::DEFAULT,
+            )
+            .unwrap();
+        let after = symtn_dense::cuda_transfer_stats();
+        assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
+    }
+    check::<f64>(&runtime, &leg);
+    check::<Complex64>(&runtime, &leg);
 }
 
 /// An independent reference for `s`: each nonempty

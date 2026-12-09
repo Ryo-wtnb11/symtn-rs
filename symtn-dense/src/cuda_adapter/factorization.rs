@@ -172,20 +172,20 @@ pub fn cuda_svd_region<D: CudaScalar>(
     Ok((u, s, vt))
 }
 /// Row weights `N - i` (`i < N`, `i64`) that make "first row among equal
-/// maxima" a device reduction for [`cuda_svd_gauge_phases`]. One upload of
-/// `N` `i64`s per `svd_compact` call, shared by every route with at most `N`
+/// maxima" a device reduction for [`cuda_column_gauge_phases`]. One upload of
+/// `N` `i64`s per factorization call, shared by every route with at most `N`
 /// rows. Integer weights are exact at any row count and independent of the
 /// payload lane; every op on them is native for `i64` in Tenferro.
 #[doc(hidden)]
-pub struct CudaSvdGaugeWeights {
+pub struct CudaGaugeWeights {
     tensor: Tensor,
     len: usize,
     device: CudaPlacement,
 }
-impl CudaSvdGaugeWeights {
+impl CudaGaugeWeights {
     /// Uploads the `max_rows` weights: one H2D of `8 * max_rows` bytes.
     pub fn upload(ctx: &CudaDenseContext, max_rows: usize) -> Result<Self, DenseError> {
-        const OP: &str = "cuda_svd_gauge";
+        const OP: &str = COLUMN_GAUGE_OP;
         let data = (0..max_rows)
             .map(|row| i64::try_from(max_rows - row))
             .collect::<Result<Vec<_>, _>>()
@@ -201,27 +201,32 @@ impl CudaSvdGaugeWeights {
         })
     }
 }
-/// Per-column phases of a compact SVD's `U`, from [`cuda_svd_gauge_phases`].
+/// Per-column phases of a column-scaled factor (a compact SVD's `U`, or
+/// Hermitian eigenvectors), from [`cuda_column_gauge_phases`].
 ///
-/// Applying them (`U diag(conj(phase))`, `diag(phase) Vh`) leaves
-/// `U diag(s) Vh` unchanged and makes the first largest-magnitude entry of
-/// every `U` column real and non-negative: the Host
+/// Applying them (`U diag(conj(phase))`, and for an SVD `diag(phase) Vh`)
+/// leaves `U diag(s) Vh` (or `V diag(λ) Vᴴ`) unchanged and makes the first
+/// largest-magnitude entry of every column real and non-negative: the Host
 /// [`crate::FactorGauge::LargestInLeft`] and MatrixAlgebraKit's
-/// `gaugefix!(svd_compact!)`.
-pub struct CudaSvdPhases {
+/// `gaugefix!(svd_compact!)` / `gaugefix!(eigh_full!)`.
+pub struct CudaColumnPhases {
     phase: Tensor,
-    k: usize,
+    /// The gauged factor's shape, `[rows, k, batch..]`.
+    shape: Vec<usize>,
     device: CudaPlacement,
 }
-const SVD_GAUGE_OP: &str = "cuda_svd_gauge";
-/// One counted Tenferro op of the SVD gauge.
+const COLUMN_GAUGE_OP: &str = "cuda_column_gauge";
+/// One counted Tenferro op of the column gauge.
 fn gauge_op<T>(result: tenferro_tensor::Result<T>) -> Result<T, DenseError> {
     record(|stats| stats.gauge_ops += 1);
-    result.map_err(|err| cuda_error(SVD_GAUGE_OP, err))
+    result.map_err(|err| cuda_error(COLUMN_GAUGE_OP, err))
 }
-/// The Host SVD gauge phases of the `rows x k` compact left factor `u`
-/// (`rows, k > 0`), computed on the device: nothing is downloaded and no host
-/// barrier is taken.
+/// The Host column gauge phases of the compact column-major factor `u` of
+/// shape `[rows, k, batch..]` (rank at least two, every extent nonzero): one
+/// phase per column, every axis after the first indexing columns, so a
+/// member-stacked `[n, n, members]` eigenvector buffer is gauged by one op
+/// set whatever `members` is. Computed on the device: nothing is downloaded
+/// and no host barrier is taken.
 ///
 /// Tenferro has no arg-max reduction, so the pivot is composed from 13
 /// ops (each counted in `gauge_ops`): `abs`, column `reduce_max`, broadcast,
@@ -233,45 +238,47 @@ fn gauge_op<T>(result: tenferro_tensor::Result<T>) -> Result<T, DenseError> {
 /// float-to-int `cast` validates its range with a download.
 ///
 /// Working set: each intermediate is dropped after its last use. Besides
-/// `u`, the live `rows x k` intermediates peak at 24 bytes per element, at
-/// the weighted `mul` (two `i64` operands and its `i64` output): 3x `u` for
-/// `f64`, 1.5x for `Complex64`. Every other step holds less: `abs` output,
-/// broadcast maximum and bool mask (at most 17 B), or the bool mask and the
-/// `D`-typed one-hot mask (at most 17 B for `Complex64`).
+/// `u`, the live intermediates of `u`'s shape peak at 24 bytes per element,
+/// at the weighted `mul` (two `i64` operands and its `i64` output): 3x `u`
+/// for `f64`, 1.5x for `Complex64`. Every other step holds less: `abs`
+/// output, broadcast maximum and bool mask (at most 17 B), or the bool mask
+/// and the `D`-typed one-hot mask (at most 17 B for `Complex64`).
 ///
-/// Magnitudes are compared by `abs` (`hypot`), the Host by `norm_sqr`; they
-/// can disagree only when two complex entries tie within an ulp in one
-/// metric, where the pivot row is ill-conditioned anyway.
+/// Magnitudes are compared by `abs` (`hypot`), the Host by `norm_sqr`: for a
+/// real payload both pick the same row, ties included (`abs` is exact and
+/// squaring is monotone); for a complex one they can disagree only when two
+/// entries tie within an ulp in one metric, where the pivot row is
+/// ill-conditioned anyway.
 ///
 /// Non-finite input differs from the Host: a NaN anywhere in a column makes
 /// its maximum NaN, no entry compares equal to it, the pivot mask is then all
-/// rows, and the column's `u` and the matching `vh` row become NaN. The Host
-/// skips NaN entries when it picks the pivot.
-pub fn cuda_svd_gauge_phases<D: CudaScalar>(
+/// rows, and the column (and for an SVD the matching `vh` row) becomes NaN.
+/// The Host skips NaN entries when it picks the pivot.
+pub fn cuda_column_gauge_phases<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     u: &CudaDenseStorage,
-    rows: usize,
-    k: usize,
-    weights: &CudaSvdGaugeWeights,
-) -> Result<CudaSvdPhases, DenseError> {
-    const OP: &str = SVD_GAUGE_OP;
+    weights: &CudaGaugeWeights,
+) -> Result<CudaColumnPhases, DenseError> {
+    const OP: &str = COLUMN_GAUGE_OP;
     ensure_cuda_device(
         ctx.device,
         OP,
         &[("u", u.device), ("weights", weights.device)],
     )?;
     ensure_payload_dtype::<D>(OP, u)?;
-    if rows == 0 || k == 0 || u.tensor.shape() != [rows, k] || rows > weights.len {
+    let shape = u.tensor.shape().to_vec();
+    if shape.len() < 2 || shape.contains(&0) || shape[0] > weights.len {
         return Err(cuda_error(
             OP,
             format!(
-                "gauge of U={:?} as a nonempty [{rows}, {k}] factor with {} weights",
-                u.tensor.shape(),
+                "gauge of a {shape:?} factor: needs rank at least 2, nonempty, at most {} rows",
                 weights.len
             ),
         ));
     }
-    let shape = [rows, k];
+    let rows = shape[0];
+    // Every axis after the row axis indexes a column.
+    let columns: Vec<usize> = (1..shape.len()).collect();
     let backend = &mut ctx.backend;
     let maxima = {
         let hits = {
@@ -281,7 +288,7 @@ pub fn cuda_svd_gauge_phases<D: CudaScalar>(
             let largest = gauge_op(backend.broadcast_in_dim_read(
                 TensorRead::from_tensor(&largest),
                 &shape,
-                &[1],
+                &columns,
             ))?;
             gauge_op(backend.compare_read(
                 TensorRead::from_tensor(&magnitude),
@@ -316,8 +323,11 @@ pub fn cuda_svd_gauge_phases<D: CudaScalar>(
     drop(maxima);
     let first_hit = {
         let best = gauge_op(backend.reduce_max_read(TensorRead::from_tensor(&score), &[0]))?;
-        let best =
-            gauge_op(backend.broadcast_in_dim_read(TensorRead::from_tensor(&best), &shape, &[1]))?;
+        let best = gauge_op(backend.broadcast_in_dim_read(
+            TensorRead::from_tensor(&best),
+            &shape,
+            &columns,
+        ))?;
         gauge_op(backend.compare_read(
             TensorRead::from_tensor(&score),
             TensorRead::from_tensor(&best),
@@ -332,8 +342,8 @@ pub fn cuda_svd_gauge_phases<D: CudaScalar>(
     let column_dot = DotGeneralConfig {
         lhs_contracting_dims: [0].into_iter().collect(),
         rhs_contracting_dims: [0].into_iter().collect(),
-        lhs_batch_dims: [1].into_iter().collect(),
-        rhs_batch_dims: [1].into_iter().collect(),
+        lhs_batch_dims: columns.iter().copied().collect(),
+        rhs_batch_dims: columns.iter().copied().collect(),
     };
     let pivot = gauge_op(backend.dot_general_read(
         TensorRead::from_tensor(&u.tensor),
@@ -342,13 +352,13 @@ pub fn cuda_svd_gauge_phases<D: CudaScalar>(
     ))?;
     drop(first);
     let phase = gauge_op(backend.sign_read(TensorRead::from_tensor(&pivot)))?;
-    Ok(CudaSvdPhases {
+    Ok(CudaColumnPhases {
         phase,
-        k,
+        shape,
         device: ctx.device,
     })
 }
-impl CudaSvdPhases {
+impl CudaColumnPhases {
     /// Runs `body` on `conj(phase)`: one `conj` for a complex payload, the
     /// phase itself for a real one (`±1`).
     fn with_left_phase<D: CudaScalar, T>(
@@ -356,7 +366,7 @@ impl CudaSvdPhases {
         ctx: &mut CudaDenseContext,
         body: impl FnOnce(&mut CudaDenseContext, &Tensor) -> Result<T, DenseError>,
     ) -> Result<T, DenseError> {
-        ensure_cuda_device(ctx.device, SVD_GAUGE_OP, &[("phases", self.device)])?;
+        ensure_cuda_device(ctx.device, COLUMN_GAUGE_OP, &[("phases", self.device)])?;
         if D::IS_COMPLEX {
             let conjugated = gauge_op(ctx.backend.conj_read(TensorRead::from_tensor(&self.phase)))?;
             body(ctx, &conjugated)
@@ -368,12 +378,12 @@ impl CudaSvdPhases {
     fn checked_factor<D: CudaScalar>(
         &self,
         factor: &CudaDenseStorage,
-        shape: [usize; 2],
+        shape: &[usize],
     ) -> Result<(), DenseError> {
-        ensure_payload_dtype::<D>(SVD_GAUGE_OP, factor)?;
+        ensure_payload_dtype::<D>(COLUMN_GAUGE_OP, factor)?;
         if factor.tensor.shape() != shape {
             return Err(DenseError::ShapeMismatch {
-                op: SVD_GAUGE_OP,
+                op: COLUMN_GAUGE_OP,
                 expected: shape.to_vec(),
                 actual: factor.tensor.shape().to_vec(),
             });
@@ -381,32 +391,33 @@ impl CudaSvdPhases {
         Ok(())
     }
 
-    /// `u diag(conj(phase))` for a `rows x k` factor: broadcast and `mul`,
-    /// plus `conj` for a complex payload.
+    /// `u diag(conj(phase))` for the factor the phases were computed from
+    /// (same shape): broadcast and `mul`, plus `conj` for a complex payload.
     pub fn scale_left<D: CudaScalar>(
         &self,
         ctx: &mut CudaDenseContext,
         u: &CudaDenseStorage,
-        rows: usize,
     ) -> Result<CudaDenseStorage, DenseError> {
-        ensure_cuda_device(ctx.device, SVD_GAUGE_OP, &[("u", u.device)])?;
-        self.checked_factor::<D>(u, [rows, self.k])?;
-        let k = self.k;
+        ensure_cuda_device(ctx.device, COLUMN_GAUGE_OP, &[("u", u.device)])?;
+        self.checked_factor::<D>(u, &self.shape)?;
+        let columns: Vec<usize> = (1..self.shape.len()).collect();
         self.with_left_phase::<D, _>(ctx, |ctx, phase| {
             let phase = gauge_op(ctx.backend.broadcast_in_dim_read(
                 TensorRead::from_tensor(phase),
-                &[rows, k],
-                &[1],
+                &self.shape,
+                &columns,
             ))?;
             let scaled = gauge_op(ctx.backend.mul_read(
                 TensorRead::from_tensor(&u.tensor),
                 TensorRead::from_tensor(&phase),
             ))?;
-            CudaDenseStorage::from_tensor::<D>(SVD_GAUGE_OP, scaled, ctx.device)
+            CudaDenseStorage::from_tensor::<D>(COLUMN_GAUGE_OP, scaled, ctx.device)
         })
     }
 
-    /// `diag(phase) vh` for a `k x cols` factor: broadcast and `mul`.
+    /// `diag(phase) vh` for a `k x cols` factor, the right factor of a
+    /// compact SVD whose `u` (`rows x k`) the phases were computed from:
+    /// broadcast and `mul`.
     pub fn scale_right<D: CudaScalar>(
         &self,
         ctx: &mut CudaDenseContext,
@@ -415,20 +426,29 @@ impl CudaSvdPhases {
     ) -> Result<CudaDenseStorage, DenseError> {
         ensure_cuda_device(
             ctx.device,
-            SVD_GAUGE_OP,
+            COLUMN_GAUGE_OP,
             &[("phases", self.device), ("vh", vh.device)],
         )?;
-        self.checked_factor::<D>(vh, [self.k, cols])?;
+        let &[_, k] = self.shape.as_slice() else {
+            return Err(cuda_error(
+                COLUMN_GAUGE_OP,
+                format!(
+                    "a right factor needs the phases of a rank-2 factor, not {:?}",
+                    self.shape
+                ),
+            ));
+        };
+        self.checked_factor::<D>(vh, &[k, cols])?;
         let phase = gauge_op(ctx.backend.broadcast_in_dim_read(
             TensorRead::from_tensor(&self.phase),
-            &[self.k, cols],
+            &[k, cols],
             &[0],
         ))?;
         let scaled = gauge_op(ctx.backend.mul_read(
             TensorRead::from_tensor(&phase),
             TensorRead::from_tensor(&vh.tensor),
         ))?;
-        CudaDenseStorage::from_tensor::<D>(SVD_GAUGE_OP, scaled, ctx.device)
+        CudaDenseStorage::from_tensor::<D>(COLUMN_GAUGE_OP, scaled, ctx.device)
     }
 }
 pub(super) fn validate_svd_factor_shapes(

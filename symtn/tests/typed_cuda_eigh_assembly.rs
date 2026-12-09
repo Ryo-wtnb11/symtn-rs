@@ -87,7 +87,8 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
         ));
 
         // Device vs host: the same ascending spectrum, and the device
-        // eigenvectors (raw cuSOLVER gauge) satisfy the eigen equation.
+        // eigenvectors satisfy the eigen equation (their gauge is gated in
+        // `representation_gates/cuda_factorize.rs`).
         let Eigh { d: host_d, .. } = source
             .eigh_full(
                 engine,

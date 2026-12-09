@@ -7,11 +7,12 @@
 //!
 //! **Oracle.** The host factorization of the *same tensor at the same payload
 //! dtype*, read through gauge-independent identities — reconstruction,
-//! isometry, the spectrum, the positive-diagonal gauge — never through a
-//! payload comparison of a factor whose gauge the device does not promise.
-//! Device `svd_compact` and `eigh_full` keep the raw cuSOLVER gauge, so `u`,
-//! `vh` and the eigenvectors are compared only through those identities;
-//! `qr_compact` *is* gauge-fixed on device (positive diagonal), so its factors
+//! isometry, the spectrum, the positive-diagonal gauge. Device `svd_compact`
+//! and `eigh_full` apply the Host's largest-entry gauge, but a factor of a
+//! degenerate spectrum is still basis-dependent, so `u`, `vh` and the
+//! eigenvectors are compared here only through those identities (their
+//! gauge against the Host is gated in `representation_gates/cuda_factorize.rs`);
+//! `qr_compact` is unique under its positive-diagonal gauge, so its factors
 //! are compared pointwise. The host single-precision factorization semantics
 //! themselves are gated independently by
 //! `symtn/tests/single_precision_factorizations.rs`.
@@ -1327,10 +1328,11 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
                 .unwrap(),
         );
         let after = cuda_transfer_stats();
-        // The SVD's gauge uploads one `i64` weight per row of its largest
-        // route (3 rows for this leg): the one upload whose bytes do not
-        // scale with the payload, so it is taken out before halving.
-        let gauge_weight_bytes = (3 * std::mem::size_of::<i64>()) as u64;
+        // The SVD's and the EIGH's gauges each upload one `i64` weight per
+        // row of their largest route (3 rows for this leg): the uploads
+        // whose bytes do not scale with the payload, so they are taken out
+        // before halving.
+        let gauge_weight_bytes = (2 * 3 * std::mem::size_of::<i64>()) as u64;
         (
             after.h2d_calls - before.h2d_calls,
             after.h2d_bytes - before.h2d_bytes - gauge_weight_bytes,

@@ -111,17 +111,17 @@ pub use cuda_adapter::{
 };
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
+    cuda_column_gauge_phases, cuda_copy_spectrum_into, cuda_download_spectra, CudaColumnPhases,
+    CudaGaugeWeights, CudaSpectrum,
+};
+#[cfg(feature = "cuda")]
+pub use cuda_adapter::{
     cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_batched_into, cuda_gemm_region_into,
     cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_matmul_region_into,
     cuda_qr_region, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
     cuda_region_zero, cuda_svd_region, cuda_transfer_stats, cuda_widen, reset_cuda_transfer_stats,
     CudaDenseContext, CudaDenseStorage, CudaRealScalar, CudaRegionBeta, CudaRegionCoefficient,
     CudaScalar, CudaScalarOperands, CudaTransferStats,
-};
-#[cfg(feature = "cuda")]
-pub use cuda_adapter::{
-    cuda_copy_spectrum_into, cuda_download_spectra, cuda_svd_gauge_phases, CudaSpectrum,
-    CudaSvdGaugeWeights, CudaSvdPhases,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

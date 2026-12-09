@@ -317,7 +317,7 @@ where
                 .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
                 .max();
             let weights = max_rows
-                .map(|rows| CudaSvdGaugeWeights::upload(cuda, rows))
+                .map(|rows| CudaGaugeWeights::upload(cuda, rows))
                 .transpose()
                 .map_err(dense_err)?;
             for ((route, left, right), &diagonal) in executed_routes(plan).zip(&diagonals) {
@@ -343,17 +343,9 @@ where
                 })?;
                 // The Host gauge: the first largest-|U| entry of each column
                 // real and non-negative.
-                let phases = cuda_svd_gauge_phases::<D>(
-                    cuda,
-                    &raw_left,
-                    source_region.rows(),
-                    rank,
-                    weights,
-                )
-                .map_err(dense_err)?;
-                let left = phases
-                    .scale_left::<D>(cuda, &raw_left, source_region.rows())
-                    .map_err(dense_err)?;
+                let phases =
+                    cuda_column_gauge_phases::<D>(cuda, &raw_left, weights).map_err(dense_err)?;
+                let left = phases.scale_left::<D>(cuda, &raw_left).map_err(dense_err)?;
                 let right = phases
                     .scale_right::<D>(cuda, &raw_right, source_region.cols())
                     .map_err(dense_err)?;
@@ -527,6 +519,12 @@ where
                 &spectra,
             )?;
             let mut vector_data = CudaStorage::zeros(cuda, vector_len)?;
+            let weights = executed_routes(plan)
+                .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
+                .max()
+                .map(|rows| CudaGaugeWeights::upload(cuda, rows))
+                .transpose()
+                .map_err(dense_err)?;
             // Every route's `full_rank x kept` column selector, packed back
             // to back so the call makes one upload whatever its route count.
             let mut selector_offsets = Vec::with_capacity(plan.routes().len());
@@ -568,6 +566,16 @@ where
                 let raw = raw_vectors[route.source_region()]
                     .take()
                     .ok_or_else(|| internal_layout_error("CUDA EIGH route has no eigenvectors"))?;
+                let weights = weights.as_ref().ok_or_else(|| {
+                    internal_layout_error("a CUDA EIGH route has no gauge weights")
+                })?;
+                // The Host gauge: the first largest-|v| entry of each
+                // eigenvector real and non-negative. Per column, so it
+                // commutes with the ascending reorder below; gauging here,
+                // one route at a time, bounds the gauge's working set.
+                let raw = cuda_column_gauge_phases::<D>(cuda, &raw, weights)
+                    .and_then(|phases| phases.scale_left::<D>(cuda, &raw))
+                    .map_err(dense_err)?;
                 let left_region = &plan.left_regions()[left];
                 if !plan.left_preserves_trees(route) {
                     return Err(internal_layout_error(

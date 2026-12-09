@@ -4,9 +4,10 @@
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
 //! --test integration prepared_eigh_cuda:: -- --ignored`.
 //!
-//! The device keeps the raw cuSOLVER gauge, and with `B > 1` the batched
-//! solver may differ from eager's in the last ULPs, so eigenvectors are
-//! checked through gauge-invariant quantities: real members against device
+//! The device applies eager's largest-entry gauge, but with `B > 1` the
+//! batched solver may differ from eager's in the last ULPs and a degenerate
+//! eigenbasis is backend-dependent, so eigenvectors are checked through
+//! gauge-invariant quantities: real members against device
 //! eager, the Host eager decomposition and the Jacobi oracle, complex members
 //! against a hand-made `U diag(λ) Uᴴ` and the Host prepared plan. At `B = 1`
 //! the handle must be bit-identical (IEEE `==`) to device eager.
@@ -257,8 +258,28 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         assert!(retained > 0, "B={count}: workspace owns capacity");
 
         let before = cuda_transfer_stats();
-        plan.execute(cuda, &stack, &mut workspace).unwrap();
+        let output = plan.execute(cuda, &stack, &mut workspace).unwrap();
         let warm = delta(cuda_transfer_stats(), before);
+        // Every member's eigenvectors carry the gauge, so the stacked gauge
+        // reads each member at its own offset: the first largest-|v| entry
+        // of each column is non-negative (exact, a sign flip).
+        let v_stack = output.v.to_host(cuda).unwrap();
+        for member in 0..count {
+            let v = v_stack.member(engine, member).unwrap();
+            for (sector, matrix) in sector_matrices(&v) {
+                for (j, column) in matrix.data.chunks(matrix.rows).enumerate() {
+                    let pivot = column
+                        .iter()
+                        .copied()
+                        .reduce(|best, x| if best.abs() < x.abs() { x } else { best })
+                        .unwrap();
+                    assert!(
+                        pivot >= 0.0,
+                        "B={count} member {member} {sector} column {j}: pivot {pivot}"
+                    );
+                }
+            }
+        }
         assert_eq!(
             workspace.retained_bytes(),
             retained,
@@ -280,14 +301,18 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         let values = count * sum_n * f64_bytes;
         let indices = 2 * count * sum_n * std::mem::size_of::<i64>();
         let normalizers = 2 * sizes.len() * count * f64_bytes;
+        let gauge_weights = sizes.iter().max().unwrap() * std::mem::size_of::<i64>();
         assert!(
-            warm.h2d_bytes as usize <= values + indices + normalizers,
+            warm.h2d_bytes as usize <= values + indices + normalizers + gauge_weights,
             "B={count}: warm H2D {} bytes",
             warm.h2d_bytes
         );
         // Exactly symmetric inputs are decided at stage 2 of admission:
         // two admission downloads plus one spectra download.
         assert_eq!(warm.d2h_calls, 3, "B={count}: downloads");
+        // One eigenvector gauge per sector for all members: 13 phase ops, a
+        // broadcast and a mul.
+        assert_eq!(warm.gauge_ops, 15 * sectors, "B={count}: gauge ops");
         per_b.insert((
             warm.h2d_calls,
             warm.d2h_calls,
@@ -497,8 +522,8 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
 /// gauge-free ([`check_spectral`]) against `oracles` when given and against
 /// the Host prepared plan on the same members, every stored entry of `d`
 /// against the spectra ([`assert_diagonal_only`]),
-/// and at `B = 1` bit for bit against device eager, whose raw cuSOLVER gauge
-/// the plan keeps.
+/// and at `B = 1` bit for bit against device eager, whose solver and gauge
+/// the plan shares.
 fn check_complex_device_batch<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut dyn symtn::typed::Engine,
