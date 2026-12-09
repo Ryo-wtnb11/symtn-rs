@@ -24,13 +24,14 @@ use std::sync::Arc;
 use crate::numerics::{self, Numeric};
 use num_complex::Complex64;
 use symtn::expert::cuda_transfer_stats;
+use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
     CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep, LieGroupFusionRule,
     LieIrrep, ProductFusionRule, ProductSector,
 };
 use symtn::typed::{
-    ContractSpec, CudaPayload, CudaStorage, Dest, Direction, Engine, GradedSpace, Runtime,
-    TensorMap, TensorScalar,
+    ContractSpec, CudaPayload, CudaStorage, Dest, Direction, Engine, FacadeError, GradedSpace,
+    Runtime, TensorMap, TensorScalar, TypedTensorModeDispatch,
 };
 
 type Su3 = LieGroupFusionRule;
@@ -78,7 +79,13 @@ fn rank4<D: Payload>(cpu: &mut dyn Engine, runtime: &Runtime, seed: u64) -> Host
     TensorMap::rand_with_seed(cpu, runtime, [&v, &v, &vd], [&v], seed).unwrap()
 }
 
-fn assert_has_second_vertex<D: Payload>(t: &Host<D>, what: &str) {
+fn assert_has_second_vertex<R, D>(t: &TensorMap<R, D>, what: &str)
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+    D: TensorScalar,
+    FacadeError<R>: std::fmt::Debug,
+{
     let found = (0..t.subblock_count()).any(|index| {
         let trees = t.subblock_fusion_trees(index).unwrap();
         trees
@@ -158,6 +165,29 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &st
     let got = device.braid(cuda, &[1, 0], &[3, 2], &[0, 1, 2, 3]).unwrap();
     assert_same(
         &format!("{what}: braid"),
+        &download(cuda, &got),
+        &host,
+        terms,
+    );
+
+    // A lazy-adjoint source replays through its parent (the result may stay
+    // lazy, so both sides are materialized on their own engine).
+    let host = t
+        .adjoint(cpu)
+        .unwrap()
+        .permute(cpu, &[3, 0], &[2, 1])
+        .unwrap()
+        .materialize(cpu)
+        .unwrap();
+    let lazy = device.adjoint(cuda).unwrap();
+    let got = on_device(what, || {
+        lazy.permute(cuda, &[3, 0], &[2, 1])
+            .unwrap()
+            .materialize(cuda)
+            .unwrap()
+    });
+    assert_same(
+        &format!("{what}: lazy-adjoint permute"),
         &download(cuda, &got),
         &host,
         terms,
@@ -265,6 +295,7 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
     let v = fermion_leg();
     let vd = v.dual().unwrap();
     let t = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v, &v], [&vd], 5).unwrap();
+    assert_has_second_vertex(&t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.to_cuda(cuda).unwrap();
     let close = |what: &str, got: &TensorMap<FermionSu3, D>, want: &TensorMap<FermionSu3, D>| {
@@ -287,11 +318,27 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
         &got.to_host(cuda).unwrap(),
         &host,
     );
-    assert_ne!(
-        host.dense_data().unwrap(),
-        t.dense_data().unwrap(),
-        "{what}: an odd leg flips a sign"
-    );
+    // Hand oracle: θ = (−1)^p per twisted leg of fZ2 parity p (SU(3) θ = 1),
+    // so each subblock is the source block times (−1)^(p₀ + p₂).
+    let got = got.to_host(cuda).unwrap();
+    let mut flipped = 0;
+    for ((trees, source), (_, twisted)) in t.subblocks().unwrap().zip(got.subblocks().unwrap()) {
+        let odd = |sector: &ProductSector<LieIrrep, FermionParityIrrep>| {
+            usize::from(*sector.right() == FermionParityIrrep::ODD)
+        };
+        let parity = odd(&trees.codomain_uncoupled()[0]) + odd(&trees.domain_uncoupled()[0]);
+        let sign = D::from_real(if parity % 2 == 1 { -1.0 } else { 1.0 });
+        flipped += parity % 2;
+        for index in multi_indices(source.shape()) {
+            let (want, got) = (
+                *source.get(&index).unwrap() * sign,
+                *twisted.get(&index).unwrap(),
+            );
+            numerics::assert_close(&format!("{what}: twist hand oracle"), got, want, 1);
+        }
+    }
+    assert!(flipped > 0, "{what}: an odd leg flips a sign");
+    let got = got.to_cuda(cuda).unwrap();
     let twice = got.twist(cuda, &[0, 2], Direction::Forward).unwrap();
     close(
         &format!("{what}: θ² = 1"),
@@ -306,6 +353,45 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
         &got.to_host(cuda).unwrap(),
         &host,
     );
+
+    // A fermionic contraction: its source moves carry the folded twist over
+    // recoupling (Multi) blocks.
+    let y = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v], [&v, &v], 6).unwrap();
+    let spec = ContractSpec {
+        lhs: &[0],
+        rhs: &[1],
+        codomain: &[0, 2],
+        domain: &[1, 3],
+    };
+    let host = t.contract(cpu, &y, &spec).unwrap();
+    let dy = y.to_cuda(cuda).unwrap();
+    let got = on_device(what, || device.contract(cuda, &dy, &spec).unwrap());
+    let got = got.to_host(cuda).unwrap();
+    assert_eq!(got.codomain(), host.codomain(), "{what}: contract codomain");
+    assert_eq!(got.domain(), host.domain(), "{what}: contract domain");
+    numerics::assert_slices_close(
+        &format!("{what}: fermionic contract"),
+        got.dense_data().unwrap(),
+        host.dense_data().unwrap(),
+        terms,
+    );
+}
+
+/// Every multi-index of `shape`, first index fastest.
+fn multi_indices(shape: &[usize]) -> Vec<Vec<usize>> {
+    let total: usize = shape.iter().product();
+    (0..total)
+        .map(|mut flat| {
+            shape
+                .iter()
+                .map(|&extent| {
+                    let index = flat % extent;
+                    flat /= extent;
+                    index
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[test]
@@ -371,6 +457,16 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &
     }
     assert!(checked >= 3, "{what}: several coupled sectors");
 
+    // A lazy-adjoint operand reads its parent's conjugated blocks.
+    let lazy = da.adjoint(cuda).unwrap();
+    let got = on_device(what, || lazy.compose(cuda, &db).unwrap());
+    assert_same(
+        &format!("{what}: lazy-adjoint compose"),
+        &download(cuda, &got),
+        &a.adjoint(cpu).unwrap().compose(cpu, &b).unwrap(),
+        inner,
+    );
+
     // A contraction whose operands need source transforms with Multi blocks.
     let t = rank4::<D>(cpu, &runtime, 9);
     let dt = t.to_cuda(cuda).unwrap();
@@ -386,6 +482,16 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &
         &format!("{what}: contract"),
         &download(cuda, &got),
         &host,
+        inner,
+    );
+
+    let a_adjoint = a.adjoint(cpu).unwrap();
+    let host_lazy = t.contract(cpu, &a_adjoint, &spec).unwrap();
+    let got = on_device(what, || dt.contract(cuda, &lazy, &spec).unwrap());
+    assert_same(
+        &format!("{what}: lazy-adjoint contract"),
+        &download(cuda, &got),
+        &host_lazy,
         inner,
     );
 
@@ -420,6 +526,7 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
     let runtime = Runtime::new();
     let v = leg();
     let t = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v, &v], [&v, &v], 11).unwrap();
+    assert_has_second_vertex(&t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.to_cuda(cuda).unwrap();
 
