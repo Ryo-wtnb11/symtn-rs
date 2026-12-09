@@ -382,3 +382,39 @@ pub fn cuda_engine() -> symtn::typed::CudaEngine {
     symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0))
         .expect("CUDA device 0 must be available for the device suite")
 }
+
+/// Recoupling routes a device suite runs a transform on: the device's own
+/// prices, every Multi block through the GEMM route, and the blocks of more
+/// than `mixed` destination × source × element multiply-adds through the GEMM
+/// route beside the rest recoupled in the kernel.
+#[cfg(feature = "cuda")]
+pub fn recoupling_routes(
+    mixed: f64,
+) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 3] {
+    // One nanosecond per in-kernel multiply-add, free buffered traffic and a
+    // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
+    let priced = |t_job_ns| symtn_dense::cost::CudaRecoupleCosts {
+        t_job_ns,
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        tau_gemm_ns: 0.0,
+    };
+    [
+        ("device prices", None),
+        ("all buffered", Some(priced(0.0))),
+        ("mixed", Some(priced(mixed))),
+    ]
+}
+
+/// A CUDA engine on device 0 whose structures price recoupling with `costs`
+/// (`None`: the device's own).
+#[cfg(feature = "cuda")]
+pub fn routed_cuda_engine(
+    costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
+) -> symtn::typed::CudaEngine {
+    let mut engine = cuda_engine();
+    symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
+    engine
+}

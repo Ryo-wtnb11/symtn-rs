@@ -74,6 +74,7 @@ mod tests;
 #[doc(hidden)]
 pub use cuda_move_table::{
     CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost,
+    CudaRecoupleSources, RECOUPLE_MAX_RANK,
 };
 pub use dot::DenseDotConfig;
 pub use dtype::{DenseBackend, DenseDType};

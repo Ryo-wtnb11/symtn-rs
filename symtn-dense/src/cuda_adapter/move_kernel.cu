@@ -41,7 +41,9 @@ __device__ inline bool is_one(float x)  { return x == 1.0f; }
 __device__ inline bool is_one(double x) { return x == 1.0; }
 template <typename R> __device__ inline bool is_one(Cx<R> x) { return x.re == (R)1 && x.im == (R)0; }
 
-enum : int { K_MOVE = 0, K_ZERO = 1, K_PACK = 2, K_SCATTER = 3 };
+enum : int { K_MOVE = 0, K_ZERO = 1, K_PACK = 2, K_SCATTER = 3, K_RECOUPLE = 4 };
+// RECOUPLE_MAX_RANK in cuda_move_table.rs.
+enum : int { MAX_RECOUPLE_RANK = 16 };
 enum : int { F_COEF_UNIT = 1, F_HAS_THETA = 2, F_TRANSPOSE = 4, F_CONJ = 8 };
 enum : int { H_ITEMS = 2, H_PREFIX = 3, H_GEOM = 4, H_SEGS = 5, H_TPREFIX = 6 };
 enum : int { BETA_OVERWRITE = 0, BETA_ACCUMULATE = 1, BETA_SCALE = 2 };
@@ -105,6 +107,38 @@ __device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) 
   T x = read_base(a, kind)[sp];
   if (flags_of(it) & F_CONJ) x = cj(x);
   put(a, a.dst + dp, scaled<T, R>(a, it, x));
+}
+
+// One element k of a Recouple item: α′·Σ_j U[i, j]·[conj] x_j, summed in
+// source-list order by this one thread, then written as a scatter writes. U is
+// read as a full payload scalar and multiplied as the Host's GEMM multiplies
+// (`coefficient_as_data`), so every recoupling route treats non-finite data
+// alike. Zero entries of U are multiplied, not skipped: a NaN source reaches
+// every destination tree, as in the GEMM.
+template <typename T, typename R>
+__device__ void recouple(const Args<T>& a, const i64* it, const i64* geom, i64 k) {
+  int rank = rank_of(it);
+  const i64* gm = geom + it[4];
+  i64 index[MAX_RECOUPLE_RANK];
+  i64 dp = it[2];
+  for (int r = 0; r < rank; ++r) {
+    index[r] = k % gm[r]; k /= gm[r];
+    dp += index[r] * gm[rank + r];
+  }
+  if (a.alpha_zero) { put_zero(a, a.dst + dp); return; }
+  bool conj = (flags_of(it) & F_CONJ) != 0;
+  int count = (int)((unsigned long long)it[0] >> 32);
+  const T* u = a.coef + it[5];
+  const i64* source = geom + it[7];
+  T acc{};
+  for (int j = 0; j < count; ++j, source += rank + 1) {
+    i64 sp = source[0];
+    for (int r = 0; r < rank; ++r) sp += index[r] * source[1 + r];
+    T x = a.src[sp];
+    T term = mul(u[j], conj ? cj(x) : x);
+    acc = j == 0 ? term : add(acc, term);
+  }
+  put(a, a.dst + dp, scaled<T, R>(a, it, acc));
 }
 
 // A 32×32 sub-tile of an item whose destination-fast axis is 0 and
@@ -196,6 +230,7 @@ __device__ void move_tile(const Args<T>& a) {
     if (g >= gend) break;
     unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
     const i64* it = items + 8 * (i64)l;
+    if (kind_of(it) == K_RECOUPLE) { recouple<T, R>(a, it, geom, g - prefix[l]); continue; }
     int rank = rank_of(it);
     const i64* gm = geom + it[4];
     i64 k = g - prefix[l], dp = it[2], sp = it[3];

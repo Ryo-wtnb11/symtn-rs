@@ -1,14 +1,15 @@
 //! The move kernel against a Host walk of the same items, in every payload
 //! dtype and `β` mode, over special values: the kernel promises the Host's
-//! IEEE operations in the Host's order, so the comparison is bitwise (NaN
-//! bit patterns folded: the GPU and x86 generate different NaN payloads).
+//! IEEE operations in the Host's order (a Recouple element sums its source
+//! trees in list order), so the comparison is bitwise (NaN bit patterns
+//! folded: the GPU and x86 generate different NaN payloads).
 
 use std::ops::{Add, Mul};
 
 use num_complex::{Complex32, Complex64};
 
 use super::*;
-use crate::{CudaMoveItem, CudaMoveKind};
+use crate::{CudaMoveItem, CudaMoveKind, CudaRecoupleSources};
 
 trait Lane: CudaScalar + Mul<Output = Self> + Add<Output = Self> + std::fmt::Debug {
     fn make(re: f64, im: f64) -> Self;
@@ -96,12 +97,44 @@ fn item(
         coefficient: None,
         theta_bits: None,
         conjugate: false,
+        sources: None,
     }
 }
 
+/// A Recouple item reading `list` with row `row` of `U`.
+fn recouple(dims: &[usize], dst: (&[usize], usize), list: usize, row: usize) -> CudaMoveItem {
+    CudaMoveItem {
+        src_strides: Vec::new(),
+        coefficient: Some(row),
+        sources: Some(list),
+        ..item(CudaMoveKind::Recouple, dims, dst, (&[], 0))
+    }
+}
+
+/// Recouple source lists: three `[3, 4]` trees of different strides (the
+/// first over the special values), two `[40, 40]` trees (a tile-split
+/// item), two rank-0 trees (one an infinity).
+fn sources() -> Vec<CudaRecoupleSources> {
+    vec![
+        CudaRecoupleSources {
+            offsets: vec![0, 6100, 6200],
+            strides: vec![1, 3, 4, 1, 1, 5],
+        },
+        CudaRecoupleSources {
+            offsets: vec![5000, 6500],
+            strides: vec![1, 40, 40, 1],
+        },
+        CudaRecoupleSources {
+            offsets: vec![100, 7],
+            strides: Vec::new(),
+        },
+    ]
+}
+
 /// Unit and scaled moves (one over special values), θ, a zero fill, a
-/// tile-split item, two transposed items, a transposed pack, and two
-/// scatters out of the workspace.
+/// tile-split item, two transposed items, a transposed pack, Recouple items
+/// over [`sources`] (with θ, a zero recoupling entry, tile-split and rank 0),
+/// and two scatters out of the workspace.
 fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
     use CudaMoveKind::*;
     let theta = |t: f64| Some(D::make(t, 0.0).bit_pattern()[0]);
@@ -126,6 +159,13 @@ fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
         item(Move, &[70, 45], (&[1, 70], 2647), (&[45, 1], 3300)),
         turned,
         item(Pack, &[40, 33], (&[1, 40], 0), (&[33, 1], 100)),
+        recouple(&[3, 4], (&[1, 3], 10_000), 0, 3),
+        CudaMoveItem {
+            theta_bits: theta(-1.0),
+            ..recouple(&[3, 4], (&[4, 1], 10_012), 0, 6)
+        },
+        recouple(&[40, 40], (&[1, 40], 10_100), 1, 9),
+        recouple(&[], (&[], 11_800), 2, 11),
     ];
     for entry in &mut wave0 {
         entry.conjugate = conjugate && entry.kind != Zero;
@@ -137,7 +177,7 @@ fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
 }
 
 const SRC_LEN: usize = 8192;
-const DST_LEN: usize = 10_000;
+const DST_LEN: usize = 12_000;
 const WS_LEN: usize = 2000;
 
 fn data<D: Lane>(len: usize, salt: usize) -> Vec<D> {
@@ -157,10 +197,29 @@ fn data<D: Lane>(len: usize, salt: usize) -> Vec<D> {
     v
 }
 
-/// The coefficient payload: nonzero imaginary parts, which the kernel must
-/// never read.
+/// The coefficient payload: three Single coefficients with nonzero
+/// imaginary parts, which the kernel must never read, then the recoupling
+/// rows, real as the Host converts them (`coefficient_as_data`), one entry
+/// zero.
 fn coefficients<D: Lane>() -> Vec<D> {
-    vec![D::make(0.7, 9.0), D::make(-1.25, -3.0), D::make(0.3, 1.0)]
+    [
+        (0.7, 9.0),
+        (-1.25, -3.0),
+        (0.3, 1.0),
+        (0.5, 0.0),
+        (0.0, 0.0),
+        (-2.0, 0.0),
+        (1.5, 0.0),
+        (-0.25, 0.0),
+        (3.0, 0.0),
+        (0.75, 0.0),
+        (-1.0, 0.0),
+        (2.0, 0.0),
+        (0.0, 0.0),
+    ]
+    .into_iter()
+    .map(|(re, im)| D::make(re, im))
+    .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -169,9 +228,13 @@ struct Mode<D> {
     beta: CudaRegionBeta<D>,
 }
 
-/// The Host's arithmetic over the item list, walked directly.
+/// The Host's arithmetic over the item list, walked directly; a Recouple
+/// element is `α′·Σ_j U[i, j]·x_j`, summed from the first term in list order
+/// with the full payload product, as the Host's GEMM multiplies.
+#[allow(clippy::too_many_arguments)]
 fn host<D: Lane>(
     waves: &[Vec<CudaMoveItem>; 2],
+    lists: &[CudaRecoupleSources],
     src: &[D],
     coef: &[D],
     ws_dst: &[D],
@@ -197,10 +260,12 @@ fn host<D: Lane>(
             let pos = |offset: usize, strides: &[usize]| {
                 offset + (0..rank).map(|r| at[r] * strides[r]).sum::<usize>()
             };
-            let (dp, sp) = (
-                pos(entry.dst_offset, &entry.dst_strides),
-                pos(entry.src_offset, &entry.src_strides),
-            );
+            let dp = pos(entry.dst_offset, &entry.dst_strides);
+            let sp = if entry.kind == CudaMoveKind::Recouple {
+                0
+            } else {
+                pos(entry.src_offset, &entry.src_strides)
+            };
             let read = |x: D| if entry.conjugate { x.conj() } else { x };
             let scaled = |x: D| {
                 let alpha = match entry.theta_bits {
@@ -218,13 +283,39 @@ fn host<D: Lane>(
                     (false, Some(c)) => alpha.scale(c) * x,
                 }
             };
+            let recoupled = || {
+                let list = &lists[entry.sources.unwrap()];
+                let row = entry.coefficient.unwrap();
+                (0..list.offsets.len())
+                    .map(|j| {
+                        coef[row + j]
+                            * read(
+                                src[pos(list.offsets[j], &list.strides[j * rank..(j + 1) * rank])],
+                            )
+                    })
+                    .reduce(|acc, term| acc + term)
+                    .unwrap()
+            };
+            let alpha = match entry.theta_bits {
+                Some(_) => mode.alpha.scale(waves_theta::<D>(entry)),
+                None => mode.alpha,
+            };
             match entry.kind {
+                CudaMoveKind::Recouple if !zero => put(
+                    &mut dst[dp],
+                    if alpha == D::ONE {
+                        recoupled()
+                    } else {
+                        alpha * recoupled()
+                    },
+                ),
                 CudaMoveKind::Pack if !zero => ws_src[dp] = read(src[sp]),
                 CudaMoveKind::Pack => {}
                 CudaMoveKind::Zero => put_zero(&mut dst[dp]),
                 _ if zero => put_zero(&mut dst[dp]),
                 CudaMoveKind::Move => put(&mut dst[dp], scaled(read(src[sp]))),
                 CudaMoveKind::Scatter => put(&mut dst[dp], scaled(read(ws_dst[sp]))),
+                CudaMoveKind::Recouple => unreachable!("handled above"),
             }
             for r in 0..rank {
                 at[r] += 1;
@@ -268,7 +359,8 @@ fn run<D: Lane>(ctx: &mut CudaDenseContext) {
     ];
     for conjugate in [false, true] {
         let waves = waves::<D>(conjugate);
-        let table = CudaMoveTableHost::build([&waves[0], &waves[1]]).unwrap();
+        let lists = sources();
+        let table = CudaMoveTableHost::build([&waves[0], &waves[1]], &lists).unwrap();
         let table = CudaMoveTable::upload(ctx, &table).unwrap().unwrap();
         let (src_h, coef_h, ws_dst_h) = (
             data::<D>(SRC_LEN, 0),
@@ -300,6 +392,7 @@ fn run<D: Lane>(ctx: &mut CudaDenseContext) {
             let (mut want, mut want_ws) = (dst0.clone(), ws0.clone());
             host(
                 &waves,
+                &lists,
                 &src_h,
                 &coef_h,
                 &ws_dst_h,
@@ -346,7 +439,7 @@ fn a_short_operand_is_refused_before_the_launch() {
             .unwrap();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let entry = item(CudaMoveKind::Move, &[4], (&[1], 0), (&[1], 0));
-    let host = CudaMoveTableHost::build([&[entry], &[]]).unwrap();
+    let host = CudaMoveTableHost::build([&[entry], &[]], &[]).unwrap();
     let table = CudaMoveTable::upload(&ctx, &host).unwrap().unwrap();
     let src = CudaDenseStorage::upload(&ctx, &[1.0_f64; 4]).unwrap();
     let mut dst = CudaDenseStorage::upload(&ctx, &[7.0_f64; 3]).unwrap();

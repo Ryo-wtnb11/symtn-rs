@@ -12,9 +12,12 @@
 //! header  [8]   n_items, n_segments, items_off, prefix_off, geom_off, segs_off, tprefix_off, 0
 //! items   [8·I] w0 kind | rank << 8 | flags << 24 | src_count << 32
 //!               w1 n, w2 dst offset, w3 src offset, w4 geometry offset (in geom),
-//!               w5 coefficient index | -1, w6 θ in the payload's real lane (bits), w7 0
+//!               w5 coefficient index | -1, w6 θ in the payload's real lane (bits),
+//!               w7 source-list offset (in geom) of a Recouple item, else 0
 //! prefix  [I+1] exclusive prefix of n over the items
-//! geom    [...] dims[r], dst_strides[r], src_strides[r] per item
+//! geom    [...] dims[r], dst_strides[r], src_strides[r] per item; a Recouple
+//!               item stores dims[r], dst_strides[r], and each source list
+//!               used, once: offset_j, strides_j[r] per source tree j
 //! segs    [S]   item_begin | item_end << 32: one transposed item, or a run of
 //!               linear items packed into 1024-element tiles
 //! tprefix [S+1] exclusive prefix of the segments' tile counts
@@ -40,7 +43,28 @@ pub enum CudaMoveKind {
     /// Workspace destination → destination: `α′·x` under the `β` mode, as the
     /// Host scatters a recoupled column.
     Scatter = 3,
+    /// One destination tree of a recoupling block, recoupled in place:
+    /// `y = α′·Σ_j U[i, j]·[conj] x_j` with `j` in source-list order, written
+    /// under the `β` mode. `coefficient` is the start of row `i` of `U` in the
+    /// coefficient payload, read as a full payload scalar (the Host's
+    /// `coefficient_as_data`); the source trees are the item's
+    /// [`CudaRecoupleSources`], each addressed with its own strides over the
+    /// item's `dims`. `src_strides` and `src_offset` are unused.
+    Recouple = 4,
 }
+
+/// The source trees one or more Recouple items read, all over the same
+/// `dims`: tree `j` starts at `offsets[j]` and has strides
+/// `strides[j·r .. (j + 1)·r]`, `r` the items' rank.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CudaRecoupleSources {
+    pub offsets: Vec<usize>,
+    pub strides: Vec<usize>,
+}
+
+/// The largest rank of a Recouple item: the kernel keeps one decoded index
+/// per axis in registers while it reads every source tree.
+pub const RECOUPLE_MAX_RANK: usize = 16;
 
 /// One strided move or zero fill. `dims`, `dst_strides` and `src_strides`
 /// have equal length; a [`CudaMoveKind::Zero`] item ignores the source side.
@@ -61,6 +85,9 @@ pub struct CudaMoveItem {
     pub theta_bits: Option<u64>,
     /// Conjugate the source read.
     pub conjugate: bool,
+    /// The index of a Recouple item's source trees in the table's source
+    /// lists; `None` for every other kind.
+    pub sources: Option<usize>,
 }
 
 /// The element extents a launch's operands must cover: one past the largest
@@ -85,7 +112,8 @@ pub enum CudaMoveTableError {
     TooLarge,
     /// A position or element count overflows.
     Overflow,
-    /// An item's geometry ranks disagree, or an item is empty.
+    /// An item's geometry ranks disagree, or a Recouple item names no
+    /// source list, an empty one, or one of another rank.
     Malformed,
 }
 
@@ -122,7 +150,8 @@ pub(crate) const FLAG_CONJ: i64 = 8;
 const TRANSPOSE_SIDE: usize = 32;
 
 impl CudaMoveTableHost {
-    /// Encodes `waves`, launched in order.
+    /// Encodes `waves`, launched in order; Recouple items read the source
+    /// lists of `sources` they index.
     ///
     /// Empty items are dropped. Every item's destination geometry is proven
     /// injective (the cumulative-span rule of `CudaRegion`), pack items'
@@ -146,15 +175,37 @@ impl CudaMoveTableHost {
     /// source-fastest axis is second and marked for the kernel's
     /// shared-memory transpose. The reordering permutes `dims` and both
     /// stride lists together, so it is the same element map.
-    pub fn build(waves: [&[CudaMoveItem]; 2]) -> Result<Self, CudaMoveTableError> {
+    pub fn build(
+        waves: [&[CudaMoveItem]; 2],
+        sources: &[CudaRecoupleSources],
+    ) -> Result<Self, CudaMoveTableError> {
         let mut items: Vec<CudaMoveItem> = Vec::new();
         let mut wave_ends = [0usize; 2];
         for (wave, list) in waves.iter().enumerate() {
             for item in list.iter() {
-                if item.dims.len() != item.dst_strides.len()
-                    || item.dims.len() != item.src_strides.len()
-                {
+                let rank = item.dims.len();
+                let malformed = rank != item.dst_strides.len()
+                    || match (item.kind, item.sources) {
+                        (CudaMoveKind::Recouple, Some(list)) => {
+                            sources.get(list).is_none_or(|list| {
+                                list.offsets.is_empty()
+                                    || list.strides.len() != list.offsets.len() * rank
+                            })
+                        }
+                        (CudaMoveKind::Recouple, None) => true,
+                        (_, list) => list.is_some() || rank != item.src_strides.len(),
+                    };
+                if malformed {
                     return Err(CudaMoveTableError::Malformed);
+                }
+                if item.kind == CudaMoveKind::Recouple
+                    && (rank > RECOUPLE_MAX_RANK
+                        || item.coefficient.is_none()
+                        || item.sources.is_some_and(|list| {
+                            i32::try_from(sources[list].offsets.len()).is_err()
+                        }))
+                {
+                    return Err(CudaMoveTableError::TooLarge);
                 }
                 if item.dims.contains(&0) {
                     continue;
@@ -175,6 +226,8 @@ impl CudaMoveTableHost {
         prefix.push(0i64);
         let mut item_words = Vec::with_capacity(n_items * ITEM_WORDS);
         let mut geom: Vec<i64> = Vec::new();
+        // Where each source list starts in `geom`, written by its first item.
+        let mut lists: Vec<Option<i64>> = vec![None; sources.len()];
         for item in &items {
             let rank = item.dims.len();
             if rank > 255 {
@@ -189,13 +242,27 @@ impl CudaMoveTableHost {
                 .checked_add(1)
                 .ok_or(CudaMoveTableError::Overflow)?;
             let reads = item.kind != CudaMoveKind::Zero;
-            let src_end = if reads {
-                last_position(item.src_offset, &item.dims, &item.src_strides)?
+            let recouple = item.kind == CudaMoveKind::Recouple;
+            let list = item.sources.map(|index| &sources[index]);
+            let src_end = match list {
+                Some(list) => {
+                    list.offsets
+                        .iter()
+                        .enumerate()
+                        .try_fold(0usize, |end, (j, &offset)| {
+                            let strides = &list.strides[j * rank..(j + 1) * rank];
+                            last_position(offset, &item.dims, strides)?
+                                .checked_add(1)
+                                .map(|last| end.max(last))
+                                .ok_or(CudaMoveTableError::Overflow)
+                        })?
+                }
+                None if reads => last_position(item.src_offset, &item.dims, &item.src_strides)?
                     .checked_add(1)
-                    .ok_or(CudaMoveTableError::Overflow)?
-            } else {
-                0
+                    .ok_or(CudaMoveTableError::Overflow)?,
+                None => 0,
             };
+            let src_count = list.map_or(i64::from(reads), |list| list.offsets.len() as i64);
             if item.kind == CudaMoveKind::Pack {
                 bounds.workspace_source = bounds.workspace_source.max(dst_end);
                 packs.push((item.dst_offset, dst_last));
@@ -203,7 +270,7 @@ impl CudaMoveTableHost {
                 bounds.destination = bounds.destination.max(dst_end);
             }
             match item.kind {
-                CudaMoveKind::Move | CudaMoveKind::Pack => {
+                CudaMoveKind::Move | CudaMoveKind::Pack | CudaMoveKind::Recouple => {
                     bounds.source = bounds.source.max(src_end);
                 }
                 CudaMoveKind::Scatter => {
@@ -212,10 +279,15 @@ impl CudaMoveTableHost {
                 CudaMoveKind::Zero => {}
             }
             if let Some(index) = item.coefficient {
-                let end = index.checked_add(1).ok_or(CudaMoveTableError::Overflow)?;
+                let read = if recouple { src_count as usize } else { 1 };
+                let end = index
+                    .checked_add(read)
+                    .ok_or(CudaMoveTableError::Overflow)?;
                 bounds.coefficients = bounds.coefficients.max(end);
             }
-            let flags = if item.coefficient.is_none() {
+            // A Recouple item's coefficient is its row of U; its sum is
+            // scaled as a scatter scales a recoupled column.
+            let flags = if item.coefficient.is_none() || recouple {
                 FLAG_COEF_UNIT
             } else {
                 0
@@ -228,21 +300,47 @@ impl CudaMoveTableHost {
             } else {
                 0
             } | if item.conjugate { FLAG_CONJ } else { 0 };
-            let src_count = i64::from(reads);
+            let list_offset = match item.sources {
+                Some(index) => match lists[index] {
+                    Some(offset) => offset,
+                    None => {
+                        let offset = word(geom.len())?;
+                        let list = &sources[index];
+                        for (j, &start) in list.offsets.iter().enumerate() {
+                            geom.push(word(start)?);
+                            for &stride in &list.strides[j * rank..(j + 1) * rank] {
+                                geom.push(word(stride)?);
+                            }
+                        }
+                        lists[index] = Some(offset);
+                        offset
+                    }
+                },
+                None => 0,
+            };
             item_words.extend_from_slice(&[
                 item.kind as i64 | (rank as i64) << 8 | flags << 24 | src_count << 32,
                 word(n)?,
                 word(item.dst_offset)?,
-                word(if reads { item.src_offset } else { 0 })?,
+                word(if reads && !recouple {
+                    item.src_offset
+                } else {
+                    0
+                })?,
                 word(geom.len())?,
                 match item.coefficient {
                     Some(index) => word(index)?,
                     None => -1,
                 },
                 item.theta_bits.map_or(0, |bits| bits as i64),
-                0,
+                list_offset,
             ]);
-            for values in [&item.dims, &item.dst_strides, &item.src_strides] {
+            let geometry: &[&Vec<usize>] = if recouple {
+                &[&item.dims, &item.dst_strides]
+            } else {
+                &[&item.dims, &item.dst_strides, &item.src_strides]
+            };
+            for values in geometry {
                 for &value in values.iter() {
                     geom.push(word(value)?);
                 }
@@ -386,7 +484,10 @@ fn last_position(
 
 /// The source-fastest axis of a transposable item, if it is not already axis 1.
 fn source_fast_axis(item: &CudaMoveItem) -> Option<usize> {
-    if item.kind == CudaMoveKind::Zero || item.dims.len() < 2 || item.dst_strides[0] != 1 {
+    if matches!(item.kind, CudaMoveKind::Zero | CudaMoveKind::Recouple)
+        || item.dims.len() < 2
+        || item.dst_strides[0] != 1
+    {
         return None;
     }
     let axis = (1..item.dims.len()).find(|&axis| item.src_strides[axis] == 1)?;

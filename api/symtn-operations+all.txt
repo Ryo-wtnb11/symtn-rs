@@ -173,6 +173,7 @@ pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::workspace_de
 impl core::default::Default for symtn_operations::cuda_transform::CudaTreeTransformExecutor
 pub fn symtn_operations::cuda_transform::CudaTreeTransformExecutor::default() -> Self
 pub const symtn_operations::cuda_transform::DEFAULT_COEFFICIENT_BUDGET_BYTES: usize
+pub fn symtn_operations::cuda_transform::set_cuda_recouple_costs(&mut dyn tenferro_tensor::backend::Engine, core::option::Option<symtn_dense::cost::CudaRecoupleCosts>)
 pub mod symtn_operations::fusion_replay
 pub use symtn_operations::fusion_replay::MatrixOp
 pub enum symtn_operations::fusion_replay::ContractDestinationInit<D>
@@ -1710,6 +1711,7 @@ pub fn symtn_operations::overwrite_owned_member_blocks<D>(&symtn_core::block_str
 pub fn symtn_operations::permutation_axes_inline(symtn_operations::OutputAxisOrder<'_>, usize) -> core::result::Result<symtn_operations::AxisVec, symtn_operations::OperationError>
 pub fn symtn_operations::scale_raw_strided_kernel_trusted<T>(&mut [T], &[usize], &[isize], isize, T) -> core::result::Result<(), symtn_operations::OperationError> where T: core::marker::Copy + core::ops::arith::Mul<T, Output = T> + num_traits::identities::Zero
 pub fn symtn_operations::scale_value<T>(T, T) -> T where T: core::marker::Copy + core::ops::arith::Mul<T, Output = T> + num_traits::identities::Zero
+pub fn symtn_operations::set_cuda_recouple_costs(&mut dyn tenferro_tensor::backend::Engine, core::option::Option<symtn_dense::cost::CudaRecoupleCosts>)
 pub fn symtn_operations::settle_movement_calibration(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnMut(&mut dyn tenferro_tensor::backend::Engine))
 pub fn symtn_operations::take_checked_block_passes() -> symtn_operations::CheckedBlockPasses
 pub fn symtn_operations::take_movement_decision_builds() -> usize

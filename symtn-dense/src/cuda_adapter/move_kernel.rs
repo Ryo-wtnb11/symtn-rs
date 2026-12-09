@@ -267,10 +267,11 @@ struct MoveArgs<D> {
 
 /// Replays wave `wave` (0 or 1) of `table` on the context's stream:
 /// `dst = α′·c·[conj] src + β·dst` per Move item (Scatter items read the
-/// workspace destination), `β·dst` per Zero item, and an unscaled
-/// `[conj] src` per Pack item into the workspace source. A zero `alpha`
-/// (IEEE comparison) reads no source and writes `β·dst` over every Move,
-/// Scatter and Zero item, packing nothing.
+/// workspace destination), `dst = α′·Σ_j U[i, j]·[conj] src_j + β·dst` per
+/// Recouple item (row `i` of `U` read from `coefficients`), `β·dst` per Zero
+/// item, and an unscaled `[conj] src` per Pack item into the workspace
+/// source. A zero `alpha` (IEEE comparison) reads no source and writes
+/// `β·dst` over every Move, Recouple, Scatter and Zero item, packing nothing.
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
@@ -397,7 +398,10 @@ fn launch(
     // runtime (`Session::tensor`/`tensor_mut`) or null for an operand the
     // table never touches (its bound is 0). The kernel reads the table within
     // its words and each operand within the bounds the table builder proved
-    // per item, which `cuda_move_launch` checked against the operand lengths;
+    // per item, which `cuda_move_launch` checked against the operand lengths
+    // (for a Recouple item: every source tree it reads and its whole row of
+    // the coefficients; its rank is at most `RECOUPLE_MAX_RANK`, the length of
+    // the kernel's per-thread index array, also proven by the builder);
     // it writes only the destination and workspace source. No element is
     // written by two threads: within one item by the injectivity the
     // builder proves, across items by the caller's obligation on

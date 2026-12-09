@@ -682,8 +682,9 @@ fn the_move_kernel_module_is_loaded_once_per_engine() {
             coefficient: None,
             theta_bits: None,
             conjugate: false,
+            sources: None,
         };
-        let host = crate::CudaMoveTableHost::build([&[item], &[]]).unwrap();
+        let host = crate::CudaMoveTableHost::build([&[item], &[]], &[]).unwrap();
         let table = CudaMoveTable::upload(&ctx, &host).unwrap().unwrap();
         let operands = CudaMoveOperands {
             source: &src,

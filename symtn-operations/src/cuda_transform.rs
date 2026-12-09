@@ -12,15 +12,21 @@
 //! A Multi block is the one place where a block pair is not a single move: the
 //! host packs each source layout into a compact column, multiplies the column
 //! block by the transposed recoupling matrix, and scatters the result columns
-//! back out. This executor runs exactly that sequence, but in waves rather than
-//! per block: one launch of symtn's descriptor-table move kernel
-//! ([`cuda_move_launch`]) does every Single move, zero fill and pack of a
-//! replay, one GEMM per recoupling job follows, and a second launch does every
-//! scatter. Every destination element has exactly one writer within a wave
-//! — the structure's compile rejected aliased destination layouts and
-//! duplicate block owners, the recoupling plan lays pack columns out
-//! disjointly, and the table builder proves each item injective — so the
-//! waves need no order beyond the stream's.
+//! back out. This executor runs that block in one of two routes, chosen per
+//! block when the structure is prepared: recoupled inside symtn's
+//! descriptor-table move kernel ([`cuda_move_launch`]), each destination
+//! element summing its source trees with the workspace column removed
+//! (TensorKit's GPU `generic_batched_permute_kernel!`), or packed, multiplied
+//! by one GEMM and scattered when the price of the GEMM route is lower
+//! (TensorKit's `use_buffered_transform` rule, with device prices,
+//! [`symtn_dense::cost::CudaRecoupleCosts`]). One launch does every in-kernel
+//! recoupling, Single move, zero fill and pack of a replay; one GEMM per
+//! buffered block follows, and a second launch does every scatter. Every
+//! destination element has exactly one writer within a wave — the
+//! structure's compile rejected aliased destination layouts and duplicate
+//! block owners, the buffered blocks' pack columns are laid out disjointly,
+//! and the table builder proves each item injective — so the waves need no
+//! order beyond the stream's.
 //!
 //! Reference record for the replayed dataflow: TensorKit
 //! `add_transform!` / `add_transform_kernel!`
@@ -36,6 +42,7 @@ use core::any::TypeId;
 use std::sync::{Arc, Weak};
 
 use symtn_core::{BlockStructure, Placement, TensorStorage};
+use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
     CudaDenseContext, CudaDenseStorage, CudaMoveOperands, CudaMoveTable, CudaMoveTableError,
@@ -227,7 +234,8 @@ impl CudaSingleMemberRegions {
                 message: MEMBER_REPLAY_UNSUPPORTED,
             });
         }
-        let device = compile_device_plan(task)?;
+        // Multi blocks were refused above, so no recoupling route is priced.
+        let device = compile_device_plan(task, |_, _, _| true)?;
         for entry in &device.moves {
             if scaled_coefficient(task, entry, destination_scales)? == 0.0 {
                 return Err(OperationError::UnsupportedDeviceTreeTransform {
@@ -284,7 +292,8 @@ impl CudaSingleMemberRegions {
             dst_member_len,
             src_member_len,
         )?;
-        let device = compile_device_plan(task)?;
+        // `admit_scaled` refused every Multi block.
+        let device = compile_device_plan(task, |_, _, _| true)?;
         let source = MemberAxis {
             members,
             member_len: src_member_len,
@@ -549,6 +558,51 @@ fn lower_zero(
     let region = lower_region(&entry.dims, &entry.strides, entry.offset, axis)?;
     validate_destination(&region)?;
     Ok(region)
+}
+
+/// The recoupling route prices of payload `D` on the context's device: the
+/// sm_80 constants, which other device classes use too until measured
+/// ([`CudaRecoupleCosts::SM80`]). Prices are read when a structure is
+/// prepared and fixed with it: they depend only on the dtype and the device,
+/// both already in its key.
+fn recouple_costs<D: CudaScalar>(ctx: &mut CudaDenseContext) -> CudaRecoupleCosts {
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(costs) = recouple_costs_override(ctx.engine_mut()) {
+        return costs;
+    }
+    #[cfg(not(any(test, feature = "testing")))]
+    let _ = ctx;
+    CudaRecoupleCosts::SM80[D::OPERAND_SLOT]
+}
+
+/// Prices an engine uses in place of [`CudaRecoupleCosts::SM80`].
+#[cfg(any(test, feature = "testing"))]
+struct RecoupleCostsOverride(CudaRecoupleCosts);
+
+#[cfg(any(test, feature = "testing"))]
+fn recouple_costs_override(engine: &mut dyn symtn_dense::Engine) -> Option<CudaRecoupleCosts> {
+    let kept = symtn_dense::engine_slot::checkout::<RecoupleCostsOverride>(engine)?;
+    let costs = kept.0;
+    symtn_dense::engine_slot::checkin(engine, kept, |_| 0);
+    Some(costs)
+}
+
+/// Makes structures that `engine` prepares from now on price their
+/// recoupling routes with `costs` (`None`: the device's own constants), so a
+/// test or a measurement can force every block direct, every block buffered,
+/// or a chosen mix. A structure the engine already prepared keeps its
+/// routes; use a fresh engine. The override lives in the engine's extension
+/// store, so clearing that store (`scratch::trim`) removes it.
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)]
+pub fn set_cuda_recouple_costs(
+    engine: &mut dyn symtn_dense::Engine,
+    costs: Option<CudaRecoupleCosts>,
+) {
+    let _ = symtn_dense::engine_slot::checkout::<RecoupleCostsOverride>(engine);
+    if let Some(costs) = costs {
+        symtn_dense::engine_slot::checkin(engine, RecoupleCostsOverride(costs), |_| 0);
+    }
 }
 
 fn region_beta<D: CudaScalar>(beta: D) -> CudaRegionBeta<D> {
@@ -829,9 +883,10 @@ impl CudaTreeTransformExecutor {
     ///
     /// Semantics are the host executor's, for the same structure: each Single
     /// block writes `coefficient * [conj] src_block` into its destination
-    /// layout, each Multi block packs its source layouts into compact columns,
-    /// multiplies them by the transposed recoupling matrix and scatters the
-    /// result columns into its destination layouts, and `Overwrite`
+    /// layout, each Multi block writes `Σ_j U[i, j] · [conj] src_j` into its
+    /// destination layout `i` (recoupled in the kernel, or packed into compact
+    /// columns, multiplied by the transposed recoupling matrix and scattered,
+    /// as its route prices), and `Overwrite`
     /// additionally zeroes every inactive destination layout. The source
     /// conjugation baked into the structure (`storage_conjugate`) is honoured
     /// as a flag on the read, never as a materialized buffer.
@@ -841,9 +896,9 @@ impl CudaTreeTransformExecutor {
     /// `alpha` is the caller's scale on the transformed source, the host's own
     /// `alpha` argument (`dst = alpha * T(src)` under [`Overwrite`], plus
     /// `beta * dst` under [`Axpby(beta)`]). It reaches exactly where the host applies
-    /// it: every Single-block move and every Multi-block *scatter*, never the
-    /// pack columns and never the recoupling GEMM, which the host runs with
-    /// `1`. The inactive destination layouts ignore it, as they do on the
+    /// it: every Single-block move and every Multi-block *scatter* (the
+    /// recoupled sum, on the in-kernel route), never the pack columns, the
+    /// recoupling GEMM or a recoupling product, which the host runs with `1`. The inactive destination layouts ignore it, as they do on the
     /// host: they become `beta * dst` (zeros for `beta = 0`, so [`Overwrite`]
     /// still cleans a poisoned destination, and nothing for `beta = 1`).
     ///
@@ -874,7 +929,12 @@ impl CudaTreeTransformExecutor {
     ///
     /// - `Axpby` with `beta` other than 0 and 1 rounds as `beta * dst + y`,
     ///   which a vectorized host kernel may round differently;
-    /// - the recoupling GEMM's summation order is the vendor GEMM's;
+    /// - a recoupled sum's order is the vendor GEMM's on the buffered route
+    ///   and the source-tree order on the in-kernel route, either of which
+    ///   may differ from the host's GEMM; the in-kernel sum multiplies by
+    ///   `U` as the payload scalar `(u, 0)`, as both GEMMs do, so every route
+    ///   treats non-finite data alike (zero entries of `U` are multiplied,
+    ///   never skipped);
     /// - a zero scale writes `+0` under `Overwrite` and leaves a `-0` under
     ///   `Axpby(1)`, where the host writes `0 * α′` and `dst + 0 * α′`: only
     ///   the sign of a zero may differ.
@@ -895,11 +955,20 @@ impl CudaTreeTransformExecutor {
     /// # Cost
     ///
     /// One launch of symtn's move kernel ([`cuda_move_launch`]) for every
-    /// Single block, inactive destination layout and pack column together,
-    /// then one GEMM per recoupling job (`cuda_matmul_region_into`; Tenferro
-    /// allocates its scratch internally), then one launch for every scatter
-    /// column — a structure without Multi blocks is one launch. A zero
-    /// `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
+    /// in-kernel recoupling, Single block, inactive destination layout and
+    /// pack column together, then one GEMM per buffered recoupling block
+    /// (`cuda_matmul_region_into`; Tenferro allocates its scratch
+    /// internally), then one launch for every scatter column — a structure
+    /// without buffered blocks is one launch. A zero `alpha` skips the GEMMs,
+    /// and under `Axpby(1)` submits nothing.
+    ///
+    /// A Multi block of `rows` destination and `cols` source trees of `n`
+    /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]
+    /// prices the GEMM route below the in-kernel one, and always when its
+    /// trees need more than [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
+    /// prices are sm_80 (A100) constants, which other device classes use too
+    /// until they are measured; they decide speed and summation order only,
+    /// and are fixed with the prepared structure.
     ///
     /// Transfers and allocations below are those [`symtn_dense::cuda_transfer_stats`]
     /// sees. The first replay of a structure on a context, dtype and θ list
@@ -908,7 +977,8 @@ impl CudaTreeTransformExecutor {
     /// on a context and dtype also uploads its coefficient vector, which
     /// every θ list of the structure shares. Every replay grows the transform
     /// workspace to at least `Σ_b element_count_b × (src_count_b +
-    /// dst_count_b)` elements if it is shorter: on the first replay, and
+    /// dst_count_b)` elements over the buffered blocks `b` (none when every
+    /// block is recoupled in the kernel) if it is shorter: on the first replay, and
     /// again after the workspace was dropped or replaced while the structure
     /// stayed prepared. After that, replays of the same structure transfer
     /// nothing and allocate no device buffer, as long as the executor and
@@ -965,10 +1035,10 @@ impl CudaTreeTransformExecutor {
     /// and the host folds into the same moves
     /// (`tree_transform_structure_overwrite_with_structural_recoupling_raw`).
     ///
-    /// The θ reaches only the Single move or Multi scatter that writes block
-    /// `b`, whose caller scale becomes `alpha.scale_by_coefficient(θ_b)` as on
-    /// the host. Packs, the recoupling GEMM and the inactive-layout zero fills
-    /// stay unscaled, so the write pass also applies the twist: one pass fewer
+    /// The θ reaches only the Single move, Multi scatter or in-kernel
+    /// recoupling that writes block `b`, whose caller scale becomes
+    /// `alpha.scale_by_coefficient(θ_b)` as on the host. Packs, the
+    /// recoupling GEMM and the inactive-layout zero fills stay unscaled, so the write pass also applies the twist: one pass fewer
     /// than TensorKit. A Multi block's GEMM is shared by its destination
     /// layouts, and scaling each scatter by its own θ is exact either way; the
     /// contraction compiler additionally asserts θ is uniform per Multi
@@ -1228,7 +1298,10 @@ impl CudaTreeTransformExecutor {
         // destination-writability, the recoupling plan's agreement with its
         // blocks, the table's encoding limits and pack-column disjointness,
         // and the workspace size arithmetic.
-        let plan = compile_device_plan(task)?;
+        let costs = recouple_costs::<D>(ctx);
+        let plan = compile_device_plan(task, |rows, cols, n| {
+            costs.buffered(rows, cols, n, core::mem::size_of::<D>())
+        })?;
         task.validate_workspace_requirements::<D>()?;
         validate_plan_layouts(&plan)?;
         // A Single block's coefficient index is a Single scalar's, and the
@@ -1254,7 +1327,8 @@ impl CudaTreeTransformExecutor {
                     .map(|index| key.scales[index].1[0])
             },
         );
-        let host = CudaMoveTableHost::build([&waves[0], &waves[1]]).map_err(table_error)?;
+        let host = CudaMoveTableHost::build([&waves[0], &waves[1]], &plan.direct_sources)
+            .map_err(table_error)?;
         let recouplings = plan
             .recouplings
             .iter()
@@ -1392,6 +1466,23 @@ fn validate_plan_layouts(plan: &DeviceTransformPlan) -> Result<(), OperationErro
         .flat_map(|recoupling| recoupling.packs.iter().chain(&recoupling.scatters));
     for entry in plan.moves.iter().chain(columns) {
         lower_move(entry, MoveCoefficient::One, None, None)?;
+    }
+    // In-kernel recoupling: each destination tree is written and each source
+    // tree read over the block's radix.
+    for block in &plan.direct {
+        for (offset, strides) in &block.destinations {
+            validate_destination(&lower_region(&block.dims, strides, *offset, None)?)?;
+        }
+        let sources = &plan.direct_sources[block.sources];
+        let rank = block.dims.len();
+        for (j, &offset) in sources.offsets.iter().enumerate() {
+            lower_region(
+                &block.dims,
+                &sources.strides[j * rank..(j + 1) * rank],
+                offset,
+                None,
+            )?;
+        }
     }
     for zero in &plan.zeros {
         lower_zero(zero, None)?;

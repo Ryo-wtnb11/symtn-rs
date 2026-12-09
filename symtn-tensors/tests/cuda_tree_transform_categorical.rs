@@ -204,8 +204,8 @@ fn stats_delta(before: CudaTransferStats, after: CudaTransferStats) -> CudaTrans
 fn a_warm_provider_structure_replay_transfers_nothing() {
     // What: the zero-transfer warm-replay contract holds for a structure the
     // categorical layer compiled, not only for hand-written fixtures — the
-    // uploaded coefficient payload and the pack/scatter workspace are the whole
-    // per-structure device state.
+    // uploaded coefficient payload, the move table and any pack/scatter
+    // workspace are the whole per-structure device state.
     let mut ctx_engine = engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
@@ -234,10 +234,6 @@ fn a_warm_provider_structure_replay_transfers_nothing() {
     replay(&mut ctx, &mut executor, &mut device_dst);
     let cold = cuda_transfer_stats();
     let cold_workspace = executor.workspace_device_bytes();
-    assert!(
-        cold_workspace > 0,
-        "a recoupling structure needs a workspace"
-    );
     replay(&mut ctx, &mut executor, &mut device_dst);
     let warm = stats_delta(cold, cuda_transfer_stats());
 
@@ -249,7 +245,7 @@ fn a_warm_provider_structure_replay_transfers_nothing() {
         cold_workspace,
         "warm replay grew the workspace"
     );
-    assert!(warm.gemm_calls > 0, "warm replay submitted nothing");
+    assert!(warm.move_launches > 0, "warm replay submitted nothing");
     assert_close(
         &device_dst.download(&ctx).unwrap(),
         &expected(&fixture, &source, &destination, true),

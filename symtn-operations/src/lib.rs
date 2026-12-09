@@ -62,6 +62,8 @@ mod tree_profile;
 pub use axis::*;
 #[doc(hidden)]
 pub use checked_block_layout::CheckedBlockLayout;
+#[cfg(all(feature = "cuda", any(test, feature = "testing")))]
+pub use cuda_transform::set_cuda_recouple_costs;
 #[cfg(feature = "cuda")]
 pub use cuda_transform::{
     CudaTransformWorkspace, CudaTreeTransformDestination, CudaTreeTransformExecutor,

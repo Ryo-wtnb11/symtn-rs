@@ -792,7 +792,9 @@ in milliseconds; unset, the compiled kernels live only in memory.
 
 symtn launches one kernel of its own: the descriptor-table move kernel that
 replays a tree transform in one launch per wave (Single moves, inactive-layout
-fills and recoupling packs, then recoupling scatters after the GEMMs). It is
+fills and recoupling blocks, each recoupled in the kernel or, where a GEMM is
+priced cheaper, packed for it; then the GEMMs' scatters, when any block took
+that route). It is
 CUDA C++ compiled with NVRTC once per process and device architecture (about
 0.8 s on an A100; tenferro's artifact cache serves only tenferro's own
 kernels) and loaded once per engine into tenferro's vendor-resource store
