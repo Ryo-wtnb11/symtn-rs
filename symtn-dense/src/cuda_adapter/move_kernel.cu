@@ -1,0 +1,213 @@
+// symtn descriptor-table move kernel: one launch replays one wave of a
+// `CudaMoveTableHost` (symtn-dense/src/cuda_move_table.rs documents the
+// encoding). Compiled by NVRTC with --fmad=false and no fast math, so every
+// operation is the IEEE operation the Host's Rust code performs, in its order.
+typedef long long i64;
+template <typename R> struct Cx { R re, im; };
+
+__device__ inline float  re_of(float x)  { return x; }
+__device__ inline double re_of(double x) { return x; }
+template <typename R> __device__ inline R re_of(Cx<R> x) { return x.re; }
+
+// θ is stored as the bit pattern of the payload's real lane.
+template <typename R> __device__ inline R theta_of(i64 bits);
+template <> __device__ inline float theta_of<float>(i64 bits) {
+  return __int_as_float((int)(bits & 0xffffffffLL));
+}
+template <> __device__ inline double theta_of<double>(i64 bits) {
+  return __longlong_as_double(bits);
+}
+
+// A real-lane scale is componentwise, as num_complex's `Complex * T`.
+__device__ inline float  scl(float x, float c)   { return x * c; }
+__device__ inline double scl(double x, double c) { return x * c; }
+template <typename R> __device__ inline Cx<R> scl(Cx<R> x, R c) { return {x.re * c, x.im * c}; }
+
+__device__ inline float  mul(float a, float b)   { return a * b; }
+__device__ inline double mul(double a, double b) { return a * b; }
+template <typename R> __device__ inline Cx<R> mul(Cx<R> a, Cx<R> b) {
+  return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re};
+}
+
+__device__ inline float  add(float a, float b)   { return a + b; }
+__device__ inline double add(double a, double b) { return a + b; }
+template <typename R> __device__ inline Cx<R> add(Cx<R> a, Cx<R> b) { return {a.re + b.re, a.im + b.im}; }
+
+__device__ inline float  cj(float x)  { return x; }
+__device__ inline double cj(double x) { return x; }
+template <typename R> __device__ inline Cx<R> cj(Cx<R> x) { return {x.re, -x.im}; }
+
+__device__ inline bool is_one(float x)  { return x == 1.0f; }
+__device__ inline bool is_one(double x) { return x == 1.0; }
+template <typename R> __device__ inline bool is_one(Cx<R> x) { return x.re == (R)1 && x.im == (R)0; }
+
+enum : int { K_MOVE = 0, K_ZERO = 1, K_PACK = 2, K_SCATTER = 3 };
+enum : int { F_COEF_UNIT = 1, F_HAS_THETA = 2, F_TRANSPOSE = 4, F_CONJ = 8 };
+enum : int { H_ITEMS = 2, H_PREFIX = 3, H_GEOM = 4, H_SEGS = 5, H_TPREFIX = 6 };
+enum : int { BETA_OVERWRITE = 0, BETA_ACCUMULATE = 1, BETA_SCALE = 2 };
+
+// Field order and types match `MoveArgs<D>` in move_kernel.rs (repr(C)).
+template <typename T> struct Args {
+  const T* src; T* dst; T* ws_src; const T* ws_dst; const T* coef; const i64* table;
+  i64 seg_base; i64 seg_count;
+  T alpha; T beta;
+  int beta_mode; int alpha_zero;
+};
+
+__device__ inline int kind_of(const i64* it)  { return (int)(it[0] & 0xff); }
+__device__ inline int rank_of(const i64* it)  { return (int)((it[0] >> 8) & 0xff); }
+__device__ inline int flags_of(const i64* it) { return (int)((it[0] >> 24) & 0xff); }
+
+// The Host's TransformScale: α' = α·θ; α' == 1 ? x·c : (α'·c)·x, c real-lane.
+template <typename T, typename R>
+__device__ inline T scaled(const Args<T>& a, const i64* it, T x) {
+  int flags = flags_of(it);
+  T al = a.alpha;
+  if (flags & F_HAS_THETA) al = scl(al, theta_of<R>(it[6]));
+  bool unit = (flags & F_COEF_UNIT) != 0;
+  R c = unit ? (R)1 : re_of(a.coef[it[5]]);
+  if (is_one(al)) return unit ? x : scl(x, c);
+  return mul(scl(al, c), x);
+}
+
+template <typename T> __device__ inline void put(const Args<T>& a, T* d, T y) {
+  if (a.beta_mode == BETA_OVERWRITE) *d = y;
+  else if (a.beta_mode == BETA_ACCUMULATE) *d = add(*d, y);
+  else *d = add(mul(a.beta, *d), y);
+}
+
+// β·dst: zeros under overwrite (the destination is never read), nothing under
+// accumulate.
+template <typename T> __device__ inline void put_zero(const Args<T>& a, T* d) {
+  if (a.beta_mode == BETA_OVERWRITE) *d = T{};
+  else if (a.beta_mode == BETA_SCALE) *d = mul(a.beta, *d);
+}
+
+template <typename T> __device__ inline const T* read_base(const Args<T>& a, int kind) {
+  return kind == K_SCATTER ? a.ws_dst : a.src;
+}
+
+template <typename T> __device__ inline T* write_base(const Args<T>& a, int kind) {
+  return kind == K_PACK ? a.ws_src : a.dst;
+}
+
+// One element of item `it` at destination position dp and source position sp.
+template <typename T, typename R>
+__device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) {
+  int kind = kind_of(it);
+  if (kind == K_PACK) {
+    if (a.alpha_zero) return;
+    T x = a.src[sp];
+    a.ws_src[dp] = (flags_of(it) & F_CONJ) ? cj(x) : x;
+    return;
+  }
+  if (kind == K_ZERO || a.alpha_zero) { put_zero(a, a.dst + dp); return; }
+  T x = read_base(a, kind)[sp];
+  if (flags_of(it) & F_CONJ) x = cj(x);
+  put(a, a.dst + dp, scaled<T, R>(a, it, x));
+}
+
+// A 32×32 sub-tile of an item whose destination-fast axis is 0 and
+// source-fast axis is 1: read along axis 1 into shared memory, write along
+// axis 0, so both global sides coalesce.
+template <typename T, typename R>
+__device__ void transpose_tile(const Args<T>& a, const i64* it, const i64* geom, i64 t) {
+  __shared__ T sh[32][33];
+  int kind = kind_of(it), rank = rank_of(it), flags = flags_of(it);
+  const i64* gm = geom + it[4];
+  i64 d0 = gm[0], d1 = gm[1];
+  i64 nt0 = (d0 + 31) / 32, nt1 = (d1 + 31) / 32;
+  i64 t0 = t % nt0; t /= nt0;
+  i64 t1 = t % nt1; t /= nt1;
+  i64 dp = it[2], sp = it[3];
+  for (int r = 2; r < rank; ++r) {
+    i64 i = t % gm[r]; t /= gm[r];
+    dp += i * gm[rank + r]; sp += i * gm[2 * rank + r];
+  }
+  i64 ds0 = gm[rank], ds1 = gm[rank + 1], ss0 = gm[2 * rank], ss1 = gm[2 * rank + 1];
+  int tx = threadIdx.x & 31, ty = threadIdx.x >> 5;
+  if (a.alpha_zero) {  // block-uniform: no source read, no barrier
+    if (kind == K_PACK) return;
+    for (int e = 0; e < 4; ++e) {
+      int l1 = ty + 8 * e; i64 i0 = t0 * 32 + tx, i1 = t1 * 32 + l1;
+      if (i0 < d0 && i1 < d1) put_zero(a, a.dst + dp + i0 * ds0 + i1 * ds1);
+    }
+    return;
+  }
+  const T* src = read_base(a, kind);
+  for (int e = 0; e < 4; ++e) {
+    int l0 = ty + 8 * e; i64 i0 = t0 * 32 + l0, i1 = t1 * 32 + tx;
+    if (i0 < d0 && i1 < d1) {
+      T x = src[sp + i0 * ss0 + i1 * ss1];
+      sh[l0][tx] = (flags & F_CONJ) ? cj(x) : x;
+    }
+  }
+  __syncthreads();
+  T* dst = write_base(a, kind);
+  for (int e = 0; e < 4; ++e) {
+    int l1 = ty + 8 * e; i64 i0 = t0 * 32 + tx, i1 = t1 * 32 + l1;
+    if (i0 < d0 && i1 < d1) {
+      T* d = dst + dp + i0 * ds0 + i1 * ds1;
+      if (kind == K_PACK) *d = sh[tx][l1];
+      else put(a, d, scaled<T, R>(a, it, sh[tx][l1]));
+    }
+  }
+}
+
+// The last item in [lo, hi) whose prefix is at or before g (prefix[lo] <= g).
+__device__ inline unsigned last_at_or_before(const i64* prefix, unsigned lo, unsigned hi, i64 g) {
+  unsigned r = hi - 1;
+  while (lo < r) { unsigned mid = (lo + r + 1) / 2; if (prefix[mid] <= g) lo = mid; else r = mid - 1; }
+  return lo;
+}
+
+template <typename T, typename R>
+__device__ void move_tile(const Args<T>& a) {
+  const i64* h = a.table;
+  const i64* items = h + h[H_ITEMS];
+  const i64* prefix = h + h[H_PREFIX];
+  const i64* geom = h + h[H_GEOM];
+  const i64* segs = h + h[H_SEGS];
+  const i64* tprefix = h + h[H_TPREFIX];
+  // This block's tile, as a global tile index; its segment is the last one
+  // of the wave starting at or before it.
+  i64 t = tprefix[a.seg_base] + (i64)blockIdx.x;
+  i64 lo = a.seg_base, hi = a.seg_base + a.seg_count - 1;
+  while (lo < hi) { i64 mid = (lo + hi + 1) / 2; if (tprefix[mid] <= t) lo = mid; else hi = mid - 1; }
+  i64 local = t - tprefix[lo];
+  unsigned ib = (unsigned)(segs[lo] & 0xffffffffLL);
+  unsigned ie = (unsigned)((unsigned long long)segs[lo] >> 32);
+  if (ie - ib == 1 && (flags_of(items + 8 * (i64)ib) & F_TRANSPOSE)) {
+    transpose_tile<T, R>(a, items + 8 * (i64)ib, geom, local);
+    return;
+  }
+  i64 gbase = prefix[ib] + 1024 * local, gend = prefix[ie];
+  // The tile's own items, found once per block: the run may hold thousands
+  // of items, a tile only those overlapping its 1024 elements.
+  __shared__ unsigned tile_first, tile_past;
+  if (threadIdx.x == 0) {
+    i64 last = (gbase + 1024 < gend ? gbase + 1024 : gend) - 1;
+    tile_first = last_at_or_before(prefix, ib, ie, gbase);
+    tile_past = last_at_or_before(prefix, tile_first, ie, last) + 1;
+  }
+  __syncthreads();
+  for (int e = 0; e < 4; ++e) {
+    i64 g = gbase + threadIdx.x + 256 * e;
+    if (g >= gend) break;
+    unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
+    const i64* it = items + 8 * (i64)l;
+    int rank = rank_of(it);
+    const i64* gm = geom + it[4];
+    i64 k = g - prefix[l], dp = it[2], sp = it[3];
+    for (int r2 = 0; r2 < rank; ++r2) {
+      i64 i = k % gm[r2]; k /= gm[r2];
+      dp += i * gm[rank + r2]; sp += i * gm[2 * rank + r2];
+    }
+    element<T, R>(a, it, dp, sp);
+  }
+}
+
+extern "C" __global__ void __launch_bounds__(256) symtn_move_f32(Args<float> a) { move_tile<float, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_f64(Args<double> a) { move_tile<double, double>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_c32(Args<Cx<float>> a) { move_tile<Cx<float>, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_move_c64(Args<Cx<double>> a) { move_tile<Cx<double>, double>(a); }

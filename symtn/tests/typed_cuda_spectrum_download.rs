@@ -35,6 +35,7 @@ fn delta(before: CudaTransferStats) -> CudaTransferStats {
         d2h_calls: after.d2h_calls - before.d2h_calls,
         d2h_bytes: after.d2h_bytes - before.d2h_bytes,
         gauge_ops: after.gauge_ops - before.gauge_ops,
+        move_launches: after.move_launches - before.move_launches,
         ..CudaTransferStats::default()
     }
 }

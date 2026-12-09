@@ -1,7 +1,7 @@
 //! Host-side planning for device tree-transform replay: the region triples a
 //! Single block lowers to, the pack → GEMM → scatter lowering of a Multi
-//! (recoupling) block, the distinct cuTENSOR plan signatures a structure
-//! submits, and the keyed cache that owns one uploaded coefficient vector per
+//! (recoupling) block, the move-kernel items both lower to, and the keyed
+//! cache that owns one uploaded coefficient vector and move table per
 //! structure.
 //!
 //! Pure metadata and bookkeeping: no device, no backend and no tenferro type
@@ -13,7 +13,7 @@
 use core::any::TypeId;
 use std::sync::Weak;
 
-use symtn_dense::DenseGemmBatchJob;
+use symtn_dense::{CudaMoveItem, CudaMoveKind, DenseGemmBatchJob};
 
 use crate::task_view::TreeTransformTaskView;
 use crate::{OperationError, TreeTransformBlock};
@@ -313,6 +313,97 @@ fn column_move<C: Copy>(
     }))
 }
 
+/// How a Single block's structural coefficient acts in the payload dtype.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SingleCoefficient {
+    /// Zero in the payload dtype: the block becomes `β·dst` without reading
+    /// its source, as the Host's `scale(x, 0)`.
+    Zero,
+    /// Exactly one in the payload dtype: the Host's bit-exact unscaled copy.
+    Unit,
+    /// Any other value, read from the uploaded coefficient payload.
+    Scaled,
+}
+
+/// The move-kernel items of `plan`, in two waves: every Single move, zero
+/// fill and recoupling pack first, then every recoupling scatter, which must
+/// wait for the recoupling GEMMs between the waves.
+///
+/// `single` classifies a Single block's coefficient (by its payload index)
+/// in the payload dtype; `theta` gives the real-lane bits of θ for the
+/// destination block at an offset, if the caller scales it. Packs copy
+/// unscaled, as the Host packs; scatters carry the caller scale and θ, as
+/// the Host scatters; the storage conjugation rides the source read of
+/// every Single move and pack, never a scatter (the pack already applied it).
+pub(crate) fn move_waves(
+    plan: &DeviceTransformPlan,
+    conjugate: bool,
+    single: impl Fn(usize) -> SingleCoefficient,
+    theta: impl Fn(usize) -> Option<u64>,
+) -> [Vec<CudaMoveItem>; 2] {
+    let item = |spec: &DeviceMoveSpec, kind, coefficient, theta_bits, conjugate| CudaMoveItem {
+        kind,
+        dims: spec.dims.clone(),
+        dst_strides: spec.dst_strides.clone(),
+        src_strides: spec.src_strides.clone(),
+        dst_offset: spec.dst_offset,
+        src_offset: spec.src_offset,
+        coefficient,
+        theta_bits,
+        conjugate,
+    };
+    let mut first = Vec::with_capacity(plan.moves.len() + plan.zeros.len());
+    for spec in &plan.moves {
+        let class = spec.coefficient.map_or(SingleCoefficient::Unit, &single);
+        first.push(match class {
+            SingleCoefficient::Zero => item(spec, CudaMoveKind::Zero, None, None, false),
+            SingleCoefficient::Unit => item(
+                spec,
+                CudaMoveKind::Move,
+                None,
+                theta(spec.dst_offset),
+                conjugate,
+            ),
+            SingleCoefficient::Scaled => item(
+                spec,
+                CudaMoveKind::Move,
+                spec.coefficient,
+                theta(spec.dst_offset),
+                conjugate,
+            ),
+        });
+    }
+    for zero in &plan.zeros {
+        first.push(CudaMoveItem {
+            kind: CudaMoveKind::Zero,
+            dims: zero.dims.clone(),
+            dst_strides: zero.strides.clone(),
+            src_strides: vec![0; zero.dims.len()],
+            dst_offset: zero.offset,
+            src_offset: 0,
+            coefficient: None,
+            theta_bits: None,
+            conjugate: false,
+        });
+    }
+    let mut second = Vec::new();
+    for recoupling in &plan.recouplings {
+        for pack in &recoupling.packs {
+            first.push(item(pack, CudaMoveKind::Pack, None, None, conjugate));
+        }
+        for scatter in &recoupling.scatters {
+            second.push(item(
+                scatter,
+                CudaMoveKind::Scatter,
+                None,
+                theta(scatter.dst_offset),
+                false,
+            ));
+        }
+    }
+    [first, second]
+}
+
 /// Identity of device state prepared for one completed structure.
 ///
 /// The `Weak` is the replay core's identity marker, shared by every handle
@@ -321,15 +412,26 @@ fn column_move<C: Copy>(
 /// evicted from the completed-transformer cache and dropped by every holder
 /// is unreachable rather than stale: the key can never match a different
 /// core, and the dead entry is purged on the next miss.
+///
+/// `scales` is the θ list of the replay, as `(destination block offset,
+/// payload bit pattern of θ)`: θ is baked into the move table per item, so
+/// replays with different θ lists are different entries. The plain transform
+/// has an empty list.
 #[derive(Clone, Debug)]
 pub(crate) struct StructureKey {
     pub(crate) structure: Weak<()>,
     pub(crate) scalar: TypeId,
     pub(crate) context: u64,
+    pub(crate) scales: Vec<(usize, [u64; 2])>,
 }
 
 impl StructureKey {
     fn matches(&self, other: &Self) -> bool {
+        self.matches_unscaled(other) && self.scales == other.scales
+    }
+
+    /// Equal structure, dtype and context, whatever the θ lists.
+    pub(crate) fn matches_unscaled(&self, other: &Self) -> bool {
         self.scalar == other.scalar
             && self.context == other.context
             && Weak::ptr_eq(&self.structure, &other.structure)
@@ -339,6 +441,7 @@ impl StructureKey {
 struct CacheEntry<V> {
     key: StructureKey,
     bytes: usize,
+    own_bytes: usize,
     host_bytes: usize,
     value: V,
 }
@@ -367,6 +470,12 @@ pub(crate) trait SharedPayload {
     /// recorded once at insertion. Reported, never budgeted: the budget bounds
     /// device bytes.
     fn host_bytes(&self) -> usize {
+        0
+    }
+
+    /// Device bytes the value holds alone (its move table), recorded once at
+    /// insertion and always charged to its own entry.
+    fn own_device_bytes(&self) -> usize {
         0
     }
 }
@@ -427,7 +536,14 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
     /// exists — and is the shape to reach for if the cap ever grows enough for
     /// the scan to matter.
     pub(crate) fn position(&self, key: &StructureKey) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.key.matches(key))
+        self.position_by(|stored| stored.matches(key))
+    }
+
+    /// The first entry whose key satisfies `matches`, without changing the
+    /// recency order: a lookup that compares a borrowed θ list in place
+    /// rather than building a key for it.
+    pub(crate) fn position_by(&self, matches: impl Fn(&StructureKey) -> bool) -> Option<usize> {
+        self.entries.iter().position(|entry| matches(&entry.key))
     }
 
     /// The entry at `index`, without changing the recency order.
@@ -469,6 +585,7 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
     fn remove(&mut self, index: usize) {
         let removed = self.entries.remove(index);
         self.host_bytes = self.host_bytes.saturating_sub(removed.host_bytes);
+        self.bytes = self.bytes.saturating_sub(removed.own_bytes);
         if removed.bytes == 0 {
             return;
         }
@@ -485,8 +602,8 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
 
     /// Inserts `value` as most-recently-used, evicting least-recently-used
     /// entries while the cache is over budget. `bytes` is the size of the
-    /// value's device state, charged unless another entry already holds the
-    /// same payload.
+    /// value's shared payload, charged unless another entry already holds the
+    /// same payload; [`SharedPayload::own_device_bytes`] is always charged.
     ///
     /// The new entry is never evicted, even when it alone exceeds the budget:
     /// the budget bounds *reuse*, and refusing to keep the structure currently
@@ -501,13 +618,15 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
                 .any(|entry| entry.value.shared_payload() == payload);
         let bytes = if held { 0 } else { bytes };
         let host_bytes = value.host_bytes();
+        let own_bytes = value.own_device_bytes();
         self.entries.push(CacheEntry {
             key,
             bytes,
+            own_bytes,
             host_bytes,
             value,
         });
-        self.bytes = self.bytes.saturating_add(bytes);
+        self.bytes = self.bytes.saturating_add(bytes).saturating_add(own_bytes);
         self.host_bytes = self.host_bytes.saturating_add(host_bytes);
         while (self.bytes > self.budget_bytes || self.entries.len() > self.max_entries)
             && self.entries.len() > 1

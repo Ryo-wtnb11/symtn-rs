@@ -790,8 +790,17 @@ opening one per task. Setting `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
 the compiled kernels in `<dir>`, so later engines and processes read them back
 in milliseconds; unset, the compiled kernels live only in memory.
 
-Device execution scratch — a tree transform's uploaded coefficient vectors and
-pack/scatter workspaces, a contraction's operand scratch, the region
+symtn launches one kernel of its own: the descriptor-table move kernel that
+replays a tree transform in one launch per wave (Single moves, inactive-layout
+fills and recoupling packs, then recoupling scatters after the GEMMs). It is
+CUDA C++ compiled with NVRTC once per process and device architecture (about
+0.8 s on an A100; tenferro's artifact cache serves only tenferro's own
+kernels) and loaded once per engine into tenferro's vendor-resource store
+(about 0.5 s), on tenferro's stream through its public raw session.
+`CudaDenseContext::warm_up` pays both up front.
+
+Device execution scratch — a tree transform's uploaded coefficient vectors,
+move tables and pack/scatter workspaces, a contraction's operand scratch, the region
 primitive's scalar templates — lives for one eager operation, `*_into`
 included. A prepared plan's workspace keeps its own device buffers and the
 scalar templates of its fills, lending the templates to each call, so a warm

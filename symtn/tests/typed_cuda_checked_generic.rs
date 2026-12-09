@@ -250,6 +250,7 @@ fn device_checked_su3_transforms_match_the_host() {
     transforms::<f64>(cpu, cuda, "SU(3) f64");
     transforms::<Complex64>(cpu, cuda, "SU(3) c64");
     transforms::<f32>(cpu, cuda, "SU(3) f32");
+    transforms::<num_complex::Complex32>(cpu, cuda, "SU(3) c32");
 }
 
 #[test]

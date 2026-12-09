@@ -35,6 +35,7 @@ mod factorization;
 mod finite;
 mod gemm;
 mod hermitian;
+mod move_kernel;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -61,6 +62,7 @@ pub use gemm::{
     cuda_matmul_region_into,
 };
 pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
+pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveTable};
 pub use storage::CudaDenseStorage;
 
 // `context::warm_up` submits an axpby the same way every region call does.
@@ -286,6 +288,7 @@ std::thread_local! {
             copy_calls: 0,
             elementwise_calls: 0,
             gauge_ops: 0,
+            move_launches: 0,
         })
     };
 }
@@ -347,6 +350,7 @@ pub struct CudaTransferStats {
     pub copy_calls: u64,
     pub elementwise_calls: u64,
     pub gauge_ops: u64,
+    pub move_launches: u64,
 }
 /// Reads the calling thread's CUDA boundary observation counters. See
 /// [`CudaTransferStats`].

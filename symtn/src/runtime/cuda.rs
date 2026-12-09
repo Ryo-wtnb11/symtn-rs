@@ -2,7 +2,7 @@ use super::*;
 
 /// Structure-derived device state the caller's CUDA engine keeps between
 /// eager calls: the prepared transform structures (their uploaded coefficient
-/// vectors and device lowering) and the scalar operand templates.
+/// vectors and move tables) and the scalar operand templates.
 ///
 /// It is kept apart from [`CudaEngineScratch`] so each is admitted against the
 /// engine's extension-store limits on its own: an oversized scratch is dropped

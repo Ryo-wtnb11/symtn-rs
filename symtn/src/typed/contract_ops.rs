@@ -278,23 +278,23 @@ where
     /// `required_len * size_of::<D>()` bytes (a device memset, no H2D);
     /// nothing is downloaded. The device execution scratch belongs to
     /// the call on the caller's engine: each call uploads the coefficient
-    /// payload of every transform structure it replays and sizes its operand
+    /// payload and move table of every transform structure it replays and
+    /// sizes its operand
     /// and core-destination scratch with one zeroed allocation per buffer, and
     /// drops them on return. Per
-    /// call the device submits one region move per Single block / pack /
-    /// scatter column, one GEMM per recoupling job and per coupled-sector
-    /// job, one zero fill per inactive layout of each transform in overwrite
-    /// mode, and one zero fill per core-destination block no GEMM writes (the
-    /// Host clears its whole core destination instead).
+    /// call the device launches symtn's move kernel once per transform
+    /// without recoupling blocks (twice with them: packs, then scatters),
+    /// submits one GEMM per recoupling job and per coupled-sector job, and
+    /// one zero fill per core-destination block no GEMM writes (the Host
+    /// clears its whole core destination instead).
     ///
     /// **Numerics.** Device and Host agree to dtype tolerance, never bitwise:
-    /// the GEMM summation order is cuTENSOR's and a Single-block move rounds as
-    /// `alpha * (c * x)`. Exact zeros may differ in sign (Host `-0.0` where
-    /// the device writes `+0.0`).
+    /// the GEMM summation order is cuTENSOR's. Exact zeros may differ in sign
+    /// (Host `-0.0` where the device writes `+0.0`).
     ///
     /// **Fermionic twist.** The canonical form with a twist uniform per
     /// coupled sector folds it into the GEMM alpha; every other case folds
-    /// `θ_b` into the descriptor alpha of the source-transform move writing
+    /// `θ_b` into the caller scale of the source-transform move writing
     /// core-right block `b`, as the Host folds it into the same move.
     ///
     /// [`Error::PlacementMismatch`] for an operand of another device or
