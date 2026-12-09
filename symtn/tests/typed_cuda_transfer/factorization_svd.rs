@@ -40,8 +40,9 @@ where
 /// The device truncated SVD: compact SVD on the device, one download per
 /// factor, then the Host truncation primitives. It must reproduce the same
 /// composition on Host in the kept bond space and in the kept spectrum, and
-/// reconstruct `u s vh` to dtype tolerance. The device factors keep the raw
-/// cuSOLVER gauge, so `u`/`vh` payloads are never compared bit for bit.
+/// reconstruct `u s vh` to dtype tolerance. The device factors carry the
+/// Host gauge only to rounding (and are basis-dependent in a degenerate
+/// spectrum), so `u`/`vh` payloads are never compared bit for bit.
 fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut dyn symtn::typed::Engine,

@@ -485,8 +485,9 @@ fn assert_c64_svd_matches_host<R>(
     for (actual, expected) in [(&u, &expected.u), (&s, &expected.s), (&vh, &expected.vh)] {
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
-    // `u`/`vh` keep the raw device gauge, so only gauge-invariant quantities
-    // are compared: the spectrum, both orthonormality relations, and `u s vh`.
+    // `u`/`vh` are basis-dependent in a degenerate spectrum, so only
+    // gauge-invariant quantities are compared: the spectrum, both
+    // orthonormality relations, and `u s vh`.
     numerics::assert_slices_close(
         "s",
         s.materialize(engine).unwrap().dense_data().unwrap(),

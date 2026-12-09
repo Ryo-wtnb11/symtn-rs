@@ -376,7 +376,7 @@ where
     /// `u` and `vh` carry the Host gauge: in every column of each sector's
     /// `u`, the first largest-magnitude entry is real and non-negative, and
     /// the matching `vh` row takes the inverse phase. The fix-up runs on the
-    /// device without a download (`symtn_dense::cuda_svd_gauge_phases`):
+    /// device without a download (`symtn_dense::cuda_column_gauge_phases`):
     /// 13 Tenferro ops per route for the phases, then per side a scaling of
     /// the factor before its copy (2 ops), plus one `conj` for a complex left
     /// side. They are
@@ -474,6 +474,12 @@ where
     /// sector's order is not the identity are the columns gathered by a
     /// selector GEMM instead.
     ///
+    /// `v` carries the Host gauge above, fixed on the device without a
+    /// download (`symtn_dense::cuda_column_gauge_phases`): per route, 13
+    /// Tenferro ops for the phases and 2 for the column scaling, plus one
+    /// `conj` for a complex payload, counted in
+    /// `CudaTransferStats::gauge_ops`.
+    ///
     /// A nonfinite entry returns [`Error::Operation`] (an `InvalidArgument`:
     /// `eigh input components must be finite`) as on the Host: after the
     /// endomorphism, stacking and placement admission, before the Hermiticity
@@ -496,7 +502,8 @@ where
     ///   the factor-space plan consume.
     /// - Host to device: the `Σ_c n_c` sorted eigenvalues in one upload,
     ///   copied onto the diagonal of the zeroed `d` with one strided device
-    ///   copy per block, and a packed selector upload only when some
+    ///   copy per block, the gauge's `max_c n_c` `i64` row weights in one
+    ///   upload, and a packed selector upload only when some
     ///   sector's solver order is not ascending (none for cuSOLVER `syevd`).
     ///   `d` and `v` are zeroed device allocations (a memset each, no H2D).
     pub fn eigh_full(

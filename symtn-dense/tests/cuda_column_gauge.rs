@@ -1,19 +1,20 @@
-//! The device SVD gauge phases against hand-computed phases: the
-//! first largest-magnitude entry of each `U` column decides, including exact
-//! magnitude ties, a maximum in the last row, and columns longer than a warp.
+//! The device column gauge phases against hand-computed phases: the
+//! first largest-magnitude entry of each column decides, including exact
+//! magnitude ties, a maximum in the last row, columns longer than a warp,
+//! and a member-stacked `[n, n, members]` factor.
 //!
 //! Run with `cargo test -p symtn-dense --features cuda,cpu-faer --test
-//! integration cuda_svd_gauge:: -- --ignored` on a CUDA host.
+//! integration cuda_column_gauge:: -- --ignored` on a CUDA host.
 
 #![cfg(feature = "cuda")]
 
 use num_complex::Complex64;
 use symtn_dense::{
-    cuda_svd_gauge_phases, cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaScalar,
-    CudaSvdGaugeWeights,
+    cuda_column_gauge_phases, cuda_eigh_region_batched, cuda_transfer_stats, CudaDenseContext,
+    CudaDenseStorage, CudaGaugeWeights, CudaScalar,
 };
 
-/// The phases `cuda_svd_gauge_phases` computes for the column-major
+/// The phases `cuda_column_gauge_phases` computes for the column-major
 /// `rows x k` matrix `u`, read off the diagonal of `scale_right` applied
 /// to the `k x k` identity (`diag(phase)`), and the `gauge_ops` the phases
 /// alone cost.
@@ -23,9 +24,9 @@ fn device_phases<D: CudaScalar + Copy>(u: Vec<D>, rows: usize, k: usize) -> (Vec
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let storage = CudaDenseStorage::upload_members(&ctx, u, rows, k).unwrap();
     // More weights than rows: the prefix-view path of a shorter route.
-    let weights = CudaSvdGaugeWeights::upload(&ctx, rows + 3).unwrap();
+    let weights = CudaGaugeWeights::upload(&ctx, rows + 3).unwrap();
     let before = cuda_transfer_stats().gauge_ops;
-    let phases = cuda_svd_gauge_phases::<D>(&mut ctx, &storage, rows, k, &weights).unwrap();
+    let phases = cuda_column_gauge_phases::<D>(&mut ctx, &storage, &weights).unwrap();
     let ops = cuda_transfer_stats().gauge_ops - before;
     let identity = (0..k * k)
         .map(|index| {
@@ -118,5 +119,44 @@ fn phases_over_more_rows_than_a_warp() {
             (actual - expected).norm() <= 1e-15,
             "{actual} vs {expected}"
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn stacked_factor_gauges_every_member_column() {
+    // The `[n, n, members]` eigenvectors of a batched solve, gauged as one
+    // factor: each column of each member is scaled by the sign of its own
+    // first largest-magnitude entry (exact for `f64`: a scale by +-1), by
+    // the same 13 + 2 ops a single matrix takes.
+    let mut engine =
+        symtn_dense::CudaEngine::open(symtn_dense::CudaDeviceId::from_ordinal(0)).unwrap();
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    let (n, members) = (3, 2);
+    let matrices = [
+        [2.0, -1.0, 0.5, -1.0, 3.0, 0.25, 0.5, 0.25, -1.0],
+        [-4.0, 0.5, 1.0, 0.5, 1.0, -2.0, 1.0, -2.0, 0.5],
+    ];
+    let src = CudaDenseStorage::upload_owned(&ctx, matrices.concat()).unwrap();
+    let (_, raw) = cuda_eigh_region_batched::<f64>(&mut ctx, &src, 0, n, members, n * n).unwrap();
+    let weights = CudaGaugeWeights::upload(&ctx, n).unwrap();
+    let before = cuda_transfer_stats().gauge_ops;
+    let gauged = cuda_column_gauge_phases::<f64>(&mut ctx, &raw, &weights)
+        .and_then(|phases| phases.scale_left::<f64>(&mut ctx, &raw))
+        .unwrap();
+    assert_eq!(cuda_transfer_stats().gauge_ops - before, 15);
+    let (raw, gauged) = (
+        raw.download::<f64>(&ctx).unwrap(),
+        gauged.download::<f64>(&ctx).unwrap(),
+    );
+    for (column, (raw, gauged)) in raw.chunks(n).zip(gauged.chunks(n)).enumerate() {
+        let pivot = raw
+            .iter()
+            .copied()
+            .reduce(|best, x| if best.abs() < x.abs() { x } else { best })
+            .unwrap();
+        let sign = if pivot < 0.0 { -1.0 } else { 1.0 };
+        let expected: Vec<f64> = raw.iter().map(|x| sign * x).collect();
+        assert_eq!(gauged, expected.as_slice(), "column {column}");
     }
 }

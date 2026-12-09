@@ -114,17 +114,20 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         // the O(1)-per-sector Hermiticity verdicts.
         assert!(eigh.d2h_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
         // Exactly the documented uploads: the sorted eigenvalues in one
-        // upload for `d`, whose zero off-diagonal never crosses, and one
-        // rank-0 Hermiticity normalizer per sector entering stage 2 (every
-        // sector: its maximum is nonzero and finite). `host + host†` is
-        // exactly symmetric, so stage 2 decides every sector and no stage-3
-        // normalizer is uploaded; cuSOLVER's order is already the published
-        // ascending one, so no selector is uploaded either.
+        // upload for `d`, whose zero off-diagonal never crosses, the gauge's
+        // row weights (every sector has 3 rows), and one rank-0 Hermiticity
+        // normalizer per sector entering stage 2 (every sector: its maximum
+        // is nonzero and finite). `host + host†` is exactly symmetric, so
+        // stage 2 decides every sector and no stage-3 normalizer is
+        // uploaded; cuSOLVER's order is already the published ascending one,
+        // so no selector is uploaded either.
         assert_eq!(
             (eigh.h2d_calls, eigh.h2d_bytes),
-            (1 + charges as u64, bytes(eigenvalues + charges)),
+            (2 + charges as u64, bytes(eigenvalues + charges + 3)),
             "{charges}: {eigh:?}"
         );
+        // Per real route: 13 phase ops, a broadcast and a mul.
+        assert_eq!(eigh.gauge_ops, 15 * charges as u64, "{charges} sectors");
         let Eigh { d: expected, .. } = hermitian
             .eigh_full(
                 engine,

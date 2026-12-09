@@ -1069,10 +1069,11 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
         );
         assert_block_close::<D>(&case, &h_c.times(v_c), &v_c.times(d_c), terms * terms);
         assert_block_close::<D>(&case, &v_c.adjoint().times(v_c), &Block::identity(n), terms);
-        // Why no gauge check here: device `eigh_full` keeps cuSOLVER's
-        // eigenvector phase for every rule (`typed_cuda_eigh_assembly.rs`),
-        // so the eigenvectors are compared with the Host through each
-        // eigenspace's projector, which no phase or basis choice changes.
+        assert_column_gauge::<D>(&case, v_c);
+        // Each eigenspace is compared with the Host through its projector,
+        // which no phase or basis choice changes; a non-degenerate
+        // eigenvector with a clear pivot also column by column, which pins
+        // the gauge.
         let host_v = block_of(&host_vb, sector);
         let mut start = 0;
         while start < n {
@@ -1103,6 +1104,17 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
                     (g - w).norm() <= bound,
                     "{case}: eigenspace {start}..{end} projector {g} vs Host {w} (> {bound:e})"
                 );
+            }
+            let mut magnitudes: Vec<f64> = (0..n).map(|row| host_v.at(row, start).norm()).collect();
+            magnitudes.sort_by(|a, b| b.total_cmp(a));
+            if end - start == 1 && (n < 2 || magnitudes[0] - magnitudes[1] > bound) {
+                for row in 0..n {
+                    let (g, w) = (v_c.at(row, start), host_v.at(row, start));
+                    assert!(
+                        (g - w).norm() <= bound,
+                        "{case}: eigenvector {start} row {row}: {g} vs Host {w} (> {bound:e})"
+                    );
+                }
             }
             start = end;
         }

@@ -50,9 +50,10 @@ pub use elementwise::{
     CudaRegionCoefficient,
 };
 pub use factorization::{
-    cuda_copy_spectrum_into, cuda_download_batched_spectra, cuda_download_spectra,
-    cuda_eigh_region, cuda_eigh_region_batched, cuda_gather_columns_batched_into, cuda_qr_region,
-    cuda_svd_gauge_phases, cuda_svd_region, CudaSpectrum, CudaSvdGaugeWeights, CudaSvdPhases,
+    cuda_column_gauge_phases, cuda_copy_spectrum_into, cuda_download_batched_spectra,
+    cuda_download_spectra, cuda_eigh_region, cuda_eigh_region_batched,
+    cuda_gather_columns_batched_into, cuda_qr_region, cuda_svd_region, CudaColumnPhases,
+    CudaGaugeWeights, CudaSpectrum,
 };
 pub use finite::cuda_all_finite;
 pub use gemm::{
@@ -325,8 +326,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   copy route of [`cuda_region_axpby`] and every [`cuda_region_zero`].
 /// - `elementwise_calls`: in-place elementwise submissions, the multiply route
 ///   of [`cuda_region_axpby`].
-/// - `gauge_ops`: Tenferro op submissions of the compact-SVD sign/phase
-///   gauge ([`cuda_svd_gauge_phases`] and [`CudaSvdPhases`]).
+/// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
+///   of compact-SVD `U` and Hermitian eigenvectors
+///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).
 ///
 /// The counters are per thread: they count the work this module performs on
 /// the thread that reads them, and never work submitted by another thread. A
