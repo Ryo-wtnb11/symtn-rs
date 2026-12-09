@@ -17,8 +17,10 @@
 //! ([`cuda_move_launch`]) does every Single move, zero fill and pack of a
 //! replay, one GEMM per recoupling job follows, and a second launch does every
 //! scatter. Every destination element has exactly one writer within a wave
-//! (the table builder proves it), so the waves need no order beyond the
-//! stream's.
+//! — the structure's compile rejected aliased destination layouts and
+//! duplicate block owners, the recoupling plan lays pack columns out
+//! disjointly, and the table builder proves each item injective — so the
+//! waves need no order beyond the stream's.
 //!
 //! Reference record for the replayed dataflow: TensorKit
 //! `add_transform!` / `add_transform_kernel!`
@@ -1067,20 +1069,31 @@ impl CudaTreeTransformExecutor {
             executor,
         )?;
 
-        let key = StructureKey {
+        let scale_bits =
+            |&(offset, theta): &(usize, C)| (offset, D::coefficient_as_data(theta).bit_pattern());
+        // The θ list is compared in place, so a warm replay builds no key list;
+        // only a miss materializes it.
+        let mut key = StructureKey {
             structure: task.admission_identity(),
             scalar: TypeId::of::<D>(),
             context: ctx.identity(),
-            scales: destination_scales
-                .iter()
-                .map(|&(offset, theta)| (offset, D::coefficient_as_data(theta).bit_pattern()))
-                .collect(),
+            scales: Vec::new(),
         };
         // One key scan per replay: the entry is resolved to an index here and
         // everything below reads it through that index.
-        let index = match self.prepared.position(&key) {
+        let found = self.prepared.position_by(|stored| {
+            stored.matches_unscaled(&key)
+                && stored.scales.len() == destination_scales.len()
+                && stored
+                    .scales
+                    .iter()
+                    .zip(destination_scales)
+                    .all(|(stored, scale)| *stored == scale_bits(scale))
+        });
+        let index = match found {
             Some(index) => index,
             None => {
+                key.scales = destination_scales.iter().map(scale_bits).collect();
                 self.prepare::<D, C>(ctx, task, &key)?;
                 self.prepared
                     .position(&key)
@@ -1213,8 +1226,8 @@ impl CudaTreeTransformExecutor {
         // Everything that can reject the structure runs here, before the first
         // byte crosses to the device: every region's expressibility and
         // destination-writability, the recoupling plan's agreement with its
-        // blocks, the table's encoding limits and disjointness, and the
-        // workspace size arithmetic.
+        // blocks, the table's encoding limits and pack-column disjointness,
+        // and the workspace size arithmetic.
         let plan = compile_device_plan(task)?;
         task.validate_workspace_requirements::<D>()?;
         validate_plan_layouts(&plan)?;
@@ -1241,8 +1254,7 @@ impl CudaTreeTransformExecutor {
                     .map(|index| key.scales[index].1[0])
             },
         );
-        let host = CudaMoveTableHost::build([&waves[0], &waves[1]], size_of::<D>())
-            .map_err(table_error)?;
+        let host = CudaMoveTableHost::build([&waves[0], &waves[1]]).map_err(table_error)?;
         let recouplings = plan
             .recouplings
             .iter()
@@ -1388,12 +1400,16 @@ fn validate_plan_layouts(plan: &DeviceTransformPlan) -> Result<(), OperationErro
 }
 
 /// A table the encoding cannot hold is this executor's capability boundary;
-/// overlapping writes are unreachable from a canonical layout, so they are
+/// overlapping pack columns and a non-injective destination are rejected
+/// earlier (the recoupling plan, [`validate_plan_layouts`]), so they are
 /// internal.
 fn table_error(error: CudaMoveTableError) -> OperationError {
     match error {
         CudaMoveTableError::OverlappingDestinations => OperationError::Internal {
-            message: "device tree transform items write overlapping destinations",
+            message: "device tree transform pack columns overlap",
+        },
+        CudaMoveTableError::NotInjective => OperationError::Internal {
+            message: "device tree transform item writes a destination element twice",
         },
         CudaMoveTableError::TooLarge => OperationError::UnsupportedDeviceTreeTransform {
             message: "device tree transform exceeds the move table's rank or count limits",

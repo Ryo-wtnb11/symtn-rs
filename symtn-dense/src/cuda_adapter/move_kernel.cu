@@ -43,13 +43,13 @@ template <typename R> __device__ inline bool is_one(Cx<R> x) { return x.re == (R
 
 enum : int { K_MOVE = 0, K_ZERO = 1, K_PACK = 2, K_SCATTER = 3 };
 enum : int { F_COEF_UNIT = 1, F_HAS_THETA = 2, F_TRANSPOSE = 4, F_CONJ = 8 };
-enum : int { H_ITEMS = 2, H_PREFIX = 3, H_GEOM = 4, H_TILES = 5 };
+enum : int { H_ITEMS = 2, H_PREFIX = 3, H_GEOM = 4, H_SEGS = 5, H_TPREFIX = 6 };
 enum : int { BETA_OVERWRITE = 0, BETA_ACCUMULATE = 1, BETA_SCALE = 2 };
 
 // Field order and types match `MoveArgs<D>` in move_kernel.rs (repr(C)).
 template <typename T> struct Args {
   const T* src; T* dst; T* ws_src; const T* ws_dst; const T* coef; const i64* table;
-  i64 tile_base;
+  i64 seg_base; i64 seg_count;
   T alpha; T beta;
   int beta_mode; int alpha_zero;
 };
@@ -160,27 +160,33 @@ __device__ void move_tile(const Args<T>& a) {
   const i64* items = h + h[H_ITEMS];
   const i64* prefix = h + h[H_PREFIX];
   const i64* geom = h + h[H_GEOM];
-  const i64* tile = h + h[H_TILES] + 2 * (a.tile_base + (i64)blockIdx.x);
-  unsigned ib = (unsigned)(tile[0] & 0xffffffffLL);
-  unsigned ie = (unsigned)((unsigned long long)tile[0] >> 32);
-  i64 eb = tile[1];
+  const i64* segs = h + h[H_SEGS];
+  const i64* tprefix = h + h[H_TPREFIX];
+  // This block's tile, as a global tile index; its segment is the last one
+  // of the wave starting at or before it.
+  i64 t = tprefix[a.seg_base] + (i64)blockIdx.x;
+  i64 lo = a.seg_base, hi = a.seg_base + a.seg_count - 1;
+  while (lo < hi) { i64 mid = (lo + hi + 1) / 2; if (tprefix[mid] <= t) lo = mid; else hi = mid - 1; }
+  i64 local = t - tprefix[lo];
+  unsigned ib = (unsigned)(segs[lo] & 0xffffffffLL);
+  unsigned ie = (unsigned)((unsigned long long)segs[lo] >> 32);
   if (ie - ib == 1 && (flags_of(items + 8 * (i64)ib) & F_TRANSPOSE)) {
-    transpose_tile<T, R>(a, items + 8 * (i64)ib, geom, eb);
+    transpose_tile<T, R>(a, items + 8 * (i64)ib, geom, local);
     return;
   }
-  i64 gbase = prefix[ib] + eb, gend = prefix[ie];
+  i64 gbase = prefix[ib] + 1024 * local, gend = prefix[ie];
   for (int e = 0; e < 4; ++e) {
     i64 g = gbase + threadIdx.x + 256 * e;
     if (g >= gend) break;
-    unsigned lo = ib, hi = ie - 1;  // the last item with prefix <= g
-    while (lo < hi) { unsigned mid = (lo + hi + 1) / 2; if (prefix[mid] <= g) lo = mid; else hi = mid - 1; }
-    const i64* it = items + 8 * (i64)lo;
+    unsigned l = ib, r = ie - 1;  // the last item with prefix <= g
+    while (l < r) { unsigned mid = (l + r + 1) / 2; if (prefix[mid] <= g) l = mid; else r = mid - 1; }
+    const i64* it = items + 8 * (i64)l;
     int rank = rank_of(it);
     const i64* gm = geom + it[4];
-    i64 k = g - prefix[lo], dp = it[2], sp = it[3];
-    for (int r = 0; r < rank; ++r) {
-      i64 i = k % gm[r]; k /= gm[r];
-      dp += i * gm[rank + r]; sp += i * gm[2 * rank + r];
+    i64 k = g - prefix[l], dp = it[2], sp = it[3];
+    for (int r2 = 0; r2 < rank; ++r2) {
+      i64 i = k % gm[r2]; k /= gm[r2];
+      dp += i * gm[rank + r2]; sp += i * gm[2 * rank + r2];
     }
     element<T, R>(a, it, dp, sp);
   }

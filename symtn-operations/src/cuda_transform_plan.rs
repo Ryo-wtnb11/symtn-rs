@@ -427,10 +427,14 @@ pub(crate) struct StructureKey {
 
 impl StructureKey {
     fn matches(&self, other: &Self) -> bool {
+        self.matches_unscaled(other) && self.scales == other.scales
+    }
+
+    /// Equal structure, dtype and context, whatever the θ lists.
+    pub(crate) fn matches_unscaled(&self, other: &Self) -> bool {
         self.scalar == other.scalar
             && self.context == other.context
             && Weak::ptr_eq(&self.structure, &other.structure)
-            && self.scales == other.scales
     }
 }
 
@@ -532,7 +536,14 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
     /// exists — and is the shape to reach for if the cap ever grows enough for
     /// the scan to matter.
     pub(crate) fn position(&self, key: &StructureKey) -> Option<usize> {
-        self.entries.iter().position(|entry| entry.key.matches(key))
+        self.position_by(|stored| stored.matches(key))
+    }
+
+    /// The first entry whose key satisfies `matches`, without changing the
+    /// recency order: a lookup that compares a borrowed θ list in place
+    /// rather than building a key for it.
+    pub(crate) fn position_by(&self, matches: impl Fn(&StructureKey) -> bool) -> Option<usize> {
+        self.entries.iter().position(|entry| matches(&entry.key))
     }
 
     /// The entry at `index`, without changing the recency order.

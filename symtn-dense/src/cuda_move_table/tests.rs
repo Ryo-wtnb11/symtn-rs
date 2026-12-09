@@ -47,12 +47,18 @@ fn walk(items: &[CudaMoveItem]) -> Vec<Access> {
     out
 }
 
-/// The accesses the kernel performs for `tiles` of `words`, decoded the way
-/// `move_kernel.cu` decodes them (linear and transposed tiles).
-fn interpret(words: &[i64], tiles: std::ops::Range<usize>) -> Vec<Access> {
+/// The accesses the kernel performs for every block of `wave`'s launch,
+/// decoded the way `move_kernel.cu` decodes them: the segment by a search of
+/// the tile prefix, then a transposed or a linear tile.
+fn interpret(words: &[i64], wave: CudaMoveWave) -> Vec<Access> {
     let w = |i: usize| words[i];
-    let (items, prefix, geom, tiles_off) =
-        (w(2) as usize, w(3) as usize, w(4) as usize, w(5) as usize);
+    let (items, prefix, geom, segs, tprefix) = (
+        w(2) as usize,
+        w(3) as usize,
+        w(4) as usize,
+        w(5) as usize,
+        w(6) as usize,
+    );
     let mut out = Vec::new();
     let mut emit = |it: usize, dp: i64, sp: i64| {
         let w0 = w(it);
@@ -67,17 +73,23 @@ fn interpret(words: &[i64], tiles: std::ops::Range<usize>) -> Vec<Access> {
             flags,
         ));
     };
-    for tile in tiles {
-        let pair = w(tiles_off + 2 * tile);
+    let (first, count) = (wave.first as usize, wave.segments as usize);
+    for block in 0..i64::from(wave.tiles) {
+        let t = w(tprefix + first) + block;
+        let segment = (first..first + count)
+            .rev()
+            .find(|&s| w(tprefix + s) <= t)
+            .unwrap();
+        let local = t - w(tprefix + segment);
+        let pair = w(segs + segment);
         let (ib, ie) = ((pair & 0xffff_ffff) as usize, (pair >> 32) as usize);
-        let eb = w(tiles_off + 2 * tile + 1);
         let it0 = items + ITEM_WORDS * ib;
         if ie - ib == 1 && (w(it0) >> 24) & FLAG_TRANSPOSE != 0 {
             let rank = ((w(it0) >> 8) & 0xff) as usize;
             let gm = geom + w(it0 + 4) as usize;
             let (d0, d1) = (w(gm), w(gm + 1));
             let (nt0, nt1) = ((d0 + 31) / 32, (d1 + 31) / 32);
-            let mut t = eb;
+            let mut t = local;
             let t0 = t % nt0;
             t /= nt0;
             let t1 = t % nt1;
@@ -103,7 +115,7 @@ fn interpret(words: &[i64], tiles: std::ops::Range<usize>) -> Vec<Access> {
             }
             continue;
         }
-        let (gbase, gend) = (w(prefix + ib) + eb, w(prefix + ie));
+        let (gbase, gend) = (w(prefix + ib) + TILE as i64 * local, w(prefix + ie));
         for slot in 0..TILE as i64 {
             let g = gbase + slot;
             if g >= gend {
@@ -189,47 +201,102 @@ fn fixture() -> [Vec<CudaMoveItem>; 2] {
 
 #[test]
 fn every_wave_decodes_to_exactly_the_accesses_of_its_items() {
-    // What: the encoding (items, prefix, geometry, linear and transposed
-    // tiles) reproduces the item walk element for element, with no access
-    // repeated or dropped, for both waves and every payload width.
+    // What: the encoding (items, prefix, geometry, segments and the tile
+    // prefix, linear and transposed tiles) reproduces the item walk element
+    // for element, with no access repeated or dropped, for both waves.
     let [wave0, wave1] = fixture();
-    for element_bytes in [4, 8, 16] {
-        let table = CudaMoveTableHost::build([&wave0, &wave1], element_bytes).unwrap();
-        for (wave, items) in [&wave0, &wave1].into_iter().enumerate() {
-            let (first, count) = table.wave(wave);
-            let tiles = first as usize..(first + count) as usize;
-            assert_eq!(interpret(table.words(), tiles), walk(items), "wave {wave}");
-        }
+    let table = CudaMoveTableHost::build([&wave0, &wave1]).unwrap();
+    for (wave, items) in [&wave0, &wave1].into_iter().enumerate() {
+        assert_eq!(
+            interpret(table.words(), table.wave(wave)),
+            walk(items),
+            "wave {wave}"
+        );
+    }
+}
+
+fn flagged(entry: &CudaMoveItem) -> bool {
+    let table = CudaMoveTableHost::build([std::slice::from_ref(entry), &[]]).unwrap();
+    (table.words()[HEADER_WORDS] >> 24) & FLAG_TRANSPOSE != 0
+}
+
+#[test]
+fn transposed_tiles_appear_exactly_when_both_fast_axes_span_a_tile_side() {
+    // What: the transpose flag is a structural condition on strides and the
+    // 32-element tile side, independent of the payload width.
+    let swap = |d0, d1| item(CudaMoveKind::Move, &[d0, d1], (&[1, d0], 0), (&[d1, 1], 0));
+    assert!(flagged(&swap(70, 45)));
+    assert!(flagged(&swap(32, 32)));
+    assert!(!flagged(&swap(31, 45)));
+    assert!(!flagged(&swap(45, 31)));
+}
+
+/// Tile count and table words of one `[a, a, m]` item whose two fast axes
+/// are swapped.
+fn swapped_slabs(a: usize, m: usize) -> (u32, usize) {
+    let entry = item(
+        CudaMoveKind::Move,
+        &[a, a, m],
+        (&[1, a, a * a], 0),
+        (&[a, 1, a * a], 0),
+    );
+    let table = CudaMoveTableHost::build([&[entry], &[]]).unwrap();
+    (table.wave(0).tiles, table.words().len())
+}
+
+#[test]
+fn tiles_follow_the_payload_and_the_table_does_not() {
+    // What: an item below the transpose side runs linear, so it takes
+    // ⌈n/1024⌉ tiles however its slabs are shaped (a c64 `[2, 2, m]` and an
+    // f64 `[4, 4, m]` alike), and the table holds O(items) words whatever
+    // `m` is. A transposed item takes at most 4·⌈n/1024⌉ tiles, also in a
+    // table independent of its size.
+    for (a, m) in [(2usize, 10usize), (2, 100_000), (4, 10), (4, 100_000)] {
+        let n = a * a * m;
+        let (tiles, _) = swapped_slabs(a, m);
+        assert_eq!(tiles as usize, n.div_ceil(TILE), "[{a}, {a}, {m}]");
+    }
+    assert_eq!(swapped_slabs(2, 10).1, swapped_slabs(2, 100_000).1);
+    assert_eq!(swapped_slabs(4, 10).1, swapped_slabs(4, 100_000).1);
+    for (a, m) in [(32usize, 3usize), (33, 3), (70, 5)] {
+        let (tiles, words) = swapped_slabs(a, m);
+        assert!(
+            tiles as usize <= 4 * (a * a * m).div_ceil(TILE),
+            "[{a}, {a}, {m}]"
+        );
+        assert_eq!(words, swapped_slabs(a, 1).1);
     }
 }
 
 #[test]
-fn transposed_tiles_appear_exactly_when_both_fast_axes_span_a_sector() {
-    // What: the transpose flag is a structural condition on strides and the
-    // sector width: a 70×45 swap is transposed at every width; a 3-wide
-    // destination-fast axis only once 3 elements span a 32-byte sector.
-    let swap = item(CudaMoveKind::Move, &[70, 45], (&[1, 70], 0), (&[45, 1], 0));
-    let narrow = item(CudaMoveKind::Move, &[3, 45], (&[1, 3], 0), (&[45, 1], 0));
-    let flagged = |items: &[CudaMoveItem], bytes| {
-        let table = CudaMoveTableHost::build([items, &[]], bytes).unwrap();
-        (table.words()[HEADER_WORDS] >> 24) & FLAG_TRANSPOSE != 0
+fn interleaved_tree_blocks_cost_no_per_element_work() {
+    // What: two destination blocks of one coupled sector interleave by column
+    // (block 0 owns the even columns of a `d × 4` parent, block 1 the odd
+    // ones), as canonical layouts with two codomain trees do. Their disjoint
+    // write sets are the structure's proof, not this table's: building it
+    // succeeds and its words do not grow with `d`, so no per-element pass
+    // ran.
+    let words = |d: usize| {
+        let block = |offset| {
+            item(
+                CudaMoveKind::Move,
+                &[d, 2],
+                (&[1, 2 * d], offset),
+                (&[1, d], 0),
+            )
+        };
+        let table = CudaMoveTableHost::build([&[block(0), block(d)], &[]]).unwrap();
+        assert_eq!(table.bounds().destination, 4 * d);
+        table.words().len()
     };
-    for bytes in [4, 8, 16] {
-        assert!(flagged(std::slice::from_ref(&swap), bytes));
-        assert_eq!(
-            flagged(std::slice::from_ref(&narrow), bytes),
-            3 * bytes >= 32
-        );
-    }
+    assert_eq!(words(4), words(1 << 24));
 }
 
 #[test]
 fn the_bounds_are_one_past_the_largest_position_per_operand() {
     // What: the launch's O(1) length checks rely on these maxima.
     let [wave0, wave1] = fixture();
-    let bounds = CudaMoveTableHost::build([&wave0, &wave1], 8)
-        .unwrap()
-        .bounds();
+    let bounds = CudaMoveTableHost::build([&wave0, &wave1]).unwrap().bounds();
     let end = |items: &[&CudaMoveItem], read: bool| {
         let walked = walk(&items.iter().map(|i| (*i).clone()).collect::<Vec<_>>());
         walked
@@ -254,43 +321,52 @@ fn the_bounds_are_one_past_the_largest_position_per_operand() {
 }
 
 #[test]
-fn overlapping_writes_to_one_operand_are_rejected() {
-    // What: the one-writer-per-element proof. Two items writing [0, 4) and
-    // [3, 7) of the destination overlap; the same ranges split between the
-    // destination and the workspace source do not; two interleaved items
-    // (even and odd positions of [0, 8)) share a range but no element.
-    let a = item(CudaMoveKind::Move, &[4], (&[1], 0), (&[1], 0));
-    let b = item(CudaMoveKind::Zero, &[4], (&[1], 3), (&[0], 0));
+fn overlapping_pack_columns_are_rejected() {
+    // What: pack columns are contiguous workspace runs, proven disjoint by
+    // one sort; the same ranges in the destination are the caller's proof.
+    let pack = |offset| item(CudaMoveKind::Pack, &[4], (&[1], offset), (&[1], 0));
     assert_eq!(
-        CudaMoveTableHost::build([&[a.clone(), b], &[]], 8).unwrap_err(),
+        CudaMoveTableHost::build([&[pack(0), pack(3)], &[]]).unwrap_err(),
         CudaMoveTableError::OverlappingDestinations
     );
-    let packed = item(CudaMoveKind::Pack, &[4], (&[1], 3), (&[1], 0));
-    assert!(CudaMoveTableHost::build([&[a], &[packed]], 8).is_ok());
-    let even = item(CudaMoveKind::Move, &[4], (&[2], 0), (&[1], 0));
-    let odd = item(CudaMoveKind::Zero, &[4], (&[2], 1), (&[0], 0));
-    let clash = item(CudaMoveKind::Zero, &[2], (&[3], 0), (&[0], 0));
-    assert!(CudaMoveTableHost::build([&[even.clone(), odd.clone()], &[]], 8).is_ok());
+    assert!(CudaMoveTableHost::build([&[pack(0), pack(4)], &[]]).is_ok());
+}
+
+#[test]
+fn a_destination_that_is_not_proven_injective_is_rejected() {
+    // What: every item writes each of its destination elements once, so the
+    // kernel's threads of one item never race: a zero stride or an axis
+    // folding onto a faster one is refused.
+    let write = |dims: &[usize], strides: &[usize]| {
+        CudaMoveTableHost::build([
+            &[item(CudaMoveKind::Zero, dims, (strides, 0), (strides, 0))],
+            &[],
+        ])
+    };
     assert_eq!(
-        CudaMoveTableHost::build([&[even, odd], &[clash]], 8).unwrap_err(),
-        CudaMoveTableError::OverlappingDestinations
+        write(&[3, 2], &[1, 0]).unwrap_err(),
+        CudaMoveTableError::NotInjective
     );
+    assert_eq!(
+        write(&[3, 2], &[1, 2]).unwrap_err(),
+        CudaMoveTableError::NotInjective
+    );
+    assert!(write(&[3, 2], &[1, 3]).is_ok());
+    assert!(write(&[1, 2], &[5, 0]).is_err());
+    assert!(write(&[1, 2], &[0, 1]).is_ok());
 }
 
 #[test]
 fn an_empty_list_launches_nothing() {
-    let table = CudaMoveTableHost::build(
-        [
-            &[item(
-                CudaMoveKind::Move,
-                &[0, 3],
-                (&[1, 1], 0),
-                (&[1, 1], 0),
-            )],
-            &[],
-        ],
-        8,
-    )
+    let table = CudaMoveTableHost::build([
+        &[item(
+            CudaMoveKind::Move,
+            &[0, 3],
+            (&[1, 1], 0),
+            (&[1, 1], 0),
+        )],
+        &[],
+    ])
     .unwrap();
     assert!(table.is_empty());
     assert_eq!(table.bounds(), CudaMoveBounds::default());

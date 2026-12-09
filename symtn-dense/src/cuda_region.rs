@@ -197,28 +197,7 @@ impl CudaRegion {
     /// Layouts the host admits only through its exact overlap fallback —
     /// interleaved-but-injective expert layouts — are `Unsupported` on device.
     pub(crate) fn is_injective(&self) -> bool {
-        let mut axes: Vec<(usize, usize)> = self
-            .dims
-            .iter()
-            .zip(&self.strides)
-            .filter(|(dim, _)| **dim > 1)
-            .map(|(dim, stride)| (*dim, *stride))
-            .collect();
-        axes.sort_unstable_by_key(|(_, stride)| *stride);
-        let mut lower_span = 0usize;
-        for (dim, stride) in axes {
-            if stride == 0 || stride <= lower_span {
-                return false;
-            }
-            match (dim - 1)
-                .checked_mul(stride)
-                .and_then(|span| lower_span.checked_add(span))
-            {
-                Some(span) => lower_span = span,
-                None => return false,
-            }
-        }
-        true
+        crate::cuda_move_table::proven_injective(&self.dims, &self.strides)
     }
 }
 

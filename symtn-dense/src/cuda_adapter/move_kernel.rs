@@ -3,9 +3,11 @@
 //! engine, in tenferro's engine-owned vendor-resource store), and one launch
 //! per wave on tenferro's own stream through the public raw session.
 //!
-//! This is the one place in symtn that launches a kernel of its own. It is
-//! `unsafe` at three sites — module load, module unload and the launch — each
-//! documented with the invariant that makes it sound. cudarc is reached only
+//! This is the one place in symtn that launches a kernel of its own. Its
+//! `unsafe` code is confined to four places — the module load (`load`), the
+//! unload (`MoveKernelModule`'s `Drop`), the `Send`/`Sync` impls of the module
+//! handle, and the launch (`launch`) — each documented with the invariant
+//! that makes it sound. cudarc is reached only
 //! through tenferro's re-export (`tenferro_gpu::cuda::cudarc`), so it is always
 //! the version tenferro itself links.
 
@@ -15,9 +17,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tenferro_gpu::cuda::cudarc::driver::{result as driver, sys};
 use tenferro_gpu::cuda::cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
 use tenferro_gpu::cuda::raw::Session;
+use tenferro_gpu::cuda::CudaComputeCapability;
 
 use super::*;
-use crate::cuda_move_table::{CudaMoveBounds, CudaMoveTableHost};
+use crate::cuda_move_table::{CudaMoveBounds, CudaMoveTableHost, CudaMoveWave};
 
 const OP: &str = "symtn_move";
 const SOURCE: &str = include_str!("move_kernel.cu");
@@ -44,12 +47,17 @@ fn runtime_error(message: String) -> tenferro_tensor::Error {
 /// PTX → SASS step across processes.
 // ponytail: one entry per device architecture this process launches on,
 // scanned linearly; bounded by the distinct GPUs in one machine.
-fn ptx(arch: &str) -> TfResult<Arc<CString>> {
-    static CACHE: Mutex<Vec<(String, Arc<CString>)>> = Mutex::new(Vec::new());
+fn ptx(capability: CudaComputeCapability) -> TfResult<Arc<CString>> {
+    type Images = Vec<((u32, u32), Arc<CString>)>;
+    static CACHE: Mutex<Images> = Mutex::new(Vec::new());
+    let key = (capability.major, capability.minor);
     let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, image)) = cache.iter().find(|(known, _)| known == arch) {
+    if let Some((_, image)) = cache.iter().find(|(known, _)| *known == key) {
         return Ok(Arc::clone(image));
     }
+    // PTX targets the virtual architecture; the driver JIT-compiles it for
+    // the device at module load.
+    let arch = format!("compute_{}{}", key.0, key.1);
     let options = CompileOptions {
         fmad: Some(false),
         ftz: Some(false),
@@ -63,7 +71,7 @@ fn ptx(arch: &str) -> TfResult<Arc<CString>> {
         .map_err(|error| runtime_error(format!("NVRTC: {error}")))?
         .to_src();
     let image = Arc::new(CString::new(source).map_err(|error| runtime_error(error.to_string()))?);
-    cache.push((arch.to_string(), Arc::clone(&image)));
+    cache.push((key, Arc::clone(&image)));
     Ok(image)
 }
 
@@ -93,12 +101,17 @@ impl Drop for MoveKernelModule {
     fn drop(&mut self) {
         // SAFETY: `context` is the primary context this value retained (and
         // releases here, once), so it is live; `module` is null or was loaded
-        // into `context` and is unloaded once. The previous binding is
+        // into `context` and is unloaded once. Launches of this module may
+        // still be in flight on the engine's stream (launches are
+        // asynchronous and `clear_vendor_resources` does not synchronize),
+        // so the context is synchronized before the unload: no kernel of the
+        // module runs when its code is released. The previous binding is
         // restored, as t4a's `ContextHolder::drop` does.
         unsafe {
             let previous = driver::ctx::get_current().ok().flatten();
             let _ = driver::ctx::set_current(self.context);
             if !self.module.is_null() {
+                let _ = driver::ctx::synchronize();
                 let _ = driver::module::unload(self.module);
             }
             let _ = driver::primary_ctx::release(self.device);
@@ -118,8 +131,8 @@ impl Drop for MoveKernelModule {
 /// Loads the module into the current context. Runs inside the raw scope,
 /// where t4a has made the runtime's context current.
 #[allow(unsafe_code)]
-fn load(arch: &str) -> TfResult<MoveKernelModule> {
-    let image = ptx(arch)?;
+fn load(capability: CudaComputeCapability) -> TfResult<MoveKernelModule> {
+    let image = ptx(capability)?;
     let current = driver::ctx::get_current()
         .map_err(|error| runtime_error(format!("cuCtxGetCurrent: {error}")))?
         .ok_or_else(|| runtime_error("no current context inside the raw scope".into()))?;
@@ -156,16 +169,17 @@ fn load(arch: &str) -> TfResult<MoveKernelModule> {
     Ok(module)
 }
 
-fn arch(ctx: &CudaDenseContext) -> String {
-    let capability = ctx.runtime.device_info().compute_capability();
-    format!("sm_{}{}", capability.major, capability.minor)
+fn capability(ctx: &CudaDenseContext) -> CudaComputeCapability {
+    ctx.runtime.device_info().compute_capability()
 }
 
 /// Compiles (once per process) and loads (once per engine) the move kernel,
 /// so the first transform does not pay it. Idempotent per engine.
 pub(super) fn ensure_loaded(ctx: &mut CudaDenseContext) -> Result<(), DenseError> {
-    let arch = arch(ctx);
-    in_session(ctx, |session| session.resource(|| load(&arch)).map(drop))
+    let capability = capability(ctx);
+    in_session(ctx, |session| {
+        session.resource(|| load(capability)).map(drop)
+    })
 }
 
 fn in_session<R>(
@@ -185,7 +199,7 @@ fn in_session<R>(
 pub struct CudaMoveTable {
     tensor: Tensor,
     words: usize,
-    waves: [(u32, u32); 2],
+    waves: [CudaMoveWave; 2],
     bounds: CudaMoveBounds,
 }
 
@@ -232,7 +246,7 @@ pub struct CudaMoveOperands<'a> {
 }
 
 /// The kernel parameter block; field order and layout match `Args<T>` in
-/// `move_kernel.cu` (pointers as `u64`, then `i64`, two payload scalars and
+/// `move_kernel.cu` (pointers as `u64`, then two `i64`, two payload scalars and
 /// two `int`s, with C alignment on both sides).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -243,7 +257,8 @@ struct MoveArgs<D> {
     ws_dst: u64,
     coef: u64,
     table: u64,
-    tile_base: i64,
+    seg_base: i64,
+    seg_count: i64,
     alpha: D,
     beta: D,
     beta_mode: i32,
@@ -259,7 +274,9 @@ struct MoveArgs<D> {
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
-/// against the table's bounds. A wave with no tiles launches nothing. Each
+/// against the table's bounds. The result is defined when distinct items
+/// write disjoint destination elements, the caller's obligation stated on
+/// [`CudaMoveTableHost::build`]. A wave with no tiles launches nothing. Each
 /// launch counts one `move_launches` in [`cuda_transfer_stats`].
 ///
 /// # Errors
@@ -286,19 +303,17 @@ pub fn cuda_move_launch<D: CudaScalar>(
         Some((source, destination)) => (Some(source), Some(destination)),
         None => (None, None),
     };
-    let present: Vec<&CudaDenseStorage> = [Some(source), Some(&*destination)]
-        .into_iter()
-        .chain([
-            workspace_source.as_deref(),
-            workspace_destination,
-            coefficients,
-        ])
-        .flatten()
-        .collect();
-    for operand in &present {
+    let present = [
+        Some(source),
+        Some(&*destination),
+        workspace_source.as_deref(),
+        workspace_destination,
+        coefficients,
+    ];
+    for operand in present.into_iter().flatten() {
         ensure_payload_dtype::<D>(OP, operand)?;
+        ctx.ensure_owns(OP, std::slice::from_ref(&operand))?;
     }
-    ctx.ensure_owns(OP, &present)?;
     let covers = |operand: Option<&CudaDenseStorage>, bound: usize| {
         bound == 0 || operand.is_some_and(|operand| operand.len() >= bound)
     };
@@ -311,8 +326,8 @@ pub fn cuda_move_launch<D: CudaScalar>(
     {
         return Err(DenseError::OutOfBounds);
     }
-    let (tile_base, tiles) = table.waves.get(wave).copied().unwrap_or((0, 0));
-    if tiles == 0 {
+    let wave = table.waves.get(wave).copied().unwrap_or_default();
+    if wave.tiles == 0 {
         return Ok(());
     }
     let (beta_mode, beta) = match beta {
@@ -320,7 +335,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
         CudaRegionBeta::Accumulate => (1, D::ONE),
         CudaRegionBeta::Scale(beta) => (2, beta),
     };
-    let arch = arch(ctx);
+    let capability = capability(ctx);
     let table_tensor = &table.tensor;
     let destination = &*destination;
     let workspace_source = workspace_source.as_deref();
@@ -328,7 +343,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
         D::typed(&storage.tensor).ok_or_else(|| runtime_error("payload dtype".into()))
     }
     in_session(ctx, |session| {
-        let module = session.resource(|| load(&arch))?;
+        let module = session.resource(|| load(capability))?;
         let address = |storage: Option<&CudaDenseStorage>| -> TfResult<u64> {
             Ok(match storage {
                 Some(storage) => session.tensor(typed::<D>(storage)?)?.raw_ptr() as u64,
@@ -348,7 +363,8 @@ pub fn cuda_move_launch<D: CudaScalar>(
             ws_dst: address(workspace_destination)?,
             coef: address(coefficients)?,
             table: session.tensor(table_typed)?.raw_ptr() as u64,
-            tile_base: i64::from(tile_base),
+            seg_base: i64::from(wave.first),
+            seg_count: i64::from(wave.segments),
             alpha,
             beta,
             beta_mode,
@@ -357,7 +373,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
         let mut params = [(&mut args as *mut MoveArgs<D>).cast::<c_void>()];
         launch(
             module.functions[D::OPERAND_SLOT],
-            tiles,
+            wave.tiles,
             session.stream().raw_handle(),
             &mut params,
         )
@@ -382,8 +398,12 @@ fn launch(
     // table never touches (its bound is 0). The kernel reads the table within
     // its words and each operand within the bounds the table builder proved
     // per item, which `cuda_move_launch` checked against the operand lengths;
-    // it writes only the destination and workspace source, each element by
-    // exactly one item (the builder's disjointness proof). The stream is the
+    // it writes only the destination and workspace source. Memory safety
+    // rests on those bounds alone: a race between two items writing one
+    // element (excluded by the caller's obligation on
+    // `CudaMoveTableHost::build`; within one item, by the injectivity the
+    // builder proves) could only leave an unspecified value inside the
+    // operands, never touch memory outside them. The stream is the
     // session's own, so every operand outlives the work (tenferro frees in
     // stream order).
     unsafe {

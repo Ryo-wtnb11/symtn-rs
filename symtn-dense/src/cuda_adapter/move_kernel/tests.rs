@@ -268,8 +268,7 @@ fn run<D: Lane>(ctx: &mut CudaDenseContext) {
     ];
     for conjugate in [false, true] {
         let waves = waves::<D>(conjugate);
-        let table =
-            CudaMoveTableHost::build([&waves[0], &waves[1]], std::mem::size_of::<D>()).unwrap();
+        let table = CudaMoveTableHost::build([&waves[0], &waves[1]]).unwrap();
         let table = CudaMoveTable::upload(ctx, &table).unwrap().unwrap();
         let (src_h, coef_h, ws_dst_h) = (
             data::<D>(SRC_LEN, 0),
@@ -347,7 +346,7 @@ fn a_short_operand_is_refused_before_the_launch() {
             .unwrap();
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     let entry = item(CudaMoveKind::Move, &[4], (&[1], 0), (&[1], 0));
-    let host = CudaMoveTableHost::build([&[entry], &[]], 8).unwrap();
+    let host = CudaMoveTableHost::build([&[entry], &[]]).unwrap();
     let table = CudaMoveTable::upload(&ctx, &host).unwrap().unwrap();
     let src = CudaDenseStorage::upload(&ctx, &[1.0_f64; 4]).unwrap();
     let mut dst = CudaDenseStorage::upload(&ctx, &[7.0_f64; 3]).unwrap();

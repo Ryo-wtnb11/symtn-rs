@@ -3,24 +3,28 @@
 //! structurally independent strided moves and zero fills.
 //!
 //! Pure metadata: no device and no tenferro type appears here, so the
-//! encoding, its bounds and its disjointness proof run in a CPU-only build,
-//! as `cuda_region` does for the region primitive.
+//! encoding and its bounds run in a CPU-only build, as `cuda_region` does for
+//! the region primitive.
 //!
 //! Layout, in `i64` words:
 //!
 //! ```text
-//! header [8]   n_items, n_tiles, items_off, prefix_off, geom_off, tiles_off, 0, 0
-//! items  [8·I] w0 kind | rank << 8 | flags << 24 | src_count << 32
-//!              w1 n, w2 dst offset, w3 src offset, w4 geometry offset (in geom),
-//!              w5 coefficient index | -1, w6 θ in the payload's real lane (bits), w7 0
-//! prefix [I+1] exclusive prefix of n over the items
-//! geom   [...] dims[r], dst_strides[r], src_strides[r] per item
-//! tiles  [2·T] item_begin | item_end << 32, first element (transposed: tile ordinal)
+//! header  [8]   n_items, n_segments, items_off, prefix_off, geom_off, segs_off, tprefix_off, 0
+//! items   [8·I] w0 kind | rank << 8 | flags << 24 | src_count << 32
+//!               w1 n, w2 dst offset, w3 src offset, w4 geometry offset (in geom),
+//!               w5 coefficient index | -1, w6 θ in the payload's real lane (bits), w7 0
+//! prefix  [I+1] exclusive prefix of n over the items
+//! geom    [...] dims[r], dst_strides[r], src_strides[r] per item
+//! segs    [S]   item_begin | item_end << 32: one transposed item, or a run of
+//!               linear items packed into 1024-element tiles
+//! tprefix [S+1] exclusive prefix of the segments' tile counts
 //! ```
 //!
-//! Every position is an element offset from an operand base the launch
-//! passes, so the table holds no device address and is valid for any
-//! operands that satisfy its [`CudaMoveBounds`].
+//! A launch's block finds its segment by a binary search of `tprefix` and its
+//! tile within it arithmetically, so the table is `O(items)` words whatever
+//! the payload size. Every position is an element offset from an operand
+//! base the launch passes, so the table holds no device address and is valid
+//! for any operands that satisfy its [`CudaMoveBounds`].
 
 /// What one item reads and writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,8 +77,10 @@ pub struct CudaMoveBounds {
 /// Why a move list has no table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaMoveTableError {
-    /// Two items write overlapping element ranges of one operand.
+    /// Two pack items write overlapping workspace ranges.
     OverlappingDestinations,
+    /// An item's destination geometry is not proven injective.
+    NotInjective,
     /// An item's rank, or the item or tile count, exceeds the encoding.
     TooLarge,
     /// A position or element count overflows.
@@ -88,9 +94,17 @@ pub enum CudaMoveTableError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CudaMoveTableHost {
     words: Vec<i64>,
-    /// `(first tile, tile count)` of each wave.
-    waves: [(u32, u32); 2],
+    waves: [CudaMoveWave; 2],
     bounds: CudaMoveBounds,
+}
+
+/// The segments and tiles of one wave: `segments` segments from `first`, and
+/// `tiles`, the launch's grid size.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CudaMoveWave {
+    pub first: u32,
+    pub segments: u32,
+    pub tiles: u32,
 }
 
 pub(crate) const HEADER_WORDS: usize = 8;
@@ -101,32 +115,35 @@ pub(crate) const FLAG_COEF_UNIT: i64 = 1;
 pub(crate) const FLAG_HAS_THETA: i64 = 2;
 pub(crate) const FLAG_TRANSPOSE: i64 = 4;
 pub(crate) const FLAG_CONJ: i64 = 8;
-/// Side of a transposed tile; the kernel's shared tile is `[32][33]`.
+/// Side of a transposed tile; the kernel's shared tile is `[32][33]`. An
+/// item is transposed only when both fast axes span a whole side, so its
+/// tiles hold at least a quarter of their 1024 slots each (`tiles ≤
+/// 4·⌈n/1024⌉`); a narrower axis runs linear, `⌈n/1024⌉` tiles at most.
 const TRANSPOSE_SIDE: usize = 32;
-/// Bytes of one DRAM sector: below one sector per row a warp touches whole
-/// sectors on both sides anyway, so transposing buys nothing.
-const SECTOR_BYTES: usize = 32;
 
 impl CudaMoveTableHost {
-    /// Encodes `waves` (launched in order) for a payload of `element_bytes`
-    /// bytes per element.
+    /// Encodes `waves`, launched in order.
     ///
-    /// Empty items are dropped. No element of an operand is written by two
-    /// items (proven here, so the kernel needs no atomics and no order
-    /// between items; an item's own injectivity is its caller's region
-    /// check), and the bounds of every read and write are recorded for the
-    /// launch to check.
+    /// Empty items are dropped. Every item's destination geometry is proven
+    /// injective (the cumulative-span rule of `CudaRegion`), pack items'
+    /// workspace columns are proven disjoint, and the bounds of every read
+    /// and write are recorded for the launch to check.
+    ///
+    /// The caller owes one fact this does not re-derive: the destination
+    /// write sets of distinct items are disjoint. A tree-transform structure
+    /// proves exactly that when it is compiled (aliased destination layouts
+    /// and duplicate block owners are rejected there), and canonical layouts
+    /// interleave tree blocks by column, so a range test here would reject
+    /// them and an element test would cost `O(E log E)` per structure. Two
+    /// items writing one element would race (an unspecified value, within
+    /// the operands' bounds).
     ///
     /// An item whose destination-fastest and source-fastest axes differ, both
-    /// spanning at least one 32-byte sector, is reordered so the
+    /// spanning a whole 32-element tile side, is reordered so the
     /// source-fastest axis is second and marked for the kernel's
     /// shared-memory transpose. The reordering permutes `dims` and both
     /// stride lists together, so it is the same element map.
-    pub fn build(
-        waves: [&[CudaMoveItem]; 2],
-        element_bytes: usize,
-    ) -> Result<Self, CudaMoveTableError> {
-        let sector = (SECTOR_BYTES / element_bytes.max(1)).max(1);
+    pub fn build(waves: [&[CudaMoveItem]; 2]) -> Result<Self, CudaMoveTableError> {
         let mut items: Vec<CudaMoveItem> = Vec::new();
         let mut wave_ends = [0usize; 2];
         for (wave, list) in waves.iter().enumerate() {
@@ -139,7 +156,7 @@ impl CudaMoveTableHost {
                 if item.dims.contains(&0) {
                     continue;
                 }
-                items.push(oriented(item, sector));
+                items.push(oriented(item));
             }
             wave_ends[wave] = items.len();
         }
@@ -149,17 +166,19 @@ impl CudaMoveTableHost {
         }
 
         let mut bounds = CudaMoveBounds::default();
-        // (operand, first, last, item) of every write: 0 = destination, 1 =
-        // workspace source.
-        let mut writes: Vec<(u8, usize, usize, usize)> = Vec::with_capacity(n_items);
+        // (first, last) of every pack column.
+        let mut packs: Vec<(usize, usize)> = Vec::new();
         let mut prefix = Vec::with_capacity(n_items + 1);
         prefix.push(0i64);
         let mut item_words = Vec::with_capacity(n_items * ITEM_WORDS);
         let mut geom: Vec<i64> = Vec::new();
-        for (index, item) in items.iter().enumerate() {
+        for item in &items {
             let rank = item.dims.len();
             if rank > 255 {
                 return Err(CudaMoveTableError::TooLarge);
+            }
+            if !proven_injective(&item.dims, &item.dst_strides) {
+                return Err(CudaMoveTableError::NotInjective);
             }
             let n = element_count(&item.dims)?;
             let dst_last = last_position(item.dst_offset, &item.dims, &item.dst_strides)?;
@@ -174,12 +193,12 @@ impl CudaMoveTableHost {
             } else {
                 0
             };
-            let (write_operand, write_bound) = match item.kind {
-                CudaMoveKind::Pack => (1, &mut bounds.workspace_source),
-                _ => (0, &mut bounds.destination),
-            };
-            *write_bound = (*write_bound).max(dst_end);
-            writes.push((write_operand, item.dst_offset, dst_last, index));
+            if item.kind == CudaMoveKind::Pack {
+                bounds.workspace_source = bounds.workspace_source.max(dst_end);
+                packs.push((item.dst_offset, dst_last));
+            } else {
+                bounds.destination = bounds.destination.max(dst_end);
+            }
             match item.kind {
                 CudaMoveKind::Move | CudaMoveKind::Pack => {
                     bounds.source = bounds.source.max(src_end);
@@ -201,7 +220,7 @@ impl CudaMoveTableHost {
                 FLAG_HAS_THETA
             } else {
                 0
-            } | if transposable(item, sector) {
+            } | if transposable(item) {
                 FLAG_TRANSPOSE
             } else {
                 0
@@ -230,45 +249,56 @@ impl CudaMoveTableHost {
                 .ok_or(CudaMoveTableError::Overflow)?;
             prefix.push(next);
         }
-        disjoint_writes(&items, &mut writes)?;
+        // Pack columns are contiguous runs of the recoupling workspace, so a
+        // sort of their ranges is the whole proof.
+        packs.sort_unstable();
+        if packs.windows(2).any(|pair| pair[0].1 >= pair[1].0) {
+            return Err(CudaMoveTableError::OverlappingDestinations);
+        }
 
-        let mut tiles: Vec<i64> = Vec::new();
-        let mut waves_out = [(0u32, 0u32); 2];
+        let mut segments: Vec<i64> = Vec::new();
+        let mut tprefix: Vec<i64> = vec![0];
+        let mut waves_out = [CudaMoveWave::default(); 2];
         let mut begin = 0usize;
         for (wave, &end) in wave_ends.iter().enumerate() {
-            let first = tiles.len() / 2;
-            tile_range(&items, &prefix, begin, end, sector, &mut tiles)?;
-            let count = tiles.len() / 2 - first;
+            let first = segments.len();
+            let tiles_before = tprefix[tprefix.len() - 1];
+            segment_range(&items, &prefix, begin, end, &mut segments, &mut tprefix)?;
+            let tiles = tprefix[tprefix.len() - 1] - tiles_before;
             // A wave is one launch, whose grid x-dimension is at most 2^31 - 1.
-            if i32::try_from(count).is_err() {
-                return Err(CudaMoveTableError::TooLarge);
-            }
-            waves_out[wave] = (
-                u32::try_from(first).map_err(|_| CudaMoveTableError::TooLarge)?,
-                u32::try_from(count).map_err(|_| CudaMoveTableError::TooLarge)?,
-            );
+            waves_out[wave] = CudaMoveWave {
+                first: u32::try_from(first).map_err(|_| CudaMoveTableError::TooLarge)?,
+                segments: u32::try_from(segments.len() - first)
+                    .map_err(|_| CudaMoveTableError::TooLarge)?,
+                tiles: i32::try_from(tiles)
+                    .ok()
+                    .and_then(|tiles| u32::try_from(tiles).ok())
+                    .ok_or(CudaMoveTableError::TooLarge)?,
+            };
             begin = end;
         }
 
         let items_off = HEADER_WORDS;
         let prefix_off = items_off + item_words.len();
         let geom_off = prefix_off + prefix.len();
-        let tiles_off = geom_off + geom.len();
-        let mut words = Vec::with_capacity(tiles_off + tiles.len());
+        let segs_off = geom_off + geom.len();
+        let tprefix_off = segs_off + segments.len();
+        let mut words = Vec::with_capacity(tprefix_off + tprefix.len());
         words.extend_from_slice(&[
             word(n_items)?,
-            word(tiles.len() / 2)?,
+            word(segments.len())?,
             word(items_off)?,
             word(prefix_off)?,
             word(geom_off)?,
-            word(tiles_off)?,
-            0,
+            word(segs_off)?,
+            word(tprefix_off)?,
             0,
         ]);
         words.extend(item_words);
         words.extend(prefix);
         words.extend(geom);
-        words.extend(tiles);
+        words.extend(segments);
+        words.extend(tprefix);
         Ok(Self {
             words,
             waves: waves_out,
@@ -281,9 +311,9 @@ impl CudaMoveTableHost {
         &self.words
     }
 
-    /// `(first tile, tile count)` of wave `0` or `1`.
-    pub fn wave(&self, wave: usize) -> (u32, u32) {
-        self.waves.get(wave).copied().unwrap_or((0, 0))
+    /// Wave `0` or `1`.
+    pub fn wave(&self, wave: usize) -> CudaMoveWave {
+        self.waves.get(wave).copied().unwrap_or_default()
     }
 
     pub fn bounds(&self) -> CudaMoveBounds {
@@ -292,57 +322,37 @@ impl CudaMoveTableHost {
 
     /// Whether no wave launches anything.
     pub fn is_empty(&self) -> bool {
-        self.waves.iter().all(|&(_, count)| count == 0)
+        self.waves.iter().all(|wave| wave.tiles == 0)
     }
 }
 
-/// Proves no element is written by two items. Items whose `[first, last]`
-/// ranges are disjoint need nothing more — every block of a canonical layout
-/// is such a range, so this is one sort. A cluster of items whose ranges
-/// overlap (interleaved strided blocks) is checked element by element.
-fn disjoint_writes(
-    items: &[CudaMoveItem],
-    writes: &mut [(u8, usize, usize, usize)],
-) -> Result<(), CudaMoveTableError> {
-    writes.sort_unstable();
-    let mut start = 0;
-    while start < writes.len() {
-        let (operand, _, mut end, _) = writes[start];
-        let mut past = start + 1;
-        while past < writes.len() && writes[past].0 == operand && writes[past].1 <= end {
-            end = end.max(writes[past].2);
-            past += 1;
+/// Whether distinct index tuples of `dims` map to distinct positions under
+/// `strides`: in ascending stride order over the axes of extent > 1, each
+/// stride exceeds the total span of the faster axes. This is the rule the
+/// host proves block layouts with (`symtn-core`
+/// `block_layout_is_proven_injective`), and `CudaRegion`'s destination check.
+pub(crate) fn proven_injective(dims: &[usize], strides: &[usize]) -> bool {
+    let mut axes: Vec<(usize, usize)> = dims
+        .iter()
+        .zip(strides)
+        .filter(|(dim, _)| **dim > 1)
+        .map(|(dim, stride)| (*dim, *stride))
+        .collect();
+    axes.sort_unstable_by_key(|(_, stride)| *stride);
+    let mut lower_span = 0usize;
+    for (dim, stride) in axes {
+        if stride == 0 || stride <= lower_span {
+            return false;
         }
-        if past - start > 1 {
-            let mut positions = Vec::new();
-            for &(_, _, _, index) in &writes[start..past] {
-                let item = &items[index];
-                let rank = item.dims.len();
-                let mut at = vec![0usize; rank];
-                for _ in 0..element_count(&item.dims)? {
-                    positions.push(
-                        item.dst_offset
-                            + (0..rank)
-                                .map(|axis| at[axis] * item.dst_strides[axis])
-                                .sum::<usize>(),
-                    );
-                    for axis in 0..rank {
-                        at[axis] += 1;
-                        if at[axis] < item.dims[axis] {
-                            break;
-                        }
-                        at[axis] = 0;
-                    }
-                }
-            }
-            positions.sort_unstable();
-            if positions.windows(2).any(|pair| pair[0] == pair[1]) {
-                return Err(CudaMoveTableError::OverlappingDestinations);
-            }
+        match (dim - 1)
+            .checked_mul(stride)
+            .and_then(|span| lower_span.checked_add(span))
+        {
+            Some(span) => lower_span = span,
+            None => return false,
         }
-        start = past;
     }
-    Ok(())
+    true
 }
 
 fn word(value: usize) -> Result<i64, CudaMoveTableError> {
@@ -371,24 +381,26 @@ fn last_position(
 }
 
 /// The source-fastest axis of a transposable item, if it is not already axis 1.
-fn source_fast_axis(item: &CudaMoveItem, sector: usize) -> Option<usize> {
+fn source_fast_axis(item: &CudaMoveItem) -> Option<usize> {
     if item.kind == CudaMoveKind::Zero || item.dims.len() < 2 || item.dst_strides[0] != 1 {
         return None;
     }
     let axis = (1..item.dims.len()).find(|&axis| item.src_strides[axis] == 1)?;
-    (item.src_strides[0] != 1 && item.dims[0] >= sector && item.dims[axis] >= sector)
+    (item.src_strides[0] != 1
+        && item.dims[0] >= TRANSPOSE_SIDE
+        && item.dims[axis] >= TRANSPOSE_SIDE)
         .then_some(axis)
 }
 
-fn transposable(item: &CudaMoveItem, sector: usize) -> bool {
-    source_fast_axis(item, sector) == Some(1)
+fn transposable(item: &CudaMoveItem) -> bool {
+    source_fast_axis(item) == Some(1)
 }
 
 /// `item` with its source-fastest axis moved to position 1 when it is
 /// transposable.
-fn oriented(item: &CudaMoveItem, sector: usize) -> CudaMoveItem {
+fn oriented(item: &CudaMoveItem) -> CudaMoveItem {
     let mut item = item.clone();
-    if let Some(axis) = source_fast_axis(&item, sector) {
+    if let Some(axis) = source_fast_axis(&item) {
         item.dims.swap(1, axis);
         item.dst_strides.swap(1, axis);
         item.src_strides.swap(1, axis);
@@ -396,50 +408,46 @@ fn oriented(item: &CudaMoveItem, sector: usize) -> CudaMoveItem {
     item
 }
 
-/// Tiles of items `[begin, end)`: one per 32×32 sub-tile of a transposed
-/// item, and linear runs of up to [`TILE`] elements packing consecutive
-/// non-transposed items.
-fn tile_range(
+/// Segments of items `[begin, end)` and their tile counts: one segment per
+/// transposed item (one tile per 32×32 sub-tile), and one per run of
+/// consecutive linear items (one tile per 1024 elements of the run).
+fn segment_range(
     items: &[CudaMoveItem],
     prefix: &[i64],
     begin: usize,
     end: usize,
-    sector: usize,
-    tiles: &mut Vec<i64>,
+    segments: &mut Vec<i64>,
+    tprefix: &mut Vec<i64>,
 ) -> Result<(), CudaMoveTableError> {
     let side = TRANSPOSE_SIDE;
     let tile = word(TILE)?;
+    let mut push = |first: usize, past: usize, tiles: i64| -> Result<(), CudaMoveTableError> {
+        segments.push(word(first)? | word(past)? << 32);
+        let total = tprefix[tprefix.len() - 1]
+            .checked_add(tiles)
+            .ok_or(CudaMoveTableError::Overflow)?;
+        tprefix.push(total);
+        Ok(())
+    };
     let mut index = begin;
     while index < end {
-        if transposable(&items[index], sector) {
+        if transposable(&items[index]) {
             let dims = &items[index].dims;
-            let count =
-                dims[0].div_ceil(side) * dims[1].div_ceil(side) * element_count(&dims[2..])?;
-            let pair = word(index)? | word(index + 1)? << 32;
-            for ordinal in 0..count {
-                tiles.extend_from_slice(&[pair, word(ordinal)?]);
-            }
+            let tiles = dims[0]
+                .div_ceil(side)
+                .checked_mul(dims[1].div_ceil(side))
+                .and_then(|tiles| tiles.checked_mul(element_count(&dims[2..]).ok()?))
+                .ok_or(CudaMoveTableError::Overflow)?;
+            push(index, index + 1, word(tiles)?)?;
             index += 1;
             continue;
         }
         let run = index;
-        while index < end && !transposable(&items[index], sector) {
+        while index < end && !transposable(&items[index]) {
             index += 1;
         }
-        let mut first = run;
-        let mut element = prefix[run];
-        while element < prefix[index] {
-            while prefix[first + 1] <= element {
-                first += 1;
-            }
-            let last = (element + tile).min(prefix[index]) - 1;
-            let mut past = first + 1;
-            while prefix[past] <= last {
-                past += 1;
-            }
-            tiles.extend_from_slice(&[word(first)? | word(past)? << 32, element - prefix[first]]);
-            element += tile;
-        }
+        let elements = prefix[index] - prefix[run];
+        push(run, index, (elements + tile - 1) / tile)?;
     }
     Ok(())
 }
