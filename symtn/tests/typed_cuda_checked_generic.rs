@@ -33,9 +33,10 @@ use symtn::sector::{
     LieIrrep, ProductFusionRule, ProductSector,
 };
 use symtn::typed::{
-    ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage, Dest, Direction, Eigh,
-    Engine, FacadeError, FactorizationScalar, GradedSpace, HermitianTol, Qr, Runtime,
-    SpectrumMagnitude, Svd, TensorMap, TensorScalar, Truncation, TypedTensorModeDispatch,
+    CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
+    Dest, Direction, Eigh, Engine, FacadeError, FactorizationScalar, GenericTensorError,
+    GradedSpace, HermitianTol, Qr, Runtime, SpectrumMagnitude, Svd, TensorMap, TensorScalar,
+    Truncation, TypedTensorModeDispatch,
 };
 
 type Su3 = LieGroupFusionRule;
@@ -259,7 +260,27 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let t = rank4::<f64>(cpu, &Runtime::new(), 3);
     let device = t.to_cuda(cuda).unwrap();
     assert!(device.permute(cpu, &[3, 0], &[2, 1]).is_err());
-    assert!(device.svd_compact(cpu, &[0, 1], &[2, 3]).is_err());
+    // The factorizations' own admission, on the current split (no transform
+    // runs first): an engine refusal, so a facade error as for every device
+    // op, not a factor-plan error.
+    let refused = |result: Result<(), GenericTensorError<_>>| {
+        assert!(
+            matches!(result, Err(GenericTensorError::Facade(_))),
+            "{result:?}"
+        );
+    };
+    refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
+    refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
+    let v = leg();
+    let square = TensorMap::<Su3, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
+        .unwrap()
+        .to_cuda(cuda)
+        .unwrap();
+    refused(
+        square
+            .eigh_full(cpu, &[0], &[1], HermitianTol::DEFAULT)
+            .map(drop),
+    );
 }
 
 type FermionSu3 = ProductFusionRule<LieGroupFusionRule, FermionParityFusionRule>;
@@ -1050,6 +1071,13 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
         .unwrap()
         .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
+    assert!(
+        matches!(
+            device_error,
+            GenericTensorError::Plan(CheckedGenericPlanError::Operation(_))
+        ),
+        "{what}: non-Hermitian eigh is a factor-plan error: {device_error:?}"
+    );
     assert_eq!(
         format!("{device_error:?}"),
         format!("{host_error:?}"),
@@ -1071,9 +1099,10 @@ fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wha
     let host = t.svd_compact(cpu, &[0, 1], &[2, 3]).unwrap();
     let bond = s.domain()[0].clone();
     let spectra = s.diagview(cpu).unwrap();
-    for truncation in [
-        Truncation::rank(7),
-        Truncation::relative_error(0.3).unwrap(),
+    let rank = 7;
+    for (truncation, by_rank) in [
+        (Truncation::rank(rank), true),
+        (Truncation::relative_error(0.3).unwrap(), false),
     ] {
         let case = format!("{what}: {truncation:?}");
         let found = bond.find_truncated(&spectra, &truncation).unwrap();
@@ -1098,6 +1127,15 @@ fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wha
         );
         // ‖a − u_k s_k vh_k‖² = Σ_c dim(c) Σ_discarded σ² = error².
         let kept = s_k.diagview(cpu).unwrap();
+        if by_rank {
+            // TensorKit `findtruncated(::TruncationByOrder)`: cumulative
+            // `dim(c)` of the kept values within the rank.
+            let weighted: f64 = kept
+                .iter()
+                .map(|entry| crate::su3::su3_dim(&entry.sector) * entry.values.len() as f64)
+                .sum();
+            assert!(weighted <= rank as f64, "{case}: Σ dim(c) k_c = {weighted}");
+        }
         let discarded: f64 = spectra
             .iter()
             .map(|entry| {

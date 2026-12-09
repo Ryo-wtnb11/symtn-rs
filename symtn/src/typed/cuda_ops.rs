@@ -21,10 +21,11 @@ where
     plan_error::<R>(error.into())
 }
 
-/// A device-stage failure. An operation error (input admission, the Hermitian
-/// check, a dense solver failure) is classified as the Host factorization
-/// classifies the same failure, so both placements report one variant;
-/// placement and engine refusals are facade errors, as for every device op.
+/// A failure of a check or stage the Host factorization also runs (input
+/// admission, the Hermitian check, a dense solver failure): an operation error
+/// is classified as the Host classifies the same failure, so both placements
+/// report one variant. Engine and placement refusals are device-only and never
+/// pass through here; they stay facade errors, as for every device operation.
 fn device_error<R>(error: Error) -> FacadeError<R>
 where
     R: TypedSectorAdmission,
@@ -186,84 +187,69 @@ where
         compact_factor_routes::<R::Mode, R>(self.logical_space()).map_err(plan_error::<R>)
     }
 
-    /// The left, right and bond factor spaces of `plan`, all provider work
-    /// done on the host before any device lease.
-    #[allow(clippy::type_complexity)]
-    fn compact_factor_spaces(
+    /// The left factor space `codomain <- W` of `plan`.
+    fn left_factor_space(
         &self,
         plan: &CompactFactorPlan,
-    ) -> Result<
-        (
-            BoundDynamicFusionMapSpace<R>,
-            BoundDynamicFusionMapSpace<R>,
-            BoundDynamicFusionMapSpace<R>,
-        ),
-        FacadeError<R>,
-    > {
-        let space = self.logical_space();
-        let left = plan.left_space(space).map_err(operation_plan_error::<R>)?;
-        let right = plan.right_space(space).map_err(operation_plan_error::<R>)?;
-        let bond = plan
-            .bond_space::<R::Mode, R>(space)
-            .map_err(plan_error::<R>)?;
-        Ok((left, right, bond))
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.left_space(self.logical_space())
+            .map_err(operation_plan_error::<R>)
     }
 
-    /// The admission every device factorization shares, then the Host
-    /// compact factor plan and its spaces. No device lock is held and no
-    /// output exists yet.
-    #[allow(clippy::type_complexity)]
+    /// The right factor space `W <- domain` of `plan`.
+    fn right_factor_space(
+        &self,
+        plan: &CompactFactorPlan,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.right_space(self.logical_space())
+            .map_err(operation_plan_error::<R>)
+    }
+
+    /// The bond factor space `W <- W` of `plan`, by the rule's fusion mode.
+    fn bond_factor_space(
+        &self,
+        plan: &CompactFactorPlan,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, FacadeError<R>> {
+        plan.bond_space::<R::Mode, R>(self.logical_space())
+            .map_err(plan_error::<R>)
+    }
+
+    /// The admission every device factorization shares, in one order:
+    /// dense storage, the matrix algebra's endomorphism admission of
+    /// `endomorphism` (if any), regions, placement, then the Host compact
+    /// factor plan. No device lock is held and no output exists yet; each
+    /// operation then builds only the factor spaces it publishes.
+    ///
+    /// The input checks the Host factorization also makes are classified as
+    /// the Host classifies them; the engine and placement refusals are facade
+    /// errors, as for every device operation.
     fn cuda_factor_preflight(
         &self,
         engine: &mut dyn Engine,
         operation: &'static str,
         endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
-    ) -> Result<
-        (
-            &CudaStorage<D>,
-            CompactFactorPlan,
-            (
-                BoundDynamicFusionMapSpace<R>,
-                BoundDynamicFusionMapSpace<R>,
-                BoundDynamicFusionMapSpace<R>,
-            ),
-        ),
-        FacadeError<R>,
-    > {
-        let source = self
-            .cuda_factor_admission(engine, operation, endomorphism)
-            .map_err(device_error::<R>)?;
-        let plan = self.compact_factor_plan()?;
-        let spaces = self.compact_factor_spaces(&plan)?;
-        Ok((source, plan, spaces))
-    }
-
-    /// The admission every device factorization shares, in one order:
-    /// dense storage, the matrix algebra's endomorphism admission of
-    /// `endomorphism` (if any), regions, then placement.
-    fn cuda_factor_admission(
-        &self,
-        engine: &mut dyn Engine,
-        operation: &'static str,
-        endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
-    ) -> Result<&CudaStorage<D>, Error> {
+    ) -> Result<(&CudaStorage<D>, CompactFactorPlan), FacadeError<R>> {
         let source = self.direct_cuda_storage(operation)?;
         let source_space = self.logical_space().space();
-        if let Some(family) = endomorphism {
-            family.require_endomorphism(source_space.homspace())?;
-        }
-        let required_len = source_space.required_len()?;
-        // Region admission precedes the placement preflight; the plan reads
-        // the same cached regions.
-        let regions = sector_regions(source_space.structure(), source_space.nout())?;
-        if let Some(family) = endomorphism {
-            if regions.iter().any(|region| region.rows() != region.cols()) {
-                return Err(internal_layout_error(
-                    "CUDA EIGH source contains a non-square coupled-sector region",
-                ));
+        let admit = || -> Result<_, Error> {
+            if let Some(family) = endomorphism {
+                family.require_endomorphism(source_space.homspace())?;
             }
-            symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
-        }
+            let required_len = source_space.required_len()?;
+            // Region admission precedes the placement preflight; the plan
+            // reads the same cached regions.
+            let regions = sector_regions(source_space.structure(), source_space.nout())?;
+            if let Some(family) = endomorphism {
+                if regions.iter().any(|region| region.rows() != region.cols()) {
+                    return Err(internal_layout_error(
+                        "CUDA EIGH source contains a non-square coupled-sector region",
+                    ));
+                }
+                symtn_matrixalgebra::seam::validate_endomorphism_region_stacking(&regions, family)?;
+            }
+            Ok(required_len)
+        };
+        let required_len = admit().map_err(device_error::<R>)?;
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
@@ -271,14 +257,19 @@ where
             ensure_cuda_owns(&lease, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
-        Ok(source)
+        Ok((source, self.compact_factor_plan()?))
     }
 
     /// [`TensorMap::svd_compact`] on the current split.
     fn svd_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, FacadeError<R>> {
         // As for typed CUDA QR, all provider work and final-space admission
         // complete before the execution lock and before any output exists.
-        let (source, plan, spaces) = self.cuda_factor_preflight(engine, "svd_compact", None)?;
+        let (source, plan) = self.cuda_factor_preflight(engine, "svd_compact", None)?;
+        let spaces = (
+            self.left_factor_space(&plan)?,
+            self.right_factor_space(&plan)?,
+            self.bond_factor_space(&plan)?,
+        );
         self.svd_compact_device(engine, source, &plan, spaces)
             .map_err(device_error::<R>)
     }
@@ -411,11 +402,13 @@ where
     ) -> Result<Eigh<Self>, FacadeError<R>> {
         // The Host compact factor plan: an endomorphism's compact bond keeps
         // every eigenpair (`min(n, n) = n`), so its left route is EIGH's.
-        let (source, plan, (left_space, _, middle_space)) = self.cuda_factor_preflight(
+        let (source, plan) = self.cuda_factor_preflight(
             engine,
             "eigh_full",
             Some(symtn_matrixalgebra::seam::EndomorphismFamily::EighFull),
         )?;
+        let left_space = self.left_factor_space(&plan)?;
+        let middle_space = self.bond_factor_space(&plan)?;
         self.eigh_full_device(
             engine,
             source,
@@ -656,8 +649,9 @@ where
     fn qr_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Qr<Self>, FacadeError<R>> {
         // Provider queries and final HomSpace admission belong outside the
         // execution lock; the plan owns every source-to-factor route.
-        let (source, plan, (left_space, right_space, _)) =
-            self.cuda_factor_preflight(engine, "qr_compact", None)?;
+        let (source, plan) = self.cuda_factor_preflight(engine, "qr_compact", None)?;
+        let left_space = self.left_factor_space(&plan)?;
+        let right_space = self.right_factor_space(&plan)?;
         self.qr_compact_device(engine, source, &plan, left_space, right_space)
             .map_err(device_error::<R>)
     }
