@@ -196,3 +196,69 @@ fn typed_factor_axis_sum_overflow_is_exact_without_storage_materialization() {
 
     assert_eq!(error, CoreError::ElementCountOverflow);
 }
+
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn checked_compact_factor_plan_publishes_the_host_checked_factor_spaces() {
+    // What: the compact plan built by the checked authority (the device
+    // factorizations' plan) publishes exactly the Host checked QR, SVD and
+    // EIGH factor spaces, and every route lists its source trees in the
+    // source's order, which the device's whole-region factor copy relies on.
+    // SU(3): `8 ⊗ 8` contains `8` twice, so the trees carry μ = 2.
+    use crate::factorize::{compact_factor_routes, spectrum_bond};
+    use symtn_core::CheckedGenericAdmissionMode as Checked;
+
+    let provider = Arc::new(symtn_core::testing::su_lie_rule(3));
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut dense = symtn_dense::DefaultDenseExecutor::new();
+    for nin in [1, 2] {
+        let (space, data) = su3_checked_input::<f64>(&provider, nin, 7);
+        let structure = space.space().structure();
+        assert!(
+            (0..structure.block_count()).any(|index| match structure.block(index).unwrap().key() {
+                BlockKey::FusionTree(key) => key
+                    .codomain_tree()
+                    .vertices()
+                    .iter()
+                    .chain(key.domain_tree().vertices())
+                    .any(|mu| mu.get() == 2),
+                _ => false,
+            }),
+            "nin = {nin}: the fixture must hold a μ = 2 vertex"
+        );
+
+        let plan = compact_factor_routes::<Checked, _>(&space).unwrap();
+        assert_eq!(plan.executed_routes().count(), plan.routes().len());
+        assert!(plan
+            .routes()
+            .iter()
+            .all(|route| plan.left_preserves_trees(route) && plan.right_preserves_trees(route)));
+        let left = plan.left_space(&space).unwrap();
+        let right = plan.right_space(&space).unwrap();
+        let bond = plan.bond_space::<Checked, _>(&space).unwrap();
+
+        let input = BoundDynamicTensorRef::try_new(&space, &data).unwrap();
+        let Qr { q, r } = qr_compact_dyn_checked_generic(engine, &mut dense, &input).unwrap();
+        let (u, vh, spectrum) =
+            svd_compact_factors_with_spectrum_dyn_checked_generic(engine, &mut dense, &input)
+                .unwrap();
+        let s = spectrum_bond::<Checked, _, _>(&space, &spectrum).unwrap();
+        for (host, planned, what) in [
+            (q.space(), &left, "qr q"),
+            (r.space(), &right, "qr r"),
+            (u.space(), &left, "svd u"),
+            (vh.space(), &right, "svd vh"),
+            (&s, &bond, "svd s"),
+        ] {
+            assert_eq!(host.space(), planned.space(), "nin = {nin}: {what}");
+        }
+        if nin == 2 {
+            let hermitian = hermitian_regions_copy(&space, &data);
+            let input = BoundDynamicTensorRef::try_new(&space, &hermitian).unwrap();
+            let eigh =
+                eigh_full_dyn_checked_generic(engine, &mut dense, &input, HermitianTol::DEFAULT)
+                    .unwrap();
+            assert_eq!(eigh.v().space().space(), left.space(), "eigh v");
+        }
+    }
+}

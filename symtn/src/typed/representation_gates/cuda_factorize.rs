@@ -60,7 +60,9 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
         let Svd { u, s, vh } = source.svd_compact(cpu, &rows, &cols).unwrap();
         let left = plan.left_space(space).unwrap();
         let right = plan.right_space(space).unwrap();
-        let bond = plan.bond_space(space).unwrap();
+        let bond = plan
+            .bond_space::<symtn_core::MultiplicityFreeAdmissionMode, R>(space)
+            .unwrap();
         for (host, device, what) in [
             (&q, &left, "qr q"),
             (&r, &right, "qr r"),
@@ -100,7 +102,10 @@ fn typed_cuda_factor_plan_publishes_the_host_factor_spaces_without_a_device() {
 
     // Multi-tree sectors, a dual codomain leg, sectors on one side only.
     let source = u1_lazy_fixture(cpu);
-    let plan = compact_factor_routes(source.logical_space()).unwrap();
+    let plan = compact_factor_routes::<symtn_core::MultiplicityFreeAdmissionMode, _>(
+        source.logical_space(),
+    )
+    .unwrap();
     assert!(executed_routes(&plan).count() > 1);
     assert!(plan
         .source_regions()

@@ -89,8 +89,9 @@ fallback.
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
-twist, contraction, trace, elementwise operations, inner/norm and materialize;
-their factorizations, prepared plans and network contraction are Host-only.
+twist, contraction, trace, elementwise operations, inner/norm, materialize and
+the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`); their
+prepared plans and network contraction are Host-only.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
