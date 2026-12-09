@@ -137,7 +137,7 @@ where
 
 /// The multiplicity-free policy on every storage that has the transform and
 /// contraction kernels: Host `Vec<D>` and, with the `cuda` feature, the
-/// device storage for the multiplicity-free rules its kernels admit.
+/// device storage.
 ///
 /// Each step is the typed general-axes `contract` / `contract_into` with
 /// `beta = 0` (the Host-compiled DynamicTree or core route, fermionic twist
@@ -198,13 +198,18 @@ where
     }
 }
 
-impl<R, D> NetworkModeDispatch<R, D> for CheckedGenericAdmissionMode
+/// The checked-Generic policy on the same storages, with the same steps: the
+/// checked staging folds outer multiplicity into the contraction's
+/// recoupling blocks, so a step needs only the storage's transform and
+/// contraction kernels.
+impl<R, D, S> NetworkModeDispatch<R, D, S> for CheckedGenericAdmissionMode
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
+    S: NetworkPayloadStorage<D> + TransformExec<R, D> + ContractExec<R, D>,
 {
     const REUSE_DESTINATIONS: bool = true;
 
@@ -225,27 +230,27 @@ where
 
     fn adjoint_operand(
         engine: &mut dyn symtn::typed::Engine,
-        tensor: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+        tensor: &TensorMap<R, D, S>,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
         tensor.adjoint(engine)
     }
 
     fn contract_step(
         engine: &mut dyn symtn::typed::Engine,
-        lhs: &TensorMap<R, D>,
-        rhs: &TensorMap<R, D>,
-        destination: &mut Option<TensorMap<R, D>>,
+        lhs: &TensorMap<R, D, S>,
+        rhs: &TensorMap<R, D, S>,
+        destination: &mut Option<TensorMap<R, D, S>>,
         spec: &ContractSpec<'_>,
-    ) -> Result<StepOutput<TensorMap<R, D>>, FacadeError<R>> {
+    ) -> Result<StepOutput<TensorMap<R, D, S>>, FacadeError<R>> {
         host_contract_step(engine, lhs, rhs, destination, spec)
     }
 
     fn permute_final(
         engine: &mut dyn symtn::typed::Engine,
-        tensor: &TensorMap<R, D>,
+        tensor: &TensorMap<R, D, S>,
         codomain: &[usize],
         domain: &[usize],
-    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
         tensor.permute(engine, codomain, domain)
     }
 }

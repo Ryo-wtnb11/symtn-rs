@@ -2635,3 +2635,170 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
         );
     }
 }
+
+/// Checked-Generic (SU(3), outer multiplicity two in `8 ⊗ 8 → 8`) networks
+/// on the device. The oracle is the Host pairwise chain of eager
+/// contractions, which shares no planner, schedule or workspace code with
+/// the network; the Host checked contraction has its own block-product and
+/// TensorKit reference-step oracles (`checked_core_region_oracle.rs`).
+#[cfg(feature = "cgc-gen")]
+mod checked_generic {
+    use super::cuda_engine;
+    use crate::numerics::{self, Numeric};
+    use std::sync::Arc;
+    use symtn::expert::cuda_transfer_stats;
+    use symtn::sector::LieGroupFusionRule;
+    use symtn::typed::{
+        Complex64, ContractSpec, CudaPayload, CudaStorage, Engine, GenericTensorError, GradedSpace,
+        Runtime, TensorMap, TensorScalar,
+    };
+    use symtn_network::{GreedyDenseOptimizer, Network, NetworkExecutionWorkspace};
+
+    type Su3 = LieGroupFusionRule;
+    type Host<D> = TensorMap<Su3, D>;
+    type Device<D> = TensorMap<Su3, D, CudaStorage<D>>;
+
+    trait Payload: TensorScalar + CudaPayload + Numeric + Send + Sync + 'static {}
+    impl<D: TensorScalar + CudaPayload + Numeric + Send + Sync + 'static> Payload for D {}
+
+    /// `{1:1, 3:2, 3̄:1, 8:2}`: unequal degeneracies, a non-self-dual pair
+    /// and the octet whose square holds the octet twice.
+    fn leg() -> GradedSpace<Su3> {
+        let rule = Arc::new(symtn_core::testing::su_lie_rule(3));
+        let irrep = |labels: &[i64]| rule.category().irrep(labels).unwrap();
+        let sectors = [
+            (irrep(&[0, 0]), 1),
+            (irrep(&[1, 0]), 2),
+            (irrep(&[0, 1]), 1),
+            (irrep(&[1, 1]), 2),
+        ];
+        GradedSpace::try_new(Arc::clone(&rule), sectors).unwrap()
+    }
+
+    /// `a[i, j; k] * b[k; l, m] * c[l; n] -> [j, i; m, n]`, with `c` written
+    /// as `conj(c)[n; l]` when `conj` is set (the adjoint, labels in `c`'s
+    /// own leg order).
+    fn network(conj: bool) -> Network {
+        let c = if conj { vec!["n", "l"] } else { vec!["l", "n"] };
+        Network::new(
+            vec![vec!["i", "j", "k"], vec!["k", "l", "m"], c],
+            vec![false, false, conj],
+            vec![2, 1, 1],
+            vec!["j", "i", "m", "n"],
+            Some(2),
+        )
+        .unwrap()
+    }
+
+    /// The same contraction as two eager pairwise steps on the Host.
+    fn chain<D: Payload>(cpu: &mut dyn Engine, a: &Host<D>, b: &Host<D>, c: &Host<D>) -> Host<D> {
+        let ab = a
+            .contract(
+                cpu,
+                b,
+                &ContractSpec {
+                    lhs: &[2],
+                    rhs: &[0],
+                    codomain: &[0, 1],
+                    domain: &[2, 3],
+                },
+            )
+            .unwrap();
+        ab.contract(
+            cpu,
+            c,
+            &ContractSpec {
+                lhs: &[2],
+                rhs: &[0],
+                codomain: &[1, 0],
+                domain: &[2, 3],
+            },
+        )
+        .unwrap()
+    }
+
+    fn assert_matches<D: Payload>(what: &str, got: &Host<D>, want: &Host<D>) {
+        assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
+        assert_eq!(got.domain(), want.domain(), "{what}: domain");
+        let want_data = want.dense_data().unwrap();
+        assert!(
+            want_data.iter().any(|value| value.wide().norm() > 1e-3),
+            "{what}: nonzero oracle"
+        );
+        // Two contracted legs of total dimension 1 + 3·2 + 3 + 8·2 = 26.
+        numerics::assert_slices_close(what, got.dense_data().unwrap(), want_data, 26 * 26);
+    }
+
+    fn checked_network<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+        let runtime = Runtime::new();
+        let v = leg();
+        let vd = v.dual().unwrap();
+        let a = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v], 11).unwrap();
+        let b = Host::<D>::rand_with_seed(cpu, &runtime, [&v], [&v, &vd], 12).unwrap();
+        let c = Host::<D>::rand_with_seed(cpu, &runtime, [&v], [&v], 13).unwrap();
+        assert!(
+            (0..a.subblock_count()).any(|index| {
+                let trees = a.subblock_fusion_trees(index).unwrap();
+                trees.codomain_vertices().iter().any(|mu| mu.get() == 2)
+            }),
+            "{what}: the fixture must hold a μ = 2 vertex"
+        );
+        let (da, db, dc): (Device<D>, Device<D>, Device<D>) = (
+            a.to_cuda(cuda).unwrap(),
+            b.to_cuda(cuda).unwrap(),
+            c.to_cuda(cuda).unwrap(),
+        );
+        let c_adjoint = c.adjoint(cpu).unwrap();
+        for conj in [false, true] {
+            let what = format!("{what} conj={conj}");
+            let expected = chain(cpu, &a, &b, if conj { &c_adjoint } else { &c });
+            let network = network(conj);
+            let host = network.contract(cpu, &[&a, &b, &c]).unwrap();
+            assert_matches(&format!("{what}: Host network"), &host, &expected);
+
+            let refs = [&da, &db, &dc];
+            let planned = network.plan(&refs, &GreedyDenseOptimizer).unwrap();
+            let mut workspace = NetworkExecutionWorkspace::default();
+            // The second call overwrites the destinations the first one kept.
+            for call in 0..2 {
+                let before = cuda_transfer_stats();
+                let got = planned.execute(cuda, &refs, &mut workspace).unwrap();
+                assert_eq!(
+                    cuda_transfer_stats().d2h_calls,
+                    before.d2h_calls,
+                    "{what}: execute {call} downloads nothing"
+                );
+                assert_eq!(got.placement(), da.placement(), "{what}: placement");
+                assert_matches(
+                    &format!("{what}: execute {call}"),
+                    &got.to_host(cuda).unwrap(),
+                    &expected,
+                );
+            }
+            let cached = network.contract(cuda, &refs).unwrap();
+            assert_matches(
+                &format!("{what}: Network::contract"),
+                &cached.to_host(cuda).unwrap(),
+                &expected,
+            );
+        }
+
+        // The device admission keeps the mode's typed error: a CPU engine is
+        // a facade refusal before any step.
+        let refused = network(false).contract(cpu, &[&da, &db, &dc]);
+        assert!(
+            matches!(refused, Err(GenericTensorError::Facade(_))),
+            "{what}: {refused:?}"
+        );
+    }
+
+    #[test]
+    #[ignore = "requires a real CUDA device"]
+    fn checked_su3_cuda_networks_match_the_host_pairwise_chain() {
+        let cpu = &mut symtn::typed::CpuEngine::serial();
+        let cuda = &mut cuda_engine();
+        checked_network::<f64>(cpu, cuda, "SU(3) f64");
+        checked_network::<Complex64>(cpu, cuda, "SU(3) c64");
+        checked_network::<f32>(cpu, cuda, "SU(3) f32");
+    }
+}

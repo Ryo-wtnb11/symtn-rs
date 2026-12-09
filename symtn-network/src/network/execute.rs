@@ -474,22 +474,26 @@ pub(super) fn cuda_operand_admission<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
     contracts: bool,
-) -> Result<(), Error>
+) -> Result<(), FacadeError<R>>
 where
-    R: TypedSectorAdmission + symtn::sector::FusionRule,
+    R: TypedSectorAdmission,
+    R::Mode: NetworkModeDispatch<R, D, CudaStorage<D>>,
     D: CudaPayload,
 {
     __network::cuda_engine_device(engine, tensors)?;
     if tensors.is_empty() {
-        return Err(invalid("network execution requires at least one operand"));
+        return Err(invalid("network execution requires at least one operand").into());
     }
-    device_operand_admission(
+    let braiding = <R::Mode as NetworkModeDispatch<R, D, CudaStorage<D>>>::braiding_style(
+        tensors[0].provider(),
+    );
+    Ok(device_operand_admission(
         contracts,
-        tensors[0].provider().braiding_style(),
+        braiding,
         tensors
             .iter()
             .map(|tensor| __network::network_reuse_class(tensor, false)),
-    )
+    )?)
 }
 
 /// Representation and category checks of the device network preflight,
@@ -498,9 +502,9 @@ where
 /// A compact (diagonal) operand has no device payload form (`to_cuda`
 /// densifies), so no device contraction or permute accepts one. A schedule
 /// with a contraction step on a non-symmetric (anyonic or unbraided) provider
-/// is the typed `contract`'s own boundary, checked by the same owner in the
-/// multiplicity-free mode, the only mode with device network dispatch
-/// (TensorKit `blas_contract!` requires symmetric braiding);
+/// is the typed `contract`'s own boundary, checked by the same owner in
+/// either admission mode (TensorKit `blas_contract!` requires symmetric
+/// braiding);
 /// deciding it here, not at the step, keeps earlier steps from allocating.
 #[cfg(any(feature = "cuda", test))]
 pub(super) fn device_operand_admission(
