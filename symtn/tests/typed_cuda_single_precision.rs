@@ -1479,10 +1479,10 @@ fn device_transforms_match_the_host_at_every_payload() {
 /// The `*_into` cost does not depend on the payload dtype: a replay
 /// over a caller-owned destination downloads nothing at single precision
 /// either. The engine keeps an eager `permute_into`'s device state — the
-/// transform coefficients and the scalar operands (the payload's `1` where a
-/// move contracts, and the zero or zero template its fills or scalings read)
-/// — so the first call of a mode uploads at most what that mode newly reads,
-/// each upload a fresh allocation, and a repeated call transfers nothing.
+/// transform coefficients and move table; `alpha` and `beta` are move-kernel
+/// launch arguments, never device operands — so the first call of a mode
+/// uploads at most what that mode newly reads, each upload a fresh
+/// allocation, and a repeated call transfers nothing.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_single_precision_into_is_transfer_free_when_repeated() {
@@ -1547,16 +1547,13 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
             };
             let first = call();
             assert_eq!(call(), [0; 4], "{what} [{}]: a repeated call", D::NAME);
-            // The first zero-scale call of a dtype fills its destination from
-            // the engine's one-element zero template, created then by a
-            // zeroed device allocation rather than an upload; the repeated
-            // call above proves the engine keeps it.
-            let template = u64::from(what == "zero-scale overwrite");
+            // A zero scale is the move kernel's zero mode, a launch argument:
+            // it reads no device operand, so no scale creates a template and
+            // every allocation is an upload.
             assert_eq!(
                 [first[2], first[3]],
-                [0, first[0] + template],
-                "{what} [{}]: nothing downloaded, nothing allocated but the uploads \
-                 and the zero template",
+                [0, first[0]],
+                "{what} [{}]: nothing downloaded, nothing allocated but the uploads",
                 D::NAME
             );
         }
