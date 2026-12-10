@@ -849,7 +849,8 @@ CUDA_VISIBLE_DEVICES=<free ordinal> scripts/run-device-tests.sh [--two-gpu] [--o
 The caller selects unoccupied devices. The script runs workspace tests with
 `--locked --no-default-features --features cuda,cpu-faer,cgc-gen`, including
 ignored device tests serially, then doctests; `cgc-gen` builds the generated
-Lie categories the checked-Generic (SU(3)) device tests need. Its `non_device` list excludes ignored
+Lie categories the checked-Generic device tests need (SU(3), SU(4), Sp(4),
+G2, SU(2)×U(1), SU(3)×U(1)). Its `non_device` list excludes ignored
 CPU measurements, exhaustive sweeps and external-tool tests; add new ignored
 non-device tests there.
 

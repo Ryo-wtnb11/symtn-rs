@@ -20,6 +20,9 @@ mod fixtures;
 #[path = "../../tests/support/legs.rs"]
 mod legs;
 #[cfg(feature = "cgc-gen")]
+#[path = "../../tests/support/lie_groups.rs"]
+mod lie_groups;
+#[cfg(feature = "cgc-gen")]
 #[path = "../../tests/support/su3.rs"]
 mod su3;
 #[macro_use]
@@ -146,6 +149,7 @@ mod typed_contract_batch;
 mod typed_cuda_checked_generic;
 mod typed_cuda_contract_stages;
 mod typed_cuda_eigh_assembly;
+mod typed_cuda_fusion_only;
 mod typed_cuda_materialize;
 mod typed_cuda_move_kernel;
 mod typed_cuda_single_precision;

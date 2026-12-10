@@ -384,13 +384,14 @@ pub fn cuda_engine() -> symtn::typed::CudaEngine {
 }
 
 /// Recoupling routes a device suite runs a transform on: the device's own
-/// prices, every Multi block through the GEMM route, and the blocks of more
-/// than `mixed` destination × source × element multiply-adds through the GEMM
-/// route beside the rest recoupled in the kernel.
+/// prices, every Multi block recoupled in the kernel, every one through the
+/// GEMM route, and the blocks of more than `mixed` destination × source ×
+/// element multiply-adds through the GEMM route beside the rest recoupled in
+/// the kernel.
 #[cfg(feature = "cuda")]
 pub fn recoupling_routes(
     mixed: f64,
-) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 3] {
+) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 4] {
     // One nanosecond per in-kernel multiply-add, free buffered traffic and a
     // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
     let priced = |t_job_ns| symtn_dense::cost::CudaRecoupleCosts {
@@ -403,6 +404,7 @@ pub fn recoupling_routes(
     };
     [
         ("device prices", None),
+        ("all direct", Some(priced(f64::INFINITY))),
         ("all buffered", Some(priced(0.0))),
         ("mixed", Some(priced(mixed))),
     ]
@@ -410,13 +412,15 @@ pub fn recoupling_routes(
 
 /// Checks the route a [`recoupling_routes`] run took from its GEMM
 /// submissions `gemms`: none on the device's prices (the suites' blocks are
-/// far below one GEMM's price), some on the all-buffered route, and on the
-/// mixed route some but fewer than the all-buffered run of the same calls
-/// submitted (`all_buffered`, from the routes' fixed order).
+/// far below one GEMM's price) or in the kernel, some on the all-buffered
+/// route, and on the mixed route some but fewer than the all-buffered run of
+/// the same calls submitted (`all_buffered`, from the routes' fixed order).
 #[cfg(feature = "cuda")]
 pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
     match (route, all_buffered) {
-        ("device prices", _) => assert_eq!(gemms, 0, "{what}: recoupled in the kernel"),
+        ("device prices" | "all direct", _) => {
+            assert_eq!(gemms, 0, "{what}: recoupled in the kernel")
+        }
         ("all buffered", _) => assert!(gemms > 0, "{what}: recoupled by GEMMs"),
         (_, Some(all)) => assert!(
             0 < gemms && gemms < all,

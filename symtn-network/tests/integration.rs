@@ -11,6 +11,9 @@ mod braiding_probe;
 mod errors;
 #[path = "../../tests/support/legs.rs"]
 mod legs;
+#[cfg(feature = "cgc-gen")]
+#[path = "../../tests/support/lie_groups.rs"]
+mod lie_groups;
 #[path = "../../tests/support/network.rs"]
 mod network_support;
 #[path = "../../tests/support/numerics.rs"]

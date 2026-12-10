@@ -1,8 +1,12 @@
-//! Real-device gates for checked-Generic rules (SU(3) through
-//! `LieGroupFusionRule`, outer multiplicity two in `8 ⊗ 8 → 8`) on CUDA:
-//! transforms, twist, contraction, trace, elementwise, inner/norm,
-//! materialize, and the compact factorizations (QR, SVD, Hermitian eigh) with
-//! the truncation composition.
+//! Real-device gates for checked-Generic Lie rules (`LieGroupFusionRule`) on
+//! CUDA: transforms, contraction, trace, elementwise, inner/norm,
+//! materialize and the compact factorizations (QR, SVD, Hermitian eigh) for
+//! every group of `lie_groups::device_matrix` (SU(3), SU(4), Sp(4), G2,
+//! SU(2)×U(1), SU(3)×U(1)), each fixture holding an outer-multiplicity
+//! vertex where its group has one; on SU(3) also the fermionic twist and the
+//! truncation composition; and recoupling blocks beyond the 33 trees the
+//! device route prices were fitted on, and wider than the move kernel's
+//! radix, on every route.
 //!
 //! Every case checks the device against the Host result of the same public
 //! call. The Host checked path has its own oracles
@@ -10,11 +14,11 @@
 //! `checked_generic_facade/transforms.rs`). Each family here also has an
 //! inline oracle that shares no staging code with either engine: an inverse
 //! round trip, a per-coupled-sector block product, the identity contraction
-//! of a trace, the elementwise `a·x + b·y`, `Σ_c dim(c)⟨x_c, y_c⟩` with
-//! `dim` from the SU(3) closed formula, the conjugate-transposed adjoint
-//! block, and per coupled block the factorization laws (reconstruction,
-//! orthogonality, triangularity, the gauge rule, `eig(a a†) = svd(a)²`) and
-//! the `dim`-weighted truncation error.
+//! of a trace, the elementwise `a·x + b·y`, `Σ_c dim(c)⟨x_c, y_c⟩`, the
+//! conjugate-transposed adjoint block, and per coupled block the
+//! factorization laws (reconstruction, orthogonality, triangularity, the
+//! gauge rule, `eig(a a†) = svd(a)²`) and the `dim`-weighted truncation
+//! error, with `dim` the group's irrep dimension from fusion-symbols.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features
 //! cuda,cpu-faer,cgc-gen --test integration typed_cuda_checked_generic:: --
@@ -24,13 +28,15 @@
 
 use std::sync::Arc;
 
+use crate::lie_groups::{self, LieLeg};
 use crate::numerics::{self, Numeric};
+use fusion_symbols::category::FusionCategory;
 use num_complex::Complex64;
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
-    CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep, LieGroupFusionRule,
-    LieIrrep, ProductFusionRule, ProductSector,
+    CheckedGenericAdmissionMode, FermionParityFusionRule, FermionParityIrrep, GroupId,
+    LieGroupFusionRule, LieIrrep, ProductFusionRule, ProductSector,
 };
 use symtn::typed::{
     CheckedGenericPlanError, ContractSpec, CudaFactorizationPayload, CudaPayload, CudaStorage,
@@ -39,9 +45,9 @@ use symtn::typed::{
     Truncation, TypedTensorModeDispatch,
 };
 
-type Su3 = LieGroupFusionRule;
-type Host<D> = TensorMap<Su3, D>;
-type Device<D> = TensorMap<Su3, D, CudaStorage<D>>;
+type Lie = LieGroupFusionRule;
+type Host<D> = TensorMap<Lie, D>;
+type Device<D> = TensorMap<Lie, D, CudaStorage<D>>;
 
 trait Payload: TensorScalar + CudaPayload + Numeric {}
 impl<D: TensorScalar + CudaPayload + Numeric> Payload for D {}
@@ -53,35 +59,15 @@ fn su_irrep(labels: &[i64]) -> LieIrrep {
         .unwrap()
 }
 
-fn rule() -> Arc<Su3> {
-    Arc::new(
-        LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
-            fusion_symbols::lie::GroupId::su(3).unwrap(),
-        )
-        .unwrap(),
-    )
-}
-
-/// `{1:1, 3:2, 3̄:1, 8:2}`: unequal degeneracies, a non-self-dual pair, and
-/// the octet whose square holds the octet twice.
-fn leg() -> GradedSpace<Su3> {
-    GradedSpace::try_new(
-        rule(),
-        [
-            (su_irrep(&[0, 0]), 1),
-            (su_irrep(&[1, 0]), 2),
-            (su_irrep(&[0, 1]), 1),
-            (su_irrep(&[1, 1]), 2),
-        ],
-    )
-    .unwrap()
-}
-
 /// `t : V ⊗ V ⊗ V' ← V`, `V' = V.dual()`.
-fn rank4<D: Payload>(cpu: &mut dyn Engine, runtime: &Runtime, seed: u64) -> Host<D> {
-    let v = leg();
+fn rank4<D: Payload>(
+    cpu: &mut dyn Engine,
+    runtime: &Runtime,
+    v: &GradedSpace<Lie>,
+    seed: u64,
+) -> Host<D> {
     let vd = v.dual().unwrap();
-    TensorMap::rand_with_seed(cpu, runtime, [&v, &v, &vd], [&v], seed).unwrap()
+    TensorMap::rand_with_seed(cpu, runtime, [v, v, &vd], [v], seed).unwrap()
 }
 
 fn assert_has_second_vertex<R, D>(t: &TensorMap<R, D>, what: &str)
@@ -100,6 +86,19 @@ where
             .any(|mu| mu.get() == 2)
     });
     assert!(found, "{what}: the fixture must hold a μ = 2 vertex");
+}
+
+/// [`assert_has_second_vertex`] where the group of `g` has an outer
+/// multiplicity.
+fn assert_multiplicity<D: Payload>(g: &LieLeg, t: &Host<D>, what: &str) {
+    if g.multiplicity {
+        assert_has_second_vertex(t, what);
+    }
+}
+
+/// The quantum dimension of `sector` in the group of `space`.
+fn dim(space: &GradedSpace<Lie>, sector: &LieIrrep) -> f64 {
+    space.provider().category().dim(sector)
 }
 
 fn assert_same<D: Payload>(what: &str, device: &Host<D>, host: &Host<D>, terms: usize) {
@@ -127,10 +126,10 @@ fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
     value
 }
 
-fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
     let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, 3);
-    assert_has_second_vertex(&t, what);
+    let t = rank4::<D>(cpu, &runtime, &g.leg, 3);
+    assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.to_cuda(cuda).unwrap();
 
@@ -244,13 +243,15 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &st
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_transforms_match_the_host() {
+fn device_checked_lie_transforms_match_the_host() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    transforms::<f64>(cpu, cuda, "SU(3) f64");
-    transforms::<Complex64>(cpu, cuda, "SU(3) c64");
-    transforms::<f32>(cpu, cuda, "SU(3) f32");
-    transforms::<num_complex::Complex32>(cpu, cuda, "SU(3) c32");
+    for g in lie_groups::device_matrix() {
+        transforms::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        transforms::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+        transforms::<f32>(cpu, cuda, &g, &format!("{} f32", g.name));
+        transforms::<num_complex::Complex32>(cpu, cuda, &g, &format!("{} c32", g.name));
+    }
 }
 
 /// Trees of the largest fusion block of `t`: the subblocks sharing their
@@ -269,19 +270,11 @@ fn largest_fusion_block<D: Payload>(t: &Host<D>) -> usize {
     blocks.into_values().max().unwrap_or(0)
 }
 
-fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, what: &str) {
-    // `{8, 27}` legs: `27 ⊗ 27` holds 13 irreps with multiplicities up to 3,
-    // so the fusion block of four 27s has Σ N_c² = 33 trees per side, and the
-    // octet's `8 ⊗ 8 → 8` twice gives μ = 2 vertices.
-    let v = GradedSpace::try_new(rule(), [(su_irrep(&[1, 1]), 1), (su_irrep(&[2, 2]), 1)]).unwrap();
-    let runtime = Runtime::new();
-    let t = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &v], 5).unwrap();
-    assert_has_second_vertex(&t, what);
-    assert_eq!(largest_fusion_block(&t), 33, "{what}: the 27⁴ fusion block");
+/// Permutes `t` to `(0, 2 | 1, 3)` on every recoupling route against the
+/// Host. Blocks of more than 100 trees² are buffered on the mixed route.
+fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, t: &Host<D>, what: &str) {
     let terms = t.dense_data().unwrap().len();
     let host = t.permute(cpu, &[0, 2], &[1, 3]).unwrap();
-    // Blocks of more than 100 trees² are buffered on the mixed route: the
-    // 33-tree block beside the octet's smaller ones in the kernel.
     let mut all_buffered = None;
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
@@ -302,6 +295,27 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     }
 }
 
+/// `V ⊗ V ← V ⊗ V` over the irreps `dynkin` of `group`, degeneracy one.
+fn square<D: Payload>(cpu: &mut dyn Engine, group: GroupId, dynkin: &[&[i64]]) -> Host<D> {
+    let rule = Arc::new(Lie::new(group).unwrap());
+    let sectors: Vec<_> = dynkin
+        .iter()
+        .map(|labels| (rule.category().irrep(labels).unwrap(), 1))
+        .collect();
+    let v = GradedSpace::try_new(rule, sectors).unwrap();
+    Host::<D>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 5).unwrap()
+}
+
+fn su3_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
+    // `{8, 27}` legs: `27 ⊗ 27` holds 13 irreps with multiplicities up to 3,
+    // so the fusion block of four 27s has Σ N_c² = 33 trees per side, and the
+    // octet's `8 ⊗ 8 → 8` twice gives μ = 2 vertices.
+    let t = square::<D>(cpu, GroupId::su(3).unwrap(), &[&[1, 1], &[2, 2]]);
+    assert_has_second_vertex(&t, what);
+    assert_eq!(largest_fusion_block(&t), 33, "{what}: the 27⁴ fusion block");
+    recoupling_routes(cpu, &t, what);
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_checked_su3_recoupling_matches_the_host_on_every_route() {
@@ -309,10 +323,88 @@ fn device_checked_su3_recoupling_matches_the_host_on_every_route() {
     // recoupled in the kernel, through the GEMM route, and both in one
     // replay, match the Host in every dtype.
     let cpu = &mut symtn::typed::CpuEngine::serial();
-    recoupling_routes::<f64>(cpu, "SU(3) {8, 27} f64");
-    recoupling_routes::<Complex64>(cpu, "SU(3) {8, 27} c64");
-    recoupling_routes::<f32>(cpu, "SU(3) {8, 27} f32");
-    recoupling_routes::<num_complex::Complex32>(cpu, "SU(3) {8, 27} c32");
+    su3_recoupling::<f64>(cpu, "SU(3) {8, 27} f64");
+    su3_recoupling::<Complex64>(cpu, "SU(3) {8, 27} c64");
+    su3_recoupling::<f32>(cpu, "SU(3) {8, 27} f32");
+    su3_recoupling::<num_complex::Complex32>(cpu, "SU(3) {8, 27} c32");
+}
+
+fn su4_large_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
+    // `{15, 64}` legs: the fusion block of four 64s has 72 trees per side,
+    // past the 33 of the SU(2)/SU(3) blocks the device route prices were
+    // fitted on, with vertices up to μ = 4; the blocks holding 15s are
+    // smaller, so the mixed route splits them.
+    let t = square::<D>(cpu, GroupId::su(4).unwrap(), &[&[1, 0, 1], &[1, 1, 1]]);
+    assert_has_second_vertex(&t, what);
+    let trees = largest_fusion_block(&t);
+    assert!(trees > 33, "{what}: a block of {trees} trees");
+    recoupling_routes(cpu, &t, what);
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_checked_su4_blocks_beyond_33_trees_match_the_host_on_every_route() {
+    // What: recoupling blocks larger than the device prices were fitted on
+    // run in the kernel, through the GEMM route and both in one replay, and
+    // match the Host in every dtype.
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    su4_large_recoupling::<f64>(cpu, "SU(4) {15, 64} f64");
+    su4_large_recoupling::<Complex64>(cpu, "SU(4) {15, 64} c64");
+    su4_large_recoupling::<f32>(cpu, "SU(4) {15, 64} f32");
+    su4_large_recoupling::<num_complex::Complex32>(cpu, "SU(4) {15, 64} c32");
+}
+
+fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
+    // SU(4): `4 ⊗ 4̄` on each side and seventeen trivial legs of degeneracy
+    // two. Pairing the 4s across the sides recouples `(4 4̄)(4 4̄)` into
+    // `(4 4̄)(4̄ 4)`, a two-tree block on each side, and reversing the
+    // trivial legs leaves seventeen axes no neighbour fuses with: more than
+    // the move kernel indexes, so the block is buffered on every route.
+    let rule = Arc::new(Lie::new(GroupId::su(4).unwrap()).unwrap());
+    let space = |labels: &[i64], degeneracy| {
+        let irrep = rule.category().irrep(labels).unwrap();
+        GradedSpace::try_new(Arc::clone(&rule), [(irrep, degeneracy)]).unwrap()
+    };
+    let (four, trivial) = (space(&[1, 0, 0], 1), space(&[0, 0, 0], 2));
+    let four_bar = four.dual().unwrap();
+    let codomain = [&four, &four_bar].into_iter().chain([&trivial; 9]);
+    let domain = [&four, &four_bar].into_iter().chain([&trivial; 8]);
+    let t = Host::<D>::rand_with_seed(cpu, &Runtime::new(), codomain, domain, 5).unwrap();
+    let codomain_axes: Vec<usize> = [0, 11].into_iter().chain((13..=20).rev()).collect();
+    let domain_axes: Vec<usize> = [1, 12].into_iter().chain((2..=10).rev()).collect();
+    let terms = t.dense_data().unwrap().len();
+    let host = t.permute(cpu, &codomain_axes, &domain_axes).unwrap();
+    let mut submitted = Vec::new();
+    for (route, costs) in crate::common::recoupling_routes(100.0) {
+        let cuda = &mut crate::common::routed_cuda_engine(costs);
+        let device = t.to_cuda(cuda).unwrap();
+        let before = cuda_transfer_stats().gemm_calls;
+        let got = on_device(what, || {
+            device.permute(cuda, &codomain_axes, &domain_axes).unwrap()
+        });
+        submitted.push(cuda_transfer_stats().gemm_calls - before);
+        assert_same(
+            &format!("{what}, {route}: permute"),
+            &download(cuda, &got),
+            &host,
+            terms,
+        );
+    }
+    assert!(
+        submitted[0] > 0 && submitted.iter().all(|&gemms| gemms == submitted[0]),
+        "{what}: every route buffers the block, GEMMs {submitted:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_checked_block_wider_than_the_kernel_radix_is_buffered_on_every_route() {
+    // What: a recoupling block with more unfusable axes than the move
+    // kernel indexes takes the GEMM route whatever the prices say, and
+    // matches the Host.
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    wide_recoupling::<f64>(cpu, "SU(4) rank 21 f64");
+    wide_recoupling::<Complex64>(cpu, "SU(4) rank 21 c64");
 }
 
 #[test]
@@ -320,7 +412,7 @@ fn device_checked_su3_recoupling_matches_the_host_on_every_route() {
 fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    let t = rank4::<f64>(cpu, &Runtime::new(), 3);
+    let t = rank4::<f64>(cpu, &Runtime::new(), &lie_groups::su3().leg, 3);
     let device = t.to_cuda(cuda).unwrap();
     assert!(device.permute(cpu, &[3, 0], &[2, 1]).is_err());
     // The factorizations' own admission, on the current split (no transform
@@ -334,8 +426,8 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     };
     refused(device.svd_compact(cpu, &[0, 1, 2], &[3]).map(drop));
     refused(device.qr_compact(cpu, &[0, 1, 2], &[3]).map(drop));
-    let v = leg();
-    let square = TensorMap::<Su3, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
+    let v = lie_groups::su3().leg;
+    let square = TensorMap::<Lie, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
         .unwrap()
         .to_cuda(cuda)
         .unwrap();
@@ -509,15 +601,20 @@ fn coupled_blocks<D: Payload>(t: &Host<D>) -> Vec<(LieIrrep, usize, usize, Vec<D
         .collect()
 }
 
-fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
     let runtime = Runtime::new();
-    let v = leg();
+    let v = &g.leg;
     let vd = v.dual().unwrap();
-    let a = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &v], 7).unwrap();
-    let b = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &vd], 8).unwrap();
-    assert_has_second_vertex(&a, what);
+    let a = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, v], 7).unwrap();
+    let b = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, &vd], 8).unwrap();
+    assert_multiplicity(g, &a, what);
     let (da, db) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
-    let inner = 4 * 2 * 2;
+    // The longest sum: the widest coupled block of `a` (its domain dimension).
+    let inner = coupled_blocks(&a)
+        .iter()
+        .map(|(_, _, cols, _)| *cols)
+        .max()
+        .unwrap();
 
     // Block-product oracle: block(A ∘ B, c) = block(A, c) · block(B, c).
     let got = on_device(what, || da.compose(cuda, &db).unwrap());
@@ -557,7 +654,7 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &
     );
 
     // A contraction whose operands need source transforms with Multi blocks.
-    let t = rank4::<D>(cpu, &runtime, 9);
+    let t = rank4::<D>(cpu, &runtime, &g.leg, 9);
     let dt = t.to_cuda(cuda).unwrap();
     let spec = ContractSpec {
         lhs: &[0, 3],
@@ -603,19 +700,21 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_contractions_match_block_products_and_the_host() {
+fn device_checked_lie_contractions_match_block_products_and_the_host() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    contractions::<f64>(cpu, cuda, "SU(3) f64");
-    contractions::<Complex64>(cpu, cuda, "SU(3) c64");
-    contractions::<f32>(cpu, cuda, "SU(3) f32");
+    for g in lie_groups::device_matrix() {
+        contractions::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        contractions::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+        contractions::<f32>(cpu, cuda, &g, &format!("{} f32", g.name));
+    }
 }
 
-fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
     let runtime = Runtime::new();
-    let v = leg();
-    let t = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v, &v], [&v, &v], 11).unwrap();
-    assert_has_second_vertex(&t, what);
+    let v = &g.leg;
+    let t = Host::<D>::rand_with_seed(cpu, &runtime, [v, v, v], [v, v], 11).unwrap();
+    assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
     let device = t.to_cuda(cuda).unwrap();
 
@@ -629,7 +728,7 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
     );
 
     // Tracing (0, 3) is contracting them with id(V ← V), on the device.
-    let id = TensorMap::<_, D>::isomorphism(cpu, &runtime, [&v], [&v])
+    let id = TensorMap::<_, D>::isomorphism(cpu, &runtime, [v], [v])
         .unwrap()
         .to_cuda(cuda)
         .unwrap();
@@ -672,17 +771,24 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_traces_match_the_identity_contraction_and_the_host() {
+fn device_checked_lie_traces_match_the_identity_contraction_and_the_host() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    traces::<f64>(cpu, cuda, "SU(3) f64");
-    traces::<Complex64>(cpu, cuda, "SU(3) c64");
+    for g in lie_groups::device_matrix() {
+        traces::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        traces::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+    }
 }
 
-fn elementwise_and_reductions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn elementwise_and_reductions<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut dyn Engine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
-    let x = rank4::<D>(cpu, &runtime, 13);
-    let y = rank4::<D>(cpu, &runtime, 14);
+    let x = rank4::<D>(cpu, &runtime, &g.leg, 13);
+    let y = rank4::<D>(cpu, &runtime, &g.leg, 14);
     let terms = x.dense_data().unwrap().len();
     let (dx, dy) = (x.to_cuda(cuda).unwrap(), y.to_cuda(cuda).unwrap());
     let (a, b) = (D::from_real(0.7), D::from_real(-1.3));
@@ -742,12 +848,12 @@ fn elementwise_and_reductions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn E
         1,
     );
 
-    // Σ_c dim(c) ⟨x_c, y_c⟩, dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2.
+    // Σ_c dim(c) ⟨x_c, y_c⟩.
     let (weighted, magnitude) = coupled_blocks(&x).iter().zip(coupled_blocks(&y)).fold(
         (Complex64::new(0.0, 0.0), 0.0),
         |(total, magnitude), ((sector, .., l), (other, .., r))| {
             assert_eq!(sector, &other);
-            let dim = crate::su3::su3_dim(sector);
+            let dim = dim(&g.leg, sector);
             l.iter().zip(&r).fold((total, magnitude), |(t, m), (l, r)| {
                 let term = l.wide().conj() * r.wide() * dim;
                 (t + term, m + term.norm())
@@ -772,7 +878,7 @@ fn elementwise_and_reductions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn E
     let want = coupled_blocks(&x)
         .iter()
         .fold(0.0, |total, (sector, .., l)| {
-            total + crate::su3::su3_dim(sector) * l.iter().map(|v| v.wide().norm_sqr()).sum::<f64>()
+            total + dim(&g.leg, sector) * l.iter().map(|v| v.wide().norm_sqr()).sum::<f64>()
         });
     assert!(
         (norm - want.sqrt()).abs() <= numerics::tolerance::<D>(terms, want.sqrt()),
@@ -783,17 +889,19 @@ fn elementwise_and_reductions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn E
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_elementwise_and_dim_weighted_reductions() {
+fn device_checked_lie_elementwise_and_dim_weighted_reductions() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    elementwise_and_reductions::<f64>(cpu, cuda, "SU(3) f64");
-    elementwise_and_reductions::<Complex64>(cpu, cuda, "SU(3) c64");
-    elementwise_and_reductions::<f32>(cpu, cuda, "SU(3) f32");
+    for g in lie_groups::device_matrix() {
+        elementwise_and_reductions::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        elementwise_and_reductions::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+        elementwise_and_reductions::<f32>(cpu, cuda, &g, &format!("{} f32", g.name));
+    }
 }
 
-fn materialize<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn materialize<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
     let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, 17);
+    let t = rank4::<D>(cpu, &runtime, &g.leg, 17);
     let device = t.to_cuda(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     let got = on_device(what, || lazy.materialize(cuda).unwrap());
@@ -817,11 +925,13 @@ fn materialize<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &s
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_materialize_matches_the_conjugate_transpose() {
+fn device_checked_lie_materialize_matches_the_conjugate_transpose() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    materialize::<f64>(cpu, cuda, "SU(3) f64");
-    materialize::<Complex64>(cpu, cuda, "SU(3) c64");
+    for g in lie_groups::device_matrix() {
+        materialize::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        materialize::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+    }
 }
 
 /// Runs a device factorization that, as for every rule
@@ -968,18 +1078,24 @@ fn assert_column_gauge<D: Numeric>(what: &str, factor: &Block) {
 
 /// `Σ_c dim(c) ‖t_c‖²`.
 fn weighted_norm_sqr<D: Payload>(t: &Host<D>) -> f64 {
+    let space = &t.codomain()[0];
     wide_blocks(t)
         .iter()
         .map(|(sector, block)| {
-            crate::su3::su3_dim(sector) * block.data.iter().map(|v| v.norm_sqr()).sum::<f64>()
+            dim(space, sector) * block.data.iter().map(|v| v.norm_sqr()).sum::<f64>()
         })
         .sum()
 }
 
-fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn factorizations<D: FactorPayload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut dyn Engine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, 23);
-    assert_has_second_vertex(&t, what);
+    let t = rank4::<D>(cpu, &runtime, &g.leg, 23);
+    assert_multiplicity(g, &t, what);
     let device = t.to_cuda(cuda).unwrap();
     // The matrix view the factorizations decompose, as an independent Host
     // reference for the per-block oracles.
@@ -1032,7 +1148,7 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
             sigma.windows(2).all(|pair| pair[0] >= pair[1]) && sigma[k - 1] >= 0.0,
             "{what}: {sector:?} singular values {sigma:?}"
         );
-        weighted += crate::su3::su3_dim(sector) * sigma.iter().map(|x| x * x).sum::<f64>();
+        weighted += dim(&g.leg, sector) * sigma.iter().map(|x| x * x).sum::<f64>();
         let case = format!("{what}: svd {sector:?}");
         assert_block_close::<D>(&case, &u_c.times(s_c).times(v_c), a_c, terms);
         assert_block_close::<D>(&case, &u_c.adjoint().times(u_c), &Block::identity(k), terms);
@@ -1195,10 +1311,8 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
     }
 
     // A non-Hermitian input fails as on the Host.
-    let v_leg = leg();
-    let skew =
-        TensorMap::<Su3, D>::rand_with_seed(cpu, &runtime, [&v_leg, &v_leg], [&v_leg, &v_leg], 29)
-            .unwrap();
+    let v = &g.leg;
+    let skew = TensorMap::<Lie, D>::rand_with_seed(cpu, &runtime, [v, v], [v, v], 29).unwrap();
     let host_error = skew
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
@@ -1221,9 +1335,14 @@ fn factorizations<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine,
     );
 }
 
-fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn truncation<D: FactorPayload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut dyn Engine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
-    let t = rank4::<D>(cpu, &runtime, 31);
+    let t = rank4::<D>(cpu, &runtime, &g.leg, 31);
     let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
     let terms = a.dense_data().unwrap().len();
     let Svd { u, s, vh } = t
@@ -1268,7 +1387,7 @@ fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wha
             // `dim(c)` of the kept values within the rank.
             let weighted: f64 = kept
                 .iter()
-                .map(|entry| crate::su3::su3_dim(&entry.sector) * entry.values.len() as f64)
+                .map(|entry| dim(&g.leg, &entry.sector) * entry.values.len() as f64)
                 .sum();
             assert!(weighted <= rank as f64, "{case}: Σ dim(c) k_c = {weighted}");
         }
@@ -1279,7 +1398,7 @@ fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wha
                     .iter()
                     .find(|k| k.sector == entry.sector)
                     .map_or(0, |k| k.values.len());
-                crate::su3::su3_dim(&entry.sector)
+                dim(&g.leg, &entry.sector)
                     * entry.values[kept..]
                         .iter()
                         .map(|v| v.wide().norm_sqr())
@@ -1310,12 +1429,14 @@ fn truncation<D: FactorPayload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wha
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_checked_su3_factorizations_obey_the_laws_and_match_the_host() {
+fn device_checked_lie_factorizations_obey_the_laws_and_match_the_host() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    factorizations::<f64>(cpu, cuda, "SU(3) f64");
-    factorizations::<Complex64>(cpu, cuda, "SU(3) c64");
-    factorizations::<f32>(cpu, cuda, "SU(3) f32");
+    for g in lie_groups::device_matrix() {
+        factorizations::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
+        factorizations::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
+        factorizations::<f32>(cpu, cuda, &g, &format!("{} f32", g.name));
+    }
 }
 
 #[test]
@@ -1323,6 +1444,7 @@ fn device_checked_su3_factorizations_obey_the_laws_and_match_the_host() {
 fn device_checked_su3_truncated_svd_matches_the_dim_weighted_error() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    truncation::<f64>(cpu, cuda, "SU(3) f64");
-    truncation::<Complex64>(cpu, cuda, "SU(3) c64");
+    let su3 = lie_groups::su3();
+    truncation::<f64>(cpu, cuda, &su3, "SU(3) f64");
+    truncation::<Complex64>(cpu, cuda, &su3, "SU(3) c64");
 }
