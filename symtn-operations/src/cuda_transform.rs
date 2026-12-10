@@ -966,8 +966,8 @@ impl CudaTreeTransformExecutor {
     /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]
     /// prices the GEMM route below the in-kernel one, and always when its
     /// trees need more than [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
-    /// prices are sm_80 (A100) constants, which other device classes use too
-    /// until they are measured; they decide speed and summation order only,
+    /// prices are sm_80 constants fitted on an A100, which other device
+    /// classes use too until they are measured; they decide speed and summation order only,
     /// and are fixed with the prepared structure.
     ///
     /// Transfers and allocations below are those [`symtn_dense::cuda_transfer_stats`]

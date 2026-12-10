@@ -794,7 +794,10 @@ symtn launches one kernel of its own: the descriptor-table move kernel that
 replays a tree transform in one launch per wave (Single moves, inactive-layout
 fills and recoupling blocks, each recoupled in the kernel or, where a GEMM is
 priced cheaper, packed for it; then the GEMMs' scatters, when any block took
-that route). It is
+that route). The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
+fitted on an A100 and used for every device class until another is measured;
+they change speed and the order of a recoupled sum, never which values are
+computed. The kernel is
 CUDA C++ compiled with NVRTC once per process and device architecture (about
 0.8 s on an A100; tenferro's artifact cache serves only tenferro's own
 kernels) and loaded once per engine into tenferro's vendor-resource store

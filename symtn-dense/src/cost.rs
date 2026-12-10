@@ -248,25 +248,39 @@ pub struct CudaRecoupleCosts {
 }
 
 impl CudaRecoupleCosts {
-    /// Constants for an sm_80 device (A100), one entry per payload dtype in
-    /// the order f32, f64, c32, c64. Other device classes use them too: no
-    /// other class has been measured, and the choice affects only speed and
-    /// rounding.
-    // ponytail: provisional priors (memory bandwidth and launch latency of
-    // an A100), replaced by the qg1 fit; add a row per measured device class.
+    /// Constants for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB from the warm
+    /// wall time of single-block permutes forced onto each route (SU(2) and
+    /// SU(3) blocks of 2 to 33 trees per side and 1 to 331,776 elements per
+    /// tree). On those fixtures the rule's route is within 1.01× of the faster
+    /// one. `t_job_ns` (about 33 µs) is a whole GEMM submission as the
+    /// caller sees it, staging and the second move launch included. The
+    /// direct prices are throughput prices: a launch whose blocks are too
+    /// small to fill the device is bound by one thread's source loop, which
+    /// the blocks of one launch overlap, so it is not priced per block.
+    ///
+    /// Other device classes use these constants until they are measured: the
+    /// choice affects only speed and the order of the recoupled sum.
     pub const SM80: [Self; 4] = [
-        Self::sm80(2.0e-3, 3.0e-3, 6.0e-3, 1.0e-4),
-        Self::sm80(3.0e-3, 6.0e-3, 12.0e-3, 2.0e-4),
-        Self::sm80(3.0e-3, 6.0e-3, 12.0e-3, 4.0e-4),
-        Self::sm80(5.0e-3, 12.0e-3, 23.0e-3, 8.0e-4),
+        Self::sm80(33_750.0, 4.777e-3, 7.846e-3, 20.0, 1.059e-2, 7.519e-4),
+        Self::sm80(33_310.0, 6.056e-3, 1.039e-2, 20.0, 1.686e-2, 9.749e-4),
+        Self::sm80(33_920.0, 7.579e-3, 1.158e-2, 20.0, 1.452e-2, 2.009e-3),
+        Self::sm80(34_220.0, 1.007e-2, 1.751e-2, 16.0, 3.651e-2, 1.300e-3),
     ];
 
-    const fn sm80(cached: f64, streamed: f64, moved: f64, gemm: f64) -> Self {
+    const fn sm80(
+        t_job_ns: f64,
+        cached: f64,
+        streamed: f64,
+        cache_mib: f64,
+        moved: f64,
+        gemm: f64,
+    ) -> Self {
         Self {
-            t_job_ns: 6.0e3,
+            t_job_ns,
             tau_direct_cached_ns: cached,
             tau_direct_streamed_ns: streamed,
-            cache_bytes: 16.0 * 1024.0 * 1024.0,
+            cache_bytes: cache_mib * 1024.0 * 1024.0,
             tau_move_ns: moved,
             tau_gemm_ns: gemm,
         }
@@ -336,8 +350,8 @@ mod recouple_tests {
     #[test]
     fn small_trees_stay_direct_on_the_sm80_constants() {
         // What: the regime the in-kernel route exists for — up to 33 trees
-        // of up to 32 elements per side — costs less than one GEMM
-        // submission in every dtype.
+        // per side of up to 32 elements each, the many-small SU(2) and SU(3)
+        // blocks — is priced below one GEMM submission in every dtype.
         for (costs, bytes) in CudaRecoupleCosts::SM80.iter().zip([4, 8, 8, 16]) {
             assert!(!costs.buffered(33, 33, 32, bytes));
         }
