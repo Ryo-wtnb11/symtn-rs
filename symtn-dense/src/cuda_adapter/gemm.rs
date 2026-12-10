@@ -14,13 +14,13 @@
 //! cuBLAS-owned, outside tenferro's pool, and fixed per engine. cuBLAS is
 //! reached only through tenferro's re-export
 //! (`tenferro_gpu::cuda::cudarc::cublas`), so it is the binding tenferro
-//! itself links, and only through the 32-bit entry points tenferro's own
-//! `Cublas` resolves, so no symbol beyond tenferro's is required at run time.
+//! itself links, through the 32-bit GEMM entry points tenferro's own
+//! `Cublas` resolves plus `cublas<t>scal_v2`, which every cuBLAS exports.
 //!
 //! `unsafe` code here is confined to the handle (its creation in
 //! `CublasHandle::create`, its configuration, its destruction in `Drop`, its
-//! `Send`/`Sync` impls) and the submission (`submit`), each documented with
-//! the invariant that makes it sound.
+//! `Send`/`Sync` impls) and the submissions (`submit`, `submit_scale`), each
+//! documented with the invariant that makes it sound.
 
 use std::mem::MaybeUninit;
 
@@ -78,7 +78,9 @@ pub fn cuda_matmul_region_into<D: CudaScalar>(
 /// One cuBLAS GEMM on the regions in place, on the engine's stream. `beta = 0`
 /// (either sign) overwrites without reading the destination. `alpha = 0` (an
 /// IEEE comparison, either sign) and `k = 0` write `beta · dst` without
-/// reading the operands, as BLAS and the Host do, through
+/// reading the operands, as BLAS and the Host do: in place with no upload
+/// or allocation (a zero fill at `beta = 0`, one `cublas<t>scal` at another
+/// `beta ≠ 1`) when the destination is compact, else through
 /// [`cuda_region_scale`]; an empty `m` or `n` submits nothing. A leading
 /// dimension below its region's row count where a second column exists, or a
 /// size above `i32::MAX`, is [`DenseError::Unsupported`]: the region is not a
@@ -274,6 +276,9 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
         return Ok(());
     }
     if k == 0 || alpha == D::ZERO {
+        if dst_ld == m || n == 1 {
+            return scale_compact::<D>(ctx, OP, dst, dst_offset, m * n, beta);
+        }
         let region = CudaRegion::new(vec![m, n], vec![1, dst_ld], dst_offset)?;
         return cuda_region_scale::<D>(ctx, dst, &region, beta);
     }
@@ -317,7 +322,7 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
 /// i·lhs_member_stride][m x k] · rhs[rhs_offset + i·rhs_member_stride][k x n]
 /// + beta · dst[...]` for `i < members` (`beta = 0` overwrites without
 /// reading `dst`; `alpha = 0` or `k = 0` scales the destination by `beta`
-/// through [`cuda_region_scale`] without reading the operands).
+/// without reading the operands, as [`cuda_gemm_region_into`] does).
 ///
 /// One submission, and one `gemm_calls` count, whatever `members` is. The
 /// destination must be injective (members may not overlap), every region must
@@ -381,6 +386,9 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         }
     }
     if k == 0 || alpha == D::ZERO {
+        if dst_member_stride == m * n || members == 1 {
+            return scale_compact::<D>(ctx, BATCHED_OP, dst, dst_offset, m * n * members, beta);
+        }
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
     let stride =
@@ -413,6 +421,115 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         )),
     };
     gemm::<D>(ctx, BATCHED_OP, &call, [lhs, rhs, &*dst], alpha, beta)
+}
+
+/// `dst[offset..offset + len] = beta · dst[...]` in place on the engine's
+/// stream, the destination rule of a GEMM that forms no product (`alpha = 0`
+/// or `k = 0`): nothing at `beta = 1`, a byte-zero fill at `beta = 0` (either
+/// sign; `+0` in every dtype, the destination not read, as the Host fills),
+/// and one `cublas<t>scal` otherwise. Neither uploads a template or allocates,
+/// so a warm call transfers nothing whatever `beta` is. The range was
+/// bounds-checked by the caller; it is checked again against the allocation.
+/// Counts one `copy_calls` for the fill and one `elementwise_calls` for the
+/// scale.
+fn scale_compact<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    op: &'static str,
+    dst: &CudaDenseStorage,
+    offset: usize,
+    len: usize,
+    beta: D,
+) -> Result<(), DenseError> {
+    if beta == D::ONE || len == 0 {
+        return Ok(());
+    }
+    let zero = beta == D::ZERO;
+    let count = narrow(op, "scaled element count", len)?;
+    in_session(ctx, op, |session| {
+        let typed =
+            D::typed(&dst.tensor).ok_or_else(|| runtime_error(op, "payload dtype".into()))?;
+        let tensor = session.tensor_mut(typed)?;
+        let size = std::mem::size_of::<D>();
+        let inside = offset
+            .checked_add(len)
+            .and_then(|end| end.checked_mul(size))
+            .is_some_and(|end| end <= tensor.byte_len());
+        if !inside {
+            return Err(runtime_error(
+                op,
+                "a scaled destination exceeds its allocation".into(),
+            ));
+        }
+        let address = tensor.raw_ptr() as u64 + (offset * size) as u64;
+        let stream = session.stream().raw_handle();
+        if zero {
+            return fill_zero(address, len * size, stream, op);
+        }
+        let mut handle = session.resource(|| CublasHandle::create(stream))?;
+        handle.bind(stream)?;
+        submit_scale::<D>(handle.handle, count, address, beta)
+    })?;
+    record(|stats| {
+        if zero {
+            stats.copy_calls += 1;
+        } else {
+            stats.elementwise_calls += 1;
+        }
+    });
+    Ok(())
+}
+
+#[allow(unsafe_code)]
+fn fill_zero(address: u64, bytes: usize, stream: u64, op: &'static str) -> TfResult<()> {
+    use tenferro_gpu::cuda::cudarc::driver::sys;
+    // SAFETY: `address .. address + bytes` lies inside a registered allocation
+    // of this runtime (checked against its byte length by the caller), which
+    // the caller holds exclusively; the fill is enqueued on the session's own
+    // stream, so the allocation outlives it (tenferro frees in stream order).
+    // Zero bytes are `+0` in every admitted payload.
+    let status =
+        unsafe { sys::cuMemsetD8Async(address, 0, bytes, stream as usize as sys::CUstream) };
+    if status != sys::CUresult::CUDA_SUCCESS {
+        return Err(runtime_error(op, format!("cuMemsetD8Async: {status:?}")));
+    }
+    Ok(())
+}
+
+#[allow(unsafe_code)]
+fn submit_scale<D: CudaScalar>(
+    handle: cublas::cublasHandle_t,
+    count: i32,
+    address: u64,
+    beta: D,
+) -> TfResult<()> {
+    let beta = Coefficient(beta);
+    macro_rules! scal {
+        ($entry:ident, $t:ty) => {
+            cublas::$entry(
+                handle,
+                count,
+                (&beta.0 as *const D).cast::<$t>(),
+                address as usize as *mut $t,
+                1,
+            )
+        };
+    }
+    // SAFETY: as in `submit`: the handle is this engine's, bound to the
+    // session's stream with its context current; `D` is the destination's
+    // payload and layout-identical to the entry's element type; `beta` is a
+    // live, aligned host value read in host pointer mode. `count` elements at
+    // unit stride from `address` lie inside the destination's allocation
+    // (checked in `scale_compact`), which the caller holds exclusively.
+    let status = unsafe {
+        match D::DTYPE {
+            DenseDType::F32 => scal!(cublasSscal_v2, f32),
+            DenseDType::F64 => scal!(cublasDscal_v2, f64),
+            DenseDType::C32 => scal!(cublasCscal_v2, cublas::cuComplex),
+            DenseDType::C64 => scal!(cublasZscal_v2, cublas::cuDoubleComplex),
+            _ => cublas::cublasStatus_t::CUBLAS_STATUS_NOT_SUPPORTED,
+        }
+    };
+    cublas_check("cublas<t>scal", status)
 }
 
 /// Submits `call` on the engine's stream with symtn's cuBLAS handle,

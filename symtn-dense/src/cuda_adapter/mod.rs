@@ -329,15 +329,19 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 /// - `gemm_calls`: successful cuBLAS GEMM submissions of the region GEMMs (one per
 ///   [`cuda_gemm_region_into`] or [`cuda_gemm_region_batched_into`] call that
 ///   forms a product; an empty one submits nothing, and one at `alpha = 0` or
-///   `k = 0` counts the [`cuda_region_scale`] it takes instead), and
+///   `k = 0` counts its destination scale instead: a `copy_calls` zero fill,
+///   an `elementwise_calls` scale, or the [`cuda_region_scale`] of a
+///   non-compact destination), and
 ///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH).
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
-///   copy route of [`cuda_region_axpby`] and every [`cuda_region_zero`].
+///   copy route of [`cuda_region_axpby`], every [`cuda_region_zero`] and the
+///   zero fill of a region GEMM at `alpha = 0`, `beta = 0`.
 /// - `elementwise_calls`: in-place elementwise submissions, the multiply route
-///   of [`cuda_region_axpby`].
+///   of [`cuda_region_axpby`] and the `beta` scale of a region GEMM at
+///   `alpha = 0`.
 /// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
 ///   of compact-SVD `U` and Hermitian eigenvectors
 ///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).

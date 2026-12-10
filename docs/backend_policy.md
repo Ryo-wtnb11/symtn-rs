@@ -816,7 +816,9 @@ session: no operand copy, no scratch output and no copy back, as TensorKit's
 `mul!` issues one vendor GEMM per coupled block. An adjoint operand is
 cuBLAS's conjugate-transpose op. `beta = 0` overwrites without reading the
 destination; `alpha = 0` and an empty contraction write `beta · C` without
-reading the operands, as the Host does. A region that is not a BLAS matrix,
+reading the operands, as the Host does, in place with no upload (a zero fill,
+or one cuBLAS scale), so a warm call transfers nothing at any `alpha` or
+`beta`. A region that is not a BLAS matrix,
 or a size beyond cuBLAS's 32-bit range, is a typed `Unsupported`, never a
 copied fallback. The handle is symtn's own, one per engine in tenferro's
 vendor-resource store (host pointer mode, default math mode, so no TF32),

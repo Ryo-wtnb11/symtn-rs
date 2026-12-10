@@ -474,7 +474,9 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
 ) {
     let spec = case.spec();
     let host = case.host(engine);
-    let filled = host.scale(engine, D::entry(-1.5, 0.75)).unwrap();
+    // The fill is chosen so that no row cancels to zero in a real dtype
+    // (`0.75 + 0.5 · -1.25 ≠ 0`); the non-vacuity guard below would flag one.
+    let filled = host.scale(engine, D::entry(-1.25, 0.75)).unwrap();
     let poisoned = poisoned_destination(engine, &case);
     let (lhs, rhs) = (
         case.lhs.to_cuda(cuda).unwrap(),
