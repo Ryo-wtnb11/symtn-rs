@@ -1,163 +1,43 @@
-//! The descriptor-table move kernel on the caller's CUDA engine: NVRTC
-//! compile (once per process and architecture), module load (once per
-//! engine, in tenferro's engine-owned vendor-resource store), and per wave one
+//! The descriptor-table move kernel on the caller's CUDA engine: per wave one
 //! launch of each entry with work (in-place recouplings, everything else) on
-//! tenferro's own stream through the public raw session.
-//!
-//! This is the one place in symtn that launches a kernel of its own. Its
-//! `unsafe` code is confined to four places — the module load (`load`), the
-//! unload (`MoveKernelModule`'s `Drop`, inside the shared context release of
-//! `raw_session`), the `Send`/`Sync` impls of the module
-//! handle, and the launch (`launch`) — each documented with the invariant
-//! that makes it sound. cudarc is reached only
-//! through tenferro's re-export (`tenferro_gpu::cuda::cudarc`), so it is always
-//! the version tenferro itself links.
+//! tenferro's own stream through the public raw session. The compile, module
+//! load and launch are `nvrtc_module`'s; this file's only `unsafe` is the
+//! launch call, documented with the invariant that makes it sound.
 
-use std::ffi::{c_void, CString};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::ffi::c_void;
 
-use tenferro_gpu::cuda::cudarc::driver::{result as driver, sys};
-use tenferro_gpu::cuda::cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
-use tenferro_gpu::cuda::CudaComputeCapability;
-
-use super::raw_session::{self, in_session, RetainedContext, TfResult};
+use super::nvrtc_module::{self, capability, KernelModule, KernelSource};
+use super::raw_session::{self, in_session, TfResult};
 use super::*;
 use crate::cuda_move_table::{
     CudaMoveBounds, CudaMoveTableHost, CudaMoveWave, MOVE_ENTRY, RECOUPLE_ENTRY,
 };
 
 const OP: &str = "symtn_move";
-const SOURCE: &str = include_str!("move_kernel.cu");
-/// The kernel's entries, by [`RECOUPLE_ENTRY`] / [`MOVE_ENTRY`] and then
-/// [`CudaScalar::OPERAND_SLOT`].
-const ENTRIES: [[&str; 4]; 2] = [
-    [
+
+/// The move kernel's source. Its entries are indexed by
+/// `entry · 4 + CudaScalar::OPERAND_SLOT`, `entry` being [`RECOUPLE_ENTRY`]
+/// or [`MOVE_ENTRY`].
+pub(super) struct MoveKernel;
+
+impl KernelSource for MoveKernel {
+    const OP: &'static str = OP;
+    const FILE: &'static str = "symtn_move.cu";
+    const SOURCE: &'static str = include_str!("move_kernel.cu");
+    const ENTRIES: &'static [&'static str] = &[
         "symtn_recouple_f32",
         "symtn_recouple_f64",
         "symtn_recouple_c32",
         "symtn_recouple_c64",
-    ],
-    [
         "symtn_move_f32",
         "symtn_move_f64",
         "symtn_move_c32",
         "symtn_move_c64",
-    ],
-];
+    ];
+}
 
 fn runtime_error(message: String) -> tenferro_tensor::Error {
     raw_session::runtime_error(OP, message)
-}
-
-/// The kernel's PTX per architecture, compiled once per process.
-///
-/// Why not tenferro's persistent artifact cache: tenferro-gpu 0.13 compiles
-/// through it only for its own kernel catalogue (`KernelModules` takes catalogue
-/// entries, and the runtime's compile call is crate-private), so a foreign
-/// source cannot reach it through the public raw window. A process pays one
-/// NVRTC compile per architecture; the driver's own JIT cache persists the
-/// PTX → SASS step across processes.
-// ponytail: one entry per device architecture this process launches on,
-// scanned linearly; bounded by the distinct GPUs in one machine.
-fn ptx(capability: CudaComputeCapability) -> TfResult<Arc<CString>> {
-    type Images = Vec<((u32, u32), Arc<CString>)>;
-    static CACHE: Mutex<Images> = Mutex::new(Vec::new());
-    let key = (capability.major, capability.minor);
-    let mut cache = CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, image)) = cache.iter().find(|(known, _)| *known == key) {
-        return Ok(Arc::clone(image));
-    }
-    // PTX targets the virtual architecture; the driver JIT-compiles it for
-    // the device at module load.
-    let arch = format!("compute_{}{}", key.0, key.1);
-    let options = CompileOptions {
-        fmad: Some(false),
-        ftz: Some(false),
-        prec_div: Some(true),
-        prec_sqrt: Some(true),
-        options: vec![format!("--gpu-architecture={arch}"), "-std=c++17".into()],
-        name: Some("symtn_move.cu".into()),
-        ..Default::default()
-    };
-    let source = compile_ptx_with_opts(SOURCE, options)
-        .map_err(|error| runtime_error(format!("NVRTC: {error}")))?
-        .to_src();
-    let image = Arc::new(CString::new(source).map_err(|error| runtime_error(error.to_string()))?);
-    cache.push((key, Arc::clone(&image)));
-    Ok(image)
-}
-
-/// The loaded module and its four entries, one per engine in tenferro's
-/// vendor-resource store (`Session::resource`): created by the first launch
-/// or [`CudaDenseContext::warm_up`], unloaded when the engine clears its
-/// vendor resources or is dropped.
-struct MoveKernelModule {
-    context: RetainedContext,
-    module: sys::CUmodule,
-    functions: [[sys::CUfunction; 4]; 2],
-}
-
-// SAFETY: `Session::resource` requires `Send + Sync`. The fields are plain
-// driver handles, used only inside `with_raw`, where the engine is borrowed
-// exclusively and its context is current; `Drop` makes the context current
-// itself. The primary-context retain taken at load keeps every handle valid
-// until `Drop` releases it.
-#[allow(unsafe_code)]
-unsafe impl Send for MoveKernelModule {}
-#[allow(unsafe_code)]
-unsafe impl Sync for MoveKernelModule {}
-
-impl Drop for MoveKernelModule {
-    #[allow(unsafe_code)]
-    fn drop(&mut self) {
-        let module = self.module;
-        self.context.release(|| {
-            if !module.is_null() {
-                // SAFETY: `module` was loaded into the retained context, which
-                // `release` has made current and synchronized, and is
-                // unloaded once.
-                let _ = unsafe { driver::module::unload(module) };
-            }
-        });
-    }
-}
-
-/// Loads the module into the current context. Runs inside the raw scope,
-/// where t4a has made the runtime's context current.
-#[allow(unsafe_code)]
-fn load(capability: CudaComputeCapability) -> TfResult<MoveKernelModule> {
-    let image = ptx(capability)?;
-    let mut module = MoveKernelModule {
-        context: RetainedContext::retain_current(OP)?,
-        module: std::ptr::null_mut(),
-        functions: [[std::ptr::null_mut(); 4]; 2],
-    };
-    // SAFETY: `image` is a NUL-terminated PTX string; the context is current.
-    module.module = unsafe { driver::module::load_data(image.as_ptr().cast()) }
-        .map_err(|error| runtime_error(format!("cuModuleLoadData: {error}")))?;
-    for (entry, names) in ENTRIES.iter().enumerate() {
-        for (slot, name) in names.iter().enumerate() {
-            let name = CString::new(*name).map_err(|error| runtime_error(error.to_string()))?;
-            // SAFETY: `module.module` is the live module loaded just above.
-            module.functions[entry][slot] =
-                unsafe { driver::module::get_function(module.module, name) }
-                    .map_err(|error| runtime_error(format!("cuModuleGetFunction: {error}")))?;
-        }
-    }
-    Ok(module)
-}
-
-fn capability(ctx: &CudaDenseContext) -> CudaComputeCapability {
-    ctx.runtime.device_info().compute_capability()
-}
-
-/// Compiles (once per process) and loads (once per engine) the move kernel,
-/// so the first transform does not pay it. Idempotent per engine.
-pub(super) fn ensure_loaded(ctx: &mut CudaDenseContext) -> Result<(), DenseError> {
-    let capability = capability(ctx);
-    in_session(ctx, OP, |session| {
-        session.resource(|| load(capability)).map(drop)
-    })
 }
 
 /// A [`CudaMoveTableHost`] uploaded to one engine: an `I64` device tensor and
@@ -313,7 +193,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
         D::typed(&storage.tensor).ok_or_else(|| runtime_error("payload dtype".into()))
     }
     in_session(ctx, OP, |session| {
-        let module = session.resource(|| load(capability))?;
+        let module = session.resource(|| KernelModule::<MoveKernel>::load(capability))?;
         let address = |storage: Option<&CudaDenseStorage>| -> TfResult<u64> {
             Ok(match storage {
                 Some(storage) => session.tensor(typed::<D>(storage)?)?.raw_ptr() as u64,
@@ -353,7 +233,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
             };
             let mut params = [(&mut args as *mut MoveArgs<D>).cast::<c_void>()];
             launch(
-                module.functions[entry][D::OPERAND_SLOT],
+                module.function(entry * 4 + D::OPERAND_SLOT),
                 part.tiles,
                 session.stream().raw_handle(),
                 &mut params,
@@ -367,7 +247,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
 
 #[allow(unsafe_code)]
 fn launch(
-    function: sys::CUfunction,
+    function: tenferro_gpu::cuda::cudarc::driver::sys::CUfunction,
     tiles: u32,
     stream: u64,
     params: &mut [*mut c_void],
@@ -393,17 +273,7 @@ fn launch(
     // pack columns are proven disjoint by the builder). The stream is the
     // session's own, so every operand outlives the work (tenferro frees in
     // stream order).
-    unsafe {
-        driver::launch_kernel(
-            function,
-            (tiles, 1, 1),
-            (256, 1, 1),
-            0,
-            stream as usize as sys::CUstream,
-            params,
-        )
-    }
-    .map_err(|error| runtime_error(format!("cuLaunchKernel: {error}")))
+    unsafe { nvrtc_module::launch(OP, function, (tiles, 1, 1), stream, params) }
 }
 
 #[cfg(test)]

@@ -7,8 +7,9 @@
 //! Split by responsibility: device context and transfer stats stay here with
 //! the scalar-admission traits every child uses; `context`, `storage`,
 //! `gemm`, `elementwise`, `hermitian` and `factorization` each own one
-//! device-boundary concern, and `raw_session` what symtn's own device
-//! resources (the move kernel, the cuBLAS handle) share.
+//! device-boundary concern, `raw_session` what symtn's own device
+//! resources (the kernel modules, the cuBLAS handle) share, and
+//! `nvrtc_module` the compile, load and launch of symtn's own kernels.
 
 use std::cell::Cell;
 
@@ -38,6 +39,7 @@ mod finite;
 mod gemm;
 mod hermitian;
 mod move_kernel;
+mod nvrtc_module;
 mod raw_session;
 mod storage;
 #[cfg(test)]

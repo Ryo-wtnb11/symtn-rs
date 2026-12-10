@@ -451,7 +451,7 @@ impl<'e> CudaDenseContext<'e> {
     ///
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {
-        super::move_kernel::ensure_loaded(self)?;
+        super::nvrtc_module::ensure_loaded::<super::move_kernel::MoveKernel>(self)?;
         // symtn's cuBLAS handle (library load and creation), through the
         // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;

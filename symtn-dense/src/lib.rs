@@ -1,5 +1,6 @@
-// Denied, not forbidden, for two exemptions: the CUDA move kernel's module
-// load and launch (`cuda_adapter::move_kernel`) and, in tests, the counting
+// Denied, not forbidden, for two exemptions: symtn's own CUDA resources (the
+// kernel modules and launches of `cuda_adapter::nvrtc_module` and its kernels,
+// and the cuBLAS handle of `cuda_adapter::gemm`) and, in tests, the counting
 // allocator in `tests::counting_alloc`.
 #![deny(unsafe_code)]
 
