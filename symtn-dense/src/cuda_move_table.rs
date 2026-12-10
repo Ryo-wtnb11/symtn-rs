@@ -18,8 +18,10 @@
 //! geom    [...] dims[r], dst_strides[r], src_strides[r] per item; a Recouple
 //!               item stores dims[r], dst_strides[r], and each source list
 //!               used, once: offset_j, strides_j[r] per source tree j
-//! segs    [S]   item_begin | item_end << 32: one transposed item, or a run of
-//!               linear items packed into 1024-element tiles
+//! segs    [S]   item_begin | item_end << 32: one transposed item, a run of
+//!               linear items packed into 1024-element tiles, or a run of
+//!               Recouple items packed into 256-element tiles (one element
+//!               per thread)
 //! tprefix [S+1] exclusive prefix of the segments' tile counts
 //! ```
 //!
@@ -139,6 +141,11 @@ pub(crate) const HEADER_WORDS: usize = 8;
 pub(crate) const ITEM_WORDS: usize = 8;
 /// Linear elements per tile: 256 threads × 4.
 pub(crate) const TILE: usize = 1024;
+/// Elements per tile of a run of Recouple items: one per thread. Each
+/// element already reads every source tree of its block in sequence, so a
+/// thread that also walked four elements would quadruple the serial chain
+/// a small block's launch waits on, with nothing to overlap it.
+pub(crate) const RECOUPLE_TILE: usize = 256;
 pub(crate) const FLAG_COEF_UNIT: i64 = 1;
 pub(crate) const FLAG_HAS_THETA: i64 = 2;
 pub(crate) const FLAG_TRANSPOSE: i64 = 4;
@@ -514,8 +521,9 @@ fn oriented(item: &CudaMoveItem) -> CudaMoveItem {
 }
 
 /// Segments of items `[begin, end)` and their tile counts: one segment per
-/// transposed item (one tile per 32×32 sub-tile), and one per run of
-/// consecutive linear items (one tile per 1024 elements of the run).
+/// transposed item (one tile per 32×32 sub-tile), one per run of
+/// consecutive linear items (one tile per 1024 elements of the run), and one
+/// per run of consecutive Recouple items (one tile per 256 elements).
 fn segment_range(
     items: &[CudaMoveItem],
     prefix: &[i64],
@@ -526,6 +534,7 @@ fn segment_range(
 ) -> Result<(), CudaMoveTableError> {
     let side = TRANSPOSE_SIDE;
     let tile = word(TILE)?;
+    let recouple_tile = word(RECOUPLE_TILE)?;
     let mut push = |first: usize, past: usize, tiles: i64| -> Result<(), CudaMoveTableError> {
         segments.push(word(first)? | word(past)? << 32);
         let total = tprefix[tprefix.len() - 1]
@@ -548,10 +557,15 @@ fn segment_range(
             continue;
         }
         let run = index;
-        while index < end && !transposable(&items[index]) {
+        let recouple = items[run].kind == CudaMoveKind::Recouple;
+        while index < end
+            && !transposable(&items[index])
+            && (items[index].kind == CudaMoveKind::Recouple) == recouple
+        {
             index += 1;
         }
         let elements = prefix[index] - prefix[run];
+        let tile = if recouple { recouple_tile } else { tile };
         push(run, index, (elements + tile - 1) / tile)?;
     }
     Ok(())

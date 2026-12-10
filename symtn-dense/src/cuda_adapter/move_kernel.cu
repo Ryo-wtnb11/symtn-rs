@@ -115,13 +115,21 @@ __device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) 
 // (`coefficient_as_data`), so every recoupling route treats non-finite data
 // alike. Zero entries of U are multiplied, not skipped: a NaN source reaches
 // every destination tree, as in the GEMM.
-template <typename T, typename R>
+//
+// RK is the item's rank when it is small enough to unroll, so the decoded
+// index lives in registers while every source tree is read; RK < 0 is the
+// runtime-rank fallback (up to MAX_RECOUPLE_RANK). The source loop is
+// unrolled so independent source loads are in flight together; the sum
+// itself stays one add after another in list order.
+template <typename T, typename R, int RK>
 __device__ void recouple(const Args<T>& a, const i64* it, const i64* geom, i64 k) {
-  int rank = rank_of(it);
+  const int rank = RK >= 0 ? RK : rank_of(it);
+  i64 index[RK > 0 ? RK : (RK == 0 ? 1 : MAX_RECOUPLE_RANK)];
   const i64* gm = geom + it[4];
-  i64 index[MAX_RECOUPLE_RANK];
   i64 dp = it[2];
-  for (int r = 0; r < rank; ++r) {
+#pragma unroll
+  for (int r = 0; r < (RK >= 0 ? RK : MAX_RECOUPLE_RANK); ++r) {
+    if (r >= rank) break;
     index[r] = k % gm[r]; k /= gm[r];
     dp += index[r] * gm[rank + r];
   }
@@ -131,14 +139,32 @@ __device__ void recouple(const Args<T>& a, const i64* it, const i64* geom, i64 k
   const T* u = a.coef + it[5];
   const i64* source = geom + it[7];
   T acc{};
-  for (int j = 0; j < count; ++j, source += rank + 1) {
-    i64 sp = source[0];
-    for (int r = 0; r < rank; ++r) sp += index[r] * source[1 + r];
+#pragma unroll 4
+  for (int j = 0; j < count; ++j) {
+    const i64* tree = source + (i64)j * (rank + 1);
+    i64 sp = tree[0];
+#pragma unroll
+    for (int r = 0; r < (RK >= 0 ? RK : MAX_RECOUPLE_RANK); ++r) {
+      if (r >= rank) break;
+      sp += index[r] * tree[1 + r];
+    }
     T x = a.src[sp];
     T term = mul(u[j], conj ? cj(x) : x);
     acc = j == 0 ? term : add(acc, term);
   }
   put(a, a.dst + dp, scaled<T, R>(a, it, acc));
+}
+
+template <typename T, typename R>
+__device__ inline void recouple_element(const Args<T>& a, const i64* it, const i64* geom, i64 k) {
+  switch (rank_of(it)) {
+    case 0: recouple<T, R, 0>(a, it, geom, k); break;
+    case 1: recouple<T, R, 1>(a, it, geom, k); break;
+    case 2: recouple<T, R, 2>(a, it, geom, k); break;
+    case 3: recouple<T, R, 3>(a, it, geom, k); break;
+    case 4: recouple<T, R, 4>(a, it, geom, k); break;
+    default: recouple<T, R, -1>(a, it, geom, k); break;
+  }
 }
 
 // A 32×32 sub-tile of an item whose destination-fast axis is 0 and
@@ -215,22 +241,26 @@ __device__ void move_tile(const Args<T>& a) {
     transpose_tile<T, R>(a, items + 8 * (i64)ib, geom, local);
     return;
   }
-  i64 gbase = prefix[ib] + 1024 * local, gend = prefix[ie];
+  // A run of Recouple items takes one element per thread (RECOUPLE_TILE in
+  // cuda_move_table.rs): each element already loops over its source trees.
+  const int per = kind_of(items + 8 * (i64)ib) == K_RECOUPLE ? 1 : 4;
+  const i64 span = 256 * per;
+  i64 gbase = prefix[ib] + span * local, gend = prefix[ie];
   // The tile's own items, found once per block: the run may hold thousands
-  // of items, a tile only those overlapping its 1024 elements.
+  // of items, a tile only those overlapping its elements.
   __shared__ unsigned tile_first, tile_past;
   if (threadIdx.x == 0) {
-    i64 last = (gbase + 1024 < gend ? gbase + 1024 : gend) - 1;
+    i64 last = (gbase + span < gend ? gbase + span : gend) - 1;
     tile_first = last_at_or_before(prefix, ib, ie, gbase);
     tile_past = last_at_or_before(prefix, tile_first, ie, last) + 1;
   }
   __syncthreads();
-  for (int e = 0; e < 4; ++e) {
+  for (int e = 0; e < per; ++e) {
     i64 g = gbase + threadIdx.x + 256 * e;
     if (g >= gend) break;
     unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
     const i64* it = items + 8 * (i64)l;
-    if (kind_of(it) == K_RECOUPLE) { recouple<T, R>(a, it, geom, g - prefix[l]); continue; }
+    if (kind_of(it) == K_RECOUPLE) { recouple_element<T, R>(a, it, geom, g - prefix[l]); continue; }
     int rank = rank_of(it);
     const i64* gm = geom + it[4];
     i64 k = g - prefix[l], dp = it[2], sp = it[3];

@@ -130,8 +130,14 @@ fn interpret(words: &[i64], wave: CudaMoveWave) -> Vec<Access> {
             }
             continue;
         }
-        let (gbase, gend) = (w(prefix + ib) + TILE as i64 * local, w(prefix + ie));
-        for slot in 0..TILE as i64 {
+        // A Recouple run is one element per thread, any other 4.
+        let span = if w(it0) & 0xff == CudaMoveKind::Recouple as i64 {
+            RECOUPLE_TILE
+        } else {
+            TILE
+        } as i64;
+        let (gbase, gend) = (w(prefix + ib) + span * local, w(prefix + ie));
+        for slot in 0..span {
             let g = gbase + slot;
             if g >= gend {
                 break;
@@ -504,4 +510,30 @@ fn a_recouple_item_without_a_matching_source_list_is_refused() {
         build(wide, &[list(rank)]),
         Err(CudaMoveTableError::TooLarge)
     );
+}
+
+#[test]
+fn recouple_runs_take_one_tile_per_thread_block_of_elements() {
+    // What: Recouple items are segmented apart from linear moves and tiled at
+    // one element per thread (256 per tile), so no thread walks a second
+    // element's source loop; the linear items beside them keep 1024-element
+    // tiles. Both kinds still decode to exactly their items' accesses.
+    let list = CudaRecoupleSources {
+        offsets: vec![0, 10_000],
+        strides: vec![1, 1],
+    };
+    let wave0 = vec![
+        recouple(&[600], (&[1], 20_000), 0, 0),
+        recouple(&[600], (&[1], 20_600), 0, 2),
+        item(CudaMoveKind::Move, &[3000], (&[1], 30_000), (&[1], 0)),
+    ];
+    let sources = [list];
+    let table = CudaMoveTableHost::build([&wave0, &[]], &sources).unwrap();
+    let wave = table.wave(0);
+    assert_eq!(wave.segments, 2, "one Recouple run, one linear run");
+    assert_eq!(
+        wave.tiles as usize,
+        1200usize.div_ceil(RECOUPLE_TILE) + 3000usize.div_ceil(TILE)
+    );
+    assert_eq!(interpret(table.words(), wave), walk(&wave0, &sources));
 }
