@@ -808,6 +808,23 @@ kernels) and loaded once per engine into tenferro's vendor-resource store
 (about 0.5 s), on tenferro's stream through its public raw session.
 `CudaDenseContext::warm_up` pays both up front.
 
+Every device GEMM — a contraction's coupled-sector GEMMs, a buffered
+recoupling block, a sector inner product, a factor assembly — is one cuBLAS
+call on the operand blocks in place at their offsets (one strided-batched
+call per job for a member stack), on tenferro's stream through the same raw
+session: no operand copy, no scratch output and no copy back, as TensorKit's
+`mul!` issues one vendor GEMM per coupled block. An adjoint operand is
+cuBLAS's conjugate-transpose op. `beta = 0` overwrites without reading the
+destination; `alpha = 0` and an empty contraction write `beta · C` without
+reading the operands, as the Host does. A region that is not a BLAS matrix,
+or a size beyond cuBLAS's 32-bit range, is a typed `Unsupported`, never a
+copied fallback. The handle is symtn's own, one per engine in tenferro's
+vendor-resource store (host pointer mode, default math mode, so no TF32),
+destroyed with the engine; its internal workspace is cuBLAS's, a fixed
+per-engine amount outside tenferro's pool. The device accumulation order is
+cuBLAS's: it agrees with the Host within the documented tolerance, not
+bitwise.
+
 Device execution scratch — a tree transform's uploaded coefficient vectors,
 move tables and pack/scatter workspaces, a contraction's operand scratch, the region
 primitive's scalar templates — lives for one eager operation, `*_into`

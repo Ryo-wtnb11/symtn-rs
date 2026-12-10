@@ -31,7 +31,7 @@ use std::sync::Arc;
 use crate::lie_groups::{self, LieLeg};
 use crate::numerics::{self, Numeric};
 use fusion_symbols::category::FusionCategory;
-use num_complex::Complex64;
+use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
 use symtn::sector::TypedSectorAdmission;
 use symtn::sector::{
@@ -49,8 +49,8 @@ type Lie = LieGroupFusionRule;
 type Host<D> = TensorMap<Lie, D>;
 type Device<D> = TensorMap<Lie, D, CudaStorage<D>>;
 
-trait Payload: TensorScalar + CudaPayload + Numeric {}
-impl<D: TensorScalar + CudaPayload + Numeric> Payload for D {}
+trait Payload: TensorScalar + CudaPayload + Numeric + crate::common::Payload {}
+impl<D: TensorScalar + CudaPayload + Numeric + crate::common::Payload> Payload for D {}
 
 fn su_irrep(labels: &[i64]) -> LieIrrep {
     fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
@@ -681,21 +681,37 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &Lie
         inner,
     );
 
-    let (alpha, beta) = (D::from_real(0.7), D::from_real(-1.3));
-    let mut host = host.scale(cpu, D::from_real(0.5)).unwrap();
-    let mut got = host.to_cuda(cuda).unwrap();
-    t.contract_into(cpu, &a, &spec, Dest::scaled(&mut host, alpha, beta))
-        .unwrap();
-    on_device(what, || {
-        dt.contract_into(cuda, &da, &spec, Dest::scaled(&mut got, alpha, beta))
-            .unwrap()
-    });
-    assert_same(
-        &format!("{what}: contract_into"),
-        &download(cuda, &got),
-        &host,
-        inner,
-    );
+    // The GEMM epilogue: a real and a complex `beta`, `alpha = 0` (no
+    // operand read), and `beta = 0` over a NaN destination (never read).
+    let filled = host.scale(cpu, D::from_real(0.5)).unwrap();
+    let poisoned = host.scale(cpu, D::from_real(f64::NAN)).unwrap();
+    let entry = <D as crate::common::Payload>::entry;
+    for (label, alpha, beta, start) in [
+        ("real beta", entry(0.7, 0.0), entry(-1.3, 0.0), &filled),
+        ("complex beta", entry(0.7, 0.2), entry(0.25, -0.5), &filled),
+        ("alpha 0", entry(0.0, 0.0), entry(-1.3, 0.4), &filled),
+        (
+            "beta 0, NaN destination",
+            entry(0.7, -0.1),
+            entry(0.0, 0.0),
+            &poisoned,
+        ),
+    ] {
+        let mut want = start.scale(cpu, D::from_real(1.0)).unwrap();
+        t.contract_into(cpu, &a, &spec, Dest::scaled(&mut want, alpha, beta))
+            .unwrap();
+        let mut got = start.to_cuda(cuda).unwrap();
+        on_device(what, || {
+            dt.contract_into(cuda, &da, &spec, Dest::scaled(&mut got, alpha, beta))
+                .unwrap()
+        });
+        assert_same(
+            &format!("{what}: contract_into, {label}"),
+            &download(cuda, &got),
+            &want,
+            inner,
+        );
+    }
 }
 
 #[test]
@@ -707,6 +723,7 @@ fn device_checked_lie_contractions_match_block_products_and_the_host() {
         contractions::<f64>(cpu, cuda, &g, &format!("{} f64", g.name));
         contractions::<Complex64>(cpu, cuda, &g, &format!("{} c64", g.name));
         contractions::<f32>(cpu, cuda, &g, &format!("{} f32", g.name));
+        contractions::<Complex32>(cpu, cuda, &g, &format!("{} c32", g.name));
     }
 }
 

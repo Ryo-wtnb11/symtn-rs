@@ -1,4 +1,36 @@
+//! The device GEMM seam: one cuBLAS call per job, straight on the operands'
+//! device buffers at their offsets, on tenferro's stream through the public
+//! raw session.
+//!
+//! Why not tenferro's `dot_general` on views: for an offset view it
+//! materializes each operand and a zero-filled scratch output and copies the
+//! result back, five submissions per GEMM where TensorKit's `mul!` per
+//! coupled block issues one vendor call on the block views. The raw session
+//! hands out device addresses, so the seam addresses the blocks in place.
+//!
+//! The cuBLAS handle is symtn's own, one per engine in tenferro's
+//! vendor-resource store (`Session::resource`): tenferro-gpu 0.13 keeps its
+//! own `Cublas` crate-private. The handle's internal workspace is
+//! cuBLAS-owned, outside tenferro's pool, and fixed per engine. cuBLAS is
+//! reached only through tenferro's re-export
+//! (`tenferro_gpu::cuda::cudarc::cublas`), so it is the binding tenferro
+//! itself links, and only through the 32-bit entry points tenferro's own
+//! `Cublas` resolves, so no symbol beyond tenferro's is required at run time.
+//!
+//! `unsafe` code here is confined to the handle (its creation in
+//! `CublasHandle::create`, its configuration, its destruction in `Drop`, its
+//! `Send`/`Sync` impls) and the submission (`submit`), each documented with
+//! the invariant that makes it sound.
+
+use std::mem::MaybeUninit;
+
+use tenferro_gpu::cuda::cudarc::cublas::sys as cublas;
+
+use super::raw_session::{in_session, runtime_error, RetainedContext, TfResult};
 use super::*;
+
+const OP: &str = "cuda_matmul";
+const BATCHED_OP: &str = "cuda_gemm_batched";
 
 /// Column-major matrix GEMM over device buffer regions:
 /// `dst[dst_offset..][rows x cols] = lhs_part * rhs_part` (overwrite).
@@ -42,6 +74,16 @@ pub fn cuda_matmul_region_into<D: CudaScalar>(
 /// non-cuSOLVER on: sector inner products (`m = n = 1`), axpby via a `[1,1]`
 /// ones operand (`k = n = 1`), and factor assembly through small selector
 /// matrices (identity / prefix / sign / permutation).
+///
+/// One cuBLAS GEMM on the regions in place, on the engine's stream. `beta = 0`
+/// (either sign) overwrites without reading the destination. `alpha = 0` (an
+/// IEEE comparison, either sign) and `k = 0` write `beta · dst` without
+/// reading the operands, as BLAS and the Host do, through
+/// [`cuda_region_scale`]; an empty `m` or `n` submits nothing. A leading
+/// dimension below its region's row count where a second column exists, or a
+/// size above `i32::MAX`, is [`DenseError::Unsupported`]: the region is not a
+/// BLAS matrix, and nothing is copied to make it one. Every check runs before
+/// any device work.
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_gemm_region_into<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -82,8 +124,9 @@ pub fn cuda_gemm_region_into<D: CudaScalar>(
 }
 /// GEMM over logical matrix views of packed parent regions. `Adjoint` changes
 /// the two strides and carries conjugation metadata without creating a
-/// transposed or conjugated payload: for a complex payload the conjugation is
-/// a backend operand flag, and for `f64` it is a no-op.
+/// transposed or conjugated payload: for a complex payload it is cuBLAS's
+/// `C` operand, and for a real one `T`. Semantics and errors are those of
+/// [`cuda_gemm_region_into`].
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_gemm_region_with_ops_into<D: CudaScalar>(
@@ -124,6 +167,74 @@ pub fn cuda_gemm_region_with_ops_into<D: CudaScalar>(
         beta,
     )
 }
+
+/// A BLAS operand orientation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BlasOp {
+    N,
+    T,
+    C,
+}
+
+/// The BLAS `(op, ld)` that reads the `shape` matrix at element
+/// `i·strides[0] + j·strides[1]`, conjugated when `conj` (a complex payload's
+/// adjoint): `N` reads a column-major `shape[0] x shape[1]` matrix, `T` and
+/// `C` a column-major `shape[1] x shape[0]` one. A stride of an extent-1 axis
+/// is never used, so it does not constrain the result; the leading dimension
+/// is then the smallest BLAS admits. `None` when no orientation reads the
+/// region (non-unit inner stride, or overlapping columns). Extents must be
+/// nonzero.
+pub(super) fn blas_operand(
+    shape: [usize; 2],
+    strides: [usize; 2],
+    conj: bool,
+) -> Option<(BlasOp, usize)> {
+    let [rows, cols] = shape;
+    let [row_stride, col_stride] = strides;
+    let plain = (rows == 1 || row_stride == 1)
+        .then_some(if cols == 1 { rows } else { col_stride })
+        .filter(|&ld| ld >= rows);
+    let transposed = (cols == 1 || col_stride == 1)
+        .then_some(if rows == 1 { cols } else { row_stride })
+        .filter(|&ld| ld >= cols);
+    if conj {
+        return transposed.map(|ld| (BlasOp::C, ld));
+    }
+    plain
+        .map(|ld| (BlasOp::N, ld))
+        .or(transposed.map(|ld| (BlasOp::T, ld)))
+}
+
+fn not_blas(op: &'static str, what: &str) -> DenseError {
+    DenseError::Unsupported {
+        op,
+        message: format!(
+            "the {what} region is not a BLAS matrix (unit inner stride, leading dimension at \
+             least its row count)"
+        ),
+    }
+}
+
+fn narrow(op: &'static str, field: &str, value: usize) -> Result<i32, DenseError> {
+    i32::try_from(value).map_err(|_| DenseError::Unsupported {
+        op,
+        message: format!("{field} = {value} exceeds the i32 range of the cuBLAS entry points"),
+    })
+}
+
+/// One validated cuBLAS GEMM: sizes narrowed, element offsets and the
+/// exclusive element end of each operand's footprint, checked against its
+/// buffer before the session opens and again against the allocation inside.
+struct GemmCall {
+    ops: [BlasOp; 2],
+    mnk: [i32; 3],
+    ld: [i32; 3],
+    offset: [usize; 3],
+    end: [usize; 3],
+    /// `(stride_a, stride_b, stride_c, count)` for a strided-batched call.
+    batch: Option<([i64; 3], i32)>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cuda_gemm_region_strided_into<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
@@ -146,54 +257,72 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
 ) -> Result<(), DenseError> {
     ensure_cuda_device(
         ctx.device,
-        "cuda_matmul",
+        OP,
         &[
             ("dst", dst.device),
             ("lhs", lhs.device),
             ("rhs", rhs.device),
         ],
     )?;
-    let lhs_view = lhs.region_view_strided::<D>([m, k], lhs_strides, lhs_offset)?;
-    let rhs_view = rhs.region_view_strided::<D>([k, n], rhs_strides, rhs_offset)?;
-    let dst_view = dst.region_view_mut::<D>(m, n, dst_ld, dst_offset)?;
-    let config = DotGeneralConfig {
-        lhs_contracting_dims: [1].into_iter().collect(),
-        rhs_contracting_dims: [0].into_iter().collect(),
-        lhs_batch_dims: Default::default(),
-        rhs_batch_dims: Default::default(),
+    for operand in [&*dst, lhs, rhs] {
+        ensure_payload_dtype::<D>(OP, operand)?;
+    }
+    lhs.check_matrix_bound([m, k], lhs_strides, lhs_offset)?;
+    rhs.check_matrix_bound([k, n], rhs_strides, rhs_offset)?;
+    dst.check_matrix_bound([m, n], [1, dst_ld], dst_offset)?;
+    if m == 0 || n == 0 {
+        return Ok(());
+    }
+    if k == 0 || alpha == D::ZERO {
+        let region = CudaRegion::new(vec![m, n], vec![1, dst_ld], dst_offset)?;
+        return cuda_region_scale::<D>(ctx, dst, &region, beta);
+    }
+    let (lhs_op, lda) = blas_operand([m, k], lhs_strides, lhs_conj && D::IS_COMPLEX)
+        .ok_or_else(|| not_blas(OP, "lhs"))?;
+    let (rhs_op, ldb) = blas_operand([k, n], rhs_strides, rhs_conj && D::IS_COMPLEX)
+        .ok_or_else(|| not_blas(OP, "rhs"))?;
+    let ldc = match blas_operand([m, n], [1, dst_ld], false) {
+        Some((BlasOp::N, ldc)) => ldc,
+        _ => return Err(not_blas(OP, "destination")),
     };
-    let accumulation = DotGeneralAccumulation {
-        // Identity on a real payload; see `submit_region_axpby`.
-        lhs_conj: lhs_conj && D::IS_COMPLEX,
-        rhs_conj: rhs_conj && D::IS_COMPLEX,
-        alpha: alpha.contraction_scalar(),
-        beta: beta.contraction_scalar(),
+    let end = |shape: [usize; 2], strides: [usize; 2], offset: usize| {
+        (shape[0] - 1) * strides[0] + (shape[1] - 1) * strides[1] + offset + 1
     };
-    record(|stats| stats.gemm_calls += 1);
-    ctx.backend
-        .dot_general_read_into_accum(
-            TensorRead::from_view(lhs_view),
-            TensorRead::from_view(rhs_view),
-            &config,
-            accumulation,
-            TensorWrite::from_view(dst_view),
-        )
-        .map_err(|err| cuda_error("cuda_matmul", err))
+    let call = GemmCall {
+        ops: [lhs_op, rhs_op],
+        mnk: [
+            narrow(OP, "m", m)?,
+            narrow(OP, "n", n)?,
+            narrow(OP, "k", k)?,
+        ],
+        ld: [
+            narrow(OP, "lda", lda)?,
+            narrow(OP, "ldb", ldb)?,
+            narrow(OP, "ldc", ldc)?,
+        ],
+        offset: [lhs_offset, rhs_offset, dst_offset],
+        // `check_matrix_bound` proved each end fits the buffer, so none overflows.
+        end: [
+            end([m, k], lhs_strides, lhs_offset),
+            end([k, n], rhs_strides, rhs_offset),
+            end([m, n], [1, dst_ld], dst_offset),
+        ],
+        batch: None,
+    };
+    gemm::<D>(ctx, OP, &call, [lhs, rhs, &*dst], alpha, beta)
 }
 /// `members` independent column-major GEMMs at a fixed member stride per
-/// operand, as ONE `dot_general` with a trailing batch mode:
-/// `dst[dst_offset + i·dst_member_stride][m x n] = lhs[lhs_offset +
-/// i·lhs_member_stride][m x k] · rhs[rhs_offset + i·rhs_member_stride][k x n]`
-/// for `i < members`, as `dst = alpha · lhs · rhs + beta · dst` with
-/// `alpha` and `beta` in the same epilogue (`beta = 0` overwrites without
-/// reading `dst`).
+/// operand, as ONE cuBLAS strided-batched GEMM:
+/// `dst[dst_offset + i·dst_member_stride][m x n] = alpha · lhs[lhs_offset +
+/// i·lhs_member_stride][m x k] · rhs[rhs_offset + i·rhs_member_stride][k x n]
+/// + beta · dst[...]` for `i < members` (`beta = 0` overwrites without
+/// reading `dst`; `alpha = 0` or `k = 0` scales the destination by `beta`
+/// through [`cuda_region_scale`] without reading the operands).
 ///
-/// The views are `[m, k, B]`, `[k, n, B]` and `[m, n, B]` with the member
-/// stride on the last axis; Tenferro orders the output modes `[lhs_free,
-/// rhs_free, batch]`, which is the destination view. One submission, and one
-/// `gemm_calls` count, whatever `members` is. The destination must be
-/// injective (members may not overlap), and every region must lie inside its
-/// buffer's active length; both are checked before any device work.
+/// One submission, and one `gemm_calls` count, whatever `members` is. The
+/// destination must be injective (members may not overlap), every region must
+/// lie inside its buffer's active length, and every size and stride must fit
+/// cuBLAS's integer range; all are checked before any device work.
 #[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
@@ -214,16 +343,18 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
     alpha: D,
     beta: D,
 ) -> Result<(), DenseError> {
-    const OP: &str = "cuda_gemm_batched";
     ensure_cuda_device(
         ctx.device,
-        OP,
+        BATCHED_OP,
         &[
             ("dst", dst.device),
             ("lhs", lhs.device),
             ("rhs", rhs.device),
         ],
     )?;
+    for operand in [&*dst, lhs, rhs] {
+        ensure_payload_dtype::<D>(BATCHED_OP, operand)?;
+    }
     let dst_region = CudaRegion::new(
         vec![m, n, members],
         vec![1, m, dst_member_stride],
@@ -239,50 +370,288 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         vec![1, k, rhs_member_stride],
         rhs_offset,
     )?;
-    if !dst_region.is_empty() {
-        validate_destination_layout(OP, &dst_region)?;
-        validate_region(&dst_region, dst.len)?;
+    if dst_region.is_empty() {
+        return Ok(());
+    }
+    validate_destination_layout(BATCHED_OP, &dst_region)?;
+    validate_region(&dst_region, dst.len)?;
+    if k == 0 || alpha == D::ZERO {
+        return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
     for (region, len) in [(&lhs_region, lhs.len), (&rhs_region, rhs.len)] {
-        if !region.is_empty() {
-            validate_region(region, len)?;
-        }
+        validate_region(region, len)?;
     }
-    let lhs_view = lhs.region_view_nd::<D>(
-        lhs_region.dims(),
-        &isize_strides(lhs_region.strides())?,
-        lhs_region.offset_isize()?,
-    )?;
-    let rhs_view = rhs.region_view_nd::<D>(
-        rhs_region.dims(),
-        &isize_strides(rhs_region.strides())?,
-        rhs_region.offset_isize()?,
-    )?;
-    let dst_view = dst.region_view_nd_mut::<D>(
-        dst_region.dims(),
-        &isize_strides(dst_region.strides())?,
-        dst_region.offset_isize()?,
-    )?;
-    let config = DotGeneralConfig {
-        lhs_contracting_dims: [1].into_iter().collect(),
-        rhs_contracting_dims: [0].into_iter().collect(),
-        lhs_batch_dims: [2].into_iter().collect(),
-        rhs_batch_dims: [2].into_iter().collect(),
+    let stride =
+        |value: usize| i64::try_from(value).map_err(|_| DenseError::StrideOverflow { value });
+    let call = GemmCall {
+        ops: [BlasOp::N, BlasOp::N],
+        mnk: [
+            narrow(BATCHED_OP, "m", m)?,
+            narrow(BATCHED_OP, "n", n)?,
+            narrow(BATCHED_OP, "k", k)?,
+        ],
+        ld: [
+            narrow(BATCHED_OP, "lda", m)?,
+            narrow(BATCHED_OP, "ldb", k)?,
+            narrow(BATCHED_OP, "ldc", m)?,
+        ],
+        offset: [lhs_offset, rhs_offset, dst_offset],
+        end: [
+            lhs_region.last_position()? + 1,
+            rhs_region.last_position()? + 1,
+            dst_region.last_position()? + 1,
+        ],
+        batch: Some((
+            [
+                stride(lhs_member_stride)?,
+                stride(rhs_member_stride)?,
+                stride(dst_member_stride)?,
+            ],
+            narrow(BATCHED_OP, "batch count", members)?,
+        )),
     };
-    let accumulation = DotGeneralAccumulation {
-        lhs_conj: false,
-        rhs_conj: false,
-        alpha: alpha.contraction_scalar(),
-        beta: beta.contraction_scalar(),
-    };
+    gemm::<D>(ctx, BATCHED_OP, &call, [lhs, rhs, &*dst], alpha, beta)
+}
+
+/// Submits `call` on the engine's stream with symtn's cuBLAS handle,
+/// creating the handle on the engine's first GEMM. `operands` is
+/// `[lhs, rhs, dst]`; `dst` is borrowed shared only to read its address, and
+/// the caller holds it exclusively.
+fn gemm<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    op: &'static str,
+    call: &GemmCall,
+    operands: [&CudaDenseStorage; 3],
+    alpha: D,
+    beta: D,
+) -> Result<(), DenseError> {
+    in_session(ctx, op, |session| {
+        let stream = session.stream().raw_handle();
+        let mut handle = session.resource(|| CublasHandle::create(stream))?;
+        handle.bind(stream)?;
+        let mut address = [0u64; 3];
+        for (slot, storage) in operands.into_iter().enumerate() {
+            let typed = D::typed(&storage.tensor)
+                .ok_or_else(|| runtime_error(op, "payload dtype".into()))?;
+            let (pointer, bytes) = if slot == 2 {
+                let tensor = session.tensor_mut(typed)?;
+                (tensor.raw_ptr() as u64, tensor.byte_len())
+            } else {
+                let tensor = session.tensor(typed)?;
+                (tensor.raw_ptr() as u64, tensor.byte_len())
+            };
+            let size = std::mem::size_of::<D>();
+            let inside = call.end[slot]
+                .checked_mul(size)
+                .is_some_and(|end| end <= bytes);
+            if !inside {
+                return Err(runtime_error(
+                    op,
+                    "a GEMM operand's footprint exceeds its allocation".into(),
+                ));
+            }
+            address[slot] = pointer + (call.offset[slot] * size) as u64;
+        }
+        submit::<D>(handle.handle, call, address, alpha, beta)
+    })?;
     record(|stats| stats.gemm_calls += 1);
-    ctx.backend
-        .dot_general_read_into_accum(
-            TensorRead::from_view(lhs_view),
-            TensorRead::from_view(rhs_view),
-            &config,
-            accumulation,
-            TensorWrite::from_view(dst_view),
-        )
-        .map_err(|err| cuda_error(OP, err))
+    Ok(())
+}
+
+/// symtn's cuBLAS handle for one engine, in tenferro's vendor-resource
+/// store: host pointer mode, default math mode (no TF32 for `f32`; cuBLAS
+/// enables reduced-precision paths only on request), bound to the engine's
+/// stream. Created by the engine's first GEMM or
+/// [`CudaDenseContext::warm_up`]; destroyed when the engine clears its vendor
+/// resources or is dropped.
+struct CublasHandle {
+    context: RetainedContext,
+    handle: cublas::cublasHandle_t,
+    stream: u64,
+}
+
+// SAFETY: `Session::resource` requires `Send + Sync`. The handle is used only
+// inside `with_raw`, where the engine is borrowed exclusively (so no two
+// threads use it at once) and its context is current; `Drop` makes the
+// context current itself. The primary-context retain taken at creation keeps
+// the handle's context alive until `Drop`.
+#[allow(unsafe_code)]
+unsafe impl Send for CublasHandle {}
+#[allow(unsafe_code)]
+unsafe impl Sync for CublasHandle {}
+
+impl Drop for CublasHandle {
+    #[allow(unsafe_code)]
+    fn drop(&mut self) {
+        let handle = self.handle;
+        self.context.release(|| {
+            // SAFETY: `handle` was created in the retained context, which
+            // `release` has made current and synchronized, so no GEMM of it is
+            // in flight; it is destroyed once. The engine's stream it is bound
+            // to may already be gone (the engine drops its runtime handle
+            // before this store); destruction does not use it.
+            let _ = unsafe { cublas::cublasDestroy_v2(handle) };
+        });
+    }
+}
+
+fn cublas_check(op: &str, status: cublas::cublasStatus_t) -> TfResult<()> {
+    if status == cublas::cublasStatus_t::CUBLAS_STATUS_SUCCESS {
+        return Ok(());
+    }
+    Err(runtime_error("cuda_cublas", format!("{op}: {status:?}")))
+}
+
+impl CublasHandle {
+    /// Creates and configures the handle in the current context. Runs inside
+    /// the raw scope.
+    #[allow(unsafe_code)]
+    fn create(stream: u64) -> TfResult<Self> {
+        // A missing library answers the first symbol resolution with a panic,
+        // so it is probed first and refused as a typed error.
+        // SAFETY: the probe opens the library and binds nothing.
+        if !unsafe { cublas::is_culib_present() } {
+            return Err(runtime_error(
+                "cuda_cublas",
+                "cuBLAS is not loadable: no libcublas candidate dlopens".into(),
+            ));
+        }
+        let context = RetainedContext::retain_current("cuda_cublas")?;
+        let mut raw = MaybeUninit::<cublas::cublasHandle_t>::uninit();
+        // SAFETY: writes one handle through a valid pointer; the retained
+        // context is current, so the handle is created in it.
+        let status = unsafe { cublas::cublasCreate_v2(raw.as_mut_ptr()) };
+        if let Err(error) = cublas_check("cublasCreate_v2", status) {
+            context.release(|| {});
+            return Err(error);
+        }
+        let mut handle = Self {
+            context,
+            // SAFETY: `cublasCreate_v2` succeeded, so it wrote the handle.
+            handle: unsafe { raw.assume_init() },
+            stream: 0,
+        };
+        // From here `Drop` destroys the handle on any error.
+        // SAFETY: `handle.handle` is the live handle created above.
+        unsafe {
+            cublas_check(
+                "cublasSetPointerMode_v2",
+                cublas::cublasSetPointerMode_v2(
+                    handle.handle,
+                    cublas::cublasPointerMode_t::CUBLAS_POINTER_MODE_HOST,
+                ),
+            )?;
+            cublas_check(
+                "cublasSetMathMode",
+                cublas::cublasSetMathMode(handle.handle, cublas::cublasMath_t::CUBLAS_DEFAULT_MATH),
+            )?;
+        }
+        handle.bind(stream)?;
+        Ok(handle)
+    }
+
+    /// Binds the handle to the session's stream, if it is not already.
+    #[allow(unsafe_code)]
+    fn bind(&mut self, stream: u64) -> TfResult<()> {
+        if self.stream == stream {
+            return Ok(());
+        }
+        // SAFETY: the handle is live and its context current (raw scope);
+        // `stream` is the session's own stream, valid for the session.
+        let status = unsafe {
+            cublas::cublasSetStream_v2(self.handle, stream as usize as cublas::cudaStream_t)
+        };
+        cublas_check("cublasSetStream_v2", status)?;
+        self.stream = stream;
+        Ok(())
+    }
+}
+
+/// A coefficient with CUDA's 16-byte `double2` alignment, which `num_complex`
+/// (8) does not promise; over-aligned for the narrower payloads.
+#[repr(C, align(16))]
+struct Coefficient<D>(D);
+
+fn operation(op: BlasOp) -> cublas::cublasOperation_t {
+    match op {
+        BlasOp::N => cublas::cublasOperation_t::CUBLAS_OP_N,
+        BlasOp::T => cublas::cublasOperation_t::CUBLAS_OP_T,
+        BlasOp::C => cublas::cublasOperation_t::CUBLAS_OP_C,
+    }
+}
+
+#[allow(unsafe_code)]
+fn submit<D: CudaScalar>(
+    handle: cublas::cublasHandle_t,
+    call: &GemmCall,
+    [a, b, c]: [u64; 3],
+    alpha: D,
+    beta: D,
+) -> TfResult<()> {
+    let alpha = Coefficient(alpha);
+    let beta = Coefficient(beta);
+    let [transa, transb] = call.ops.map(operation);
+    let [m, n, k] = call.mnk;
+    let [lda, ldb, ldc] = call.ld;
+    macro_rules! dispatch {
+        ($single:ident, $batched:ident, $t:ty) => {{
+            let alpha = (&alpha.0 as *const D).cast::<$t>();
+            let beta = (&beta.0 as *const D).cast::<$t>();
+            let (a, b, c) = (
+                a as usize as *const $t,
+                b as usize as *const $t,
+                c as usize as *mut $t,
+            );
+            match call.batch {
+                None => cublas::$single(
+                    handle, transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc,
+                ),
+                Some(([stride_a, stride_b, stride_c], count)) => cublas::$batched(
+                    handle, transa, transb, m, n, k, alpha, a, lda, stride_a, b, ldb, stride_b,
+                    beta, c, ldc, stride_c, count,
+                ),
+            }
+        }};
+    }
+    // SAFETY: `handle` is this engine's live handle, bound to the session's
+    // stream, with its context current (raw scope). `D` is the payload of
+    // every operand (`ensure_payload_dtype`) and is layout-identical to the
+    // entry's element type selected by `D::DTYPE` (`f32`, `f64`, and the
+    // `repr(C)` `{re, im}` pairs `cuComplex`/`cuDoubleComplex`); `alpha` and
+    // `beta` are live, 16-byte-aligned host values, read in host pointer mode
+    // before the call returns. Each address is a registered allocation of
+    // this runtime (`Session::tensor`/`tensor_mut`) plus the operand's offset,
+    // and the operand's footprint under `(op, ld, m, n, k)` — and, batched,
+    // every member's at its stride — ends at `call.end`, proven inside both
+    // the buffer's active length (before the session) and its allocation
+    // (in `gemm`). cuBLAS writes only the destination footprint, which the
+    // caller holds exclusively: its columns are disjoint (`ldc ≥ m`), and
+    // batched members are proven injective. With `beta = 0` cuBLAS does not
+    // read `c`. The work is enqueued on the session's stream, and tenferro
+    // frees buffers in that stream's order, so every operand outlives it.
+    let status = unsafe {
+        match D::DTYPE {
+            DenseDType::F32 => dispatch!(cublasSgemm_v2, cublasSgemmStridedBatched, f32),
+            DenseDType::F64 => dispatch!(cublasDgemm_v2, cublasDgemmStridedBatched, f64),
+            DenseDType::C32 => {
+                dispatch!(cublasCgemm_v2, cublasCgemmStridedBatched, cublas::cuComplex)
+            }
+            DenseDType::C64 => {
+                dispatch!(
+                    cublasZgemm_v2,
+                    cublasZgemmStridedBatched,
+                    cublas::cuDoubleComplex
+                )
+            }
+            _ => cublas::cublasStatus_t::CUBLAS_STATUS_NOT_SUPPORTED,
+        }
+    };
+    cublas_check(
+        if call.batch.is_some() {
+            "cublas<t>gemmStridedBatched"
+        } else {
+            "cublas<t>gemm"
+        },
+        status,
+    )
 }

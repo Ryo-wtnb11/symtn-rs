@@ -81,6 +81,55 @@ fn rectangular_operand_views_use_parent_native_strides() {
     assert_eq!(cuda_operand_view(MatrixOp::Adjoint, 3, 4), ([4, 1], true));
 }
 
+/// The BLAS `(op, ld)` the device GEMM is given reads exactly the elements
+/// of the strided view it replaces — every operand view the seam builds, at
+/// extent-1 edges and padded leading dimensions — conjugates exactly when
+/// asked, and admits no view a BLAS matrix cannot express.
+#[test]
+fn blas_operands_read_exactly_the_strided_view() {
+    let mut views = Vec::new();
+    for (rows, cols) in [(1, 1), (1, 4), (4, 1), (3, 5), (5, 3)] {
+        for op in [MatrixOp::Identity, MatrixOp::Transpose, MatrixOp::Adjoint] {
+            let (strides, conj) = cuda_operand_view(op, rows, cols);
+            views.push(([rows, cols], strides, conj));
+        }
+        views.push(([rows, cols], [1, rows + 2], false));
+    }
+    for (shape, strides, conj) in views {
+        let (op, ld) = blas_operand(shape, strides, conj)
+            .unwrap_or_else(|| panic!("{shape:?} {strides:?} conj={conj}: refused"));
+        assert_eq!(op == BlasOp::C, conj, "{shape:?} {strides:?}: conjugation");
+        let stored_rows = if op == BlasOp::N { shape[0] } else { shape[1] };
+        assert!(ld >= stored_rows.max(1), "{shape:?} {strides:?}: ld {ld}");
+        for j in 0..shape[1] {
+            for i in 0..shape[0] {
+                let blas = if op == BlasOp::N {
+                    i + j * ld
+                } else {
+                    j + i * ld
+                };
+                assert_eq!(
+                    blas,
+                    i * strides[0] + j * strides[1],
+                    "{shape:?} {strides:?} conj={conj}: element ({i}, {j})"
+                );
+            }
+        }
+    }
+    for (shape, strides, conj) in [
+        ([3, 2], [2, 6], false),
+        ([3, 2], [1, 2], false),
+        ([3, 2], [1, 3], true),
+        ([1, 3], [1, 0], false),
+    ] {
+        assert_eq!(
+            blas_operand(shape, strides, conj),
+            None,
+            "{shape:?} {strides:?} conj={conj}: not a BLAS matrix"
+        );
+    }
+}
+
 #[test]
 fn a_zero_descriptor_scale_is_rejected_before_any_device_work() {
     // What: `alpha = 0` is the one scale whose backend behaviour is not

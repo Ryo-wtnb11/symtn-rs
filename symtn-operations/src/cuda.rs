@@ -181,8 +181,9 @@ fn cuda_operand_is_supported(op: MatrixOp) -> bool {
     matches!(op, MatrixOp::Identity | MatrixOp::Adjoint)
 }
 
-/// [`StorageGemm`] over CUDA storage: one tenferro dot-general per
-/// coupled-sector matrix, executed in place on device buffer regions.
+/// [`StorageGemm`] over CUDA storage: one cuBLAS GEMM per coupled-sector
+/// matrix, executed in place on device buffer regions
+/// ([`cuda_gemm_region_with_ops_into`]).
 pub struct CudaStorageGemm<'a, 'e> {
     ctx: &'a mut CudaDenseContext<'e>,
 }
@@ -290,7 +291,7 @@ impl<D: CudaScalar> StorageGemm<D, CudaStorage<D>, CudaStorage<D>, CudaStorage<D
 }
 
 /// [`StorageGemm`] over member-strided device stacks: each plan job is one
-/// batched `dot_general` over all `B` members (see
+/// cuBLAS strided-batched GEMM over all `B` members (see
 /// [`cuda_gemm_region_batched_into`]), so a replay submits one GEMM per job
 /// whatever `B` is.
 ///

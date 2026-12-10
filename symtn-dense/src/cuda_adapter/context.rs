@@ -388,8 +388,8 @@ impl<'e> CudaDenseContext<'e> {
     /// context can reach, so their one-time initialization is paid here
     /// rather than by the first user operation.
     ///
-    /// Why: Tenferro loads cuTENSOR (`dlopen` + `cutensorCreate`) and the
-    /// cuSOLVER/cuBLAS handles lazily, per engine, on the first submission
+    /// Why: symtn's GEMM seam creates its cuBLAS handle, and Tenferro its
+    /// cuSOLVER/cuBLAS handles, lazily, per engine, on the first submission
     /// that needs them.
     /// The measured cost is 185-657 ms
     /// (`benchmarks/history/cuda-baseline-2026-09-20.md`), independent of the
@@ -399,20 +399,22 @@ impl<'e> CudaDenseContext<'e> {
     /// changes.
     ///
     /// Because both libraries are touched here, a caller that only contracts
-    /// still needs cuSOLVER and cuBLAS to be loadable, not just cuTENSOR: a
+    /// still needs cuSOLVER to be loadable, not just cuBLAS: a
     /// missing library is the same typed [`DenseError::Backend`] the
-    /// factorization would report, surfaced by this call instead of by the first factorization. Tenferro resolves the three through
-    /// `TENFERRO_CUTENSOR_PATH`, `TENFERRO_CUSOLVER_PATH` and
-    /// `TENFERRO_CUBLAS_PATH`.
+    /// factorization would report, surfaced by this call instead of by the
+    /// first factorization. The libraries resolve through
+    /// `TENFERRO_CUSOLVER_PATH` and `TENFERRO_CUBLAS_PATH`.
     ///
     /// What is *not* warmed: tenferro-gpu compiles its kernels with NVRTC,
     /// seconds per kernel module, so the first elementwise, reduction
     /// or copy of a module may still pay that compile. That is a tenferro-gpu
     /// concern, not a symtn one: `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
     /// the compiled kernels for later engines and processes, and one
-    /// long-lived engine per device pays it once. The cuTENSOR plan cache is
-    /// also per contraction shape, so a user contraction still builds its own
-    /// plan. The region primitive's
+    /// long-lived engine per device pays it once. Tenferro's cuTENSOR, which
+    /// serves the contraction route of the region primitives
+    /// ([`cuda_region_axpby`], [`cuda_region_scale`] at a `beta` other than 0
+    /// and 1, [`cuda_region_trace_accumulate`]), is not warmed: it loads on
+    /// the first such call, and its plan cache is per shape. The region primitive's
     /// scalar operands are not warmed either: they are created on first use
     /// of their dtype, and symtn's eager calls keep them in the engine
     /// afterwards.
@@ -431,8 +433,7 @@ impl<'e> CudaDenseContext<'e> {
     ///
     /// Single precision changes none of this. The warm-up submits `f64` work
     /// only, so a caller that never touches `f32`/[`Complex32`] pays exactly
-    /// what it paid before: the libraries this loads (cuTENSOR, cuSOLVER,
-    /// cuBLAS) are per engine, not per dtype, and the probe measured
+    /// what it paid before: the libraries this loads (cuSOLVER, cuBLAS) are per engine, not per dtype, and the probe measured
     /// no notable per-dtype NVRTC stall
     /// (`benchmarks/history/cuda-single-precision-probe-2026-09-20.md`,
     /// finding 6). What a single-precision caller still pays on its own first
@@ -449,8 +450,8 @@ impl<'e> CudaDenseContext<'e> {
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {
         super::move_kernel::ensure_loaded(self)?;
-        // cuTENSOR: handle, library load and one plan, through the same seam
-        // every contraction uses.
+        // symtn's cuBLAS handle (library load and creation), through the
+        // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;
         let rhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;
         let mut dst = CudaDenseStorage::upload::<f64>(self, &[0.0_f64])?;
