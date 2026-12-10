@@ -66,7 +66,7 @@ fn block_end(offset: usize, rows: usize, cols: usize) -> Result<usize, Operation
         .ok_or(OperationError::ElementCountOverflow)
 }
 
-/// The threshold of payload `D` on the context's device: the sm_80 entry,
+/// The cost model of payload `D` on the context's device: the sm_80 entry,
 /// which other device classes use too until measured. Read when a plan is
 /// prepared and fixed with it: it depends only on the dtype and the device,
 /// both already in the key.
@@ -80,7 +80,7 @@ fn grouped_gemm_costs<D: CudaScalar>(ctx: &mut CudaDenseContext) -> CudaGroupedG
     CudaGroupedGemmCosts::SM80[D::OPERAND_SLOT]
 }
 
-/// A threshold an engine uses in place of [`CudaGroupedGemmCosts::SM80`].
+/// Constants an engine uses in place of [`CudaGroupedGemmCosts::SM80`].
 #[cfg(any(test, feature = "testing"))]
 struct GroupedGemmCostsOverride(CudaGroupedGemmCosts);
 
@@ -95,7 +95,7 @@ fn grouped_gemm_costs_override(
 }
 
 /// Makes plans that `engine` prepares from now on split their core GEMMs
-/// with `costs` (`None`: the device's own thresholds), so a test or a
+/// with `costs` (`None`: the device's own constants), so a test or a
 /// measurement can force every job the kernel can take grouped
 /// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
 /// part is always individual), every job individual
@@ -116,7 +116,8 @@ pub fn set_cuda_grouped_gemm_costs(
 }
 
 impl PreparedCoreGemm {
-    /// Splits `plan`'s jobs by the device's threshold for `D`, encodes the
+    /// Splits `plan`'s jobs by the device's cost model for `D` (one decision
+    /// for the whole step, `CudaGroupedGemmCosts::individual_jobs`), encodes the
     /// grouped ones and uploads their table (one transfer, none when every
     /// job is individual).
     ///
@@ -151,9 +152,11 @@ impl PreparedCoreGemm {
         } else {
             64
         };
-        let mut grouped = Vec::new();
-        let mut individual = Vec::new();
         let mut extents = [0usize; 3];
+        // Jobs the kernel can take, with their coefficient bits; every other
+        // non-empty job is individual regardless of the split.
+        let mut candidates = Vec::new();
+        let mut individual = Vec::new();
         for (index, (job, &coefficient)) in jobs.iter().zip(coefficients).enumerate() {
             let Rank2GemmBatchJob {
                 rows,
@@ -181,15 +184,31 @@ impl PreparedCoreGemm {
                     .map(Some)
             };
             match coefficient_bits {
-                Some(coefficient_bits) if !costs.individual(rows, contracted, cols) => {
-                    grouped.push(CudaGemmJob {
-                        job: *job,
-                        coefficient_bits,
-                    });
-                }
-                _ => individual.push(index),
+                Some(coefficient_bits) => candidates.push((index, coefficient_bits)),
+                None => individual.push(index),
             }
         }
+        // The step's split, decided once for the whole launch.
+        let shapes: Vec<[usize; 3]> = candidates
+            .iter()
+            .map(|&(index, _)| [jobs[index].rows, jobs[index].contracted, jobs[index].cols])
+            .collect();
+        let mut grouped = Vec::new();
+        for (&(index, coefficient_bits), alone) in
+            candidates.iter().zip(costs.individual_jobs(&shapes))
+        {
+            if alone {
+                individual.push(index);
+            } else {
+                grouped.push(CudaGemmJob {
+                    job: jobs[index],
+                    coefficient_bits,
+                });
+            }
+        }
+        // Plan order for the individual GEMMs: the submission sequence is a
+        // pure function of the plan.
+        individual.sort_unstable();
         let host = CudaGemmTableHost::build(ops, D::IS_COMPLEX, &grouped).map_err(table_error)?;
         let table = CudaGemmTable::upload(ctx, &host).map_err(OperationError::Dense)?;
         Ok(Self {
@@ -413,7 +432,7 @@ impl CoreGemmEntry {
 /// calls and member replays, keyed by **content**: the payload dtype, the
 /// engine, the operand ops, and every job's offsets, shape and coefficient
 /// bits, which is everything a table and its route split are computed from
-/// (the thresholds are the device's, fixed per engine).
+/// (the cost constants are the device's, fixed per engine).
 ///
 /// Why content and not plan identity: an eager contraction compiles its
 /// canonical core plan afresh on every call (it is `O(jobs)` and keeps no

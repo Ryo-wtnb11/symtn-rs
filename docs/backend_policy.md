@@ -802,22 +802,24 @@ of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
 they change speed and the order of a recoupled sum, never which values are
 computed. The second is the grouped GEMM of a contraction's core step: one
-launch computes every coupled-sector GEMM job of the step below a size
-threshold, each job cut into 32×32 output tiles, every dtype (complex
+launch computes the coupled-sector GEMM jobs the step keeps grouped, each
+job cut into 32×32 output tiles, every dtype (complex
 included) and the member axis of a prepared plan in the same launch. Its job
 table (offsets, shapes and per-job coefficients, `O(jobs)` words) is built
 once per job content, payload dtype and engine, uploaded once and kept in the
 engine's device cache with its bytes charged, for eager calls and prepared
 plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
 content rather than by a plan object, because an eager call compiles its core
-plan afresh each time. A job that would hold the launch too long is its own
-cuBLAS GEMM after the launch. That is TensorKit#611's grouped/direct split,
-measured by the kernel's critical path rather than by `m·n·k`: a job's
-16-wide `k` panels run in sequence in each output tile's block, stretched
-once its tiles exceed what the device runs at once
+plan afresh each time. The other jobs are cuBLAS GEMMs after the launch.
+That is TensorKit#611's grouped/direct split, decided once per step: the
+launch lasts as long as its longest chain of 16-wide `k` panels or its total
+panel work spread over the tiles the device runs at once, while each vendor
+GEMM costs a launch plus its multiply-adds. The step keeps grouped the prefix
+of its jobs, ordered by panels and tiles, that minimizes the sum
 (`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, fitted on an A100 and used
-for every device class until another is measured). The split changes speed
-and a job's summation order, never which values are computed.
+for every device class until another is measured). Jobs that each lose to a
+vendor GEMM alone can thus win together. The split changes speed and a job's
+summation order, never which values are computed.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's

@@ -26,15 +26,19 @@ use symtn::expert::cuda_transfer_stats;
 use symtn::typed::{ContractPlan, Dest, Runtime, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
-/// The core GEMM routes: the device's thresholds, all grouped, all
-/// individual, and a split that sends every job with more than one tile or
-/// one 16-wide panel to the vendor GEMM.
+/// The core GEMM routes: the device's constants, all grouped, all
+/// individual, and a split priced so that one-panel single-tile jobs share
+/// the launch and longer ones go to the vendor GEMM (a 1 ns panel, one tile
+/// at a time, a free launch, a 2 ns vendor GEMM).
 fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
     [
-        ("device thresholds", None),
+        ("device constants", None),
         ("all grouped", Some(CudaGroupedGemmCosts::ALL_GROUPED)),
         ("all individual", Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL)),
-        ("split", Some(CudaGroupedGemmCosts::new(1, 1))),
+        (
+            "split",
+            Some(CudaGroupedGemmCosts::new(0.0, 1.0, 1.0, 2.0, 0.0)),
+        ),
     ]
 }
 
@@ -65,7 +69,7 @@ fn core_submissions<T>(body: impl FnOnce() -> T) -> (T, (u64, u64, u64)) {
 /// individual GEMMs only on the routes that make any.
 fn assert_route(what: &str, route: &str, (grouped, gemms): (u64, u64)) {
     match route {
-        "device thresholds" | "all grouped" => {
+        "device constants" | "all grouped" => {
             assert_eq!((grouped, gemms), (1, 0), "{what}: one grouped launch")
         }
         "all individual" => assert!(grouped == 0 && gemms > 0, "{what}: {grouped} {gemms}"),
