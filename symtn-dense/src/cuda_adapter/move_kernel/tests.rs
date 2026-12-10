@@ -113,7 +113,9 @@ fn recouple(dims: &[usize], dst: (&[usize], usize), list: usize, row: usize) -> 
 
 /// Recouple source lists: three `[3, 4]` trees of different strides (the
 /// first over the special values), two `[40, 40]` trees (a tile-split
-/// item), two rank-0 trees (one an infinity).
+/// item), two rank-0 trees (one an infinity), and two trees each of rank 1,
+/// 3, 4 and 9, so every rank the kernel specialises and its runtime-rank
+/// fallback run.
 fn sources() -> Vec<CudaRecoupleSources> {
     vec![
         CudaRecoupleSources {
@@ -127,6 +129,25 @@ fn sources() -> Vec<CudaRecoupleSources> {
         CudaRecoupleSources {
             offsets: vec![100, 7],
             strides: Vec::new(),
+        },
+        CudaRecoupleSources {
+            offsets: vec![200, 300],
+            strides: vec![1, 2],
+        },
+        CudaRecoupleSources {
+            offsets: vec![400, 500],
+            strides: vec![1, 2, 6, 12, 4, 1],
+        },
+        CudaRecoupleSources {
+            offsets: vec![600, 700],
+            strides: vec![1, 2, 4, 8, 12, 6, 3, 1],
+        },
+        CudaRecoupleSources {
+            offsets: vec![1000, 2000],
+            strides: (0..9)
+                .map(|r| 1 << r)
+                .chain((0..9).rev().map(|r| 1 << r))
+                .collect(),
         },
     ]
 }
@@ -166,6 +187,15 @@ fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
         },
         recouple(&[40, 40], (&[1, 40], 10_100), 1, 9),
         recouple(&[], (&[], 11_800), 2, 11),
+        recouple(&[7], (&[1], 12_000), 3, 9),
+        recouple(&[2, 3, 4], (&[1, 2, 6], 12_100), 4, 11),
+        recouple(&[2, 2, 2, 3], (&[1, 2, 4, 8], 12_200), 5, 9),
+        recouple(
+            &[2; 9],
+            (&[1, 2, 4, 8, 16, 32, 64, 128, 256], 12_300),
+            6,
+            11,
+        ),
     ];
     for entry in &mut wave0 {
         entry.conjugate = conjugate && entry.kind != Zero;
@@ -177,7 +207,7 @@ fn waves<D: Lane>(conjugate: bool) -> [Vec<CudaMoveItem>; 2] {
 }
 
 const SRC_LEN: usize = 8192;
-const DST_LEN: usize = 12_000;
+const DST_LEN: usize = 13_000;
 const WS_LEN: usize = 2000;
 
 fn data<D: Lane>(len: usize, salt: usize) -> Vec<D> {

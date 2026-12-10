@@ -1507,16 +1507,39 @@ fn recoupling_replays_match_the_oracle_on_every_route() {
     // 2·2·6-element one in the kernel), over every payload dtype and both
     // destination modes, against the oracle and against the host executor
     // replaying the same compiled structure.
-    for costs in [None, Some(priced(0.0)), Some(priced(28.0))] {
+    // The route each replay took is read off its GEMM submissions: none on
+    // the in-kernel route (these blocks are far below one GEMM's price), one
+    // per block on the GEMM route, and on the mixed route one per replay of
+    // `mixed_single_and_multi` (its 8-element group only).
+    for (route, costs) in [
+        ("device prices", None),
+        ("all buffered", Some(priced(0.0))),
+        ("mixed", Some(priced(28.0))),
+    ] {
         let mut ctx_engine = engine();
         set_cuda_recouple_costs(&mut ctx_engine, costs);
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         let mut executor = CudaTreeTransformExecutor::default();
         for fixture in common::recoupling_fixtures() {
+            let before = cuda_transfer_stats().gemm_calls;
             check_fixture::<f32>(&mut ctx, &mut executor, &fixture);
             check_fixture::<f64>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex32>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex64>(&mut ctx, &mut executor, &fixture);
+            let gemms = cuda_transfer_stats().gemm_calls - before;
+            // Four dtypes, two device replays each.
+            let replays = 8;
+            let groups = fixture.groups.len() as u64;
+            match route {
+                "device prices" => assert_eq!(gemms, 0, "{route} / {}", fixture.name),
+                "all buffered" => {
+                    assert_eq!(gemms, replays * groups, "{route} / {}", fixture.name)
+                }
+                _ if fixture.name == "mixed_single_and_multi" => {
+                    assert_eq!(gemms, replays, "{route} / {}", fixture.name)
+                }
+                _ => {}
+            }
         }
     }
 }

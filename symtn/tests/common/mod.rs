@@ -408,6 +408,24 @@ pub fn recoupling_routes(
     ]
 }
 
+/// Checks the route a [`recoupling_routes`] run took from its GEMM
+/// submissions `gemms`: none on the device's prices (the suites' blocks are
+/// far below one GEMM's price), some on the all-buffered route, and on the
+/// mixed route some but fewer than the all-buffered run of the same calls
+/// submitted (`all_buffered`, from the routes' fixed order).
+#[cfg(feature = "cuda")]
+pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
+    match (route, all_buffered) {
+        ("device prices", _) => assert_eq!(gemms, 0, "{what}: recoupled in the kernel"),
+        ("all buffered", _) => assert!(gemms > 0, "{what}: recoupled by GEMMs"),
+        (_, Some(all)) => assert!(
+            0 < gemms && gemms < all,
+            "{what}: some blocks by GEMM, not all: {gemms} of {all}"
+        ),
+        (_, None) => panic!("{what}: the mixed route runs after the all-buffered one"),
+    }
+}
+
 /// A CUDA engine on device 0 whose structures price recoupling with `costs`
 /// (`None`: the device's own).
 #[cfg(feature = "cuda")]

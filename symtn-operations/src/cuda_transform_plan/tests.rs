@@ -848,11 +848,20 @@ fn an_in_kernel_recoupling_reads_what_the_buffered_route_packs_and_scatters() {
     };
     // [destination shape, source shape, destination leading dimensions,
     // source leading dimensions, source axes]
-    let cases: [[&[usize]; 5]; 2] = [
+    let cases: [[&[usize]; 5]; 3] = [
         // 2-D: a transpose between trees of different leading dimensions.
         [&[2, 3], &[3, 2], &[2, 4], &[3, 5, 4], &[1, 0]],
         // 3-D: the destination keeps a fused pair the source splits.
         [&[2, 3, 4], &[4, 2, 3], &[2, 5], &[4, 6, 7], &[1, 2, 0]],
+        // 10-D reversal: nothing fuses, so the radix is wider than the
+        // kernel's specialised ranks and takes its runtime-rank loop.
+        [
+            &[2; 10],
+            &[2; 10],
+            &[2, 3],
+            &[3, 2],
+            &[9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        ],
     ];
     for [dst_shape, src_shape, dst_lds, src_lds, axes] in cases {
         let dst_space = padded(dst_shape, dst_lds);
@@ -877,6 +886,12 @@ fn an_in_kernel_recoupling_reads_what_the_buffered_route_packs_and_scatters() {
             1,
             "{dst_shape:?}: lowered in the kernel"
         );
+        if dst_shape.len() == 10 {
+            assert!(
+                direct.direct[0].dims.len() >= 9,
+                "the reversal keeps its axes"
+            );
+        }
         assert_eq!(
             in_the_kernel(&direct, &direct.direct[0]),
             through_the_column(&buffered.recouplings[0]),

@@ -282,10 +282,17 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     let host = t.permute(cpu, &[0, 2], &[1, 3]).unwrap();
     // Blocks of more than 100 trees² are buffered on the mixed route: the
     // 33-tree block beside the octet's smaller ones in the kernel.
+    let mut all_buffered = None;
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
         let device = t.to_cuda(cuda).unwrap();
+        let before = cuda_transfer_stats().gemm_calls;
         let got = on_device(what, || device.permute(cuda, &[0, 2], &[1, 3]).unwrap());
+        let gemms = cuda_transfer_stats().gemm_calls - before;
+        crate::common::assert_recoupling_route(what, route, gemms, all_buffered);
+        if route == "all buffered" {
+            all_buffered = Some(gemms);
+        }
         assert_same(
             &format!("{what}, {route}: permute"),
             &download(cuda, &got),

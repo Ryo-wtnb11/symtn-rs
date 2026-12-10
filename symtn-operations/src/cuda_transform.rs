@@ -965,7 +965,9 @@ impl CudaTreeTransformExecutor {
     /// A Multi block of `rows` destination and `cols` source trees of `n`
     /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]
     /// prices the GEMM route below the in-kernel one, and always when its
-    /// trees need more than [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
+    /// trees share no column radix (their baked roles share no divisor chain
+    /// of the workspace column) or need more than
+    /// [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
     /// prices are sm_80 constants fitted on an A100, which other device
     /// classes use too until they are measured; they decide speed and summation order only,
     /// and are fixed with the prepared structure.

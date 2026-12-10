@@ -172,19 +172,27 @@ fn device_recoupling_matches_the_host_on_every_route() {
     // above 64 multiply-adds buffered), match the Host in every dtype.
     let cpu = &mut CpuEngine::serial();
     let su2 = su2_leg_2_2_1();
+    let mut all_buffered = None;
     for (route, costs) in crate::common::recoupling_routes(64.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
+        let what = format!("SU(2) rank 6, {route}");
+        let before = cuda_transfer_stats().gemm_calls;
         every_dtype(
             cpu,
             cuda,
             &Case {
-                what: &format!("SU(2) rank 6, {route}"),
+                what: &what,
                 codomain: vec![&su2; 3],
                 domain: vec![&su2; 3],
                 axes: (&[0, 4, 2], &[5, 1, 3]),
                 exact: false,
             },
         );
+        let gemms = cuda_transfer_stats().gemm_calls - before;
+        crate::common::assert_recoupling_route(&what, route, gemms, all_buffered);
+        if route == "all buffered" {
+            all_buffered = Some(gemms);
+        }
     }
 }
 

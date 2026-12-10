@@ -140,9 +140,10 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 /// prices it cheaper (`rows` destination and `cols` source trees of `n`
 /// elements), to the host's pack → `Uᵀ` → scatter sequence, skipping the
 /// zero-extent ones, plus every inactive destination layout to a region the
-/// Overwrite destination mode fills with zeros. A block whose trees share no
-/// column radix the kernel can index (wider than `RECOUPLE_MAX_RANK` axes) is
-/// buffered whatever the price.
+/// Overwrite destination mode fills with zeros. A block is buffered whatever
+/// the price when its trees' baked roles share no divisor chain of the
+/// workspace column (so no one radix indexes every tree), or when that radix
+/// needs more than `RECOUPLE_MAX_RANK` axes.
 ///
 /// Both modes share one plan: the Accumulate mode simply does not execute the
 /// zero fills, exactly as host replay returns before touching inactive layouts
