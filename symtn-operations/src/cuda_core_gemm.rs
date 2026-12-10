@@ -110,8 +110,9 @@ fn grouped_gemm_costs_override(
 
 /// Makes plans that `engine` prepares from now on split their core GEMMs
 /// with `costs` (`None`: the device's own thresholds), so a test or a
-/// measurement can force every job grouped (`individual_mnk = u128::MAX`),
-/// every job individual (`0`), or a chosen split. A plan the engine already
+/// measurement can force every job grouped
+/// ([`CudaGroupedGemmCosts::ALL_GROUPED`]), every job individual
+/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A plan the engine already
 /// prepared keeps its split; use a fresh engine. The override lives in the
 /// engine's extension store, so clearing that store (`scratch::trim`)
 /// removes it.

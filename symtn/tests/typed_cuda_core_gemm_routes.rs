@@ -32,14 +32,9 @@ use symtn_dense::cost::CudaGroupedGemmCosts;
 fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
     [
         ("device thresholds", None),
-        (
-            "all grouped",
-            Some(CudaGroupedGemmCosts {
-                individual_mnk: u128::MAX,
-            }),
-        ),
-        ("all individual", Some(CudaGroupedGemmCosts::cube(0))),
-        ("split", Some(CudaGroupedGemmCosts::cube(4))),
+        ("all grouped", Some(CudaGroupedGemmCosts::ALL_GROUPED)),
+        ("all individual", Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL)),
+        ("split", Some(CudaGroupedGemmCosts::new(64, u128::MAX))),
     ]
 }
 

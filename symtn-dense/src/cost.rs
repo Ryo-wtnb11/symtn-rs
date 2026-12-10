@@ -306,46 +306,61 @@ impl CudaRecoupleCosts {
 }
 
 /// The device route of one core-step GEMM job: inside the step's one
-/// grouped launch, or as its own vendor GEMM. It is TensorKit's grouped-GEMM
-/// split (`isdirect` in TensorKit#611's `GroupedGemmPlan`): a job whose
-/// multiply-add count `m·n·k` reaches `individual_mnk` goes to the vendor
-/// GEMM, where tensor-core kernels beat the grouped kernel's SIMT tiles by
-/// more than the extra launch costs; every smaller job shares the launch.
+/// grouped launch, or as its own vendor GEMM. A job goes to the vendor GEMM
+/// when either term holds:
 ///
-/// The decision changes only speed and the rounding order of a job's sum,
-/// never which values are computed.
+/// - **work**: its multiply-add count `m·n·k` reaches `individual_mnk`, where
+///   tensor-core kernels beat the grouped kernel's SIMT tiles by more than
+///   the extra launch costs. This is TensorKit's grouped-GEMM split (`isdirect`
+///   in TensorKit#611's `GroupedGemmPlan`);
+/// - **span**: its sum length `k` exceeds `k_per_tile` times its 32×32 output
+///   tile count. The grouped kernel parallelizes only over output tiles, so
+///   one tile's `k` panels run in sequence. A job with few tiles and a long
+///   sum (a scalar-output step, `m = n = 1`) would hold the launch for `O(k)`,
+///   far longer than a vendor GEMM that splits `k`.
+///
+/// Every other job shares the launch. The decision changes only speed and
+/// the rounding order of a job's sum, never which values are computed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CudaGroupedGemmCosts {
     pub individual_mnk: u128,
+    pub k_per_tile: u128,
 }
 
 impl CudaGroupedGemmCosts {
     /// Thresholds for an sm_80 device, one entry per payload dtype in the
     /// order f32, f64, c32, c64. Provisional priors until the qg1 A100 fit
-    /// (`reviews/symtn-2599/s2b/qg1-fit.sh`): a 5 µs launch against SIMT
-    /// throughput of about a quarter of the vendor GEMM's, and a complex
-    /// multiply-add worth four real ones. Other device classes use these
-    /// thresholds until they are measured.
+    /// (`reviews/symtn-2599/s2b/qg1-fit.sh`). The work term weighs a 5 µs
+    /// launch against SIMT throughput of about a quarter of the vendor
+    /// GEMM's, with a complex multiply-add worth four real ones. The span term
+    /// allows 32 panels of 16 per tile, about one vendor launch of serial
+    /// panels. Other device classes use these thresholds until they are
+    /// measured.
     pub const SM80: [Self; 4] = [
-        Self::cube(192),
-        Self::cube(192),
-        Self::cube(128),
-        Self::cube(128),
+        Self::new(192 * 192 * 192, 512),
+        Self::new(192 * 192 * 192, 512),
+        Self::new(128 * 128 * 128, 512),
+        Self::new(128 * 128 * 128, 512),
     ];
 
-    /// A threshold of `side³` multiply-adds.
-    pub const fn cube(side: u128) -> Self {
+    /// No job goes to the vendor GEMM.
+    pub const ALL_GROUPED: Self = Self::new(u128::MAX, u128::MAX);
+    /// Every job goes to the vendor GEMM.
+    pub const ALL_INDIVIDUAL: Self = Self::new(0, 0);
+
+    pub const fn new(individual_mnk: u128, k_per_tile: u128) -> Self {
         Self {
-            individual_mnk: side * side * side,
+            individual_mnk,
+            k_per_tile,
         }
     }
 
     /// Whether the `m×k · k×n` job runs as its own vendor GEMM.
     pub fn individual(&self, m: usize, k: usize, n: usize) -> bool {
-        (m as u128)
-            .saturating_mul(k as u128)
-            .saturating_mul(n as u128)
-            >= self.individual_mnk
+        let (m, k, n) = (m as u128, k as u128, n as u128);
+        let tiles = m.div_ceil(32).saturating_mul(n.div_ceil(32));
+        m.saturating_mul(k).saturating_mul(n) >= self.individual_mnk
+            || k > self.k_per_tile.saturating_mul(tiles)
     }
 }
 
@@ -354,19 +369,37 @@ mod grouped_gemm_tests {
     use super::CudaGroupedGemmCosts;
 
     #[test]
-    fn a_job_leaves_the_grouped_launch_exactly_at_the_threshold() {
-        let costs = CudaGroupedGemmCosts::cube(4);
+    fn a_job_leaves_the_grouped_launch_at_the_work_threshold() {
+        let costs = CudaGroupedGemmCosts::new(64, u128::MAX);
         assert!(!costs.individual(4, 4, 3));
         assert!(costs.individual(4, 4, 4));
         assert!(costs.individual(64, 1, 1));
         assert!(!costs.individual(63, 1, 1));
         // The product saturates instead of wrapping.
         assert!(costs.individual(usize::MAX, usize::MAX, 2));
-        let all_grouped = CudaGroupedGemmCosts {
-            individual_mnk: u128::MAX,
-        };
-        assert!(!all_grouped.individual(1 << 20, 1 << 20, 1 << 20));
-        assert!(CudaGroupedGemmCosts::cube(0).individual(0, 0, 0));
+        let all = CudaGroupedGemmCosts::ALL_GROUPED;
+        assert!(!all.individual(1 << 20, 1 << 20, 1 << 20));
+        assert!(!all.individual(1, usize::MAX, 1));
+        assert!(CudaGroupedGemmCosts::ALL_INDIVIDUAL.individual(1, 0, 1));
+    }
+
+    #[test]
+    fn a_long_sum_over_few_tiles_leaves_the_grouped_launch() {
+        // What: the span term counts 32×32 output tiles, so the same k is
+        // grouped over more tiles and individual over fewer.
+        let costs = CudaGroupedGemmCosts::new(u128::MAX, 100);
+        assert!(!costs.individual(1, 100, 1));
+        assert!(costs.individual(1, 101, 1));
+        // 32×32 is one tile; 33×64 is four.
+        assert!(costs.individual(32, 101, 32));
+        assert!(!costs.individual(33, 400, 64));
+        assert!(costs.individual(33, 401, 64));
+        // The SM80 priors send a scalar-output step with a long sum to the
+        // vendor GEMM, while a many-small step stays grouped.
+        for costs in CudaGroupedGemmCosts::SM80 {
+            assert!(costs.individual(1, 1_000_000, 1));
+            assert!(!costs.individual(11, 11, 11));
+        }
     }
 }
 
