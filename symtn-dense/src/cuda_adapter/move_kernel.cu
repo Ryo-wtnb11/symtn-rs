@@ -1,6 +1,7 @@
-// symtn descriptor-table move kernel: one launch replays one wave of a
-// `CudaMoveTableHost` (symtn-dense/src/cuda_move_table.rs documents the
-// encoding). Compiled by NVRTC with --fmad=false and no fast math, so every
+// symtn descriptor-table move kernel: one launch of each entry replays its
+// part of one wave of a `CudaMoveTableHost` (symtn-dense/src/cuda_move_table.rs
+// documents the encoding): symtn_recouple_* the Recouple items, symtn_move_*
+// every other kind. Compiled by NVRTC with --fmad=false and no fast math, so every
 // operation is the IEEE operation the Host's Rust code performs, in its order.
 typedef long long i64;
 template <typename R> struct Cx { R re, im; };
@@ -241,26 +242,21 @@ __device__ void move_tile(const Args<T>& a) {
     transpose_tile<T, R>(a, items + 8 * (i64)ib, geom, local);
     return;
   }
-  // A run of Recouple items takes one element per thread (RECOUPLE_TILE in
-  // cuda_move_table.rs): each element already loops over its source trees.
-  const int per = kind_of(items + 8 * (i64)ib) == K_RECOUPLE ? 1 : 4;
-  const i64 span = 256 * per;
-  i64 gbase = prefix[ib] + span * local, gend = prefix[ie];
+  i64 gbase = prefix[ib] + 1024 * local, gend = prefix[ie];
   // The tile's own items, found once per block: the run may hold thousands
-  // of items, a tile only those overlapping its elements.
+  // of items, a tile only those overlapping its 1024 elements.
   __shared__ unsigned tile_first, tile_past;
   if (threadIdx.x == 0) {
-    i64 last = (gbase + span < gend ? gbase + span : gend) - 1;
+    i64 last = (gbase + 1024 < gend ? gbase + 1024 : gend) - 1;
     tile_first = last_at_or_before(prefix, ib, ie, gbase);
     tile_past = last_at_or_before(prefix, tile_first, ie, last) + 1;
   }
   __syncthreads();
-  for (int e = 0; e < per; ++e) {
+  for (int e = 0; e < 4; ++e) {
     i64 g = gbase + threadIdx.x + 256 * e;
     if (g >= gend) break;
     unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
     const i64* it = items + 8 * (i64)l;
-    if (kind_of(it) == K_RECOUPLE) { recouple_element<T, R>(a, it, geom, g - prefix[l]); continue; }
     int rank = rank_of(it);
     const i64* gm = geom + it[4];
     i64 k = g - prefix[l], dp = it[2], sp = it[3];
@@ -271,6 +267,43 @@ __device__ void move_tile(const Args<T>& a) {
     element<T, R>(a, it, dp, sp);
   }
 }
+
+// The recouple entry: a launch over runs of Recouple items only, one element
+// per thread (RECOUPLE_TILE in cuda_move_table.rs). Kept apart from
+// move_tile so the recouple loop's registers do not lower the occupancy of
+// plain moves.
+template <typename T, typename R>
+__device__ void recouple_tile(const Args<T>& a) {
+  const i64* h = a.table;
+  const i64* items = h + h[H_ITEMS];
+  const i64* prefix = h + h[H_PREFIX];
+  const i64* geom = h + h[H_GEOM];
+  const i64* segs = h + h[H_SEGS];
+  const i64* tprefix = h + h[H_TPREFIX];
+  i64 t = tprefix[a.seg_base] + (i64)blockIdx.x;
+  i64 lo = a.seg_base, hi = a.seg_base + a.seg_count - 1;
+  while (lo < hi) { i64 mid = (lo + hi + 1) / 2; if (tprefix[mid] <= t) lo = mid; else hi = mid - 1; }
+  i64 local = t - tprefix[lo];
+  unsigned ib = (unsigned)(segs[lo] & 0xffffffffLL);
+  unsigned ie = (unsigned)((unsigned long long)segs[lo] >> 32);
+  i64 gbase = prefix[ib] + 256 * local, gend = prefix[ie];
+  __shared__ unsigned tile_first, tile_past;
+  if (threadIdx.x == 0) {
+    i64 last = (gbase + 256 < gend ? gbase + 256 : gend) - 1;
+    tile_first = last_at_or_before(prefix, ib, ie, gbase);
+    tile_past = last_at_or_before(prefix, tile_first, ie, last) + 1;
+  }
+  __syncthreads();
+  i64 g = gbase + threadIdx.x;
+  if (g >= gend) return;
+  unsigned l = last_at_or_before(prefix, tile_first, tile_past, g);
+  recouple_element<T, R>(a, items + 8 * (i64)l, geom, g - prefix[l]);
+}
+
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f32(Args<float> a) { recouple_tile<float, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_f64(Args<double> a) { recouple_tile<double, double>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c32(Args<Cx<float>> a) { recouple_tile<Cx<float>, float>(a); }
+extern "C" __global__ void __launch_bounds__(256) symtn_recouple_c64(Args<Cx<double>> a) { recouple_tile<Cx<double>, double>(a); }
 
 extern "C" __global__ void __launch_bounds__(256) symtn_move_f32(Args<float> a) { move_tile<float, float>(a); }
 extern "C" __global__ void __launch_bounds__(256) symtn_move_f64(Args<double> a) { move_tile<double, double>(a); }

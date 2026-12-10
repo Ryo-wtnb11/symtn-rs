@@ -1,6 +1,8 @@
 //! Host encoding of the descriptor table the CUDA move kernel
-//! (`cuda_adapter/move_kernel.cu`) replays: one launch per wave of
-//! structurally independent strided moves and zero fills.
+//! (`cuda_adapter/move_kernel.cu`) replays: per wave of structurally
+//! independent strided moves, zero fills and in-place recouplings, one launch
+//! of the recouple entry for its Recouple items and one of the move entry for
+//! the rest, each skipped when it has no work.
 //!
 //! Pure metadata: no device and no tenferro type appears here, so the
 //! encoding and its bounds run in a CPU-only build, as `cuda_region` does for
@@ -124,12 +126,23 @@ pub enum CudaMoveTableError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CudaMoveTableHost {
     words: Vec<i64>,
-    waves: [CudaMoveWave; 2],
+    /// Per wave, the launch of each kernel entry: `[RECOUPLE_ENTRY]` and
+    /// `[MOVE_ENTRY]`.
+    launches: [[CudaMoveWave; 2]; 2],
     bounds: CudaMoveBounds,
 }
 
-/// The segments and tiles of one wave: `segments` segments from `first`, and
-/// `tiles`, the launch's grid size.
+/// The kernel entry of a wave's Recouple items, and of every other kind.
+///
+/// Why two entries: the recouple loop needs registers for a decoded index
+/// and a running sum that every thread of a launch reserves, so a shared
+/// entry lowers the occupancy of plain moves, the bandwidth-bound common
+/// case, for work they never do.
+pub(crate) const RECOUPLE_ENTRY: usize = 0;
+pub(crate) const MOVE_ENTRY: usize = 1;
+
+/// The segments and tiles of one launch: `segments` segments from `first`,
+/// and `tiles`, the launch's grid size.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct CudaMoveWave {
     pub(crate) first: u32,
@@ -187,7 +200,11 @@ impl CudaMoveTableHost {
         sources: &[CudaRecoupleSources],
     ) -> Result<Self, CudaMoveTableError> {
         let mut items: Vec<CudaMoveItem> = Vec::new();
+        // Per wave, where its Recouple items (placed first) end and where
+        // the wave ends: the two entries' launches take contiguous segments.
+        let mut wave_mids = [0usize; 2];
         let mut wave_ends = [0usize; 2];
+        let mut others: Vec<CudaMoveItem> = Vec::new();
         for (wave, list) in waves.iter().enumerate() {
             for item in list.iter() {
                 let rank = item.dims.len();
@@ -217,8 +234,14 @@ impl CudaMoveTableHost {
                 if item.dims.contains(&0) {
                     continue;
                 }
-                items.push(oriented(item));
+                if item.kind == CudaMoveKind::Recouple {
+                    items.push(oriented(item));
+                } else {
+                    others.push(oriented(item));
+                }
             }
+            wave_mids[wave] = items.len();
+            items.append(&mut others);
             wave_ends[wave] = items.len();
         }
         let n_items = items.len();
@@ -366,24 +389,30 @@ impl CudaMoveTableHost {
 
         let mut segments: Vec<i64> = Vec::new();
         let mut tprefix: Vec<i64> = vec![0];
-        let mut waves_out = [CudaMoveWave::default(); 2];
+        let mut launches = [[CudaMoveWave::default(); 2]; 2];
         let mut begin = 0usize;
-        for (wave, &end) in wave_ends.iter().enumerate() {
-            let first = segments.len();
-            let tiles_before = tprefix[tprefix.len() - 1];
-            segment_range(&items, &prefix, begin, end, &mut segments, &mut tprefix)?;
-            let tiles = tprefix[tprefix.len() - 1] - tiles_before;
-            // A wave is one launch, whose grid x-dimension is at most 2^31 - 1.
-            waves_out[wave] = CudaMoveWave {
-                first: u32::try_from(first).map_err(|_| CudaMoveTableError::TooLarge)?,
-                segments: u32::try_from(segments.len() - first)
-                    .map_err(|_| CudaMoveTableError::TooLarge)?,
-                tiles: i32::try_from(tiles)
-                    .ok()
-                    .and_then(|tiles| u32::try_from(tiles).ok())
-                    .ok_or(CudaMoveTableError::TooLarge)?,
-            };
-            begin = end;
+        for wave in 0..2 {
+            let ranges = [
+                (RECOUPLE_ENTRY, begin, wave_mids[wave]),
+                (MOVE_ENTRY, wave_mids[wave], wave_ends[wave]),
+            ];
+            for (entry, start, end) in ranges {
+                let first = segments.len();
+                let tiles_before = tprefix[tprefix.len() - 1];
+                segment_range(&items, &prefix, start, end, &mut segments, &mut tprefix)?;
+                let tiles = tprefix[tprefix.len() - 1] - tiles_before;
+                // One launch, whose grid x-dimension is at most 2^31 - 1.
+                launches[wave][entry] = CudaMoveWave {
+                    first: u32::try_from(first).map_err(|_| CudaMoveTableError::TooLarge)?,
+                    segments: u32::try_from(segments.len() - first)
+                        .map_err(|_| CudaMoveTableError::TooLarge)?,
+                    tiles: i32::try_from(tiles)
+                        .ok()
+                        .and_then(|tiles| u32::try_from(tiles).ok())
+                        .ok_or(CudaMoveTableError::TooLarge)?,
+                };
+            }
+            begin = wave_ends[wave];
         }
 
         let items_off = HEADER_WORDS;
@@ -409,7 +438,7 @@ impl CudaMoveTableHost {
         words.extend(tprefix);
         Ok(Self {
             words,
-            waves: waves_out,
+            launches,
             bounds,
         })
     }
@@ -419,10 +448,11 @@ impl CudaMoveTableHost {
         &self.words
     }
 
-    /// Wave `0` or `1`; read by the CUDA launch alone.
+    /// The launches of wave `0` or `1`, indexed by [`RECOUPLE_ENTRY`] and
+    /// [`MOVE_ENTRY`]; read by the CUDA launch alone.
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
-    pub(crate) fn wave(&self, wave: usize) -> CudaMoveWave {
-        self.waves.get(wave).copied().unwrap_or_default()
+    pub(crate) fn launches(&self, wave: usize) -> [CudaMoveWave; 2] {
+        self.launches.get(wave).copied().unwrap_or_default()
     }
 
     pub fn bounds(&self) -> CudaMoveBounds {
@@ -431,7 +461,10 @@ impl CudaMoveTableHost {
 
     /// Whether no wave launches anything.
     pub fn is_empty(&self) -> bool {
-        self.waves.iter().all(|wave| wave.tiles == 0)
+        self.launches
+            .iter()
+            .flatten()
+            .all(|launch| launch.tiles == 0)
     }
 }
 

@@ -283,10 +283,11 @@ fn warm_launches<R: DeviceRule>(
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_device_permute_is_one_launch_whatever_its_block_count() {
-    // What: an abelian permute is one launch for a handful of blocks and for
-    // hundreds alike, and so is a recoupling permute whose blocks the device
-    // recouples in the kernel, with no GEMM.
+fn a_device_permute_is_one_launch_per_entry_whatever_its_block_count() {
+    // What: an abelian permute is one move-entry launch for a handful of
+    // blocks and for hundreds alike; a recoupling permute whose blocks the
+    // device recouples in the kernel adds one recouple-entry launch beside
+    // the move entry's (its single-tree blocks), with no GEMM.
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = u1_leg(&[(0, 2), (1, 2)]);
@@ -302,6 +303,6 @@ fn a_device_permute_is_one_launch_whatever_its_block_count() {
     let su2 = su2_leg_2_2_1();
     assert_eq!(
         warm_launches(cpu, cuda, &[&su2, &su2], &[&su2, &su2], (&[0, 2], &[1, 3])),
-        1
+        2
     );
 }

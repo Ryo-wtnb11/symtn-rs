@@ -791,10 +791,13 @@ the compiled kernels in `<dir>`, so later engines and processes read them back
 in milliseconds; unset, the compiled kernels live only in memory.
 
 symtn launches one kernel of its own: the descriptor-table move kernel that
-replays a tree transform in one launch per wave (Single moves, inactive-layout
-fills and recoupling blocks, each recoupled in the kernel or, where a GEMM is
-priced cheaper, packed for it; then the GEMMs' scatters, when any block took
-that route). The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
+replays a tree transform in waves: first one launch of its recouple entry
+for the recoupling blocks recoupled in the kernel and one launch of its move
+entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
+recouples (where that is priced cheaper), then the GEMMs and one move-entry
+launch for their scatters. An entry with no work is not launched; the
+recouple loop has its own entry so its registers never lower the occupancy
+of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
 they change speed and the order of a recoupled sum, never which values are
 computed. The kernel is

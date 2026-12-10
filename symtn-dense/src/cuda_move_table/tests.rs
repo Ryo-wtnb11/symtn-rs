@@ -58,10 +58,21 @@ fn walk(items: &[CudaMoveItem], sources: &[CudaRecoupleSources]) -> Vec<Access> 
     out
 }
 
-/// The accesses the kernel performs for every block of `wave`'s launch,
-/// decoded the way `move_kernel.cu` decodes them: the segment by a search of
-/// the tile prefix, then a transposed or a linear tile.
-fn interpret(words: &[i64], wave: CudaMoveWave) -> Vec<Access> {
+/// The accesses of both entries' launches of wave `wave`.
+fn interpret_wave(table: &CudaMoveTableHost, wave: usize) -> Vec<Access> {
+    let launches = table.launches(wave);
+    let mut out = interpret(table.words(), launches[RECOUPLE_ENTRY], RECOUPLE_ENTRY);
+    out.extend(interpret(table.words(), launches[MOVE_ENTRY], MOVE_ENTRY));
+    out.sort_unstable();
+    out
+}
+
+/// The accesses the kernel performs for every block of one launch of
+/// `entry`, decoded the way `move_kernel.cu` decodes them: the segment by a
+/// search of the tile prefix, then a transposed or a linear tile (the move
+/// entry, 1024 elements, or the recouple entry, 256), checking that each
+/// item reaches the entry that runs its kind.
+fn interpret(words: &[i64], wave: CudaMoveWave, entry: usize) -> Vec<Access> {
     let w = |i: usize| words[i];
     let (items, prefix, geom, segs, tprefix) = (
         w(2) as usize,
@@ -130,8 +141,7 @@ fn interpret(words: &[i64], wave: CudaMoveWave) -> Vec<Access> {
             }
             continue;
         }
-        // A Recouple run is one element per thread, any other 4.
-        let span = if w(it0) & 0xff == CudaMoveKind::Recouple as i64 {
+        let span = if entry == RECOUPLE_ENTRY {
             RECOUPLE_TILE
         } else {
             TILE
@@ -147,7 +157,12 @@ fn interpret(words: &[i64], wave: CudaMoveWave) -> Vec<Access> {
             let rank = ((w(it) >> 8) & 0xff) as usize;
             let gm = geom + w(it + 4) as usize;
             let (mut k, mut dp, mut sp) = (g - w(prefix + item), w(it + 2), w(it + 3));
-            if w(it) & 0xff == CudaMoveKind::Recouple as i64 {
+            assert_eq!(
+                w(it) & 0xff == CudaMoveKind::Recouple as i64,
+                entry == RECOUPLE_ENTRY,
+                "an item reached the other entry"
+            );
+            if entry == RECOUPLE_ENTRY {
                 // The kernel's `recouple`: one index per axis, then every
                 // source tree's own offset and strides.
                 let mut index = Vec::with_capacity(rank);
@@ -292,7 +307,7 @@ fn every_wave_decodes_to_exactly_the_accesses_of_its_items() {
     let table = CudaMoveTableHost::build([&wave0, &wave1], &sources).unwrap();
     for (wave, items) in [&wave0, &wave1].into_iter().enumerate() {
         assert_eq!(
-            interpret(table.words(), table.wave(wave)),
+            interpret_wave(&table, wave),
             walk(items, &sources),
             "wave {wave}"
         );
@@ -325,7 +340,7 @@ fn swapped_slabs(a: usize, m: usize) -> (u32, usize) {
         (&[a, 1, a * a], 0),
     );
     let table = CudaMoveTableHost::build([&[entry], &[]], &[]).unwrap();
-    (table.wave(0).tiles, table.words().len())
+    (table.launches(0)[MOVE_ENTRY].tiles, table.words().len())
 }
 
 #[test]
@@ -513,27 +528,34 @@ fn a_recouple_item_without_a_matching_source_list_is_refused() {
 }
 
 #[test]
-fn recouple_runs_take_one_tile_per_thread_block_of_elements() {
-    // What: Recouple items are segmented apart from linear moves and tiled at
-    // one element per thread (256 per tile), so no thread walks a second
-    // element's source loop; the linear items beside them keep 1024-element
-    // tiles. Both kinds still decode to exactly their items' accesses.
+fn recouple_items_launch_on_their_own_entry_one_element_per_thread() {
+    // What: a wave's Recouple items form the recouple entry's launch, tiled
+    // at one element per thread (256 per tile) so no thread walks a second
+    // element's source loop, and the move entry's launch keeps every other
+    // item in 1024-element tiles, whatever order the wave lists them in.
+    // Both launches together decode to exactly the items' accesses.
     let list = CudaRecoupleSources {
         offsets: vec![0, 10_000],
         strides: vec![1, 1],
     };
     let wave0 = vec![
         recouple(&[600], (&[1], 20_000), 0, 0),
-        recouple(&[600], (&[1], 20_600), 0, 2),
         item(CudaMoveKind::Move, &[3000], (&[1], 30_000), (&[1], 0)),
+        recouple(&[600], (&[1], 20_600), 0, 2),
     ];
     let sources = [list];
     let table = CudaMoveTableHost::build([&wave0, &[]], &sources).unwrap();
-    let wave = table.wave(0);
-    assert_eq!(wave.segments, 2, "one Recouple run, one linear run");
+    let [recoupled, moved] = [
+        table.launches(0)[RECOUPLE_ENTRY],
+        table.launches(0)[MOVE_ENTRY],
+    ];
     assert_eq!(
-        wave.tiles as usize,
-        1200usize.div_ceil(RECOUPLE_TILE) + 3000usize.div_ceil(TILE)
+        (recoupled.segments, recoupled.tiles as usize),
+        (1, 1200usize.div_ceil(RECOUPLE_TILE))
     );
-    assert_eq!(interpret(table.words(), wave), walk(&wave0, &sources));
+    assert_eq!(
+        (moved.segments, moved.tiles as usize),
+        (1, 3000usize.div_ceil(TILE))
+    );
+    assert_eq!(interpret_wave(&table, 0), walk(&wave0, &sources));
 }

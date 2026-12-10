@@ -19,9 +19,10 @@
 //! (TensorKit's GPU `generic_batched_permute_kernel!`), or packed, multiplied
 //! by one GEMM and scattered when the price of the GEMM route is lower
 //! (TensorKit's `use_buffered_transform` rule, with device prices,
-//! [`symtn_dense::cost::CudaRecoupleCosts`]). One launch does every in-kernel
-//! recoupling, Single move, zero fill and pack of a replay; one GEMM per
-//! buffered block follows, and a second launch does every scatter. Every
+//! [`symtn_dense::cost::CudaRecoupleCosts`]). The first wave is one launch
+//! of the kernel's recouple entry for every in-kernel recoupling and one of
+//! its move entry for every Single move, zero fill and pack; one GEMM per
+//! buffered block follows, and a second wave does every scatter. Every
 //! destination element has exactly one writer within a wave — the
 //! structure's compile rejected aliased destination layouts and duplicate
 //! block owners, the buffered blocks' pack columns are laid out disjointly,
@@ -954,13 +955,15 @@ impl CudaTreeTransformExecutor {
     ///
     /// # Cost
     ///
-    /// One launch of symtn's move kernel ([`cuda_move_launch`]) for every
-    /// in-kernel recoupling, Single block, inactive destination layout and
-    /// pack column together, then one GEMM per buffered recoupling block
-    /// (`cuda_matmul_region_into`; Tenferro allocates its scratch
-    /// internally), then one launch for every scatter column — a structure
-    /// without buffered blocks is one launch. A zero `alpha` skips the GEMMs,
-    /// and under `Axpby(1)` submits nothing.
+    /// Symtn's move kernel ([`cuda_move_launch`]) has two entries: one
+    /// launch of the recouple entry for every in-kernel recoupling and one
+    /// launch of the move entry for every Single block, inactive destination
+    /// layout and pack column, each skipped when it has nothing to do. One
+    /// GEMM per buffered recoupling block follows (`cuda_matmul_region_into`;
+    /// Tenferro allocates its scratch internally), then one launch of the
+    /// move entry for every scatter column. A structure without buffered
+    /// blocks is therefore at most two launches, one per entry with work. A
+    /// zero `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
     ///
     /// A Multi block of `rows` destination and `cols` source trees of `n`
     /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]

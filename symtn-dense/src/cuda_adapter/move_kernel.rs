@@ -1,7 +1,8 @@
 //! The descriptor-table move kernel on the caller's CUDA engine: NVRTC
 //! compile (once per process and architecture), module load (once per
-//! engine, in tenferro's engine-owned vendor-resource store), and one launch
-//! per wave on tenferro's own stream through the public raw session.
+//! engine, in tenferro's engine-owned vendor-resource store), and per wave one
+//! launch of each entry with work (in-place recouplings, everything else) on
+//! tenferro's own stream through the public raw session.
 //!
 //! This is the one place in symtn that launches a kernel of its own. Its
 //! `unsafe` code is confined to four places — the module load (`load`), the
@@ -20,15 +21,27 @@ use tenferro_gpu::cuda::raw::Session;
 use tenferro_gpu::cuda::CudaComputeCapability;
 
 use super::*;
-use crate::cuda_move_table::{CudaMoveBounds, CudaMoveTableHost, CudaMoveWave};
+use crate::cuda_move_table::{
+    CudaMoveBounds, CudaMoveTableHost, CudaMoveWave, MOVE_ENTRY, RECOUPLE_ENTRY,
+};
 
 const OP: &str = "symtn_move";
 const SOURCE: &str = include_str!("move_kernel.cu");
-const ENTRIES: [&str; 4] = [
-    "symtn_move_f32",
-    "symtn_move_f64",
-    "symtn_move_c32",
-    "symtn_move_c64",
+/// The kernel's entries, by [`RECOUPLE_ENTRY`] / [`MOVE_ENTRY`] and then
+/// [`CudaScalar::OPERAND_SLOT`].
+const ENTRIES: [[&str; 4]; 2] = [
+    [
+        "symtn_recouple_f32",
+        "symtn_recouple_f64",
+        "symtn_recouple_c32",
+        "symtn_recouple_c64",
+    ],
+    [
+        "symtn_move_f32",
+        "symtn_move_f64",
+        "symtn_move_c32",
+        "symtn_move_c64",
+    ],
 ];
 
 type TfResult<T> = Result<T, tenferro_tensor::Error>;
@@ -83,7 +96,7 @@ struct MoveKernelModule {
     context: sys::CUcontext,
     device: sys::CUdevice,
     module: sys::CUmodule,
-    functions: [sys::CUfunction; 4],
+    functions: [[sys::CUfunction; 4]; 2],
 }
 
 // SAFETY: `Session::resource` requires `Send + Sync`. The fields are plain
@@ -150,7 +163,7 @@ fn load(capability: CudaComputeCapability) -> TfResult<MoveKernelModule> {
         context,
         device,
         module: std::ptr::null_mut(),
-        functions: [std::ptr::null_mut(); 4],
+        functions: [[std::ptr::null_mut(); 4]; 2],
     };
     if context != current {
         return Err(runtime_error(
@@ -160,11 +173,14 @@ fn load(capability: CudaComputeCapability) -> TfResult<MoveKernelModule> {
     // SAFETY: `image` is a NUL-terminated PTX string; the context is current.
     module.module = unsafe { driver::module::load_data(image.as_ptr().cast()) }
         .map_err(|error| runtime_error(format!("cuModuleLoadData: {error}")))?;
-    for (slot, name) in ENTRIES.iter().enumerate() {
-        let name = CString::new(*name).map_err(|error| runtime_error(error.to_string()))?;
-        // SAFETY: `module.module` is the live module loaded just above.
-        module.functions[slot] = unsafe { driver::module::get_function(module.module, name) }
-            .map_err(|error| runtime_error(format!("cuModuleGetFunction: {error}")))?;
+    for (entry, names) in ENTRIES.iter().enumerate() {
+        for (slot, name) in names.iter().enumerate() {
+            let name = CString::new(*name).map_err(|error| runtime_error(error.to_string()))?;
+            // SAFETY: `module.module` is the live module loaded just above.
+            module.functions[entry][slot] =
+                unsafe { driver::module::get_function(module.module, name) }
+                    .map_err(|error| runtime_error(format!("cuModuleGetFunction: {error}")))?;
+        }
     }
     Ok(module)
 }
@@ -199,7 +215,7 @@ fn in_session<R>(
 pub struct CudaMoveTable {
     tensor: Tensor,
     words: usize,
-    waves: [CudaMoveWave; 2],
+    launches: [[CudaMoveWave; 2]; 2],
     bounds: CudaMoveBounds,
 }
 
@@ -224,7 +240,7 @@ impl CudaMoveTable {
         Ok(Some(Self {
             tensor,
             words: len,
-            waves: [host.wave(0), host.wave(1)],
+            launches: [host.launches(0), host.launches(1)],
             bounds: host.bounds(),
         }))
     }
@@ -277,8 +293,11 @@ struct MoveArgs<D> {
 /// operand untouched: the operands' dtype, their engine, and their lengths
 /// against the table's bounds. Distinct items must write disjoint
 /// destination elements, the caller's obligation stated on
-/// [`CudaMoveTableHost::build`]: overlapping items would be a data race. A wave with no tiles launches nothing. Each
-/// launch counts one `move_launches` in [`cuda_transfer_stats`].
+/// [`CudaMoveTableHost::build`]: overlapping items would be a data race. A
+/// wave is up to two launches on the context's stream: the recouple entry
+/// over its Recouple items and the move entry over the rest, each skipped
+/// when it has no tiles (their writes are disjoint, so their order is free).
+/// Each launch counts one `move_launches` in [`cuda_transfer_stats`].
 ///
 /// # Errors
 ///
@@ -327,8 +346,8 @@ pub fn cuda_move_launch<D: CudaScalar>(
     {
         return Err(DenseError::OutOfBounds);
     }
-    let wave = table.waves.get(wave).copied().unwrap_or_default();
-    if wave.tiles == 0 {
+    let launches = table.launches.get(wave).copied().unwrap_or_default();
+    if launches.iter().all(|launch| launch.tiles == 0) {
         return Ok(());
     }
     let (beta_mode, beta) = match beta {
@@ -354,7 +373,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
         let table_typed = table_tensor
             .as_typed::<i64>()
             .ok_or_else(|| runtime_error("the move table is not i64".into()))?;
-        let mut args = MoveArgs {
+        let args = MoveArgs {
             src: address(Some(source))?,
             dst: session.tensor_mut(typed::<D>(destination)?)?.raw_ptr() as u64,
             ws_src: match workspace_source {
@@ -364,23 +383,36 @@ pub fn cuda_move_launch<D: CudaScalar>(
             ws_dst: address(workspace_destination)?,
             coef: address(coefficients)?,
             table: session.tensor(table_typed)?.raw_ptr() as u64,
-            seg_base: i64::from(wave.first),
-            seg_count: i64::from(wave.segments),
+            seg_base: 0,
+            seg_count: 0,
             alpha,
             beta,
             beta_mode,
             alpha_zero: i32::from(alpha == D::ZERO),
         };
-        let mut params = [(&mut args as *mut MoveArgs<D>).cast::<c_void>()];
-        launch(
-            module.functions[D::OPERAND_SLOT],
-            wave.tiles,
-            session.stream().raw_handle(),
-            &mut params,
-        )
-    })?;
-    record(|stats| stats.move_launches += 1);
-    Ok(())
+        let mut launched = 0u64;
+        for entry in [RECOUPLE_ENTRY, MOVE_ENTRY] {
+            let part = launches[entry];
+            if part.tiles == 0 {
+                continue;
+            }
+            let mut args = MoveArgs {
+                seg_base: i64::from(part.first),
+                seg_count: i64::from(part.segments),
+                ..args
+            };
+            let mut params = [(&mut args as *mut MoveArgs<D>).cast::<c_void>()];
+            launch(
+                module.functions[entry][D::OPERAND_SLOT],
+                part.tiles,
+                session.stream().raw_handle(),
+                &mut params,
+            )?;
+            launched += 1;
+        }
+        Ok(launched)
+    })
+    .map(|launched| record(|stats| stats.move_launches += launched))
 }
 
 #[allow(unsafe_code)]

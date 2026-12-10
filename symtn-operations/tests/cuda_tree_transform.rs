@@ -567,10 +567,13 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
     );
 }
 
-/// Purpose: a replay is one move-kernel launch per wave whatever its block
-/// count — one when every recoupling block is recoupled in the kernel, two
-/// around the recoupling GEMMs otherwise — and no per-block copy or
-/// elementwise submission remains; in-kernel recoupling submits no GEMM.
+/// Purpose: a replay's launches do not grow with its block count: per wave
+/// one launch of each kernel entry with work — the recouple entry for
+/// in-kernel recouplings, the move entry for everything else — so a
+/// structure recoupled in the kernel is one launch per entry it uses, and
+/// one recoupled by GEMMs is a move launch on each side of them. No per-block
+/// copy or elementwise submission remains; in-kernel recoupling submits no
+/// GEMM.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_replay_launches_the_move_kernel_once_per_wave() {
@@ -591,13 +594,16 @@ fn launches_per_wave(
     executor: &mut CudaTreeTransformExecutor,
     buffered: bool,
 ) {
-    let (multi_waves, jobs) = if buffered { (2, 1) } else { (1, 0) };
+    let jobs = u64::from(buffered);
     let fixtures = [
         (many_distinct_signatures(2), 1, 0),
         (many_distinct_signatures(40), 1, 0),
         (inactive_destination_layouts(), 1, 0),
-        (mixed_single_and_multi(), multi_waves, 2 * jobs),
-        (many_distinct_recoupling_columns(8), multi_waves, jobs),
+        // In the kernel: recouple + move (its Single block and inactive
+        // layout); buffered: move (packs too), then scatters.
+        (mixed_single_and_multi(), 2, 2 * jobs),
+        // In the kernel: recouple alone; buffered: packs, then scatters.
+        (many_distinct_recoupling_columns(8), 1 + jobs, jobs),
     ];
     for (fixture, waves, gemms) in fixtures {
         let source = fixture.source::<f64>();
