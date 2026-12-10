@@ -1,7 +1,9 @@
 //! Real-device gates for a real-coefficient fusion-only rule: the planar
-//! operations (`planar_contract`, crossing-free `transpose`, `compose`, a
-//! braid whose only crossing involves the unit) match the Host, and every
-//! operation that needs an R-symbol is refused with its typed error.
+//! operations (crossing-free `transpose`, `compose`, a braid whose only
+//! crossing involves the unit) match the Host, the planar contraction built
+//! from them on the device matches the Host `planar_contract`, which itself
+//! has no device route, and every operation that needs an R-symbol is
+//! refused with its typed error.
 //!
 //! The rule is the Fibonacci fusion category without its braiding, admitted
 //! as a checked-Generic [`CategoryRule`] with `f64` symbols. fusion-symbols
@@ -10,11 +12,10 @@
 //! is real in the table's gauge, so the fixture keeps the table's F,
 //! dimensions and Frobenius–Schur phases and drops R and the twists.
 //!
-//! The planar contraction is also checked against its definition, the
-//! crossing-free transposes and `compose` run on the device, and the
-//! unit braid against the source data (TensorKit `artin_braid` gives
-//! coefficient one); the Host table suites (`table_planar_contract.rs`,
-//! `table_fusion_only.rs`) hold the TensorKit-valued oracles.
+//! The unit braid is also checked against the source data (TensorKit
+//! `artin_braid` gives coefficient one); the Host table suites
+//! (`table_planar_contract.rs`, `table_fusion_only.rs`) hold the
+//! TensorKit-valued oracles.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features
 //! cuda,cpu-faer --test integration typed_cuda_fusion_only:: -- --ignored
@@ -223,25 +224,33 @@ fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wh
         codomain: &[2, 0, 1],
         domain: &[3],
     };
-    let got = on_device(what, || dh.planar_contract(cuda, &dtheta, &spec).unwrap())
-        .to_host(cuda)
-        .unwrap();
-    let host = h.planar_contract(cpu, &theta, &spec).unwrap();
-    assert_same(&format!("{what}: planar_contract"), &got, &host, terms);
+    // `planar_contract` has no device route: the refusal comes before any
+    // work, and its crossing-free steps run on the device instead.
+    let refused = dh.planar_contract(cuda, &dtheta, &spec).unwrap_err();
+    assert!(
+        matches!(
+            &refused,
+            GenericTensorError::Facade(Error::UnsupportedOnDevice(_))
+        ),
+        "{what}: {refused:?}"
+    );
     // `planarcontract!`'s own steps on the device: crossing-free transposes
-    // of the operand and the output around one `compose`.
-    let theta_t = dtheta.transpose(cuda, &[1, 2], &[0, 3]).unwrap();
-    let by_steps = dh
-        .compose(cuda, &theta_t)
-        .unwrap()
-        .transpose(cuda, &[2, 0, 1], &[3])
-        .unwrap()
-        .to_host(cuda)
-        .unwrap();
+    // of the operand and the output around one `compose`, against the Host
+    // planar contraction.
+    let theta_t = on_device(what, || dtheta.transpose(cuda, &[1, 2], &[0, 3]).unwrap());
+    let by_steps = on_device(what, || {
+        dh.compose(cuda, &theta_t)
+            .unwrap()
+            .transpose(cuda, &[2, 0, 1], &[3])
+            .unwrap()
+    })
+    .to_host(cuda)
+    .unwrap();
+    let host = h.planar_contract(cpu, &theta, &spec).unwrap();
     assert_same(
-        &format!("{what}: planar_contract = steps"),
-        &got,
+        &format!("{what}: planar_contract by device steps"),
         &by_steps,
+        &host,
         terms,
     );
 
