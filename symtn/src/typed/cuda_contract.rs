@@ -150,13 +150,15 @@ where
         alpha: D,
         init: symtn_tensors::ContractDestinationInit<D>,
     ) -> Result<(), Error> {
+        let (cuda, _, _, core_gemms) = lease.0.split_contract();
         symtn_tensors::execute_storage_contract_members_cuda(
-            &mut lease.0,
+            cuda,
             &plan.resolution,
             (plan.space.space().structure(), dst),
             lhs,
             rhs,
             &mut workspace.members_cuda,
+            core_gemms,
             members,
             alpha,
             init,

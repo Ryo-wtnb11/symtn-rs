@@ -21,7 +21,8 @@
 //!
 //! Both providers' core GEMMs are one grouped launch for the jobs below the
 //! individual-GEMM threshold plus one cuBLAS GEMM per job at or above it
-//! ([`PreparedCoreGemm::execute`], TensorKit#611's `GroupedGemmPlan` split).
+//! (TensorKit#611's `GroupedGemmPlan` split), prepared once per plan content,
+//! dtype and engine in the engine's [`CudaCoreGemmTables`].
 //!
 //! The core step ([`core_step`]) is not a provider seam: the choice between
 //! the overwrite and the axpby GEMMs, which inactive blocks still need
@@ -44,7 +45,7 @@ use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::{CudaMemberZeroRegions, CudaSingleMemberRegions};
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::{
-    CudaCoreGemmTables, CudaTreeTransformDestination, CudaTreeTransformExecutor, PreparedCoreGemm,
+    CudaCoreGemmTables, CudaTreeTransformDestination, CudaTreeTransformExecutor,
 };
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
@@ -131,7 +132,7 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
     ) -> Result<CoreIo<'a, D, Self::Members<'a>>, OperationError>;
 
     /// The core GEMMs over `io`: one grouped launch for the small jobs, one
-    /// cuBLAS GEMM per large one ([`PreparedCoreGemm::execute`]).
+    /// cuBLAS GEMM per large one ([`CudaCoreGemmTables::execute`]).
     fn gemms<'a>(
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<C>,
@@ -454,6 +455,7 @@ where
             &mut io.dst.0,
             &io.left.0,
             &io.right.0,
+            None,
             alpha,
             beta,
         )
@@ -579,9 +581,6 @@ pub struct CudaContractMembersWorkspace<S> {
     buffers: [Option<S>; 3],
     /// Core inactive blocks of a directly written destination, per member.
     core_zeros: Vec<CudaRegion>,
-    /// The core plan's GEMM table and individual jobs on this engine;
-    /// independent of `B`, so prepared once per route.
-    core_gemm: Option<PreparedCoreGemm>,
     /// Elements of the largest `core_zeros` block, before the member axis.
     core_zero_len: usize,
     /// Member lengths of the core destination, the core's left operand and
@@ -602,7 +601,6 @@ impl<S> Default for CudaContractMembersWorkspace<S> {
             coefficients: [None, None, None],
             buffers: [None, None, None],
             core_zeros: Vec::new(),
-            core_gemm: None,
             core_zero_len: 0,
             lens: [0; 3],
             #[cfg(any(test, feature = "testing"))]
@@ -644,11 +642,6 @@ impl<D: CudaScalar> CudaContractMembersWorkspace<CudaStorage<D>> {
             .flatten()
             .map(CudaSingleMemberRegions::retained_bytes)
             .chain(self.core_zeros.iter().map(CudaRegion::retained_heap_bytes))
-            .chain(
-                self.core_gemm
-                    .iter()
-                    .map(PreparedCoreGemm::retained_host_bytes),
-            )
             .fold(
                 self.core_zeros
                     .capacity()
@@ -658,11 +651,6 @@ impl<D: CudaScalar> CudaContractMembersWorkspace<CudaStorage<D>> {
         elements
             .saturating_mul(std::mem::size_of::<D>())
             .saturating_add(regions)
-            .saturating_add(
-                self.core_gemm
-                    .as_ref()
-                    .map_or(0, PreparedCoreGemm::device_bytes),
-            )
     }
 }
 
@@ -695,6 +683,7 @@ struct Stacks {
 struct MemberCudaStage<'a, D: CudaScalar> {
     workspace: &'a mut CudaContractMembersWorkspace<CudaStorage<D>>,
     resolution: &'a Arc<StorageContractResolution<f64>>,
+    core_gemms: &'a mut CudaCoreGemmTables,
 }
 
 impl<D> MemberCudaStage<'_, D>
@@ -802,9 +791,6 @@ where
             ];
             workspace.capacity = members;
         }
-        if workspace.core_gemm.is_none() {
-            workspace.core_gemm = Some(PreparedCoreGemm::prepare::<D, f64>(ctx, route.plan)?);
-        }
         workspace.stages = stages;
         workspace.core_zeros = core_zeros;
         workspace.core_zero_len = core_zero_len;
@@ -820,9 +806,9 @@ const UNPREPARED: OperationError = OperationError::InvalidArgument {
 
 impl<D> CudaRouteStage<D, f64> for MemberCudaStage<'_, D>
 where
-    D: CudaScalar + RecouplingCoefficientAction<f64>,
+    D: CudaScalar + RecouplingCoefficientAction<f64> + 'static,
 {
-    type Members<'a> = (Stacks, &'a PreparedCoreGemm);
+    type Members<'a> = (Stacks, &'a mut CudaCoreGemmTables);
     const STALE_CORE_DESTINATION: bool = false;
 
     fn admit(
@@ -943,12 +929,11 @@ where
         caller: Option<&'a mut CudaStorage<D>>,
         lhs: &'a CudaStorage<D>,
         rhs: &'a CudaStorage<D>,
-    ) -> Result<CoreIo<'a, D, (Stacks, &'a PreparedCoreGemm)>, OperationError> {
+    ) -> Result<CoreIo<'a, D, (Stacks, &'a mut CudaCoreGemmTables)>, OperationError> {
         let CudaContractMembersWorkspace {
             prepared,
             buffers: [lhs_buffer, rhs_buffer, core_buffer],
             core_zeros,
-            core_gemm,
             lens,
             ..
         } = &mut *self.workspace;
@@ -978,7 +963,7 @@ where
                     members,
                     lens: *lens,
                 },
-                core_gemm.as_ref().ok_or(UNPREPARED)?,
+                &mut *self.core_gemms,
             ),
         })
     }
@@ -986,7 +971,7 @@ where
     fn gemms<'a>(
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<f64>,
-        io: &mut CoreIo<'a, D, (Stacks, &'a PreparedCoreGemm)>,
+        io: &mut CoreIo<'a, D, (Stacks, &'a mut CudaCoreGemmTables)>,
         mode: CoreMode<D>,
     ) -> Result<(), OperationError> {
         let (
@@ -994,10 +979,10 @@ where
                 members,
                 lens: [dst_len, left_len, right_len],
             },
-            prepared,
+            ref mut core_gemms,
         ) = io.members;
         let (alpha, beta) = mode.coefficients();
-        prepared.execute(
+        core_gemms.execute(
             ctx,
             plan,
             &mut io.dst.0,
@@ -1068,17 +1053,19 @@ pub fn execute_storage_contract_members_cuda<D>(
     (lhs_structure, lhs): (&Arc<BlockStructure>, &CudaStorage<D>),
     (rhs_structure, rhs): (&Arc<BlockStructure>, &CudaStorage<D>),
     workspace: &mut CudaContractMembersWorkspace<CudaStorage<D>>,
+    core_gemms: &mut CudaCoreGemmTables,
     members: usize,
     alpha: D,
     init: ContractDestinationInit<D>,
 ) -> Result<(), OperationError>
 where
-    D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero,
+    D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero + 'static,
 {
     execute_route_cuda(
         &mut MemberCudaStage {
             workspace,
             resolution,
+            core_gemms,
         },
         ctx,
         RouteView::of(&resolution.route, lhs_structure, rhs_structure),

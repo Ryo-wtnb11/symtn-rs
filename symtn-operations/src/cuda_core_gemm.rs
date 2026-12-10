@@ -10,12 +10,11 @@
 //! and the member axis share the launch. QSpace has no device path.
 //!
 //! The prepared state (the uploaded job table and the individual job list)
-//! is derived from the plan, the payload dtype and the device: an eager call
-//! keeps it in the engine's [`CudaCoreGemmTables`], keyed by exactly those,
-//! and a member replay in its prepared workspace.
+//! is derived from the plan's jobs, the payload dtype and the device. Eager
+//! calls and member replays keep it in the engine's [`CudaCoreGemmTables`],
+//! keyed by exactly that content.
 
 use core::any::TypeId;
-use std::sync::Arc;
 
 use symtn_dense::cost::CudaGroupedGemmCosts;
 use symtn_dense::{
@@ -25,9 +24,6 @@ use symtn_dense::{
     CudaScalar, DenseError, MatrixOp,
 };
 
-use crate::cuda_transform_plan::{
-    PreparedDeviceCache, SharedPayload, StructureKey, DEFAULT_STRUCTURE_CACHE_ENTRIES,
-};
 use crate::fusion_replay::{FusionBlockContractPlan, Rank2GemmBatchJob};
 use crate::{OperationError, RecouplingCoefficientAction};
 
@@ -35,24 +31,11 @@ use crate::{OperationError, RecouplingCoefficientAction};
 /// grouped launch's job table (`None` when every job is individual or the
 /// plan has no job), the plan indices of the individual jobs, and the extent
 /// every job together needs from each operand per member.
-#[doc(hidden)]
-pub struct PreparedCoreGemm {
+struct PreparedCoreGemm {
     table: Option<CudaGemmTable>,
     individual: Vec<usize>,
     /// `[lhs, rhs, dst]`: one past the largest position any job touches.
     extents: [usize; 3],
-}
-
-impl SharedPayload for PreparedCoreGemm {
-    fn host_bytes(&self) -> usize {
-        self.individual
-            .capacity()
-            .saturating_mul(std::mem::size_of::<usize>())
-    }
-
-    fn own_device_bytes(&self) -> usize {
-        self.table.as_ref().map_or(0, CudaGemmTable::device_bytes)
-    }
 }
 
 fn table_error(error: CudaGemmTableError) -> OperationError {
@@ -138,7 +121,7 @@ impl PreparedCoreGemm {
     /// grouped path sorts and checks them, the canonical path tiles the
     /// destination with them), which is the obligation the grouped launch
     /// relies on.
-    pub fn prepare<D, C>(
+    fn prepare<D, C>(
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<C>,
     ) -> Result<Self, OperationError>
@@ -214,18 +197,15 @@ impl PreparedCoreGemm {
     }
 
     /// Device bytes the prepared state holds (its job table).
-    pub fn device_bytes(&self) -> usize {
-        self.own_device_bytes()
+    fn device_bytes(&self) -> usize {
+        self.table.as_ref().map_or(0, CudaGemmTable::device_bytes)
     }
 
     /// Host bytes the prepared state holds beside its device table.
-    pub fn retained_host_bytes(&self) -> usize {
-        self.host_bytes()
-    }
-
-    /// How many of the plan's jobs run as their own cuBLAS GEMM.
-    pub fn individual_jobs(&self) -> usize {
-        self.individual.len()
+    fn host_bytes(&self) -> usize {
+        self.individual
+            .capacity()
+            .saturating_mul(std::mem::size_of::<usize>())
     }
 
     /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
@@ -242,7 +222,7 @@ impl PreparedCoreGemm {
     /// (the member route of an individual job is a strided-batched GEMM over
     /// untransposed operands).
     #[allow(clippy::too_many_arguments)]
-    pub fn execute<D, C>(
+    fn execute<D, C>(
         &self,
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<C>,
@@ -374,43 +354,100 @@ impl PreparedCoreGemm {
 /// prepared; the budget bounds what is retained for other plans.
 pub const DEFAULT_CORE_GEMM_BUDGET_BYTES: usize = 4 * 1024 * 1024;
 
-/// The prepared core GEMMs of the plans an engine replayed, keyed by plan
-/// identity, payload dtype and engine, bounded by a device byte budget and an
-/// entry count, and purged when the plan itself is dropped. An eager caller
-/// keeps one per engine beside its tree-transform executor.
-pub struct CudaCoreGemmTables {
-    prepared: PreparedDeviceCache<PreparedCoreGemm>,
+/// Entries a [`CudaCoreGemmTables`] keeps, whatever the byte budget allows.
+const CORE_GEMM_ENTRIES: usize = 256;
+
+/// Words per job of a content key: the six job fields and the coefficient's
+/// payload bits.
+type JobKey = [u64; 8];
+
+/// One job of `plan` as key words: its offsets and shape, and its
+/// coefficient as payload `D` (the bits the table and the per-job GEMM are
+/// built from).
+fn job_keys<'p, D, C>(plan: &'p FusionBlockContractPlan<C>) -> impl Iterator<Item = JobKey> + 'p
+where
+    D: CudaScalar + RecouplingCoefficientAction<C>,
+    C: Copy + PartialEq + num_traits::One,
+{
+    plan.direct_batch()
+        .iter()
+        .zip(plan.direct_batch_alphas())
+        .map(|(job, &coefficient)| {
+            let [re, im] = D::coefficient_as_data(coefficient).bit_pattern();
+            [
+                job.dst_offset as u64,
+                job.lhs_offset as u64,
+                job.rhs_offset as u64,
+                job.rows as u64,
+                job.contracted as u64,
+                job.cols as u64,
+                re,
+                im,
+            ]
+        })
 }
 
-impl Default for CudaCoreGemmTables {
-    fn default() -> Self {
-        Self {
-            prepared: PreparedDeviceCache::new(
-                DEFAULT_CORE_GEMM_BUDGET_BYTES,
-                DEFAULT_STRUCTURE_CACHE_ENTRIES,
-            ),
-        }
+/// One held state and the complete content it is a function of.
+struct CoreGemmEntry {
+    hash: u64,
+    scalar: TypeId,
+    context: u64,
+    ops: [MatrixOp; 2],
+    jobs: Vec<JobKey>,
+    prepared: PreparedCoreGemm,
+}
+
+impl CoreGemmEntry {
+    fn host_bytes(&self) -> usize {
+        self.jobs
+            .capacity()
+            .saturating_mul(std::mem::size_of::<JobKey>())
+            .saturating_add(self.prepared.host_bytes())
     }
+}
+
+/// The prepared core GEMMs an engine keeps between calls, shared by eager
+/// calls and member replays, keyed by **content**: the payload dtype, the
+/// engine, the operand ops, and every job's offsets, shape and coefficient
+/// bits, which is everything a table and its route split are computed from
+/// (the thresholds are the device's, fixed per engine).
+///
+/// Why content and not plan identity: an eager contraction compiles its
+/// canonical core plan afresh on every call (it is `O(jobs)` and keeps no
+/// lock), so no two calls share a plan object. The key costs the same
+/// `O(jobs)` per call, hashed without allocating; only a miss copies it.
+/// Bounded by [`DEFAULT_CORE_GEMM_BUDGET_BYTES`] of device tables and 256
+/// entries, least recently used first out.
+#[derive(Default)]
+pub struct CudaCoreGemmTables {
+    entries: Vec<CoreGemmEntry>,
+    device_bytes: usize,
 }
 
 impl CudaCoreGemmTables {
     /// Device bytes the held job tables occupy.
     pub fn device_bytes(&self) -> usize {
-        self.prepared.retained_bytes()
+        self.device_bytes
     }
 
-    /// Host bytes the held entries keep beside their tables.
+    /// Host bytes the held entries keep beside their tables: their keys and
+    /// individual job lists, and the entry list itself.
     pub fn host_bytes(&self) -> usize {
-        self.prepared.retained_host_bytes()
+        self.entries.iter().map(CoreGemmEntry::host_bytes).fold(
+            self.entries
+                .capacity()
+                .saturating_mul(std::mem::size_of::<CoreGemmEntry>()),
+            usize::saturating_add,
+        )
     }
 
-    /// Plans with prepared core GEMMs currently held.
+    /// Prepared core GEMM states currently held.
     pub fn prepared_plans(&self) -> usize {
-        self.prepared.entry_count()
+        self.entries.len()
     }
 
     /// [`PreparedCoreGemm::execute`] with the state this cache holds for
-    /// `plan`, `D` and the context's engine, prepared (and its table
+    /// `plan`'s content, `D` and the context's engine, prepared (and its table
     /// uploaded) on the first call and reused by every later one.
     #[allow(clippy::too_many_arguments)]
     pub fn execute<D, C>(
@@ -420,6 +457,7 @@ impl CudaCoreGemmTables {
         dst: &mut CudaDenseStorage,
         lhs: &CudaDenseStorage,
         rhs: &CudaDenseStorage,
+        members: Option<CudaGemmMembers>,
         alpha: D,
         beta: D,
     ) -> Result<(), OperationError>
@@ -427,23 +465,56 @@ impl CudaCoreGemmTables {
         D: CudaScalar + RecouplingCoefficientAction<C> + 'static,
         C: Copy + PartialEq + num_traits::One,
     {
-        let key = StructureKey {
-            structure: Arc::downgrade(plan.identity_marker()),
-            scalar: TypeId::of::<D>(),
-            context: ctx.identity(),
-            scales: Vec::new(),
-        };
-        let index = match self.prepared.position(&key) {
-            Some(index) => index,
+        use std::hash::{Hash, Hasher};
+        let scalar = TypeId::of::<D>();
+        let context = ctx.identity();
+        let ops = plan.matrix_ops();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (scalar, context, ops).hash(&mut hasher);
+        for job in job_keys::<D, C>(plan) {
+            job.hash(&mut hasher);
+        }
+        let hash = hasher.finish();
+        let found = self.entries.iter().position(|entry| {
+            entry.hash == hash
+                && entry.scalar == scalar
+                && entry.context == context
+                && entry.ops == ops
+                && entry.jobs.iter().copied().eq(job_keys::<D, C>(plan))
+        });
+        let entry = match found {
+            Some(index) => {
+                let entry = self.entries.remove(index);
+                self.entries.push(entry);
+                self.entries.len() - 1
+            }
             None => {
                 let prepared = PreparedCoreGemm::prepare::<D, C>(ctx, plan)?;
-                self.prepared.insert(key, prepared, 0);
-                self.prepared.entry_count() - 1
+                self.device_bytes = self.device_bytes.saturating_add(prepared.device_bytes());
+                self.entries.push(CoreGemmEntry {
+                    hash,
+                    scalar,
+                    context,
+                    ops,
+                    jobs: job_keys::<D, C>(plan).collect(),
+                    prepared,
+                });
+                // The new entry is never evicted: the budget bounds reuse, and
+                // dropping the state under replay would only re-upload it.
+                while self.entries.len() > 1
+                    && (self.entries.len() > CORE_GEMM_ENTRIES
+                        || self.device_bytes > DEFAULT_CORE_GEMM_BUDGET_BYTES)
+                {
+                    let evicted = self.entries.remove(0);
+                    self.device_bytes = self
+                        .device_bytes
+                        .saturating_sub(evicted.prepared.device_bytes());
+                }
+                self.entries.len() - 1
             }
         };
-        let prepared = self.prepared.touch(index).ok_or(OperationError::Internal {
-            message: "the prepared core GEMMs left the cache",
-        })?;
-        prepared.execute(ctx, plan, dst, lhs, rhs, None, alpha, beta)
+        self.entries[entry]
+            .prepared
+            .execute(ctx, plan, dst, lhs, rhs, members, alpha, beta)
     }
 }

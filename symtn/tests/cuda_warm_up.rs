@@ -43,8 +43,8 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     let lhs_device = lhs.to_cuda(cuda).unwrap();
     let rhs_device = rhs.to_cuda(cuda).unwrap();
 
-    // The first device contract contributes only its own work: one GEMM for
-    // the single coupled block, and no solver call at all.
+    // The first device contract contributes only its own work: one grouped
+    // GEMM launch for the single coupled block, and no solver call at all.
     let before = cuda_transfer_stats();
     let product = lhs_device
         .contract(
@@ -59,7 +59,13 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
         )
         .unwrap();
     let after = cuda_transfer_stats();
-    assert_eq!(after.gemm_calls - before.gemm_calls, 1);
+    assert_eq!(
+        (
+            after.grouped_gemm_launches - before.grouped_gemm_launches,
+            after.gemm_calls - before.gemm_calls,
+        ),
+        (1, 0)
+    );
     assert_eq!(after.solver_calls, before.solver_calls);
 
     assert_eq!(

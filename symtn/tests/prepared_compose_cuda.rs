@@ -336,10 +336,11 @@ fn device_counters_are_pinned_against_the_base() {
 }
 
 /// Recorded on an A100 with these tests, less the plan-cache columns. Every
-/// output and template is zeroed on the device, so the only upload is each
-/// workspace's core GEMM table on its first call (columns 0 and 1: one
-/// transfer of 4 + 13·2 + 1 words for the fixtures' two jobs), with its one
-/// device allocation; every call's two core jobs share one grouped launch
+/// output and template is zeroed on the device, so the only upload is the
+/// core GEMM table the engine prepares on a fixture's first call (columns 0
+/// and 1: one transfer of 4 + 13·2 + 1 words for the fixtures' two jobs),
+/// with its one device allocation; the second workspace's first call finds
+/// it in the engine. Every call's two core jobs share one grouped launch
 /// (column 4).
 /// An `execute_into` zero-fills the inactive core block with one in-place copy
 /// of a zero (column 5), not a contraction (column 4), so it reads one
@@ -353,7 +354,7 @@ fn device_counters_are_pinned_against_the_base() {
 const PINS: &[(&str, Counters)] = &[
     ("U1 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("U1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("U1 f64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("U1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("U1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("U1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("U1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
@@ -365,7 +366,7 @@ const PINS: &[(&str, Counters)] = &[
     ("U1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
     ("U1 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("U1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("U1 c64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("U1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("U1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("U1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("U1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
@@ -377,7 +378,7 @@ const PINS: &[(&str, Counters)] = &[
     ("U1 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
     ("SU2 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("SU2 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("SU2 f64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("SU2 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("SU2 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("SU2 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("SU2 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
@@ -389,7 +390,7 @@ const PINS: &[(&str, Counters)] = &[
     ("SU2 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
     ("SU2 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("SU2 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("SU2 c64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("SU2 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("SU2 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("SU2 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("SU2 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
@@ -401,7 +402,7 @@ const PINS: &[(&str, Counters)] = &[
     ("SU2 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
     ("fZ2xU1 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("fZ2xU1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("fZ2xU1 f64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("fZ2xU1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("fZ2xU1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("fZ2xU1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("fZ2xU1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
@@ -413,7 +414,7 @@ const PINS: &[(&str, Counters)] = &[
     ("fZ2xU1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
     ("fZ2xU1 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
     ("fZ2xU1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
-    ("fZ2xU1 c64 call=0 B=1 execute_into", [1, 248, 0, 2, 1, 1, 0]),
+    ("fZ2xU1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
     ("fZ2xU1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
     ("fZ2xU1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
     ("fZ2xU1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),

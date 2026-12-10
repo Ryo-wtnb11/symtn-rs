@@ -111,12 +111,6 @@ where
         Ok(self)
     }
 
-    /// Process-local identity of this plan's jobs, shared by its clones.
-    #[cfg(feature = "cuda")]
-    pub(crate) fn identity_marker(&self) -> &Arc<()> {
-        &self.identity
-    }
-
     /// The operand ops `[lhs, rhs]` every job reads with.
     #[cfg(feature = "cuda")]
     pub(crate) fn matrix_ops(&self) -> [MatrixOp; 2] {
@@ -187,8 +181,6 @@ where
             fresh: Default::default(),
             lhs_op,
             rhs_op,
-            #[cfg(feature = "cuda")]
-            identity: Arc::new(()),
         }
         .with_derived_calls()
     }
@@ -373,8 +365,6 @@ where
             fresh: Default::default(),
             lhs_op,
             rhs_op,
-            #[cfg(feature = "cuda")]
-            identity: Arc::new(()),
         }
         .with_derived_calls()
         .map(Some)

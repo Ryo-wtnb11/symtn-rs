@@ -806,9 +806,11 @@ launch computes every coupled-sector GEMM job of the step below a size
 threshold, each job cut into 32×32 output tiles, every dtype (complex
 included) and the member axis of a prepared plan in the same launch. Its job
 table (offsets, shapes and per-job coefficients, `O(jobs)` words) is built
-from the plan once per plan, payload dtype and engine, uploaded once and kept
-in the engine's device cache (or the prepared plan's workspace) with its
-bytes charged, so a warm call uploads nothing. A job whose `m·n·k` reaches the
+once per job content, payload dtype and engine, uploaded once and kept in the
+engine's device cache with its bytes charged, for eager calls and prepared
+plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
+content rather than by a plan object, because an eager call compiles its core
+plan afresh each time. A job whose `m·n·k` reaches the
 threshold (`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, TensorKit#611's
 grouped/direct split, fitted on an A100 and used for every device class until
 another is measured) is its own cuBLAS GEMM after the launch; the split

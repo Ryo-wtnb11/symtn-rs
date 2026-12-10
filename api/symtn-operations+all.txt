@@ -111,18 +111,11 @@ pub mod symtn_operations::cuda_core_gemm
 pub struct symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 impl symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::device_bytes(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepared_plans(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
-pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> Self
-pub struct symtn_operations::cuda_core_gemm::PreparedCoreGemm
-impl symtn_operations::cuda_core_gemm::PreparedCoreGemm
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::device_bytes(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::execute<D, C>(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::individual_jobs(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::prepare<D, C>(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>) -> core::result::Result<Self, symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::retained_host_bytes(&self) -> usize
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub const symtn_operations::cuda_core_gemm::DEFAULT_CORE_GEMM_BUDGET_BYTES: usize
 pub fn symtn_operations::cuda_core_gemm::set_cuda_grouped_gemm_costs(&mut dyn tenferro_tensor::backend::Engine, core::option::Option<symtn_dense::cost::CudaGroupedGemmCosts>)
 pub mod symtn_operations::cuda_transform
@@ -1046,11 +1039,11 @@ impl core::marker::StructuralPartialEq for symtn_operations::CheckedBlockPasses
 pub struct symtn_operations::CudaCoreGemmTables
 impl symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::device_bytes(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepared_plans(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
-pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> Self
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub struct symtn_operations::CudaTransformWorkspace
 impl symtn_operations::cuda_transform::CudaTransformWorkspace
 pub fn symtn_operations::cuda_transform::CudaTransformWorkspace::device_bytes(&self) -> usize
@@ -1205,13 +1198,6 @@ pub fn symtn_operations::OwnedTraceTerm<'a, C>::clone(&self) -> symtn_operations
 impl<'a, C: core::fmt::Debug> core::fmt::Debug for symtn_operations::OwnedTraceTerm<'a, C>
 pub fn symtn_operations::OwnedTraceTerm<'a, C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<'a, C: core::marker::Copy> core::marker::Copy for symtn_operations::OwnedTraceTerm<'a, C>
-pub struct symtn_operations::PreparedCoreGemm
-impl symtn_operations::cuda_core_gemm::PreparedCoreGemm
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::device_bytes(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::execute<D, C>(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::individual_jobs(&self) -> usize
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::prepare<D, C>(&mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>) -> core::result::Result<Self, symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::cuda_core_gemm::PreparedCoreGemm::retained_host_bytes(&self) -> usize
 pub struct symtn_operations::StridedHostKernelAdapter
 impl symtn_operations::kernel_adapter::StridedHostKernelAdapter
 pub fn symtn_operations::kernel_adapter::StridedHostKernelAdapter::tensoradd_strided_checked<T>(&mut self, threadteam::exec::Exec<'_>, &mut [T], &[T], &[usize], &[isize], &[isize], isize, isize, bool, T, T) -> core::result::Result<(), symtn_operations::OperationError> where T: core::marker::Copy + core::ops::arith::Add<T, Output = T> + core::ops::arith::Mul<T, Output = T> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync
