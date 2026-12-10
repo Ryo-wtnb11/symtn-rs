@@ -23,13 +23,14 @@ use common::{
 use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
 use symtn_core::BlockStructure;
+use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_transfer_stats, reset_cuda_transfer_stats, CudaDenseContext, CudaScalar, CudaTransferStats,
 };
 use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::CudaSingleMemberRegions;
 use symtn_operations::{
-    tree_transform_structure_overwrite_with_strided_kernel_raw,
+    set_cuda_recouple_costs, tree_transform_structure_overwrite_with_strided_kernel_raw,
     tree_transform_structure_with_strided_kernel_raw, CudaTransformWorkspace,
     CudaTreeTransformDestination, CudaTreeTransformExecutor, OperationError,
     StridedHostKernelAdapter, TreeTransformBlockSpec, TreeTransformStructure,
@@ -222,6 +223,32 @@ impl DeviceScalar for Complex64 {}
 fn engine() -> symtn_dense::CudaEngine {
     symtn_dense::CudaEngine::open(symtn_dense::CudaDeviceId::from_ordinal(0))
         .expect("a CUDA device")
+}
+
+/// Recoupling prices of one nanosecond per in-kernel multiply-add, free
+/// buffered traffic and a `t_job_ns` GEMM submission: a block is buffered
+/// exactly when `rows·cols·n > t_job_ns`.
+const fn priced(t_job_ns: f64) -> CudaRecoupleCosts {
+    CudaRecoupleCosts {
+        t_job_ns,
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        tau_gemm_ns: 0.0,
+    }
+}
+
+/// An engine whose structures recouple every Multi block through the GEMM
+/// route, for the tests about that route's workspace.
+fn buffered_engine() -> symtn_dense::CudaEngine {
+    routed_engine(priced(0.0))
+}
+
+fn routed_engine(costs: CudaRecoupleCosts) -> symtn_dense::CudaEngine {
+    let mut engine = engine();
+    set_cuda_recouple_costs(&mut engine, Some(costs));
+    engine
 }
 
 fn host_replay<T: DeviceScalar>(
@@ -540,45 +567,60 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
     );
 }
 
-/// Purpose: a replay is one move-kernel launch per wave whatever its block
-/// count — one for a structure without recoupling blocks, two around the
-/// recoupling GEMMs otherwise — and no per-block copy or elementwise
-/// submission remains.
+/// Purpose: a replay's launches do not grow with its block count: per wave
+/// one launch of each kernel entry with work — the recouple entry for
+/// in-kernel recouplings, the move entry for everything else — so a
+/// structure recoupled in the kernel is one launch per entry it uses, and
+/// one recoupled by GEMMs is a move launch on each side of them. No per-block
+/// copy or elementwise submission remains; in-kernel recoupling submits no
+/// GEMM.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_replay_launches_the_move_kernel_once_per_wave() {
-    let mut ctx_engine = engine();
-    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-    let mut executor = CudaTreeTransformExecutor::default();
+    for buffered in [false, true] {
+        let mut ctx_engine = if buffered {
+            buffered_engine()
+        } else {
+            engine()
+        };
+        let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+        let mut executor = CudaTreeTransformExecutor::default();
+        launches_per_wave(&mut ctx, &mut executor, buffered);
+    }
+}
+
+fn launches_per_wave(
+    ctx: &mut CudaDenseContext,
+    executor: &mut CudaTreeTransformExecutor,
+    buffered: bool,
+) {
+    let jobs = u64::from(buffered);
     let fixtures = [
-        (many_distinct_signatures(2), 1),
-        (many_distinct_signatures(40), 1),
-        (inactive_destination_layouts(), 1),
-        (mixed_single_and_multi(), 2),
-        (many_distinct_recoupling_columns(8), 2),
+        (many_distinct_signatures(2), 1, 0),
+        (many_distinct_signatures(40), 1, 0),
+        (inactive_destination_layouts(), 1, 0),
+        // In the kernel: recouple + move (its Single block and inactive
+        // layout); buffered: move (packs too), then scatters.
+        (mixed_single_and_multi(), 2, 2 * jobs),
+        // In the kernel: recouple alone; buffered: packs, then scatters.
+        (many_distinct_recoupling_columns(8), 1 + jobs, jobs),
     ];
-    for (fixture, waves) in fixtures {
+    for (fixture, waves, gemms) in fixtures {
         let source = fixture.source::<f64>();
         let destination = vec![0.5_f64; fixture.dst_len()];
         for overwrite in [true, false] {
             let before = cuda_transfer_stats();
-            let _ = device_replay(
-                &mut ctx,
-                &mut executor,
-                &fixture,
-                &source,
-                &destination,
-                overwrite,
-            );
+            let _ = device_replay(ctx, executor, &fixture, &source, &destination, overwrite);
             let delta = stats_delta(before, cuda_transfer_stats());
             assert_eq!(
                 (
                     delta.move_launches,
+                    delta.gemm_calls,
                     delta.copy_calls,
                     delta.elementwise_calls
                 ),
-                (waves, 0, 0),
-                "{} / overwrite = {overwrite}: {delta:?}",
+                (waves, gemms, 0, 0),
+                "{} / overwrite = {overwrite} / buffered = {buffered}: {delta:?}",
                 fixture.name
             );
         }
@@ -972,7 +1014,6 @@ fn unsupported_modes_are_rejected_before_any_device_work() {
         &accepted.expected(&accepted_source, &accepted_destination, true),
         "an accepted recoupling structure",
     );
-    assert!(executor.workspace_device_bytes() > 0);
 }
 
 #[test]
@@ -1185,7 +1226,7 @@ fn a_warm_recoupling_replay_transfers_nothing_and_reuses_the_workspace() {
     // the whole per-structure device state, so replaying a Multi structure a
     // second time moves nothing across the boundary, allocates nothing, and
     // grows the workspace by nothing.
-    let mut ctx_engine = engine();
+    let mut ctx_engine = buffered_engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
     let fixture = mixed_single_and_multi();
@@ -1280,7 +1321,7 @@ fn a_warm_recoupling_replay_transfers_nothing_and_reuses_the_workspace() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_prepared_structure_regrows_a_dropped_workspace() {
-    let mut ctx_engine = engine();
+    let mut ctx_engine = buffered_engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
     let fixture = mixed_single_and_multi();
@@ -1464,17 +1505,48 @@ fn alternating_recoupling_structures_upload_their_matrices_exactly_once_each() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn recoupling_replays_match_the_oracle_in_both_dtypes_and_modes() {
+fn recoupling_replays_match_the_oracle_on_every_route() {
     // What: the Multi path itself — non-symmetric square U, rectangular U, a
-    // conjugated source, and Single and Multi blocks in one structure — over
-    // both payload dtypes and both destination modes, against the oracle and
-    // against the host executor replaying the same compiled structure.
-    let mut ctx_engine = engine();
-    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
-    let mut executor = CudaTreeTransformExecutor::default();
-    for fixture in common::recoupling_fixtures() {
-        check_fixture::<f64>(&mut ctx, &mut executor, &fixture);
-        check_fixture::<Complex64>(&mut ctx, &mut executor, &fixture);
+    // conjugated source, and Single and Multi blocks in one structure — on
+    // the in-kernel route, the GEMM route, and both in one replay (the
+    // 2·2·8-element group of `mixed_single_and_multi` buffered beside its
+    // 2·2·6-element one in the kernel), over every payload dtype and both
+    // destination modes, against the oracle and against the host executor
+    // replaying the same compiled structure.
+    // The route each replay took is read off its GEMM submissions: none on
+    // the in-kernel route (these blocks are far below one GEMM's price), one
+    // per block on the GEMM route, and on the mixed route one per replay of
+    // `mixed_single_and_multi` (its 8-element group only).
+    for (route, costs) in [
+        ("device prices", None),
+        ("all buffered", Some(priced(0.0))),
+        ("mixed", Some(priced(28.0))),
+    ] {
+        let mut ctx_engine = engine();
+        set_cuda_recouple_costs(&mut ctx_engine, costs);
+        let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+        let mut executor = CudaTreeTransformExecutor::default();
+        for fixture in common::recoupling_fixtures() {
+            let before = cuda_transfer_stats().gemm_calls;
+            check_fixture::<f32>(&mut ctx, &mut executor, &fixture);
+            check_fixture::<f64>(&mut ctx, &mut executor, &fixture);
+            check_fixture::<Complex32>(&mut ctx, &mut executor, &fixture);
+            check_fixture::<Complex64>(&mut ctx, &mut executor, &fixture);
+            let gemms = cuda_transfer_stats().gemm_calls - before;
+            // Four dtypes, two device replays each.
+            let replays = 8;
+            let groups = fixture.groups.len() as u64;
+            match route {
+                "device prices" => assert_eq!(gemms, 0, "{route} / {}", fixture.name),
+                "all buffered" => {
+                    assert_eq!(gemms, replays * groups, "{route} / {}", fixture.name)
+                }
+                _ if fixture.name == "mixed_single_and_multi" => {
+                    assert_eq!(gemms, replays, "{route} / {}", fixture.name)
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -1521,7 +1593,7 @@ fn a_replay_after_a_non_finite_one_reuses_the_workspace_cleanly() {
     // anything behind that the next replay's result depends on. Without this,
     // a workspace kept across replays would be an invisible channel between
     // two unrelated transforms.
-    let mut ctx_engine = engine();
+    let mut ctx_engine = buffered_engine();
     let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
     let mut executor = CudaTreeTransformExecutor::default();
     let fixture = mixed_single_and_multi();

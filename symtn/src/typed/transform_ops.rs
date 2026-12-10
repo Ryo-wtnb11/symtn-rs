@@ -482,7 +482,7 @@ where
     /// every *inactive* destination layout on the device — redundant work over
     /// an output that was just uploaded as zeros, costing
     /// `Σ(inactive layout elements)` device writes per call inside the
-    /// replay's one launch. It is kept
+    /// replay's move-entry launch. It is kept
     /// because it is what makes the executor's destination mode independent of
     /// what the destination held, which `*_into` with `beta = 0` relies on;
     /// removing it here would need a second replay mode for no transfer saving.

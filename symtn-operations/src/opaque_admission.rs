@@ -195,6 +195,18 @@ pub(crate) fn validate_stage_a<D: 'static, C: Copy>(
     Ok(AdmissionRequirements { fused_index_len })
 }
 
+/// `packed` is the `(source, destination)` pack/scatter workspace the
+/// executor's lowering of `task` reads and writes: the task's own
+/// requirement when every recoupling block is packed, as the Host replay
+/// packs them, and only the packed blocks' columns for a lowering that
+/// recouples some blocks in place.
+///
+/// Why the executor states it rather than Stage A deriving it from the task:
+/// the packed subset is the lowering's own route decision, which the task
+/// does not know. It cannot weaken a bound the lowering relies on: the
+/// lowering addresses no workspace element beyond it (the CUDA launch checks
+/// the move table's workspace bounds against the buffers again).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_stage_c<D: 'static, C: Copy>(
     task: TreeTransformTaskView<'_, C>,
     dst: StorageSnapshot,
@@ -202,6 +214,7 @@ pub(crate) fn validate_stage_c<D: 'static, C: Copy>(
     workspace: &WorkspaceSnapshot,
     executor: ExecutorSnapshot,
     admission: &AdmissionRequirements,
+    packed: (usize, usize),
 ) -> Result<(), TreeTransformAdmissionError> {
     let requirements = task.workspace_requirements();
     // Stage C order: immutable provenance, aliasing, workspace facts, then the
@@ -209,16 +222,8 @@ pub(crate) fn validate_stage_c<D: 'static, C: Copy>(
     validate_region::<D>("destination", dst)?;
     validate_region::<D>("source", src)?;
     let workspace_slots = [
-        (
-            "packed source",
-            workspace.packed_source,
-            requirements.packed_source_len,
-        ),
-        (
-            "packed destination",
-            workspace.packed_destination,
-            requirements.packed_destination_len,
-        ),
+        ("packed source", workspace.packed_source, packed.0),
+        ("packed destination", workspace.packed_destination, packed.1),
         (
             "converted coefficients",
             workspace.converted_coefficients,

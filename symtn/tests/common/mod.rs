@@ -382,3 +382,57 @@ pub fn cuda_engine() -> symtn::typed::CudaEngine {
     symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0))
         .expect("CUDA device 0 must be available for the device suite")
 }
+
+/// Recoupling routes a device suite runs a transform on: the device's own
+/// prices, every Multi block through the GEMM route, and the blocks of more
+/// than `mixed` destination × source × element multiply-adds through the GEMM
+/// route beside the rest recoupled in the kernel.
+#[cfg(feature = "cuda")]
+pub fn recoupling_routes(
+    mixed: f64,
+) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 3] {
+    // One nanosecond per in-kernel multiply-add, free buffered traffic and a
+    // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
+    let priced = |t_job_ns| symtn_dense::cost::CudaRecoupleCosts {
+        t_job_ns,
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        tau_gemm_ns: 0.0,
+    };
+    [
+        ("device prices", None),
+        ("all buffered", Some(priced(0.0))),
+        ("mixed", Some(priced(mixed))),
+    ]
+}
+
+/// Checks the route a [`recoupling_routes`] run took from its GEMM
+/// submissions `gemms`: none on the device's prices (the suites' blocks are
+/// far below one GEMM's price), some on the all-buffered route, and on the
+/// mixed route some but fewer than the all-buffered run of the same calls
+/// submitted (`all_buffered`, from the routes' fixed order).
+#[cfg(feature = "cuda")]
+pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
+    match (route, all_buffered) {
+        ("device prices", _) => assert_eq!(gemms, 0, "{what}: recoupled in the kernel"),
+        ("all buffered", _) => assert!(gemms > 0, "{what}: recoupled by GEMMs"),
+        (_, Some(all)) => assert!(
+            0 < gemms && gemms < all,
+            "{what}: some blocks by GEMM, not all: {gemms} of {all}"
+        ),
+        (_, None) => panic!("{what}: the mixed route runs after the all-buffered one"),
+    }
+}
+
+/// A CUDA engine on device 0 whose structures price recoupling with `costs`
+/// (`None`: the device's own).
+#[cfg(feature = "cuda")]
+pub fn routed_cuda_engine(
+    costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
+) -> symtn::typed::CudaEngine {
+    let mut engine = cuda_engine();
+    symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
+    engine
+}

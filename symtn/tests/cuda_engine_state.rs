@@ -271,10 +271,14 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     assert!(0 < kept && kept <= limit, "kept {kept} of limit {limit}");
     let (again, again_cost) = uploads(|| permute(partial, &source));
     assert!(symtn::scratch::retained_bytes(partial) <= limit);
-    assert!(
-        again_cost[0] == 0 && OUTPUT_ONLY[2] < again_cost[2] && again_cost[2] < first_cost[2],
-        "the workspace is allocated again, the coefficients are not uploaded \
-         again: first {first_cost:?}, again {again_cost:?}"
+    // This permute's recoupling blocks are recoupled in the move kernel, so
+    // its transform needs no device workspace: with the cache kept, the call
+    // after the scratch was dropped uploads nothing and allocates only its
+    // output. (A dropped pack/scatter workspace is regrown by the executor:
+    // `symtn-operations` `a_prepared_structure_regrows_a_dropped_workspace`.)
+    assert_eq!(
+        again_cost, OUTPUT_ONLY,
+        "the coefficients are not uploaded again: first {first_cost:?}, again {again_cost:?}"
     );
     assert_eq!(bits(&first, partial), reference);
     assert_eq!(bits(&again, partial), reference);

@@ -118,8 +118,16 @@ impl MockOpaqueExecutor {
         // Stage B invalidates readiness before any allocation/conversion.
         let mut workspace = self.prepare_workspace(task, executor, admission.fused_index_len())?;
         self.inject_stage_c_fault(&mut workspace, &mut dst, src);
-        validate_stage_c::<f64, _>(task, dst, src, &workspace, executor, &admission)
-            .map_err(MockError::Admission)?;
+        validate_stage_c::<f64, _>(
+            task,
+            dst,
+            src,
+            &workspace,
+            executor,
+            &admission,
+            packed(task),
+        )
+        .map_err(MockError::Admission)?;
 
         for (block_index, block) in task.blocks().iter().enumerate() {
             self.submissions += 1;
@@ -331,6 +339,13 @@ impl MockOpaqueExecutor {
     }
 }
 
+/// The packed workspace of a lowering that packs every recoupling block, as
+/// the Host replay does: the task's own requirement.
+fn packed<C: Copy>(task: TreeTransformTaskView<'_, C>) -> (usize, usize) {
+    let required = task.workspace_requirements();
+    (required.packed_source_len, required.packed_destination_len)
+}
+
 fn region(domain: u64, allocation: u64, start: usize, len: usize) -> StorageRegion {
     StorageRegion::Bytes {
         domain: StorageDomain(domain),
@@ -479,6 +494,7 @@ fn a_fused_index_buffer_is_owed_only_by_an_executor_that_asked_for_rows() {
         &workspace(device, 0),
         device_executor,
         &admission,
+        packed(task),
     )
     .unwrap();
 
@@ -496,12 +512,21 @@ fn a_fused_index_buffer_is_owed_only_by_an_executor_that_asked_for_rows() {
         &workspace(Placement::Host, 1),
         host_executor,
         &admission,
+        packed(task),
     )
     .unwrap();
     let mut elsewhere = workspace(Placement::Host, 1);
     elsewhere.fused_index_placement = device;
     assert_eq!(
-        validate_stage_c::<f64, _>(task, dst, src, &elsewhere, host_executor, &admission),
+        validate_stage_c::<f64, _>(
+            task,
+            dst,
+            src,
+            &elsewhere,
+            host_executor,
+            &admission,
+            packed(task)
+        ),
         Err(TreeTransformAdmissionError::Placement("fused indices"))
     );
 }
@@ -554,11 +579,28 @@ fn stage_a_and_c_validate_completed_multi_task() {
             context,
         }),
     };
-    validate_stage_c::<f64, _>(task, dst, src, &workspace, executor, &admission).unwrap();
+    validate_stage_c::<f64, _>(
+        task,
+        dst,
+        src,
+        &workspace,
+        executor,
+        &admission,
+        packed(task),
+    )
+    .unwrap();
     let mut too_small = workspace.clone();
     too_small.fused_index_capacity = admission.fused_index_len() - 1;
     assert_eq!(
-        validate_stage_c::<f64, _>(task, dst, src, &too_small, executor, &admission),
+        validate_stage_c::<f64, _>(
+            task,
+            dst,
+            src,
+            &too_small,
+            executor,
+            &admission,
+            packed(task)
+        ),
         Err(TreeTransformAdmissionError::WorkspaceCapacity(
             "fused indices"
         ))
@@ -577,6 +619,7 @@ fn stage_a_and_c_validate_completed_multi_task() {
             },
             executor,
             &admission,
+            packed(task),
         ),
         Err(TreeTransformAdmissionError::Aliasing)
     );
@@ -885,4 +928,72 @@ fn worker_overflow_is_pre_submit_and_post_submit_failure_does_not_roll_back() {
     );
     assert_eq!(partial.destination, [2.0, 4.0, 10.0, 10.0]);
     assert_eq!((partial.submissions, partial.writes), (1, 2));
+}
+
+#[test]
+fn stage_c_holds_the_packed_workspace_to_what_the_lowering_reads() {
+    // What: a lowering that recouples every Multi block in place reads no
+    // pack/scatter workspace, so empty packed slots admit it; the same
+    // empty slots still refuse a lowering that packs the block.
+    let structure = Arc::new(BlockStructure::packed_column_major(1, [vec![2], vec![2]]).unwrap());
+    let transform = crate::TreeTransformStructure::compile_structures(
+        &structure,
+        &structure,
+        &[TreeTransformBlockSpec::multi(
+            vec![0, 1],
+            vec![0, 1],
+            vec![1.0_f64, 2.0, 3.0, 4.0],
+        )],
+    )
+    .unwrap();
+    let task = transform.task_view().unwrap();
+    assert_ne!(packed(task), (0, 0), "the task itself packs its block");
+    let context = ContextIdentity(7);
+    let executor = ExecutorSnapshot {
+        placement: Placement::Host,
+        context,
+        supports_strided: true,
+        supports_matrix: true,
+        scalar: TypeId::of::<f64>(),
+        fused_index_workers: 0,
+    };
+    let storage = |allocation, capacity| StorageSnapshot {
+        active_len: capacity,
+        usable_capacity: capacity,
+        placement: Placement::Host,
+        context,
+        region: region(1, allocation, 0, capacity * size_of::<f64>()),
+    };
+    let empty = StorageSnapshot {
+        active_len: 0,
+        usable_capacity: 0,
+        placement: Placement::Host,
+        context,
+        region: StorageRegion::Empty,
+    };
+    let (dst, src) = (storage(1, 4), storage(2, 4));
+    let admission =
+        validate_stage_a::<f64, _>(task, &structure, &structure, dst, src, executor).unwrap();
+    let workspace = WorkspaceSnapshot {
+        packed_source: empty,
+        packed_destination: empty,
+        converted_coefficients: storage(5, 4),
+        fused_index_capacity: 0,
+        fused_index_placement: Placement::Host,
+        coefficient_readiness: Some(CoefficientReadiness {
+            structure_and_layout: task.admission_identity(),
+            scalar: TypeId::of::<f64>(),
+            context,
+        }),
+    };
+    let stage_c = |packed| {
+        validate_stage_c::<f64, _>(task, dst, src, &workspace, executor, &admission, packed)
+    };
+    assert_eq!(stage_c((0, 0)), Ok(()));
+    assert_eq!(
+        stage_c(packed(task)),
+        Err(TreeTransformAdmissionError::WorkspaceCapacity(
+            "packed source"
+        ))
+    );
 }

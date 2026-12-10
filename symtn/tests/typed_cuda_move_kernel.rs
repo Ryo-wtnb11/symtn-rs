@@ -1,7 +1,8 @@
 //! Device tree transforms through symtn's move kernel, against the Host
 //! replay of the same public call, in every payload dtype: U(1) at rank ten
 //! (a baked geometry wider than eight axes), fZ2 × U(1) (fermionic signs),
-//! and SU(2) (recoupling blocks: packs, the GEMMs and scatters), overwriting
+//! and SU(2) (recoupling blocks, recoupled in the kernel or packed,
+//! multiplied by a GEMM and scattered, and both in one replay), overwriting
 //! and accumulating. Abelian overwrites are compared bit for bit — every
 //! element is one copy or one IEEE multiply in the Host's order — and
 //! recoupling and accumulation to the dtype's tolerance.
@@ -163,6 +164,88 @@ fn device_permutes_match_the_host_in_every_dtype() {
     );
 }
 
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_recoupling_matches_the_host_on_every_route() {
+    // What: SU(2) recoupling blocks of 2 to 5 trees per side, recoupled in
+    // the kernel, through the GEMM route, and both in one replay (the blocks
+    // above 64 multiply-adds buffered), match the Host in every dtype.
+    let cpu = &mut CpuEngine::serial();
+    let su2 = su2_leg_2_2_1();
+    let mut all_buffered = None;
+    for (route, costs) in crate::common::recoupling_routes(64.0) {
+        let cuda = &mut crate::common::routed_cuda_engine(costs);
+        let what = format!("SU(2) rank 6, {route}");
+        let before = cuda_transfer_stats().gemm_calls;
+        every_dtype(
+            cpu,
+            cuda,
+            &Case {
+                what: &what,
+                codomain: vec![&su2; 3],
+                domain: vec![&su2; 3],
+                axes: (&[0, 4, 2], &[5, 1, 3]),
+                exact: false,
+            },
+        );
+        let gemms = cuda_transfer_stats().gemm_calls - before;
+        crate::common::assert_recoupling_route(&what, route, gemms, all_buffered);
+        if route == "all buffered" {
+            all_buffered = Some(gemms);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements() {
+    // What: each recoupled element is summed by one thread in a fixed order,
+    // so two replays agree bit for bit; and a non-finite source element
+    // reaches exactly the elements it reaches on the Host — every tree of its
+    // block, zero recoupling entries included — so no element turns finite
+    // or non-finite by the route.
+    let cpu = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let su2 = su2_leg_2_2_1();
+    let runtime = Runtime::new();
+    let mut element = 0usize;
+    let host: TensorMap<_, Complex64> =
+        TensorMap::from_subblock_fn(cpu, &runtime, [&su2, &su2], [&su2, &su2], |_, _| {
+            element += 1;
+            match element {
+                7 => Complex64::new(f64::NAN, 0.0),
+                19 => Complex64::new(0.0, f64::INFINITY),
+                k => Complex64::new(k as f64 * 0.125 - 3.0, 1.0 - k as f64 * 0.0625),
+            }
+        })
+        .unwrap();
+    let device = host.to_cuda(cuda).unwrap();
+    let axes: (&[usize], &[usize]) = (&[0, 2], &[1, 3]);
+    let first = device
+        .permute(cuda, axes.0, axes.1)
+        .unwrap()
+        .to_host(cuda)
+        .unwrap();
+    let second = device
+        .permute(cuda, axes.0, axes.1)
+        .unwrap()
+        .to_host(cuda)
+        .unwrap();
+    assert_eq!(
+        bits(first.dense_data().unwrap()),
+        bits(second.dense_data().unwrap()),
+        "two replays of one structure"
+    );
+    let want = host.permute(cpu, axes.0, axes.1).unwrap();
+    let finite = |data: &[Complex64]| data.iter().map(|z| z.is_finite()).collect::<Vec<_>>();
+    let got = finite(first.dense_data().unwrap());
+    assert_eq!(got, finite(want.dense_data().unwrap()));
+    assert!(
+        got.iter().any(|f| !f),
+        "the non-finite source reached the output"
+    );
+}
+
 /// Move-kernel launches of one warm `permute`.
 fn warm_launches<R: DeviceRule>(
     cpu: &mut dyn Engine,
@@ -190,19 +273,21 @@ fn warm_launches<R: DeviceRule>(
             after.h2d_calls - before.h2d_calls,
             after.copy_calls - before.copy_calls,
             after.elementwise_calls - before.elementwise_calls,
+            after.gemm_calls - before.gemm_calls,
         ),
-        (0, 0, 0),
-        "a warm permute uploads nothing and submits no per-block move"
+        (0, 0, 0, 0),
+        "a warm permute uploads nothing and submits no per-block move or GEMM"
     );
     after.move_launches - before.move_launches
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_device_permute_is_one_launch_per_wave_whatever_its_block_count() {
-    // What: an abelian permute is one launch for a handful of blocks and for
-    // hundreds alike; a recoupling permute is two (packs, then scatters
-    // after the GEMMs).
+fn a_device_permute_is_one_launch_per_entry_whatever_its_block_count() {
+    // What: an abelian permute is one move-entry launch for a handful of
+    // blocks and for hundreds alike; a recoupling permute whose blocks the
+    // device recouples in the kernel adds one recouple-entry launch beside
+    // the move entry's (its single-tree blocks), with no GEMM.
     let cpu = &mut CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let u1 = u1_leg(&[(0, 2), (1, 2)]);

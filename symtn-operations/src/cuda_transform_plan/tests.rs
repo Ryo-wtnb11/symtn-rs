@@ -8,6 +8,10 @@ use crate::{TreeTransformBlockSpec, TreeTransformStructure};
 impl SharedPayload for usize {}
 impl SharedPayload for &str {}
 
+/// Every Multi block priced buffered, or every one direct.
+const BUFFERED: fn(usize, usize, usize) -> bool = |_, _, _| true;
+const DIRECT: fn(usize, usize, usize) -> bool = |_, _, _| false;
+
 fn structure(shapes: Vec<Vec<usize>>) -> Arc<BlockStructure> {
     Arc::new(BlockStructure::packed_column_major(shapes[0].len(), shapes).unwrap())
 }
@@ -24,7 +28,7 @@ fn a_single_block_lowers_to_the_structures_baked_fused_layout() {
         &[TreeTransformBlockSpec::single(0, 0, -1.0_f64).with_source_axes([1, 0])],
     )
     .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
 
     assert_eq!(plan.moves.len(), 1);
     let entry = &plan.moves[0];
@@ -55,7 +59,7 @@ fn a_multi_block_lowers_to_pack_gemm_and_scatter_over_the_plans_offsets() {
         .with_source_axes([1, 0])],
     )
     .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
 
     assert!(plan.moves.is_empty(), "no Single block");
     assert_eq!(plan.recouplings.len(), 1);
@@ -110,7 +114,7 @@ fn several_multi_blocks_keep_the_recoupling_plans_order_and_offsets() {
         ],
     )
     .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
 
     assert_eq!(plan.moves.len(), 1, "the Single block is still lowered");
     let shapes: Vec<usize> = plan
@@ -188,7 +192,7 @@ fn zero_extent_blocks_are_skipped_and_inactive_layouts_are_planned() {
     )
     .unwrap();
 
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
     assert_eq!(plan.moves.len(), 1, "the zero-extent block is skipped");
     assert_eq!(plan.zeros.len(), 1, "block 1 is never written");
     // The zero region is the compiled one-sided role: the column-major
@@ -217,7 +221,7 @@ fn padded_extent_one_and_rank_zero_inactive_layouts_keep_their_element_sets() {
         &[TreeTransformBlockSpec::single(0, 0, 1.0_f64)],
     )
     .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
     assert_eq!(plan.zeros.len(), 1);
     assert_eq!(plan.zeros[0].dims, vec![2, 3]);
     assert_eq!(plan.zeros[0].strides, vec![1, 4]);
@@ -233,7 +237,7 @@ fn padded_extent_one_and_rank_zero_inactive_layouts_keep_their_element_sets() {
         &[TreeTransformBlockSpec::single(1, 0, 2.0_f64)],
     )
     .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap()).unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
     assert_eq!(plan.zeros.len(), 1);
     assert_eq!(plan.zeros[0].dims, vec![1]);
     assert_eq!(plan.zeros[0].strides, vec![0]);
@@ -381,14 +385,14 @@ fn a_shared_payload_is_charged_once_and_released_with_its_last_holder() {
 
 /// The move items of one structure, applied to host buffers by walking each
 /// item's geometry: wave 0, the recoupling GEMMs (`U[dst][src]` read from
-/// the fixture's own literal), wave 1. The Host's `TransformScale` supplies
-/// the per-element arithmetic, as the kernel mirrors it.
+/// the coefficient payload), wave 1. The Host's `TransformScale` supplies
+/// the per-element arithmetic, as the kernel mirrors it; a Recouple element
+/// sums its source trees in list order.
 #[allow(clippy::too_many_arguments)]
 fn replay_items<D>(
     waves: &[Vec<CudaMoveItem>; 2],
     plan: &DeviceTransformPlan,
-    singles: &[f64],
-    matrix: &[f64],
+    payload: &[f64],
     source: &[D],
     destination: &mut [D],
     alpha: D,
@@ -430,7 +434,10 @@ fn replay_items<D>(
     let scale = |item: &CudaMoveItem| {
         let theta = item.theta_bits.map(f64::from_bits);
         let alpha = theta.map_or(alpha, |theta| alpha.scale_by_coefficient(theta));
-        let coefficient = item.coefficient.map_or(1.0, |index| singles[index]);
+        let coefficient = match item.kind {
+            CudaMoveKind::Recouple => 1.0,
+            _ => item.coefficient.map_or(1.0, |index| payload[index]),
+        };
         crate::scalar::TransformScale::new(alpha, coefficient)
     };
     for item in &waves[0] {
@@ -446,6 +453,37 @@ fn replay_items<D>(
                 put(&mut destination[d], scale(item).apply(read(source[s])))
             }),
             CudaMoveKind::Scatter => unreachable!("scatters are wave 1"),
+            CudaMoveKind::Recouple => {
+                let list = &plan.direct_sources[item.sources.unwrap()];
+                let row = item.coefficient.unwrap();
+                let rank = item.dims.len();
+                let trees = list.offsets.len();
+                let reads: Vec<CudaMoveItem> = (0..trees)
+                    .map(|j| CudaMoveItem {
+                        src_offset: list.offsets[j],
+                        src_strides: list.strides[j * rank..(j + 1) * rank].to_vec(),
+                        ..item.clone()
+                    })
+                    .collect();
+                // One walk per source tree, in the same element order.
+                let mut sums: Vec<(usize, D)> = Vec::new();
+                for (j, read_item) in reads.iter().enumerate() {
+                    let u = D::coefficient_as_data(payload[row + j]);
+                    let mut at = 0;
+                    walk(read_item, &mut |d, s| {
+                        let term = u * read(source[s]);
+                        if j == 0 {
+                            sums.push((d, term));
+                        } else {
+                            sums[at].1 = sums[at].1 + term;
+                        }
+                        at += 1;
+                    });
+                }
+                for (d, sum) in sums {
+                    put(&mut destination[d], scale(item).apply(sum));
+                }
+            }
         }
     }
     for recoupling in &plan.recouplings {
@@ -454,7 +492,9 @@ fn replay_items<D>(
             for e in 0..job.rows {
                 let mut sum = D::zero();
                 for s in 0..job.contracted {
-                    let u = D::coefficient_as_data(matrix[d * job.contracted + s]);
+                    let u = D::coefficient_as_data(
+                        payload[recoupling.matrix_offset + d * job.contracted + s],
+                    );
                     sum = sum + workspace_source[job.lhs_offset + s * job.rows + e] * u;
                 }
                 workspace_destination[job.dst_offset + d * job.rows + e] = sum;
@@ -492,8 +532,11 @@ fn close<D: Copy + Into<num_complex::Complex64>>(got: &[D], want: &[D]) -> bool 
     })
 }
 
-fn items_match_the_host_replay<D>(conjugate: bool, make: fn(f64, f64) -> D)
-where
+fn items_match_the_host_replay<D>(
+    conjugate: bool,
+    make: fn(f64, f64) -> D,
+    route: fn(usize, usize, usize) -> bool,
+) where
     D: crate::RecouplingCoefficientAction<f64>
         + crate::TreeTransformScalar
         + Copy
@@ -537,8 +580,13 @@ where
     )
     .unwrap();
     let task = compiled.task_view().unwrap();
-    let plan = compile_device_plan(task).unwrap();
+    let plan = compile_device_plan(task, route).unwrap();
+    assert_eq!(
+        (plan.direct.len(), plan.recouplings.len()),
+        if route(2, 3, 6) { (0, 1) } else { (1, 0) }
+    );
     let singles = task.single_coefficients().to_vec();
+    let payload = compiled.gathered_coefficients();
     // Packed column-major: blocks 0 and 1 hold 6 elements each.
     let theta_offset = 12;
     let waves = move_waves(
@@ -607,7 +655,7 @@ where
         }
         let mut items = initial.clone();
         replay_items(
-            &waves, &plan, &singles, &matrix, &source, &mut items, one, accumulate,
+            &waves, &plan, &payload, &source, &mut items, one, accumulate,
         );
         assert!(
             close(&items, &host),
@@ -619,16 +667,20 @@ where
 #[test]
 fn move_items_reproduce_the_host_replay() {
     // What: the move-kernel items of a structure (Single, zero-coefficient,
-    // inactive, pack and scatter, θ, conjugation) are the Host replay of the
-    // same structure, overwriting and accumulating. The item walk never
+    // inactive, pack and scatter or in-kernel recoupling, θ, conjugation) are
+    // the Host replay of the same structure, overwriting and accumulating, on
+    // either recoupling route. The item walk never
     // reads the encoded table; `symtn-dense` pins the encoding against the
     // same walk.
-    items_match_the_host_replay::<f64>(false, |re, _| re);
-    for conjugate in [false, true] {
-        items_match_the_host_replay::<num_complex::Complex64>(
-            conjugate,
-            num_complex::Complex64::new,
-        );
+    for route in [BUFFERED, DIRECT] {
+        items_match_the_host_replay::<f64>(false, |re, _| re, route);
+        for conjugate in [false, true] {
+            items_match_the_host_replay::<num_complex::Complex64>(
+                conjugate,
+                num_complex::Complex64::new,
+                route,
+            );
+        }
     }
 }
 
@@ -670,4 +722,237 @@ fn a_theta_list_is_its_own_entry_with_its_own_table_bytes() {
     // payload's charge moves to the remaining holder.
     cache.insert(key(vec![(0, [2, 0])]), Tabled(Arc::new(()), 4), 50);
     assert_eq!(cache.retained_bytes(), 100 + 16 + 50 + 4);
+}
+
+/// Every element access of one Multi block, as
+/// `(destination position, [source position per source tree])`, sorted.
+type Recoupled = Vec<(usize, Vec<usize>)>;
+
+/// Positions of `item`'s elements, walked with an odometer:
+/// `(destination, source)` in the item's element order.
+fn positions(
+    dims: &[usize],
+    dst: (usize, &[usize]),
+    src: (usize, &[usize]),
+) -> Vec<(usize, usize)> {
+    let rank = dims.len();
+    let mut index = vec![0usize; rank];
+    let mut out = Vec::new();
+    for _ in 0..dims.iter().product::<usize>() {
+        let at = |(offset, strides): (usize, &[usize])| {
+            offset + (0..rank).map(|r| index[r] * strides[r]).sum::<usize>()
+        };
+        out.push((at(dst), at(src)));
+        for r in 0..rank {
+            index[r] += 1;
+            if index[r] < dims[r] {
+                break;
+            }
+            index[r] = 0;
+        }
+    }
+    out
+}
+
+/// The buffered lowering's accesses, composed through the workspace column:
+/// scatter `i` writes column position `c` to its destination, pack `j` fills
+/// position `c` from its source.
+fn through_the_column(recoupling: &DeviceRecouplingSpec) -> Recoupled {
+    let n = recoupling.job.rows;
+    let mut column_reads = vec![vec![0usize; recoupling.packs.len()]; n];
+    for (j, pack) in recoupling.packs.iter().enumerate() {
+        let base = recoupling.job.lhs_offset + j * n;
+        let pairs = positions(
+            &pack.dims,
+            (pack.dst_offset, &pack.dst_strides),
+            (pack.src_offset, &pack.src_strides),
+        );
+        for (column, source) in pairs {
+            column_reads[column - base][j] = source;
+        }
+    }
+    let mut out = Vec::new();
+    for (i, scatter) in recoupling.scatters.iter().enumerate() {
+        let base = recoupling.job.dst_offset + i * n;
+        let pairs = positions(
+            &scatter.dims,
+            (scatter.dst_offset, &scatter.dst_strides),
+            (scatter.src_offset, &scatter.src_strides),
+        );
+        for (destination, column) in pairs {
+            out.push((destination, column_reads[column - base].clone()));
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The in-kernel lowering's accesses: each destination tree over the block's
+/// radix, reading every source tree at the same radix index.
+fn in_the_kernel(plan: &DeviceTransformPlan, block: &DeviceDirectSpec) -> Recoupled {
+    let sources = &plan.direct_sources[block.sources];
+    let rank = block.dims.len();
+    let mut out = Vec::new();
+    for (offset, strides) in &block.destinations {
+        let reads: Vec<Vec<(usize, usize)>> = (0..sources.offsets.len())
+            .map(|j| {
+                positions(
+                    &block.dims,
+                    (*offset, strides),
+                    (
+                        sources.offsets[j],
+                        &sources.strides[j * rank..(j + 1) * rank],
+                    ),
+                )
+            })
+            .collect();
+        for (element, &(destination, _)) in reads[0].iter().enumerate() {
+            out.push((
+                destination,
+                reads.iter().map(|tree| tree[element].1).collect(),
+            ));
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn an_in_kernel_recoupling_reads_what_the_buffered_route_packs_and_scatters() {
+    // What: the radix shared by a block's trees reproduces, element for
+    // element, the Host's pack → GEMM → scatter: each destination element
+    // reads, from every source tree, exactly the element the pack put at the
+    // column position its scatter takes. The trees live in blocks of
+    // different padding (as trees of different coupled sectors do), and the
+    // permutation makes the pack and scatter roles fuse differently.
+    let padded = |shape: &[usize], lds: &[usize]| {
+        let mut offset = 0;
+        let blocks = lds
+            .iter()
+            .enumerate()
+            .map(|(index, &ld)| {
+                // Column-major with the leading axis padded to `ld`.
+                let mut strides = vec![1, ld];
+                for r in 2..shape.len() {
+                    strides.push(strides[r - 1] * shape[r - 1]);
+                }
+                let len = strides[shape.len() - 1] * shape[shape.len() - 1];
+                let spec =
+                    BlockSpec::with_key(BlockKey::ordinal(index), shape.to_vec(), strides, offset)
+                        .unwrap();
+                offset += len;
+                spec
+            })
+            .collect();
+        Arc::new(BlockStructure::from_blocks_with_rank(shape.len(), blocks).unwrap())
+    };
+    // [destination shape, source shape, destination leading dimensions,
+    // source leading dimensions, source axes]
+    let cases: [[&[usize]; 5]; 3] = [
+        // 2-D: a transpose between trees of different leading dimensions.
+        [&[2, 3], &[3, 2], &[2, 4], &[3, 5, 4], &[1, 0]],
+        // 3-D: the destination keeps a fused pair the source splits.
+        [&[2, 3, 4], &[4, 2, 3], &[2, 5], &[4, 6, 7], &[1, 2, 0]],
+        // 10-D reversal: nothing fuses, so the radix is wider than the
+        // kernel's specialised ranks and takes its runtime-rank loop.
+        [
+            &[2; 10],
+            &[2; 10],
+            &[2, 3],
+            &[3, 2],
+            &[9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        ],
+    ];
+    for [dst_shape, src_shape, dst_lds, src_lds, axes] in cases {
+        let dst_space = padded(dst_shape, dst_lds);
+        let src_space = padded(src_shape, src_lds);
+        let rows = dst_lds.len();
+        let cols = src_lds.len();
+        let matrix: Vec<f64> = (0..rows * cols).map(|k| k as f64 + 1.0).collect();
+        let compiled = TreeTransformStructure::compile_structures(
+            &dst_space,
+            &src_space,
+            &[
+                TreeTransformBlockSpec::multi((0..rows).collect(), (0..cols).collect(), matrix)
+                    .with_source_axes(axes.to_vec()),
+            ],
+        )
+        .unwrap();
+        let task = compiled.task_view().unwrap();
+        let buffered = compile_device_plan(task, BUFFERED).unwrap();
+        let direct = compile_device_plan(task, DIRECT).unwrap();
+        assert_eq!(
+            direct.direct.len(),
+            1,
+            "{dst_shape:?}: lowered in the kernel"
+        );
+        if dst_shape.len() == 10 {
+            assert!(
+                direct.direct[0].dims.len() >= 9,
+                "the reversal keeps its axes"
+            );
+        }
+        assert_eq!(
+            in_the_kernel(&direct, &direct.direct[0]),
+            through_the_column(&buffered.recouplings[0]),
+            "{dst_shape:?}"
+        );
+    }
+}
+
+#[test]
+fn the_workspace_holds_only_the_buffered_blocks() {
+    // What: a block recoupled in the kernel needs no workspace column, so a
+    // structure's workspace is its buffered blocks' columns, packed from 0,
+    // and nothing when every block is direct.
+    let space = structure(vec![vec![2, 3], vec![2, 3], vec![2, 2], vec![2, 2]]);
+    let compiled = TreeTransformStructure::compile_structures(
+        &space,
+        &space,
+        &[
+            TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![1.0_f64, 2.0, 3.0, 4.0]),
+            TreeTransformBlockSpec::multi(vec![2, 3], vec![2, 3], vec![5.0_f64, 6.0, 7.0, 8.0]),
+        ],
+    )
+    .unwrap();
+    let task = compiled.task_view().unwrap();
+    let mixed = compile_device_plan(task, |_, _, n| n == 6).unwrap();
+    assert_eq!((mixed.direct.len(), mixed.recouplings.len()), (1, 1));
+    assert_eq!(mixed.recouplings[0].job.lhs_offset, 0);
+    assert_eq!(mixed.recouplings[0].job.dst_offset, 0);
+    assert_eq!(
+        (mixed.workspace_source_len, mixed.workspace_destination_len),
+        (12, 12)
+    );
+    let direct = compile_device_plan(task, DIRECT).unwrap();
+    assert_eq!(
+        (
+            direct.workspace_source_len,
+            direct.workspace_destination_len
+        ),
+        (0, 0)
+    );
+    assert!(direct.recouplings.is_empty());
+}
+
+#[test]
+fn a_block_wider_than_the_kernels_radix_is_buffered() {
+    // What: the kernel indexes at most `RECOUPLE_MAX_RANK` axes per element,
+    // so a block whose trees share no narrower radix (a reversal of more
+    // axes than that, which nothing fuses) takes the GEMM route whatever its
+    // price.
+    let rank = RECOUPLE_MAX_RANK + 1;
+    let space = structure(vec![vec![2; rank], vec![2; rank]]);
+    let reversed: Vec<usize> = (0..rank).rev().collect();
+    let compiled = TreeTransformStructure::compile_structures(
+        &space,
+        &space,
+        &[
+            TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![1.0_f64, 2.0, 3.0, 4.0])
+                .with_source_axes(reversed),
+        ],
+    )
+    .unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), DIRECT).unwrap();
+    assert_eq!((plan.direct.len(), plan.recouplings.len()), (0, 1));
 }

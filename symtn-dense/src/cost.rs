@@ -211,3 +211,149 @@ pub fn item_time(place: Place<'_>, serial: Duration, width: usize) -> Duration {
         }
     }
 }
+
+/// The device time model that decides whether one recoupling (Multi) block of
+/// a CUDA tree transform is recoupled inside the move kernel (direct) or
+/// packed, multiplied by a vendor GEMM and scattered (buffered). It has
+/// TensorKit's `use_buffered_transform` form, with device terms in place of
+/// its CPU element-move units.
+///
+/// For a block of `rows` destination trees, `cols` source trees and `n`
+/// elements per tree, in nanoseconds:
+///
+/// ```text
+/// direct   = rows·cols·n · τ_d(W),           W = cols·n·element_bytes
+/// buffered = t_job + (cols + 2·rows)·n · τ_m + rows·cols·n · τ_g
+/// ```
+///
+/// `τ_d` is the kernel's cost per element and source tree: a source load and
+/// a multiply-add, at `tau_direct_cached` while one block's sources (`W`) fit
+/// in `cache_bytes` and at `tau_direct_streamed` beyond, where every
+/// destination tree streams them again. `τ_m` is the cost per element of the
+/// buffered route's packs, scatter and column traffic; `τ_g` the vendor
+/// GEMM's per multiply-add; `t_job` the serial cost of one GEMM submission
+/// with its staging, the rule's only latency term. Zero recoupling entries
+/// are multiplied, not skipped, so the work is `rows·cols`, not `nnz(U)`.
+///
+/// The decision changes only speed and the rounding of the recoupled sum,
+/// never which values are computed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CudaRecoupleCosts {
+    pub t_job_ns: f64,
+    pub tau_direct_cached_ns: f64,
+    pub tau_direct_streamed_ns: f64,
+    pub cache_bytes: f64,
+    pub tau_move_ns: f64,
+    pub tau_gemm_ns: f64,
+}
+
+impl CudaRecoupleCosts {
+    /// Constants for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB from the warm
+    /// wall time of single-block permutes forced onto each route (SU(2) and
+    /// SU(3) blocks of 2 to 33 trees per side and 1 to 331,776 elements per
+    /// tree). On those fixtures the rule's route is within 1.01× of the faster
+    /// one. `t_job_ns` (about 33 µs) is a whole GEMM submission as the
+    /// caller sees it, staging and the second move launch included. The
+    /// direct prices are throughput prices: a launch whose blocks are too
+    /// small to fill the device is bound by one thread's source loop, which
+    /// the blocks of one launch overlap, so it is not priced per block.
+    ///
+    /// Other device classes use these constants until they are measured: the
+    /// choice affects only speed and the order of the recoupled sum.
+    pub const SM80: [Self; 4] = [
+        Self::sm80(33_750.0, 4.777e-3, 7.846e-3, 20.0, 1.059e-2, 7.519e-4),
+        Self::sm80(33_310.0, 6.056e-3, 1.039e-2, 20.0, 1.686e-2, 9.749e-4),
+        Self::sm80(33_920.0, 7.579e-3, 1.158e-2, 20.0, 1.452e-2, 2.009e-3),
+        Self::sm80(34_220.0, 1.007e-2, 1.751e-2, 16.0, 3.651e-2, 1.300e-3),
+    ];
+
+    const fn sm80(
+        t_job_ns: f64,
+        cached: f64,
+        streamed: f64,
+        cache_mib: f64,
+        moved: f64,
+        gemm: f64,
+    ) -> Self {
+        Self {
+            t_job_ns,
+            tau_direct_cached_ns: cached,
+            tau_direct_streamed_ns: streamed,
+            cache_bytes: cache_mib * 1024.0 * 1024.0,
+            tau_move_ns: moved,
+            tau_gemm_ns: gemm,
+        }
+    }
+
+    /// Whether the block is cheaper buffered. A block with one tree on each
+    /// side is a scaled copy and always direct.
+    pub fn buffered(&self, rows: usize, cols: usize, n: usize, element_bytes: usize) -> bool {
+        if rows.saturating_mul(cols) <= 1 {
+            return false;
+        }
+        let (rows, cols, n) = (rows as f64, cols as f64, n as f64);
+        let work = rows * cols * n;
+        let tau = if cols * n * element_bytes as f64 <= self.cache_bytes {
+            self.tau_direct_cached_ns
+        } else {
+            self.tau_direct_streamed_ns
+        };
+        let buffered =
+            self.t_job_ns + (cols + 2.0 * rows) * n * self.tau_move_ns + work * self.tau_gemm_ns;
+        buffered < work * tau
+    }
+}
+
+#[cfg(test)]
+mod recouple_tests {
+    use super::CudaRecoupleCosts;
+
+    /// One nanosecond per direct multiply-add, a 10 ns GEMM submission and
+    /// free buffered traffic: buffered exactly when `rows·cols·n > 10`.
+    const PRICED: CudaRecoupleCosts = CudaRecoupleCosts {
+        t_job_ns: 10.0,
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        tau_gemm_ns: 0.0,
+    };
+
+    #[test]
+    fn a_block_is_buffered_exactly_when_the_gemm_route_is_cheaper() {
+        assert!(!PRICED.buffered(2, 2, 2, 8), "8 ns direct < 10 ns");
+        assert!(PRICED.buffered(2, 2, 3, 8), "12 ns direct > 10 ns");
+        // One tree per side is a scaled copy, never a GEMM.
+        assert!(!PRICED.buffered(1, 1, 1 << 30, 8));
+    }
+
+    #[test]
+    fn sources_beyond_the_cache_price_the_direct_route_as_streamed() {
+        // What: past `cache_bytes` of one block's sources every destination
+        // tree streams them again, so a few-tree block of huge trees turns
+        // buffered although its cached price is direct.
+        let costs = CudaRecoupleCosts {
+            t_job_ns: 1.0e3,
+            tau_direct_cached_ns: 1.0e-3,
+            tau_direct_streamed_ns: 1.0,
+            cache_bytes: 1.0e6,
+            tau_move_ns: 1.0e-3,
+            tau_gemm_ns: 0.0,
+        };
+        // 2 trees of 1e4 f64: 160 kB of sources, 40 ns direct.
+        assert!(!costs.buffered(2, 2, 10_000, 8));
+        // 2 trees of 1e6 f64: 16 MB, streamed: 4e6 ns direct, 1e3 + 6e3 buffered.
+        assert!(costs.buffered(2, 2, 1_000_000, 8));
+    }
+
+    #[test]
+    fn small_trees_stay_direct_on_the_sm80_constants() {
+        // What: the regime the in-kernel route exists for — up to 33 trees
+        // per side of up to 32 elements each, the many-small SU(2) and SU(3)
+        // blocks — is priced below one GEMM submission in every dtype.
+        for (costs, bytes) in CudaRecoupleCosts::SM80.iter().zip([4, 8, 8, 16]) {
+            assert!(!costs.buffered(33, 33, 32, bytes));
+        }
+    }
+}

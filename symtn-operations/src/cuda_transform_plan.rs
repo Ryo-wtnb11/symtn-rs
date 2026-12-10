@@ -1,6 +1,7 @@
 //! Host-side planning for device tree-transform replay: the region triples a
-//! Single block lowers to, the pack → GEMM → scatter lowering of a Multi
-//! (recoupling) block, the move-kernel items both lower to, and the keyed
+//! Single block lowers to, the two lowerings of a Multi (recoupling) block —
+//! recoupled inside the move kernel, or pack → GEMM → scatter — the
+//! move-kernel items they lower to, and the keyed
 //! cache that owns one uploaded coefficient vector and move table per
 //! structure.
 //!
@@ -13,7 +14,9 @@
 use core::any::TypeId;
 use std::sync::Weak;
 
-use symtn_dense::{CudaMoveItem, CudaMoveKind, DenseGemmBatchJob};
+use symtn_dense::{
+    CudaMoveItem, CudaMoveKind, CudaRecoupleSources, DenseGemmBatchJob, RECOUPLE_MAX_RANK,
+};
 
 use crate::task_view::TreeTransformTaskView;
 use crate::{OperationError, TreeTransformBlock};
@@ -70,15 +73,42 @@ pub(crate) struct DeviceRecouplingSpec {
     pub(crate) matrix_offset: usize,
 }
 
+/// One Multi block recoupled inside the move kernel: every destination tree
+/// is one item, `α′·Σ_j U[i, j]·x_j` over the block's source trees.
+///
+/// Every tree of the block indexes one compact workspace column the same way
+/// (the Host's GEMM combines column positions across trees), so `dims` is one
+/// mixed radix over that column, the common refinement of every tree's baked
+/// pack or scatter role, and each tree keeps its own strides over it: trees
+/// of one block live in different coupled blocks, whose strides differ.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct DeviceDirectSpec {
+    pub(crate) dims: Vec<usize>,
+    /// `(offset, strides)` of each destination tree, row `i` of `U`.
+    pub(crate) destinations: Vec<(usize, Vec<usize>)>,
+    /// This block's source trees in `DeviceTransformPlan::direct_sources`.
+    pub(crate) sources: usize,
+    /// Where row 0 of the block's row-major `U[dst][src]` starts in the
+    /// structure's coefficient payload.
+    pub(crate) matrix_offset: usize,
+}
+
 /// The device lowering of one completed structure: its Single blocks, its Multi
 /// blocks, and — for the Overwrite destination mode — its inactive destination
 /// layouts.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct DeviceTransformPlan {
     pub(crate) moves: Vec<DeviceMoveSpec>,
+    /// Multi blocks recoupled inside the move kernel.
+    pub(crate) direct: Vec<DeviceDirectSpec>,
+    /// The source trees of each `direct` block, by its `sources` index.
+    pub(crate) direct_sources: Vec<CudaRecoupleSources>,
+    /// Multi blocks recoupled by a GEMM, their workspace columns packed in
+    /// order from offset 0.
     pub(crate) recouplings: Vec<DeviceRecouplingSpec>,
     pub(crate) zeros: Vec<DeviceRegionSpec>,
-    /// Workspace elements the packs write and the GEMMs read.
+    /// Workspace elements the packs write and the GEMMs read: the buffered
+    /// blocks' columns only.
     pub(crate) workspace_source_len: usize,
     /// Workspace elements the GEMMs write and the scatters read.
     pub(crate) workspace_destination_len: usize,
@@ -106,9 +136,14 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 }
 
 /// Lowers every Single block of `task` to a device region move and every Multi
-/// block to the host's pack → `Uᵀ` → scatter sequence, skipping the
+/// block either to in-kernel recoupling or, when `buffered(rows, cols, n)`
+/// prices it cheaper (`rows` destination and `cols` source trees of `n`
+/// elements), to the host's pack → `Uᵀ` → scatter sequence, skipping the
 /// zero-extent ones, plus every inactive destination layout to a region the
-/// Overwrite destination mode fills with zeros.
+/// Overwrite destination mode fills with zeros. A block is buffered whatever
+/// the price when its trees' baked roles share no divisor chain of the
+/// workspace column (so no one radix indexes every tree), or when that radix
+/// needs more than `RECOUPLE_MAX_RANK` axes.
 ///
 /// Both modes share one plan: the Accumulate mode simply does not execute the
 /// zero fills, exactly as host replay returns before touching inactive layouts
@@ -124,6 +159,7 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 /// kernels do rather than a device-local re-derivation.
 pub(crate) fn compile_device_plan<C: Copy>(
     task: TreeTransformTaskView<'_, C>,
+    buffered: impl Fn(usize, usize, usize) -> bool,
 ) -> Result<DeviceTransformPlan, OperationError> {
     let layouts = task.layouts();
     let mut moves = Vec::new();
@@ -159,7 +195,11 @@ pub(crate) fn compile_device_plan<C: Copy>(
     }
 
     let recoupling_plan = task.recoupling_plan();
-    let mut recouplings = Vec::with_capacity(recoupling_plan.jobs().len());
+    let mut recouplings = Vec::new();
+    let mut direct = Vec::new();
+    let mut direct_sources = Vec::new();
+    // The buffered blocks' workspace, packed in plan order.
+    let (mut source_len, mut destination_len) = (0usize, 0usize);
     for (block_index, job) in recoupling_plan.entries() {
         let block = task
             .blocks()
@@ -196,6 +236,43 @@ pub(crate) fn compile_device_plan<C: Copy>(
                 actual: task.coefficient_len(),
             });
         }
+        if element_count == 0 {
+            continue;
+        }
+        if !buffered(dst_count, src_count, element_count) {
+            let trees = (dst_layout_start..dst_layout_start + dst_count)
+                .chain(src_layout_start..src_layout_start + src_count);
+            if let Some((dims, mut placed)) = common_radix(task, trees, dst_count, element_count)? {
+                let sources = placed.split_off(dst_count);
+                direct_sources.push(CudaRecoupleSources {
+                    offsets: sources.iter().map(|(offset, _)| *offset).collect(),
+                    strides: sources
+                        .into_iter()
+                        .flat_map(|(_, strides)| strides)
+                        .collect(),
+                });
+                direct.push(DeviceDirectSpec {
+                    dims,
+                    destinations: placed,
+                    sources: direct_sources.len() - 1,
+                    matrix_offset: coefficient_start,
+                });
+                continue;
+            }
+        }
+        let job = DenseGemmBatchJob {
+            lhs_offset: source_len,
+            dst_offset: destination_len,
+            ..*job
+        };
+        let grow = |len: usize, count: usize| {
+            element_count
+                .checked_mul(count)
+                .and_then(|columns| len.checked_add(columns))
+                .ok_or(OperationError::ElementCountOverflow)
+        };
+        source_len = grow(source_len, src_count)?;
+        destination_len = grow(destination_len, dst_count)?;
         let mut packs = Vec::with_capacity(src_count);
         for src_index in 0..src_count {
             let entry = src_layout_start + src_index;
@@ -221,7 +298,7 @@ pub(crate) fn compile_device_plan<C: Copy>(
         recouplings.push(DeviceRecouplingSpec {
             packs,
             scatters,
-            job: *job,
+            job,
             matrix_offset: coefficient_start,
         });
     }
@@ -252,13 +329,139 @@ pub(crate) fn compile_device_plan<C: Copy>(
 
     Ok(DeviceTransformPlan {
         moves,
+        direct,
+        direct_sources,
         recouplings,
         zeros,
-        workspace_source_len: recoupling_plan.source_len(),
-        workspace_destination_len: recoupling_plan.destination_len(),
+        workspace_source_len: source_len,
+        workspace_destination_len: destination_len,
         max_zero_len,
     })
 }
+
+/// The trees `entries` of one Multi block (its `destinations` destination
+/// trees first, then its source trees) over one radix of their shared
+/// `n`-element workspace column: the radix `dims`, and each tree's
+/// `(offset, strides)` over it. The first destination tree's fastest axis
+/// leads, so a warp's writes coalesce.
+///
+/// Each tree's baked role (a scatter's source side, a pack's destination
+/// side) addresses the compact column with fused axes; each fused axis is a
+/// run of the column's own axes, so the column strides at which any role's
+/// axes begin and end all lie on one chain of divisors of `n`, and the chain
+/// refines every role at once. `None` when that does not hold or the radix
+/// is wider than the kernel indexes; the block is then buffered.
+fn common_radix<C: Copy>(
+    task: TreeTransformTaskView<'_, C>,
+    entries: impl Iterator<Item = usize>,
+    destinations: usize,
+    n: usize,
+) -> Result<Option<RadixTrees>, OperationError> {
+    let layouts = task.layouts();
+    // Per tree: its offset and its axes in increasing column stride.
+    let mut trees: Vec<(usize, Vec<ColumnAxis>)> = Vec::new();
+    let mut bounds = vec![1usize, n];
+    for (index, entry) in entries.enumerate() {
+        let baked = layouts.role(entry).map_err(|_| {
+            unsupported("device tree transform requires a baked fused layout per recoupling column")
+        })?;
+        let what = "device replay requires non-negative strides";
+        let (memory, column) = if index < destinations {
+            (
+                non_negative(baked.dst_strides, what)?,
+                non_negative(baked.src_strides, what)?,
+            )
+        } else {
+            (
+                non_negative(baked.src_strides, what)?,
+                non_negative(baked.dst_strides, what)?,
+            )
+        };
+        let mut axes: Vec<ColumnAxis> = (0..baked.dims.len())
+            .filter(|&r| baked.dims[r] > 1)
+            .map(|r| (column[r], baked.dims[r], memory[r]))
+            .collect();
+        axes.sort_unstable();
+        let mut expect = 1usize;
+        for &(stride, extent, _) in &axes {
+            if stride != expect {
+                return Ok(None);
+            }
+            expect = expect
+                .checked_mul(extent)
+                .ok_or(OperationError::ElementCountOverflow)?;
+            bounds.push(stride);
+        }
+        if expect != n {
+            return Ok(None);
+        }
+        trees.push((offset_to_usize(layouts.entry(entry).offset)?, axes));
+    }
+    bounds.sort_unstable();
+    bounds.dedup();
+    if bounds.windows(2).any(|pair| pair[1] % pair[0] != 0) {
+        return Ok(None);
+    }
+    // The refined axes `[bounds[m], bounds[m + 1])` of the column, and each
+    // tree's memory stride along them.
+    let refined = bounds.len() - 1;
+    let dims: Vec<usize> = bounds.windows(2).map(|pair| pair[1] / pair[0]).collect();
+    // Each refined axis lies inside the tree's axis starting at or below it;
+    // a compact role starts at column stride 1, so one always does.
+    let strides: Option<Vec<Vec<usize>>> = trees
+        .iter()
+        .map(|(_, axes)| {
+            (0..refined)
+                .map(|m| {
+                    let at = bounds[m];
+                    let &(start, _, memory) =
+                        axes.iter().rev().find(|(start, _, _)| *start <= at)?;
+                    memory.checked_mul(at / start)
+                })
+                .collect()
+        })
+        .collect();
+    let Some(strides) = strides else {
+        return Ok(None);
+    };
+    // Destination-fastest first, then fuse neighbours every tree steps
+    // through contiguously.
+    let mut order: Vec<usize> = (0..refined).collect();
+    if let Some(first) = strides.first() {
+        order.sort_by_key(|&m| first[m]);
+    }
+    let mut kept: Vec<usize> = Vec::with_capacity(refined);
+    let mut fused_dims: Vec<usize> = Vec::with_capacity(refined);
+    for &m in &order {
+        if let (Some(&last), Some(extent)) = (kept.last(), fused_dims.last_mut()) {
+            if strides
+                .iter()
+                .all(|tree| tree[last].checked_mul(*extent) == Some(tree[m]))
+            {
+                *extent *= dims[m];
+                continue;
+            }
+        }
+        kept.push(m);
+        fused_dims.push(dims[m]);
+    }
+    if kept.len() > RECOUPLE_MAX_RANK {
+        return Ok(None);
+    }
+    let placed = trees
+        .iter()
+        .zip(&strides)
+        .map(|((offset, _), tree)| (*offset, kept.iter().map(|&m| tree[m]).collect()))
+        .collect();
+    Ok(Some((fused_dims, placed)))
+}
+
+/// One axis of a tree's role: (column stride, extent, memory stride).
+type ColumnAxis = (usize, usize, usize);
+
+/// A radix over a block's workspace column and every tree's
+/// `(offset, strides)` over it.
+type RadixTrees = (Vec<usize>, Vec<(usize, Vec<usize>)>);
 
 /// Which side of a pack/scatter move the compact workspace column is on.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -325,16 +528,19 @@ pub(crate) enum SingleCoefficient {
     Scaled,
 }
 
-/// The move-kernel items of `plan`, in two waves: every Single move, zero
-/// fill and recoupling pack first, then every recoupling scatter, which must
-/// wait for the recoupling GEMMs between the waves.
+/// The move-kernel items of `plan`, in two waves: every in-kernel
+/// recoupling (first: each element reads every source tree of its block, the
+/// heaviest work of the launch), Single move, zero fill and recoupling pack,
+/// then every recoupling scatter, which must wait for the recoupling GEMMs
+/// between the waves. Recouple items index `plan.direct_sources`.
 ///
 /// `single` classifies a Single block's coefficient (by its payload index)
 /// in the payload dtype; `theta` gives the real-lane bits of θ for the
 /// destination block at an offset, if the caller scales it. Packs copy
 /// unscaled, as the Host packs; scatters carry the caller scale and θ, as
-/// the Host scatters; the storage conjugation rides the source read of
-/// every Single move and pack, never a scatter (the pack already applied it).
+/// the Host scatters, and so do in-kernel recouplings; the storage
+/// conjugation rides the source read of every Single move, pack and
+/// in-kernel recoupling, never a scatter (the pack already applied it).
 pub(crate) fn move_waves(
     plan: &DeviceTransformPlan,
     conjugate: bool,
@@ -351,8 +557,31 @@ pub(crate) fn move_waves(
         coefficient,
         theta_bits,
         conjugate,
+        sources: None,
     };
-    let mut first = Vec::with_capacity(plan.moves.len() + plan.zeros.len());
+    let rows: usize = plan
+        .direct
+        .iter()
+        .map(|block| block.destinations.len())
+        .sum();
+    let mut first = Vec::with_capacity(rows + plan.moves.len() + plan.zeros.len());
+    for block in &plan.direct {
+        let cols = plan.direct_sources[block.sources].offsets.len();
+        for (row, (offset, strides)) in block.destinations.iter().enumerate() {
+            first.push(CudaMoveItem {
+                kind: CudaMoveKind::Recouple,
+                dims: block.dims.clone(),
+                dst_strides: strides.clone(),
+                src_strides: Vec::new(),
+                dst_offset: *offset,
+                src_offset: 0,
+                coefficient: Some(block.matrix_offset + row * cols),
+                theta_bits: theta(*offset),
+                conjugate,
+                sources: Some(block.sources),
+            });
+        }
+    }
     for spec in &plan.moves {
         let class = spec.coefficient.map_or(SingleCoefficient::Unit, &single);
         first.push(match class {
@@ -384,6 +613,7 @@ pub(crate) fn move_waves(
             coefficient: None,
             theta_bits: None,
             conjugate: false,
+            sources: None,
         });
     }
     let mut second = Vec::new();

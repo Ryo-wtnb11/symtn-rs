@@ -27,6 +27,25 @@ impl<'a> core::clone::Clone for symtn_dense::cost::Place<'a>
 pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a>
 impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
 impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
+pub struct symtn_dense::cost::CudaRecoupleCosts
+pub symtn_dense::cost::CudaRecoupleCosts::cache_bytes: f64
+pub symtn_dense::cost::CudaRecoupleCosts::t_job_ns: f64
+pub symtn_dense::cost::CudaRecoupleCosts::tau_direct_cached_ns: f64
+pub symtn_dense::cost::CudaRecoupleCosts::tau_direct_streamed_ns: f64
+pub symtn_dense::cost::CudaRecoupleCosts::tau_gemm_ns: f64
+pub symtn_dense::cost::CudaRecoupleCosts::tau_move_ns: f64
+impl symtn_dense::cost::CudaRecoupleCosts
+pub const symtn_dense::cost::CudaRecoupleCosts::SM80: [Self; 4]
+pub fn symtn_dense::cost::CudaRecoupleCosts::buffered(&self, usize, usize, usize, usize) -> bool
+impl core::clone::Clone for symtn_dense::cost::CudaRecoupleCosts
+pub fn symtn_dense::cost::CudaRecoupleCosts::clone(&self) -> symtn_dense::cost::CudaRecoupleCosts
+impl core::clone::TrivialClone for symtn_dense::cost::CudaRecoupleCosts
+impl core::cmp::PartialEq for symtn_dense::cost::CudaRecoupleCosts
+pub fn symtn_dense::cost::CudaRecoupleCosts::eq(&self, &symtn_dense::cost::CudaRecoupleCosts) -> bool
+impl core::fmt::Debug for symtn_dense::cost::CudaRecoupleCosts
+pub fn symtn_dense::cost::CudaRecoupleCosts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::cost::CudaRecoupleCosts
+impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaRecoupleCosts
 pub const symtn_dense::cost::STAGES: usize
 pub trait symtn_dense::cost::CostModel
 pub type symtn_dense::cost::CostModel::Time: core::marker::Copy + core::cmp::PartialOrd
@@ -120,6 +139,7 @@ pub type symtn_dense::lanes::Outcome<E> = core::result::Result<(), (usize, E)>
 pub enum symtn_dense::CudaMoveKind
 pub symtn_dense::CudaMoveKind::Move = 0
 pub symtn_dense::CudaMoveKind::Pack = 2
+pub symtn_dense::CudaMoveKind::Recouple = 4
 pub symtn_dense::CudaMoveKind::Scatter = 3
 pub symtn_dense::CudaMoveKind::Zero = 1
 impl core::clone::Clone for symtn_dense::CudaMoveKind
@@ -459,6 +479,7 @@ pub symtn_dense::CudaMoveItem::dims: alloc::vec::Vec<usize>
 pub symtn_dense::CudaMoveItem::dst_offset: usize
 pub symtn_dense::CudaMoveItem::dst_strides: alloc::vec::Vec<usize>
 pub symtn_dense::CudaMoveItem::kind: symtn_dense::CudaMoveKind
+pub symtn_dense::CudaMoveItem::sources: core::option::Option<usize>
 pub symtn_dense::CudaMoveItem::src_offset: usize
 pub symtn_dense::CudaMoveItem::src_strides: alloc::vec::Vec<usize>
 pub symtn_dense::CudaMoveItem::theta_bits: core::option::Option<u64>
@@ -481,7 +502,7 @@ pub fn symtn_dense::CudaMoveTable::upload(&symtn_dense::CudaDenseContext<'_>, &s
 pub struct symtn_dense::CudaMoveTableHost
 impl symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::bounds(&self) -> symtn_dense::CudaMoveBounds
-pub fn symtn_dense::CudaMoveTableHost::build([&[symtn_dense::CudaMoveItem]; 2]) -> core::result::Result<Self, symtn_dense::CudaMoveTableError>
+pub fn symtn_dense::CudaMoveTableHost::build([&[symtn_dense::CudaMoveItem]; 2], &[symtn_dense::CudaRecoupleSources]) -> core::result::Result<Self, symtn_dense::CudaMoveTableError>
 pub fn symtn_dense::CudaMoveTableHost::is_empty(&self) -> bool
 pub fn symtn_dense::CudaMoveTableHost::words(&self) -> &[i64]
 impl core::clone::Clone for symtn_dense::CudaMoveTableHost
@@ -491,6 +512,20 @@ pub fn symtn_dense::CudaMoveTableHost::eq(&self, &symtn_dense::CudaMoveTableHost
 impl core::fmt::Debug for symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveTableHost
+pub struct symtn_dense::CudaRecoupleSources
+pub symtn_dense::CudaRecoupleSources::offsets: alloc::vec::Vec<usize>
+pub symtn_dense::CudaRecoupleSources::strides: alloc::vec::Vec<usize>
+impl core::clone::Clone for symtn_dense::CudaRecoupleSources
+pub fn symtn_dense::CudaRecoupleSources::clone(&self) -> symtn_dense::CudaRecoupleSources
+impl core::cmp::Eq for symtn_dense::CudaRecoupleSources
+pub fn symtn_dense::CudaRecoupleSources::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaRecoupleSources
+pub fn symtn_dense::CudaRecoupleSources::eq(&self, &symtn_dense::CudaRecoupleSources) -> bool
+impl core::default::Default for symtn_dense::CudaRecoupleSources
+pub fn symtn_dense::CudaRecoupleSources::default() -> symtn_dense::CudaRecoupleSources
+impl core::fmt::Debug for symtn_dense::CudaRecoupleSources
+pub fn symtn_dense::CudaRecoupleSources::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::CudaRecoupleSources
 pub struct symtn_dense::CudaRegion
 impl symtn_dense::CudaRegion
 pub fn symtn_dense::CudaRegion::assign(&mut self, &[usize], impl core::iter::traits::collect::IntoIterator<Item = usize>, usize) -> core::result::Result<(), symtn_dense::DenseError>
@@ -647,6 +682,7 @@ pub fn symtn_dense::FactorDest<'a>::with_gauge(self, symtn_dense::FactorGauge) -
 impl<'a> core::fmt::Debug for symtn_dense::FactorDest<'a>
 pub fn symtn_dense::FactorDest<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const symtn_dense::EIGH_EIGENVALUE_CHECK: &str
+pub const symtn_dense::RECOUPLE_MAX_RANK: usize
 pub trait symtn_dense::CudaRealScalar: tenferro_tensor::types::TensorScalar + symtn_dense::cuda_adapter::cuda_scalar_sealed::Sealed
 pub const symtn_dense::CudaRealScalar::EPSILON: f64
 pub const symtn_dense::CudaRealScalar::MAX_EXP: i32

@@ -253,6 +253,68 @@ fn device_checked_su3_transforms_match_the_host() {
     transforms::<num_complex::Complex32>(cpu, cuda, "SU(3) c32");
 }
 
+/// Trees of the largest fusion block of `t`: the subblocks sharing their
+/// uncoupled sectors, which one recoupling matrix mixes.
+fn largest_fusion_block<D: Payload>(t: &Host<D>) -> usize {
+    let mut blocks = std::collections::HashMap::<String, usize>::new();
+    for index in 0..t.subblock_count() {
+        let trees = t.subblock_fusion_trees(index).unwrap();
+        let key = format!(
+            "{:?}|{:?}",
+            trees.codomain_uncoupled(),
+            trees.domain_uncoupled()
+        );
+        *blocks.entry(key).or_default() += 1;
+    }
+    blocks.into_values().max().unwrap_or(0)
+}
+
+fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, what: &str) {
+    // `{8, 27}` legs: `27 ⊗ 27` holds 13 irreps with multiplicities up to 3,
+    // so the fusion block of four 27s has Σ N_c² = 33 trees per side, and the
+    // octet's `8 ⊗ 8 → 8` twice gives μ = 2 vertices.
+    let v = GradedSpace::try_new(rule(), [(su_irrep(&[1, 1]), 1), (su_irrep(&[2, 2]), 1)]).unwrap();
+    let runtime = Runtime::new();
+    let t = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &v], 5).unwrap();
+    assert_has_second_vertex(&t, what);
+    assert_eq!(largest_fusion_block(&t), 33, "{what}: the 27⁴ fusion block");
+    let terms = t.dense_data().unwrap().len();
+    let host = t.permute(cpu, &[0, 2], &[1, 3]).unwrap();
+    // Blocks of more than 100 trees² are buffered on the mixed route: the
+    // 33-tree block beside the octet's smaller ones in the kernel.
+    let mut all_buffered = None;
+    for (route, costs) in crate::common::recoupling_routes(100.0) {
+        let cuda = &mut crate::common::routed_cuda_engine(costs);
+        let device = t.to_cuda(cuda).unwrap();
+        let before = cuda_transfer_stats().gemm_calls;
+        let got = on_device(what, || device.permute(cuda, &[0, 2], &[1, 3]).unwrap());
+        let gemms = cuda_transfer_stats().gemm_calls - before;
+        crate::common::assert_recoupling_route(what, route, gemms, all_buffered);
+        if route == "all buffered" {
+            all_buffered = Some(gemms);
+        }
+        assert_same(
+            &format!("{what}, {route}: permute"),
+            &download(cuda, &got),
+            &host,
+            terms,
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_checked_su3_recoupling_matches_the_host_on_every_route() {
+    // What: recoupling blocks of up to 33 trees with μ = 2 vertices,
+    // recoupled in the kernel, through the GEMM route, and both in one
+    // replay, match the Host in every dtype.
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    recoupling_routes::<f64>(cpu, "SU(3) {8, 27} f64");
+    recoupling_routes::<Complex64>(cpu, "SU(3) {8, 27} c64");
+    recoupling_routes::<f32>(cpu, "SU(3) {8, 27} f32");
+    recoupling_routes::<num_complex::Complex32>(cpu, "SU(3) {8, 27} c32");
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_checked_su3_operations_refuse_a_cpu_engine() {
