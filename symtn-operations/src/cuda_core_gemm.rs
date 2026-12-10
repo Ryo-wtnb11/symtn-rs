@@ -446,9 +446,18 @@ impl CudaCoreGemmTables {
         self.entries.len()
     }
 
-    /// [`PreparedCoreGemm::execute`] with the state this cache holds for
-    /// `plan`'s content, `D` and the context's engine, prepared (and its table
-    /// uploaded) on the first call and reused by every later one.
+    /// `dst = α·coef·op(lhs)·op(rhs) + β·dst` over every block a job of
+    /// `plan` writes, for each of `members` members (`None`: one), on the
+    /// context's stream: one grouped launch for the grouped jobs, then one
+    /// cuBLAS GEMM per individual job in plan order. `β = 0` never reads the
+    /// destination; `α = 0` writes `β·dst` without reading the operands.
+    /// Blocks no job writes are the caller's. Every check (operand lengths
+    /// against every job's extent at every member, identity ops for members)
+    /// runs before the first submission.
+    ///
+    /// The state is the one this cache holds for `plan`'s content, `D` and
+    /// the context's engine: prepared (and its table uploaded) on the first
+    /// call and reused by every later one.
     #[allow(clippy::too_many_arguments)]
     pub fn execute<D, C>(
         &mut self,
