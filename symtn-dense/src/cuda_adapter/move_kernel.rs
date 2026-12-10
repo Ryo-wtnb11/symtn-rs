@@ -6,7 +6,8 @@
 //!
 //! This is the one place in symtn that launches a kernel of its own. Its
 //! `unsafe` code is confined to four places — the module load (`load`), the
-//! unload (`MoveKernelModule`'s `Drop`), the `Send`/`Sync` impls of the module
+//! unload (`MoveKernelModule`'s `Drop`, inside the shared context release of
+//! `raw_session`), the `Send`/`Sync` impls of the module
 //! handle, and the launch (`launch`) — each documented with the invariant
 //! that makes it sound. cudarc is reached only
 //! through tenferro's re-export (`tenferro_gpu::cuda::cudarc`), so it is always
@@ -17,9 +18,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tenferro_gpu::cuda::cudarc::driver::{result as driver, sys};
 use tenferro_gpu::cuda::cudarc::nvrtc::{compile_ptx_with_opts, CompileOptions};
-use tenferro_gpu::cuda::raw::Session;
 use tenferro_gpu::cuda::CudaComputeCapability;
 
+use super::raw_session::{self, in_session, RetainedContext, TfResult};
 use super::*;
 use crate::cuda_move_table::{
     CudaMoveBounds, CudaMoveTableHost, CudaMoveWave, MOVE_ENTRY, RECOUPLE_ENTRY,
@@ -44,10 +45,8 @@ const ENTRIES: [[&str; 4]; 2] = [
     ],
 ];
 
-type TfResult<T> = Result<T, tenferro_tensor::Error>;
-
 fn runtime_error(message: String) -> tenferro_tensor::Error {
-    tenferro_tensor::Error::runtime_state(OP, message)
+    raw_session::runtime_error(OP, message)
 }
 
 /// The kernel's PTX per architecture, compiled once per process.
@@ -93,8 +92,7 @@ fn ptx(capability: CudaComputeCapability) -> TfResult<Arc<CString>> {
 /// or [`CudaDenseContext::warm_up`], unloaded when the engine clears its
 /// vendor resources or is dropped.
 struct MoveKernelModule {
-    context: sys::CUcontext,
-    device: sys::CUdevice,
+    context: RetainedContext,
     module: sys::CUmodule,
     functions: [[sys::CUfunction; 4]; 2],
 }
@@ -112,32 +110,15 @@ unsafe impl Sync for MoveKernelModule {}
 impl Drop for MoveKernelModule {
     #[allow(unsafe_code)]
     fn drop(&mut self) {
-        // SAFETY: `context` is the primary context this value retained (and
-        // releases here, once), so it is live; `module` is null or was loaded
-        // into `context` and is unloaded once. Launches of this module may
-        // still be in flight on the engine's stream (launches are
-        // asynchronous and `clear_vendor_resources` does not synchronize),
-        // so the context is synchronized before the unload: no kernel of the
-        // module runs when its code is released. The previous binding is
-        // restored, as t4a's `ContextHolder::drop` does.
-        unsafe {
-            let previous = driver::ctx::get_current().ok().flatten();
-            let _ = driver::ctx::set_current(self.context);
-            if !self.module.is_null() {
-                let _ = driver::ctx::synchronize();
-                let _ = driver::module::unload(self.module);
+        let module = self.module;
+        self.context.release(|| {
+            if !module.is_null() {
+                // SAFETY: `module` was loaded into the retained context, which
+                // `release` has made current and synchronized, and is
+                // unloaded once.
+                let _ = unsafe { driver::module::unload(module) };
             }
-            let _ = driver::primary_ctx::release(self.device);
-            match previous {
-                Some(previous) if previous == self.context => {}
-                Some(previous) => {
-                    let _ = driver::ctx::set_current(previous);
-                }
-                None => {
-                    let _ = driver::ctx::set_current(std::ptr::null_mut());
-                }
-            }
-        }
+        });
     }
 }
 
@@ -146,30 +127,11 @@ impl Drop for MoveKernelModule {
 #[allow(unsafe_code)]
 fn load(capability: CudaComputeCapability) -> TfResult<MoveKernelModule> {
     let image = ptx(capability)?;
-    let current = driver::ctx::get_current()
-        .map_err(|error| runtime_error(format!("cuCtxGetCurrent: {error}")))?
-        .ok_or_else(|| runtime_error("no current context inside the raw scope".into()))?;
-    let mut device: sys::CUdevice = 0;
-    // SAFETY: writes one `CUdevice` through a valid pointer; a context is current.
-    let status = unsafe { sys::cuCtxGetDevice(&mut device) };
-    if status != sys::CUresult::CUDA_SUCCESS {
-        return Err(runtime_error(format!("cuCtxGetDevice: {status:?}")));
-    }
-    // SAFETY: `device` is the current context's device. The retain is
-    // released by `MoveKernelModule::drop`, which owns it from here on.
-    let context = unsafe { driver::primary_ctx::retain(device) }
-        .map_err(|error| runtime_error(format!("cuDevicePrimaryCtxRetain: {error}")))?;
     let mut module = MoveKernelModule {
-        context,
-        device,
+        context: RetainedContext::retain_current(OP)?,
         module: std::ptr::null_mut(),
         functions: [[std::ptr::null_mut(); 4]; 2],
     };
-    if context != current {
-        return Err(runtime_error(
-            "the raw scope's context is not the device's primary context".into(),
-        ));
-    }
     // SAFETY: `image` is a NUL-terminated PTX string; the context is current.
     module.module = unsafe { driver::module::load_data(image.as_ptr().cast()) }
         .map_err(|error| runtime_error(format!("cuModuleLoadData: {error}")))?;
@@ -193,21 +155,9 @@ fn capability(ctx: &CudaDenseContext) -> CudaComputeCapability {
 /// so the first transform does not pay it. Idempotent per engine.
 pub(super) fn ensure_loaded(ctx: &mut CudaDenseContext) -> Result<(), DenseError> {
     let capability = capability(ctx);
-    in_session(ctx, |session| {
+    in_session(ctx, OP, |session| {
         session.resource(|| load(capability)).map(drop)
     })
-}
-
-fn in_session<R>(
-    ctx: &mut CudaDenseContext,
-    f: impl FnOnce(&mut Session<'_>) -> TfResult<R>,
-) -> Result<R, DenseError> {
-    with_cuda_engine(&mut *ctx.backend, |engine| engine.with_raw(OP, f))
-        .ok_or_else(|| DenseError::Unsupported {
-            op: OP,
-            message: "the move kernel needs the caller's CUDA engine".to_string(),
-        })?
-        .map_err(|error| cuda_error(OP, error))
 }
 
 /// A [`CudaMoveTableHost`] uploaded to one engine: an `I64` device tensor and
@@ -362,7 +312,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
     fn typed<D: CudaScalar>(storage: &CudaDenseStorage) -> TfResult<&TypedTensor<D>> {
         D::typed(&storage.tensor).ok_or_else(|| runtime_error("payload dtype".into()))
     }
-    in_session(ctx, |session| {
+    in_session(ctx, OP, |session| {
         let module = session.resource(|| load(capability))?;
         let address = |storage: Option<&CudaDenseStorage>| -> TfResult<u64> {
             Ok(match storage {

@@ -459,6 +459,106 @@ fn every_split_matches_the_host_at_every_dtype() {
     check_splits(engine, cuda, fixture);
 }
 
+/// The device GEMM's epilogue per coupled sector against the Host
+/// `contract_into` of the same call: a complex `beta` over a filled
+/// destination, `alpha = 0` (no operand read, `beta · out` everywhere), and
+/// `beta = 0` over a NaN destination (never read), on core operands and on
+/// a lazy-adjoint operand (the GEMM's conjugate-transpose op), at every
+/// dtype. SU(3) and the multiplicity groups take the same grid in
+/// `typed_cuda_checked_generic.rs`.
+fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
+    engine: &mut dyn symtn::typed::Engine,
+    cuda: &mut dyn symtn::typed::Engine,
+    case: Case<R, D>,
+    symmetry: &str,
+) {
+    let spec = case.spec();
+    let host = case.host(engine);
+    // The fill is chosen so that no row cancels to zero in a real dtype
+    // (`0.75 + 0.5 · -1.25 ≠ 0`); the non-vacuity guard below would flag one.
+    let filled = host.scale(engine, D::entry(-1.25, 0.75)).unwrap();
+    let poisoned = poisoned_destination(engine, &case);
+    let (lhs, rhs) = (
+        case.lhs.to_cuda(cuda).unwrap(),
+        case.rhs.to_cuda(cuda).unwrap(),
+    );
+    for (label, alpha, beta, start) in [
+        (
+            "complex beta",
+            D::entry(0.75, -0.25),
+            D::entry(0.5, 1.25),
+            &filled,
+        ),
+        ("alpha 0", D::entry(0.0, 0.0), D::entry(-2.0, 0.5), &filled),
+        (
+            "beta 0, NaN destination",
+            D::entry(1.25, 0.5),
+            D::entry(0.0, 0.0),
+            &poisoned,
+        ),
+    ] {
+        let what = format!("{symmetry} {} {} {label}", case.name, D::NAME);
+        let mut expected = start.scale(engine, D::entry(1.0, 0.0)).unwrap();
+        case.lhs
+            .contract_into(
+                engine,
+                &case.rhs,
+                &spec,
+                Dest::scaled(&mut expected, alpha, beta),
+            )
+            .unwrap();
+        let mut destination = start.to_cuda(cuda).unwrap();
+        lhs.contract_into(
+            cuda,
+            &rhs,
+            &spec,
+            Dest::scaled(&mut destination, alpha, beta),
+        )
+        .unwrap();
+        numerics::assert_nonzero_slices_close(
+            &what,
+            destination.to_host(cuda).unwrap().dense_data().unwrap(),
+            expected.dense_data().unwrap(),
+            case.terms(),
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn scaled_contract_into_matches_the_host_on_core_and_adjoint_operands_at_every_dtype() {
+    let cuda = &mut crate::common::cuda_engine();
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let _serial = crate::counting_alloc::serial();
+    fn at<D: DevicePayload>(
+        engine: &mut dyn symtn::typed::Engine,
+        cuda: &mut dyn symtn::typed::Engine,
+    ) {
+        let runtime = Runtime::new();
+        for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &u1_non_self_dual()) {
+            check_scaled_into(engine, cuda, case, "U(1)");
+        }
+        for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &fermion_u1()) {
+            check_scaled_into(engine, cuda, case, "fZ2xU(1)");
+        }
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &fermion_u1()) {
+            check_scaled_into(engine, cuda, case, "fZ2xU(1)");
+        }
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &u1_non_self_dual()) {
+            check_scaled_into(engine, cuda, case, "U(1)");
+        }
+        for (case, _) in identity_adjoint_cases::<_, D>(engine, &runtime, &su2()) {
+            check_scaled_into(engine, cuda, case, "SU(2)");
+        }
+        let bent = su2_bent::<D>(engine, &runtime);
+        check_scaled_into(engine, cuda, bent, "SU(2)");
+    }
+    at::<f32>(engine, cuda);
+    at::<f64>(engine, cuda);
+    at::<Complex32>(engine, cuda);
+    at::<Complex64>(engine, cuda);
+}
+
 /// Malformed specs over `u1_rank_five` (rank 5 against rank 4): an axis out of
 /// range, a repeated axis, an output order that is not a permutation, and a
 /// pairing of two equal (not dual) legs.

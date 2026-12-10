@@ -995,7 +995,7 @@ pub fn recoupling_many_to_one() -> Fixture {
 }
 
 /// Two recoupling groups of exactly the same `(element_count, src_count,
-/// dst_count)`, so their GEMMs share one cuTENSOR plan and the recoupling plan
+/// dst_count)`, so their GEMMs share one geometry and the recoupling plan
 /// orders them by block index rather than by shape.
 ///
 /// This is the common case in a real fusion-tree population — many coupled

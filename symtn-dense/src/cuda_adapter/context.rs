@@ -388,9 +388,10 @@ impl<'e> CudaDenseContext<'e> {
     /// context can reach, so their one-time initialization is paid here
     /// rather than by the first user operation.
     ///
-    /// Why: Tenferro loads cuTENSOR (`dlopen` + `cutensorCreate`) and the
-    /// cuSOLVER/cuBLAS handles lazily, per engine, on the first submission
-    /// that needs them.
+    /// Why: symtn's GEMM seam creates its cuBLAS handle, and Tenferro loads
+    /// cuTENSOR (`dlopen` + `cutensorCreate`, for the region primitives'
+    /// contraction route) and its cuSOLVER/cuBLAS handles, lazily, per
+    /// engine, on the first submission that needs them.
     /// The measured cost is 185-657 ms
     /// (`benchmarks/history/cuda-baseline-2026-09-20.md`), independent of the
     /// operation, provider, dtype and size that happens to pay it. A caller
@@ -398,10 +399,11 @@ impl<'e> CudaDenseContext<'e> {
     /// a fresh engine; nothing is memoized on the symtn side and no result
     /// changes.
     ///
-    /// Because both libraries are touched here, a caller that only contracts
-    /// still needs cuSOLVER and cuBLAS to be loadable, not just cuTENSOR: a
+    /// Because every library is touched here, a caller that only contracts
+    /// still needs cuSOLVER and cuTENSOR to be loadable, not just cuBLAS: a
     /// missing library is the same typed [`DenseError::Backend`] the
-    /// factorization would report, surfaced by this call instead of by the first factorization. Tenferro resolves the three through
+    /// operation would report, surfaced by this call instead of by the
+    /// first factorization or region primitive. The libraries resolve through
     /// `TENFERRO_CUTENSOR_PATH`, `TENFERRO_CUSOLVER_PATH` and
     /// `TENFERRO_CUBLAS_PATH`.
     ///
@@ -411,7 +413,7 @@ impl<'e> CudaDenseContext<'e> {
     /// concern, not a symtn one: `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
     /// the compiled kernels for later engines and processes, and one
     /// long-lived engine per device pays it once. The cuTENSOR plan cache is
-    /// also per contraction shape, so a user contraction still builds its own
+    /// per shape, so a region primitive of another shape still builds its own
     /// plan. The region primitive's
     /// scalar operands are not warmed either: they are created on first use
     /// of their dtype, and symtn's eager calls keep them in the engine
@@ -426,7 +428,8 @@ impl<'e> CudaDenseContext<'e> {
     /// deliberately *not* reset here, so a caller's deltas are honest about the
     /// work this seam did. Each call adds exactly: `h2d_calls` 3,
     /// `h2d_bytes` 24, `device_allocs` 4 (three uploads plus the eigenvector
-    /// factor), `gemm_calls` 1, `solver_calls` 1, `d2h_calls` 1, `d2h_bytes` 8,
+    /// factor), `gemm_calls` 2 (the cuBLAS GEMM and the
+    /// cuTENSOR axpby), `solver_calls` 1, `d2h_calls` 1, `d2h_bytes` 8,
     /// `copy_calls` 0.
     ///
     /// Single precision changes none of this. The warm-up submits `f64` work
@@ -449,13 +452,28 @@ impl<'e> CudaDenseContext<'e> {
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {
         super::move_kernel::ensure_loaded(self)?;
-        // cuTENSOR: handle, library load and one plan, through the same seam
-        // every contraction uses.
+        // symtn's cuBLAS handle (library load and creation), through the
+        // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;
         let rhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;
         let mut dst = CudaDenseStorage::upload::<f64>(self, &[0.0_f64])?;
         cuda_gemm_region_into::<f64>(
             self, &mut dst, 0, 1, &lhs, 0, 1, &rhs, 0, 1, 1, 1, 1, 1.0, 0.0,
+        )?;
+        // cuTENSOR (library load, handle and one plan): the region
+        // primitives' contraction route, reached by an accumulating axpby
+        // with a buffer coefficient, which uploads nothing.
+        let unit = CudaRegion::packed(&[1], 0)?;
+        cuda_region_axpby::<f64>(
+            self,
+            &lhs,
+            &unit,
+            false,
+            1.0,
+            CudaRegionCoefficient::Buffer(&rhs, 0),
+            CudaRegionBeta::Accumulate,
+            &mut dst,
+            &unit,
         )?;
         // cuSOLVER + cuBLAS: a 1x1 region is trivially Hermitian, so this is a
         // real `eigh` with no host-side precondition to fake.

@@ -1,12 +1,14 @@
 //! CUDA dense boundary: flat device buffers and offset-addressed matrix
-//! GEMM, delegated to tenferro-gpu. This module is the only place in the
+//! GEMM, delegated to tenferro-gpu (the GEMM to cuBLAS through tenferro's
+//! raw session). This module is the only place in the
 //! symtn workspace that touches tenferro GPU types; upper layers see opaque
 //! storage handles and `DenseError`.
 //!
 //! Split by responsibility: device context and transfer stats stay here with
 //! the scalar-admission traits every child uses; `context`, `storage`,
 //! `gemm`, `elementwise`, `hermitian` and `factorization` each own one
-//! device-boundary concern.
+//! device-boundary concern, and `raw_session` what symtn's own device
+//! resources (the move kernel, the cuBLAS handle) share.
 
 use std::cell::Cell;
 
@@ -36,6 +38,7 @@ mod finite;
 mod gemm;
 mod hermitian;
 mod move_kernel;
+mod raw_session;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -85,6 +88,8 @@ use factorization::{
     ensure_spectra_device, validate_eigh_factor_shapes, validate_qr_factor_shapes,
     validate_svd_factor_shapes,
 };
+#[cfg(test)]
+use gemm::{blas_operand, BlasOp};
 
 mod cuda_scalar_sealed {
     pub trait Sealed {}
@@ -321,14 +326,23 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   visible as buffers here and are therefore not counted.
 ///   Nor are the solvers' device spectra ([`CudaSpectrum`]) or the
 ///   `concatenate` output that [`cuda_download_spectra`] gathers them into.
-/// - `gemm_calls`: `dot_general` submissions, from the region GEMMs and from
-///   the contraction route of the region primitives ([`cuda_region_axpby`],
-///   [`cuda_region_scale`], [`cuda_region_trace_accumulate`]).
+/// - `gemm_calls`: successful cuBLAS GEMM submissions of the region GEMMs (one per
+///   [`cuda_gemm_region_into`] or [`cuda_gemm_region_batched_into`] call that
+///   forms a product; an empty one submits nothing, and one at `alpha = 0` or
+///   `k = 0` counts its destination scale instead: for a single GEMM a
+///   `copy_calls` zero fill, an `elementwise_calls` scale, or the
+///   [`cuda_region_scale`] of a non-compact destination; for a member-batched
+///   GEMM always the [`cuda_region_scale`]), and
+///   successful `dot_general` submissions of the contraction route of the region
+///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
+///   [`cuda_region_trace_accumulate`]).
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH).
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
-///   copy route of [`cuda_region_axpby`] and every [`cuda_region_zero`].
+///   copy route of [`cuda_region_axpby`], every [`cuda_region_zero`] and the
+///   zero fill of a single region GEMM at `alpha = 0`, `beta = 0`.
 /// - `elementwise_calls`: in-place elementwise submissions, the multiply route
-///   of [`cuda_region_axpby`].
+///   of [`cuda_region_axpby`] and the `beta` scale of a single region GEMM at
+///   `alpha = 0`.
 /// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
 ///   of compact-SVD `U` and Hermitian eigenvectors
 ///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).

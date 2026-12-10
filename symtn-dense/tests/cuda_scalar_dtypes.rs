@@ -22,9 +22,10 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
-    cuda_download_spectra, cuda_eigh_region, cuda_gemm_region_with_ops_into,
-    cuda_hermitian_regions, cuda_qr_region, cuda_svd_region, CudaDenseContext, CudaDenseStorage,
-    CudaScalar, DenseDType, DenseError, MatrixOp,
+    cuda_download_spectra, cuda_eigh_region, cuda_gemm_region_batched_into,
+    cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_qr_region, cuda_svd_region,
+    cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaScalar, DenseDType, DenseError,
+    MatrixOp,
 };
 
 /// The one-region case of [`cuda_hermitian_regions`]; test support since no
@@ -325,6 +326,16 @@ fn gemm_sweep<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
                     Complex64::new(-0.75, 0.5),
                     Complex64::new(1.0, 0.0),
                 );
+                gemm_case::<D>(
+                    ctx,
+                    lhs_op,
+                    rhs_op,
+                    m,
+                    k,
+                    n,
+                    Complex64::new(0.75, 0.25),
+                    Complex64::new(0.5, -1.25),
+                );
             }
         }
     }
@@ -339,6 +350,306 @@ fn region_gemm_matches_a_double_precision_oracle_for_every_dtype_and_op_pair() {
     gemm_sweep::<f64>(&mut ctx);
     gemm_sweep::<Complex32>(&mut ctx);
     gemm_sweep::<Complex64>(&mut ctx);
+}
+
+/// Runs one identity-op region GEMM `dst = alpha · lhs · rhs + beta · dst`
+/// at offset 0 and returns the destination and the `gemm_calls` it took.
+#[allow(clippy::too_many_arguments)]
+fn edge_gemm<D: ProbeScalar>(
+    ctx: &mut CudaDenseContext,
+    lhs: &[D],
+    rhs: &[D],
+    dst: &[D],
+    (m, k, n): (usize, usize, usize),
+    alpha: D,
+    beta: D,
+) -> (Vec<D>, u64) {
+    // A one-element buffer stands in for an empty operand: an upload needs one.
+    let one = [D::narrow(Complex64::new(1.0, 0.0))];
+    let non_empty = |data: &[D]| {
+        if data.is_empty() {
+            one.to_vec()
+        } else {
+            data.to_vec()
+        }
+    };
+    let lhs = upload::<D>(ctx, &non_empty(lhs));
+    let rhs = upload::<D>(ctx, &non_empty(rhs));
+    let mut out = upload::<D>(ctx, dst);
+    let before = cuda_transfer_stats().gemm_calls;
+    cuda_gemm_region_with_ops_into::<D>(
+        ctx,
+        &mut out,
+        0,
+        &lhs,
+        0,
+        &rhs,
+        0,
+        m,
+        k,
+        n,
+        MatrixOp::Identity,
+        MatrixOp::Identity,
+        alpha,
+        beta,
+    )
+    .unwrap_or_else(|err| panic!("{} GEMM {m}x{k}x{n}: {err}", D::NAME));
+    let calls = cuda_transfer_stats().gemm_calls - before;
+    (download::<D>(ctx, &out), calls)
+}
+
+/// `alpha = 0` and `k = 0` give `beta · dst` without reading the operands
+/// (Inf and NaN there leave no trace), `beta = 0` overwrites a NaN
+/// destination without reading it, and an empty `m` or `n` submits nothing
+/// and leaves the buffer as it was: BLAS's and the Host's rules.
+fn edge_epilogues<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
+    let c = |re: f64, im: f64| D::narrow(Complex64::new(re, im));
+    let (m, k, n) = (3usize, 2usize, 2usize);
+    let beta = c(-1.5, 0.5);
+    let (dst, dst_wide) = fixture::<D>(m, n, -2.0);
+    let scaled: Vec<Complex64> = dst_wide.iter().map(|v| beta.widen() * v).collect();
+    let magnitudes: Vec<f64> = scaled.iter().map(|v| v.norm()).collect();
+
+    let poisoned = |len: usize| -> Vec<D> {
+        (0..len)
+            .map(|i| {
+                if i % 2 == 0 {
+                    c(f64::INFINITY, 0.0)
+                } else {
+                    c(f64::NAN, f64::NAN)
+                }
+            })
+            .collect()
+    };
+    let (got, _) = edge_gemm::<D>(
+        ctx,
+        &poisoned(m * k),
+        &poisoned(k * n),
+        &dst,
+        (m, k, n),
+        c(0.0, 0.0),
+        beta,
+    );
+    assert_close::<D>(
+        &got,
+        &scaled,
+        &magnitudes,
+        1,
+        "alpha = 0 over Inf/NaN operands",
+    );
+
+    let (got, _) = edge_gemm::<D>(ctx, &[], &[], &dst, (m, 0, n), c(0.75, 0.0), beta);
+    assert_close::<D>(&got, &scaled, &magnitudes, 1, "k = 0");
+
+    let (lhs, lhs_wide) = fixture::<D>(m, k, 0.0);
+    let (rhs, rhs_wide) = fixture::<D>(k, n, 1.25);
+    let alpha = c(0.75, -0.25);
+    let mut magnitudes = vec![0.0; m * n];
+    let expected: Vec<Complex64> = (0..m * n)
+        .map(|index| {
+            let (row, col) = (index % m, index / m);
+            let mut acc = Complex64::new(0.0, 0.0);
+            for step in 0..k {
+                let term = lhs_wide[row + step * m] * rhs_wide[step + col * k];
+                acc += term;
+                magnitudes[index] += alpha.widen().norm() * term.norm();
+            }
+            alpha.widen() * acc
+        })
+        .collect();
+    let nan = vec![c(f64::NAN, f64::NAN); m * n];
+    let (got, _) = edge_gemm::<D>(ctx, &lhs, &rhs, &nan, (m, k, n), alpha, c(0.0, 0.0));
+    assert_close::<D>(
+        &got,
+        &expected,
+        &magnitudes,
+        k,
+        "beta = 0 over a NaN destination",
+    );
+
+    for (rows, cols) in [(0, n), (m, 0)] {
+        let (got, calls) = edge_gemm::<D>(ctx, &lhs, &rhs, &dst, (rows, k, cols), alpha, beta);
+        assert_eq!(
+            calls,
+            0,
+            "{} {rows}x{k}x{cols}: an empty GEMM submits",
+            D::NAME
+        );
+        assert!(
+            got.iter().zip(&dst).all(|(a, b)| a == b),
+            "{} {rows}x{k}x{cols}: an empty GEMM wrote",
+            D::NAME
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn region_gemm_reads_neither_operands_at_zero_alpha_nor_destination_at_zero_beta() {
+    let mut engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    edge_epilogues::<f32>(&mut ctx);
+    edge_epilogues::<f64>(&mut ctx);
+    edge_epilogues::<Complex32>(&mut ctx);
+    edge_epilogues::<Complex64>(&mut ctx);
+}
+
+/// A region GEMM is one cuBLAS submission on the operands in place: one
+/// `gemm_calls`, and no copy, elementwise pass, upload or device allocation
+/// beside it, whatever the offsets and ops. Its handle is created once per
+/// engine: GEMMs after the first create no vendor resource.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn region_gemm_is_one_in_place_submission_on_a_per_engine_handle() {
+    fn submissions<D: ProbeScalar>(ctx: &mut CudaDenseContext) {
+        let (m, k, n) = (4usize, 3usize, 5usize);
+        let (lhs, _) = fixture::<D>(k + 2, m + 1, 0.0);
+        let (rhs, _) = fixture::<D>(k + 1, n + 2, 1.0);
+        let (dst, _) = fixture::<D>(m + 3, n, 2.0);
+        let (lhs, rhs) = (upload::<D>(ctx, &lhs), upload::<D>(ctx, &rhs));
+        let mut dst = upload::<D>(ctx, &dst);
+        let before = cuda_transfer_stats();
+        cuda_gemm_region_with_ops_into::<D>(
+            ctx,
+            &mut dst,
+            3,
+            &lhs,
+            2,
+            &rhs,
+            1,
+            m,
+            k,
+            n,
+            MatrixOp::Adjoint,
+            MatrixOp::Identity,
+            D::narrow(Complex64::new(0.5, 0.25)),
+            D::narrow(Complex64::new(-1.0, 0.5)),
+        )
+        .unwrap();
+        let after = cuda_transfer_stats();
+        assert_eq!(
+            (
+                after.gemm_calls - before.gemm_calls,
+                after.copy_calls - before.copy_calls,
+                after.elementwise_calls - before.elementwise_calls,
+                after.h2d_calls - before.h2d_calls,
+                after.device_allocs - before.device_allocs,
+            ),
+            (1, 0, 0, 0, 0),
+            "{}: (gemm, copy, elementwise, h2d, device_allocs)",
+            D::NAME
+        );
+    }
+    let mut engine = engine();
+    {
+        let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+        submissions::<f64>(&mut ctx);
+    }
+    let created = engine.vendor_resource_inits();
+    {
+        let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+        submissions::<f32>(&mut ctx);
+        submissions::<f64>(&mut ctx);
+        submissions::<Complex32>(&mut ctx);
+        submissions::<Complex64>(&mut ctx);
+    }
+    assert_eq!(
+        engine.vendor_resource_inits(),
+        created,
+        "a later GEMM created a vendor resource"
+    );
+}
+
+/// The member-strided GEMM against a per-member double-precision oracle, at
+/// a complex `alpha` and `beta`, in one submission; `alpha = 0` scales every
+/// member's destination by `beta`. Members sit at padded strides so a wrong
+/// stride reads or writes the pad.
+fn batched_case<D: ProbeScalar>(ctx: &mut CudaDenseContext, alpha: Complex64) {
+    let (m, k, n, members) = (3usize, 4usize, 2usize, 3usize);
+    let (lhs_stride, rhs_stride, dst_stride) = (m * k + 2, k * n + 1, m * n + 3);
+    let (lhs, lhs_wide) = fixture::<D>(lhs_stride, members, 0.0);
+    let (rhs, rhs_wide) = fixture::<D>(rhs_stride, members, 1.25);
+    let (dst, dst_wide) = fixture::<D>(dst_stride, members, -2.0);
+    let (lhs_buffer, rhs_buffer) = (upload::<D>(ctx, &lhs), upload::<D>(ctx, &rhs));
+    let mut dst_buffer = upload::<D>(ctx, &dst);
+    let alpha = D::narrow(alpha);
+    let beta = D::narrow(Complex64::new(0.5, -1.25));
+    let before = cuda_transfer_stats().gemm_calls;
+    cuda_gemm_region_batched_into::<D>(
+        ctx,
+        &mut dst_buffer,
+        0,
+        dst_stride,
+        &lhs_buffer,
+        0,
+        lhs_stride,
+        &rhs_buffer,
+        0,
+        rhs_stride,
+        m,
+        k,
+        n,
+        members,
+        alpha,
+        beta,
+    )
+    .unwrap_or_else(|err| panic!("{} batched GEMM: {err}", D::NAME));
+    let zero_alpha = alpha.widen() == Complex64::new(0.0, 0.0);
+    if !zero_alpha {
+        assert_eq!(
+            cuda_transfer_stats().gemm_calls - before,
+            1,
+            "{}: one submission",
+            D::NAME
+        );
+    }
+    let got = download::<D>(ctx, &dst_buffer);
+    let (alpha, beta) = (alpha.widen(), beta.widen());
+    for member in 0..members {
+        let base = member * dst_stride;
+        let mut magnitudes = vec![0.0; m * n];
+        let expected: Vec<Complex64> = (0..m * n)
+            .map(|index| {
+                let (row, col) = (index % m, index / m);
+                let mut acc = Complex64::new(0.0, 0.0);
+                let mut magnitude = 0.0;
+                for step in 0..k {
+                    let term = lhs_wide[member * lhs_stride + row + step * m]
+                        * rhs_wide[member * rhs_stride + step + col * k];
+                    acc += term;
+                    magnitude += term.norm();
+                }
+                let old = dst_wide[base + index];
+                magnitudes[index] = alpha.norm() * magnitude + beta.norm() * old.norm();
+                alpha * acc + beta * old
+            })
+            .collect();
+        assert_close::<D>(
+            &got[base..base + m * n],
+            &expected,
+            &magnitudes,
+            k + 1,
+            &format!("batched member {member}"),
+        );
+        assert!(
+            got[base + m * n..base + dst_stride] == dst[base + m * n..base + dst_stride],
+            "{}: batched member {member} wrote its pad",
+            D::NAME
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn batched_region_gemm_matches_a_per_member_oracle_for_every_dtype() {
+    let mut engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    for alpha in [Complex64::new(-0.75, 0.5), Complex64::new(0.0, 0.0)] {
+        batched_case::<f32>(&mut ctx, alpha);
+        batched_case::<f64>(&mut ctx, alpha);
+        batched_case::<Complex32>(&mut ctx, alpha);
+        batched_case::<Complex64>(&mut ctx, alpha);
+    }
 }
 
 // ---------------------------------------------------------------------------
