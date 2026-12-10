@@ -305,6 +305,71 @@ impl CudaRecoupleCosts {
     }
 }
 
+/// The device route of one core-step GEMM job: inside the step's one
+/// grouped launch, or as its own vendor GEMM. It is TensorKit's grouped-GEMM
+/// split (`isdirect` in TensorKit#611's `GroupedGemmPlan`): a job whose
+/// multiply-add count `m·n·k` reaches `individual_mnk` goes to the vendor
+/// GEMM, where tensor-core kernels beat the grouped kernel's SIMT tiles by
+/// more than the extra launch costs; every smaller job shares the launch.
+///
+/// The decision changes only speed and the rounding order of a job's sum,
+/// never which values are computed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CudaGroupedGemmCosts {
+    pub individual_mnk: u128,
+}
+
+impl CudaGroupedGemmCosts {
+    /// Thresholds for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64. Provisional priors until the qg1 A100 fit
+    /// (`reviews/symtn-2599/s2b/qg1-fit.sh`): a 5 µs launch against SIMT
+    /// throughput of about a quarter of the vendor GEMM's, and a complex
+    /// multiply-add worth four real ones. Other device classes use these
+    /// thresholds until they are measured.
+    pub const SM80: [Self; 4] = [
+        Self::cube(192),
+        Self::cube(192),
+        Self::cube(128),
+        Self::cube(128),
+    ];
+
+    /// A threshold of `side³` multiply-adds.
+    pub const fn cube(side: u128) -> Self {
+        Self {
+            individual_mnk: side * side * side,
+        }
+    }
+
+    /// Whether the `m×k · k×n` job runs as its own vendor GEMM.
+    pub fn individual(&self, m: usize, k: usize, n: usize) -> bool {
+        (m as u128)
+            .saturating_mul(k as u128)
+            .saturating_mul(n as u128)
+            >= self.individual_mnk
+    }
+}
+
+#[cfg(test)]
+mod grouped_gemm_tests {
+    use super::CudaGroupedGemmCosts;
+
+    #[test]
+    fn a_job_leaves_the_grouped_launch_exactly_at_the_threshold() {
+        let costs = CudaGroupedGemmCosts::cube(4);
+        assert!(!costs.individual(4, 4, 3));
+        assert!(costs.individual(4, 4, 4));
+        assert!(costs.individual(64, 1, 1));
+        assert!(!costs.individual(63, 1, 1));
+        // The product saturates instead of wrapping.
+        assert!(costs.individual(usize::MAX, usize::MAX, 2));
+        let all_grouped = CudaGroupedGemmCosts {
+            individual_mnk: u128::MAX,
+        };
+        assert!(!all_grouped.individual(1 << 20, 1 << 20, 1 << 20));
+        assert!(CudaGroupedGemmCosts::cube(0).individual(0, 0, 0));
+    }
+}
+
 #[cfg(test)]
 mod recouple_tests {
     use super::CudaRecoupleCosts;

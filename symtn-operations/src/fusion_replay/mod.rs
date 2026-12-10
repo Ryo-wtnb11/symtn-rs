@@ -130,6 +130,12 @@ pub struct FusionBlockContractPlan<C = f64> {
     fresh: owned::FreshLayout,
     lhs_op: MatrixOp,
     rhs_op: MatrixOp,
+    // Process-local identity of this plan's jobs: what a device cache keys
+    // derived state on (a `Weak` of it pins the allocation, so the key cannot
+    // be reused while an entry holds it). A clone shares it, which is sound
+    // because a plan is immutable after it is built.
+    #[cfg(feature = "cuda")]
+    identity: Arc<()>,
 }
 
 #[derive(Clone, Debug)]

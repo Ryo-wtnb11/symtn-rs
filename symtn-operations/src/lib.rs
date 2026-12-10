@@ -27,6 +27,8 @@ mod checked_block_layout;
 #[cfg(feature = "cuda")]
 pub mod cuda;
 #[cfg(feature = "cuda")]
+pub mod cuda_core_gemm;
+#[cfg(feature = "cuda")]
 pub mod cuda_transform;
 // Host-side planning only: compiled (and tested) without the `cuda` feature so
 // CI, which merely `cargo check`s that feature, still executes these rules.
@@ -62,6 +64,10 @@ mod tree_profile;
 pub use axis::*;
 #[doc(hidden)]
 pub use checked_block_layout::CheckedBlockLayout;
+#[cfg(all(feature = "cuda", any(test, feature = "testing")))]
+pub use cuda_core_gemm::set_cuda_grouped_gemm_costs;
+#[cfg(feature = "cuda")]
+pub use cuda_core_gemm::{CudaCoreGemmTables, PreparedCoreGemm, DEFAULT_CORE_GEMM_BUDGET_BYTES};
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]
 pub use cuda_transform::set_cuda_recouple_costs;
 #[cfg(feature = "cuda")]

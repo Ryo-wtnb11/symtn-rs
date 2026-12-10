@@ -314,11 +314,12 @@ where
     /// Executes the contraction purely over storage handles, for a
     /// destination the caller guarantees is zero-filled.
     ///
-    /// This is the device-side replay seam: the bounds require only
-    /// [`TensorStorage`], so no host-slice contract leaks into the path. It
+    /// This is the per-job storage-handle replay seam: the bounds require only
+    /// [`TensorStorage`], so no host-slice contract leaks into the path. (The
+    /// CUDA contraction route does not take it: its core step is one grouped
+    /// launch, `cuda_core_gemm::PreparedCoreGemm`.) It
     /// supports one scalar per GEMM job; every other case must use the host
-    /// replay paths until the corresponding device kernels (scale, tree
-    /// transforms) exist behind their own seams. Destination blocks with no contributing
+    /// replay paths. Destination blocks with no contributing
     /// GEMM (the ones the host path scales by `beta = 0`) are left untouched,
     /// which is exactly the overwrite semantics on a zeroed buffer. The active
     /// blocks are still fully overwritten.

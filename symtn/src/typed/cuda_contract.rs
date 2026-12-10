@@ -207,13 +207,14 @@ where
             ..
         } = replay;
         let mut lease = crate::runtime::cuda_call(engine)?;
-        let (cuda, transforms, scratch) = lease.split_contract();
+        let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract", &[&lhs.0, &rhs.0])?;
         let mut dst = CudaStorage::zeros(cuda, destination_len).map_err(Error::from)?;
         symtn_tensors::execute_storage_contract_resolution_on_cuda(
             cuda,
             transforms,
             scratch,
+            core_gemms,
             resolution,
             (destination, &mut dst),
             (lhs_structure, lhs),
@@ -250,12 +251,13 @@ where
             ..
         } = replay;
         let mut lease = crate::runtime::cuda_call(engine)?;
-        let (cuda, transforms, scratch) = lease.split_contract();
+        let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract_into", &[&lhs.0, &rhs.0, &destination.0])?;
         symtn_tensors::execute_storage_contract_resolution_on_cuda(
             cuda,
             transforms,
             scratch,
+            core_gemms,
             resolution,
             (destination_structure, destination),
             (lhs_structure, lhs),

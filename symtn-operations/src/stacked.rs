@@ -128,11 +128,6 @@ impl<'a, S> StackedStorageViewMut<'a, S> {
         })
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn storage_mut(&mut self) -> &mut S {
-        self.storage
-    }
-
     pub fn members(&self) -> usize {
         self.members
     }

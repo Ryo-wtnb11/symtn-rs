@@ -1159,12 +1159,14 @@ fn warm_cuda_chain_uploads_nothing_for_its_reused_destinations() {
             after.device_allocs - before.device_allocs,
             after.copy_calls - before.copy_calls,
             after.d2h_calls - before.d2h_calls,
+            after.grouped_gemm_launches - before.grouped_gemm_launches,
             after.gemm_calls - before.gemm_calls,
         ),
-        // One GEMM per coupled sector (charges 0 and 1) of each of the
-        // three steps.
-        (0, 1, 0, 0, 3 * 2),
-        "(h2d, device_allocs, d2d_copies, d2h, gemm) for the warm 4-tensor chain"
+        // The coupled sectors (charges 0 and 1) of each of the three steps
+        // share one grouped launch, and none is large enough for its own GEMM.
+        (0, 1, 0, 0, 3, 0),
+        "(h2d, device_allocs, d2d_copies, d2h, grouped launches, gemm) for the warm \
+         4-tensor chain"
     );
     drop(warm);
 }
@@ -1449,7 +1451,8 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
             after.d2h_calls - before.d2h_calls,
             after.device_allocs - before.device_allocs,
             after.copy_calls - before.copy_calls,
-            after.gemm_calls - before.gemm_calls,
+            (after.gemm_calls + after.grouped_gemm_launches)
+                - (before.gemm_calls + before.grouped_gemm_launches),
         )
     }
 
@@ -1471,8 +1474,8 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
         assert_eq!(
             (single.0, single.2, single.3, single.4, single.5),
             (double.0, double.2, double.3, double.4, double.5),
-            "{name}: (h2d_calls, d2h_calls, device_allocs, copy_calls, gemm_calls) must not \
-             depend on the dtype"
+            "{name}: (h2d_calls, d2h_calls, device_allocs, copy_calls, core GEMM \
+             submissions) must not depend on the dtype"
         );
         assert!(double.3 > 0, "{name}: vacuous allocation count");
         assert_eq!(

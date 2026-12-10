@@ -119,7 +119,10 @@ mod tests {
             let before = symtn_dense::cuda_transfer_stats();
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
             let after = symtn_dense::cuda_transfer_stats();
-            let submitted = after.gemm_calls - before.gemm_calls;
+            let core = |stats: symtn_dense::CudaTransferStats| {
+                stats.gemm_calls + stats.grouped_gemm_launches
+            };
+            let submitted = core(after) - core(before);
             let first = *first_submissions.get_or_insert(submitted);
             assert_eq!(submitted, first, "call {call}: no temporary refill");
             let poisoned: Vec<_> = expected
@@ -132,7 +135,7 @@ mod tests {
                 .unwrap();
             let after = symtn_dense::cuda_transfer_stats();
             assert_eq!(
-                after.gemm_calls - before.gemm_calls,
+                core(after) - core(before),
                 first,
                 "call {call}: no temporary refill"
             );

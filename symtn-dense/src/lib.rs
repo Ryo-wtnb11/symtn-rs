@@ -38,6 +38,8 @@ mod cuda_hermitian;
 // Layout metadata only: compiled (and tested) without the `cuda` feature so
 // CI, which merely `cargo check`s that feature, still executes these rules.
 mod cuda_move_table;
+// Layout metadata only, as `cuda_move_table`.
+mod cuda_gemm_table;
 #[cfg(any(feature = "cuda", test))]
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 mod cuda_region;
@@ -72,6 +74,8 @@ mod tenferro_adapter;
 #[cfg(test)]
 mod tests;
 
+#[doc(hidden)]
+pub use cuda_gemm_table::{CudaGemmBounds, CudaGemmJob, CudaGemmTableError, CudaGemmTableHost};
 #[doc(hidden)]
 pub use cuda_move_table::{
     CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost,
@@ -132,7 +136,10 @@ pub use cuda_adapter::{
 };
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
-pub use cuda_adapter::{cuda_move_launch, CudaMoveOperands, CudaMoveTable};
+pub use cuda_adapter::{
+    cuda_grouped_gemm_launch, cuda_move_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
+    CudaMoveOperands, CudaMoveTable,
+};
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;
 

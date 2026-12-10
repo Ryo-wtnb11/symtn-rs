@@ -95,8 +95,9 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
         let (_, cold) = observe(|| plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap());
         assert!(cold.cuda.device_allocs >= 1);
         assert_eq!(
-            cold.cuda.gemm_calls, 3,
-            "three signed structural jobs for this fixture"
+            (cold.cuda.grouped_gemm_launches, cold.cuda.gemm_calls),
+            (1, 0),
+            "the three signed structural jobs of this fixture share one grouped launch"
         );
         let (_, warm) = observe(|| {
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
@@ -108,9 +109,10 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
             .unwrap()
             .to_host(cuda)
             .unwrap();
-        let gemms = warm.cuda.gemm_calls;
+        let gemms = core(&warm.cuda);
         assert_eq!(
-            gemms, cold.cuda.gemm_calls,
+            gemms,
+            core(&cold.cuda),
             "a reused output is born zero and not refilled"
         );
         if let Some(expected) = expected_gemms {
@@ -228,8 +230,8 @@ fn check_signed_core<R: DeviceRule, D: DevicePayload>(
         });
         assert_eq!(into.cuda.h2d_calls, 0);
         assert_eq!(into.cuda.d2h_calls, 0);
-        assert_eq!(into.cuda.gemm_calls, first_into.cuda.gemm_calls);
-        assert!(into.cuda.gemm_calls >= gemms);
+        assert_eq!(core(&into.cuda), core(&first_into.cuda));
+        assert!(core(&into.cuda) >= gemms);
         let written = dst.to_host(cuda).unwrap();
         for (i, member) in members.iter().enumerate() {
             numerics::assert_nonzero_slices_close(
@@ -676,6 +678,7 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
         elementwise_calls: after.elementwise_calls - before.elementwise_calls,
         gauge_ops: after.gauge_ops - before.gauge_ops,
         move_launches: after.move_launches - before.move_launches,
+        grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
     };
     (
         value,
@@ -733,7 +736,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
         let device_output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         let cold_after = cuda_transfer_stats();
         let cold_allocs = cold_after.device_allocs - cold_before.device_allocs;
-        let cold_gemms = cold_after.gemm_calls - cold_before.gemm_calls;
+        let cold_gemms = core(&cold_after) - core(&cold_before);
         assert!(cold_allocs >= 1, "new B needs a zeroed output allocation");
         assert!(cold_gemms > 0, "direct core must submit work");
         let output = device_output.to_host(cuda).unwrap();
@@ -742,7 +745,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
         let warm_after = cuda_transfer_stats();
         assert_eq!(warm_after.h2d_calls - warm_before.h2d_calls, 0);
         assert_eq!(warm_after.d2h_calls - warm_before.d2h_calls, 0);
-        let submitted = warm_after.gemm_calls - warm_before.gemm_calls;
+        let submitted = core(&warm_after) - core(&warm_before);
         assert!(submitted >= cold_gemms);
         if let Some(expected) = warm_gemms {
             assert_eq!(submitted, expected, "one submission count for every B");
@@ -796,7 +799,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
         let after = cuda_transfer_stats();
         assert_eq!(after.h2d_calls - before.h2d_calls, 0);
         assert_eq!(after.d2h_calls - before.d2h_calls, 0);
-        assert_eq!(after.gemm_calls - before.gemm_calls, submitted);
+        assert_eq!(core(&after) - core(&before), submitted);
         assert_eq!(after.copy_calls - before.copy_calls, 0);
         let result = dst.to_host(cuda).unwrap();
         for i in 0..count {
@@ -969,13 +972,13 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
         let before = cuda_transfer_stats();
         plan.execute(cuda, &left, &right, &mut workspace).unwrap();
         let after = cuda_transfer_stats();
-        let core_calls = after.gemm_calls - before.gemm_calls;
+        let core_calls = core(&after) - core(&before);
         assert!(core_calls > 0);
         let before = cuda_transfer_stats();
         plan.execute(cuda, &left, &right, &mut workspace).unwrap();
         let after = cuda_transfer_stats();
         assert_eq!(
-            after.gemm_calls - before.gemm_calls,
+            core(&after) - core(&before),
             core_calls,
             "the reused output's inactive region stays zero"
         );
@@ -993,7 +996,7 @@ fn inactive_core_zeroes_each_poisoned_member_with_one_extra_submission() {
         let after = cuda_transfer_stats();
         assert_eq!(
             (
-                after.gemm_calls - before.gemm_calls,
+                core(&after) - core(&before),
                 after.copy_calls - before.copy_calls
             ),
             (core_calls, 1),
@@ -1340,11 +1343,11 @@ fn copy_c_nonzero_single_public_admission() {
                 assert_eq!(warm.cuda.copy_calls, cold.cuda.copy_calls);
                 assert_eq!(warm.cuda.h2d_calls, 0);
                 assert_eq!(warm.cuda.d2h_calls, 0);
-                assert!(warm.cuda.gemm_calls > 0);
+                assert!(core(&warm.cuda) > 0);
                 if let Some(gemms) = expected_gemms {
-                    assert_eq!(warm.cuda.gemm_calls, gemms);
+                    assert_eq!(core(&warm.cuda), gemms);
                 }
-                expected_gemms = Some(warm.cuda.gemm_calls);
+                expected_gemms = Some(core(&warm.cuda));
                 let output = plan
                     .execute(cuda, &lhs, &rhs, &mut workspace)
                     .unwrap()
@@ -1457,7 +1460,7 @@ fn copy_c_nonzero_single_public_admission() {
                         )
                     });
                     assert!(rejected.is_err());
-                    assert_eq!(metrics.cuda.gemm_calls, 0);
+                    assert_eq!(core(&metrics.cuda), 0);
                     assert_eq!(metrics.cuda.copy_calls, 0);
                     assert_eq!(payload_snapshot(engine, cuda, &invalid), before);
                 }
@@ -1482,9 +1485,15 @@ fn copy_c_nonzero_single_public_admission() {
     check::<Complex64>(engine, cuda);
 }
 
+/// The core GEMM submissions of an observed span: the grouped launches and
+/// the individual cuBLAS GEMMs.
+fn core(stats: &CudaTransferStats) -> u64 {
+    stats.gemm_calls + stats.grouped_gemm_launches
+}
+
 /// Batch-independent submission counts of one warm call.
 fn submissions(observation: &Observation) -> (u64, u64) {
-    (observation.cuda.gemm_calls, observation.cuda.copy_calls)
+    (core(&observation.cuda), observation.cuda.copy_calls)
 }
 
 /// One transformed-tree (DynamicTree) case at B=1/2/17: every member equals
@@ -1557,7 +1566,7 @@ fn check_dynamic_tree<R: DeviceRule, D: DevicePayload>(
         let (_, cold) = observe(|| {
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         });
-        assert!(cold.cuda.gemm_calls > 0, "{}: core must submit", case.name);
+        assert!(core(&cold.cuda) > 0, "{}: core must submit", case.name);
         let (_, warm) = observe(|| {
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         });
@@ -2070,10 +2079,7 @@ fn assert_dest_modes_on_device<R: DeviceRule, D: DevicePayload>(
             (0, 0, 0),
             "{what} ({alpha:?}, {beta:?}): a warm call transfers and allocates nothing"
         );
-        submissions.push((
-            end.gemm_calls - start.gemm_calls,
-            end.copy_calls - start.copy_calls,
-        ));
+        submissions.push((core(&end) - core(&start), end.copy_calls - start.copy_calls));
         let dst = dst.to_host(cuda).unwrap();
         for (i, (op, before)) in eager.iter().zip(&before).enumerate() {
             let actual = dst.member(engine, i).unwrap();

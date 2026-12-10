@@ -37,6 +37,7 @@ mod elementwise;
 mod factorization;
 mod finite;
 mod gemm;
+mod grouped_gemm;
 mod hermitian;
 mod move_kernel;
 mod nvrtc_module;
@@ -65,6 +66,9 @@ pub use finite::cuda_all_finite;
 pub use gemm::{
     cuda_gemm_region_batched_into, cuda_gemm_region_into, cuda_gemm_region_with_ops_into,
     cuda_matmul_region_into,
+};
+pub use grouped_gemm::{
+    cuda_grouped_gemm_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
 };
 pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
 pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveTable};
@@ -296,6 +300,7 @@ std::thread_local! {
             elementwise_calls: 0,
             gauge_ops: 0,
             move_launches: 0,
+            grouped_gemm_launches: 0,
         })
     };
 }
@@ -345,6 +350,11 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 /// - `elementwise_calls`: in-place elementwise submissions, the multiply route
 ///   of [`cuda_region_axpby`] and the `beta` scale of a single region GEMM at
 ///   `alpha = 0`.
+/// - `move_launches`: launches of symtn's move kernel ([`cuda_move_launch`]).
+/// - `grouped_gemm_launches`: launches of symtn's grouped GEMM
+///   ([`cuda_grouped_gemm_launch`]), one per core contraction step whose
+///   jobs include one below the individual-GEMM threshold; the jobs at or
+///   above it are `gemm_calls`.
 /// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
 ///   of compact-SVD `U` and Hermitian eigenvectors
 ///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).
@@ -367,6 +377,7 @@ pub struct CudaTransferStats {
     pub elementwise_calls: u64,
     pub gauge_ops: u64,
     pub move_launches: u64,
+    pub grouped_gemm_launches: u64,
 }
 /// Reads the calling thread's CUDA boundary observation counters. See
 /// [`CudaTransferStats`].

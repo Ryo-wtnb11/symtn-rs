@@ -107,6 +107,7 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
             elementwise_calls: after.elementwise_calls - before.elementwise_calls,
             gauge_ops: after.gauge_ops - before.gauge_ops,
             move_launches: after.move_launches - before.move_launches,
+            grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
         },
     )
 }

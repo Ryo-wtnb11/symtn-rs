@@ -2,7 +2,8 @@ use super::*;
 
 /// Structure-derived device state the caller's CUDA engine keeps between
 /// eager calls: the prepared transform structures (their uploaded coefficient
-/// vectors and move tables) and the scalar operand templates.
+/// vectors and move tables), the contraction plans' core GEMM tables and the
+/// scalar operand templates.
 ///
 /// It is kept apart from [`CudaEngineScratch`] so each is admitted against the
 /// engine's extension-store limits on its own: an oversized scratch is dropped
@@ -10,6 +11,7 @@ use super::*;
 #[derive(Default)]
 struct CudaEngineCache {
     tree_transform: symtn_operations::CudaTreeTransformExecutor,
+    core_gemms: symtn_operations::CudaCoreGemmTables,
     operands: symtn_dense::CudaScalarOperands,
 }
 
@@ -18,6 +20,8 @@ impl CudaEngineCache {
         self.tree_transform
             .executor_device_bytes()
             .saturating_add(self.tree_transform.prepared_host_bytes())
+            .saturating_add(self.core_gemms.device_bytes())
+            .saturating_add(self.core_gemms.host_bytes())
             .saturating_add(self.operands.device_bytes())
     }
 }
@@ -69,19 +73,21 @@ pub(crate) struct CudaCall<'e> {
 }
 
 impl<'e> CudaCall<'e> {
-    /// Borrows the dense context, the tree-transform executor and the
-    /// contraction scratch at once.
+    /// Borrows the dense context, the tree-transform executor, the
+    /// contraction scratch and the core GEMM tables at once.
     pub(crate) fn split_contract(
         &mut self,
     ) -> (
         &mut symtn_dense::CudaDenseContext<'e>,
         &mut symtn_operations::CudaTreeTransformExecutor,
         &mut symtn_tensors::CudaContractScratch,
+        &mut symtn_operations::CudaCoreGemmTables,
     ) {
         (
             &mut self.dense,
             &mut self.cache.tree_transform,
             &mut self.scratch.contract,
+            &mut self.cache.core_gemms,
         )
     }
 
