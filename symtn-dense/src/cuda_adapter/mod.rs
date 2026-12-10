@@ -326,11 +326,11 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   visible as buffers here and are therefore not counted.
 ///   Nor are the solvers' device spectra ([`CudaSpectrum`]) or the
 ///   `concatenate` output that [`cuda_download_spectra`] gathers them into.
-/// - `gemm_calls`: cuBLAS GEMM submissions of the region GEMMs (one per
+/// - `gemm_calls`: successful cuBLAS GEMM submissions of the region GEMMs (one per
 ///   [`cuda_gemm_region_into`] or [`cuda_gemm_region_batched_into`] call that
 ///   forms a product; an empty one submits nothing, and one at `alpha = 0` or
 ///   `k = 0` counts the [`cuda_region_scale`] it takes instead), and
-///   `dot_general` submissions of the contraction route of the region
+///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH).

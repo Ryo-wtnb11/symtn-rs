@@ -375,11 +375,13 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
     }
     validate_destination_layout(BATCHED_OP, &dst_region)?;
     validate_region(&dst_region, dst.len)?;
+    for (region, len) in [(&lhs_region, lhs.len), (&rhs_region, rhs.len)] {
+        if !region.is_empty() {
+            validate_region(region, len)?;
+        }
+    }
     if k == 0 || alpha == D::ZERO {
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
-    }
-    for (region, len) in [(&lhs_region, lhs.len), (&rhs_region, rhs.len)] {
-        validate_region(region, len)?;
     }
     let stride =
         |value: usize| i64::try_from(value).map_err(|_| DenseError::StrideOverflow { value });
@@ -488,9 +490,17 @@ impl Drop for CublasHandle {
             // SAFETY: `handle` was created in the retained context, which
             // `release` has made current and synchronized, so no GEMM of it is
             // in flight; it is destroyed once. The engine's stream it is bound
-            // to may already be gone (the engine drops its runtime handle
-            // before this store); destruction does not use it.
-            let _ = unsafe { cublas::cublasDestroy_v2(handle) };
+            // to may already be destroyed (the engine drops its runtime handle
+            // before this store), so the handle is re-bound to the legacy
+            // null stream first and destruction never touches the stale one.
+            // Residual: `cublasSetStream_v2` itself only records the new
+            // stream (and resets the handle's workspace to its default pool);
+            // it does not use the old stream, so the re-bind is safe whether
+            // or not the old stream still exists.
+            unsafe {
+                let _ = cublas::cublasSetStream_v2(handle, std::ptr::null_mut());
+                let _ = cublas::cublasDestroy_v2(handle);
+            }
         });
     }
 }

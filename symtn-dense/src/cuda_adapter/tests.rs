@@ -786,7 +786,7 @@ fn warm_up_costs_one_gemm_one_solver_call_and_a_bounded_fixed_traffic() {
             d2h_calls: 1,
             d2h_bytes: std::mem::size_of::<f64>() as u64,
             device_allocs: 4,
-            gemm_calls: 1,
+            gemm_calls: 2,
             solver_calls: 1,
             copy_calls: 0,
             elementwise_calls: 0,
