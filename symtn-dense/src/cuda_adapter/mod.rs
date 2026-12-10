@@ -352,9 +352,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   `alpha = 0`.
 /// - `move_launches`: launches of symtn's move kernel ([`cuda_move_launch`]).
 /// - `grouped_gemm_launches`: launches of symtn's grouped GEMM
-///   ([`cuda_grouped_gemm_launch`]), one per core contraction step whose
-///   jobs include one below the individual-GEMM threshold; the jobs at or
-///   above it are `gemm_calls`.
+///   ([`cuda_grouped_gemm_launch`]), one per core contraction step with a
+///   job its rule (`cost::CudaGroupedGemmCosts`) keeps grouped; the other
+///   jobs are `gemm_calls`.
 /// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
 ///   of compact-SVD `U` and Hermitian eigenvectors
 ///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).

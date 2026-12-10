@@ -4,7 +4,7 @@
 //! (within the tolerance of `docs/testing_numerics.md`) in every dtype, for
 //! U(1) with lazy-adjoint operands, SU(2), U(1)×SU(2) and fermionic U(1)
 //! fixtures, eager and member-batched. Per route: the core step submits one
-//! grouped launch and one GEMM per job at or above the threshold, a warm call
+//! grouped launch and one GEMM per job its rule sends individual, a warm call
 //! uploads nothing, and a replay is bit-identical.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -27,14 +27,14 @@ use symtn::typed::{ContractPlan, Dest, Runtime, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's thresholds, all grouped, all
-/// individual, and a split at 64 multiply-adds (the fixtures' blocks lie on
-/// both sides of it).
+/// individual, and a split that sends every job with more than one tile or
+/// one 16-wide panel to the vendor GEMM.
 fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
     [
         ("device thresholds", None),
         ("all grouped", Some(CudaGroupedGemmCosts::ALL_GROUPED)),
         ("all individual", Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL)),
-        ("split", Some(CudaGroupedGemmCosts::new(64, u128::MAX))),
+        ("split", Some(CudaGroupedGemmCosts::new(1, 1))),
     ]
 }
 

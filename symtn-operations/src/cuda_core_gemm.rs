@@ -1,13 +1,16 @@
 //! The GEMMs of one device contraction core step: every job of a
-//! [`FusionBlockContractPlan`] below the individual-GEMM threshold in one
-//! grouped launch, and each job at or above it as its own cuBLAS GEMM.
+//! [`FusionBlockContractPlan`] that the grouped kernel runs fast in one
+//! grouped launch, and each other job as its own cuBLAS GEMM
+//! ([`CudaGroupedGemmCosts`] decides).
 //!
 //! Reference: TensorKit#611 (`ext/TensorKitCUDAExt/mul.jl` @f5ef424,
 //! `GroupedGemmPlan`) caches a plan per structure, sends jobs with
 //! `m·n·k ≥ threshold` to individual `cublasGemmEx` and the rest to one
 //! grouped call. This is that split with a symtn grouped kernel in place of
 //! cuBLAS's real-only grouped GEMM, so complex payloads, per-job coefficients
-//! and the member axis share the launch. QSpace has no device path.
+//! and the member axis share the launch. The split's variable is the
+//! kernel's serial panel count instead of `m·n·k`, which the A100 fit showed
+//! does not predict what a job adds to the launch. QSpace has no device path.
 //!
 //! The prepared state (the uploaded job table and the individual job list)
 //! is derived from the plan's jobs, the payload dtype and the device. Eager

@@ -28,8 +28,8 @@ pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a
 impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
 impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
 pub struct symtn_dense::cost::CudaGroupedGemmCosts
-pub symtn_dense::cost::CudaGroupedGemmCosts::individual_mnk: u128
-pub symtn_dense::cost::CudaGroupedGemmCosts::k_per_tile: u128
+pub symtn_dense::cost::CudaGroupedGemmCosts::concurrent_tiles: u128
+pub symtn_dense::cost::CudaGroupedGemmCosts::serial_panels: u128
 impl symtn_dense::cost::CudaGroupedGemmCosts
 pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_GROUPED: Self
 pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL: Self

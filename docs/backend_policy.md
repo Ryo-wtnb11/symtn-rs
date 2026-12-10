@@ -810,18 +810,21 @@ once per job content, payload dtype and engine, uploaded once and kept in the
 engine's device cache with its bytes charged, for eager calls and prepared
 plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
 content rather than by a plan object, because an eager call compiles its core
-plan afresh each time. A job whose `m·n·k` reaches the
-threshold (`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, TensorKit#611's
-grouped/direct split, fitted on an A100 and used for every device class until
-another is measured) is its own cuBLAS GEMM after the launch; the split
-changes speed and a job's summation order, never which values are computed.
+plan afresh each time. A job that would hold the launch too long is its own
+cuBLAS GEMM after the launch. That is TensorKit#611's grouped/direct split,
+measured by the kernel's critical path rather than by `m·n·k`: a job's
+16-wide `k` panels run in sequence in each output tile's block, stretched
+once its tiles exceed what the device runs at once
+(`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, fitted on an A100 and used
+for every device class until another is measured). The split changes speed
+and a job's summation order, never which values are computed.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's
 vendor-resource store (about 0.5 s), on tenferro's stream through its public
 raw session. `CudaDenseContext::warm_up` pays both up front.
 
-Every other device GEMM — a contraction core job at or above the threshold,
+Every other device GEMM — a contraction core job the split sends individual,
 a buffered recoupling block, a sector inner product, a factor assembly — is
 one cuBLAS call on the operand blocks in place at their offsets (one
 strided-batched call per job for a member stack), on tenferro's stream

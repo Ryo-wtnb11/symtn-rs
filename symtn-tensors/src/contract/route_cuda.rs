@@ -19,8 +19,8 @@
 //!   member axis inside the same launch, so the submission count does not
 //!   depend on `B`.
 //!
-//! Both providers' core GEMMs are one grouped launch for the jobs below the
-//! individual-GEMM threshold plus one cuBLAS GEMM per job at or above it
+//! Both providers' core GEMMs are one grouped launch for the jobs the grouped
+//! kernel runs fast plus one cuBLAS GEMM per other job
 //! (TensorKit#611's `GroupedGemmPlan` split), prepared once per plan content,
 //! dtype and engine in the engine's [`CudaCoreGemmTables`].
 //!
