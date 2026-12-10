@@ -131,8 +131,8 @@ __device__ void gemm_tile(const Args<T>& a) {
     const T* B = a.b + jb[J_B] + member * a.stride_b;
     T acc[4] = {T{}, T{}, T{}, T{}};
     for (i64 k0 = 0; k0 < k; k0 += KT) {
-      // Only the panel's real k steps are summed, so no padded 0*0 term
-      // changes the sign of an exact zero.
+      // Only the panel's real k steps are summed: the work is the job's k,
+      // not k rounded up to the panel.
       const int steps = (int)(k - k0 < KT ? k - k0 : KT);
       // op(A)[i0 + r, k0 + q] into as[r][q], reading along the stored fast
       // axis: rows for N, k for T/C.

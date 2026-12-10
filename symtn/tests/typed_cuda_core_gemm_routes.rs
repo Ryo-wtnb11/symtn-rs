@@ -261,3 +261,42 @@ fn every_core_gemm_route_matches_the_host_in_every_dtype() {
         every_fixture::<Complex32>(engine, cuda, route);
     }
 }
+
+/// `scratch::trim` releases the engine's prepared core GEMM tables with the
+/// rest of its device state: nothing stays retained, and the next call
+/// prepares and uploads exactly what the first call on a trimmed engine did,
+/// the table included.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn trim_releases_the_core_gemm_tables() {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut common::cuda_engine();
+    let runtime = Runtime::new();
+    let (case, _) = candidate_core_probes::<_, f64>(engine, &runtime, &u1_non_self_dual())
+        .into_iter()
+        .next()
+        .unwrap();
+    let (lhs, rhs) = (
+        case.lhs.to_cuda(cuda).unwrap(),
+        case.rhs.to_cuda(cuda).unwrap(),
+    );
+    let uploads = |cuda: &mut dyn symtn::typed::Engine| {
+        let before = cuda_transfer_stats();
+        drop(lhs.contract(cuda, &rhs, &case.spec()).unwrap());
+        let after = cuda_transfer_stats();
+        (
+            after.h2d_calls - before.h2d_calls,
+            after.h2d_bytes - before.h2d_bytes,
+            after.grouped_gemm_launches - before.grouped_gemm_launches,
+        )
+    };
+    symtn::scratch::trim(cuda);
+    let cold = uploads(cuda);
+    assert_eq!(cold.2, 1, "the core step is one grouped launch");
+    assert!(cold.0 >= 1, "the first call uploads its table: {cold:?}");
+    assert_eq!(uploads(cuda).0, 0, "a warm call uploads nothing");
+    assert!(symtn::scratch::retained_bytes(cuda) > 0);
+    symtn::scratch::trim(cuda);
+    assert_eq!(symtn::scratch::retained_bytes(cuda), 0);
+    assert_eq!(uploads(cuda), cold, "the trimmed table is prepared again");
+}
