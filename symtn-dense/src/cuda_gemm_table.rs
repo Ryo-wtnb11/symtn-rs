@@ -49,6 +49,22 @@ pub struct CudaGemmJob {
     pub coefficient_bits: Option<u64>,
 }
 
+/// The real-lane bits a grouped job carries for a coefficient whose payload
+/// value has `bit_pattern` `[re, im]` in lanes of `lane_bits` bits (32 or 64),
+/// or `None` when its imaginary part is nonzero. The kernel scales by a real
+/// lane componentwise, so a coefficient with an imaginary part must take the
+/// per-job vendor GEMM, which multiplies by the full complex value. The sign
+/// of a zero imaginary part does not matter, because a real-lane scale is
+/// exact for any `±0`.
+pub fn grouped_coefficient(bit_pattern: [u64; 2], lane_bits: u32) -> Option<u64> {
+    let magnitude = if lane_bits == 32 {
+        0x7fff_ffff
+    } else {
+        u64::MAX >> 1
+    };
+    (bit_pattern[1] & magnitude == 0).then_some(bit_pattern[0])
+}
+
 /// The element extents a launch's operands must cover, per member: one past
 /// the largest position any job reads or writes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -331,6 +347,32 @@ mod tests {
         );
         let none = CudaGemmTableHost::build([MatrixOp::Identity; 2], false, &jobs[..2]).unwrap();
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn only_a_real_coefficient_rides_the_grouped_launch() {
+        // What: a coefficient whose imaginary lane is ±0 keeps its real lane;
+        // one with an imaginary part goes to the per-job GEMM (`None`).
+        let f64_lane = |re: f64, im: f64| [re.to_bits(), im.to_bits()];
+        let f32_lane = |re: f32, im: f32| [u64::from(re.to_bits()), u64::from(im.to_bits())];
+        assert_eq!(
+            grouped_coefficient(f64_lane(-1.0, 0.0), 64),
+            Some((-1.0f64).to_bits())
+        );
+        assert_eq!(
+            grouped_coefficient(f64_lane(0.5, -0.0), 64),
+            Some(0.5f64.to_bits())
+        );
+        assert_eq!(grouped_coefficient(f64_lane(0.6, 0.8), 64), None);
+        assert_eq!(
+            grouped_coefficient(f64_lane(0.0, f64::MIN_POSITIVE), 64),
+            None
+        );
+        assert_eq!(
+            grouped_coefficient(f32_lane(-1.0, -0.0), 32),
+            Some(u64::from((-1.0f32).to_bits()))
+        );
+        assert_eq!(grouped_coefficient(f32_lane(0.0, -1.0), 32), None);
     }
 
     #[test]

@@ -75,7 +75,9 @@ mod tenferro_adapter;
 mod tests;
 
 #[doc(hidden)]
-pub use cuda_gemm_table::{CudaGemmBounds, CudaGemmJob, CudaGemmTableError, CudaGemmTableHost};
+pub use cuda_gemm_table::{
+    grouped_coefficient, CudaGemmBounds, CudaGemmJob, CudaGemmTableError, CudaGemmTableHost,
+};
 #[doc(hidden)]
 pub use cuda_move_table::{
     CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost,

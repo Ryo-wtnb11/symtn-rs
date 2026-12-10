@@ -20,9 +20,9 @@ use std::sync::Arc;
 use symtn_dense::cost::CudaGroupedGemmCosts;
 use symtn_dense::{
     cuda_gemm_region_batched_into, cuda_gemm_region_with_ops_into, cuda_grouped_gemm_launch,
-    CudaDenseContext, CudaDenseStorage, CudaGemmJob, CudaGemmMembers, CudaGemmOperands,
-    CudaGemmTable, CudaGemmTableError, CudaGemmTableHost, CudaRegionBeta, CudaScalar, DenseError,
-    MatrixOp,
+    grouped_coefficient, CudaDenseContext, CudaDenseStorage, CudaGemmJob, CudaGemmMembers,
+    CudaGemmOperands, CudaGemmTable, CudaGemmTableError, CudaGemmTableHost, CudaRegionBeta,
+    CudaScalar, DenseError, MatrixOp,
 };
 
 use crate::cuda_transform_plan::{
@@ -110,8 +110,9 @@ fn grouped_gemm_costs_override(
 
 /// Makes plans that `engine` prepares from now on split their core GEMMs
 /// with `costs` (`None`: the device's own thresholds), so a test or a
-/// measurement can force every job grouped
-/// ([`CudaGroupedGemmCosts::ALL_GROUPED`]), every job individual
+/// measurement can force every job the kernel can take grouped
+/// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
+/// part is always individual), every job individual
 /// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A plan the engine already
 /// prepared keeps its split; use a fresh engine. The override lives in the
 /// engine's extension store, so clearing that store (`scratch::trim`)
@@ -159,6 +160,11 @@ impl PreparedCoreGemm {
             });
         }
         let costs = grouped_gemm_costs::<D>(ctx);
+        let lane_bits = if std::mem::size_of::<D>() == if D::IS_COMPLEX { 8 } else { 4 } {
+            32
+        } else {
+            64
+        };
         let mut grouped = Vec::new();
         let mut individual = Vec::new();
         let mut extents = [0usize; 3];
@@ -179,14 +185,23 @@ impl PreparedCoreGemm {
             if rows == 0 || cols == 0 {
                 continue;
             }
-            if costs.individual(rows, contracted, cols) {
-                individual.push(index);
+            // A coefficient with an imaginary part (a complex payload with a
+            // complex structural coefficient) needs the full complex multiply
+            // of the per-job GEMM; the grouped kernel scales by a real lane.
+            let coefficient_bits = if coefficient == C::one() {
+                Some(None)
             } else {
-                grouped.push(CudaGemmJob {
-                    job: *job,
-                    coefficient_bits: (coefficient != C::one())
-                        .then(|| D::coefficient_as_data(coefficient).bit_pattern()[0]),
-                });
+                grouped_coefficient(D::coefficient_as_data(coefficient).bit_pattern(), lane_bits)
+                    .map(Some)
+            };
+            match coefficient_bits {
+                Some(coefficient_bits) if !costs.individual(rows, contracted, cols) => {
+                    grouped.push(CudaGemmJob {
+                        job: *job,
+                        coefficient_bits,
+                    });
+                }
+                _ => individual.push(index),
             }
         }
         let host = CudaGemmTableHost::build(ops, D::IS_COMPLEX, &grouped).map_err(table_error)?;
