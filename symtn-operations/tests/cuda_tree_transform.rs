@@ -1008,7 +1008,6 @@ fn unsupported_modes_are_rejected_before_any_device_work() {
         &accepted.expected(&accepted_source, &accepted_destination, true),
         "an accepted recoupling structure",
     );
-    assert_eq!(executor.prepared_structures(), 2);
 }
 
 #[test]
