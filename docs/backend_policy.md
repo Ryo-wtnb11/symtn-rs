@@ -91,7 +91,8 @@ mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
 twist, contraction, trace, elementwise operations, inner/norm, materialize and
 the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
-network contraction; their prepared plans are Host-only.
+network contraction; their prepared plans and `planar_contract` are
+Host-only.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
 operations. Per-method bounds remain authoritative; see the
 [provider interface](provider_interface.md#current-typed-api-boundaries).
@@ -849,7 +850,8 @@ CUDA_VISIBLE_DEVICES=<free ordinal> scripts/run-device-tests.sh [--two-gpu] [--o
 The caller selects unoccupied devices. The script runs workspace tests with
 `--locked --no-default-features --features cuda,cpu-faer,cgc-gen`, including
 ignored device tests serially, then doctests; `cgc-gen` builds the generated
-Lie categories the checked-Generic (SU(3)) device tests need. Its `non_device` list excludes ignored
+Lie categories the checked-Generic device tests need (SU(3), SU(4), Sp(4),
+G2, SU(2)×U(1), SU(3)×U(1)). Its `non_device` list excludes ignored
 CPU measurements, exhaustive sweeps and external-tool tests; add new ignored
 non-device tests there.
 

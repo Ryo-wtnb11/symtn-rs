@@ -246,11 +246,14 @@ braid-free transposes and composition with no twist or R-symbol queries.
 non-symmetric ordinary contraction or trace, whatever the storage form.
 
 Checked contraction supports Host and CUDA storage and real f64 categorical
-coefficients, with `TensorScalar` payloads (f32, f64, Complex32 or Complex64). Complex-coefficient providers
+coefficients, with `TensorScalar` payloads (f32, f64, Complex32 or Complex64).
+`planar_contract` is Host-only: CUDA storage returns `UnsupportedOnDevice`,
+and on the device its crossing-free `transpose`s and `compose` run instead. Complex-coefficient providers
 (table `CategoryRule`s and products containing one) remain outside this contraction
 lane. On this lane production Fermionic providers include SU(3) × fZ2 with
-outer multiplicity; Anyonic and NoBraiding planar admission currently has
-only synthetic-provider coverage. A provider twist failure is
+outer multiplicity; Anyonic and NoBraiding planar admission is covered only
+by test-local providers (synthetic toys, and Fibonacci's real F without its
+braiding). A provider twist failure is
 `CheckedGenericPlanError::Provider`, before replay or publication.
 
 `fusion_channels` order is part of the convention. Keep it stable; table
