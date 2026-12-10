@@ -322,7 +322,8 @@ fn cuda_gemm_region_strided_into<D: CudaScalar>(
 /// i·lhs_member_stride][m x k] · rhs[rhs_offset + i·rhs_member_stride][k x n]
 /// + beta · dst[...]` for `i < members` (`beta = 0` overwrites without
 /// reading `dst`; `alpha = 0` or `k = 0` scales the destination by `beta`
-/// without reading the operands, as [`cuda_gemm_region_into`] does).
+/// without reading the operands, through one [`cuda_region_scale`] over every
+/// member).
 ///
 /// One submission, and one `gemm_calls` count, whatever `members` is. The
 /// destination must be injective (members may not overlap), every region must
@@ -386,9 +387,11 @@ pub fn cuda_gemm_region_batched_into<D: CudaScalar>(
         }
     }
     if k == 0 || alpha == D::ZERO {
-        if dst_member_stride == m * n || members == 1 {
-            return scale_compact::<D>(ctx, BATCHED_OP, dst, dst_offset, m * n * members, beta);
-        }
+        // Why not `scale_compact` when the members happen to be contiguous:
+        // that holds at one member and not at several, so the submission
+        // structure of a member replay would depend on its member count.
+        // The region scale is one submission over every member at any count,
+        // and a prepared member workspace keeps the templates it reads.
         return cuda_region_scale::<D>(ctx, dst, &dst_region, beta);
     }
     let stride =
