@@ -210,6 +210,12 @@ impl PreparedCoreGemm {
         // Plan order for the individual GEMMs: the submission sequence is a
         // pure function of the plan.
         individual.sort_unstable();
+        // The table in the order the split priced the launch: longest panel
+        // chain first, so its blocks, dispatched in index order, start the
+        // long chains in the first wave. Stable, so a pure function of the
+        // plan. Values are unchanged: every output element is one thread's
+        // fixed-order sum, whichever block runs first.
+        grouped.sort_by_key(|job| std::cmp::Reverse(job.job.contracted.max(1).div_ceil(16)));
         let host = CudaGemmTableHost::build(ops, D::IS_COMPLEX, &grouped).map_err(table_error)?;
         let table = CudaGemmTable::upload(ctx, &host).map_err(OperationError::Dense)?;
         Ok(Self {
