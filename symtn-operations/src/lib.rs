@@ -67,7 +67,7 @@ pub use checked_block_layout::CheckedBlockLayout;
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]
 pub use cuda_core_gemm::set_cuda_grouped_gemm_costs;
 #[cfg(feature = "cuda")]
-pub use cuda_core_gemm::{CudaCoreGemmTables, DEFAULT_CORE_GEMM_BUDGET_BYTES};
+pub use cuda_core_gemm::{CudaCoreGemmHandle, CudaCoreGemmTables, DEFAULT_CORE_GEMM_BUDGET_BYTES};
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]
 pub use cuda_transform::set_cuda_recouple_costs;
 #[cfg(feature = "cuda")]

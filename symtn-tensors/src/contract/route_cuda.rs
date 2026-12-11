@@ -22,7 +22,9 @@
 //! Both providers' core GEMMs are one grouped launch for the jobs the grouped
 //! kernel runs fast plus one cuBLAS GEMM per other job
 //! (TensorKit#611's `GroupedGemmPlan` split), prepared once per plan content,
-//! dtype and engine in the engine's [`CudaCoreGemmTables`].
+//! dtype and engine in the engine's [`CudaCoreGemmTables`]. A member
+//! workspace keeps a shared handle to its state, so its warm replays use it
+//! whatever the bounded cache evicts.
 //!
 //! The core step ([`core_step`]) is not a provider seam: the choice between
 //! the overwrite and the axpby GEMMs, which inactive blocks still need
@@ -45,7 +47,7 @@ use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::{CudaMemberZeroRegions, CudaSingleMemberRegions};
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::{
-    CudaCoreGemmTables, CudaTreeTransformDestination, CudaTreeTransformExecutor,
+    CudaCoreGemmHandle, CudaCoreGemmTables, CudaTreeTransformDestination, CudaTreeTransformExecutor,
 };
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
@@ -581,6 +583,10 @@ pub struct CudaContractMembersWorkspace<S> {
     buffers: [Option<S>; 3],
     /// Core inactive blocks of a directly written destination, per member.
     core_zeros: Vec<CudaRegion>,
+    /// The core plan's GEMM table and split on this engine, shared with the
+    /// engine's cache: a warm replay uses it directly, so it never depends on
+    /// that bounded cache. Independent of `B`.
+    core_gemm: Option<CudaCoreGemmHandle>,
     /// Elements of the largest `core_zeros` block, before the member axis.
     core_zero_len: usize,
     /// Member lengths of the core destination, the core's left operand and
@@ -601,6 +607,7 @@ impl<S> Default for CudaContractMembersWorkspace<S> {
             coefficients: [None, None, None],
             buffers: [None, None, None],
             core_zeros: Vec::new(),
+            core_gemm: None,
             core_zero_len: 0,
             lens: [0; 3],
             #[cfg(any(test, feature = "testing"))]
@@ -642,6 +649,11 @@ impl<D: CudaScalar> CudaContractMembersWorkspace<CudaStorage<D>> {
             .flatten()
             .map(CudaSingleMemberRegions::retained_bytes)
             .chain(self.core_zeros.iter().map(CudaRegion::retained_heap_bytes))
+            .chain(
+                self.core_gemm
+                    .iter()
+                    .map(CudaCoreGemmHandle::retained_bytes),
+            )
             .fold(
                 self.core_zeros
                     .capacity()
@@ -688,7 +700,7 @@ struct MemberCudaStage<'a, D: CudaScalar> {
 
 impl<D> MemberCudaStage<'_, D>
 where
-    D: CudaScalar + RecouplingCoefficientAction<f64>,
+    D: CudaScalar + RecouplingCoefficientAction<f64> + 'static,
 {
     /// Validates every structure and region for `members` and
     /// installs them; nothing is submitted. A changed resolution or engine
@@ -791,6 +803,9 @@ where
             ];
             workspace.capacity = members;
         }
+        if workspace.core_gemm.is_none() {
+            workspace.core_gemm = Some(self.core_gemms.prepare::<D, f64>(ctx, route.plan)?);
+        }
         workspace.stages = stages;
         workspace.core_zeros = core_zeros;
         workspace.core_zero_len = core_zero_len;
@@ -808,7 +823,7 @@ impl<D> CudaRouteStage<D, f64> for MemberCudaStage<'_, D>
 where
     D: CudaScalar + RecouplingCoefficientAction<f64> + 'static,
 {
-    type Members<'a> = (Stacks, &'a mut CudaCoreGemmTables);
+    type Members<'a> = (Stacks, &'a CudaCoreGemmHandle);
     const STALE_CORE_DESTINATION: bool = false;
 
     fn admit(
@@ -929,11 +944,12 @@ where
         caller: Option<&'a mut CudaStorage<D>>,
         lhs: &'a CudaStorage<D>,
         rhs: &'a CudaStorage<D>,
-    ) -> Result<CoreIo<'a, D, (Stacks, &'a mut CudaCoreGemmTables)>, OperationError> {
+    ) -> Result<CoreIo<'a, D, (Stacks, &'a CudaCoreGemmHandle)>, OperationError> {
         let CudaContractMembersWorkspace {
             prepared,
             buffers: [lhs_buffer, rhs_buffer, core_buffer],
             core_zeros,
+            core_gemm,
             lens,
             ..
         } = &mut *self.workspace;
@@ -963,7 +979,7 @@ where
                     members,
                     lens: *lens,
                 },
-                &mut *self.core_gemms,
+                core_gemm.as_ref().ok_or(UNPREPARED)?,
             ),
         })
     }
@@ -971,7 +987,7 @@ where
     fn gemms<'a>(
         ctx: &mut CudaDenseContext,
         plan: &FusionBlockContractPlan<f64>,
-        io: &mut CoreIo<'a, D, (Stacks, &'a mut CudaCoreGemmTables)>,
+        io: &mut CoreIo<'a, D, (Stacks, &'a CudaCoreGemmHandle)>,
         mode: CoreMode<D>,
     ) -> Result<(), OperationError> {
         let (
@@ -979,10 +995,10 @@ where
                 members,
                 lens: [dst_len, left_len, right_len],
             },
-            ref mut core_gemms,
+            core_gemm,
         ) = io.members;
         let (alpha, beta) = mode.coefficients();
-        core_gemms.execute(
+        core_gemm.execute(
             ctx,
             plan,
             &mut io.dst.0,

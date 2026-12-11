@@ -108,11 +108,18 @@ pub fn symtn_operations::cuda::CudaStorageGemm<'_, '_>::matmul_range_into(&mut s
 pub fn symtn_operations::cuda::CudaStorageGemm<'_, '_>::matmul_range_with_ops_scaled_into(&mut self, &mut symtn_operations::cuda::CudaStorage<D>, usize, &symtn_operations::cuda::CudaStorage<D>, usize, &symtn_operations::cuda::CudaStorage<D>, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorageGemm<'_, '_>::supports_matmul_with_ops_scaled(&self, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> bool
 pub mod symtn_operations::cuda_core_gemm
+pub struct symtn_operations::cuda_core_gemm::CudaCoreGemmHandle(_)
+impl symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::execute<D, C>(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::retained_bytes(&self) -> usize
+impl core::clone::Clone for symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::clone(&self) -> symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
 pub struct symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 impl symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::device_bytes(&self) -> usize
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepare<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>) -> core::result::Result<symtn_operations::cuda_core_gemm::CudaCoreGemmHandle, symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepared_plans(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables
@@ -1036,11 +1043,18 @@ impl core::fmt::Debug for symtn_operations::CheckedBlockPasses
 pub fn symtn_operations::CheckedBlockPasses::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_operations::CheckedBlockPasses
 impl core::marker::StructuralPartialEq for symtn_operations::CheckedBlockPasses
+pub struct symtn_operations::CudaCoreGemmHandle(_)
+impl symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::execute<D, C>(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C>, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::retained_bytes(&self) -> usize
+impl core::clone::Clone for symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmHandle::clone(&self) -> symtn_operations::cuda_core_gemm::CudaCoreGemmHandle
 pub struct symtn_operations::CudaCoreGemmTables
 impl symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::device_bytes(&self) -> usize
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::execute<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>, &mut symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, &symtn_dense::cuda_adapter::storage::CudaDenseStorage, core::option::Option<symtn_dense::cuda_adapter::grouped_gemm::CudaGemmMembers>, D, D) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::host_bytes(&self) -> usize
+pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepare<D, C>(&mut self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &symtn_operations::fusion_replay::FusionBlockContractPlan<C>) -> core::result::Result<symtn_operations::cuda_core_gemm::CudaCoreGemmHandle, symtn_operations::OperationError> where D: symtn_dense::cuda_adapter::CudaScalar + symtn_operations::RecouplingCoefficientAction<C> + 'static, C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::prepared_plans(&self) -> usize
 impl core::default::Default for symtn_operations::cuda_core_gemm::CudaCoreGemmTables
 pub fn symtn_operations::cuda_core_gemm::CudaCoreGemmTables::default() -> symtn_operations::cuda_core_gemm::CudaCoreGemmTables

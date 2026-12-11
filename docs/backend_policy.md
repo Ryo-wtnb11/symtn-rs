@@ -852,8 +852,10 @@ Device execution scratch — a tree transform's uploaded coefficient vectors,
 move tables and pack/scatter workspaces, a contraction's operand scratch, the region
 primitive's scalar templates — lives for one eager operation, `*_into`
 included. A prepared plan's workspace keeps its own device buffers and the
-scalar templates of its fills, lending the templates to each call, so a warm
-replay uploads nothing. A call on another engine drops that state — scratch,
+scalar templates of its fills, lending the templates to each call, and a
+shared handle to its core GEMM table. The engine's cache charges the table
+while it holds it, and the workspace once it alone does. A warm replay
+therefore uploads nothing, whatever the engine's bounded caches evict. A call on another engine drops that state — scratch,
 templates and the workspace's retained outputs alike — before any work,
 rather than submits or keeps it, so a workspace can follow a caller who
 switches engines. A network's steps are eager operations and keep no device
