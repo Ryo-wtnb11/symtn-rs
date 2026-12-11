@@ -792,6 +792,7 @@ fn warm_up_costs_one_gemm_one_solver_call_and_a_bounded_fixed_traffic() {
             elementwise_calls: 0,
             gauge_ops: 0,
             move_launches: 0,
+            grouped_gemm_launches: 0,
         }
     );
 

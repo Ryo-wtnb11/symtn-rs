@@ -11,8 +11,9 @@
 //! the same plan and against eager device `contract`.
 //!
 //! The transfer and submission counters
-//! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
-//! elementwise_calls, move_launches)` are held to the documented costs of `TensorMap::contract`,
+//! `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
+//! (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
+//! move_launches)` are held to the documented costs of `TensorMap::contract`,
 //! `TensorMap::contract_into`, `ContractPlan::execute` and
 //! `ContractPlan::execute_into`, not to counts recorded at a base revision.
 //!
@@ -35,8 +36,9 @@ use symtn::expert::cuda_transfer_stats;
 use symtn::typed::GradedSpace;
 use symtn::typed::{ContractPlan, Runtime, StackedTensorMap, TensorMap};
 
-/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
-/// elementwise_calls, move_launches)`.
+/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
+/// (gemm_calls + grouped_gemm_launches), copy_calls, elementwise_calls,
+/// move_launches)`.
 type Counters = [u64; 8];
 
 fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
@@ -50,7 +52,8 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, Counters) {
             after.h2d_bytes - before.h2d_bytes,
             after.d2h_calls - before.d2h_calls,
             after.device_allocs - before.device_allocs,
-            after.gemm_calls - before.gemm_calls,
+            (after.gemm_calls + after.grouped_gemm_launches)
+                - (before.gemm_calls + before.grouped_gemm_launches),
             after.copy_calls - before.copy_calls,
             after.elementwise_calls - before.elementwise_calls,
             after.move_launches - before.move_launches,

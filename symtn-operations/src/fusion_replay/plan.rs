@@ -111,6 +111,12 @@ where
         Ok(self)
     }
 
+    /// The operand ops `[lhs, rhs]` every job reads with.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn matrix_ops(&self) -> [MatrixOp; 2] {
+        [self.lhs_op, self.rhs_op]
+    }
+
     /// The destination blocks no GEMM job writes. A replay into a
     /// retained (non-zeroed) destination must initialise exactly these; a
     /// fresh zero destination needs nothing (see

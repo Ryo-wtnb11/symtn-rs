@@ -264,6 +264,7 @@ mod device {
             elementwise_calls: after.elementwise_calls - before.elementwise_calls,
             gauge_ops: after.gauge_ops - before.gauge_ops,
             move_launches: after.move_launches - before.move_launches,
+            grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
         }
     }
 
@@ -327,6 +328,7 @@ mod device {
                     elementwise_calls: field(|sample| sample.device.elementwise_calls),
                     gauge_ops: field(|sample| sample.device.gauge_ops),
                     move_launches: field(|sample| sample.device.move_launches),
+                    grouped_gemm_launches: field(|sample| sample.device.grouped_gemm_launches),
                 },
                 barrier_d2h_calls: field(|sample| sample.barrier_d2h_calls),
                 barrier_d2h_bytes: field(|sample| sample.barrier_d2h_bytes),

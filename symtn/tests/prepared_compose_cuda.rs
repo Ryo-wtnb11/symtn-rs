@@ -11,12 +11,12 @@ use crate::numerics;
 use crate::prepared;
 use symtn::typed::Dest;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
-use symtn::typed::{ComposePlan, GradedSpace, Runtime, StackedTensorMap, TensorMap};
+use symtn::typed::{ComposePlan, GradedSpace, Runtime, StackedTensorMap};
 
 use common::{DevicePayload, DeviceRule};
 use prepared::{compose_oracle, filled, fz2u1_legs, members, su2_legs, u1_legs};
@@ -24,22 +24,6 @@ use prepared::{compose_oracle, filled, fz2u1_legs, members, su2_legs, u1_legs};
 use crate::fixtures;
 
 use fixtures::delta;
-
-/// Coupled sectors both operands carry: the plan's direct GEMM jobs, read
-/// from the operands' public block trees rather than from the plan.
-fn active_sectors<R, D>(a: &TensorMap<R, D>, b: &TensorMap<R, D>) -> usize
-where
-    R: DeviceRule,
-    <R as symtn::sector::SectorCodec>::Sector: Debug,
-    D: DevicePayload,
-{
-    let coupled = |t: &TensorMap<R, D>| {
-        (0..t.subblock_count())
-            .map(|i| format!("{:?}", t.subblock_fusion_trees(i).unwrap().coupled()))
-            .collect::<HashSet<_>>()
-    };
-    coupled(a).intersection(&coupled(b)).count()
-}
 
 fn device_gate<R, D>(
     engine: &mut dyn symtn::typed::Engine,
@@ -58,7 +42,6 @@ fn device_gate<R, D>(
         let label = format!("{label} {} B={count}", D::NAME);
         let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, 1);
         let b = members::<R, D>(&runtime, &[&w], &[&v], count, 2);
-        let jobs = active_sectors(&a[0], &b[0]);
         let lhs = StackedTensorMap::pack(&a).unwrap().to_cuda(cuda).unwrap();
         let rhs = StackedTensorMap::pack(&b).unwrap().to_cuda(cuda).unwrap();
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
@@ -103,8 +86,9 @@ fn device_gate<R, D>(
         let output = plan.execute(cuda, &lhs, &rhs, &mut ws).unwrap();
         let warm = delta(cuda_transfer_stats(), before);
         assert_eq!(
-            warm.gemm_calls, jobs as u64,
-            "{label}: one GEMM per direct job"
+            (warm.grouped_gemm_launches, warm.gemm_calls),
+            (1, 0),
+            "{label}: the core's jobs share one grouped launch"
         );
         assert_eq!(
             (warm.h2d_calls, warm.d2h_calls),
@@ -150,8 +134,9 @@ fn device_gate<R, D>(
                 "{label}: warm execute_into transfers nothing: {warm:?}"
             );
             assert_eq!(
-                warm.gemm_calls, jobs as u64,
-                "{label}: one GEMM per direct job"
+                (warm.grouped_gemm_launches, warm.gemm_calls),
+                (1, 0),
+                "{label}: the core's jobs share one grouped launch"
             );
             // An overwriting zero fill is one in-place copy of a zero.
             assert!(warm.copy_calls > 0, "{label}: inactive blocks are filled");
@@ -184,8 +169,9 @@ fn device_handle_equals_the_oracle_with_b_independent_submissions() {
     device_gate::<_, Complex64>(engine, cuda, "fZ2xU1", fz2u1_legs());
 }
 
-/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, gemm_calls, copy_calls,
-/// 0 in place of retained bytes (checked as relations))` of one call.
+/// `(h2d_calls, h2d_bytes, d2h_calls, device_allocs, core GEMM submissions
+/// (gemm_calls + grouped_gemm_launches), copy_calls, 0 in place of retained
+/// bytes (checked as relations))` of one call.
 type Counters = [u64; 7];
 
 fn counted<T>(body: impl FnOnce() -> T) -> (T, Counters) {
@@ -199,7 +185,7 @@ fn counted<T>(body: impl FnOnce() -> T) -> (T, Counters) {
             after.h2d_bytes,
             after.d2h_calls,
             after.device_allocs,
-            after.gemm_calls,
+            after.gemm_calls + after.grouped_gemm_launches,
             after.copy_calls,
             0,
         ],
@@ -350,8 +336,12 @@ fn device_counters_are_pinned_against_the_base() {
 }
 
 /// Recorded on an A100 with these tests, less the plan-cache columns. Every
-/// output and template is zeroed on the device, so no row uploads (columns 0
-/// and 1).
+/// output and template is zeroed on the device, so the only upload is the
+/// core GEMM table the engine prepares on a fixture's first call (columns 0
+/// and 1: one transfer of 4 + 13·2 + 1 words for the fixtures' two jobs),
+/// with its one device allocation; the second workspace's first call finds
+/// it in the engine. Every call's two core jobs share one grouped launch
+/// (column 4).
 /// An `execute_into` zero-fills the inactive core block with one in-place copy
 /// of a zero (column 5), not a contraction (column 4), so it reads one
 /// resident zero element (one zeroed device allocation, no upload, on the
@@ -362,76 +352,76 @@ fn device_counters_are_pinned_against_the_base() {
 /// struct layout change cannot fail this table.
 #[rustfmt::skip]
 const PINS: &[(&str, Counters)] = &[
-    ("U1 f64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("U1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("U1 f64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("U1 f64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("U1 c64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("U1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("U1 c64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("U1 c64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("U1 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("U1 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 f64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("SU2 f64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 f64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 f64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 c64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("SU2 c64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 c64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("SU2 c64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("SU2 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("SU2 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 f64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("fZ2xU1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 f64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 f64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 c64 call=0 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 2, 1, 0]),
-    ("fZ2xU1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 c64 call=2 B=17 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 2, 1, 0]),
-    ("fZ2xU1 c64 call=3 B=1 execute first", [0, 0, 0, 1, 2, 0, 0]),
-    ("fZ2xU1 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 2, 0, 0]),
-    ("fZ2xU1 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 2, 1, 0]),
+    ("U1 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("U1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("U1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("U1 f64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("U1 f64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("U1 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("U1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("U1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("U1 c64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("U1 c64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("U1 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("U1 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("SU2 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("SU2 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 f64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 f64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("SU2 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("SU2 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 c64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("SU2 c64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("SU2 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("SU2 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 f64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("fZ2xU1 f64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 f64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("fZ2xU1 f64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 f64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 f64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 f64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 f64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 f64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 f64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 f64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 f64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 c64 call=0 B=1 execute first", [1, 248, 0, 2, 1, 0, 0]),
+    ("fZ2xU1 c64 call=0 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 c64 call=0 B=1 execute_into", [0, 0, 0, 1, 1, 1, 0]),
+    ("fZ2xU1 c64 call=1 B=2 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 c64 call=1 B=2 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 c64 call=1 B=2 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 c64 call=2 B=17 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 c64 call=2 B=17 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 c64 call=2 B=17 execute_into", [0, 0, 0, 0, 1, 1, 0]),
+    ("fZ2xU1 c64 call=3 B=1 execute first", [0, 0, 0, 1, 1, 0, 0]),
+    ("fZ2xU1 c64 call=3 B=1 execute warm", [0, 0, 0, 0, 1, 0, 0]),
+    ("fZ2xU1 c64 call=3 B=1 execute_into", [0, 0, 0, 0, 1, 1, 0]),
 ];

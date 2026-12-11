@@ -148,7 +148,8 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     let failed = symtn_dense::cuda_transfer_stats();
     eprintln!("cuda CopyC error after the core: {error:?}");
     assert!(
-        failed.gemm_calls > before.gemm_calls,
+        failed.gemm_calls + failed.grouped_gemm_launches
+            > before.gemm_calls + before.grouped_gemm_launches,
         "the core ran before the error"
     );
     assert_eq!(failed.copy_calls, before.copy_calls, "no output move ran");

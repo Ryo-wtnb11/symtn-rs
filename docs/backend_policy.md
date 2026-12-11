@@ -791,8 +791,8 @@ opening one per task. Setting `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
 the compiled kernels in `<dir>`, so later engines and processes read them back
 in milliseconds; unset, the compiled kernels live only in memory.
 
-symtn launches one kernel of its own: the descriptor-table move kernel that
-replays a tree transform in waves: first one launch of its recouple entry
+symtn launches two kernels of its own. The first is the descriptor-table
+move kernel that replays a tree transform in waves: first one launch of its recouple entry
 for the recoupling blocks recoupled in the kernel and one launch of its move
 entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
 recouples (where that is priced cheaper), then the GEMMs and one move-entry
@@ -801,19 +801,37 @@ recouple loop has its own entry so its registers never lower the occupancy
 of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
 they change speed and the order of a recoupled sum, never which values are
-computed. The kernel is
-CUDA C++ compiled with NVRTC once per process and device architecture (about
-0.8 s on an A100; tenferro's artifact cache serves only tenferro's own
-kernels) and loaded once per engine into tenferro's vendor-resource store
-(about 0.5 s), on tenferro's stream through its public raw session.
-`CudaDenseContext::warm_up` pays both up front.
+computed. The second is the grouped GEMM of a contraction's core step: one
+launch computes the coupled-sector GEMM jobs the step keeps grouped, each
+job cut into 32×32 output tiles, every dtype (complex
+included) and the member axis of a prepared plan in the same launch. Its job
+table (offsets, shapes and per-job coefficients, `O(jobs)` words) is built
+once per job content, payload dtype and engine, uploaded once and kept in the
+engine's device cache with its bytes charged, for eager calls and prepared
+plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
+content rather than by a plan object, because an eager call compiles its core
+plan afresh each time. The other jobs are cuBLAS GEMMs after the launch.
+That is TensorKit#611's grouped/direct split, decided once per step. The
+launch lasts one longest chain of 16-wide `k` panels per wave of the tiles
+the device keeps resident. Each vendor GEMM costs a launch plus a term in its
+`k` and a term in its multiply-adds. The step keeps grouped the prefix
+of its jobs, ordered by panels and tiles, that minimizes the sum
+(`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, fitted on an A100 and used
+for every device class until another is measured). Jobs that each lose to a
+vendor GEMM alone can thus win together. The split changes speed and a job's
+summation order, never which values are computed.
+Each kernel is CUDA C++ compiled with NVRTC once per process and device
+architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
+tenferro's own kernels) and loaded once per engine into tenferro's
+vendor-resource store (about 0.5 s), on tenferro's stream through its public
+raw session. `CudaDenseContext::warm_up` pays both up front.
 
-Every device GEMM — a contraction's coupled-sector GEMMs, a buffered
-recoupling block, a sector inner product, a factor assembly — is one cuBLAS
-call on the operand blocks in place at their offsets (one strided-batched
-call per job for a member stack), on tenferro's stream through the same raw
-session: no operand copy, no scratch output and no copy back, as TensorKit's
-`mul!` issues one vendor GEMM per coupled block. An adjoint operand is
+Every other device GEMM — a contraction core job the split sends individual,
+a buffered recoupling block, a sector inner product, a factor assembly — is
+one cuBLAS call on the operand blocks in place at their offsets (one
+strided-batched call per job for a member stack), on tenferro's stream
+through the same raw session: no operand copy, no scratch output and no copy
+back, as TensorKit's `mul!` issues one vendor GEMM per coupled block. An adjoint operand is
 cuBLAS's conjugate-transpose op. `beta = 0` overwrites without reading the
 destination; `alpha = 0` and an empty contraction write `beta · C` without
 reading the operands, as the Host does, in place with no upload (a zero fill,
@@ -824,15 +842,20 @@ copied fallback. The handle is symtn's own, one per engine in tenferro's
 vendor-resource store (host pointer mode, default math mode, so no TF32),
 destroyed with the engine; its internal workspace is cuBLAS's, a fixed
 per-engine amount outside tenferro's pool. The device accumulation order is
-cuBLAS's: it agrees with the Host within the documented tolerance, not
-bitwise.
+cuBLAS's or the grouped kernel's: it agrees with the Host within the
+documented tolerance, not bitwise. The grouped kernel sums each output
+element in one thread in ascending `k` order with fused multiply-adds, with
+no split-`k` and no atomics, so replaying one plan on one device and build is
+bit-identical.
 
 Device execution scratch — a tree transform's uploaded coefficient vectors,
 move tables and pack/scatter workspaces, a contraction's operand scratch, the region
 primitive's scalar templates — lives for one eager operation, `*_into`
 included. A prepared plan's workspace keeps its own device buffers and the
-scalar templates of its fills, lending the templates to each call, so a warm
-replay uploads nothing. A call on another engine drops that state — scratch,
+scalar templates of its fills, lending the templates to each call, and a
+shared handle to its core GEMM table. The engine's cache charges the table
+while it holds it, and the workspace once it alone does. A warm replay
+therefore uploads nothing, whatever the engine's bounded caches evict. A call on another engine drops that state — scratch,
 templates and the workspace's retained outputs alike — before any work,
 rather than submits or keeps it, so a workspace can follow a caller who
 switches engines. A network's steps are eager operations and keep no device

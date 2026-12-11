@@ -305,6 +305,384 @@ impl CudaRecoupleCosts {
     }
 }
 
+/// The device route of every GEMM job of one core step, decided for the
+/// step as a whole: which jobs share the step's one grouped launch and which
+/// run as their own vendor GEMM.
+///
+/// Why per step and not per job: the grouped launch runs its jobs' tiles
+/// concurrently across the device, so jobs that each lose to a vendor GEMM on
+/// their own can win together, while each vendor GEMM is a launch of its own
+/// in sequence. The model prices both, in nanoseconds:
+///
+/// ```text
+/// grouped(G)    = grouped_launch + panel · waves(G)
+/// waves(G)      = Σ over waves of the longest panel chain in that wave:
+///                 G's 32×32 tiles, longest first, `concurrent_tiles` at a time
+/// individual(j) = individual_launch + per_k · k_j + mac · m_j·n_j·k_j
+/// panels_j = ⌈max(k_j, 1)/16⌉,   tiles_j = ⌈m_j/32⌉·⌈n_j/32⌉
+/// ```
+///
+/// The grouped kernel gives each output tile one block, which walks its
+/// 16-wide `k` panels in sequence. `concurrent_tiles` is the device's resident
+/// blocks: blocks per SM at the kernel's register and shared-memory use times
+/// the SM count. A launch's time steps once per further wave, as the measured
+/// sweeps show. A small vendor GEMM's time grows with its `k` (one block per
+/// output tile, serial in `k`) and a large one's with its multiply-adds.
+///
+/// The jobs are ordered by `(panels, tiles)`, and the step takes the prefix
+/// `G` that minimizes `grouped(G) + Σ_{j∉G} individual(j)`. Every prefix's
+/// waves come exactly from one pass in `O(J log C)` after the `O(J log J)`
+/// sort, once per prepared step (a cache miss), never per call. A long sum over few tiles (a scalar-output step) and large
+/// work both leave the launch, as TensorKit#611's direct split intends.
+///
+/// The decision changes only speed and the rounding order of a job's sum,
+/// never which values are computed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CudaGroupedGemmCosts {
+    pub grouped_launch_ns: f64,
+    pub panel_ns: f64,
+    pub concurrent_tiles: usize,
+    pub individual_launch_ns: f64,
+    pub per_k_ns: f64,
+    pub mac_ns: f64,
+}
+
+impl CudaGroupedGemmCosts {
+    /// Constants for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
+    /// 2026-12-11) from the launch-level sweeps of
+    /// `reviews/symtn-2599/s2b/qg1-r3` with the f64 and c64 step sets
+    /// re-measured warm and shuffled in `qg1-r4` (`fit.py`).
+    ///
+    /// - `concurrent_tiles`: the occupancy of the kernel's entries, from the
+    ///   driver. f32, f64 and c32 use 127–128 registers, so 2 blocks of 256
+    ///   threads per SM; c64 uses 176 registers and a 16.8 KiB shared panel,
+    ///   so 1. On 108 SMs that is 216 and 108. The sweeps of 64 × 192³ step
+    ///   every 6 and every 3 jobs to match.
+    /// - The vendor terms: non-negative least squares on per-call times of
+    ///   32³–1152³.
+    /// - The grouped terms: non-negative least squares on whole launches,
+    ///   given the vendor floor.
+    ///
+    /// On every swept step (single jobs beside a many-small step, the span
+    /// rows, N × s³ for N up to 64 and s up to 192, and the U(1) mult-1,
+    /// mult-4 and 12-24-12 fixtures), the chosen split is within 1.1× of the
+    /// fastest measured one: worst 1.04 for f32, 1.04 for f64, 1.03 for c32,
+    /// 1.00 for c64. Two cuBLAS kernel-choice outliers are excepted, because
+    /// no term in the job's shape follows them:
+    ///
+    /// - c32 4×256×4 beside a many-small step (1.23): 48 µs against 19 µs
+    ///   for its structural twin 1×256×1;
+    /// - f64 64³ beside a many-small step (1.15): 11.2 µs a call against
+    ///   6.4 µs at 48³ and 6.8 µs at 96³.
+    ///
+    /// Other device classes use these constants until they are measured.
+    pub const SM80: [Self; 4] = [
+        Self::new(3_859.0, 2_079.0, 216, 5_270.0, 39.1, 1.229e-4),
+        Self::new(2_262.0, 2_297.0, 216, 4_442.0, 15.3, 1.880e-4),
+        Self::new(3_279.0, 2_747.0, 216, 10_209.0, 38.5, 5.609e-4),
+        Self::new(1_742.0, 4_356.0, 108, 4_224.0, 40.7, 5.652e-4),
+    ];
+
+    /// No job goes to the vendor GEMM.
+    pub const ALL_GROUPED: Self = Self::new(0.0, 0.0, 1, f64::INFINITY, 0.0, 0.0);
+    /// Every job goes to the vendor GEMM.
+    pub const ALL_INDIVIDUAL: Self = Self::new(0.0, f64::INFINITY, 1, 0.0, 0.0, 0.0);
+
+    pub const fn new(
+        grouped_launch_ns: f64,
+        panel_ns: f64,
+        concurrent_tiles: usize,
+        individual_launch_ns: f64,
+        per_k_ns: f64,
+        mac_ns: f64,
+    ) -> Self {
+        Self {
+            grouped_launch_ns,
+            panel_ns,
+            concurrent_tiles,
+            individual_launch_ns,
+            per_k_ns,
+            mac_ns,
+        }
+    }
+
+    /// `waves(first i jobs)` for every prefix `i = 0..=J` of `sorted`
+    /// (`(panels, tiles)`, panels ascending), exactly and in `O(J log C)`.
+    ///
+    /// The launch places the prefix's tiles longest chain first, so job `j`
+    /// covers the tile positions `[T − P_{j+1}, T − P_j)`. Here `P_j` is the
+    /// tile count of the jobs before it and `T = P_i`, and the job adds its
+    /// panels once per wave (a multiple of `C`) starting in that range.
+    /// With `f(x) = ⌈x / C⌉`, Abel summation gives
+    ///
+    /// ```text
+    /// waves(i) = Σ_{j<i} Δp_j · f(T − P_j),   Δp_j = p_j − p_{j−1} ≥ 0,
+    /// f(T − P_j) = ⌊T/C⌋ − ⌊P_j/C⌋ + [P_j mod C < T mod C].
+    /// ```
+    ///
+    /// Two running sums and a Fenwick tree over the residues `P_j mod C`
+    /// evaluate it per prefix in `O(log C)`.
+    fn prefix_waves(&self, sorted: &[(u128, u128)]) -> Vec<u128> {
+        let concurrent = self.concurrent_tiles.max(1);
+        let c = concurrent as u128;
+        // Fenwick tree over residues 0..C, 1-based.
+        let mut tree = vec![0u128; concurrent + 1];
+        let (mut delta_sum, mut quotient_sum) = (0u128, 0u128);
+        let (mut placed, mut previous) = (0u128, 0u128);
+        let mut waves = Vec::with_capacity(sorted.len() + 1);
+        waves.push(0);
+        for &(panels, tiles) in sorted {
+            let delta = panels - previous;
+            previous = panels;
+            delta_sum = delta_sum.saturating_add(delta);
+            quotient_sum = quotient_sum.saturating_add(delta.saturating_mul(placed / c));
+            let mut slot = (placed % c) as usize + 1;
+            while slot <= concurrent {
+                tree[slot] = tree[slot].saturating_add(delta);
+                slot += slot.isolate_lowest_one();
+            }
+            placed = placed.saturating_add(tiles);
+            // Σ Δp over residues below `placed mod C`.
+            let (mut below, mut slot) = (0u128, (placed % c) as usize);
+            while slot > 0 {
+                below = below.saturating_add(tree[slot]);
+                slot -= slot.isolate_lowest_one();
+            }
+            waves.push(
+                (placed / c)
+                    .saturating_mul(delta_sum)
+                    .saturating_sub(quotient_sum)
+                    .saturating_add(below),
+            );
+        }
+        waves
+    }
+
+    /// For the `[m, k, n]` jobs of one step, whether each runs as its own
+    /// vendor GEMM (`true`) or in the step's grouped launch.
+    pub fn individual_jobs(&self, jobs: &[[usize; 3]]) -> Vec<bool> {
+        let shape = |&[m, k, n]: &[usize; 3]| {
+            let panels = k.max(1).div_ceil(16) as u128;
+            let tiles = (m.div_ceil(32) as u128).saturating_mul(n.div_ceil(32) as u128);
+            (panels, tiles)
+        };
+        let mut order: Vec<usize> = (0..jobs.len()).collect();
+        order.sort_by_key(|&job| shape(&jobs[job]));
+        let sorted: Vec<(u128, u128)> = order.iter().map(|&job| shape(&jobs[job])).collect();
+        let waves = self.prefix_waves(&sorted);
+        // suffix[i]: the vendor GEMMs of order[i..], summed from the back so
+        // an infinite launch price never meets a subtraction.
+        let mut suffix = vec![0.0; order.len() + 1];
+        for i in (0..order.len()).rev() {
+            let [m, k, n] = jobs[order[i]];
+            let (m, k, n) = (m as f64, k as f64, n as f64);
+            suffix[i] = suffix[i + 1]
+                + self.individual_launch_ns
+                + self.per_k_ns * k
+                + self.mac_ns * m * n * k;
+        }
+        let (mut best, mut grouped) = (suffix[0], 0);
+        for i in 1..=order.len() {
+            let cost = self.grouped_launch_ns + self.panel_ns * waves[i] as f64 + suffix[i];
+            // On a tie the larger launch wins: fewer submissions.
+            if cost <= best {
+                (best, grouped) = (cost, i);
+            }
+        }
+        let mut individual = vec![true; jobs.len()];
+        for &job in &order[..grouped] {
+            individual[job] = false;
+        }
+        individual
+    }
+}
+
+#[cfg(test)]
+mod grouped_gemm_tests {
+    use super::CudaGroupedGemmCosts;
+
+    /// The waves of one grouped launch by direct placement: tiles longest
+    /// chain first, `concurrent` at a time, each wave priced by its longest
+    /// chain. The definition the fast prefix evaluation must equal.
+    fn naive_waves(sorted: &[(u128, u128)], concurrent: usize) -> u128 {
+        let mut tiles: Vec<u128> = sorted
+            .iter()
+            .flat_map(|&(panels, tiles)| std::iter::repeat_n(panels, tiles as usize))
+            .collect();
+        tiles.sort_unstable_by(|a, b| b.cmp(a));
+        tiles.chunks(concurrent).map(|wave| wave[0]).sum()
+    }
+
+    /// The split by brute force over every prefix with the naive waves.
+    fn naive_split(costs: &CudaGroupedGemmCosts, jobs: &[[usize; 3]]) -> Vec<bool> {
+        let shape = |&[m, k, n]: &[usize; 3]| {
+            (
+                k.max(1).div_ceil(16) as u128,
+                (m.div_ceil(32) * n.div_ceil(32)) as u128,
+            )
+        };
+        let mut order: Vec<usize> = (0..jobs.len()).collect();
+        order.sort_by_key(|&job| shape(&jobs[job]));
+        let sorted: Vec<_> = order.iter().map(|&job| shape(&jobs[job])).collect();
+        let vendor = |job: usize| {
+            let [m, k, n] = jobs[job];
+            costs.individual_launch_ns
+                + costs.per_k_ns * k as f64
+                + costs.mac_ns * (m * n * k) as f64
+        };
+        let (mut best, mut grouped) = (order.iter().map(|&job| vendor(job)).sum::<f64>(), 0);
+        for i in 1..=order.len() {
+            let rest: f64 = order[i..].iter().map(|&job| vendor(job)).sum();
+            let cost = costs.grouped_launch_ns
+                + costs.panel_ns * naive_waves(&sorted[..i], costs.concurrent_tiles) as f64
+                + rest;
+            if cost <= best {
+                (best, grouped) = (cost, i);
+            }
+        }
+        let mut individual = vec![true; jobs.len()];
+        for &job in &order[..grouped] {
+            individual[job] = false;
+        }
+        individual
+    }
+
+    #[test]
+    fn the_prefix_waves_equal_direct_placement() {
+        // What: on random steps the O(J log C) evaluation of every prefix's
+        // waves equals placing the tiles one by one.
+        let mut seed = 0x2599_u64;
+        let mut next = |bound: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % bound
+        };
+        for _ in 0..400 {
+            let concurrent = [1, 2, 3, 7, 108, 216][next(6) as usize];
+            let jobs = next(40) as usize;
+            let mut sorted: Vec<(u128, u128)> = (0..jobs)
+                .map(|_| (1 + next(20) as u128, next(60) as u128))
+                .collect();
+            sorted.sort_unstable();
+            let costs = CudaGroupedGemmCosts::new(0.0, 1.0, concurrent, 0.0, 0.0, 0.0);
+            let fast = costs.prefix_waves(&sorted);
+            for i in 0..=jobs {
+                assert_eq!(
+                    fast[i],
+                    naive_waves(&sorted[..i], concurrent),
+                    "{sorted:?} C={concurrent} i={i}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_split_equals_the_brute_force_split() {
+        // What: on random steps and constants, the split equals choosing the
+        // best prefix by direct placement.
+        let mut seed = 0x5b53_u64;
+        let mut next = |bound: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % bound
+        };
+        for _ in 0..300 {
+            let costs = CudaGroupedGemmCosts::new(
+                next(5000) as f64,
+                1.0 + next(5000) as f64,
+                [1, 4, 108, 216][next(4) as usize],
+                next(10_000) as f64,
+                next(100) as f64,
+                next(1000) as f64 * 1e-6,
+            );
+            let jobs: Vec<[usize; 3]> = (0..next(30))
+                .map(|_| {
+                    [
+                        1 + next(300) as usize,
+                        next(600) as usize,
+                        1 + next(300) as usize,
+                    ]
+                })
+                .collect();
+            assert_eq!(
+                costs.individual_jobs(&jobs),
+                naive_split(&costs, &jobs),
+                "{costs:?} {jobs:?}"
+            );
+        }
+    }
+
+    /// A 1 ns panel, one tile at a time, a free grouped launch, and a 10 ns
+    /// vendor GEMM.
+    const PRICED: CudaGroupedGemmCosts = CudaGroupedGemmCosts::new(0.0, 1.0, 1, 10.0, 0.0, 0.0);
+
+    #[test]
+    fn a_long_sum_leaves_the_launch_and_many_small_jobs_share_it() {
+        // What: five one-panel jobs and one 100-panel job, one tile at a
+        // time: grouping the five costs 5 waves, the long one alone 10 more
+        // (15), against 105 for all grouped and 60 for all individual.
+        let mut jobs = vec![[1, 16, 1]; 5];
+        jobs.push([1, 1600, 1]);
+        assert_eq!(
+            PRICED.individual_jobs(&jobs),
+            [false, false, false, false, false, true]
+        );
+    }
+
+    #[test]
+    fn jobs_that_lose_alone_can_win_together() {
+        // What: one 4-panel job costs 4 grouped against 3 as a vendor GEMM,
+        // so alone it goes individual; sixteen of them on 16 concurrent tiles
+        // are still one wave of 4 against 48 individually.
+        let costs = CudaGroupedGemmCosts::new(0.0, 1.0, 16, 3.0, 0.0, 0.0);
+        assert_eq!(costs.individual_jobs(&[[32, 64, 32]]), [true]);
+        assert!(costs
+            .individual_jobs(&[[32, 64, 32]; 16])
+            .iter()
+            .all(|&individual| !individual));
+    }
+
+    #[test]
+    fn the_forced_routes_and_the_empty_step() {
+        let jobs = [[1, 0, 1], [64, 4096, 64], [8, 8, 8]];
+        assert!(CudaGroupedGemmCosts::ALL_GROUPED
+            .individual_jobs(&jobs)
+            .iter()
+            .all(|&individual| !individual));
+        assert!(CudaGroupedGemmCosts::ALL_INDIVIDUAL
+            .individual_jobs(&jobs)
+            .iter()
+            .all(|&individual| individual));
+        assert!(PRICED.individual_jobs(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_sm80_constants_route_the_measured_steps() {
+        // What, on the qg1 fixtures: a U(1) mult-4 compose step (square
+        // blocks 16c, c = 1..11..1) stays mostly grouped, which measured
+        // fastest there; the large U(1) 12-24-12 blocks (576, 864, 576) go to
+        // the vendor GEMM (its 144³ pair is within noise either way); a long
+        // scalar sum leaves a many-small launch.
+        let mult4: Vec<_> = (1..=11)
+            .chain((1..=10).rev())
+            .map(|c| [16 * c; 3])
+            .collect();
+        let few_large = [[144; 3], [576; 3], [864; 3], [576; 3], [144; 3]];
+        let mut many_small: Vec<_> = (1..=11).chain((1..=10).rev()).map(|s| [s; 3]).collect();
+        many_small.push([1, 1_000_000, 1]);
+        for costs in CudaGroupedGemmCosts::SM80 {
+            let split = costs.individual_jobs(&mult4);
+            assert!(split.iter().filter(|&&i| i).count() <= 5, "{split:?}");
+            assert!(costs.individual_jobs(&few_large)[1..4].iter().all(|&i| i));
+            let split = costs.individual_jobs(&many_small);
+            assert!(split[..21].iter().all(|&i| !i) && split[21], "{split:?}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod recouple_tests {
     use super::CudaRecoupleCosts;

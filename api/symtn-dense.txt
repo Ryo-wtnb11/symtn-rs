@@ -25,6 +25,28 @@ impl<'a> core::clone::Clone for symtn_dense::cost::Place<'a>
 pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a>
 impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
 impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
+pub struct symtn_dense::cost::CudaGroupedGemmCosts
+pub symtn_dense::cost::CudaGroupedGemmCosts::concurrent_tiles: usize
+pub symtn_dense::cost::CudaGroupedGemmCosts::grouped_launch_ns: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::individual_launch_ns: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::mac_ns: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::panel_ns: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::per_k_ns: f64
+impl symtn_dense::cost::CudaGroupedGemmCosts
+pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_GROUPED: Self
+pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL: Self
+pub const symtn_dense::cost::CudaGroupedGemmCosts::SM80: [Self; 4]
+pub fn symtn_dense::cost::CudaGroupedGemmCosts::individual_jobs(&self, &[[usize; 3]]) -> alloc::vec::Vec<bool>
+pub const fn symtn_dense::cost::CudaGroupedGemmCosts::new(f64, f64, usize, f64, f64, f64) -> Self
+impl core::clone::Clone for symtn_dense::cost::CudaGroupedGemmCosts
+pub fn symtn_dense::cost::CudaGroupedGemmCosts::clone(&self) -> symtn_dense::cost::CudaGroupedGemmCosts
+impl core::clone::TrivialClone for symtn_dense::cost::CudaGroupedGemmCosts
+impl core::cmp::PartialEq for symtn_dense::cost::CudaGroupedGemmCosts
+pub fn symtn_dense::cost::CudaGroupedGemmCosts::eq(&self, &symtn_dense::cost::CudaGroupedGemmCosts) -> bool
+impl core::fmt::Debug for symtn_dense::cost::CudaGroupedGemmCosts
+pub fn symtn_dense::cost::CudaGroupedGemmCosts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::cost::CudaGroupedGemmCosts
+impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaGroupedGemmCosts
 pub struct symtn_dense::cost::CudaRecoupleCosts
 pub symtn_dense::cost::CudaRecoupleCosts::cache_bytes: f64
 pub symtn_dense::cost::CudaRecoupleCosts::t_job_ns: f64
@@ -134,6 +156,19 @@ pub fn symtn_dense::lanes::Work::run(&self, usize, &mut Self::Job, &mut Self::La
 pub fn symtn_dense::lanes::run_native<W: symtn_dense::lanes::Work, A: symtn_dense::lanes::Assignment<W>>(tcontract_exec::exec::Exec<'_>, &W, A, &mut [<W as symtn_dense::lanes::Work>::Job], &mut [<W as symtn_dense::lanes::Work>::Lane]) -> core::result::Result<symtn_dense::lanes::Outcome<<W as symtn_dense::lanes::Work>::Error>, symtn_dense::lanes::Refusal<threadteam::error::Error>>
 pub fn symtn_dense::lanes::split_leaves(usize, usize, usize, &impl core::ops::function::Fn(usize) -> u64, &mut impl core::ops::function::FnMut(core::ops::range::Range<usize>, usize))
 pub type symtn_dense::lanes::Outcome<E> = core::result::Result<(), (usize, E)>
+pub enum symtn_dense::CudaGemmTableError
+pub symtn_dense::CudaGemmTableError::Overflow
+pub symtn_dense::CudaGemmTableError::TooLarge
+impl core::clone::Clone for symtn_dense::CudaGemmTableError
+pub fn symtn_dense::CudaGemmTableError::clone(&self) -> symtn_dense::CudaGemmTableError
+impl core::clone::TrivialClone for symtn_dense::CudaGemmTableError
+impl core::cmp::Eq for symtn_dense::CudaGemmTableError
+impl core::cmp::PartialEq for symtn_dense::CudaGemmTableError
+pub fn symtn_dense::CudaGemmTableError::eq(&self, &symtn_dense::CudaGemmTableError) -> bool
+impl core::fmt::Debug for symtn_dense::CudaGemmTableError
+pub fn symtn_dense::CudaGemmTableError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaGemmTableError
+impl core::marker::StructuralPartialEq for symtn_dense::CudaGemmTableError
 pub enum symtn_dense::CudaMoveKind
 pub symtn_dense::CudaMoveKind::Move = 0
 pub symtn_dense::CudaMoveKind::Pack = 2
@@ -396,6 +431,51 @@ impl core::hash::Hash for symtn_dense::MatrixOp
 pub fn symtn_dense::MatrixOp::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for symtn_dense::MatrixOp
 impl core::marker::StructuralPartialEq for symtn_dense::MatrixOp
+pub struct symtn_dense::CudaGemmBounds
+pub symtn_dense::CudaGemmBounds::dst: usize
+pub symtn_dense::CudaGemmBounds::lhs: usize
+pub symtn_dense::CudaGemmBounds::rhs: usize
+impl core::clone::Clone for symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmBounds::clone(&self) -> symtn_dense::CudaGemmBounds
+impl core::clone::TrivialClone for symtn_dense::CudaGemmBounds
+impl core::cmp::Eq for symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmBounds::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmBounds::eq(&self, &symtn_dense::CudaGemmBounds) -> bool
+impl core::default::Default for symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmBounds::default() -> symtn_dense::CudaGemmBounds
+impl core::fmt::Debug for symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmBounds::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaGemmBounds
+impl core::marker::StructuralPartialEq for symtn_dense::CudaGemmBounds
+pub struct symtn_dense::CudaGemmJob
+pub symtn_dense::CudaGemmJob::coefficient_bits: core::option::Option<u64>
+pub symtn_dense::CudaGemmJob::job: symtn_dense::DenseGemmBatchJob
+impl core::clone::Clone for symtn_dense::CudaGemmJob
+pub fn symtn_dense::CudaGemmJob::clone(&self) -> symtn_dense::CudaGemmJob
+impl core::clone::TrivialClone for symtn_dense::CudaGemmJob
+impl core::cmp::Eq for symtn_dense::CudaGemmJob
+pub fn symtn_dense::CudaGemmJob::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::CudaGemmJob
+pub fn symtn_dense::CudaGemmJob::eq(&self, &symtn_dense::CudaGemmJob) -> bool
+impl core::fmt::Debug for symtn_dense::CudaGemmJob
+pub fn symtn_dense::CudaGemmJob::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::CudaGemmJob
+impl core::marker::StructuralPartialEq for symtn_dense::CudaGemmJob
+pub struct symtn_dense::CudaGemmTableHost
+impl symtn_dense::CudaGemmTableHost
+pub fn symtn_dense::CudaGemmTableHost::bounds(&self) -> symtn_dense::CudaGemmBounds
+pub fn symtn_dense::CudaGemmTableHost::build([symtn_dense::MatrixOp; 2], bool, &[symtn_dense::CudaGemmJob]) -> core::result::Result<Self, symtn_dense::CudaGemmTableError>
+pub fn symtn_dense::CudaGemmTableHost::is_empty(&self) -> bool
+pub fn symtn_dense::CudaGemmTableHost::tiles(&self) -> u32
+pub fn symtn_dense::CudaGemmTableHost::words(&self) -> &[i64]
+impl core::clone::Clone for symtn_dense::CudaGemmTableHost
+pub fn symtn_dense::CudaGemmTableHost::clone(&self) -> symtn_dense::CudaGemmTableHost
+impl core::cmp::PartialEq for symtn_dense::CudaGemmTableHost
+pub fn symtn_dense::CudaGemmTableHost::eq(&self, &symtn_dense::CudaGemmTableHost) -> bool
+impl core::fmt::Debug for symtn_dense::CudaGemmTableHost
+pub fn symtn_dense::CudaGemmTableHost::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::CudaGemmTableHost
 pub struct symtn_dense::CudaMoveBounds
 pub symtn_dense::CudaMoveBounds::coefficients: usize
 pub symtn_dense::CudaMoveBounds::destination: usize
@@ -583,6 +663,7 @@ pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::D
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::grouped_coefficient([u64; 2], u32) -> core::option::Option<u64>
 pub fn symtn_dense::strided_batch_runs(&[symtn_dense::DenseGemmBatchJob]) -> alloc::vec::Vec<usize>
 pub fn symtn_dense::strided_batch_runs_into(&[symtn_dense::DenseGemmBatchJob], &mut alloc::vec::Vec<usize>)
 pub type symtn_dense::DenseLinalgScopeBody<'a> = (dyn core::ops::function::FnMut(&mut dyn symtn_dense::DenseExecutor, &mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<(), symtn_dense::DenseError> + core::marker::Send + 'a)

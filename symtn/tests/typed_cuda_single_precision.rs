@@ -1628,7 +1628,8 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
             after.d2h_calls - before.d2h_calls,
             after.d2h_bytes - before.d2h_bytes,
             after.device_allocs - before.device_allocs,
-            after.gemm_calls - before.gemm_calls,
+            (after.gemm_calls + after.grouped_gemm_launches)
+                - (before.gemm_calls + before.grouped_gemm_launches),
         )
     }
 
@@ -1655,7 +1656,7 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
         assert_eq!(
             (single.0, single.2, single.4, single.5),
             (double.0, double.2, double.4, double.5),
-            "{what}: (h2d_calls, d2h_calls, device_allocs, gemm_calls) must be equal"
+            "{what}: (h2d_calls, d2h_calls, device_allocs, core GEMM submissions) must be equal"
         );
         eprintln!("{what}: single {single:?} double {double:?}");
         assert!(double.1 > 0 && double.3 > 0, "{what}: vacuous byte counts");

@@ -148,6 +148,7 @@ mod truncspace;
 mod typed_contract_batch;
 mod typed_cuda_checked_generic;
 mod typed_cuda_contract_stages;
+mod typed_cuda_core_gemm_routes;
 mod typed_cuda_eigh_assembly;
 mod typed_cuda_fusion_only;
 mod typed_cuda_materialize;

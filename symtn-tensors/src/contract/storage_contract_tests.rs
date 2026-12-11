@@ -2199,6 +2199,7 @@ mod device {
         engine: symtn_dense::CudaEngine,
         transforms: CudaTreeTransformExecutor,
         scratch: CudaContractScratch,
+        core_gemms: symtn_operations::CudaCoreGemmTables,
         _payload: std::marker::PhantomData<D>,
     }
 
@@ -2209,6 +2210,7 @@ mod device {
                     .expect("a CUDA device"),
                 transforms: CudaTreeTransformExecutor::default(),
                 scratch: CudaContractScratch::default(),
+                core_gemms: symtn_operations::CudaCoreGemmTables::default(),
                 _payload: std::marker::PhantomData,
             }
         }
@@ -2281,6 +2283,7 @@ mod device {
                     ctx,
                     &mut self.transforms,
                     &mut self.scratch,
+                    &mut self.core_gemms,
                     resolution,
                     (dst.space().structure(), &mut out),
                     (lhs_structure, &lhs),
