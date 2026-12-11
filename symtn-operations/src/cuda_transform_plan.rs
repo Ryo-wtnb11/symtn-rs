@@ -787,6 +787,13 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
             .position(|entry| matches(&entry.key, &entry.value))
     }
 
+    /// Drops the least-recently-used entry, if any.
+    pub(crate) fn evict_oldest(&mut self) {
+        if !self.entries.is_empty() {
+            self.remove(0);
+        }
+    }
+
     /// The entry at `index`, without changing the recency order.
     pub(crate) fn at(&self, index: usize) -> Option<&V> {
         self.entries.get(index).map(|entry| &entry.value)

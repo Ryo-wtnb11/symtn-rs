@@ -630,11 +630,14 @@ fn launches_per_wave(
 
 /// Two transforms replayed as a pair on `ctx`: their downloaded
 /// destinations and the move launches of the pair replay.
+#[allow(clippy::too_many_arguments)]
 fn device_pair_replay<T: DeviceScalar>(
     ctx: &mut CudaDenseContext,
     executor: &mut CudaTreeTransformExecutor,
     fixtures: [&Fixture; 2],
     destinations: [&[T]; 2],
+    scales: [&[(usize, f64)]; 2],
+    alpha: T,
     mode: CudaTreeTransformDestination<T>,
 ) -> ([Vec<T>; 2], u64) {
     let structures = fixtures.map(Fixture::compile);
@@ -654,7 +657,7 @@ fn device_pair_replay<T: DeviceScalar>(
                     src_structure: &shapes[0].1,
                     dst: &mut first_dst,
                     src: &sources[0],
-                    destination_scales: &[],
+                    destination_scales: scales[0],
                 },
                 CudaTransformSide {
                     structure: &structures[1],
@@ -662,10 +665,10 @@ fn device_pair_replay<T: DeviceScalar>(
                     src_structure: &shapes[1].1,
                     dst: &mut second_dst,
                     src: &sources[1],
-                    destination_scales: &[],
+                    destination_scales: scales[1],
                 },
             ],
-            T::from_parts(1.0, 0.0),
+            alpha,
             mode,
         )
         .unwrap();
@@ -764,6 +767,8 @@ fn pair_replays_match_their_two_replays<T: DeviceScalar>() {
                         &mut executor,
                         [first, second],
                         [&destinations[0], &destinations[1]],
+                        [&[], &[]],
+                        T::from_parts(1.0, 0.0),
                         mode,
                     );
                     // Every element is computed by the same item either way.
@@ -784,6 +789,88 @@ fn pair_replays_match_their_two_replays<T: DeviceScalar>() {
             }
         }
     }
+}
+
+/// One replay of `fixture` with θ list `scales` under `alpha` and `mode`.
+fn device_replay_mode<T: DeviceScalar>(
+    ctx: &mut CudaDenseContext,
+    executor: &mut CudaTreeTransformExecutor,
+    fixture: &Fixture,
+    destination: &[T],
+    scales: &[(usize, f64)],
+    alpha: T,
+    mode: CudaTreeTransformDestination<T>,
+) -> Vec<T> {
+    let structure = fixture.compile();
+    let mut device_dst = CudaStorage::<T>::upload(ctx, destination).unwrap();
+    let device_src = CudaStorage::<T>::upload(ctx, &fixture.source::<T>()).unwrap();
+    executor
+        .replay_with_destination_scales(
+            ctx,
+            &structure,
+            &fixture.dst_structure(),
+            &fixture.src_structure(),
+            &mut device_dst,
+            &device_src,
+            alpha,
+            mode,
+            scales,
+        )
+        .unwrap();
+    device_dst.download(ctx).unwrap()
+}
+
+/// Purpose: each transform of a pair keeps its own θ list and coefficient
+/// payload under a general alpha and beta: a pair whose second transform
+/// carries θ, at alpha = 2.5 and Axpby(2), is its two replays bit for bit,
+/// in single-precision complex, in one launch per kernel entry.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_pair_replay_keeps_each_transforms_theta_and_scales() {
+    let mut ctx_engine = engine();
+    let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+    let mut executor = CudaTreeTransformExecutor::default();
+    let (first, second) = (mixed_single_and_multi(), conjugated_recoupling());
+    let scales = alternating_scales(&second);
+    assert!(!scales.is_empty());
+    let alpha = Complex32::from_parts(2.5, -0.5);
+    let mode = CudaTreeTransformDestination::Axpby(Complex32::from_parts(2.0, 0.0));
+    let destinations = [&first, &second].map(|fixture| {
+        (0..fixture.dst_len())
+            .map(|index| Complex32::from_parts(-3.0 - index as f64, 0.5))
+            .collect::<Vec<_>>()
+    });
+    let apart = [
+        device_replay_mode(
+            &mut ctx,
+            &mut executor,
+            &first,
+            &destinations[0],
+            &[],
+            alpha,
+            mode,
+        ),
+        device_replay_mode(
+            &mut ctx,
+            &mut executor,
+            &second,
+            &destinations[1],
+            &scales,
+            alpha,
+            mode,
+        ),
+    ];
+    let (paired, launches) = device_pair_replay(
+        &mut ctx,
+        &mut executor,
+        [&first, &second],
+        [&destinations[0], &destinations[1]],
+        [&[], &scales],
+        alpha,
+        mode,
+    );
+    assert_eq!(paired, apart);
+    assert_eq!(launches, 2, "recouple and move entries, once each for both");
 }
 
 /// Purpose: two transforms replayed as a pair produce, bit for bit, what

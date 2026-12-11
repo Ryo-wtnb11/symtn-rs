@@ -46,9 +46,9 @@ use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
-    CudaDenseContext, CudaDenseStorage, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
-    CudaMoveTableError, CudaMoveTableHost, CudaRegion, CudaRegionBeta, CudaRegionCoefficient,
-    CudaScalar, DenseError,
+    CudaDenseContext, CudaDenseStorage, CudaMoveItem, CudaMoveOperands, CudaMoveSecond,
+    CudaMoveTable, CudaMoveTableError, CudaMoveTableHost, CudaRecoupleSources, CudaRegion,
+    CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
@@ -614,7 +614,7 @@ fn host_waves<D, C>(
     ctx: &mut CudaDenseContext,
     task: TreeTransformTaskView<'_, C>,
     scales: &[(usize, [u64; 2])],
-) -> Result<(DeviceTransformPlan, [Vec<symtn_dense::CudaMoveItem>; 2]), OperationError>
+) -> Result<(DeviceTransformPlan, [Vec<CudaMoveItem>; 2]), OperationError>
 where
     D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
     C: Copy,
@@ -697,6 +697,11 @@ struct PreparedStructure {
     /// (wave 1) of the structure, uploaded once. `None` for a structure that
     /// writes nothing.
     table: Option<CudaMoveTable>,
+    /// The table's items and source lists, kept for a structure that can be
+    /// paired (it writes something and recouples no block by GEMM, so all of
+    /// it is wave 0): a pair table is built from exactly what this entry
+    /// launches, never from a fresh compile.
+    pair_items: Option<Arc<PairItems>>,
     recouplings: Vec<RecouplingJob>,
     /// Whether the recouplings address any workspace element at all. A Multi
     /// block of zero element count submits nothing, so no workspace is grown
@@ -741,8 +746,51 @@ struct PairedTable {
 }
 
 impl SharedPayload for PairedTable {
+    fn host_bytes(&self) -> usize {
+        self.second
+            .scales
+            .capacity()
+            .saturating_mul(size_of::<(usize, [u64; 2])>())
+    }
+
     fn own_device_bytes(&self) -> usize {
         self.table.device_bytes()
+    }
+}
+
+/// A pairable structure's wave-0 move items and the source lists they read.
+struct PairItems {
+    items: Vec<CudaMoveItem>,
+    sources: Vec<CudaRecoupleSources>,
+}
+
+impl PairItems {
+    fn host_bytes(&self) -> usize {
+        let words = |values: &Vec<usize>| values.capacity();
+        let items = self.items.iter().fold(
+            self.items
+                .capacity()
+                .saturating_mul(size_of::<CudaMoveItem>()),
+            |total, item| {
+                total.saturating_add(
+                    (words(&item.dims) + words(&item.dst_strides) + words(&item.src_strides))
+                        .saturating_mul(size_of::<usize>()),
+                )
+            },
+        );
+        self.sources.iter().fold(
+            items.saturating_add(
+                self.sources
+                    .capacity()
+                    .saturating_mul(size_of::<CudaRecoupleSources>()),
+            ),
+            |total, list| {
+                total.saturating_add(
+                    (words(&list.offsets) + words(&list.strides))
+                        .saturating_mul(size_of::<usize>()),
+                )
+            },
+        )
     }
 }
 
@@ -808,6 +856,7 @@ impl SharedPayload for PreparedStructure {
         self.recouplings
             .capacity()
             .saturating_mul(size_of::<RecouplingJob>())
+            .saturating_add(self.pair_items.as_deref().map_or(0, PairItems::host_bytes))
     }
 
     fn own_device_bytes(&self) -> usize {
@@ -888,7 +937,8 @@ pub struct CudaTreeTransformExecutor {
     prepared: PreparedDeviceCache<PreparedStructure>,
     /// One merged wave-0 table per ordered pair of prepared structures that
     /// [`Self::replay_pair_with_destination_scales`] launches together, keyed
-    /// by the first and bounded like `prepared`.
+    /// by the first. Unbounded on its own: `trim_pairs` holds it and
+    /// `prepared` together to one byte budget and one entry bound.
     pairs: PreparedDeviceCache<PairedTable>,
     workspace: CudaTransformWorkspace,
     coefficient_budget_bytes: usize,
@@ -928,7 +978,7 @@ impl CudaTreeTransformExecutor {
     ) -> Self {
         Self {
             prepared: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
-            pairs: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
+            pairs: PreparedDeviceCache::new(usize::MAX, usize::MAX),
             workspace: CudaTransformWorkspace::default(),
             coefficient_budget_bytes,
             structure_entries,
@@ -964,12 +1014,14 @@ impl CudaTreeTransformExecutor {
         self.workspace.device_bytes()
     }
 
-    /// Host bytes the prepared structures retain beside their device state:
-    /// their recoupling job lists and the entry list. The moves themselves
-    /// live in the device tables.
+    /// Host bytes the prepared structures and pair tables retain beside
+    /// their device state: their recoupling job lists, a pairable
+    /// structure's wave-0 items, the pair keys and the entry lists.
     #[doc(hidden)]
     pub fn prepared_host_bytes(&self) -> usize {
-        self.prepared.retained_host_bytes()
+        self.prepared
+            .retained_host_bytes()
+            .saturating_add(self.pairs.retained_host_bytes())
     }
 
     /// Exchanges the transform workspace with `held`: lent in before a replay
@@ -981,9 +1033,10 @@ impl CudaTreeTransformExecutor {
         std::mem::swap(&mut self.workspace, held);
     }
 
-    /// Structures with device state currently held.
+    /// Entries with device state currently held: prepared structures plus
+    /// the pair tables of structures replayed together.
     pub fn prepared_structures(&self) -> usize {
-        self.prepared.entry_count()
+        self.prepared.entry_count() + self.pairs.entry_count()
     }
 
     /// Drops every prepared structure and workspace. The next replay
@@ -992,8 +1045,7 @@ impl CudaTreeTransformExecutor {
     pub fn clear(&mut self) {
         self.prepared =
             PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
-        self.pairs =
-            PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
+        self.pairs = PreparedDeviceCache::new(usize::MAX, usize::MAX);
         self.workspace = CudaTransformWorkspace::default();
     }
 
@@ -1231,11 +1283,11 @@ impl CudaTreeTransformExecutor {
     /// launch the move kernel's two entries once each per transform; when
     /// neither transform has a buffered recoupling (no workspace, no GEMM, no
     /// wave 1), this launches each entry once for both, from one table that
-    /// merges their wave-0 items with an operand-set flag per item
-    /// ([`CudaMoveTableHost::build_pair`]). That table is uploaded once per
-    /// ordered pair of prepared entries and kept beside them under the same
-    /// bounds. A pair with a buffered recoupling, or `alpha == 0`, takes the
-    /// two replays.
+    /// merges the two prepared entries' wave-0 items with an operand-set flag
+    /// per item ([`CudaMoveTableHost::build_pair`]). That table is uploaded
+    /// once per ordered pair of prepared entries and kept beside them, both
+    /// under the executor's one byte budget and entry bound. A pair with a
+    /// buffered recoupling, or `alpha == 0`, takes the two replays.
     ///
     /// The two transforms' destinations must not be a buffer the other reads
     /// or writes; Rust's borrows give that for distinct handles, and the
@@ -1259,7 +1311,7 @@ impl CudaTreeTransformExecutor {
     {
         let [first, second] = sides;
         let mut admitted = Vec::with_capacity(2);
-        let mut coefficients = Vec::with_capacity(2);
+        let mut ready = Vec::with_capacity(2);
         for side in [&first, &second] {
             let side_admitted = self.admit(
                 ctx,
@@ -1273,14 +1325,14 @@ impl CudaTreeTransformExecutor {
                 side.destination_scales,
             )?;
             // Read now: admitting the other side may move this entry.
-            coefficients.push(self.prepared.at(side_admitted.index).and_then(|prepared| {
-                (prepared.table.is_some() && prepared.recouplings.is_empty())
-                    .then(|| prepared.coefficients.clone())
+            ready.push(self.prepared.at(side_admitted.index).and_then(|prepared| {
+                let items = prepared.pair_items.clone()?;
+                Some((prepared.coefficients.clone(), items))
             }));
             admitted.push(side_admitted);
         }
-        let (Some(first_coefficients), Some(second_coefficients)) =
-            (coefficients[0].clone(), coefficients[1].clone())
+        let (Some((first_coefficients, first_items)), Some((second_coefficients, second_items))) =
+            (ready[0].clone(), ready[1].clone())
         else {
             return self.replay_sides_apart(ctx, first, second, &admitted[1], alpha, mode);
         };
@@ -1294,24 +1346,22 @@ impl CudaTreeTransformExecutor {
         let index = match found {
             Some(index) => index,
             None => {
+                // Built from what the two entries launch, so a table the
+                // builder refuses only means the pair takes its two replays.
+                let table = match CudaMoveTableHost::build_pair(
+                    (&first_items.items, &first_items.sources),
+                    (&second_items.items, &second_items.sources),
+                ) {
+                    Ok(host) => CudaMoveTable::upload(ctx, &host).map_err(OperationError::Dense)?,
+                    Err(_) => None,
+                };
+                let Some(table) = table else {
+                    return self.replay_sides_apart(ctx, first, second, &admitted[1], alpha, mode);
+                };
                 let mut keys = [admitted[0].key.clone(), admitted[1].key.clone()];
-                let mut halves = Vec::with_capacity(2);
                 for (key, side) in keys.iter_mut().zip([&first, &second]) {
                     key.scales = scale_list::<D, C>(side.destination_scales);
-                    let (plan, waves) =
-                        host_waves::<D, C>(ctx, side.structure.task_view()?, &key.scales)?;
-                    halves.push((plan, waves));
                 }
-                let host = CudaMoveTableHost::build_pair(
-                    (&halves[0].1[0], &halves[0].0.direct_sources),
-                    (&halves[1].1[0], &halves[1].0.direct_sources),
-                )
-                .map_err(table_error)?;
-                let table = CudaMoveTable::upload(ctx, &host)
-                    .map_err(OperationError::Dense)?
-                    .ok_or(OperationError::InvalidArgument {
-                        message: "a paired device tree transform table launches nothing",
-                    })?;
                 let [first_key, second_key] = keys;
                 self.pairs.insert(
                     first_key,
@@ -1321,6 +1371,7 @@ impl CudaTreeTransformExecutor {
                     },
                     0,
                 );
+                self.trim_pairs();
                 self.pairs
                     .entry_count()
                     .checked_sub(1)
@@ -1692,8 +1743,16 @@ impl CudaTreeTransformExecutor {
             }
         };
         let table = CudaMoveTable::upload(ctx, &host).map_err(OperationError::Dense)?;
+        let [wave0, _] = waves;
+        let pair_items = (table.is_some() && plan.recouplings.is_empty()).then(|| {
+            Arc::new(PairItems {
+                items: wave0,
+                sources: plan.direct_sources,
+            })
+        });
         let prepared = PreparedStructure {
             table,
+            pair_items,
             recouplings,
             needs_workspace: plan.workspace_source_len + plan.workspace_destination_len > 0,
             workspace_len: (plan.workspace_source_len, plan.workspace_destination_len),
@@ -1707,7 +1766,25 @@ impl CudaTreeTransformExecutor {
             },
         };
         self.prepared.insert(key.clone(), prepared, device_bytes);
+        self.trim_pairs();
         Ok(())
+    }
+
+    /// Evicts least-recently-used pair tables while the prepared structures
+    /// and pair tables together exceed the byte budget or the entry bound.
+    /// Pair tables go first, as the derived state; the newest is kept, as
+    /// `PreparedDeviceCache::insert` keeps its newest entry.
+    fn trim_pairs(&mut self) {
+        while self.pairs.entry_count() > 1
+            && (self
+                .prepared
+                .retained_bytes()
+                .saturating_add(self.pairs.retained_bytes())
+                > self.coefficient_budget_bytes
+                || self.prepared.entry_count() + self.pairs.entry_count() > self.structure_entries)
+        {
+            self.pairs.evict_oldest();
+        }
     }
 
     /// Makes this (dtype, context)'s transform workspace hold at least

@@ -113,7 +113,7 @@ __device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) 
   int kind = kind_of(it);
   if (kind == K_PACK) {
     if (a.alpha_zero) return;
-    T x = a.src[sp];
+    T x = src_of(a, it)[sp];
     a.ws_src[dp] = (flags_of(it) & F_CONJ) ? cj(x) : x;
     return;
   }
