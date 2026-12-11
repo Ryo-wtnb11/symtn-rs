@@ -227,22 +227,41 @@ fn engine() -> symtn_dense::CudaEngine {
         .expect("a CUDA device")
 }
 
-/// Recoupling prices of one nanosecond per in-kernel multiply-add, free
-/// buffered traffic and a `t_job_ns` GEMM submission: a block is buffered
-/// exactly when `rows·cols·n > t_job_ns`.
-const fn priced(t_job_ns: f64) -> CudaRecoupleCosts {
-    CudaRecoupleCosts::per_block(t_job_ns, 1.0, 1.0, f64::INFINITY, 0.0, 0.0)
+/// Recoupling prices of one nanosecond per in-kernel multiply-add and
+/// `block_ns` per buffered block beside free traffic: with free vendor GEMMs
+/// (`ALL_INDIVIDUAL`), a block is buffered exactly when
+/// `rows·cols·n > block_ns`.
+const fn priced(block_ns: f64) -> CudaRecoupleCosts {
+    CudaRecoupleCosts {
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        block_ns,
+        stage_ns: 0.0,
+    }
 }
+
+/// Prices under which every Multi block is buffered whatever the GEMMs
+/// cost: the in-kernel route is infinitely dear.
+const EVERY_BLOCK_BUFFERED: CudaRecoupleCosts = CudaRecoupleCosts {
+    tau_direct_cached_ns: f64::INFINITY,
+    tau_direct_streamed_ns: f64::INFINITY,
+    ..priced(0.0)
+};
 
 /// An engine whose structures recouple every Multi block through the GEMM
-/// route, for the tests about that route's workspace.
+/// route, one vendor GEMM each, for the tests about that route's workspace.
 fn buffered_engine() -> symtn_dense::CudaEngine {
-    routed_engine(priced(0.0))
+    routed_engine(EVERY_BLOCK_BUFFERED)
 }
 
+/// An engine pricing recoupling with `costs` and every GEMM as a free
+/// vendor call (`ALL_INDIVIDUAL`), so [`priced`] thresholds are exact.
 fn routed_engine(costs: CudaRecoupleCosts) -> symtn_dense::CudaEngine {
     let mut engine = engine();
     set_cuda_recouple_costs(&mut engine, Some(costs));
+    set_cuda_grouped_gemm_costs(&mut engine, Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL));
     engine
 }
 
@@ -1789,16 +1808,25 @@ fn buffered_routes() -> [(&'static str, RoutePrices); 6] {
         (
             "vendor buffered",
             (
-                Some(priced(0.0)),
+                Some(EVERY_BLOCK_BUFFERED),
                 Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL),
             ),
         ),
         (
             "grouped buffered",
-            (Some(priced(0.0)), Some(CudaGroupedGemmCosts::ALL_GROUPED)),
+            (
+                Some(EVERY_BLOCK_BUFFERED),
+                Some(CudaGroupedGemmCosts::ALL_GROUPED),
+            ),
         ),
-        ("split buffered", (Some(priced(0.0)), None)),
-        ("mixed", (Some(priced(28.0)), None)),
+        ("split buffered", (Some(EVERY_BLOCK_BUFFERED), None)),
+        (
+            "mixed",
+            (
+                Some(priced(28.0)),
+                Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL),
+            ),
+        ),
     ]
 }
 

@@ -392,10 +392,16 @@ pub fn cuda_engine() -> symtn::typed::CudaEngine {
 pub fn recoupling_routes(
     mixed: f64,
 ) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 4] {
-    // One nanosecond per in-kernel multiply-add, free buffered traffic and a
-    // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
-    let priced = |t_job_ns| {
-        symtn_dense::cost::CudaRecoupleCosts::per_block(t_job_ns, 1.0, 1.0, f64::INFINITY, 0.0, 0.0)
+    // One nanosecond per in-kernel multiply-add and `block_ns` per buffered
+    // block beside free traffic; with the free vendor GEMMs of
+    // `routed_cuda_engine`, buffered exactly when `rows·cols·n > block_ns`.
+    let priced = |block_ns| symtn_dense::cost::CudaRecoupleCosts {
+        tau_direct_cached_ns: 1.0,
+        tau_direct_streamed_ns: 1.0,
+        cache_bytes: f64::INFINITY,
+        tau_move_ns: 0.0,
+        block_ns,
+        stage_ns: 0.0,
     };
     [
         ("device prices", None),
@@ -417,9 +423,10 @@ pub fn gemm_submissions() -> u64 {
 /// Checks the route a [`recoupling_routes`] run took from its GEMM
 /// submissions `gemms` ([`gemm_submissions`]): none on the device's prices
 /// (the suites' blocks are far below one GEMM's price) or in the kernel, some
-/// on the all-buffered route, and on the mixed route some, but no more than
-/// the all-buffered run of the same calls submitted (`all_buffered`, from
-/// the routes' fixed order; a grouped launch may carry all of either).
+/// on the all-buffered route, and on the mixed route some but fewer than the
+/// all-buffered run of the same calls submitted (`all_buffered`, from the
+/// routes' fixed order; [`routed_cuda_engine`] runs every buffered GEMM as
+/// its own vendor call, so a submission is a block).
 #[cfg(feature = "cuda")]
 pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
     match (route, all_buffered) {
@@ -428,20 +435,27 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
         }
         ("all buffered", _) => assert!(gemms > 0, "{what}: recoupled by GEMMs"),
         (_, Some(all)) => assert!(
-            0 < gemms && gemms <= all,
-            "{what}: some blocks by GEMM: {gemms} of at most {all}"
+            0 < gemms && gemms < all,
+            "{what}: some blocks by GEMM, not all: {gemms} of {all}"
         ),
         (_, None) => panic!("{what}: the mixed route runs after the all-buffered one"),
     }
 }
 
 /// A CUDA engine on device 0 whose structures price recoupling with `costs`
-/// (`None`: the device's own).
+/// (`None`: the device's own) and run every buffered GEMM as its own vendor
+/// call.
 #[cfg(feature = "cuda")]
 pub fn routed_cuda_engine(
     costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
 ) -> symtn::typed::CudaEngine {
     let mut engine = cuda_engine();
     symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
+    // Every buffered GEMM its own free vendor call: the route thresholds of
+    // `recoupling_routes` are exact and a GEMM submission is a block.
+    symtn_operations::set_cuda_grouped_gemm_costs(
+        &mut engine,
+        Some(symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL),
+    );
     engine
 }

@@ -160,9 +160,8 @@ pub(crate) fn destinations_disjoint<'a>(
 }
 
 /// Lowers every Single block of `task` to a device region move and every Multi
-/// block either to in-kernel recoupling or, when `buffered(rows, cols, n)`
-/// prices it cheaper (`rows` destination and `cols` source trees of `n`
-/// elements), to the host's pack → `Uᵀ` → scatter sequence, skipping the
+/// block either to in-kernel recoupling or, when `buffered` routes it there,
+/// to the host's pack → `Uᵀ` → scatter sequence, skipping the
 /// zero-extent ones, plus every inactive destination layout to a region the
 /// Overwrite destination mode fills with zeros. A block is buffered whatever
 /// the price when its trees' baked roles share no divisor chain of the

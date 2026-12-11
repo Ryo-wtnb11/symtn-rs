@@ -621,8 +621,11 @@ where
     C: Copy,
 {
     let costs = recouple_costs::<D>(ctx);
+    // The GEMMs are priced by the split that will run them
+    // (`split_recouplings`), the engine's override included.
+    let gemm = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx);
     let plan = compile_device_plan(task, |blocks| {
-        costs.buffered_blocks(blocks, core::mem::size_of::<D>())
+        costs.buffered_blocks(&gemm, blocks, core::mem::size_of::<D>())
     })?;
     task.validate_workspace_requirements::<D>()?;
     validate_plan_layouts(&plan)?;
@@ -1200,16 +1203,17 @@ impl CudaTreeTransformExecutor {
     /// Symtn's move kernel ([`cuda_move_launch`]) has two entries: one
     /// launch of the recouple entry for every in-kernel recoupling and one
     /// launch of the move entry for every Single block, inactive destination
-    /// layout and pack column, each skipped when it has nothing to do. One
-    /// GEMM per buffered recoupling block follows (`cuda_matmul_region_into`;
-    /// Tenferro allocates its scratch internally), then one launch of the
-    /// move entry for every scatter column. A structure without buffered
+    /// layout and pack column, each skipped when it has nothing to do. The
+    /// buffered recoupling GEMMs follow, split as a core step's are: at most
+    /// one grouped launch for the jobs the split groups and one vendor GEMM
+    /// (`cuda_matmul_region_into`) for each of the rest. Then one launch of
+    /// the move entry for every scatter column. A structure without buffered
     /// blocks is therefore at most two launches, one per entry with work. A
     /// zero `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
     ///
-    /// A Multi block of `rows` destination and `cols` source trees of `n`
-    /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]
-    /// prices the GEMM route below the in-kernel one, and always when its
+    /// Which Multi blocks are buffered is decided for the structure as a
+    /// whole by [`symtn_dense::cost::CudaRecoupleCosts::buffered_blocks`],
+    /// with the GEMMs priced by that same split; a block is buffered always when its
     /// trees share no column radix (their baked roles share no divisor chain
     /// of the workspace column) or need more than
     /// [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
