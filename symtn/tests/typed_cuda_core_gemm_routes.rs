@@ -27,9 +27,11 @@ use symtn::typed::{ContractPlan, Dest, Runtime, StackedTensorMap, TensorMap};
 use symtn_dense::cost::CudaGroupedGemmCosts;
 
 /// The core GEMM routes: the device's constants, all grouped, all
-/// individual, and a split priced so that one-panel single-tile jobs share
-/// the launch and longer ones go to the vendor GEMM (a 1 ns panel, one tile
-/// at a time, a free launch, a 2 ns vendor GEMM).
+/// individual, and a split priced by multiply-adds. Each tile-panel costs
+/// 1 ns, one at a time, against a vendor GEMM at 2 ns per 1000 multiply-adds,
+/// so a step's small blocks share the launch while its larger ones go to the
+/// vendor GEMM. The U(1) probes' core (blocks 4, 4, 13, 6, 9) splits 3
+/// grouped, 2 vendor.
 fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
     [
         ("device constants", None),
@@ -37,9 +39,35 @@ fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
         ("all individual", Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL)),
         (
             "split",
-            Some(CudaGroupedGemmCosts::new(0.0, 1.0, 1, 2.0, 0.0, 0.0)),
+            Some(CudaGroupedGemmCosts::new(
+                0.0,
+                1.0,
+                1,
+                0.0,
+                0.0,
+                1.0 / 500.0,
+            )),
         ),
     ]
+}
+
+std::thread_local! {
+    /// Steps of the split route that ran a grouped launch and vendor GEMMs
+    /// together: (eager, members).
+    static MIXED: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+fn count_mixed(route: &str, members: bool, (grouped, gemms): (u64, u64)) {
+    if route == "split" && grouped == 1 && gemms > 0 {
+        MIXED.with(|mixed| {
+            let (eager, member) = mixed.get();
+            mixed.set(if members {
+                (eager, member + 1)
+            } else {
+                (eager + 1, member)
+            });
+        });
+    }
 }
 
 /// A CUDA engine on device 0 whose plans split their core GEMMs with `costs`.
@@ -106,6 +134,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
         let (second, (grouped, gemms, uploads)) =
             core_submissions(|| lhs.contract(cuda, &rhs, &spec).unwrap());
         assert_route(&what, route, (grouped, gemms));
+        count_mixed(route, false, (grouped, gemms));
         assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
         let (first, second) = (first.to_host(cuda).unwrap(), second.to_host(cuda).unwrap());
         numerics::assert_nonzero_slices_close(
@@ -203,6 +232,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                     .unwrap()
             });
             assert_route(&what, route, (grouped, gemms));
+            count_mixed(route, true, (grouped, gemms));
             assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
             for (i, (l, r)) in lhs.iter().zip(&rhs).enumerate() {
                 let expected = l.contract(engine, r, &spec).unwrap();
@@ -262,6 +292,11 @@ fn every_core_gemm_route_matches_the_host_in_every_dtype() {
         every_fixture::<f32>(engine, cuda, route);
         every_fixture::<Complex32>(engine, cuda, route);
     }
+    let (eager, members) = MIXED.with(std::cell::Cell::get);
+    assert!(
+        eager > 0 && members > 0,
+        "the split route ran a grouped launch and vendor GEMMs in one step: eager {eager}, members {members}"
+    );
 }
 
 /// `scratch::trim` releases the engine's prepared core GEMM tables with the
