@@ -349,36 +349,39 @@ pub struct CudaGroupedGemmCosts {
 
 impl CudaGroupedGemmCosts {
     /// Constants for an sm_80 device, one entry per payload dtype in the
-    /// order f32, f64, c32, c64, from an A100-SXM4-40GB (qg1, 2026-12-11,
-    /// `reviews/symtn-2599/s2b/qg1-r3`).
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
+    /// 2026-12-11) from the launch-level sweeps of
+    /// `reviews/symtn-2599/s2b/qg1-r3` with the f64 and c64 step sets
+    /// re-measured warm and shuffled in `qg1-r4` (`fit.py`).
     ///
-    /// - `concurrent_tiles`: 216 (2 blocks per SM) for f32, f64 and c32, and
-    ///   108 (1 per SM) for c64, whose 16.8 KiB panels and complex
-    ///   accumulators halve the residency. The launch-level sweeps of 64
-    ///   identical 192³ jobs (36 tiles each) step every 6 jobs and every 3
-    ///   jobs respectively.
+    /// - `concurrent_tiles`: the occupancy of the kernel's entries, from the
+    ///   driver. f32, f64 and c32 use 127–128 registers, so 2 blocks of 256
+    ///   threads per SM; c64 uses 176 registers and a 16.8 KiB shared panel,
+    ///   so 1. On 108 SMs that is 216 and 108. The sweeps of 64 × 192³ step
+    ///   every 6 and every 3 jobs to match.
     /// - The vendor terms: non-negative least squares on per-call times of
     ///   32³–1152³.
     /// - The grouped terms: non-negative least squares on whole launches,
     ///   given the vendor floor.
     ///
-    /// On the r3 sweeps (`fit.py`), every step's chosen prefix is within 1.1×
-    /// of its fastest measured prefix (f32 1.04, c32 1.03), except three
-    /// steps:
+    /// On every swept step (single jobs beside a many-small step, the span
+    /// rows, N × s³ for N up to 64 and s up to 192, and the U(1) mult-1,
+    /// mult-4 and 12-24-12 fixtures), the chosen split is within 1.1× of the
+    /// fastest measured one: worst 1.04 for f32, 1.04 for f64, 1.03 for c32,
+    /// 1.00 for c64. Two cuBLAS kernel-choice outliers are excepted, because
+    /// no term in the job's shape follows them:
     ///
-    /// - f64 64³ beside a many-small step (1.15). cuBLAS takes 11.2 µs for an
-    ///   f64 64³ call against 6.4 µs for 48³ and 6.8 µs for 96³, a vendor
-    ///   kernel choice that no term in the job's shape follows.
-    /// - c64 16 and 64 × 192³. Those sweeps carried a one-time clock-ramp step
-    ///   (−87 and −271 µs a few hundred ms into each set) that biased their
-    ///   early prefixes; the warm, shuffled sweep re-measures them.
+    /// - c32 4×256×4 beside a many-small step (1.23): 48 µs against 19 µs
+    ///   for its structural twin 1×256×1;
+    /// - f64 64³ beside a many-small step (1.15): 11.2 µs a call against
+    ///   6.4 µs at 48³ and 6.8 µs at 96³.
     ///
     /// Other device classes use these constants until they are measured.
     pub const SM80: [Self; 4] = [
         Self::new(3_859.0, 2_079.0, 216, 5_270.0, 39.1, 1.229e-4),
-        Self::new(3_074.0, 2_349.0, 216, 5_902.0, 12.2, 1.565e-4),
+        Self::new(2_262.0, 2_297.0, 216, 4_442.0, 15.3, 1.880e-4),
         Self::new(3_279.0, 2_747.0, 216, 10_209.0, 38.5, 5.609e-4),
-        Self::new(3_073.0, 4_521.0, 108, 5_594.0, 51.2, 4.845e-4),
+        Self::new(1_742.0, 4_356.0, 108, 4_224.0, 40.7, 5.652e-4),
     ];
 
     /// No job goes to the vendor GEMM.
