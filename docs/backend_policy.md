@@ -796,7 +796,10 @@ move kernel that replays a tree transform in waves: first one launch of its reco
 for the recoupling blocks recoupled in the kernel and one launch of its move
 entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
 recouples (where that is priced cheaper), then the GEMMs and one move-entry
-launch for their scatters. An entry with no work is not launched; the
+launch for their scatters. An eager contraction's two source transforms
+share their wave-0 launches when neither recouples by GEMM: one table holds
+both transforms' items, each tagged with the operand set it reads and writes,
+kept per ordered pair of transforms beside their own tables. An entry with no work is not launched; the
 recouple loop has its own entry so its registers never lower the occupancy
 of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;

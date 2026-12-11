@@ -740,6 +740,7 @@ fn the_move_kernel_module_is_loaded_once_per_engine() {
             destination: &mut dst,
             workspace: None,
             coefficients: None,
+            second: None,
         };
         cuda_move_launch::<f64>(
             &mut ctx,

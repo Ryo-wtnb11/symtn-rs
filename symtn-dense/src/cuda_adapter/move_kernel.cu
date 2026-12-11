@@ -45,13 +45,16 @@ template <typename R> __device__ inline bool is_one(Cx<R> x) { return x.re == (R
 enum : int { K_MOVE = 0, K_ZERO = 1, K_PACK = 2, K_SCATTER = 3, K_RECOUPLE = 4 };
 // RECOUPLE_MAX_RANK in cuda_move_table.rs.
 enum : int { MAX_RECOUPLE_RANK = 16 };
-enum : int { F_COEF_UNIT = 1, F_HAS_THETA = 2, F_TRANSPOSE = 4, F_CONJ = 8 };
+// F_SECOND: the item belongs to a paired table's second transform, which
+// reads src2 and coef2 and writes dst2.
+enum : int { F_COEF_UNIT = 1, F_HAS_THETA = 2, F_TRANSPOSE = 4, F_CONJ = 8, F_SECOND = 16 };
 enum : int { H_ITEMS = 2, H_PREFIX = 3, H_GEOM = 4, H_SEGS = 5, H_TPREFIX = 6 };
 enum : int { BETA_OVERWRITE = 0, BETA_ACCUMULATE = 1, BETA_SCALE = 2 };
 
 // Field order and types match `MoveArgs<D>` in move_kernel.rs (repr(C)).
 template <typename T> struct Args {
   const T* src; T* dst; T* ws_src; const T* ws_dst; const T* coef; const i64* table;
+  const T* src2; T* dst2; const T* coef2;
   i64 seg_base; i64 seg_count;
   T alpha; T beta;
   int beta_mode; int alpha_zero;
@@ -60,6 +63,16 @@ template <typename T> struct Args {
 __device__ inline int kind_of(const i64* it)  { return (int)(it[0] & 0xff); }
 __device__ inline int rank_of(const i64* it)  { return (int)((it[0] >> 8) & 0xff); }
 __device__ inline int flags_of(const i64* it) { return (int)((it[0] >> 24) & 0xff); }
+__device__ inline bool second_of(const i64* it) { return (flags_of(it) & F_SECOND) != 0; }
+template <typename T> __device__ inline const T* src_of(const Args<T>& a, const i64* it) {
+  return second_of(it) ? a.src2 : a.src;
+}
+template <typename T> __device__ inline T* dst_of(const Args<T>& a, const i64* it) {
+  return second_of(it) ? a.dst2 : a.dst;
+}
+template <typename T> __device__ inline const T* coef_of_item(const Args<T>& a, const i64* it) {
+  return second_of(it) ? a.coef2 : a.coef;
+}
 
 // The Host's TransformScale: α' = α·θ; α' == 1 ? x·c : (α'·c)·x, c real-lane.
 template <typename T, typename R>
@@ -68,7 +81,7 @@ __device__ inline T scaled(const Args<T>& a, const i64* it, T x) {
   T al = a.alpha;
   if (flags & F_HAS_THETA) al = scl(al, theta_of<R>(it[6]));
   bool unit = (flags & F_COEF_UNIT) != 0;
-  R c = unit ? (R)1 : re_of(a.coef[it[5]]);
+  R c = unit ? (R)1 : re_of(coef_of_item(a, it)[it[5]]);
   if (is_one(al)) return unit ? x : scl(x, c);
   return mul(scl(al, c), x);
 }
@@ -86,12 +99,12 @@ template <typename T> __device__ inline void put_zero(const Args<T>& a, T* d) {
   else if (a.beta_mode == BETA_SCALE) *d = mul(a.beta, *d);
 }
 
-template <typename T> __device__ inline const T* read_base(const Args<T>& a, int kind) {
-  return kind == K_SCATTER ? a.ws_dst : a.src;
+template <typename T> __device__ inline const T* read_base(const Args<T>& a, const i64* it) {
+  return kind_of(it) == K_SCATTER ? a.ws_dst : src_of(a, it);
 }
 
-template <typename T> __device__ inline T* write_base(const Args<T>& a, int kind) {
-  return kind == K_PACK ? a.ws_src : a.dst;
+template <typename T> __device__ inline T* write_base(const Args<T>& a, const i64* it) {
+  return kind_of(it) == K_PACK ? a.ws_src : dst_of(a, it);
 }
 
 // One element of item `it` at destination position dp and source position sp.
@@ -104,10 +117,11 @@ __device__ inline void element(const Args<T>& a, const i64* it, i64 dp, i64 sp) 
     a.ws_src[dp] = (flags_of(it) & F_CONJ) ? cj(x) : x;
     return;
   }
-  if (kind == K_ZERO || a.alpha_zero) { put_zero(a, a.dst + dp); return; }
-  T x = read_base(a, kind)[sp];
+  T* dst = dst_of(a, it);
+  if (kind == K_ZERO || a.alpha_zero) { put_zero(a, dst + dp); return; }
+  T x = read_base(a, it)[sp];
   if (flags_of(it) & F_CONJ) x = cj(x);
-  put(a, a.dst + dp, scaled<T, R>(a, it, x));
+  put(a, dst + dp, scaled<T, R>(a, it, x));
 }
 
 // One element k of a Recouple item: α′·Σ_j U[i, j]·[conj] x_j, summed in
@@ -134,10 +148,11 @@ __device__ void recouple(const Args<T>& a, const i64* it, const i64* geom, i64 k
     index[r] = k % gm[r]; k /= gm[r];
     dp += index[r] * gm[rank + r];
   }
-  if (a.alpha_zero) { put_zero(a, a.dst + dp); return; }
+  if (a.alpha_zero) { put_zero(a, dst_of(a, it) + dp); return; }
   bool conj = (flags_of(it) & F_CONJ) != 0;
   int count = (int)((unsigned long long)it[0] >> 32);
-  const T* u = a.coef + it[5];
+  const T* u = coef_of_item(a, it) + it[5];
+  const T* src = src_of(a, it);
   const i64* source = geom + it[7];
   T acc{};
 #pragma unroll 4
@@ -149,11 +164,11 @@ __device__ void recouple(const Args<T>& a, const i64* it, const i64* geom, i64 k
       if (r >= rank) break;
       sp += index[r] * tree[1 + r];
     }
-    T x = a.src[sp];
+    T x = src[sp];
     T term = mul(u[j], conj ? cj(x) : x);
     acc = j == 0 ? term : add(acc, term);
   }
-  put(a, a.dst + dp, scaled<T, R>(a, it, acc));
+  put(a, dst_of(a, it) + dp, scaled<T, R>(a, it, acc));
 }
 
 template <typename T, typename R>
@@ -191,11 +206,11 @@ __device__ void transpose_tile(const Args<T>& a, const i64* it, const i64* geom,
     if (kind == K_PACK) return;
     for (int e = 0; e < 4; ++e) {
       int l1 = ty + 8 * e; i64 i0 = t0 * 32 + tx, i1 = t1 * 32 + l1;
-      if (i0 < d0 && i1 < d1) put_zero(a, a.dst + dp + i0 * ds0 + i1 * ds1);
+      if (i0 < d0 && i1 < d1) put_zero(a, dst_of(a, it) + dp + i0 * ds0 + i1 * ds1);
     }
     return;
   }
-  const T* src = read_base(a, kind);
+  const T* src = read_base(a, it);
   for (int e = 0; e < 4; ++e) {
     int l0 = ty + 8 * e; i64 i0 = t0 * 32 + l0, i1 = t1 * 32 + tx;
     if (i0 < d0 && i1 < d1) {
@@ -204,7 +219,7 @@ __device__ void transpose_tile(const Args<T>& a, const i64* it, const i64* geom,
     }
   }
   __syncthreads();
-  T* dst = write_base(a, kind);
+  T* dst = write_base(a, it);
   for (int e = 0; e < 4; ++e) {
     int l1 = ty + 8 * e; i64 i0 = t0 * 32 + tx, i1 = t1 * 32 + l1;
     if (i0 < d0 && i1 < d1) {

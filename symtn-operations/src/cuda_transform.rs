@@ -46,8 +46,9 @@ use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
-    CudaDenseContext, CudaDenseStorage, CudaMoveOperands, CudaMoveTable, CudaMoveTableError,
-    CudaMoveTableHost, CudaRegion, CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
+    CudaDenseContext, CudaDenseStorage, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
+    CudaMoveTableError, CudaMoveTableHost, CudaRegion, CudaRegionBeta, CudaRegionCoefficient,
+    CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
@@ -606,6 +607,50 @@ pub fn set_cuda_recouple_costs(
     }
 }
 
+/// A structure's device plan and the move items of its two waves, under
+/// payload `D`'s recoupling prices and the θ list `scales` (offset, payload
+/// bits). Everything here is host work and decides nothing per call.
+fn host_waves<D, C>(
+    ctx: &mut CudaDenseContext,
+    task: TreeTransformTaskView<'_, C>,
+    scales: &[(usize, [u64; 2])],
+) -> Result<(DeviceTransformPlan, [Vec<symtn_dense::CudaMoveItem>; 2]), OperationError>
+where
+    D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
+    C: Copy,
+{
+    let costs = recouple_costs::<D>(ctx);
+    let plan = compile_device_plan(task, |rows, cols, n| {
+        costs.buffered(rows, cols, n, core::mem::size_of::<D>())
+    })?;
+    task.validate_workspace_requirements::<D>()?;
+    validate_plan_layouts(&plan)?;
+    // A Single block's coefficient index is a Single scalar's, and the
+    // scalars lead the payload, so this reads the host scalars, not the
+    // upload. The class is the payload dtype's: a coefficient that
+    // converts to exactly 1 is the host's bit-exact unscaled copy.
+    let singles = task.single_coefficients();
+    let waves = move_waves(
+        &plan,
+        task.storage_conjugate(),
+        |index| match singles
+            .get(index)
+            .map(|&value| D::coefficient_as_data(value))
+        {
+            Some(value) if value == D::ZERO => SingleCoefficient::Zero,
+            Some(value) if value == D::ONE => SingleCoefficient::Unit,
+            _ => SingleCoefficient::Scaled,
+        },
+        |offset| {
+            scales
+                .binary_search_by_key(&offset, |&(offset, _)| offset)
+                .ok()
+                .map(|index| scales[index].1[0])
+        },
+    );
+    Ok((plan, waves))
+}
+
 fn region_beta<D: CudaScalar>(beta: D) -> CudaRegionBeta<D> {
     if beta == D::ZERO {
         CudaRegionBeta::Overwrite
@@ -686,6 +731,70 @@ struct PreparedStructure {
     /// than rebuilt from the lookup key at replay time: Stage C then checks
     /// something this executor observed, not something it restated.
     readiness: CoefficientReadiness,
+}
+
+/// The merged wave-0 table of two structures replayed together, under the
+/// first's key; `second` is the other's.
+struct PairedTable {
+    second: StructureKey,
+    table: CudaMoveTable,
+}
+
+impl SharedPayload for PairedTable {
+    fn own_device_bytes(&self) -> usize {
+        self.table.device_bytes()
+    }
+}
+
+/// One side of [`CudaTreeTransformExecutor::replay_pair_with_destination_scales`]:
+/// the arguments of [`CudaTreeTransformExecutor::replay_with_destination_scales`]
+/// that differ per transform.
+#[doc(hidden)]
+pub struct CudaTransformSide<'a, D: CudaScalar, C> {
+    pub structure: &'a TreeTransformStructure<C>,
+    pub dst_structure: &'a Arc<BlockStructure>,
+    pub src_structure: &'a Arc<BlockStructure>,
+    pub dst: &'a mut CudaStorage<D>,
+    pub src: &'a CudaStorage<D>,
+    pub destination_scales: &'a [(usize, C)],
+}
+
+/// An admitted replay: its entry's index (most-recently-used), its workspace
+/// slot, its beta and its key (whose θ list is empty unless it was prepared
+/// by this call).
+struct Admitted<D> {
+    index: usize,
+    scratch: Option<usize>,
+    beta: CudaRegionBeta<D>,
+    key: StructureKey,
+}
+
+/// Whether `stored` is `key` with the θ list `scales`, compared in place.
+fn key_matches<D, C>(stored: &StructureKey, key: &StructureKey, scales: &[(usize, C)]) -> bool
+where
+    D: CudaScalar + RecouplingCoefficientAction<C>,
+    C: Copy,
+{
+    stored.matches_unscaled(key)
+        && stored.scales.len() == scales.len()
+        && stored
+            .scales
+            .iter()
+            .zip(scales)
+            .all(|(stored, &(offset, theta))| {
+                *stored == (offset, D::coefficient_as_data(theta).bit_pattern())
+            })
+}
+
+fn scale_list<D, C>(scales: &[(usize, C)]) -> Vec<(usize, [u64; 2])>
+where
+    D: CudaScalar + RecouplingCoefficientAction<C>,
+    C: Copy,
+{
+    scales
+        .iter()
+        .map(|&(offset, theta)| (offset, D::coefficient_as_data(theta).bit_pattern()))
+        .collect()
 }
 
 impl SharedPayload for PreparedStructure {
@@ -777,6 +886,10 @@ impl CudaTransformWorkspace {
 /// owned by any structure.
 pub struct CudaTreeTransformExecutor {
     prepared: PreparedDeviceCache<PreparedStructure>,
+    /// One merged wave-0 table per ordered pair of prepared structures that
+    /// [`Self::replay_pair_with_destination_scales`] launches together, keyed
+    /// by the first and bounded like `prepared`.
+    pairs: PreparedDeviceCache<PairedTable>,
     workspace: CudaTransformWorkspace,
     coefficient_budget_bytes: usize,
     structure_entries: usize,
@@ -815,6 +928,7 @@ impl CudaTreeTransformExecutor {
     ) -> Self {
         Self {
             prepared: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
+            pairs: PreparedDeviceCache::new(coefficient_budget_bytes, structure_entries),
             workspace: CudaTransformWorkspace::default(),
             coefficient_budget_bytes,
             structure_entries,
@@ -839,6 +953,7 @@ impl CudaTreeTransformExecutor {
     pub fn executor_device_bytes(&self) -> usize {
         self.prepared
             .retained_bytes()
+            .saturating_add(self.pairs.retained_bytes())
             .saturating_add(self.workspace_device_bytes())
     }
 
@@ -876,6 +991,8 @@ impl CudaTreeTransformExecutor {
     /// correctness one.
     pub fn clear(&mut self) {
         self.prepared =
+            PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
+        self.pairs =
             PreparedDeviceCache::new(self.coefficient_budget_bytes, self.structure_entries);
         self.workspace = CudaTransformWorkspace::default();
     }
@@ -1092,6 +1209,206 @@ impl CudaTreeTransformExecutor {
         D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
         C: Copy,
     {
+        let admitted = self.admit(
+            ctx,
+            structure,
+            dst_structure,
+            src_structure,
+            dst,
+            src,
+            alpha,
+            mode,
+            destination_scales,
+        )?;
+        self.launch_admitted(ctx, &admitted, dst, src, alpha)
+    }
+
+    /// [`Self::replay_with_destination_scales`] of two independent transforms
+    /// under one `alpha` and `mode`, with the result of the two replays in
+    /// sequence (bit for bit: every element is computed by the same item).
+    ///
+    /// Two source stages of a contraction are such a pair. Replayed apart they
+    /// launch the move kernel's two entries once each per transform; when
+    /// neither transform has a buffered recoupling (no workspace, no GEMM, no
+    /// wave 1), this launches each entry once for both, from one table that
+    /// merges their wave-0 items with an operand-set flag per item
+    /// ([`CudaMoveTableHost::build_pair`]). That table is uploaded once per
+    /// ordered pair of prepared entries and kept beside them under the same
+    /// bounds. A pair with a buffered recoupling, or `alpha == 0`, takes the
+    /// two replays.
+    ///
+    /// The two transforms' destinations must not be a buffer the other reads
+    /// or writes; Rust's borrows give that for distinct handles, and the
+    /// launch refuses one device buffer passed twice.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::replay_with_destination_scales`] for either side,
+    /// before any device work.
+    #[doc(hidden)]
+    pub fn replay_pair_with_destination_scales<D, C>(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        sides: [CudaTransformSide<'_, D, C>; 2],
+        alpha: D,
+        mode: CudaTreeTransformDestination<D>,
+    ) -> Result<(), OperationError>
+    where
+        D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
+        C: Copy,
+    {
+        let [first, second] = sides;
+        let mut admitted = Vec::with_capacity(2);
+        let mut coefficients = Vec::with_capacity(2);
+        for side in [&first, &second] {
+            let side_admitted = self.admit(
+                ctx,
+                side.structure,
+                side.dst_structure,
+                side.src_structure,
+                side.dst,
+                side.src,
+                alpha,
+                mode,
+                side.destination_scales,
+            )?;
+            // Read now: admitting the other side may move this entry.
+            coefficients.push(self.prepared.at(side_admitted.index).and_then(|prepared| {
+                (prepared.table.is_some() && prepared.recouplings.is_empty())
+                    .then(|| prepared.coefficients.clone())
+            }));
+            admitted.push(side_admitted);
+        }
+        let (Some(first_coefficients), Some(second_coefficients)) =
+            (coefficients[0].clone(), coefficients[1].clone())
+        else {
+            return self.replay_sides_apart(ctx, first, second, &admitted[1], alpha, mode);
+        };
+        if alpha == D::ZERO {
+            return self.replay_sides_apart(ctx, first, second, &admitted[1], alpha, mode);
+        }
+        let found = self.pairs.position_by_entry(|key, paired| {
+            key_matches::<D, C>(key, &admitted[0].key, first.destination_scales)
+                && key_matches::<D, C>(&paired.second, &admitted[1].key, second.destination_scales)
+        });
+        let index = match found {
+            Some(index) => index,
+            None => {
+                let mut keys = [admitted[0].key.clone(), admitted[1].key.clone()];
+                let mut halves = Vec::with_capacity(2);
+                for (key, side) in keys.iter_mut().zip([&first, &second]) {
+                    key.scales = scale_list::<D, C>(side.destination_scales);
+                    let (plan, waves) =
+                        host_waves::<D, C>(ctx, side.structure.task_view()?, &key.scales)?;
+                    halves.push((plan, waves));
+                }
+                let host = CudaMoveTableHost::build_pair(
+                    (&halves[0].1[0], &halves[0].0.direct_sources),
+                    (&halves[1].1[0], &halves[1].0.direct_sources),
+                )
+                .map_err(table_error)?;
+                let table = CudaMoveTable::upload(ctx, &host)
+                    .map_err(OperationError::Dense)?
+                    .ok_or(OperationError::InvalidArgument {
+                        message: "a paired device tree transform table launches nothing",
+                    })?;
+                let [first_key, second_key] = keys;
+                self.pairs.insert(
+                    first_key,
+                    PairedTable {
+                        second: second_key,
+                        table,
+                    },
+                    0,
+                );
+                self.pairs
+                    .entry_count()
+                    .checked_sub(1)
+                    .ok_or(OperationError::InvalidArgument {
+                        message: "a paired device tree transform table was not kept",
+                    })?
+            }
+        };
+        let table = &self
+            .pairs
+            .touch(index)
+            .ok_or(OperationError::InvalidArgument {
+                message: "a paired device tree transform table disappeared",
+            })?
+            .table;
+        cuda_move_launch::<D>(
+            ctx,
+            table,
+            0,
+            CudaMoveOperands {
+                source: &first.src.0,
+                destination: &mut first.dst.0,
+                workspace: None,
+                coefficients: first_coefficients.as_deref(),
+                second: Some(CudaMoveSecond {
+                    source: &second.src.0,
+                    destination: &mut second.dst.0,
+                    coefficients: second_coefficients.as_deref(),
+                }),
+            },
+            alpha,
+            admitted[0].beta,
+        )
+        .map_err(OperationError::Dense)
+    }
+
+    /// The two replays of a pair that does not merge: `second` was admitted
+    /// last, so its entry still sits at `second_admitted.index`; `first` is
+    /// admitted again, its entry having possibly moved.
+    fn replay_sides_apart<D, C>(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        first: CudaTransformSide<'_, D, C>,
+        second: CudaTransformSide<'_, D, C>,
+        second_admitted: &Admitted<D>,
+        alpha: D,
+        mode: CudaTreeTransformDestination<D>,
+    ) -> Result<(), OperationError>
+    where
+        D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
+        C: Copy,
+    {
+        self.launch_admitted(ctx, second_admitted, second.dst, second.src, alpha)?;
+        self.replay_with_destination_scales(
+            ctx,
+            first.structure,
+            first.dst_structure,
+            first.src_structure,
+            first.dst,
+            first.src,
+            alpha,
+            mode,
+            first.destination_scales,
+        )
+    }
+
+    /// Every check of a replay and the preparation of its entry, leaving the
+    /// entry most-recently-used at [`Admitted::index`] and the workspace grown.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the replay boundary plus the per-destination-block scale list"
+    )]
+    fn admit<D, C>(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        structure: &TreeTransformStructure<C>,
+        dst_structure: &Arc<BlockStructure>,
+        src_structure: &Arc<BlockStructure>,
+        dst: &CudaStorage<D>,
+        src: &CudaStorage<D>,
+        alpha: D,
+        mode: CudaTreeTransformDestination<D>,
+        destination_scales: &[(usize, C)],
+    ) -> Result<Admitted<D>, OperationError>
+    where
+        D: CudaScalar + RecouplingCoefficientAction<C> + PartialEq + 'static,
+        C: Copy,
+    {
         if destination_scales
             .windows(2)
             .any(|pair| pair[0].0 >= pair[1].0)
@@ -1144,8 +1461,6 @@ impl CudaTreeTransformExecutor {
             executor,
         )?;
 
-        let scale_bits =
-            |&(offset, theta): &(usize, C)| (offset, D::coefficient_as_data(theta).bit_pattern());
         // The θ list is compared in place, so a warm replay builds no key list;
         // only a miss materializes it.
         let mut key = StructureKey {
@@ -1156,19 +1471,13 @@ impl CudaTreeTransformExecutor {
         };
         // One key scan per replay: the entry is resolved to an index here and
         // everything below reads it through that index.
-        let found = self.prepared.position_by(|stored| {
-            stored.matches_unscaled(&key)
-                && stored.scales.len() == destination_scales.len()
-                && stored
-                    .scales
-                    .iter()
-                    .zip(destination_scales)
-                    .all(|(stored, scale)| *stored == scale_bits(scale))
-        });
+        let found = self
+            .prepared
+            .position_by(|stored| key_matches::<D, C>(stored, &key, destination_scales));
         let index = match found {
             Some(index) => index,
             None => {
-                key.scales = destination_scales.iter().map(scale_bits).collect();
+                key.scales = scale_list::<D, C>(destination_scales);
                 self.prepare::<D, C>(ctx, task, &key)?;
                 self.prepared
                     .position(&key)
@@ -1190,6 +1499,7 @@ impl CudaTreeTransformExecutor {
             workspace: CudaTransformWorkspace { workspaces },
             ..
         } = self;
+        let prepared_index = prepared.entry_count().saturating_sub(1);
         let prepared = prepared
             .touch(index)
             .ok_or(OperationError::InvalidArgument {
@@ -1209,7 +1519,35 @@ impl CudaTreeTransformExecutor {
             &admission,
             (source_len, destination_len),
         )?;
+        Ok(Admitted {
+            index: prepared_index,
+            scratch,
+            beta,
+            key,
+        })
+    }
 
+    /// Launches the replay `admitted` describes; nothing may touch the
+    /// prepared entries between its admission and this call.
+    fn launch_admitted<D: CudaScalar + PartialEq + 'static>(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        admitted: &Admitted<D>,
+        dst: &mut CudaStorage<D>,
+        src: &CudaStorage<D>,
+        alpha: D,
+    ) -> Result<(), OperationError> {
+        let Self {
+            prepared,
+            workspace: CudaTransformWorkspace { workspaces },
+            ..
+        } = self;
+        let prepared = prepared
+            .at(admitted.index)
+            .ok_or(OperationError::InvalidArgument {
+                message: "device tree transform state disappeared between admission and replay",
+            })?;
+        let (scratch, beta) = (admitted.scratch, admitted.beta);
         // VectorInterface's `scale(x, 0) = zero(x) * 0`, as on the host: a
         // zero caller scale leaves `beta * dst` over every written layout —
         // zeros under Overwrite, the destination as it is under Axpby(1) —
@@ -1280,6 +1618,7 @@ impl CudaTreeTransformExecutor {
                         .as_mut()
                         .map(|scratch| (&mut scratch.source, &scratch.destination)),
                     coefficients,
+                    second: None,
                 },
                 alpha,
                 beta,
@@ -1304,35 +1643,7 @@ impl CudaTreeTransformExecutor {
         // destination-writability, the recoupling plan's agreement with its
         // blocks, the table's encoding limits and pack-column disjointness,
         // and the workspace size arithmetic.
-        let costs = recouple_costs::<D>(ctx);
-        let plan = compile_device_plan(task, |rows, cols, n| {
-            costs.buffered(rows, cols, n, core::mem::size_of::<D>())
-        })?;
-        task.validate_workspace_requirements::<D>()?;
-        validate_plan_layouts(&plan)?;
-        // A Single block's coefficient index is a Single scalar's, and the
-        // scalars lead the payload, so this reads the host scalars, not the
-        // upload. The class is the payload dtype's: a coefficient that
-        // converts to exactly 1 is the host's bit-exact unscaled copy.
-        let singles = task.single_coefficients();
-        let waves = move_waves(
-            &plan,
-            task.storage_conjugate(),
-            |index| match singles
-                .get(index)
-                .map(|&value| D::coefficient_as_data(value))
-            {
-                Some(value) if value == D::ZERO => SingleCoefficient::Zero,
-                Some(value) if value == D::ONE => SingleCoefficient::Unit,
-                _ => SingleCoefficient::Scaled,
-            },
-            |offset| {
-                key.scales
-                    .binary_search_by_key(&offset, |&(offset, _)| offset)
-                    .ok()
-                    .map(|index| key.scales[index].1[0])
-            },
-        );
+        let (plan, waves) = host_waves::<D, C>(ctx, task, &key.scales)?;
         let host = CudaMoveTableHost::build([&waves[0], &waves[1]], &plan.direct_sources)
             .map_err(table_error)?;
         let recouplings = plan

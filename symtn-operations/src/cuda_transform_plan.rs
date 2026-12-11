@@ -776,6 +776,17 @@ impl<V: SharedPayload> PreparedDeviceCache<V> {
         self.entries.iter().position(|entry| matches(&entry.key))
     }
 
+    /// The first entry whose key and value satisfy `matches`, without
+    /// changing the recency order.
+    pub(crate) fn position_by_entry(
+        &self,
+        matches: impl Fn(&StructureKey, &V) -> bool,
+    ) -> Option<usize> {
+        self.entries
+            .iter()
+            .position(|entry| matches(&entry.key, &entry.value))
+    }
+
     /// The entry at `index`, without changing the recency order.
     pub(crate) fn at(&self, index: usize) -> Option<&V> {
         self.entries.get(index).map(|entry| &entry.value)

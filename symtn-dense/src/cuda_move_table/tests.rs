@@ -559,3 +559,83 @@ fn recouple_items_launch_on_their_own_entry_one_element_per_thread() {
     );
     assert_eq!(interpret_wave(&table, 0), walk(&wave0, &sources));
 }
+
+/// Two independent wave-0 transforms: the fixture's wave 0 without its pack,
+/// over [`sources`], and a second one over a source list of its own whose
+/// destinations and sources overlap the first's positions (they address
+/// other buffers).
+fn pair() -> (
+    Vec<CudaMoveItem>,
+    Vec<CudaMoveItem>,
+    Vec<CudaRecoupleSources>,
+) {
+    use CudaMoveKind::*;
+    let first: Vec<_> = fixture()[0]
+        .iter()
+        .filter(|item| item.kind != Pack)
+        .cloned()
+        .collect();
+    let mut scaled = item(Move, &[40, 40], (&[40, 1], 0), (&[1, 40], 50));
+    scaled.coefficient = Some(1);
+    let second = vec![
+        recouple(&[3, 4], (&[1, 3], 9300), 0, 3),
+        scaled,
+        item(Zero, &[30], (&[1], 1700), (&[0], 0)),
+    ];
+    let second_sources = vec![CudaRecoupleSources {
+        offsets: vec![0, 12],
+        strides: vec![1, 3, 4, 1],
+    }];
+    (first, second, second_sources)
+}
+
+#[test]
+fn a_paired_table_decodes_to_both_transforms_with_the_second_flagged() {
+    // What: one wave-0 table runs both transforms, each item reading its own
+    // source list and tagged with the operand set it reads and writes, and
+    // the bounds are recorded per set.
+    let (first, second, second_sources) = pair();
+    let sources = sources();
+    let table =
+        CudaMoveTableHost::build_pair((&first, &sources), (&second, &second_sources)).unwrap();
+    let mut expected = walk(&first, &sources);
+    expected.extend(walk(&second, &second_sources).into_iter().map(
+        |(kind, dst, reads, coef, theta, flags)| {
+            (kind, dst, reads, coef, theta, flags | FLAG_SECOND)
+        },
+    ));
+    expected.sort_unstable();
+    assert_eq!(interpret_wave(&table, 0), expected);
+    assert!(interpret_wave(&table, 1).is_empty());
+    let single = |items: &[CudaMoveItem], sources: &[CudaRecoupleSources]| {
+        CudaMoveTableHost::build([items, &[]], sources)
+            .unwrap()
+            .bounds()
+    };
+    assert_eq!(table.bounds(), single(&first, &sources));
+    assert_eq!(table.second_bounds(), single(&second, &second_sources));
+}
+
+#[test]
+fn a_paired_table_refuses_workspace_traffic() {
+    // What: packs and scatters address the one recoupling workspace, which
+    // two transforms in one launch would share.
+    let (first, second, second_sources) = pair();
+    let sources = sources();
+    let pack = item(CudaMoveKind::Pack, &[4], (&[1], 0), (&[1], 0));
+    let scatter = item(CudaMoveKind::Scatter, &[4], (&[1], 0), (&[1], 0));
+    for extra in [pack, scatter] {
+        let mut with = second.clone();
+        with.push(extra.clone());
+        assert_eq!(
+            CudaMoveTableHost::build_pair((&first, &sources), (&with, &second_sources)).err(),
+            Some(CudaMoveTableError::Malformed)
+        );
+        let mut with = first.clone();
+        with.push(extra);
+        assert_eq!(
+            CudaMoveTableHost::build_pair((&with, &sources), (&second, &second_sources)).err(),
+            Some(CudaMoveTableError::Malformed)
+        );
+    }
+}

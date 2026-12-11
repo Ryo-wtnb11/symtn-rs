@@ -72,8 +72,8 @@ pub use cuda_core_gemm::{CudaCoreGemmHandle, CudaCoreGemmTables, DEFAULT_CORE_GE
 pub use cuda_transform::set_cuda_recouple_costs;
 #[cfg(feature = "cuda")]
 pub use cuda_transform::{
-    CudaTransformWorkspace, CudaTreeTransformDestination, CudaTreeTransformExecutor,
-    DEFAULT_COEFFICIENT_BUDGET_BYTES,
+    CudaTransformSide, CudaTransformWorkspace, CudaTreeTransformDestination,
+    CudaTreeTransformExecutor, DEFAULT_COEFFICIENT_BUDGET_BYTES,
 };
 pub use error::{BraidingOp, OperationError};
 pub use fusion_replay::{

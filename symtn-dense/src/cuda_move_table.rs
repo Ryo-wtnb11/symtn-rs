@@ -130,6 +130,8 @@ pub struct CudaMoveTableHost {
     /// `[MOVE_ENTRY]`.
     launches: [[CudaMoveWave; 2]; 2],
     bounds: CudaMoveBounds,
+    /// A paired table's second-transform bounds; zero for a single table.
+    second_bounds: CudaMoveBounds,
 }
 
 /// The kernel entry of a wave's Recouple items, and of every other kind.
@@ -163,6 +165,7 @@ pub(crate) const FLAG_COEF_UNIT: i64 = 1;
 pub(crate) const FLAG_HAS_THETA: i64 = 2;
 pub(crate) const FLAG_TRANSPOSE: i64 = 4;
 pub(crate) const FLAG_CONJ: i64 = 8;
+pub(crate) const FLAG_SECOND: i64 = 16;
 /// Side of a transposed tile; the kernel's shared tile is `[32][33]`. An
 /// item is transposed only when both fast axes span a whole side, so its
 /// tiles hold at least a quarter of their 1024 slots each (`tiles ≤
@@ -199,14 +202,61 @@ impl CudaMoveTableHost {
         waves: [&[CudaMoveItem]; 2],
         sources: &[CudaRecoupleSources],
     ) -> Result<Self, CudaMoveTableError> {
-        let mut items: Vec<CudaMoveItem> = Vec::new();
+        Self::build_tagged(waves, sources, &|_| false)
+    }
+
+    /// One wave-0 table for two independent transforms, so one launch of each
+    /// kernel entry runs both: `first` reads the launch's source and
+    /// coefficients and writes its destination, `second` the second
+    /// operand set ([`crate::CudaMoveSecond`] on the device). Each transform
+    /// is `(items, source lists)` as [`Self::build`] takes them; the second's
+    /// source-list indices are its own. Packs and scatters (a buffered
+    /// recoupling's workspace traffic) are refused as
+    /// [`CudaMoveTableError::Malformed`]: the two transforms would share one
+    /// workspace. Bounds are recorded per transform.
+    ///
+    /// The caller owes [`Self::build`]'s disjointness within each transform.
+    /// Across the two there is nothing to owe, because they write two buffers.
+    pub fn build_pair(
+        first: (&[CudaMoveItem], &[CudaRecoupleSources]),
+        second: (&[CudaMoveItem], &[CudaRecoupleSources]),
+    ) -> Result<Self, CudaMoveTableError> {
+        let workspace = |items: &[CudaMoveItem]| {
+            items
+                .iter()
+                .any(|item| matches!(item.kind, CudaMoveKind::Pack | CudaMoveKind::Scatter))
+        };
+        if workspace(first.0) || workspace(second.0) {
+            return Err(CudaMoveTableError::Malformed);
+        }
+        let offset = first.1.len();
+        let mut sources = first.1.to_vec();
+        sources.extend_from_slice(second.1);
+        let mut items = first.0.to_vec();
+        items.extend(second.0.iter().map(|item| CudaMoveItem {
+            sources: item.sources.map(|index| index + offset),
+            ..item.clone()
+        }));
+        let split = first.0.len();
+        Self::build_tagged([&items, &[]], &sources, &|index| index >= split)
+    }
+
+    /// [`Self::build`] with each wave-0 input item's transform (`second`, by
+    /// its index in `waves[0]`).
+    fn build_tagged(
+        waves: [&[CudaMoveItem]; 2],
+        sources: &[CudaRecoupleSources],
+        second: &dyn Fn(usize) -> bool,
+    ) -> Result<Self, CudaMoveTableError> {
+        let mut items: Vec<(CudaMoveItem, bool)> = Vec::new();
         // Per wave, where its Recouple items (placed first) end and where
         // the wave ends: the two entries' launches take contiguous segments.
         let mut wave_mids = [0usize; 2];
         let mut wave_ends = [0usize; 2];
-        let mut others: Vec<CudaMoveItem> = Vec::new();
+        let mut others: Vec<(CudaMoveItem, bool)> = Vec::new();
         for (wave, list) in waves.iter().enumerate() {
-            for item in list.iter() {
+            for (index, item) in list.iter().enumerate() {
+                let tag = wave == 0 && second(index);
                 let rank = item.dims.len();
                 let malformed = rank != item.dst_strides.len()
                     || match (item.kind, item.sources) {
@@ -235,9 +285,9 @@ impl CudaMoveTableHost {
                     continue;
                 }
                 if item.kind == CudaMoveKind::Recouple {
-                    items.push(oriented(item));
+                    items.push((oriented(item), tag));
                 } else {
-                    others.push(oriented(item));
+                    others.push((oriented(item), tag));
                 }
             }
             wave_mids[wave] = items.len();
@@ -249,7 +299,7 @@ impl CudaMoveTableHost {
             return Err(CudaMoveTableError::TooLarge);
         }
 
-        let mut bounds = CudaMoveBounds::default();
+        let mut pair_bounds = [CudaMoveBounds::default(); 2];
         // (first, last) of every pack column.
         let mut packs: Vec<(usize, usize)> = Vec::new();
         let mut prefix = Vec::with_capacity(n_items + 1);
@@ -258,7 +308,8 @@ impl CudaMoveTableHost {
         let mut geom: Vec<i64> = Vec::new();
         // Where each source list starts in `geom`, written by its first item.
         let mut lists: Vec<Option<i64>> = vec![None; sources.len()];
-        for item in &items {
+        for (item, tag) in &items {
+            let bounds = &mut pair_bounds[usize::from(*tag)];
             let rank = item.dims.len();
             if rank > 255 {
                 return Err(CudaMoveTableError::TooLarge);
@@ -329,7 +380,8 @@ impl CudaMoveTableHost {
                 FLAG_TRANSPOSE
             } else {
                 0
-            } | if item.conjugate { FLAG_CONJ } else { 0 };
+            } | if item.conjugate { FLAG_CONJ } else { 0 }
+                | if *tag { FLAG_SECOND } else { 0 };
             let list_offset = match item.sources {
                 Some(index) => match lists[index] {
                     Some(offset) => offset,
@@ -390,6 +442,7 @@ impl CudaMoveTableHost {
         let mut segments: Vec<i64> = Vec::new();
         let mut tprefix: Vec<i64> = vec![0];
         let mut launches = [[CudaMoveWave::default(); 2]; 2];
+        let items: Vec<CudaMoveItem> = items.into_iter().map(|(item, _)| item).collect();
         let mut begin = 0usize;
         for wave in 0..2 {
             let ranges = [
@@ -439,7 +492,8 @@ impl CudaMoveTableHost {
         Ok(Self {
             words,
             launches,
-            bounds,
+            bounds: pair_bounds[0],
+            second_bounds: pair_bounds[1],
         })
     }
 
@@ -457,6 +511,11 @@ impl CudaMoveTableHost {
 
     pub fn bounds(&self) -> CudaMoveBounds {
         self.bounds
+    }
+
+    /// A paired table's second-transform bounds (zero for a single table).
+    pub fn second_bounds(&self) -> CudaMoveBounds {
+        self.second_bounds
     }
 
     /// Whether no wave launches anything.

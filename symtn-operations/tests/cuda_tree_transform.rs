@@ -31,7 +31,7 @@ use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::CudaSingleMemberRegions;
 use symtn_operations::{
     set_cuda_recouple_costs, tree_transform_structure_overwrite_with_strided_kernel_raw,
-    tree_transform_structure_with_strided_kernel_raw, CudaTransformWorkspace,
+    tree_transform_structure_with_strided_kernel_raw, CudaTransformSide, CudaTransformWorkspace,
     CudaTreeTransformDestination, CudaTreeTransformExecutor, OperationError,
     StridedHostKernelAdapter, TreeTransformBlockSpec, TreeTransformStructure,
     TreeTransformWorkspace,
@@ -626,6 +626,175 @@ fn launches_per_wave(
             );
         }
     }
+}
+
+/// Two transforms replayed as a pair on `ctx`: their downloaded
+/// destinations and the move launches of the pair replay.
+fn device_pair_replay<T: DeviceScalar>(
+    ctx: &mut CudaDenseContext,
+    executor: &mut CudaTreeTransformExecutor,
+    fixtures: [&Fixture; 2],
+    destinations: [&[T]; 2],
+    mode: CudaTreeTransformDestination<T>,
+) -> ([Vec<T>; 2], u64) {
+    let structures = fixtures.map(Fixture::compile);
+    let shapes = fixtures.map(|fixture| (fixture.dst_structure(), fixture.src_structure()));
+    let sources =
+        fixtures.map(|fixture| CudaStorage::<T>::upload(ctx, &fixture.source::<T>()).unwrap());
+    let [mut first_dst, mut second_dst] =
+        destinations.map(|destination| CudaStorage::<T>::upload(ctx, destination).unwrap());
+    let before = cuda_transfer_stats();
+    executor
+        .replay_pair_with_destination_scales(
+            ctx,
+            [
+                CudaTransformSide {
+                    structure: &structures[0],
+                    dst_structure: &shapes[0].0,
+                    src_structure: &shapes[0].1,
+                    dst: &mut first_dst,
+                    src: &sources[0],
+                    destination_scales: &[],
+                },
+                CudaTransformSide {
+                    structure: &structures[1],
+                    dst_structure: &shapes[1].0,
+                    src_structure: &shapes[1].1,
+                    dst: &mut second_dst,
+                    src: &sources[1],
+                    destination_scales: &[],
+                },
+            ],
+            T::from_parts(1.0, 0.0),
+            mode,
+        )
+        .unwrap();
+    let launches = stats_delta(before, cuda_transfer_stats()).move_launches;
+    (
+        [
+            first_dst.download(ctx).unwrap(),
+            second_dst.download(ctx).unwrap(),
+        ],
+        launches,
+    )
+}
+
+fn pair_replays_match_their_two_replays<T: DeviceScalar>() {
+    // (fixtures, launches when neither has a buffered recoupling — one per
+    // kernel entry either transform uses —, whether either has a Multi
+    // block, which the buffered engine recouples by GEMM).
+    let pairs = [
+        (
+            [many_distinct_signatures(2), inactive_destination_layouts()],
+            1,
+            false,
+        ),
+        (
+            [many_distinct_signatures(40), mixed_single_and_multi()],
+            2,
+            true,
+        ),
+        (
+            [many_distinct_recoupling_columns(8), conjugated_recoupling()],
+            1,
+            true,
+        ),
+        (
+            [
+                mixed_single_and_multi(),
+                many_distinct_recoupling_columns(8),
+            ],
+            2,
+            true,
+        ),
+    ];
+    for buffered in [false, true] {
+        let mut ctx_engine = if buffered {
+            buffered_engine()
+        } else {
+            engine()
+        };
+        let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+        let mut executor = CudaTreeTransformExecutor::default();
+        for ([first, second], merged, multi) in &pairs {
+            for overwrite in [true, false] {
+                let fill = |fixture: &Fixture| {
+                    let value = if overwrite {
+                        T::from_parts(f64::NAN, -7.0)
+                    } else {
+                        T::from_parts(0.5, 0.25)
+                    };
+                    vec![value; fixture.dst_len()]
+                };
+                let destinations = [fill(first), fill(second)];
+                let mode = if overwrite {
+                    CudaTreeTransformDestination::Overwrite
+                } else {
+                    CudaTreeTransformDestination::Axpby(T::from_parts(1.0, 0.0))
+                };
+                let before = cuda_transfer_stats();
+                let apart = [
+                    device_replay(
+                        &mut ctx,
+                        &mut executor,
+                        first,
+                        &first.source::<T>(),
+                        &destinations[0],
+                        overwrite,
+                    ),
+                    device_replay(
+                        &mut ctx,
+                        &mut executor,
+                        second,
+                        &second.source::<T>(),
+                        &destinations[1],
+                        overwrite,
+                    ),
+                ];
+                let apart_launches = stats_delta(before, cuda_transfer_stats()).move_launches;
+                for warm in [false, true] {
+                    let what = format!(
+                        "{} + {} / {} / overwrite = {overwrite} / buffered = {buffered} / warm = {warm}",
+                        first.name,
+                        second.name,
+                        T::NAME
+                    );
+                    let (paired, launches) = device_pair_replay(
+                        &mut ctx,
+                        &mut executor,
+                        [first, second],
+                        [&destinations[0], &destinations[1]],
+                        mode,
+                    );
+                    // Every element is computed by the same item either way.
+                    assert_eq!(paired, apart, "{what}");
+                    if overwrite {
+                        assert!(
+                            paired.iter().flatten().all(|value| !value.is_nan()),
+                            "{what}: an element was left unwritten"
+                        );
+                    }
+                    let expected = if buffered && *multi {
+                        apart_launches
+                    } else {
+                        *merged
+                    };
+                    assert_eq!(launches, expected, "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// Purpose: two transforms replayed as a pair produce, bit for bit, what
+/// their two replays produce, including every inactive layout of a poisoned
+/// Overwrite destination; without a buffered recoupling they share one
+/// launch per kernel entry, and with one they take their two replays.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_pair_replay_is_its_two_replays_in_fewer_launches() {
+    pair_replays_match_their_two_replays::<f64>();
+    pair_replays_match_their_two_replays::<Complex64>();
 }
 
 /// Purpose: `beta` is a launch argument of the move kernel, never a device
