@@ -795,8 +795,12 @@ symtn launches two kernels of its own. The first is the descriptor-table
 move kernel that replays a tree transform in waves: first one launch of its recouple entry
 for the recoupling blocks recoupled in the kernel and one launch of its move
 entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
-recouples (where that is priced cheaper), then the GEMMs and one move-entry
-launch for their scatters. An eager contraction's two source transforms
+recouples, then the GEMMs and one move-entry launch for their scatters. Which
+blocks a transform buffers is decided for the transform as a whole, because
+its buffered GEMMs share a launch: they are split as a core step's are, one
+grouped launch for the jobs the split groups (its table uploaded once with
+the prepared transform, under the transform executor's budget) and one
+vendor GEMM for each of the rest. An eager contraction's two source transforms
 share their wave-0 launches when neither recouples by GEMM: one table holds
 both transforms' items, each tagged with the operand set it reads and writes,
 kept per ordered pair of transforms beside their own tables. An entry with no work is not launched; the
@@ -804,8 +808,9 @@ recouple loop has its own entry so its registers never lower the occupancy
 of plain moves. The prices (`symtn_dense::cost::CudaRecoupleCosts::SM80`) are
 fitted on an A100 and used for every device class until another is measured;
 they change speed and the order of a recoupled sum, never which values are
-computed. The second is the grouped GEMM of a contraction's core step: one
-launch computes the coupled-sector GEMM jobs the step keeps grouped, each
+computed. The second is the grouped GEMM of a contraction's core step and of
+a transform's buffered recouplings: one launch computes the GEMM jobs the
+step keeps grouped, each
 job cut into 32×32 output tiles, every dtype (complex
 included) and the member axis of a prepared plan in the same launch. Its job
 table (offsets, shapes and per-job coefficients, `O(jobs)` words) is built
@@ -829,8 +834,8 @@ tenferro's own kernels) and loaded once per engine into tenferro's
 vendor-resource store (about 0.5 s), on tenferro's stream through its public
 raw session. `CudaDenseContext::warm_up` pays both up front.
 
-Every other device GEMM — a contraction core job the split sends individual,
-a buffered recoupling block, a sector inner product, a factor assembly — is
+Every other device GEMM — a contraction core job or a buffered recoupling
+block the split sends individual, a sector inner product, a factor assembly — is
 one cuBLAS call on the operand blocks in place at their offsets (one
 strided-batched call per job for a member stack), on tenferro's stream
 through the same raw session: no operand copy, no scratch output and no copy

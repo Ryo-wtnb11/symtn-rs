@@ -285,7 +285,9 @@ where
     /// call the device launches symtn's move kernel once per transform
     /// without recoupling blocks (twice with them: packs, then scatters;
     /// the two source transforms share one launch when neither has them),
-    /// submits one GEMM per recoupling job and per coupled-sector job, and
+    /// submits one grouped launch plus one GEMM per job the split sends
+    /// individual for each transform's recoupling jobs and for the
+    /// coupled-sector jobs, and
     /// one zero fill per core-destination block no GEMM writes (the Host
     /// clears its whole core destination instead).
     ///

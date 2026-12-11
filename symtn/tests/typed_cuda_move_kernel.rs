@@ -176,7 +176,7 @@ fn device_recoupling_matches_the_host_on_every_route() {
     for (route, costs) in crate::common::recoupling_routes(64.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
         let what = format!("SU(2) rank 6, {route}");
-        let before = cuda_transfer_stats().gemm_calls;
+        let before = crate::common::gemm_submissions();
         every_dtype(
             cpu,
             cuda,
@@ -188,7 +188,7 @@ fn device_recoupling_matches_the_host_on_every_route() {
                 exact: false,
             },
         );
-        let gemms = cuda_transfer_stats().gemm_calls - before;
+        let gemms = crate::common::gemm_submissions() - before;
         crate::common::assert_recoupling_route(&what, route, gemms, all_buffered);
         if route == "all buffered" {
             all_buffered = Some(gemms);

@@ -9,8 +9,10 @@ impl SharedPayload for usize {}
 impl SharedPayload for &str {}
 
 /// Every Multi block priced buffered, or every one direct.
-const BUFFERED: fn(usize, usize, usize) -> bool = |_, _, _| true;
-const DIRECT: fn(usize, usize, usize) -> bool = |_, _, _| false;
+const BUFFERED: Route = |blocks| vec![true; blocks.len()];
+const DIRECT: Route = |blocks| vec![false; blocks.len()];
+/// A transform's buffered decision for its `[rows, cols, n]` Multi blocks.
+type Route = fn(&[[usize; 3]]) -> Vec<bool>;
 
 fn structure(shapes: Vec<Vec<usize>>) -> Arc<BlockStructure> {
     Arc::new(BlockStructure::packed_column_major(shapes[0].len(), shapes).unwrap())
@@ -532,11 +534,8 @@ fn close<D: Copy + Into<num_complex::Complex64>>(got: &[D], want: &[D]) -> bool 
     })
 }
 
-fn items_match_the_host_replay<D>(
-    conjugate: bool,
-    make: fn(f64, f64) -> D,
-    route: fn(usize, usize, usize) -> bool,
-) where
+fn items_match_the_host_replay<D>(conjugate: bool, make: fn(f64, f64) -> D, route: Route)
+where
     D: crate::RecouplingCoefficientAction<f64>
         + crate::TreeTransformScalar
         + Copy
@@ -583,7 +582,11 @@ fn items_match_the_host_replay<D>(
     let plan = compile_device_plan(task, route).unwrap();
     assert_eq!(
         (plan.direct.len(), plan.recouplings.len()),
-        if route(2, 3, 6) { (0, 1) } else { (1, 0) }
+        if route(&[[2, 3, 6]])[0] {
+            (0, 1)
+        } else {
+            (1, 0)
+        }
     );
     let singles = task.single_coefficients().to_vec();
     let payload = compiled.gathered_coefficients();
@@ -916,7 +919,8 @@ fn the_workspace_holds_only_the_buffered_blocks() {
     )
     .unwrap();
     let task = compiled.task_view().unwrap();
-    let mixed = compile_device_plan(task, |_, _, n| n == 6).unwrap();
+    let mixed =
+        compile_device_plan(task, |blocks| blocks.iter().map(|b| b[2] == 6).collect()).unwrap();
     assert_eq!((mixed.direct.len(), mixed.recouplings.len()), (1, 1));
     assert_eq!(mixed.recouplings[0].job.lhs_offset, 0);
     assert_eq!(mixed.recouplings[0].job.dst_offset, 0);
@@ -955,4 +959,35 @@ fn a_block_wider_than_the_kernels_radix_is_buffered() {
     .unwrap();
     let plan = compile_device_plan(compiled.task_view().unwrap(), DIRECT).unwrap();
     assert_eq!((plan.direct.len(), plan.recouplings.len()), (0, 1));
+}
+
+#[test]
+fn buffered_gemm_destinations_are_proven_disjoint() {
+    // What: the grouped launch of a transform's buffered GEMMs needs
+    // disjoint destination ranges; the plan's cumulative workspace layout
+    // gives them, and an overlap or an overflowing range is caught.
+    let job = |dst_offset, rows, cols| DenseGemmBatchJob {
+        dst_offset,
+        lhs_offset: 0,
+        rhs_offset: 0,
+        rows,
+        contracted: 2,
+        cols,
+    };
+    let space = structure(vec![vec![2, 3], vec![2, 3], vec![2, 2], vec![2, 2]]);
+    let compiled = TreeTransformStructure::compile_structures(
+        &space,
+        &space,
+        &[
+            TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![1.0_f64, 2.0, 3.0, 4.0]),
+            TreeTransformBlockSpec::multi(vec![2, 3], vec![2, 3], vec![5.0_f64, 6.0, 7.0, 8.0]),
+        ],
+    )
+    .unwrap();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
+    assert_eq!(plan.recouplings.len(), 2);
+    assert!(destinations_disjoint(plan.recouplings.iter().map(|entry| &entry.job)).unwrap());
+    assert!(destinations_disjoint(&[job(12, 3, 2), job(0, 4, 3)]).unwrap());
+    assert!(!destinations_disjoint(&[job(0, 4, 3), job(11, 3, 2)]).unwrap());
+    assert!(destinations_disjoint(&[job(usize::MAX, 2, 2)]).is_err());
 }

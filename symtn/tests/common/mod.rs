@@ -394,13 +394,8 @@ pub fn recoupling_routes(
 ) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 4] {
     // One nanosecond per in-kernel multiply-add, free buffered traffic and a
     // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
-    let priced = |t_job_ns| symtn_dense::cost::CudaRecoupleCosts {
-        t_job_ns,
-        tau_direct_cached_ns: 1.0,
-        tau_direct_streamed_ns: 1.0,
-        cache_bytes: f64::INFINITY,
-        tau_move_ns: 0.0,
-        tau_gemm_ns: 0.0,
+    let priced = |t_job_ns| {
+        symtn_dense::cost::CudaRecoupleCosts::per_block(t_job_ns, 1.0, 1.0, f64::INFINITY, 0.0, 0.0)
     };
     [
         ("device prices", None),
@@ -410,11 +405,21 @@ pub fn recoupling_routes(
     ]
 }
 
+/// The process's GEMM submissions so far: vendor GEMMs and grouped launches.
+/// A transform's buffered GEMMs take either, by its stage split, so a count
+/// of both tells whether a route recoupled by GEMM whatever the split.
+#[cfg(feature = "cuda")]
+pub fn gemm_submissions() -> u64 {
+    let stats = symtn::expert::cuda_transfer_stats();
+    stats.gemm_calls + stats.grouped_gemm_launches
+}
+
 /// Checks the route a [`recoupling_routes`] run took from its GEMM
-/// submissions `gemms`: none on the device's prices (the suites' blocks are
-/// far below one GEMM's price) or in the kernel, some on the all-buffered
-/// route, and on the mixed route some but fewer than the all-buffered run of
-/// the same calls submitted (`all_buffered`, from the routes' fixed order).
+/// submissions `gemms` ([`gemm_submissions`]): none on the device's prices
+/// (the suites' blocks are far below one GEMM's price) or in the kernel, some
+/// on the all-buffered route, and on the mixed route some, but no more than
+/// the all-buffered run of the same calls submitted (`all_buffered`, from
+/// the routes' fixed order; a grouped launch may carry all of either).
 #[cfg(feature = "cuda")]
 pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
     match (route, all_buffered) {
@@ -423,8 +428,8 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
         }
         ("all buffered", _) => assert!(gemms > 0, "{what}: recoupled by GEMMs"),
         (_, Some(all)) => assert!(
-            0 < gemms && gemms < all,
-            "{what}: some blocks by GEMM, not all: {gemms} of {all}"
+            0 < gemms && gemms <= all,
+            "{what}: some blocks by GEMM: {gemms} of at most {all}"
         ),
         (_, None) => panic!("{what}: the mixed route runs after the all-buffered one"),
     }

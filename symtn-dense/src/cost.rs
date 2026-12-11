@@ -212,39 +212,49 @@ pub fn item_time(place: Place<'_>, serial: Duration, width: usize) -> Duration {
     }
 }
 
-/// The device time model that decides whether one recoupling (Multi) block of
-/// a CUDA tree transform is recoupled inside the move kernel (direct) or
-/// packed, multiplied by a vendor GEMM and scattered (buffered). It has
+/// The device time model that decides which recoupling (Multi) blocks of a
+/// CUDA tree transform are recoupled inside the move kernel (direct) and
+/// which are packed, multiplied by a GEMM and scattered (buffered). It has
 /// TensorKit's `use_buffered_transform` form, with device terms in place of
-/// its CPU element-move units.
+/// its CPU element-move units, decided once per transform (one stage).
 ///
 /// For a block of `rows` destination trees, `cols` source trees and `n`
 /// elements per tree, in nanoseconds:
 ///
 /// ```text
-/// direct   = rows·cols·n · τ_d(W),           W = cols·n·element_bytes
-/// buffered = t_job + (cols + 2·rows)·n · τ_m + rows·cols·n · τ_g
+/// direct(b) = rows·cols·n · τ_d(W),           W = cols·n·element_bytes
+/// moved(b)  = (cols + 2·rows)·n · τ_m
+/// stage(B)  = Σ_{b∉B} direct(b) + [B ≠ ∅]·stage_ns
+///             + Σ_{b∈B} moved(b) + gemm.step_ns({[n, cols, rows] : b ∈ B})
 /// ```
 ///
 /// `τ_d` is the kernel's cost per element and source tree: a source load and
 /// a multiply-add, at `tau_direct_cached` while one block's sources (`W`) fit
 /// in `cache_bytes` and at `tau_direct_streamed` beyond, where every
 /// destination tree streams them again. `τ_m` is the cost per element of the
-/// buffered route's packs, scatter and column traffic; `τ_g` the vendor
-/// GEMM's per multiply-add; `t_job` the serial cost of one GEMM submission
-/// with its staging, the rule's only latency term. Zero recoupling entries
-/// are multiplied, not skipped, so the work is `rows·cols`, not `nnz(U)`.
+/// buffered route's packs, scatter and column traffic. `stage_ns` is what a
+/// stage pays once when it buffers anything (its scatter launch). The
+/// buffered GEMMs are priced together by the grouped/vendor split model
+/// `gemm` ([`CudaGroupedGemmCosts`]; job `m = n`, `k = cols`, `n = rows`),
+/// because the GEMMs of one stage share its grouped launch: a block's
+/// buffered price depends on what else its stage buffers. Zero recoupling
+/// entries are multiplied, not skipped, so the work is `rows·cols`, not
+/// `nnz(U)`.
+///
+/// The stage buffers the prefix, by saving alone
+/// (`direct(b) − moved(b) − gemm.step_ns({b})`), that minimizes `stage(B)`
+/// ([`Self::buffered_blocks`]).
 ///
 /// The decision changes only speed and the rounding of the recoupled sum,
 /// never which values are computed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CudaRecoupleCosts {
-    pub t_job_ns: f64,
     pub tau_direct_cached_ns: f64,
     pub tau_direct_streamed_ns: f64,
     pub cache_bytes: f64,
     pub tau_move_ns: f64,
-    pub tau_gemm_ns: f64,
+    pub stage_ns: f64,
+    pub gemm: CudaGroupedGemmCosts,
 }
 
 impl CudaRecoupleCosts {
@@ -253,11 +263,12 @@ impl CudaRecoupleCosts {
     /// wall time of single-block permutes forced onto each route (SU(2) and
     /// SU(3) blocks of 2 to 33 trees per side and 1 to 331,776 elements per
     /// tree). On those fixtures the rule's route is within 1.01× of the faster
-    /// one. `t_job_ns` (about 33 µs) is a whole GEMM submission as the
-    /// caller sees it, staging and the second move launch included. The
-    /// direct prices are throughput prices: a launch whose blocks are too
-    /// small to fill the device is bound by one thread's source loop, which
-    /// the blocks of one launch overlap, so it is not priced per block.
+    /// one. They are the per-block form ([`Self::per_block`]): each buffered
+    /// GEMM is priced as its own submission of about 33 µs, staging and the
+    /// second move launch included, with no stage term. The direct prices are
+    /// throughput prices: a launch whose blocks are too small to fill the
+    /// device is bound by one thread's source loop, which the blocks of one
+    /// launch overlap, so it is not priced per block.
     ///
     /// Other device classes use these constants until they are measured: the
     /// choice affects only speed and the order of the recoupled sum.
@@ -276,32 +287,96 @@ impl CudaRecoupleCosts {
         moved: f64,
         gemm: f64,
     ) -> Self {
-        Self {
+        Self::per_block(
             t_job_ns,
-            tau_direct_cached_ns: cached,
-            tau_direct_streamed_ns: streamed,
-            cache_bytes: cache_mib * 1024.0 * 1024.0,
-            tau_move_ns: moved,
-            tau_gemm_ns: gemm,
+            cached,
+            streamed,
+            cache_mib * 1024.0 * 1024.0,
+            moved,
+            gemm,
+        )
+    }
+
+    /// The per-block form: no stage term, and every buffered GEMM priced
+    /// alone as `t_job_ns + tau_gemm_ns · rows·cols·n` (a split model that
+    /// never groups). Its stage cost is a sum over blocks, so each block is
+    /// buffered exactly when that is cheaper for the block alone.
+    pub const fn per_block(
+        t_job_ns: f64,
+        tau_direct_cached_ns: f64,
+        tau_direct_streamed_ns: f64,
+        cache_bytes: f64,
+        tau_move_ns: f64,
+        tau_gemm_ns: f64,
+    ) -> Self {
+        Self {
+            tau_direct_cached_ns,
+            tau_direct_streamed_ns,
+            cache_bytes,
+            tau_move_ns,
+            stage_ns: 0.0,
+            gemm: CudaGroupedGemmCosts::new(f64::INFINITY, 0.0, 1, t_job_ns, 0.0, tau_gemm_ns),
         }
     }
 
-    /// Whether the block is cheaper buffered. A block with one tree on each
-    /// side is a scaled copy and always direct.
-    pub fn buffered(&self, rows: usize, cols: usize, n: usize, element_bytes: usize) -> bool {
-        if rows.saturating_mul(cols) <= 1 {
-            return false;
-        }
+    fn direct_ns(&self, [rows, cols, n]: [usize; 3], element_bytes: usize) -> f64 {
         let (rows, cols, n) = (rows as f64, cols as f64, n as f64);
-        let work = rows * cols * n;
         let tau = if cols * n * element_bytes as f64 <= self.cache_bytes {
             self.tau_direct_cached_ns
         } else {
             self.tau_direct_streamed_ns
         };
-        let buffered =
-            self.t_job_ns + (cols + 2.0 * rows) * n * self.tau_move_ns + work * self.tau_gemm_ns;
-        buffered < work * tau
+        rows * cols * n * tau
+    }
+
+    fn moved_ns(&self, [rows, cols, n]: [usize; 3]) -> f64 {
+        (cols as f64 + 2.0 * rows as f64) * n as f64 * self.tau_move_ns
+    }
+
+    /// For the `[rows, cols, n]` Multi blocks of one transform, whether each
+    /// is buffered. A block with one tree on each side is a scaled copy and
+    /// always direct.
+    ///
+    /// The candidates are sorted by their saving alone and every prefix is
+    /// priced with the stage's GEMM split: `O(K² log K)` for `K` candidates,
+    /// once per prepared structure (a cache miss), never per replay. On a tie
+    /// the shorter prefix wins: fewer submissions.
+    // ponytail: quadratic in one transform's candidates; an incremental split
+    // over growing prefixes is the upgrade if a cold prepare ever shows it.
+    pub fn buffered_blocks(&self, blocks: &[[usize; 3]], element_bytes: usize) -> Vec<bool> {
+        let job = |[rows, cols, n]: [usize; 3]| [n, cols, rows];
+        let mut candidates: Vec<(usize, f64)> = blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, &[rows, cols, _])| rows.saturating_mul(cols) > 1)
+            .map(|(index, &block)| {
+                let alone = self.moved_ns(block) + self.gemm.step_ns(&[job(block)]);
+                (index, self.direct_ns(block, element_bytes) - alone)
+            })
+            .collect();
+        candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+        // The direct cost of the candidates not yet taken, summed from the
+        // back so no infinite or huge price meets a subtraction.
+        let mut rest = vec![0.0; candidates.len() + 1];
+        for (i, &(index, _)) in candidates.iter().enumerate().rev() {
+            rest[i] = rest[i + 1] + self.direct_ns(blocks[index], element_bytes);
+        }
+        let (mut best, mut taken) = (rest[0], 0);
+        let mut moved = 0.0;
+        let mut jobs = Vec::with_capacity(candidates.len());
+        for (i, &(index, _)) in candidates.iter().enumerate() {
+            moved += self.moved_ns(blocks[index]);
+            jobs.push(job(blocks[index]));
+            let cost = rest[i + 1] + self.stage_ns + moved + self.gemm.step_ns(&jobs);
+            if cost < best {
+                (best, taken) = (cost, i + 1);
+            }
+        }
+        let mut buffered = vec![false; blocks.len()];
+        for &(index, _) in &candidates[..taken] {
+            buffered[index] = true;
+        }
+        buffered
     }
 }
 
@@ -462,6 +537,16 @@ impl CudaGroupedGemmCosts {
     /// For the `[m, k, n]` jobs of one step, whether each runs as its own
     /// vendor GEMM (`true`) or in the step's grouped launch.
     pub fn individual_jobs(&self, jobs: &[[usize; 3]]) -> Vec<bool> {
+        self.split(jobs).1
+    }
+
+    /// The modelled time of the step's best split ([`Self::individual_jobs`])
+    /// in nanoseconds; zero for no jobs.
+    pub fn step_ns(&self, jobs: &[[usize; 3]]) -> f64 {
+        self.split(jobs).0
+    }
+
+    fn split(&self, jobs: &[[usize; 3]]) -> (f64, Vec<bool>) {
         let shape = |&[m, k, n]: &[usize; 3]| {
             let panels = k.max(1).div_ceil(16) as u128;
             let tiles = (m.div_ceil(32) as u128).saturating_mul(n.div_ceil(32) as u128);
@@ -494,7 +579,7 @@ impl CudaGroupedGemmCosts {
         for &job in &order[..grouped] {
             individual[job] = false;
         }
-        individual
+        (best, individual)
     }
 }
 
@@ -685,25 +770,57 @@ mod grouped_gemm_tests {
 
 #[cfg(test)]
 mod recouple_tests {
-    use super::CudaRecoupleCosts;
+    use super::{CudaGroupedGemmCosts, CudaRecoupleCosts};
 
     /// One nanosecond per direct multiply-add, a 10 ns GEMM submission and
     /// free buffered traffic: buffered exactly when `rows·cols·n > 10`.
-    const PRICED: CudaRecoupleCosts = CudaRecoupleCosts {
-        t_job_ns: 10.0,
-        tau_direct_cached_ns: 1.0,
-        tau_direct_streamed_ns: 1.0,
-        cache_bytes: f64::INFINITY,
-        tau_move_ns: 0.0,
-        tau_gemm_ns: 0.0,
-    };
+    const PRICED: CudaRecoupleCosts =
+        CudaRecoupleCosts::per_block(10.0, 1.0, 1.0, f64::INFINITY, 0.0, 0.0);
+
+    fn alone(costs: &CudaRecoupleCosts, block: [usize; 3], bytes: usize) -> bool {
+        costs.buffered_blocks(&[block], bytes)[0]
+    }
 
     #[test]
     fn a_block_is_buffered_exactly_when_the_gemm_route_is_cheaper() {
-        assert!(!PRICED.buffered(2, 2, 2, 8), "8 ns direct < 10 ns");
-        assert!(PRICED.buffered(2, 2, 3, 8), "12 ns direct > 10 ns");
+        assert!(!alone(&PRICED, [2, 2, 2], 8), "8 ns direct < 10 ns");
+        assert!(alone(&PRICED, [2, 2, 3], 8), "12 ns direct > 10 ns");
         // One tree per side is a scaled copy, never a GEMM.
-        assert!(!PRICED.buffered(1, 1, 1 << 30, 8));
+        assert!(!alone(&PRICED, [1, 1, 1 << 30], 8));
+    }
+
+    #[test]
+    fn the_per_block_form_decides_each_block_alone() {
+        // What: with no stage term and a split that never groups, a stage's
+        // decision is every block's own, whatever else the stage holds.
+        let blocks = [[2, 2, 2], [2, 2, 3], [1, 1, 100], [3, 3, 1], [2, 2, 100]];
+        let together = PRICED.buffered_blocks(&blocks, 8);
+        let apart: Vec<bool> = blocks.iter().map(|&b| alone(&PRICED, b, 8)).collect();
+        assert_eq!(together, apart);
+        assert_eq!(together, [false, true, false, false, true]);
+    }
+
+    #[test]
+    fn a_stage_term_and_a_shared_launch_price_blocks_together() {
+        // What: a fixed stage cost keeps one marginal block direct, but two
+        // such blocks pay it once and win together; a grouped launch makes
+        // blocks that lose to a vendor GEMM alone win as a group.
+        let free = CudaRecoupleCosts::per_block(0.0, 1.0, 1.0, f64::INFINITY, 0.0, 0.0);
+        let staged = CudaRecoupleCosts {
+            stage_ns: 15.0,
+            ..free
+        };
+        // 12 ns direct each, free GEMMs, 15 ns once.
+        assert_eq!(staged.buffered_blocks(&[[2, 2, 3]], 8), [false]);
+        assert_eq!(staged.buffered_blocks(&[[2, 2, 3]; 2], 8), [true, true]);
+        let grouped = CudaRecoupleCosts {
+            gemm: CudaGroupedGemmCosts::new(15.0, 0.0, 1, 20.0, 0.0, 0.0),
+            ..free
+        };
+        // 12 ns direct each against a 20 ns vendor GEMM, or 15 ns for one
+        // launch of all: one stays direct, three go buffered together.
+        assert_eq!(grouped.buffered_blocks(&[[2, 2, 3]], 8), [false]);
+        assert_eq!(grouped.buffered_blocks(&[[2, 2, 3]; 3], 8), [true; 3]);
     }
 
     #[test]
@@ -711,18 +828,11 @@ mod recouple_tests {
         // What: past `cache_bytes` of one block's sources every destination
         // tree streams them again, so a few-tree block of huge trees turns
         // buffered although its cached price is direct.
-        let costs = CudaRecoupleCosts {
-            t_job_ns: 1.0e3,
-            tau_direct_cached_ns: 1.0e-3,
-            tau_direct_streamed_ns: 1.0,
-            cache_bytes: 1.0e6,
-            tau_move_ns: 1.0e-3,
-            tau_gemm_ns: 0.0,
-        };
+        let costs = CudaRecoupleCosts::per_block(1.0e3, 1.0e-3, 1.0, 1.0e6, 1.0e-3, 0.0);
         // 2 trees of 1e4 f64: 160 kB of sources, 40 ns direct.
-        assert!(!costs.buffered(2, 2, 10_000, 8));
+        assert!(!alone(&costs, [2, 2, 10_000], 8));
         // 2 trees of 1e6 f64: 16 MB, streamed: 4e6 ns direct, 1e3 + 6e3 buffered.
-        assert!(costs.buffered(2, 2, 1_000_000, 8));
+        assert!(alone(&costs, [2, 2, 1_000_000], 8));
     }
 
     #[test]
@@ -731,7 +841,7 @@ mod recouple_tests {
         // per side of up to 32 elements each, the many-small SU(2) and SU(3)
         // blocks — is priced below one GEMM submission in every dtype.
         for (costs, bytes) in CudaRecoupleCosts::SM80.iter().zip([4, 8, 8, 16]) {
-            assert!(!costs.buffered(33, 33, 32, bytes));
+            assert!(!alone(costs, [33, 33, 32], bytes));
         }
     }
 }

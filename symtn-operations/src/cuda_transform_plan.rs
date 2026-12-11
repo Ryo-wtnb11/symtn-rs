@@ -135,6 +135,30 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
     usize::try_from(offset).map_err(|_| unsupported("device replay requires a non-negative offset"))
 }
 
+/// Whether the jobs' destination ranges `[dst_offset, dst_offset + rows·cols)`
+/// are pairwise disjoint, in `O(B log B)`: what one grouped launch of them
+/// requires.
+///
+/// # Errors
+///
+/// `ElementCountOverflow` for a range that overflows.
+pub(crate) fn destinations_disjoint<'a>(
+    jobs: impl IntoIterator<Item = &'a DenseGemmBatchJob>,
+) -> Result<bool, OperationError> {
+    let mut ranges = jobs
+        .into_iter()
+        .map(|job| {
+            job.rows
+                .checked_mul(job.cols)
+                .and_then(|len| job.dst_offset.checked_add(len))
+                .map(|end| (job.dst_offset, end))
+                .ok_or(OperationError::ElementCountOverflow)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ranges.sort_unstable();
+    Ok(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0))
+}
+
 /// Lowers every Single block of `task` to a device region move and every Multi
 /// block either to in-kernel recoupling or, when `buffered(rows, cols, n)`
 /// prices it cheaper (`rows` destination and `cols` source trees of `n`
@@ -157,9 +181,14 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 /// Multi destination entry with the packed column as its source
 /// (`RawLayoutTable::finish`), so pack and scatter read the same arena the host
 /// kernels do rather than a device-local re-derivation.
+///
+/// `buffered` decides the route of the transform's non-empty Multi blocks at
+/// once, from their `[rows, cols, n]` (destination trees, source trees,
+/// elements per tree) in plan order: a block's price depends on what else
+/// the transform buffers (`CudaRecoupleCosts::buffered_blocks`).
 pub(crate) fn compile_device_plan<C: Copy>(
     task: TreeTransformTaskView<'_, C>,
-    buffered: impl Fn(usize, usize, usize) -> bool,
+    buffered: impl FnOnce(&[[usize; 3]]) -> Vec<bool>,
 ) -> Result<DeviceTransformPlan, OperationError> {
     let layouts = task.layouts();
     let mut moves = Vec::new();
@@ -195,6 +224,27 @@ pub(crate) fn compile_device_plan<C: Copy>(
     }
 
     let recoupling_plan = task.recoupling_plan();
+    // The blocks the loop below routes, in its order; a block it rejects
+    // fails the compile before its decision is read.
+    let shapes: Vec<[usize; 3]> = recoupling_plan
+        .entries()
+        .filter_map(|(block_index, _)| match task.blocks().get(block_index) {
+            Some(&TreeTransformBlock::Multi {
+                dst_count,
+                src_count,
+                element_count,
+                ..
+            }) if element_count != 0 => Some([dst_count, src_count, element_count]),
+            _ => None,
+        })
+        .collect();
+    let decisions = buffered(&shapes);
+    if decisions.len() != shapes.len() {
+        return Err(OperationError::Internal {
+            message: "device tree transform route decision has the wrong length",
+        });
+    }
+    let mut decisions = decisions.into_iter();
     let mut recouplings = Vec::new();
     let mut direct = Vec::new();
     let mut direct_sources = Vec::new();
@@ -239,7 +289,7 @@ pub(crate) fn compile_device_plan<C: Copy>(
         if element_count == 0 {
             continue;
         }
-        if !buffered(dst_count, src_count, element_count) {
+        if !decisions.next().unwrap_or(true) {
             let trees = (dst_layout_start..dst_layout_start + dst_count)
                 .chain(src_layout_start..src_layout_start + src_count);
             if let Some((dims, mut placed)) = common_radix(task, trees, dst_count, element_count)? {
