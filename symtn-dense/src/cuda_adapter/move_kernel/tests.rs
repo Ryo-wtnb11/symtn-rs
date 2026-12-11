@@ -416,6 +416,7 @@ fn run<D: Lane>(ctx: &mut CudaDenseContext) {
                     destination: &mut dst,
                     workspace: Some((&mut ws_src, &ws_dst)),
                     coefficients: Some(&coef),
+                    second: None,
                 };
                 cuda_move_launch::<D>(ctx, &table, wave, operands, mode.alpha, mode.beta).unwrap();
             }
@@ -479,6 +480,7 @@ fn a_short_operand_is_refused_before_the_launch() {
         destination: &mut dst,
         workspace: None,
         coefficients: None,
+        second: None,
     };
     assert!(matches!(
         cuda_move_launch::<f64>(

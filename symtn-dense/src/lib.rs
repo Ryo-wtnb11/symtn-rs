@@ -140,7 +140,7 @@ pub use cuda_adapter::{
 #[doc(hidden)]
 pub use cuda_adapter::{
     cuda_grouped_gemm_launch, cuda_move_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
-    CudaMoveOperands, CudaMoveTable,
+    CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

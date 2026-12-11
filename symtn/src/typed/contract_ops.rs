@@ -283,7 +283,8 @@ where
     /// and core-destination scratch with one zeroed allocation per buffer, and
     /// drops them on return. Per
     /// call the device launches symtn's move kernel once per transform
-    /// without recoupling blocks (twice with them: packs, then scatters),
+    /// without recoupling blocks (twice with them: packs, then scatters;
+    /// the two source transforms share one launch when neither has them),
     /// submits one GEMM per recoupling job and per coupled-sector job, and
     /// one zero fill per core-destination block no GEMM writes (the Host
     /// clears its whole core destination instead).

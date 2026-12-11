@@ -47,7 +47,8 @@ use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::{CudaMemberZeroRegions, CudaSingleMemberRegions};
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::{
-    CudaCoreGemmHandle, CudaCoreGemmTables, CudaTreeTransformDestination, CudaTreeTransformExecutor,
+    CudaCoreGemmHandle, CudaCoreGemmTables, CudaTransformSide, CudaTreeTransformDestination,
+    CudaTreeTransformExecutor,
 };
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
@@ -120,6 +121,18 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
         core: &Arc<BlockStructure>,
         payload: &CudaStorage<D>,
     ) -> Result<(), OperationError>;
+
+    /// Both source stages of `route`, each as [`Self::source`]. The
+    /// default runs them one after the other.
+    fn sources(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        route: &RouteView<'_, C>,
+        lhs: &CudaStorage<D>,
+        rhs: &CudaStorage<D>,
+    ) -> Result<(), OperationError> {
+        sources_apart(self, ctx, route, lhs, rhs)
+    }
 
     /// The core operands: `caller` when the core writes the caller's
     /// destination, else the stage-owned core destination; each copied
@@ -203,14 +216,7 @@ where
         init,
         core_init,
     )?;
-    for (side, source, core, payload) in [
-        (Stage::Lhs, &route.lhs_source, route.lhs_core, lhs),
-        (Stage::Rhs, &route.rhs_source, route.rhs_core, rhs),
-    ] {
-        if let Some(source) = source {
-            stage.source(ctx, side, source, core, payload)?;
-        }
-    }
+    stage.sources(ctx, &route, lhs, rhs)?;
     let caller = route.output.is_none().then_some(&mut *dst);
     let io = stage.core_io(ctx, &route, caller, lhs, rhs)?;
     core_step::<St, D, C>(ctx, route.plan, io, core_alpha, core_init)?;
@@ -224,6 +230,46 @@ where
             alpha,
             init,
         )?;
+    }
+    Ok(())
+}
+
+/// The transform executor's view of one source stage.
+fn side<'a, D: CudaScalar, C>(
+    source: &SourceStage<'a, C>,
+    core: &'a Arc<BlockStructure>,
+    dst: &'a mut CudaStorage<D>,
+    src: &'a CudaStorage<D>,
+) -> CudaTransformSide<'a, D, C> {
+    CudaTransformSide {
+        structure: source.transform,
+        dst_structure: core,
+        src_structure: source.payload_structure,
+        dst,
+        src,
+        destination_scales: source.scales,
+    }
+}
+
+/// [`CudaRouteStage::sources`] as two [`CudaRouteStage::source`] calls.
+fn sources_apart<St, D, C>(
+    stage: &mut St,
+    ctx: &mut CudaDenseContext,
+    route: &RouteView<'_, C>,
+    lhs: &CudaStorage<D>,
+    rhs: &CudaStorage<D>,
+) -> Result<(), OperationError>
+where
+    St: CudaRouteStage<D, C> + ?Sized,
+    D: CudaScalar,
+{
+    for (side, source, core, payload) in [
+        (Stage::Lhs, &route.lhs_source, route.lhs_core, lhs),
+        (Stage::Rhs, &route.rhs_source, route.rhs_core, rhs),
+    ] {
+        if let Some(source) = source {
+            stage.source(ctx, side, source, core, payload)?;
+        }
     }
     Ok(())
 }
@@ -384,6 +430,38 @@ where
             D::ONE,
             CudaTreeTransformDestination::Overwrite,
             source.scales,
+        )
+    }
+
+    /// Both sources in one replay of the shared transform executor, which
+    /// launches each move-kernel entry once for both when neither has a
+    /// buffered recoupling.
+    fn sources(
+        &mut self,
+        ctx: &mut CudaDenseContext,
+        route: &RouteView<'_, C>,
+        lhs: &CudaStorage<D>,
+        rhs: &CudaStorage<D>,
+    ) -> Result<(), OperationError> {
+        let (Some(lhs_source), Some(rhs_source)) = (&route.lhs_source, &route.rhs_source) else {
+            return sources_apart(self, ctx, route, lhs, rhs);
+        };
+        let (bytes, buffers) = scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
+        let ScratchBuffers {
+            lhs: lhs_slot,
+            rhs: rhs_slot,
+            ..
+        } = buffers;
+        let lhs_buffer = grow(ctx, lhs_slot, bytes, route.lhs_core.required_len()?)?;
+        let rhs_buffer = grow(ctx, rhs_slot, bytes, route.rhs_core.required_len()?)?;
+        self.transforms.replay_pair_with_destination_scales(
+            ctx,
+            [
+                side(lhs_source, route.lhs_core, lhs_buffer, lhs),
+                side(rhs_source, route.rhs_core, rhs_buffer, rhs),
+            ],
+            D::ONE,
+            CudaTreeTransformDestination::Overwrite,
         )
     }
 

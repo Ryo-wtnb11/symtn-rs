@@ -71,7 +71,7 @@ pub use grouped_gemm::{
     cuda_grouped_gemm_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
 };
 pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
-pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveTable};
+pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMoveTable};
 pub use storage::CudaDenseStorage;
 
 // `context::warm_up` submits an axpby the same way every region call does.

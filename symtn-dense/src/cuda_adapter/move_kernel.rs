@@ -47,6 +47,7 @@ pub struct CudaMoveTable {
     words: usize,
     launches: [[CudaMoveWave; 2]; 2],
     bounds: CudaMoveBounds,
+    second_bounds: CudaMoveBounds,
 }
 
 impl CudaMoveTable {
@@ -72,6 +73,7 @@ impl CudaMoveTable {
             words: len,
             launches: [host.launches(0), host.launches(1)],
             bounds: host.bounds(),
+            second_bounds: host.second_bounds(),
         }))
     }
 
@@ -89,11 +91,23 @@ pub struct CudaMoveOperands<'a> {
     pub destination: &'a mut CudaDenseStorage,
     pub workspace: Option<(&'a mut CudaDenseStorage, &'a CudaDenseStorage)>,
     pub coefficients: Option<&'a CudaDenseStorage>,
+    /// The second transform's operands of a paired table
+    /// ([`CudaMoveTableHost::build_pair`]); `None` for a single table.
+    pub second: Option<CudaMoveSecond<'a>>,
+}
+
+/// The source, destination and coefficient payload a paired table's second
+/// transform reads and writes. Neither destination may be a buffer the other
+/// transform reads or writes.
+pub struct CudaMoveSecond<'a> {
+    pub source: &'a CudaDenseStorage,
+    pub destination: &'a mut CudaDenseStorage,
+    pub coefficients: Option<&'a CudaDenseStorage>,
 }
 
 /// The kernel parameter block; field order and layout match `Args<T>` in
-/// `move_kernel.cu` (pointers as `u64`, then two `i64`, two payload scalars and
-/// two `int`s, with C alignment on both sides).
+/// `move_kernel.cu` (nine pointers as `u64`, then two `i64`, two payload
+/// scalars and two `int`s, with C alignment on both sides).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct MoveArgs<D> {
@@ -103,6 +117,9 @@ struct MoveArgs<D> {
     ws_dst: u64,
     coef: u64,
     table: u64,
+    src2: u64,
+    dst2: u64,
+    coef2: u64,
     seg_base: i64,
     seg_count: i64,
     alpha: D,
@@ -118,6 +135,9 @@ struct MoveArgs<D> {
 /// item, and an unscaled `[conj] src` per Pack item into the workspace
 /// source. A zero `alpha` (IEEE comparison) reads no source and writes
 /// `β·dst` over every Move, Recouple, Scatter and Zero item, packing nothing.
+/// The items of a paired table's second transform read `second.source` and
+/// `second.coefficients` and write `second.destination`, under the same
+/// `alpha` and `beta`.
 ///
 /// Every check runs before the launch, so a rejected call leaves every
 /// operand untouched: the operands' dtype, their engine, and their lengths
@@ -148,7 +168,16 @@ pub fn cuda_move_launch<D: CudaScalar>(
         destination,
         workspace,
         coefficients,
+        second,
     } = operands;
+    let (second_source, second_destination, second_coefficients) = match second {
+        Some(second) => (
+            Some(second.source),
+            Some(second.destination),
+            second.coefficients,
+        ),
+        None => (None, None, None),
+    };
     let (workspace_source, workspace_destination) = match workspace {
         Some((source, destination)) => (Some(source), Some(destination)),
         None => (None, None),
@@ -159,6 +188,9 @@ pub fn cuda_move_launch<D: CudaScalar>(
         workspace_source.as_deref(),
         workspace_destination,
         coefficients,
+        second_source,
+        second_destination.as_deref(),
+        second_coefficients,
     ];
     for operand in present.into_iter().flatten() {
         ensure_payload_dtype::<D>(OP, operand)?;
@@ -172,7 +204,13 @@ pub fn cuda_move_launch<D: CudaScalar>(
         && covers(Some(&*destination), bounds.destination)
         && covers(workspace_source.as_deref(), bounds.workspace_source)
         && covers(workspace_destination, bounds.workspace_destination)
-        && covers(coefficients, bounds.coefficients))
+        && covers(coefficients, bounds.coefficients)
+        && covers(second_source, table.second_bounds.source)
+        && covers(
+            second_destination.as_deref(),
+            table.second_bounds.destination,
+        )
+        && covers(second_coefficients, table.second_bounds.coefficients))
     {
         return Err(DenseError::OutOfBounds);
     }
@@ -189,6 +227,7 @@ pub fn cuda_move_launch<D: CudaScalar>(
     let table_tensor = &table.tensor;
     let destination = &*destination;
     let workspace_source = workspace_source.as_deref();
+    let second_destination = second_destination.as_deref();
     fn typed<D: CudaScalar>(storage: &CudaDenseStorage) -> TfResult<&TypedTensor<D>> {
         D::typed(&storage.tensor).ok_or_else(|| runtime_error("payload dtype".into()))
     }
@@ -213,6 +252,12 @@ pub fn cuda_move_launch<D: CudaScalar>(
             ws_dst: address(workspace_destination)?,
             coef: address(coefficients)?,
             table: session.tensor(table_typed)?.raw_ptr() as u64,
+            src2: address(second_source)?,
+            dst2: match second_destination {
+                Some(storage) => session.tensor_mut(typed::<D>(storage)?)?.raw_ptr() as u64,
+                None => 0,
+            },
+            coef2: address(second_coefficients)?,
             seg_base: 0,
             seg_count: 0,
             alpha,
@@ -220,6 +265,15 @@ pub fn cuda_move_launch<D: CudaScalar>(
             beta_mode,
             alpha_zero: i32::from(alpha == D::ZERO),
         };
+        // The two transforms of a paired table run in one launch, so neither
+        // may write what the other reads or writes: that would be a race.
+        if args.dst2 != 0
+            && (args.dst2 == args.dst || args.dst2 == args.src || args.dst == args.src2)
+        {
+            return Err(runtime_error(
+                "a paired move table's transforms share a written buffer".into(),
+            ));
+        }
         let mut launched = 0u64;
         for entry in [RECOUPLE_ENTRY, MOVE_ENTRY] {
             let part = launches[entry];
@@ -264,10 +318,14 @@ fn launch(
     // (for a Recouple item: every source tree it reads and its whole row of
     // the coefficients; its rank is at most `RECOUPLE_MAX_RANK`, the length of
     // the kernel's per-thread index array, also proven by the builder);
-    // it writes only the destination and workspace source. No element is
-    // written by two threads: within one item by the injectivity the
-    // builder proves, across items by the caller's obligation on
-    // `CudaMoveTableHost::build` (a list violating it would be a data race,
+    // it writes only the destination, the second destination (a paired
+    // table's second-transform items, checked against their own bounds) and
+    // the workspace source. No element is written by two threads: within one
+    // item by the injectivity the builder proves, across the two transforms
+    // of a paired table because neither writes a buffer the other touches (checked
+    // in `cuda_move_launch`), and across the items of one transform by the
+    // caller's obligation on `CudaMoveTableHost::build` (a list violating it
+    // would be a data race,
     // undefined behaviour under the CUDA memory model; the executor passes
     // only structures whose compile proved their destinations disjoint, and
     // pack columns are proven disjoint by the builder). The stream is the
