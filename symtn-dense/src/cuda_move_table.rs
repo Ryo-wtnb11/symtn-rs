@@ -208,7 +208,7 @@ impl CudaMoveTableHost {
     /// One wave-0 table for two independent transforms, so one launch of each
     /// kernel entry runs both: `first` reads the launch's source and
     /// coefficients and writes its destination, `second` the second
-    /// operand set ([`crate::CudaMoveSecond`] on the device). Each transform
+    /// operand set (`CudaMoveSecond` on the device). Each transform
     /// is `(items, source lists)` as [`Self::build`] takes them; the second's
     /// source-list indices are its own. Packs and scatters (a buffered
     /// recoupling's workspace traffic) are refused as

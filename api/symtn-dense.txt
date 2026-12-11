@@ -517,7 +517,9 @@ pub struct symtn_dense::CudaMoveTableHost
 impl symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::bounds(&self) -> symtn_dense::CudaMoveBounds
 pub fn symtn_dense::CudaMoveTableHost::build([&[symtn_dense::CudaMoveItem]; 2], &[symtn_dense::CudaRecoupleSources]) -> core::result::Result<Self, symtn_dense::CudaMoveTableError>
+pub fn symtn_dense::CudaMoveTableHost::build_pair((&[symtn_dense::CudaMoveItem], &[symtn_dense::CudaRecoupleSources]), (&[symtn_dense::CudaMoveItem], &[symtn_dense::CudaRecoupleSources])) -> core::result::Result<Self, symtn_dense::CudaMoveTableError>
 pub fn symtn_dense::CudaMoveTableHost::is_empty(&self) -> bool
+pub fn symtn_dense::CudaMoveTableHost::second_bounds(&self) -> symtn_dense::CudaMoveBounds
 pub fn symtn_dense::CudaMoveTableHost::words(&self) -> &[i64]
 impl core::clone::Clone for symtn_dense::CudaMoveTableHost
 pub fn symtn_dense::CudaMoveTableHost::clone(&self) -> symtn_dense::CudaMoveTableHost
