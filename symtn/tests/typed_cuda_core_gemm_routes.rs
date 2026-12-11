@@ -37,7 +37,7 @@ fn routes() -> [(&'static str, Option<CudaGroupedGemmCosts>); 4] {
         ("all individual", Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL)),
         (
             "split",
-            Some(CudaGroupedGemmCosts::new(0.0, 1.0, 1.0, 2.0, 0.0)),
+            Some(CudaGroupedGemmCosts::new(0.0, 1.0, 1, 2.0, 0.0, 0.0)),
         ),
     ]
 }

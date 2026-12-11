@@ -811,10 +811,10 @@ engine's device cache with its bytes charged, for eager calls and prepared
 plans alike, so a warm call uploads nothing. The cache is keyed by the jobs'
 content rather than by a plan object, because an eager call compiles its core
 plan afresh each time. The other jobs are cuBLAS GEMMs after the launch.
-That is TensorKit#611's grouped/direct split, decided once per step: the
-launch lasts as long as its longest chain of 16-wide `k` panels or its total
-panel work spread over the tiles the device runs at once, while each vendor
-GEMM costs a launch plus its multiply-adds. The step keeps grouped the prefix
+That is TensorKit#611's grouped/direct split, decided once per step. The
+launch lasts one longest chain of 16-wide `k` panels per wave of the tiles
+the device keeps resident. Each vendor GEMM costs a launch plus a term in its
+`k` and a term in its multiply-adds. The step keeps grouped the prefix
 of its jobs, ordered by panels and tiles, that minimizes the sum
 (`symtn_dense::cost::CudaGroupedGemmCosts::SM80`, fitted on an A100 and used
 for every device class until another is measured). Jobs that each lose to a

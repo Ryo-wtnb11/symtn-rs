@@ -26,17 +26,18 @@ pub fn symtn_dense::cost::Place<'a>::clone(&self) -> symtn_dense::cost::Place<'a
 impl<'a> core::clone::TrivialClone for symtn_dense::cost::Place<'a>
 impl<'a> core::marker::Copy for symtn_dense::cost::Place<'a>
 pub struct symtn_dense::cost::CudaGroupedGemmCosts
-pub symtn_dense::cost::CudaGroupedGemmCosts::concurrent_tiles: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::concurrent_tiles: usize
 pub symtn_dense::cost::CudaGroupedGemmCosts::grouped_launch_ns: f64
 pub symtn_dense::cost::CudaGroupedGemmCosts::individual_launch_ns: f64
 pub symtn_dense::cost::CudaGroupedGemmCosts::mac_ns: f64
 pub symtn_dense::cost::CudaGroupedGemmCosts::panel_ns: f64
+pub symtn_dense::cost::CudaGroupedGemmCosts::per_k_ns: f64
 impl symtn_dense::cost::CudaGroupedGemmCosts
 pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_GROUPED: Self
 pub const symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL: Self
 pub const symtn_dense::cost::CudaGroupedGemmCosts::SM80: [Self; 4]
 pub fn symtn_dense::cost::CudaGroupedGemmCosts::individual_jobs(&self, &[[usize; 3]]) -> alloc::vec::Vec<bool>
-pub const fn symtn_dense::cost::CudaGroupedGemmCosts::new(f64, f64, f64, f64, f64) -> Self
+pub const fn symtn_dense::cost::CudaGroupedGemmCosts::new(f64, f64, usize, f64, f64, f64) -> Self
 impl core::clone::Clone for symtn_dense::cost::CudaGroupedGemmCosts
 pub fn symtn_dense::cost::CudaGroupedGemmCosts::clone(&self) -> symtn_dense::cost::CudaGroupedGemmCosts
 impl core::clone::TrivialClone for symtn_dense::cost::CudaGroupedGemmCosts
