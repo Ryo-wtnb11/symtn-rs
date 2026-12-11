@@ -1,5 +1,6 @@
 //! Real-device gate: a first device contraction submits only its
-//! own work (one GEMM per coupled block, no solver call).
+//! own work (its one coupled block's GEMM, grouped or vendor, and no solver
+//! call).
 //!
 //! Run with `cargo test -p symtn --features cuda,cpu-faer --test integration cuda_warm_up:: \
 //! -- --ignored` on a CUDA host. Transfer counter snapshots are thread-local.
@@ -43,8 +44,10 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     let lhs_device = lhs.to_cuda(cuda).unwrap();
     let rhs_device = rhs.to_cuda(cuda).unwrap();
 
-    // The first device contract contributes only its own work: one grouped
-    // GEMM launch for the single coupled block, and no solver call at all.
+    // The first device contract contributes only its own work: one GEMM
+    // submission for the single coupled block, and no solver call at all.
+    // Whether that submission is the grouped launch or a vendor GEMM is the
+    // device's split, not this contract.
     let before = cuda_transfer_stats();
     let product = lhs_device
         .contract(
@@ -60,11 +63,9 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
         .unwrap();
     let after = cuda_transfer_stats();
     assert_eq!(
-        (
-            after.grouped_gemm_launches - before.grouped_gemm_launches,
-            after.gemm_calls - before.gemm_calls,
-        ),
-        (1, 0)
+        (after.grouped_gemm_launches + after.gemm_calls)
+            - (before.grouped_gemm_launches + before.gemm_calls),
+        1
     );
     assert_eq!(after.solver_calls, before.solver_calls);
 

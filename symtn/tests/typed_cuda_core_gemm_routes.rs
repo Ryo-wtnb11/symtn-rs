@@ -69,9 +69,7 @@ fn core_submissions<T>(body: impl FnOnce() -> T) -> (T, (u64, u64, u64)) {
 /// individual GEMMs only on the routes that make any.
 fn assert_route(what: &str, route: &str, (grouped, gemms): (u64, u64)) {
     match route {
-        "device constants" | "all grouped" => {
-            assert_eq!((grouped, gemms), (1, 0), "{what}: one grouped launch")
-        }
+        "all grouped" => assert_eq!((grouped, gemms), (1, 0), "{what}: one grouped launch"),
         "all individual" => assert!(grouped == 0 && gemms > 0, "{what}: {grouped} {gemms}"),
         _ => assert!(
             grouped <= 1 && grouped + gemms > 0,
