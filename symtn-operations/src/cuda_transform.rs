@@ -624,7 +624,7 @@ where
     // included.
     let gemm = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx);
     let plan = compile_device_plan(task, |blocks, forced| {
-        costs.buffered_blocks(&gemm, blocks, forced, core::mem::size_of::<D>())
+        costs.buffered_blocks(&gemm, blocks, forced)
     })?;
     task.validate_workspace_requirements::<D>()?;
     validate_plan_layouts(&plan)?;

@@ -396,9 +396,9 @@ pub fn recoupling_routes(
     // block beside free traffic; with the free vendor GEMMs of
     // `routed_cuda_engine`, buffered exactly when `rows·cols·n > block_ns`.
     let priced = |block_ns| symtn_dense::cost::CudaRecoupleCosts {
-        tau_direct_cached_ns: 1.0,
-        tau_direct_streamed_ns: 1.0,
-        cache_bytes: f64::INFINITY,
+        tau_direct_traffic_ns: 0.0,
+        tau_direct_mac_ns: 1.0,
+        tau_row_ns: 0.0,
         tau_move_ns: 0.0,
         block_ns,
         stage_ns: 0.0,
