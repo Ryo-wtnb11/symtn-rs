@@ -34,11 +34,24 @@ pub(super) fn in_session<R>(
         .map_err(|error| cuda_error(op, error))
 }
 
+/// The current context's device. Runs inside the raw scope, where t4a has
+/// made the runtime's context current.
+#[allow(unsafe_code)]
+pub(super) fn current_device(op: &'static str) -> TfResult<sys::CUdevice> {
+    let mut device: sys::CUdevice = 0;
+    // SAFETY: writes one `CUdevice` through a valid pointer; a context is current.
+    let status = unsafe { sys::cuCtxGetDevice(&mut device) };
+    if status != sys::CUresult::CUDA_SUCCESS {
+        return Err(runtime_error(op, format!("cuCtxGetDevice: {status:?}")));
+    }
+    Ok(device)
+}
+
 /// A retain of the primary context that was current when the resource was
 /// created, released when the resource drops.
 pub(super) struct RetainedContext {
     pub(super) context: sys::CUcontext,
-    device: sys::CUdevice,
+    pub(super) device: sys::CUdevice,
 }
 
 impl RetainedContext {
@@ -50,12 +63,7 @@ impl RetainedContext {
         let current = driver::ctx::get_current()
             .map_err(|error| runtime_error(op, format!("cuCtxGetCurrent: {error}")))?
             .ok_or_else(|| runtime_error(op, "no current context inside the raw scope".into()))?;
-        let mut device: sys::CUdevice = 0;
-        // SAFETY: writes one `CUdevice` through a valid pointer; a context is current.
-        let status = unsafe { sys::cuCtxGetDevice(&mut device) };
-        if status != sys::CUresult::CUDA_SUCCESS {
-            return Err(runtime_error(op, format!("cuCtxGetDevice: {status:?}")));
-        }
+        let device = current_device(op)?;
         // SAFETY: `device` is the current context's device. The retain is
         // released by `release`, which the owner calls once from its `Drop`.
         let context = unsafe { driver::primary_ctx::retain(device) }

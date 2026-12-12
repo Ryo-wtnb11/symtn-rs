@@ -43,6 +43,8 @@ mod cuda_gemm_table;
 #[cfg(any(feature = "cuda", test))]
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 mod cuda_region;
+// Layout metadata only, as `cuda_move_table`.
+mod cuda_small_factor_table;
 #[cfg(feature = "tenferro")]
 mod block_kernel {
     pub(crate) mod gemm;
@@ -83,6 +85,11 @@ pub use cuda_move_table::{
     CudaMoveBounds, CudaMoveItem, CudaMoveKind, CudaMoveTableError, CudaMoveTableHost,
     CudaRecoupleSources, RECOUPLE_MAX_RANK,
 };
+#[doc(hidden)]
+pub use cuda_small_factor_table::{
+    CudaSmallFactorBounds, CudaSmallFactorJob, CudaSmallFactorOp, CudaSmallFactorTableError,
+    CudaSmallFactorTableHost,
+};
 pub use dot::DenseDotConfig;
 pub use dtype::{DenseBackend, DenseDType};
 pub use error::DenseError;
@@ -116,6 +123,9 @@ pub use tenferro_tensor::Engine;
 #[cfg(feature = "tenferro")]
 pub use tenferro_cpu::{threadteam::PinStrategy, CpuEngine, Pool};
 
+#[cfg(all(feature = "cuda", any(test, feature = "testing")))]
+#[doc(hidden)]
+pub use cuda_adapter::set_cuda_small_factor_costs;
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
     cuda_all_finite, cuda_conj, cuda_copy_strided_into, cuda_download_batched_spectra,
@@ -138,8 +148,9 @@ pub use cuda_adapter::{
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use cuda_adapter::{
-    cuda_grouped_gemm_launch, cuda_move_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable,
-    CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
+    cuda_grouped_gemm_launch, cuda_move_launch, cuda_small_factor_costs, cuda_small_factor_device,
+    cuda_small_qr_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaMoveOperands,
+    CudaMoveSecond, CudaMoveTable, CudaSmallFactorTable,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

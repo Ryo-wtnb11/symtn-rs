@@ -38,7 +38,7 @@ COMBOS=(
     "symtn-core default -"
     "symtn-core all cgc-gen,testing"
     "symtn-dense default -"
-    "symtn-dense all cuda"
+    "symtn-dense all cuda,testing"
     "symtn-operations default -"
     "symtn-operations all cuda,testing"
     "symtn-tensors default -"

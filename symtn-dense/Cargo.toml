@@ -26,6 +26,10 @@ tenferro = [
 # The host backend: tenferro's faer-backed CPU stack. `tenferro` already
 # carries it, so CUDA builds keep the native host factorizations too.
 cpu-faer = ["tenferro"]
+# Unstable, internal: the engine override of the device factorizations'
+# small-factor split (`set_cuda_small_factor_costs`), for tests and
+# measurements; production code never uses it.
+testing = []
 cuda = [
     "tenferro",
     "dep:tenferro-gpu",

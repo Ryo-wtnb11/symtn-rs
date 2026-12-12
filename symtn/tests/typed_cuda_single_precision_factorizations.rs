@@ -1302,6 +1302,13 @@ fn the_device_truncation_composition_matches_the_host_composition_at_every_paylo
 #[ignore = "requires a real CUDA device"]
 fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     let cuda = &mut crate::common::cuda_engine();
+    // Payload traffic only: the small-block QR kernel's job table is index
+    // metadata whose size does not depend on the dtype (its field
+    // independence is checked below), so QR takes the per-block route here.
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
+    );
     let engine = &mut symtn::typed::CpuEngine::serial();
     type Cost = (u64, u64, u64, u64, u64, u64, u64);
 
@@ -1399,16 +1406,18 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     }
 }
 
-/// Complex device QR does the real path's device work: the same calls,
-/// allocations, copies and GEMMs, one scalar download, and no upload (both
-/// factors are zeroed on the device). Relative and same-process, so no
+/// Complex device QR does the real path's device work on each route: the
+/// same calls, allocations, copies, GEMMs, solver calls and kernel launches,
+/// one scalar download, and uploads of the same bytes (both factors are
+/// zeroed on the device; the small-block kernel uploads only its job table,
+/// which does not depend on the field). Relative and same-process, so no
 /// platform constant appears.
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn complex_device_qr_costs_the_real_calls_and_uploads_nothing() {
-    let cuda = &mut crate::common::cuda_engine();
+fn complex_device_qr_costs_the_real_calls_on_each_route() {
+    use symtn_dense::cost::CudaSmallFactorCosts;
     let engine = &mut symtn::typed::CpuEngine::serial();
-    type Cost = (u64, u64, u64, u64, u64, u64, u64, u64);
+    type Cost = (u64, u64, u64, u64, u64, u64, u64, u64, u64);
 
     fn measure<D: FactorPayload>(
         cuda: &mut symtn::typed::CudaEngine,
@@ -1441,40 +1450,49 @@ fn complex_device_qr_costs_the_real_calls_and_uploads_nothing() {
             after.copy_calls - before.copy_calls,
             after.gemm_calls - before.gemm_calls,
             after.solver_calls - before.solver_calls,
+            after.small_factor_launches - before.small_factor_launches,
         )
     }
 
     let runtime = host_runtime();
     let leg = u1_leg([2, 3, 2]);
-    for (complex, real, name) in [
-        (
-            measure::<Complex64>(cuda, engine, &runtime, &leg),
-            measure::<f64>(cuda, engine, &runtime, &leg),
-            "c64/f64",
-        ),
-        (
-            measure::<Complex32>(cuda, engine, &runtime, &leg),
-            measure::<f32>(cuda, engine, &runtime, &leg),
-            "c32/f32",
-        ),
+    for route in [
+        CudaSmallFactorCosts::ALL_KERNEL,
+        CudaSmallFactorCosts::ALL_PER_BLOCK,
     ] {
-        eprintln!("qr cost {name}: complex {complex:?} real {real:?}");
-        assert_eq!(
-            (complex.0, complex.2, complex.4, complex.5, complex.6, complex.7),
-            (real.0, real.2, real.4, real.5, real.6, real.7),
-            "{name}: (h2d_calls, d2h_calls, device_allocs, copy_calls, gemm_calls, \
-             solver_calls) must not depend on the field"
-        );
-        assert_eq!(
-            complex.2, 1,
-            "{name}: device QR downloads only its finite-input scalar"
-        );
-        assert!(real.7 > 0, "{name}: vacuous cost");
-        assert_eq!(
-            (complex.0, complex.1),
-            (0, 0),
-            "{name}: device QR uploads nothing"
-        );
+        let cuda = &mut crate::common::cuda_engine();
+        symtn_dense::set_cuda_small_factor_costs(cuda, Some(route));
+        for (complex, real, name) in [
+            (
+                measure::<Complex64>(cuda, engine, &runtime, &leg),
+                measure::<f64>(cuda, engine, &runtime, &leg),
+                "c64/f64",
+            ),
+            (
+                measure::<Complex32>(cuda, engine, &runtime, &leg),
+                measure::<f32>(cuda, engine, &runtime, &leg),
+                "c32/f32",
+            ),
+        ] {
+            eprintln!("qr cost {name}: complex {complex:?} real {real:?}");
+            assert_eq!(
+                (complex.0, complex.1, complex.2, complex.4, complex.5),
+                (real.0, real.1, real.2, real.4, real.5),
+                "{name}: (h2d_calls, h2d_bytes, d2h_calls, device_allocs, copy_calls) \
+                 must not depend on the field"
+            );
+            assert_eq!(
+                (complex.6, complex.7, complex.8),
+                (real.6, real.7, real.8),
+                "{name}: (gemm_calls, solver_calls, small_factor_launches) \
+                 must not depend on the field"
+            );
+            assert_eq!(
+                complex.2, 1,
+                "{name}: device QR downloads only its finite-input scalar"
+            );
+            assert!(real.7 + real.8 > 0, "{name}: vacuous cost");
+        }
     }
 }
 

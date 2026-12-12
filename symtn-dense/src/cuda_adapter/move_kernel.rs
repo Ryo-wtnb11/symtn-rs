@@ -331,7 +331,7 @@ fn launch(
     // pack columns are proven disjoint by the builder). The stream is the
     // session's own, so every operand outlives the work (tenferro frees in
     // stream order).
-    unsafe { nvrtc_module::launch(OP, function, (tiles, 1, 1), stream, params) }
+    unsafe { nvrtc_module::launch(OP, function, (tiles, 1, 1), 0, stream, params) }
 }
 
 #[cfg(test)]

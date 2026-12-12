@@ -801,7 +801,7 @@ opening one per task. Setting `TENFERRO_CUDA_ARTIFACT_CACHE=<dir>` persists
 the compiled kernels in `<dir>`, so later engines and processes read them back
 in milliseconds; unset, the compiled kernels live only in memory.
 
-symtn launches two kernels of its own. The first is the descriptor-table
+symtn launches kernels of its own. The first is the descriptor-table
 move kernel that replays a tree transform in waves: first one launch of its recouple entry
 for the recoupling blocks recoupled in the kernel and one launch of its move
 entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
@@ -837,6 +837,20 @@ of its jobs, ordered by panels and tiles, that minimizes the sum
 for every device class until another is measured). Jobs that each lose to a
 vendor GEMM alone can thus win together. The split changes speed and a job's
 summation order, never which values are computed.
+The device factorizations add two more. The column gauge applies the Host
+gauge to SVD and EIGH factors in one launch per factor. The small-block QR
+solves every block of a `qr_compact` call that its rule sends there in one
+launch: one thread block per sector block with its own shape (no padding),
+the working set in shared memory up to the device's opt-in limit, LAPACK's
+Householder `geqr2`/`ung2r` and the positive-diagonal gauge, `Q` and `R`
+written straight into the outputs. Its job table is built per call
+(`O(blocks)` words, one upload), and the other blocks run tenferro's
+per-block QR after the launch. The rule
+(`symtn_dense::cost::CudaSmallFactorCosts`) takes the prefix of the fitting
+blocks, ordered by footprint, that minimizes the launch's waves plus the
+per-block solves of the rest; it changes speed and rounding-level values
+(columns of `q` past a block's rank are rounding-determined on either
+route), never the gauge or the error.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's

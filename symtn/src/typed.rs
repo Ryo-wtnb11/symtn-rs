@@ -402,7 +402,7 @@ pub(crate) use cuda_factor::{
 };
 #[cfg(feature = "cuda")]
 use cuda_factor::{
-    download_cuda_reduction_partials, executed_routes, require_aligned_route,
+    download_cuda_reduction_partials, executed_routes, require_aligned_route, small_qr_routes,
     validate_cuda_svd_middle_regions, TypedCudaQrScratch, TypedCudaSvdScratch,
 };
 #[cfg(feature = "cuda")]
