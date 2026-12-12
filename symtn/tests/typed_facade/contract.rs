@@ -1291,18 +1291,16 @@ fn non_symmetric_compact_trace_rejects_like_dense_trace() {
 #[cfg(feature = "cuda")]
 fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
 ) {
     let runtime = Runtime::new();
     let host_lhs = probe_matrix::<ANYONIC>(&runtime, 1.0);
     let host_rhs = probe_matrix::<ANYONIC>(&runtime, 5.0);
-    let lhs = host_lhs.to_cuda(cuda).unwrap();
-    let rhs = host_rhs.to_cuda(cuda).unwrap();
-    let mut destination = probe_matrix::<ANYONIC>(&runtime, 9.0)
-        .to_cuda(cuda)
-        .unwrap();
+    let lhs = host_lhs.place(cuda).unwrap();
+    let rhs = host_rhs.place(cuda).unwrap();
+    let mut destination = probe_matrix::<ANYONIC>(&runtime, 9.0).place(cuda).unwrap();
     let before = destination
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -1339,11 +1337,19 @@ fn assert_device_contract_entries_reject_but_compose_admits<const ANYONIC: bool>
         assert!(is_non_symmetric_contraction(error), "{error:?}");
     }
     assert_eq!(
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         &before[..]
     );
 
-    let composed = lhs.compose(cuda, &rhs).unwrap().to_host(cuda).unwrap();
+    let composed = lhs
+        .compose(cuda, &rhs)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_eq!(
         composed.dense_data().unwrap(),
         host_lhs

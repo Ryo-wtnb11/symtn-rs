@@ -129,7 +129,7 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
             .backend
             .cast(&spectrum.tensor, D::dtype())
             .map_err(|err| cuda_error(OP, err))?;
-        CudaDenseStorage::from_tensor::<D>(OP, cast, spectrum.device)?
+        CudaDenseStorage::from_tensor::<D>(OP, cast, ctx)?
     } else {
         // The real lane is the payload itself: wrap the solver's buffer
         // without an allocation, so none is counted.
@@ -141,6 +141,7 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
             dtype: D::DTYPE,
             len,
             device: spectrum.device,
+            runtime: ctx.runtime.clone(),
         }
     };
     cuda_copy_region_into::<D>(ctx, dst, dst_offset, dst_stride, &src, 1, len)
@@ -162,12 +163,12 @@ pub fn cuda_svd_region<D: CudaScalar>(
     let tenferro_linalg::Svd { u, s, vh: vt } = TensorRead::from_view(view)
         .svd(&mut *ctx.backend)
         .map_err(|err| cuda_error("cuda_svd", err))?;
-    let vt = CudaDenseStorage::from_tensor::<D>("cuda_svd", vt, ctx.device)?;
+    let vt = CudaDenseStorage::from_tensor::<D>("cuda_svd", vt, ctx)?;
     let s = CudaSpectrum {
         tensor: s,
         device: ctx.device,
     };
-    let u = CudaDenseStorage::from_tensor::<D>("cuda_svd", u, ctx.device)?;
+    let u = CudaDenseStorage::from_tensor::<D>("cuda_svd", u, ctx)?;
     validate_svd_factor_shapes(u.tensor.shape(), s.len(), vt.tensor.shape(), rows, cols)?;
     Ok((u, s, vt))
 }
@@ -213,8 +214,8 @@ pub fn cuda_qr_region<D: CudaScalar>(
     let tenferro_linalg::Qr { q, r } = TensorRead::from_view(view)
         .qr_with(&options, &mut *ctx.backend)
         .map_err(|err| cuda_error("cuda_qr", err))?;
-    let r = CudaDenseStorage::from_tensor::<D>("cuda_qr", r, ctx.device)?;
-    let q = CudaDenseStorage::from_tensor::<D>("cuda_qr", q, ctx.device)?;
+    let r = CudaDenseStorage::from_tensor::<D>("cuda_qr", r, ctx)?;
+    let q = CudaDenseStorage::from_tensor::<D>("cuda_qr", q, ctx)?;
     validate_qr_factor_shapes(q.tensor.shape(), r.tensor.shape(), rows, cols)?;
     Ok((q, r))
 }
@@ -252,7 +253,7 @@ pub fn cuda_eigh_region<D: CudaScalar>(
     let tenferro_linalg::Eigh { values, vectors } = TensorRead::from_view(view)
         .eigh(&mut *ctx.backend)
         .map_err(|err| cuda_error("cuda_eigh", err))?;
-    let vectors = CudaDenseStorage::from_tensor::<D>("cuda_eigh", vectors, ctx.device)?;
+    let vectors = CudaDenseStorage::from_tensor::<D>("cuda_eigh", vectors, ctx)?;
     let values = CudaSpectrum {
         tensor: values,
         device: ctx.device,
@@ -322,7 +323,7 @@ pub fn cuda_eigh_region_batched<D: CudaScalar>(
             ),
         ));
     }
-    let vectors = CudaDenseStorage::from_tensor::<D>(OP, vectors, ctx.device)?;
+    let vectors = CudaDenseStorage::from_tensor::<D>(OP, vectors, ctx)?;
     Ok((
         CudaSpectrum {
             tensor: values,
@@ -471,7 +472,7 @@ pub fn cuda_gather_columns_batched_into<D: CudaScalar>(
         .gather(&src.tensor, &indices, &config)
         .map_err(|err| cuda_error(OP, err))?;
     // `[n, kept * members]`, member-major: the compact `[n, kept, members]`.
-    let gathered = CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx.device)?;
+    let gathered = CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)?;
     for &(src_row, dst_row, count) in rows {
         if count == 0 {
             continue;

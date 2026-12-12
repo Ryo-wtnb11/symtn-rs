@@ -693,7 +693,7 @@ pub fn cuda_widen<W: CudaScalar>(
         .backend
         .cast(&src.tensor, W::dtype())
         .map_err(|err| cuda_error(OP, err))?;
-    let mut wide = CudaDenseStorage::from_tensor::<W>(OP, tensor, ctx.device)?;
+    let mut wide = CudaDenseStorage::from_tensor::<W>(OP, tensor, ctx)?;
     wide.len = src.len;
     Ok(wide)
 }
@@ -791,7 +791,7 @@ pub fn cuda_gather_members<D: CudaScalar>(
         .backend
         .gather(&src.tensor, &indices, &config)
         .map_err(|err| cuda_error(OP, err))?;
-    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx.device)
+    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }
 /// Gathers the same elements of every member of a `[member_len, members]`
 /// stack into a new `[elements.len(), members]` buffer: element `p` of result
@@ -856,7 +856,7 @@ pub fn cuda_gather_member_elements<D: CudaScalar>(
         .backend
         .gather(&src.tensor, &indices, &config)
         .map_err(|err| cuda_error(OP, err))?;
-    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx.device)
+    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }
 /// Moves `src_region` of `src` into `dst_region` of `dst` (equal `dims`,
 /// any strides and offsets, an injective destination) with one Tenferro
@@ -1022,7 +1022,7 @@ pub fn cuda_gather_elements<D: CudaScalar>(
         .backend
         .gather(&src.tensor, &indices, &config)
         .map_err(|err| cuda_error(OP, err))?;
-    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx.device)
+    CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }
 /// The elementwise complex conjugate of `src` in a new buffer of the same
 /// shape: one Tenferro `conj` launch, `(re, im) -> (re, -im)` by a float
@@ -1045,5 +1045,5 @@ pub fn cuda_conj<D: CudaScalar>(
         .backend
         .conj_read(TensorRead::from_tensor(&src.tensor))
         .map_err(|err| cuda_error(OP, err))?;
-    CudaDenseStorage::from_tensor::<D>(OP, conjugated, ctx.device)
+    CudaDenseStorage::from_tensor::<D>(OP, conjugated, ctx)
 }

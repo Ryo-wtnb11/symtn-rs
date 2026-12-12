@@ -89,6 +89,12 @@ impl<D: CudaScalar> CudaStorage<D> {
         self.0.download(ctx).map_err(OperationError::Dense)
     }
 
+    /// Downloads through the runtime that owns this buffer, without an
+    /// engine; see [`CudaDenseStorage::download_by_owner`].
+    pub fn download_by_owner(&self) -> Result<Vec<D>, OperationError> {
+        self.0.download_by_owner().map_err(OperationError::Dense)
+    }
+
     /// This buffer widened to the double-precision lane `W` on the device;
     /// see [`cuda_widen`].
     pub fn widened<W: CudaScalar>(

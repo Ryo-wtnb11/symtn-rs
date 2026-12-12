@@ -59,14 +59,14 @@ macro_rules! multiplicity_free_matrix {
         let mismatched = TensorMap::<_, $d>::rand_with_seed($engine, rt, [&v], [&w], 7).unwrap();
         let mismatched = lift($ops, &mismatched);
         // The result space of tracing (0, 2) on `t`: codomain [vd], domain [v, vd].
-        let non_dual_target = |host: &mut dyn Engine, ops: &mut dyn Engine| {
+        let non_dual_target = |host: &mut dyn Engine, ops: &mut _| {
             lift(
                 ops,
                 &TensorMap::<_, $d>::zeros(host, rt, [&vd], [&v, &vd]).unwrap(),
             )
         };
         // Every leg dualized: never the result space.
-        let wrong_target = |host: &mut dyn Engine, ops: &mut dyn Engine| {
+        let wrong_target = |host: &mut dyn Engine, ops: &mut _| {
             lift(
                 ops,
                 &TensorMap::<_, $d>::zeros(host, rt, [&v], [&vd, &v]).unwrap(),
@@ -152,13 +152,15 @@ fn multiplicity_free_host_trace_reports_one_error_per_misuse() {
         ops,
         &rt,
         f64,
-        |_: &mut dyn Engine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
-    multiplicity_free_matrix!(engine, ops, &rt, Complex64, |_: &mut dyn Engine,
-                                                            x: &TensorMap<
-        _,
+    multiplicity_free_matrix!(
+        engine,
+        ops,
+        &rt,
         Complex64,
-    >| x.clone());
+        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+    );
 }
 
 #[cfg(feature = "cuda")]
@@ -173,13 +175,15 @@ fn multiplicity_free_device_trace_reports_the_host_error_per_misuse() {
         cuda,
         &rt,
         f64,
-        |e: &mut dyn Engine, x: &TensorMap<_, f64>| x.to_cuda(e).unwrap()
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
-    multiplicity_free_matrix!(engine, cuda, &rt, Complex64, |e: &mut dyn Engine,
-                                                             x: &TensorMap<
-        _,
+    multiplicity_free_matrix!(
+        engine,
+        cuda,
+        &rt,
         Complex64,
-    >| x.to_cuda(e).unwrap());
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+    );
 }
 
 #[cfg(feature = "cgc-gen")]

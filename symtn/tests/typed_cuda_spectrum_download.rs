@@ -59,14 +59,14 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             1.0 + ((index[0] * 3 + index[1] * 5) % 7) as f64
         })
         .unwrap();
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
 
         let before = cuda_transfer_stats();
         let Svd { s, .. } = device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
         let svd = delta(before);
-        let s = s.to_host(cuda).unwrap();
+        let s = s.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         // Only the finite-input scan's one real scalar comes back.
         assert_eq!(
             (svd.d2h_calls, svd.d2h_bytes),
@@ -95,7 +95,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
 
         let host_adjoint = host.adjoint(engine).unwrap();
         let hermitian = host.axpby(engine, 1.0, &host_adjoint, 1.0).unwrap();
-        let device = hermitian.to_cuda(cuda).unwrap();
+        let device = hermitian.place(cuda).unwrap();
         let before = cuda_transfer_stats();
         let Eigh { d, .. } = device
             .eigh_full(
@@ -106,7 +106,7 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             )
             .unwrap();
         let eigh = delta(before);
-        let d = d.to_host(cuda).unwrap();
+        let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         let eigenvalues = 3 * charges;
         // The eigenvalues must reach the host; the rest of the download is
         // the O(1)-per-sector Hermiticity verdicts.

@@ -11,6 +11,12 @@ pub struct CudaDenseStorage {
     pub(super) dtype: DenseDType,
     pub(super) len: usize,
     pub(super) device: CudaPlacement,
+    // The runtime that owns the allocation, so a download to the host needs no
+    // engine (`download_by_owner`). Why not an engine: an engine also owns
+    // submission state and caches, which a tensor must never keep alive or
+    // reach; every device operation still borrows the caller's engine and
+    // checks `device` against it.
+    pub(super) runtime: CudaRuntime,
 }
 impl CudaDenseStorage {
     /// Uploads borrowed host data as a flat device buffer.
@@ -77,6 +83,7 @@ impl CudaDenseStorage {
             dtype: D::DTYPE,
             len,
             device: ctx.device,
+            runtime: ctx.runtime.clone(),
         })
     }
 
@@ -112,17 +119,28 @@ impl CudaDenseStorage {
             message: "device storage needs the caller's CUDA engine".to_string(),
         })?
         .map_err(|err| cuda_error("cuda_zeros", err))?;
-        Self::from_tensor::<D>("cuda_zeros", tensor, ctx.device)
+        Self::from_tensor::<D>("cuda_zeros", tensor, ctx)
     }
 
-    /// Downloads the flat device buffer back to host data.
+    /// Downloads the flat device buffer back to host data, through the
+    /// caller's engine `ctx`, which must own the buffer.
     ///
     /// The returned vector is the one Tenferro's download produced: the host
     /// tensor is consumed (`TypedTensor::into_host_vec`, tenferro-tensor
     /// `types.rs:7248`) rather than copied out of again.
     pub fn download<D: CudaScalar>(&self, ctx: &CudaDenseContext) -> Result<Vec<D>, DenseError> {
         ensure_cuda_device(ctx.device, "cuda_download", &[("source", self.device)])?;
-        let host = download_tensor(&ctx.runtime, &self.tensor)
+        self.download_with::<D>(&ctx.runtime)
+    }
+
+    /// [`Self::download`] through the runtime that owns this buffer, without
+    /// an engine: the transfer, its counting and its cost are the same.
+    pub fn download_by_owner<D: CudaScalar>(&self) -> Result<Vec<D>, DenseError> {
+        self.download_with::<D>(&self.runtime)
+    }
+
+    fn download_with<D: CudaScalar>(&self, runtime: &CudaRuntime) -> Result<Vec<D>, DenseError> {
+        let host = download_tensor(runtime, &self.tensor)
             .map_err(|err| cuda_error("cuda_download", err))?;
         if host.dtype() != D::dtype() {
             return Err(dtype_mismatch::<D>("cuda_download", &host));
@@ -212,7 +230,7 @@ impl CudaDenseStorage {
     pub(super) fn from_tensor<D: CudaScalar>(
         op: &'static str,
         tensor: Tensor,
-        device: CudaPlacement,
+        ctx: &CudaDenseContext,
     ) -> Result<Self, DenseError> {
         if D::typed(&tensor).is_none() {
             return Err(dtype_mismatch::<D>(op, &tensor));
@@ -223,7 +241,8 @@ impl CudaDenseStorage {
             tensor,
             dtype: D::DTYPE,
             len,
-            device,
+            device: ctx.device,
+            runtime: ctx.runtime.clone(),
         })
     }
 

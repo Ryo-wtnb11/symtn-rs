@@ -183,8 +183,11 @@ fn axpby_matches_dense_expansion_on_host() {
 macro_rules! device {
     ($cuda:ident) => {
         |_engine: &mut dyn Engine, x: &TensorMap<_, _>, y: &TensorMap<_, _>, a, b| {
-            let (xd, yd) = (x.to_cuda($cuda).unwrap(), y.to_cuda($cuda).unwrap());
-            xd.axpby($cuda, a, &yd, b).unwrap().to_host($cuda).unwrap()
+            let (xd, yd) = (x.place($cuda).unwrap(), y.place($cuda).unwrap());
+            xd.axpby($cuda, a, &yd, b)
+                .unwrap()
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
         }
     };
 }

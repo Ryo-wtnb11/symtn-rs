@@ -62,7 +62,7 @@ macro_rules! check {
             let host_permuted = host.permute($engine, rows, cols).unwrap();
             let nout = host_permuted.codomain_rank();
             let (ir, ic): (Vec<usize>, Vec<usize>) = ((0..nout).collect(), (nout..4).collect());
-            let down = |device: &mut dyn Engine, t: &TensorMap<_, $d, _>| <$backend>::download(device, t);
+            let down = |device: &mut _, t: &TensorMap<_, $d, _>| <$backend>::download(device, t);
 
             let Svd { u, s, vh } = source.svd_compact($device, rows, cols).unwrap();
             let expected = permuted.svd_compact($device, &ir, &ic).unwrap();

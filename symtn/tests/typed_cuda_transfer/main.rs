@@ -289,7 +289,7 @@ where
 
 fn assert_typed_cuda_svd_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -301,7 +301,7 @@ fn assert_typed_cuda_svd_matches_host<R>(
         + SectorCodec,
 {
     let source_data = source.dense_data().unwrap().to_vec();
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
     let expected = source
         .svd_compact(engine, &codomain_axes(source), &domain_axes(source))
         .unwrap();
@@ -312,9 +312,13 @@ fn assert_typed_cuda_svd_matches_host<R>(
             &domain_axes(&source_device),
         )
         .unwrap();
-    assert_cuda_svd_result(engine, cuda, source, &expected, device_result);
+    assert_cuda_svd_result(engine, source, &expected, device_result);
     assert_eq!(
-        source_device.to_host(cuda).unwrap().dense_data().unwrap(),
+        source_device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         source_data
     );
 }
@@ -325,7 +329,6 @@ type DeviceSvdFactors<R, D> = Svd<TensorMap<R, D, CudaStorage<D>>>;
 
 fn assert_cuda_svd_result<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
     source: &TensorMap<R, f64>,
     expected: &HostSvdFactors<R, f64>,
     factors: DeviceSvdFactors<R, f64>,
@@ -346,9 +349,18 @@ fn assert_cuda_svd_result<R>(
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
     let actual = (
-        factors.u.to_host(cuda).unwrap(),
-        factors.s.to_host(cuda).unwrap(),
-        factors.vh.to_host(cuda).unwrap(),
+        factors
+            .u
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap(),
+        factors
+            .s
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap(),
+        factors
+            .vh
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap(),
     );
     numerics::assert_slices_close(
         "actual.1",
@@ -449,7 +461,7 @@ fn assert_device_factor_handles<R, const N: usize>(
 
 fn assert_c64_svd_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, Complex64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -469,7 +481,7 @@ fn assert_c64_svd_matches_host<R>(
     let expected = source
         .svd_compact(engine, &codomain_axes(source), &domain_axes(source))
         .unwrap();
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     let Svd {
         u: u_device,
         s: s_device,
@@ -479,9 +491,15 @@ fn assert_c64_svd_matches_host<R>(
         .unwrap();
     assert_device_factor_handles(source, [&u_device, &s_device, &vh_device]);
 
-    let u = u_device.to_host(cuda).unwrap();
-    let s = s_device.to_host(cuda).unwrap();
-    let vh = vh_device.to_host(cuda).unwrap();
+    let u = u_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let s = s_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vh = vh_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     for (actual, expected) in [(&u, &expected.u), (&s, &expected.s), (&vh, &expected.vh)] {
         assert_eq!(structural_snapshot(actual), structural_snapshot(expected));
     }
@@ -518,7 +536,11 @@ fn assert_c64_svd_matches_host<R>(
         FACTOR_TERMS,
     );
     assert_eq!(
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         source_data
     );
 }

@@ -146,14 +146,10 @@ macro_rules! u1_suite {
             codomain: &[2, 0],
             domain: &[1],
         };
-        let fresh = |e: &mut dyn symtn::typed::Engine, like: &TensorMap<_, f64>| {
-            lift(e, &sentinel!(rt, like))
-        };
-        let foreign = |e: &mut dyn symtn::typed::Engine, like: &TensorMap<_, f64>| {
-            lift(e, &sentinel!(other_rt, like))
-        };
+        let fresh = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(rt, like));
+        let foreign = |e: &mut _, like: &TensorMap<_, f64>| lift(e, &sentinel!(other_rt, like));
         // Wrong space: every leg dualized.
-        let wrong = |e: &mut dyn symtn::typed::Engine, like: &TensorMap<_, f64>| {
+        let wrong = |e: &mut _, like: &TensorMap<_, f64>| {
             let dual = |legs: Vec<GradedSpace<_>>| {
                 legs.iter()
                     .map(|leg| leg.dual().unwrap())
@@ -622,7 +618,7 @@ macro_rules! rule_suite {
         let host_t =
             TensorMap::<_, f64>::rand_with_seed($engine, rt, [&a, &a], [&a, &a], 3).unwrap();
         let t = lift($ops, &host_t);
-        let rank2 = |e: &mut dyn symtn::typed::Engine, leg: &GradedSpace<ZNFusionRule>| {
+        let rank2 = |e: &mut _, leg: &GradedSpace<ZNFusionRule>| {
             lift(
                 e,
                 &sentinel!(
@@ -638,7 +634,7 @@ macro_rules! rule_suite {
                 ),
             )
         };
-        let rank4 = |e: &mut dyn symtn::typed::Engine, leg: &GradedSpace<ZNFusionRule>| {
+        let rank4 = |e: &mut _, leg: &GradedSpace<ZNFusionRule>| {
             lift(
                 e,
                 &sentinel!(
@@ -740,11 +736,11 @@ fn every_host_into_leaves_a_rejected_destination_bit_identical() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rt = Runtime::new();
     let other = Runtime::new();
-    let lift = |e: &mut dyn symtn::typed::Engine, x: &TensorMap<U1FusionRule, f64>| {
+    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<U1FusionRule, f64>| {
         x.materialize(e).unwrap()
     };
     u1_suite!(engine, engine, &rt, &other, lift, |_, t| host_snap(t));
-    let lift = |e: &mut dyn symtn::typed::Engine, x: &TensorMap<ZNFusionRule, f64>| {
+    let lift = |e: &mut symtn_dense::CpuEngine, x: &TensorMap<ZNFusionRule, f64>| {
         x.materialize(e).unwrap()
     };
     rule_suite!(engine, engine, &rt, lift, |_, t| host_snap(t));
@@ -1599,10 +1595,10 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
     let rt = Runtime::new();
     let other = Runtime::new();
     fn device_snap<R>(
-        cuda: &mut dyn symtn::typed::Engine,
+        _: &mut dyn symtn::typed::Engine,
         t: &TensorMap<R, f64, CudaStorage<f64>>,
     ) -> Vec<u64> {
-        t.to_host(cuda)
+        t.place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -1611,22 +1607,22 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
             .collect()
     }
     let lift =
-        |e: &mut dyn symtn::typed::Engine, x: &TensorMap<U1FusionRule, f64>| x.to_cuda(e).unwrap();
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<U1FusionRule, f64>| x.place(e).unwrap();
     u1_suite!(engine, cuda, &rt, &other, lift, device_snap);
     let lift =
-        |e: &mut dyn symtn::typed::Engine, x: &TensorMap<ZNFusionRule, f64>| x.to_cuda(e).unwrap();
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<ZNFusionRule, f64>| x.place(e).unwrap();
     rule_suite!(engine, cuda, &rt, lift, device_snap);
 
     // A lazy-adjoint `axpby_into` source is admitted on the device;
     // the destination checks still reject a shared destination untouched.
     let (v, w) = legs();
     let t = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v, &w], 1).unwrap();
-    let lazy = t.to_cuda(cuda).unwrap().adjoint(cuda).unwrap();
+    let lazy = t.place(cuda).unwrap().adjoint(cuda).unwrap();
     let like = t.adjoint(engine).unwrap().materialize(engine).unwrap();
     rejects!(
         |dst: &_| device_snap(cuda, dst),
         "device axpby_into lazy source, shared dst",
-        sentinel!(&rt, like).to_cuda(cuda).unwrap(),
+        sentinel!(&rt, like).place(cuda).unwrap(),
         Error::DestinationShared,
         |d: &mut _| {
             let clone = d.clone();
@@ -1638,8 +1634,8 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
 
     // A lazy-adjoint device destination: its parent's bytes are its own.
     let square = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 2).unwrap();
-    let device_square = square.to_cuda(cuda).unwrap();
-    let parent = sentinel!(&rt, square).to_cuda(cuda).unwrap();
+    let device_square = square.place(cuda).unwrap();
+    let parent = sentinel!(&rt, square).place(cuda).unwrap();
     let lazy_snap = |e: &mut dyn symtn::typed::Engine,
                      _: &TensorMap<U1FusionRule, f64, CudaStorage<f64>>| {
         device_snap(e, &parent)

@@ -27,7 +27,7 @@ use fixtures::delta;
 
 fn device_gate<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     label: &str,
     (v, w): (GradedSpace<R>, GradedSpace<R>),
 ) where
@@ -42,8 +42,8 @@ fn device_gate<R, D>(
         let label = format!("{label} {} B={count}", D::NAME);
         let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, 1);
         let b = members::<R, D>(&runtime, &[&w], &[&v], count, 2);
-        let lhs = StackedTensorMap::pack(&a).unwrap().to_cuda(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&b).unwrap().to_cuda(cuda).unwrap();
+        let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
+        let rhs = StackedTensorMap::pack(&b).unwrap().place(cuda).unwrap();
         let plan = ComposePlan::new(engine, &lhs, &rhs).unwrap();
         let mut ws = plan.workspace().unwrap();
 
@@ -66,10 +66,9 @@ fn device_gate<R, D>(
             })
             .collect();
         let check = |engine: &mut dyn symtn::typed::Engine,
-                     cuda: &mut dyn symtn::typed::Engine,
                      stack: &StackedTensorMap<R, D, symtn::typed::CudaStorage<D>>,
                      what: &str| {
-            let host = stack.to_host(cuda).unwrap();
+            let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
             for (index, oracle) in oracles.iter().enumerate() {
                 numerics::assert_nonzero_slices_close(
                     &format!("{label}: {what}, member {index}"),
@@ -96,7 +95,7 @@ fn device_gate<R, D>(
             "{label}: {warm:?}"
         );
         assert_eq!(warm.device_allocs, 0, "{label}: {warm:?}");
-        check(engine, cuda, output, "execute");
+        check(engine, output, "execute");
         assert_eq!(
             ws.retained_bytes(),
             retained,
@@ -107,21 +106,16 @@ fn device_gate<R, D>(
             (D::entry(f64::NAN, f64::NAN), "NaN"),
             (D::entry(-3.0e17, 7.5), "garbage"),
         ] {
-            let poisoned = |cuda: &mut dyn symtn::typed::Engine| {
+            let poisoned = |cuda: &mut symtn::typed::CudaEngine| {
                 StackedTensorMap::pack(&filled::<R, D>(&runtime, &[&v, &v], &[&v], count, fill))
                     .unwrap()
-                    .to_cuda(cuda)
+                    .place(cuda)
                     .unwrap()
             };
             let mut dst = poisoned(cuda);
             plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut ws)
                 .unwrap();
-            check(
-                engine,
-                cuda,
-                &dst,
-                &format!("cold execute_into over {name}"),
-            );
+            check(engine, &dst, &format!("cold execute_into over {name}"));
 
             let mut dst = poisoned(cuda);
             let before = cuda_transfer_stats();
@@ -141,12 +135,7 @@ fn device_gate<R, D>(
             // An overwriting zero fill is one in-place copy of a zero.
             assert!(warm.copy_calls > 0, "{label}: inactive blocks are filled");
             fills_per_b.insert(warm.copy_calls);
-            check(
-                engine,
-                cuda,
-                &dst,
-                &format!("warm execute_into over {name}"),
-            );
+            check(engine, &dst, &format!("warm execute_into over {name}"));
         }
     }
     assert_eq!(
@@ -216,7 +205,7 @@ fn bits<D: DevicePayload>(values: &[D]) -> Vec<[u64; 2]> {
 /// `compose` (every product and sum is exact), and every call's counters.
 fn record_counters<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     label: &str,
     (v, w): (GradedSpace<R>, GradedSpace<R>),
     rows: &mut Vec<(String, Counters)>,
@@ -229,11 +218,11 @@ fn record_counters<R, D>(
     // the table does not depend on which fixture ran first on this engine.
     symtn::scratch::trim(cuda);
     let runtime = Runtime::new();
-    let stacks = |cuda: &mut dyn symtn::typed::Engine, count, salt| {
+    let stacks = |cuda: &mut symtn::typed::CudaEngine, count, salt| {
         let a = members::<R, D>(&runtime, &[&v, &v], &[&w], count, salt);
         let b = members::<R, D>(&runtime, &[&w], &[&v], count, salt + 1);
-        let lhs = StackedTensorMap::pack(&a).unwrap().to_cuda(cuda).unwrap();
-        let rhs = StackedTensorMap::pack(&b).unwrap().to_cuda(cuda).unwrap();
+        let lhs = StackedTensorMap::pack(&a).unwrap().place(cuda).unwrap();
+        let rhs = StackedTensorMap::pack(&b).unwrap().place(cuda).unwrap();
         (a, b, lhs, rhs)
     };
     let (_, _, lhs, rhs) = stacks(cuda, 1, 1);
@@ -251,7 +240,11 @@ fn record_counters<R, D>(
             plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
         });
         warm[6] = workspace.retained_bytes() as u64;
-        let returned = workspace.take_output().unwrap().to_host(cuda).unwrap();
+        let returned = workspace
+            .take_output()
+            .unwrap()
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         let mut dst = StackedTensorMap::pack(&filled::<R, D>(
             &runtime,
             &[&v, &v],
@@ -260,14 +253,14 @@ fn record_counters<R, D>(
             D::entry(f64::NAN, f64::NAN),
         ))
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
         let (_, mut written) = counted(|| {
             plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut into)
                 .unwrap();
         });
         written[6] = into.retained_bytes() as u64;
-        let written_host = dst.to_host(cuda).unwrap();
+        let written_host = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         let output_bytes = (count
             * returned
                 .member(engine, 0)

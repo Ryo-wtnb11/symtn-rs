@@ -63,21 +63,21 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
 /// Device == Host and device == `blas_contract!` for one fixture.
 fn check<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: Case<R, D>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
 {
     let host = case.host(engine);
-    let rhs_device = case.rhs.to_cuda(cuda).unwrap();
+    let rhs_device = case.rhs.place(cuda).unwrap();
     let device = case
         .lhs
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .contract(cuda, &rhs_device, &case.spec())
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         device.codomain_rank(),
@@ -114,7 +114,7 @@ fn zero_copy_candidates_match_the_host_at_every_dtype() {
     let runtime = Runtime::new();
     fn at<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
     ) {
         for (case, _) in candidate_core_probes::<_, D>(engine, runtime, &u1_non_self_dual()) {
@@ -152,7 +152,7 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
     let _serial = crate::counting_alloc::serial();
     fn at<R: DeviceRule, D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         v: &symtn::typed::GradedSpace<R>,
         symmetry: &str,
     ) {
@@ -171,14 +171,14 @@ fn identity_adjoint_operands_are_borrowed_by_the_device_dynamic_tree() {
                 .unwrap()
                 .contract(engine, &rhs, &case.spec())
                 .unwrap();
-            let rhs_device = case.rhs.to_cuda(cuda).unwrap();
+            let rhs_device = case.rhs.place(cuda).unwrap();
             let device = case
                 .lhs
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap()
                 .contract(cuda, &rhs_device, &case.spec())
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
             for (what, expected) in [("host", &host), ("materialized oracle", &oracle)] {
                 numerics::assert_nonzero_slices_close(
@@ -209,7 +209,7 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
     let _cache = cache_shared();
     fn at<R: DeviceRule, D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         v: &symtn::typed::GradedSpace<R>,
         symmetry: &str,
         oracle: impl Fn(&mut dyn symtn::typed::Engine, &Case<R, D>) -> TensorMap<R, D>,
@@ -221,22 +221,30 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             let (case, _) = copy_c_probes::<R, D>(engine, &runtime, v).swap_remove(index);
             let name = format!("{symmetry} {} {}", case.name, D::NAME);
             let host = case.host(engine);
-            let lhs = case.lhs.to_cuda(cuda).unwrap();
-            let rhs = case.rhs.to_cuda(cuda).unwrap();
+            let lhs = case.lhs.place(cuda).unwrap();
+            let rhs = case.rhs.place(cuda).unwrap();
             let device = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
             numerics::assert_nonzero_slices_close(
                 &name,
-                device.to_host(cuda).unwrap().dense_data().unwrap(),
+                device
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 host.dense_data().unwrap(),
                 case.terms(),
             );
             numerics::assert_nonzero_slices_close(
                 &name,
-                device.to_host(cuda).unwrap().dense_data().unwrap(),
+                device
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 oracle(engine, &case).dense_data().unwrap(),
                 case.terms(),
             );
-            let mut destination = poisoned_destination(engine, &case).to_cuda(cuda).unwrap();
+            let mut destination = poisoned_destination(engine, &case).place(cuda).unwrap();
             let (alpha, beta) = (D::entry(0.75, 0.25), D::entry(0.0, 0.0));
             lhs.contract_into(
                 cuda,
@@ -247,7 +255,11 @@ fn copy_c_probes_move_only_c_and_match_the_host_at_every_dtype() {
             .unwrap();
             numerics::assert_nonzero_slices_close(
                 &name,
-                destination.to_host(cuda).unwrap().dense_data().unwrap(),
+                destination
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 host.scale(engine, alpha).unwrap().dense_data().unwrap(),
                 case.terms(),
             );
@@ -289,16 +301,16 @@ fn cache_shared() -> std::sync::RwLockReadGuard<'static, ()> {
 }
 
 fn device_contract<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: &Case<R, D>,
 ) -> TensorMap<R, D> {
-    let rhs_device = case.rhs.to_cuda(cuda).unwrap();
+    let rhs_device = case.rhs.place(cuda).unwrap();
     case.lhs
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .contract(cuda, &rhs_device, &case.spec())
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
 }
 
@@ -306,7 +318,7 @@ fn device_contract<R: DeviceRule, D: DevicePayload>(
 /// on the B role and on the A role.
 fn check_fermionic<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: Case<R, D>,
     twist: impl Fn(&mut dyn symtn::typed::Engine, &TensorMap<R, D>, &[usize]) -> TensorMap<R, D> + Copy,
 ) where
@@ -349,12 +361,9 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
     let case = u1_rank_five::<f64>(engine, &runtime);
     let host_lhs = &case.lhs;
     let host_rhs = &case.rhs;
-    let lhs = host_lhs.to_cuda(cuda).unwrap();
-    let rhs = host_rhs.to_cuda(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine, &other)
-        .rhs
-        .to_cuda(cuda)
-        .unwrap();
+    let lhs = host_lhs.place(cuda).unwrap();
+    let rhs = host_rhs.place(cuda).unwrap();
+    let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
     let _ = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
     // Malformed: an axis out of range, a repeated axis, an output order that
     // is not a permutation, and a pairing of two equal (not dual) legs.
@@ -390,11 +399,11 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
 /// and the overwrite forms both run.
 fn check_splits<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: Case<R, D>,
 ) {
-    let lhs = case.lhs.to_cuda(cuda).unwrap();
-    let rhs = case.rhs.to_cuda(cuda).unwrap();
+    let lhs = case.lhs.place(cuda).unwrap();
+    let rhs = case.rhs.place(cuda).unwrap();
     let mut orders = vec![case.output_axes.clone()];
     orders.push(case.output_axes.iter().rev().copied().collect());
     for order in &orders {
@@ -410,7 +419,7 @@ fn check_splits<R: DeviceRule, D: DevicePayload>(
             let device = lhs
                 .contract(cuda, &rhs, &spec)
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
             assert_eq!(device.codomain(), host.codomain(), "{label}");
             assert_eq!(device.domain(), host.domain(), "{label}");
@@ -423,7 +432,7 @@ fn check_splits<R: DeviceRule, D: DevicePayload>(
             let mut destination = host
                 .scale(engine, D::entry(7.5, 0.0))
                 .unwrap()
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap();
             lhs.contract_into(
                 cuda,
@@ -434,7 +443,11 @@ fn check_splits<R: DeviceRule, D: DevicePayload>(
             .unwrap();
             numerics::assert_nonzero_slices_close(
                 &label,
-                destination.to_host(cuda).unwrap().dense_data().unwrap(),
+                destination
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 host.dense_data().unwrap(),
                 case.terms(),
             );
@@ -469,7 +482,7 @@ fn every_split_matches_the_host_at_every_dtype() {
 /// `typed_cuda_checked_generic.rs`.
 fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: Case<R, D>,
     symmetry: &str,
 ) {
@@ -479,10 +492,7 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
     // (`0.75 + 0.5 · -1.25 ≠ 0`); the non-vacuity guard below would flag one.
     let filled = host.scale(engine, D::entry(-1.25, 0.75)).unwrap();
     let poisoned = poisoned_destination(engine, &case);
-    let (lhs, rhs) = (
-        case.lhs.to_cuda(cuda).unwrap(),
-        case.rhs.to_cuda(cuda).unwrap(),
-    );
+    let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
     for (label, alpha, beta, start) in [
         (
             "complex beta",
@@ -508,7 +518,7 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
                 Dest::scaled(&mut expected, alpha, beta),
             )
             .unwrap();
-        let mut destination = start.to_cuda(cuda).unwrap();
+        let mut destination = start.place(cuda).unwrap();
         lhs.contract_into(
             cuda,
             &rhs,
@@ -518,7 +528,11 @@ fn check_scaled_into<R: DeviceRule, D: DevicePayload>(
         .unwrap();
         numerics::assert_nonzero_slices_close(
             &what,
-            destination.to_host(cuda).unwrap().dense_data().unwrap(),
+            destination
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             expected.dense_data().unwrap(),
             case.terms(),
         );
@@ -533,7 +547,7 @@ fn scaled_contract_into_matches_the_host_on_core_and_adjoint_operands_at_every_d
     let _serial = crate::counting_alloc::serial();
     fn at<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
     ) {
         let runtime = Runtime::new();
         for (case, _) in candidate_core_probes::<_, D>(engine, &runtime, &u1_non_self_dual()) {
@@ -606,8 +620,8 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     let other = Runtime::new();
     let case = u1_rank_five::<f64>(engine, &runtime);
     let (host_lhs, host_rhs) = (&case.lhs, &case.rhs);
-    let lhs = host_lhs.to_cuda(cuda).unwrap();
-    let rhs = host_rhs.to_cuda(cuda).unwrap();
+    let lhs = host_lhs.place(cuda).unwrap();
+    let rhs = host_rhs.place(cuda).unwrap();
     let poison =
         |engine: &mut dyn symtn::typed::Engine| case.host(engine).scale(engine, 7.5).unwrap();
     let poison_data = poison(engine).dense_data().unwrap().to_vec();
@@ -628,7 +642,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
         .collect();
     for (spec, host_destination) in cases {
         let before = host_destination.dense_data().unwrap().to_vec();
-        let mut destination = host_destination.to_cuda(cuda).unwrap();
+        let mut destination = host_destination.place(cuda).unwrap();
         let mut host_destination = host_destination;
         let expected = host_lhs
             .contract_into(
@@ -647,18 +661,19 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
         assert_eq!(actual, device_text(expected), "{spec:?}");
         assert_eq!(counters, CudaTransferStats::default(), "{actual}");
         assert_eq!(
-            destination.to_host(cuda).unwrap().dense_data().unwrap(),
+            destination
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             before.as_slice()
         );
     }
 
     // Runtime, shared ownership and alias. Every alpha and beta is supported,
     // so there is no device scale boundary left to reject.
-    let mut destination = poison(engine).to_cuda(cuda).unwrap();
-    let stranger = u1_rank_five::<f64>(engine, &other)
-        .rhs
-        .to_cuda(cuda)
-        .unwrap();
+    let mut destination = poison(engine).place(cuda).unwrap();
+    let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
     let shared = destination.clone();
     let (errors, counters) = delta(|| {
         let spec = case.spec();
@@ -689,7 +704,11 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     drop(shared);
     assert_eq!(counters, CudaTransferStats::default(), "{counters:?}");
     assert_eq!(
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         poison_data.as_slice()
     );
 }

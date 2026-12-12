@@ -1,84 +1,72 @@
 use super::cuda_storage::CudaAdmission;
 use super::*;
 
-impl<R, D: CudaPayload> TensorMap<R, D> {
-    /// Uploads host ownership of a device-capable payload into the caller's
-    /// CUDA engine. A non-CUDA engine is refused before any upload.
-    ///
-    /// Dense storage uploads directly. Compact diagonal storage is expanded
-    /// operation-locally and becomes dense on device; a roundtrip remains
-    /// dense rather than recovering compactness. A lazy adjoint transfers only its canonical
-    /// parent and rebuilds a lazy view over the device parent.
-    ///
-    /// Every payload of the base family uploads: `f64`, `Complex64`, `f32`
-    /// and `Complex32`. Single precision moves exactly half the bytes of its
-    /// double-precision twin for the same fixture, in the same number of
-    /// transfer and allocation calls. What single precision does *not* open is
-    /// the device factorization family — see [`CudaFactorizationPayload`].
-    ///
-    /// ```
-    /// use num_complex::Complex32;
-    /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
-    ///
-    /// fn c32_upload(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, Complex32>) {
-    ///     let _ = tensor.to_cuda(engine);
-    /// }
-    /// ```
-    ///
-    /// ```
-    /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::TensorMap;
-    ///
-    /// fn f32_upload(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, f32>) {
-    ///     let _ = tensor.to_cuda(engine);
-    /// }
-    /// ```
-    ///
-    /// A rule with complex categorical coefficients has no device path. The
-    /// payload itself uploads (storage only), but every device operation
-    /// needs `Scalar = f64` symbols, so using it is a compile-time boundary
-    /// rather than a runtime error:
-    ///
-    /// ```compile_fail
-    /// use num_complex::Complex64;
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
-    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::{Error, TensorMap};
-    ///
-    /// fn no_table_device_svd(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
-    ///     let device = tensor.to_cuda(engine)?;
-    ///     let _ = device.svd_compact(engine, &[0], &[1]);
-    ///     Ok(())
-    /// }
-    /// ```
-    ///
-    /// The Host `twist` of such a rule exists, but the device twist keeps
-    /// its `Scalar = f64` bound:
-    ///
-    /// ```compile_fail
-    /// use num_complex::Complex64;
-    /// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
-    /// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
-    /// use symtn::typed::{Direction, Error, TensorMap};
-    ///
-    /// fn no_table_device_twist(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
-    ///     let device = tensor.to_cuda(engine)?;
-    ///     let _ = device.twist(engine, &[0], Direction::Forward);
-    ///     Ok(())
-    /// }
-    /// ```
-    pub fn to_cuda(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
-        let engine = cx.engine();
-        self.to_cuda_impl(engine)
-    }
+/// Placing for a `CudaEngine` uploads a Host payload of every base-family
+/// dtype: `f64`, `Complex64`, `f32` and `Complex32`. Single precision moves
+/// exactly half the bytes of its double-precision twin for the same fixture,
+/// in the same number of transfer and allocation calls. What single precision
+/// does *not* open is the device factorization family — see
+/// [`CudaFactorizationPayload`].
+///
+/// ```
+/// use num_complex::Complex32;
+/// use symtn::sector::U1FusionRule;
+/// use symtn::typed::{CudaEngine, TensorMap};
+///
+/// fn c32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1FusionRule, Complex32>) {
+///     let _ = tensor.place(engine);
+/// }
+/// ```
+///
+/// ```
+/// use symtn::sector::U1FusionRule;
+/// use symtn::typed::{CudaEngine, TensorMap};
+///
+/// fn f32_upload(engine: &mut CudaEngine, tensor: &TensorMap<U1FusionRule, f32>) {
+///     let _ = tensor.place(engine);
+/// }
+/// ```
+///
+/// A rule with complex categorical coefficients has no device path. The
+/// payload itself uploads (storage only), but every device operation
+/// needs `Scalar = f64` symbols, so using it is a compile-time boundary
+/// rather than a runtime error:
+///
+/// ```compile_fail
+/// use num_complex::Complex64;
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+/// use symtn::typed::{CudaEngine, Error, TensorMap};
+///
+/// fn no_table_device_svd(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
+///     let device = tensor.place(engine)?;
+///     let _ = device.svd_compact(engine, &[0], &[1]);
+///     Ok(())
+/// }
+/// ```
+///
+/// The Host `twist` of such a rule exists, but the device twist keeps
+/// its `Scalar = f64` bound:
+///
+/// ```compile_fail
+/// use num_complex::Complex64;
+/// use symtn::sector::{CategoryRule, EnumeratedCodec, MultiplicityFreeAdmissionMode, TableCategory};
+/// type Table = CategoryRule<TableCategory, EnumeratedCodec<MultiplicityFreeAdmissionMode>>;
+/// use symtn::typed::{CudaEngine, Direction, Error, TensorMap};
+///
+/// fn no_table_device_twist(engine: &mut CudaEngine, tensor: &TensorMap<Table, Complex64>) -> Result<(), Error> {
+///     let device = tensor.place(engine)?;
+///     let _ = device.twist(engine, &[0], Direction::Forward);
+///     Ok(())
+/// }
+/// ```
+impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
+    type Dest = CudaStorage<D>;
 
-    fn to_cuda_impl(
-        &self,
-        engine: &mut dyn Engine,
+    fn place_tensor<R>(
+        engine: &mut CudaEngine,
+        _: ExecToken,
+        tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
         let mut lease = crate::runtime::cuda_call(engine)?;
         let cuda = &mut *lease;
@@ -100,61 +88,114 @@ impl<R, D: CudaPayload> TensorMap<R, D> {
             )))
         };
 
-        let repr = match &self.repr {
+        let repr = match &tensor.repr {
             TypedTensorRepr::Owned(body) => TypedTensorRepr::Owned(upload(body)?),
             TypedTensorRepr::Adjoint(view) => TypedTensorRepr::Adjoint(Arc::new(
                 TypedAdjointView::new(upload(&view.parent)?, view.adjoint.clone()),
             )),
         };
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
+            runtime: tensor.runtime.clone(),
             repr,
         })
     }
+
+    fn place_stack<R>(
+        engine: &mut CudaEngine,
+        _: ExecToken,
+        stack: &StackedTensorMap<R, D>,
+    ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
+        let lease = crate::runtime::cuda_call(engine)?;
+        let storage = CudaStorage::upload_members(
+            &lease,
+            stack.storage.clone(),
+            stack.member_len,
+            stack.members,
+        )?;
+        Ok(stack.with_storage(storage, stack.members))
+    }
 }
 
-impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
-    /// Downloads device ownership into one final dense host buffer, through
-    /// the caller's CUDA engine that owns the payload.
-    ///
-    /// A lazy adjoint downloads only its canonical parent and rebuilds a cold
-    /// host lazy view. No receiver-sized logical adjoint is materialized.
-    /// Device storage is never implicitly host-readable:
-    ///
-    /// ```compile_fail
-    /// use symtn::sector::U1FusionRule;
-    /// use symtn::typed::{CudaStorage, TensorMap};
-    ///
-    /// fn no_device_slice(tensor: &TensorMap<U1FusionRule, f64, CudaStorage>) {
-    ///     let _ = tensor.dense_data();
-    /// }
-    /// ```
-    pub fn to_host(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, D>, Error> {
-        let engine = cx.engine();
-        self.to_host_impl(engine)
+impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
+    type Dest = Self;
+
+    fn place_tensor<R>(
+        engine: &mut CudaEngine,
+        _: ExecToken,
+        tensor: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, D, Self>, Error> {
+        let lease = crate::runtime::cuda_call(engine)?;
+        let TypedData::Dense(storage) = tensor.storage_body().data.as_ref() else {
+            unreachable!("typed CUDA storage is never compact")
+        };
+        ensure_cuda_owns(&lease, "place", &[&storage.0])?;
+        Ok(tensor.clone())
     }
 
-    fn to_host_impl(&self, engine: &mut dyn Engine) -> Result<TensorMap<R, D>, Error> {
+    fn place_stack<R>(
+        engine: &mut CudaEngine,
+        _: ExecToken,
+        stack: &StackedTensorMap<R, D, Self>,
+    ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         let mut lease = crate::runtime::cuda_call(engine)?;
-        let cuda = &mut *lease;
+        ensure_cuda_owns(&lease, "place", &[&stack.storage.0])?;
+        let all = (0..stack.members).collect::<Vec<_>>();
+        let storage =
+            stack
+                .storage
+                .gather_members(&mut lease, stack.member_len, stack.members, &all)?;
+        Ok(stack.with_storage(storage, stack.members))
+    }
+}
+
+/// Device storage is never implicitly host-readable; placing for a
+/// [`CpuEngine`] is the download:
+///
+/// ```compile_fail
+/// use symtn::sector::U1FusionRule;
+/// use symtn::typed::{CudaStorage, TensorMap};
+///
+/// fn no_device_slice(tensor: &TensorMap<U1FusionRule, f64, CudaStorage>) {
+///     let _ = tensor.dense_data();
+/// }
+/// ```
+impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
+    type Dest = Vec<D>;
+
+    fn place_tensor<R>(
+        engine: &mut CpuEngine,
+        _: ExecToken,
+        tensor: &TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, D>, Error> {
+        admit_host_engine(engine)?;
         let download = |body: &Arc<TypedTensorBody<R, D, CudaStorage<D>>>| {
             let TypedData::Dense(storage) = body.data.as_ref() else {
-                unreachable!("typed CUDA transfer never produces compact storage")
+                unreachable!("typed CUDA storage is never compact")
             };
-            let data = storage.download(cuda)?;
+            let data = storage.download_by_owner()?;
             Ok::<_, Error>(Arc::new(TypedTensorBody::dense(body.space.clone(), data)))
         };
 
-        let repr = match &self.repr {
+        let repr = match &tensor.repr {
             TypedTensorRepr::Owned(body) => TypedTensorRepr::Owned(download(body)?),
             TypedTensorRepr::Adjoint(view) => TypedTensorRepr::Adjoint(Arc::new(
                 TypedAdjointView::new(download(&view.parent)?, view.adjoint.clone()),
             )),
         };
         Ok(TensorMap {
-            runtime: self.runtime.clone(),
+            runtime: tensor.runtime.clone(),
             repr,
         })
+    }
+
+    fn place_stack<R>(
+        engine: &mut CpuEngine,
+        _: ExecToken,
+        stack: &StackedTensorMap<R, D, Self>,
+    ) -> Result<StackedTensorMap<R, D>, Error> {
+        admit_host_engine(engine)?;
+        let storage = stack.storage.download_by_owner()?;
+        Ok(stack.with_storage(storage, stack.members))
     }
 }
 

@@ -219,10 +219,9 @@ mod cuda {
 
     fn host_members(
         engine: &mut dyn Engine,
-        cuda: &mut dyn Engine,
         stack: &StackedTensorMap<U1FusionRule, f64, CudaStorage<f64>>,
     ) -> Vec<Vec<f64>> {
-        let host = stack.to_host(cuda).unwrap();
+        let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         (0..host.len())
             .map(|i| {
                 host.member(engine, i)
@@ -242,7 +241,7 @@ mod cuda {
         let expected = eager_members(|a, b| a.compose(engine, b).unwrap());
         let runtime = Runtime::new();
         let (lhs, rhs) = operands(&runtime);
-        let (lhs, rhs) = (lhs.to_cuda(cuda).unwrap(), rhs.to_cuda(cuda).unwrap());
+        let (lhs, rhs) = (lhs.place(cuda).unwrap(), rhs.place(cuda).unwrap());
 
         let plan = ComposePlan::new(cuda, &lhs, &rhs).unwrap();
         let mut workspace = plan.workspace().unwrap();
@@ -250,10 +249,10 @@ mod cuda {
         assert!(plan.execute(cuda, &rhs, &lhs, &mut workspace).is_err());
         assert!(workspace.take_output().is_none(), "compose mismatch");
         let output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-        for (actual, expected) in host_members(engine, cuda, output).iter().zip(&expected) {
+        for (actual, expected) in host_members(engine, output).iter().zip(&expected) {
             assert_close("cuda compose", actual, expected);
         }
-        let mut short = short_destination(&runtime, [0, 1]).to_cuda(cuda).unwrap();
+        let mut short = short_destination(&runtime, [0, 1]).place(cuda).unwrap();
         assert!(plan
             .execute_into(
                 cuda,
@@ -279,10 +278,10 @@ mod cuda {
             assert!(plan.execute(cuda, &rhs, &lhs, &mut workspace).is_err());
             assert!(workspace.take_output().is_none(), "{label} mismatch");
             let output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
-            for (actual, expected) in host_members(engine, cuda, output).iter().zip(&expected) {
+            for (actual, expected) in host_members(engine, output).iter().zip(&expected) {
                 assert_close(label, actual, expected);
             }
-            let mut short = short_destination(&runtime, codomain).to_cuda(cuda).unwrap();
+            let mut short = short_destination(&runtime, codomain).place(cuda).unwrap();
             assert!(plan
                 .execute_into(
                     cuda,
@@ -308,22 +307,19 @@ mod cuda {
         let good = hermitian_members(&runtime, &[&v], COUNT, 7);
         let mut bad = good.clone();
         bad[1] = members::<_, f64>(&runtime, &[&v], &[&v], 1, 12).remove(0);
-        let good = StackedTensorMap::pack(&good)
-            .unwrap()
-            .to_cuda(cuda)
-            .unwrap();
-        let bad = StackedTensorMap::pack(&bad).unwrap().to_cuda(cuda).unwrap();
+        let good = StackedTensorMap::pack(&good).unwrap().place(cuda).unwrap();
+        let bad = StackedTensorMap::pack(&bad).unwrap().place(cuda).unwrap();
         let other = StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&w], 2, 9))
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         let plan = EighFullPlan::new(cuda, &good, &[0], &[1], HermitianTol::DEFAULT).unwrap();
         let mut workspace = plan.workspace().unwrap();
         let first = {
             let output = plan.execute(cuda, &good, &mut workspace).unwrap();
             (
-                host_members(engine, cuda, output.d),
-                host_members(engine, cuda, output.v),
+                host_members(engine, output.d),
+                host_members(engine, output.v),
             )
         };
         assert!(matches!(
@@ -340,8 +336,8 @@ mod cuda {
         let output = plan.execute(cuda, &good, &mut workspace).unwrap();
         assert_eq!(
             (
-                host_members(engine, cuda, output.d),
-                host_members(engine, cuda, output.v)
+                host_members(engine, output.d),
+                host_members(engine, output.v)
             ),
             first
         );

@@ -116,7 +116,8 @@
 //!
 //! **Device execution** is a storage type, not a runtime switch:
 //! `TensorMap<R, D, CudaStorage<D>>` (feature `cuda`, created by an explicit
-//! `to_cuda` and left by `to_host`) shares the Host operation bodies and
+//! [`TensorMap::place`] on a `CudaEngine` and left by `place` on a
+//! [`CpuEngine`]) shares the Host operation bodies and
 //! supplies only its own kernels (see "Operation dispatch" below). The device
 //! surface is narrower than Host: an operation whose kernel is not implemented
 //! for `CudaStorage` does not exist for it rather than falling back to Host.
@@ -213,7 +214,7 @@
 )]
 #![cfg_attr(
     not(feature = "cuda"),
-    doc = "```compile_fail\nuse symtn::typed::TensorMap;\nfn no_cuda<R>(tensor: &TensorMap<R, f64>) { let _ = tensor.to_cuda(); }\n```"
+    doc = "```compile_fail\nuse symtn::typed::TensorMap;\nfn no_cuda<R>(tensor: &TensorMap<R, f64>, engine: &mut symtn::typed::CudaEngine) { let _ = tensor.place(engine); }\n```"
 )]
 #![doc = "```compile_fail\nfn leak<D: symtn::typed::FactorScalar>(_: Vec<D>) { let _ = D::dense_into_vec(todo!()); }\n```"]
 
@@ -473,6 +474,8 @@ mod cuda_ops;
 mod cuda_scalar;
 #[cfg(feature = "cuda")]
 mod cuda_transfer;
+mod place;
+pub use place::PlaceExec;
 #[cfg(feature = "cuda")]
 mod cuda_transform;
 mod inspection;

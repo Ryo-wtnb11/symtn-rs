@@ -82,10 +82,10 @@ mod tests {
             codomain: &[1, 0],
             domain: &[2],
         };
-        let pack = |cuda: &mut dyn Engine, tensors: &[TensorMap<_, f64>]| {
+        let pack = |cuda: &mut crate::typed::CudaEngine, tensors: &[TensorMap<_, f64>]| {
             StackedTensorMap::pack(&tensors.iter().collect::<Vec<_>>())
                 .unwrap()
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap()
         };
         let (a_stack, b_stack) = (
@@ -139,7 +139,7 @@ mod tests {
                 first,
                 "call {call}: no temporary refill"
             );
-            let actual = dst.to_host(cuda).unwrap();
+            let actual = dst.place(&mut crate::typed::CpuEngine::serial()).unwrap();
             for (i, expected) in expected.iter().enumerate() {
                 for (&value, &reference) in actual
                     .member(cpu, i)

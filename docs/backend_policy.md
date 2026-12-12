@@ -81,8 +81,14 @@ performance evidence is separate from correctness gates.
 
 ## Storage and capability bounds
 
-Host is the broadest path. CUDA uses `TensorMap<R, D, CudaStorage<D>>` and
-explicit `to_cuda` / `to_host` transfers. A missing device implementation is
+Host is the broadest path. CUDA uses `TensorMap<R, D, CudaStorage<D>>`, and
+one explicit entry moves payloads: `place(&mut engine)`, whose destination
+storage is fixed by the engine type (`&mut CudaEngine` uploads into that
+engine, `&mut CpuEngine` downloads; a tensor already there is not
+transferred). A device payload keeps a handle to the CUDA runtime that
+allocated it, the owner of its memory, so a download needs no CUDA engine; a
+tensor never stores an engine, and every device operation still takes one and
+refuses a payload it does not own. A missing device implementation is
 a compile-time boundary or a typed unsupported error, never a silent Host
 fallback.
 
@@ -780,8 +786,10 @@ Work on one engine runs in its stream's enqueue order. A `CudaEngine` is
 thread. A buffer belongs to the engine that allocated it, and every device
 operation refuses an operand of another engine (checked by allocation domain,
 not device ordinal, so a second engine on the same device is refused too)
-before any transfer or submission; moving data between engines is an explicit
-`to_host` / `to_cuda`. A non-CUDA engine given to a device operation, or a
+before any transfer or submission. `place` for a `CudaEngine` refuses a device
+tensor of another engine the same way; moving data between engines is an
+explicit `place(&mut cpu)` followed by `place(&mut other)`. A non-CUDA engine
+given to a device operation, or a
 CUDA engine given to a Host-only entry, is a typed refusal.
 
 Opening a `CudaEngine` is expensive: tenferro-gpu compiles its device kernels

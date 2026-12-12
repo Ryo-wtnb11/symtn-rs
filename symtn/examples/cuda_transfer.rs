@@ -1,4 +1,4 @@
-//! Upload a Host tensor to CUDA device 0 and download it without changing values.
+//! Place a Host tensor on CUDA device 0 and back without changing values.
 //! Requires the cuda feature and a working CUDA device.
 
 use std::sync::Arc;
@@ -11,8 +11,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rt = Runtime::new();
     let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
     let host = TensorMap::<_, f64>::rand_with_seed(cpu, &rt, [&v], [&v], 7)?;
-    let device = host.to_cuda(cuda)?;
-    let restored = device.to_host(cuda)?;
+    let device = host.place(cuda)?;
+    let restored = device.place(cpu)?;
     assert_eq!(host.dense_data()?, restored.dense_data()?);
     println!("cuda_transfer: assertions passed");
     Ok(())

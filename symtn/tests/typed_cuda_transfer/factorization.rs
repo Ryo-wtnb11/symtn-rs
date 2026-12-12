@@ -51,7 +51,7 @@ where
 
 fn assert_reduction_parity<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     lhs: &TensorMap<R, f64>,
     rhs: &TensorMap<R, f64>,
 ) where
@@ -65,8 +65,8 @@ fn assert_reduction_parity<R>(
 {
     let expected_inner = lhs.inner(engine, rhs).unwrap();
     let expected_norm = lhs.norm(engine, 2.0).unwrap();
-    let lhs_device = lhs.to_cuda(cuda).unwrap();
-    let rhs_device = rhs.to_cuda(cuda).unwrap();
+    let lhs_device = lhs.place(cuda).unwrap();
+    let rhs_device = rhs.place(cuda).unwrap();
     let inner = lhs_device.inner(cuda, &rhs_device).unwrap();
     let norm = lhs_device.norm(cuda, 2.0).unwrap();
     let tolerance = 1e-12 * (1.0 + expected_inner.abs().max(expected_norm));
@@ -79,7 +79,7 @@ fn assert_reduction_parity<R>(
 
 fn assert_typed_cuda_qr_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, f64>,
 ) where
     R: symtn::sector::TypedSectorAdmission<
@@ -104,7 +104,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
     } = source
         .qr_compact(engine, &codomain_axes(source), &domain_axes(source))
         .unwrap();
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
     let Qr {
         q: left_device,
         r: right_device,
@@ -121,8 +121,12 @@ fn assert_typed_cuda_qr_matches_host<R>(
         assert!(runtime.matches(factor.runtime()));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
-    let left = left_device.to_host(cuda).unwrap();
-    let right = right_device.to_host(cuda).unwrap();
+    let left = left_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let right = right_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     numerics::assert_slices_close(
         "left",
         left.dense_data().unwrap(),
@@ -152,7 +156,7 @@ fn assert_typed_cuda_qr_matches_host<R>(
     );
     assert_eq!(
         source_device
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -214,7 +218,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     assert_eq!(u1_lhs.inner(engine, &u1_rhs).unwrap(), 11.0);
     assert_reduction_parity(engine, cuda, &u1_lhs, &u1_rhs);
 
-    let u1_device = u1_lhs.to_cuda(cuda).unwrap();
+    let u1_device = u1_lhs.place(cuda).unwrap();
     let u1_norm = u1_device.norm(cuda, 2.0).unwrap();
     let lazy = u1_device.adjoint(cuda).unwrap();
     assert!((lazy.norm(cuda, 2.0).unwrap() - u1_norm).abs() < 1e-12);
@@ -222,7 +226,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         lazy.inner(cuda, &lazy),
         Err(symtn::typed::Error::UnsupportedOnDevice(_))
     ));
-    let u1_rhs_device = u1_rhs.to_cuda(cuda).unwrap();
+    let u1_rhs_device = u1_rhs.place(cuda).unwrap();
     let repeated = u1_device.inner(cuda, &u1_rhs_device).unwrap();
     for _ in 0..3 {
         assert_eq!(u1_device.inner(cuda, &u1_rhs_device).unwrap(), repeated);
@@ -345,10 +349,10 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
         TensorMap::from_subblock_fn(engine, &runtime, [&probe_leg], [&probe_leg], |_, _| 3.0)
             .unwrap();
     let calls_before_reduction = callback_count.load(Ordering::SeqCst);
-    let probe_rhs_device = probe_rhs.to_cuda(cuda).unwrap();
+    let probe_rhs_device = probe_rhs.place(cuda).unwrap();
     assert_eq!(
         probe_lhs
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap()
             .inner(cuda, &probe_rhs_device)
             .unwrap(),
@@ -357,12 +361,12 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     assert!(callback_count.load(Ordering::SeqCst) > calls_before_reduction);
 
     // The same custom provider through a device structural transform.
-    let probe_device = probe_lhs.to_cuda(cuda).unwrap();
+    let probe_device = probe_lhs.place(cuda).unwrap();
     assert_eq!(
         probe_device
             .permute(cuda, &[1], &[0])
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -377,7 +381,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let foreign =
         TensorMap::from_subblock_fn(engine, &other_runtime, [&u1_leg], [&u1_leg], |_, _| 1.0)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
     assert_eq!(
         u1_device.inner(cuda, &foreign).unwrap_err(),
@@ -391,7 +395,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     .unwrap();
     let mismatched = TensorMap::from_subblock_fn(engine, &runtime, [&wider], [&wider], |_, _| 1.0)
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     assert!(matches!(
         u1_device.inner(cuda, &mismatched),
@@ -399,7 +403,11 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
             if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
     ));
     assert_eq!(
-        u1_device.to_host(cuda).unwrap().dense_data().unwrap(),
+        u1_device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         u1_lhs.dense_data().unwrap()
     );
 
@@ -417,7 +425,7 @@ fn typed_cuda_reductions_cover_weights_providers_lazy_and_preflight() {
     let empty: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert!(empty.dense_data().unwrap().is_empty());
-    let empty_device = empty.to_cuda(cuda).unwrap();
+    let empty_device = empty.place(cuda).unwrap();
     assert_eq!(empty_device.norm(cuda, 2.0).unwrap(), 0.0);
     assert_eq!(empty_device.inner(cuda, &empty_device).unwrap(), 0.0);
 }
@@ -547,7 +555,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
             &domain_axes(&multi_tree),
         )
         .unwrap();
-    let multi_tree_device = multi_tree.to_cuda(cuda).unwrap();
+    let multi_tree_device = multi_tree.place(cuda).unwrap();
     let Qr { q: left, r: right } = multi_tree_device
         .qr_compact(
             cuda,
@@ -555,8 +563,8 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
             &domain_axes(&multi_tree_device),
         )
         .unwrap();
-    let left = left.to_host(cuda).unwrap();
-    let right = right.to_host(cuda).unwrap();
+    let left = left.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+    let right = right.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert_eq!(
         structural_snapshot(&left),
         structural_snapshot(&expected_multi_left)
@@ -574,7 +582,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     );
 
     let zero = TensorMap::from_subblock_fn(engine, &runtime, [&wide], [&wide], |_, _| 0.0).unwrap();
-    let zero_device = zero.to_cuda(cuda).unwrap();
+    let zero_device = zero.place(cuda).unwrap();
     let Qr {
         q: zero_left,
         r: zero_right,
@@ -585,8 +593,12 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
             &domain_axes(&zero_device),
         )
         .unwrap();
-    let zero_left = zero_left.to_host(cuda).unwrap();
-    let zero_right = zero_right.to_host(cuda).unwrap();
+    let zero_left = zero_left
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let zero_right = zero_right
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     let zero_rebuilt = zero_left.compose(engine, &zero_right).unwrap();
     numerics::assert_slices_close(
         "zero_rebuilt",
@@ -610,7 +622,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
         q: rank_left,
         r: rank_right,
     } = rank_deficient
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .qr_compact(
             cuda,
@@ -618,8 +630,12 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
             &domain_axes(&rank_deficient),
         )
         .unwrap();
-    let rank_left = rank_left.to_host(cuda).unwrap();
-    let rank_right = rank_right.to_host(cuda).unwrap();
+    let rank_left = rank_left
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let rank_right = rank_right
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert!(is_isometric!(engine, rank_left, 1e-10));
     numerics::assert_slices_close(
         "rank_left .compose(rank_right)",
@@ -651,7 +667,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
         q: tiny_left,
         r: tiny_right,
     } = tiny_negative
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .qr_compact(
             cuda,
@@ -659,8 +675,12 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
             &domain_axes(&tiny_negative),
         )
         .unwrap();
-    let tiny_left = tiny_left.to_host(cuda).unwrap();
-    let tiny_right = tiny_right.to_host(cuda).unwrap();
+    let tiny_left = tiny_left
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let tiny_right = tiny_right
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     numerics::assert_slices_close(
         "tiny_left .compose(tiny_right)",
         tiny_left
@@ -689,7 +709,7 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     assert!(empty.dense_data().unwrap().is_empty());
     assert_typed_cuda_qr_matches_host(engine, cuda, &empty);
 
-    let device = mixed.to_cuda(cuda).unwrap();
+    let device = mixed.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     assert!(matches!(
         lazy.qr_compact(cuda, &codomain_axes(&lazy), &domain_axes(&lazy)),
@@ -698,21 +718,37 @@ fn typed_cuda_qr_compact_streams_multiplicity_free_f64_factors() {
     let expected = device
         .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let expected_left = expected.q.to_host(cuda).unwrap();
-    let expected_right = expected.r.to_host(cuda).unwrap();
+    let expected_left = expected
+        .q
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let expected_right = expected
+        .r
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     for _ in 0..3 {
         let actual = device
             .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
         numerics::assert_slices_close(
             "actual.q",
-            actual.q.to_host(cuda).unwrap().dense_data().unwrap(),
+            actual
+                .q
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             expected_left.dense_data().unwrap(),
             FACTOR_TERMS,
         );
         numerics::assert_slices_close(
             "actual.r",
-            actual.r.to_host(cuda).unwrap().dense_data().unwrap(),
+            actual
+                .r
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             expected_right.dense_data().unwrap(),
             FACTOR_TERMS,
         );
@@ -766,7 +802,7 @@ where
 
 fn assert_c64_eigh_trunc_composition_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, Complex64>,
     truncation: &Truncation,
 ) where
@@ -780,7 +816,7 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
 {
     let source_data = source.dense_data().unwrap().to_vec();
     let expected = host_eigh_trunc(engine, source, truncation, |value: Complex64| value.re);
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
 
     let Eigh {
         d: d_device,
@@ -794,8 +830,12 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
         )
         .unwrap();
     assert_device_factor_handles(source, [&d_device, &v_device]);
-    let d = d_device.to_host(cuda).unwrap();
-    let v = v_device.to_host(cuda).unwrap();
+    let d = d_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let v = v_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     let found = d.domain()[0]
         .find_truncated(&d.diagview(engine).unwrap(), truncation)
@@ -845,7 +885,11 @@ fn assert_c64_eigh_trunc_composition_matches_host<R>(
         );
     }
     assert_eq!(
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         source_data
     );
 }
@@ -874,7 +918,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     assert_c64_eigh_trunc_composition_matches_host(engine, cuda, &hermitian, &Truncation::rank(2));
 
     let Eigh { d, v } = hermitian
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(
             cuda,
@@ -883,8 +927,8 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    let d = d.to_host(cuda).unwrap();
-    let v = v.to_host(cuda).unwrap();
+    let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+    let v = v.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert!(is_isometric!(engine, v, 1e-10), "V^H V = I");
     let v_adjoint = v.adjoint(engine).unwrap();
     numerics::assert_slices_close(
@@ -939,7 +983,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
         "the Host oracle rejects a complex-symmetric non-Hermitian input"
     );
     let device_error = complex_symmetric
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(
             cuda,
@@ -977,7 +1021,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     )
     .unwrap();
     let Eigh { d, .. } = hand_hermitian
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(
             cuda,
@@ -987,7 +1031,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
         )
         .unwrap();
     let mut values: Vec<f64> = d
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -1012,7 +1056,7 @@ fn typed_cuda_c64_eigh_admits_hermitian_and_rejects_complex_symmetric_input() {
     )
     .unwrap();
     assert!(hand_symmetric
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(
             cuda,

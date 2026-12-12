@@ -393,10 +393,10 @@ fn device_metadata_rejections_leave_the_plan_cache_and_device_untouched_on_every
     let runtime = symtn::typed::Runtime::new();
     let h = rejections(engine, &runtime);
     let (probe_a, probe_b) = (
-        h.probe_a.to_cuda(&mut *cuda).unwrap(),
-        h.probe_b.to_cuda(&mut *cuda).unwrap(),
+        h.probe_a.place(&mut *cuda).unwrap(),
+        h.probe_b.place(&mut *cuda).unwrap(),
     );
-    let mut lift = |tensor: &TensorMap<U1FusionRule, f64>| tensor.to_cuda(&mut *cuda).unwrap();
+    let mut lift = |tensor: &TensorMap<U1FusionRule, f64>| tensor.place(&mut *cuda).unwrap();
     let (a, b, b_sector, b_dual) = (lift(&h.a), lift(&h.b), lift(&h.b_sector), lift(&h.b_dual));
     let (cc_a, cc_b, cc_degeneracy, cc_flag) = (
         lift(&h.cc_a),

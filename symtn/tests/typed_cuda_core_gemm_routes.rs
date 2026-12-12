@@ -118,7 +118,7 @@ fn bits<D: DevicePayload>(values: &[D]) -> Vec<[u64; 2]> {
 
 fn eager<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     route: &str,
     case: &Case<R, D>,
 ) {
@@ -126,17 +126,19 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     let spec = case.spec();
     {
         let what = format!("{} {} {route}", case.name, D::NAME);
-        let (lhs, rhs) = (
-            case.lhs.to_cuda(cuda).unwrap(),
-            case.rhs.to_cuda(cuda).unwrap(),
-        );
+        let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
         let first = lhs.contract(cuda, &rhs, &spec).unwrap();
         let (second, (grouped, gemms, uploads)) =
             core_submissions(|| lhs.contract(cuda, &rhs, &spec).unwrap());
         assert_route(&what, route, (grouped, gemms));
         count_mixed(route, false, (grouped, gemms));
         assert_eq!(uploads, 0, "{what}: a warm call uploads nothing");
-        let (first, second) = (first.to_host(cuda).unwrap(), second.to_host(cuda).unwrap());
+        let (first, second) = (
+            first.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+            second
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap(),
+        );
         numerics::assert_nonzero_slices_close(
             &what,
             first.dense_data().unwrap(),
@@ -177,7 +179,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                     Dest::scaled(&mut expected, alpha, beta),
                 )
                 .unwrap();
-            let mut destination = start.to_cuda(cuda).unwrap();
+            let mut destination = start.place(cuda).unwrap();
             lhs.contract_into(
                 cuda,
                 &rhs,
@@ -187,7 +189,11 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             .unwrap();
             numerics::assert_nonzero_slices_close(
                 &format!("{what} into {label}"),
-                destination.to_host(cuda).unwrap().dense_data().unwrap(),
+                destination
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 expected.dense_data().unwrap(),
                 case.terms(),
             );
@@ -197,7 +203,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
 
 fn members<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     route: &str,
     case: &Case<R, D>,
 ) {
@@ -219,8 +225,8 @@ fn members<R: DeviceRule, D: DevicePayload>(
                         .unwrap()
                 })
                 .collect();
-            let lhs_stack = StackedTensorMap::pack(&lhs).unwrap().to_cuda(cuda).unwrap();
-            let rhs_stack = StackedTensorMap::pack(&rhs).unwrap().to_cuda(cuda).unwrap();
+            let lhs_stack = StackedTensorMap::pack(&lhs).unwrap().place(cuda).unwrap();
+            let rhs_stack = StackedTensorMap::pack(&rhs).unwrap().place(cuda).unwrap();
             let plan = ContractPlan::new(engine, &lhs_stack, &rhs_stack, &spec).unwrap();
             let mut workspace = plan.workspace().unwrap();
             plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
@@ -228,7 +234,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
             let (output, (grouped, gemms, uploads)) = core_submissions(|| {
                 plan.execute(cuda, &lhs_stack, &rhs_stack, &mut workspace)
                     .unwrap()
-                    .to_host(cuda)
+                    .place(&mut symtn::typed::CpuEngine::serial())
                     .unwrap()
             });
             assert_route(&what, route, (grouped, gemms));
@@ -249,7 +255,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
 
 fn every_fixture<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     route: &str,
 ) {
     let runtime = Runtime::new();
@@ -313,10 +319,7 @@ fn trim_releases_the_core_gemm_tables() {
         .into_iter()
         .next()
         .unwrap();
-    let (lhs, rhs) = (
-        case.lhs.to_cuda(cuda).unwrap(),
-        case.rhs.to_cuda(cuda).unwrap(),
-    );
+    let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
     let uploads = |cuda: &mut dyn symtn::typed::Engine| {
         let before = cuda_transfer_stats();
         drop(lhs.contract(cuda, &rhs, &case.spec()).unwrap());

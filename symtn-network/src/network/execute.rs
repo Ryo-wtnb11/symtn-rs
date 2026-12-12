@@ -499,7 +499,7 @@ where
 /// Representation and category checks of the device network preflight,
 /// written over metadata only so they are testable without a device.
 ///
-/// A compact (diagonal) operand has no device payload form (`to_cuda`
+/// A compact (diagonal) operand has no device payload form (`place`
 /// densifies), so no device contraction or permute accepts one. A schedule
 /// with a contraction step on a non-symmetric (anyonic or unbraided) provider
 /// is the typed `contract`'s own boundary, checked by the same owner in

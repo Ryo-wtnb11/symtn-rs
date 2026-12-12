@@ -41,7 +41,7 @@ fn pair_network() -> Network {
 
 fn cuda_pair<R>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
@@ -62,8 +62,8 @@ fn cuda_pair<R>(
     let host_plan = pair_network()
         .plan(&[&lhs, &rhs], &GreedyDenseOptimizer)
         .unwrap();
-    let lhs_cuda = lhs.to_cuda(cuda).unwrap();
-    let rhs_cuda = rhs.to_cuda(cuda).unwrap();
+    let lhs_cuda = lhs.place(cuda).unwrap();
+    let rhs_cuda = rhs.place(cuda).unwrap();
     let cuda_refs: [&TensorMap<R, f64, CudaStorage>; 2] = [&lhs_cuda, &rhs_cuda];
     let cuda_plan = pair_network()
         .plan(&cuda_refs, &GreedyDenseOptimizer)
@@ -111,14 +111,20 @@ fn cuda_pair<R>(
     // Device GEMM order is the kernel's, so device results agree with the
     // host oracle (and the device manual contract) under the tolerance rule.
     let terms = space.dim().unwrap().ceil() as usize;
-    let actual_host = actual.to_host(cuda).unwrap();
+    let actual_host = actual
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     let close = |what, got: &[f64], want: &[f64]| {
         numerics::assert_slices_close(what, got, want, terms);
     };
     close(
         "network vs device contract",
         actual_host.dense_data().unwrap(),
-        manual.to_host(cuda).unwrap().dense_data().unwrap(),
+        manual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
     );
     close(
         "network vs host",
@@ -127,20 +133,36 @@ fn cuda_pair<R>(
     );
     close(
         "cached vs host",
-        cached_actual.to_host(cuda).unwrap().dense_data().unwrap(),
+        cached_actual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_oracle.dense_data().unwrap(),
     );
     close(
         "warm cached vs host",
-        cached_warm.to_host(cuda).unwrap().dense_data().unwrap(),
+        cached_warm
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_oracle.dense_data().unwrap(),
     );
     assert_eq!(cached_actual.placement(), lhs_cuda.placement());
     // The warm device replay reproduces the returning result exactly: identical
     // submissions to the same device kernels, so f64 is bitwise equal.
     assert_eq!(
-        cached_warm.to_host(cuda).unwrap().dense_data().unwrap(),
-        actual.to_host(cuda).unwrap().dense_data().unwrap()
+        cached_warm
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        actual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
     // This provider contributes exactly one device pool for `(R, f64,
     // CudaStorage<f64>)`; the second call leases that pool's idle workspace.
@@ -179,8 +201,8 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 748_091).unwrap();
     let b =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 748_092).unwrap();
-    let a_cuda = a.to_cuda(cuda).unwrap();
-    let b_cuda = b.to_cuda(cuda).unwrap();
+    let a_cuda = a.place(cuda).unwrap();
+    let b_cuda = b.place(cuda).unwrap();
 
     let host = net(&[op(&["i"], &["j"]), op(&["j"], &["k"])], &["k"], &["i"])
         .contract(engine, &[&a, &b])
@@ -194,7 +216,11 @@ fn a_noncanonical_cuda_network_runs_and_shares_the_host_plan() {
         assert_eq!(device.codomain(), host.codomain());
         assert_eq!(device.domain(), host.domain());
         assert_close_dyn(
-            device.to_host(cuda).unwrap().dense_data().unwrap(),
+            device
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             host.dense_data().unwrap(),
             f64::EPSILON,
             "reversed pair",
@@ -250,7 +276,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
                 748_140 + index,
             )
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap()
         })
         .collect::<Vec<_>>();
@@ -331,14 +357,30 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     // tolerance rule over 2 * 2 terms.
     numerics::assert_slices_close(
         "chain vs device contract",
-        actual.to_host(cuda).unwrap().dense_data().unwrap(),
-        manual.to_host(cuda).unwrap().dense_data().unwrap(),
+        actual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        manual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         4,
     );
     numerics::assert_slices_close(
         "chain cached vs device contract",
-        chain_cached.to_host(cuda).unwrap().dense_data().unwrap(),
-        manual.to_host(cuda).unwrap().dense_data().unwrap(),
+        chain_cached
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        manual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         4,
     );
     assert_eq!(chain_cached.placement(), tensors[0].placement());
@@ -382,14 +424,30 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     assert_eq!(conj_actual.domain(), conj_manual.domain());
     numerics::assert_slices_close(
         "conj network vs device contract",
-        conj_actual.to_host(cuda).unwrap().dense_data().unwrap(),
-        conj_manual.to_host(cuda).unwrap().dense_data().unwrap(),
+        conj_actual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        conj_manual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         2,
     );
     numerics::assert_slices_close(
         "conj cached vs device contract",
-        conj_cached.to_host(cuda).unwrap().dense_data().unwrap(),
-        conj_manual.to_host(cuda).unwrap().dense_data().unwrap(),
+        conj_cached
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        conj_manual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         2,
     );
 
@@ -422,14 +480,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     assert_eq!(single_actual.domain(), single_expected.domain());
     assert_eq!(
         single_actual
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
             .dense_data()
             .unwrap(),
         single_expected
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -438,14 +496,14 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     );
     assert_eq!(
         single_cached
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
             .dense_data()
             .unwrap(),
         single_expected
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -461,7 +519,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
         748_150,
     )
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     let bra = TensorMap::<U1FusionRule, f64>::rand_with_seed(
         engine,
@@ -471,7 +529,7 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
         748_151,
     )
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     let scalar_network = Network::new(
         vec![vec!["k"], vec!["k"]],
@@ -501,8 +559,16 @@ fn canonical_cuda_network_provider_matrix_chain_and_lazy_conj() {
     // product; they agree within the tolerance rule.
     numerics::assert_slices_close(
         "scalar cached vs scalar network",
-        scalar_cached.to_host(cuda).unwrap().dense_data().unwrap(),
-        scalar.to_host(cuda).unwrap().dense_data().unwrap(),
+        scalar_cached
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        scalar
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         2,
     );
     let stats = plan_cache_stats(&runtime);
@@ -546,7 +612,7 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .collect();
     let device: Vec<_> = host
         .iter()
-        .map(|tensor| tensor.to_cuda(cuda).unwrap())
+        .map(|tensor| tensor.place(cuda).unwrap())
         .collect();
 
     let refs: [&TensorMap<U1FusionRule, Complex64, CudaStorage<Complex64>>; 2] =
@@ -569,7 +635,11 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .unwrap();
     assert_eq!(executed.placement(), device[0].placement());
     assert_close_c64(
-        executed.to_host(cuda).unwrap().dense_data().unwrap(),
+        executed
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_oracle.dense_data().unwrap(),
     );
 
@@ -604,7 +674,11 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         )
         .unwrap();
     assert_close_c64(
-        chain.to_host(cuda).unwrap().dense_data().unwrap(),
+        chain
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         chain_oracle.dense_data().unwrap(),
     );
     let chain_warm = net(
@@ -615,7 +689,11 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
     .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
     .unwrap();
     assert_close_c64(
-        chain_warm.to_host(cuda).unwrap().dense_data().unwrap(),
+        chain_warm
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         chain_oracle.dense_data().unwrap(),
     );
 
@@ -641,14 +719,21 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         )
         .unwrap();
     assert_close_c64(
-        conj.to_host(cuda).unwrap().dense_data().unwrap(),
+        conj.place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         conj_oracle.dense_data().unwrap(),
     );
 
     let trace = device[0].trace_pairs(cuda, &[(0, 1)]).unwrap();
     let trace_oracle = host[0].trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_close_c64(
-        trace.to_host(cuda).unwrap().dense_data().unwrap(),
+        trace
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         trace_oracle.dense_data().unwrap(),
     );
     // The reversed output the canonical predicate refused runs.
@@ -659,7 +744,11 @@ fn canonical_cuda_network_executes_complex_payloads_and_still_rejects_the_rest()
         .contract(engine, &[&(host[0]), &(host[1])])
         .unwrap();
     assert_close_c64(
-        reversed.to_host(cuda).unwrap().dense_data().unwrap(),
+        reversed
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         reversed_oracle.dense_data().unwrap(),
     );
 }
@@ -676,7 +765,7 @@ fn assert_close_c64(actual: &[Complex64], expected: &[Complex64]) {
 
 fn u1_pair(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     space: &GradedSpace<U1FusionRule>,
     seed: u64,
@@ -687,7 +776,7 @@ fn u1_pair(
     let host =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, runtime, [space], [space], seed)
             .unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     (host, device)
 }
 
@@ -713,7 +802,11 @@ fn host_and_cuda_contractions_of_one_topology_use_separate_workspace_pools() {
         .unwrap();
     numerics::assert_slices_close(
         "device vs host",
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host.dense_data().unwrap(),
         2,
     );
@@ -765,8 +858,15 @@ fn a_rejected_cuda_call_leases_no_workspace_and_the_next_call_reuses_the_idle_on
         .contract(cuda, &[&a_cuda, &b_cuda])
         .unwrap();
     assert_eq!(
-        rebuilt.to_host(cuda).unwrap().dense_data().unwrap(),
-        warm.to_host(cuda).unwrap().dense_data().unwrap()
+        rebuilt
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        warm.place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
     let after = plan_cache_stats(&runtime);
     assert_eq!(after.workspaces_created, after_warm.workspaces_created);
@@ -806,7 +906,11 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
         .unwrap();
     numerics::assert_slices_close(
         "device vs host",
-        first.to_host(cuda).unwrap().dense_data().unwrap(),
+        first
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         a0.contract(
             engine,
             &b0,
@@ -829,7 +933,11 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
         .unwrap();
     numerics::assert_slices_close(
         "drifted device vs host",
-        drifted.to_host(cuda).unwrap().dense_data().unwrap(),
+        drifted
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         a3.contract(
             engine,
             &b3,
@@ -862,8 +970,16 @@ fn equal_length_block_layout_drift_discards_the_device_replay_state() {
         .contract(cuda, &[&a0_cuda, &b0_cuda])
         .unwrap();
     assert_eq!(
-        restored.to_host(cuda).unwrap().dense_data().unwrap(),
-        first.to_host(cuda).unwrap().dense_data().unwrap()
+        restored
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        first
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
 }
 
@@ -874,7 +990,7 @@ type ChainPair<R> = (Vec<TensorMap<R, f64>>, Vec<TensorMap<R, f64, CudaStorage>>
 /// produces the returned final output.
 fn cuda_chain_tensors<R>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
@@ -893,13 +1009,13 @@ where
                 .unwrap()
         })
         .collect();
-    let device = host.iter().map(|t| t.to_cuda(cuda).unwrap()).collect();
+    let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
     (host, device)
 }
 
 fn cuda_chain_reuse_matches_returning<R>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
@@ -978,7 +1094,10 @@ fn cuda_chain_reuse_matches_returning<R>(
     let terms = space.dim().unwrap().ceil() as usize;
     numerics::assert_slices_close(
         "cold device chain vs host",
-        cold.to_host(cuda).unwrap().dense_data().unwrap(),
+        cold.place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_oracle.dense_data().unwrap(),
         terms * terms,
     );
@@ -987,8 +1106,15 @@ fn cuda_chain_reuse_matches_returning<R>(
     // cuBLAS/cuTENSOR determinism for identical submissions, as the existing
     // device equality assertions already do.
     assert_eq!(
-        warm.to_host(cuda).unwrap().dense_data().unwrap(),
-        returning.to_host(cuda).unwrap().dense_data().unwrap()
+        warm.place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        returning
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
 }
 
@@ -1045,7 +1171,7 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
             .unwrap()
         })
         .collect();
-    let on_cuda: Vec<_> = device.iter().map(|t| t.to_cuda(cuda).unwrap()).collect();
+    let on_cuda: Vec<_> = device.iter().map(|t| t.place(cuda).unwrap()).collect();
     let oracle = device[0]
         .contract(
             engine,
@@ -1086,7 +1212,10 @@ fn warm_cuda_destination_reuse_matches_the_returning_chain_for_every_provider() 
     .contract(cuda, &[&(on_cuda[0]), &(on_cuda[1]), &(on_cuda[2])])
     .unwrap();
     assert_close_c64(
-        warm.to_host(cuda).unwrap().dense_data().unwrap(),
+        warm.place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         oracle.dense_data().unwrap(),
     );
 }
@@ -1254,7 +1383,7 @@ type TypedChainPair<R, D> = (Vec<TensorMap<R, D>>, Vec<TensorMap<R, D, CudaStora
 
 fn cuda_chain_tensors_at<R, D>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     space: &GradedSpace<R>,
     seed: u64,
@@ -1274,7 +1403,7 @@ where
                 .unwrap()
         })
         .collect();
-    let device = host.iter().map(|t| t.to_cuda(cuda).unwrap()).collect();
+    let device = host.iter().map(|t| t.place(cuda).unwrap()).collect();
     (host, device)
 }
 
@@ -1306,7 +1435,7 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
 
     fn assert_chain<R, D>(
         engine: &mut dyn Engine,
-        cuda: &mut dyn Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         space: &GradedSpace<R>,
         seed: u64,
@@ -1362,7 +1491,9 @@ fn single_precision_device_chains_match_the_host_and_reuse_their_destinations() 
         .contract(cuda, &[&(device[0]), &(device[1]), &(device[2])])
         .unwrap();
         for (label, result) in [("cold", cold), ("warm", warm)] {
-            let actual = result.to_host(cuda).unwrap();
+            let actual = result
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap();
             assert_eq!(
                 actual.dense_data().unwrap().len(),
                 oracle.dense_data().unwrap().len()
@@ -1420,7 +1551,7 @@ fn a_warm_single_precision_chain_costs_the_same_calls_and_uploads_nothing() {
 
     fn warm_cost<D>(
         engine: &mut dyn Engine,
-        cuda: &mut dyn Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         u1: &GradedSpace<U1FusionRule>,
         seed: u64,
@@ -1755,7 +1886,7 @@ where
 
 fn assert_general_networks_match_host<R, D>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
@@ -1774,7 +1905,7 @@ fn assert_general_networks_match_host<R, D>(
     D: symtn::typed::CudaPayload + Send + Sync + 'static + std::fmt::Debug,
 {
     let operands = general_operands::<R, D>(engine, runtime, spaces, seed);
-    let device = operands.map(|tensor| tensor.to_cuda(cuda).unwrap());
+    let device = operands.map(|tensor| tensor.place(cuda).unwrap());
     for (name, host, cold, warm) in general_networks(engine, cuda, &operands, &device) {
         let what = format!("{provider} {name}");
         for (phase, result) in [("cold", cold), ("warm", warm)] {
@@ -1783,7 +1914,11 @@ fn assert_general_networks_match_host<R, D>(
             assert_eq!(result.codomain(), host.codomain(), "{what} {phase}");
             assert_eq!(result.domain(), host.domain(), "{what} {phase}");
             assert_close_dyn(
-                result.to_host(cuda).unwrap().dense_data().unwrap(),
+                result
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 host.dense_data().unwrap(),
                 epsilon,
                 &format!("{what} {phase}"),
@@ -1865,7 +2000,7 @@ fn widened(dense: symtn::typed::PhysicalDense<f64>) -> symtn::typed::PhysicalDen
 /// each equal the physical-basis einsum of the operands.
 fn assert_dense_oracle<R>(
     engine: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     spaces: [&GradedSpace<R>; 3],
     seed: u64,
@@ -1883,7 +2018,7 @@ fn assert_dense_oracle<R>(
         + Sync,
 {
     let o = general_operands::<R, f64>(engine, runtime, spaces, seed);
-    let device = o.map(|tensor| tensor.to_cuda(cuda).unwrap());
+    let device = o.map(|tensor| tensor.place(cuda).unwrap());
     // Host, device cold and device warm results of one expression, each to be
     // checked against the einsum independently.
     type Runs<R> = (
@@ -1891,11 +2026,11 @@ fn assert_dense_oracle<R>(
         TensorMap<R, f64, CudaStorage>,
         TensorMap<R, f64, CudaStorage>,
     );
-    let results = |(host, cold, warm): Runs<R>, cuda: &mut dyn Engine| {
+    let results = |(host, cold, warm): Runs<R>| {
         [
             host,
-            cold.to_host(cuda).unwrap(),
-            warm.to_host(cuda).unwrap(),
+            cold.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+            warm.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         ]
     };
     let dense = |engine: &mut dyn Engine, tensor: &TensorMap<R, f64>| {
@@ -1919,24 +2054,21 @@ fn assert_dense_oracle<R>(
     let cases: [DenseCase<'_, R>; 4] = [
         (
             "xq;y",
-            results(
-                host_cold_warm(
-                    engine,
-                    cuda,
-                    &net(
-                        &[
-                            op(&["a", "w"], &["p"]),
-                            op(&["p", "x"], &["a", "y"]),
-                            op(&["q"], &["w"]),
-                        ],
-                        &["x", "q"],
-                        &["y"],
-                    ),
-                    &[&o.a, &o.b, &o.c],
-                    &[&device.a, &device.b, &device.c],
-                ),
+            results(host_cold_warm(
+                engine,
                 cuda,
-            ),
+                &net(
+                    &[
+                        op(&["a", "w"], &["p"]),
+                        op(&["p", "x"], &["a", "y"]),
+                        op(&["q"], &["w"]),
+                    ],
+                    &["x", "q"],
+                    &["y"],
+                ),
+                &[&o.a, &o.b, &o.c],
+                &[&device.a, &device.b, &device.c],
+            )),
             vec![
                 (&a, &["a", "w", "p"][..]),
                 (&b, &["p", "x", "a", "y"][..]),
@@ -1946,24 +2078,21 @@ fn assert_dense_oracle<R>(
         ),
         (
             "qx;y",
-            results(
-                host_cold_warm(
-                    engine,
-                    cuda,
-                    &net(
-                        &[
-                            op(&["a", "w"], &["p"]),
-                            op(&["p", "x"], &["a", "y"]),
-                            op(&["q"], &["w"]),
-                        ],
-                        &["q", "x"],
-                        &["y"],
-                    ),
-                    &[&o.a, &o.b, &o.c],
-                    &[&device.a, &device.b, &device.c],
-                ),
+            results(host_cold_warm(
+                engine,
                 cuda,
-            ),
+                &net(
+                    &[
+                        op(&["a", "w"], &["p"]),
+                        op(&["p", "x"], &["a", "y"]),
+                        op(&["q"], &["w"]),
+                    ],
+                    &["q", "x"],
+                    &["y"],
+                ),
+                &[&o.a, &o.b, &o.c],
+                &[&device.a, &device.b, &device.c],
+            )),
             vec![
                 (&a, &["a", "w", "p"][..]),
                 (&b, &["p", "x", "a", "y"][..]),
@@ -1973,24 +2102,21 @@ fn assert_dense_oracle<R>(
         ),
         (
             "xq;y lazy conj",
-            results(
-                host_cold_warm(
-                    engine,
-                    cuda,
-                    &net(
-                        &[
-                            op(&["a", "w"], &["p"]),
-                            conj(op(&["a", "y"], &["p", "x"])),
-                            op(&["q"], &["w"]),
-                        ],
-                        &["x", "q"],
-                        &["y"],
-                    ),
-                    &[&o.a, &o.t, &o.c],
-                    &[&device.a, &device.t, &device.c],
-                ),
+            results(host_cold_warm(
+                engine,
                 cuda,
-            ),
+                &net(
+                    &[
+                        op(&["a", "w"], &["p"]),
+                        conj(op(&["a", "y"], &["p", "x"])),
+                        op(&["q"], &["w"]),
+                    ],
+                    &["x", "q"],
+                    &["y"],
+                ),
+                &[&o.a, &o.t, &o.c],
+                &[&device.a, &device.t, &device.c],
+            )),
             vec![
                 (&a, &["a", "w", "p"][..]),
                 (&t_adjoint, &["p", "x", "a", "y"][..]),
@@ -2000,25 +2126,22 @@ fn assert_dense_oracle<R>(
         ),
         (
             "xq;y four tensors",
-            results(
-                host_cold_warm(
-                    engine,
-                    cuda,
-                    &net(
-                        &[
-                            op(&["a", "w"], &["p"]),
-                            op(&["p", "x"], &["a", "y"]),
-                            op(&["q"], &["u"]),
-                            op(&["u"], &["w"]),
-                        ],
-                        &["x", "q"],
-                        &["y"],
-                    ),
-                    &[&o.a, &o.b, &o.c, &o.e],
-                    &[&device.a, &device.b, &device.c, &device.e],
-                ),
+            results(host_cold_warm(
+                engine,
                 cuda,
-            ),
+                &net(
+                    &[
+                        op(&["a", "w"], &["p"]),
+                        op(&["p", "x"], &["a", "y"]),
+                        op(&["q"], &["u"]),
+                        op(&["u"], &["w"]),
+                    ],
+                    &["x", "q"],
+                    &["y"],
+                ),
+                &[&o.a, &o.b, &o.c, &o.e],
+                &[&device.a, &device.b, &device.c, &device.e],
+            )),
             vec![
                 (&a, &["a", "w", "p"][..]),
                 (&b, &["p", "x", "a", "y"][..]),
@@ -2322,7 +2445,7 @@ fn device_state(runtime: &Runtime) -> DeviceState {
 fn warm_general_cuda_networks_transfer_only_the_returned_output() {
     fn warm<R, D>(
         engine: &mut dyn Engine,
-        cuda: &mut dyn Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         spaces: [&GradedSpace<R>; 3],
         seed: u64,
@@ -2340,7 +2463,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
         D: symtn::typed::CudaPayload + Send + Sync + 'static,
     {
         let o = general_operands::<R, D>(engine, runtime, spaces, seed)
-            .map(|tensor| tensor.to_cuda(cuda).unwrap());
+            .map(|tensor| tensor.place(cuda).unwrap());
         let chain = |cuda: &mut dyn Engine| {
             net(
                 &[
@@ -2479,12 +2602,12 @@ fn rejected_cuda_networks_leave_every_device_state_unchanged() {
     let wrong = u1_space(&[(0, 3)]);
     let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&space], [&space], 796_000)
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let mismatched =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&wrong], [&space], 796_001)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
     // Warm the device context so lazily created state is not attributed to
     // the rejected calls.
@@ -2525,10 +2648,7 @@ fn assert_cuda_network_contraction_rejects_non_symmetric<const ANYONIC: bool>() 
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_100).unwrap();
     let host_rhs =
         TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&leg], [&leg], 1_372_101).unwrap();
-    let (lhs, rhs) = (
-        host_lhs.to_cuda(cuda).unwrap(),
-        host_rhs.to_cuda(cuda).unwrap(),
-    );
+    let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let host_error = net(&[op(&["a"], &["k"]), op(&["k"], &["b"])], &["a"], &["b"])
         .contract(engine, &[&host_lhs, &host_rhs])
         .unwrap_err();
@@ -2589,7 +2709,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     let host_refs = host.iter().collect::<Vec<_>>();
     let device = host
         .iter()
-        .map(|tensor| tensor.to_cuda(cuda).unwrap())
+        .map(|tensor| tensor.place(cuda).unwrap())
         .collect::<Vec<_>>();
     let device_refs = device.iter().collect::<Vec<_>>();
     let network = Network::new(
@@ -2613,7 +2733,7 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
         let actual = planned
             .execute(cuda, &device_refs, &mut workspace)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         numerics::assert_slices_close(
             &format!("workspace call {call}"),
@@ -2632,7 +2752,11 @@ fn cuda_execution_reuses_a_caller_owned_workspace_and_network_contract_caches() 
     for result in [first, second] {
         numerics::assert_slices_close(
             "Network::contract on device",
-            result.to_host(cuda).unwrap().dense_data().unwrap(),
+            result
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             &expected,
             7 * 7,
         );
@@ -2722,7 +2846,7 @@ mod checked_generic {
 
     fn checked_network<D: Payload>(
         cpu: &mut dyn Engine,
-        cuda: &mut dyn Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         g: &LieLeg,
         what: &str,
     ) {
@@ -2742,9 +2866,9 @@ mod checked_generic {
         );
         let terms = (v.dim().unwrap() as usize).pow(2);
         let (da, db, dc): (Device<D>, Device<D>, Device<D>) = (
-            a.to_cuda(cuda).unwrap(),
-            b.to_cuda(cuda).unwrap(),
-            c.to_cuda(cuda).unwrap(),
+            a.place(cuda).unwrap(),
+            b.place(cuda).unwrap(),
+            c.place(cuda).unwrap(),
         );
         let c_adjoint = c.adjoint(cpu).unwrap();
         for conj in [false, true] {
@@ -2769,7 +2893,7 @@ mod checked_generic {
                 assert_eq!(got.placement(), da.placement(), "{what}: placement");
                 assert_matches(
                     &format!("{what}: execute {call}"),
-                    &got.to_host(cuda).unwrap(),
+                    &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
                     &expected,
                     terms,
                 );
@@ -2783,7 +2907,9 @@ mod checked_generic {
             );
             assert_matches(
                 &format!("{what}: Network::contract"),
-                &cached.to_host(cuda).unwrap(),
+                &cached
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap(),
                 &expected,
                 terms,
             );

@@ -28,19 +28,19 @@ macro_rules! device_round_trip {
         let bytes = (stack.len() * members[0].dense_data().unwrap().len() * std::mem::size_of::<$d>()) as u64;
 
         let before = cuda_transfer_stats();
-        let device = stack.to_cuda($cuda).unwrap();
+        let device = stack.place($cuda).unwrap();
         let uploaded = cuda_transfer_stats();
-        assert_eq!(uploaded.h2d_calls - before.h2d_calls, 1, "{label}: to_cuda H2D");
+        assert_eq!(uploaded.h2d_calls - before.h2d_calls, 1, "{label}: upload H2D");
         assert_eq!(uploaded.h2d_bytes - before.h2d_bytes, bytes, "{label}: H2D bytes");
-        assert_eq!(uploaded.d2h_calls, before.d2h_calls, "{label}: to_cuda D2H");
+        assert_eq!(uploaded.d2h_calls, before.d2h_calls, "{label}: upload D2H");
 
-        let host = device.to_host($cuda).unwrap();
+        let host = device.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         let downloaded = cuda_transfer_stats();
-        assert_eq!(downloaded.d2h_calls - uploaded.d2h_calls, 1, "{label}: to_host D2H");
-        assert_eq!(downloaded.h2d_calls, uploaded.h2d_calls, "{label}: to_host H2D");
+        assert_eq!(downloaded.d2h_calls - uploaded.d2h_calls, 1, "{label}: download D2H");
+        assert_eq!(downloaded.h2d_calls, uploaded.h2d_calls, "{label}: download H2D");
 
         assert!(*host.signature() == *stack.signature(), "{label}");
-        let device_member = members[0].to_cuda($cuda).unwrap();
+        let device_member = members[0].place($cuda).unwrap();
         assert!(
             *device.signature() == device_member.structure_signature(),
             "{label}: device signature"

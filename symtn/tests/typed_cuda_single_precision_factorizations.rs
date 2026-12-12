@@ -255,7 +255,7 @@ fn u1_leg(degeneracies: [usize; 3]) -> GradedSpace<U1FusionRule> {
 
 fn assert_device_svd_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
@@ -290,7 +290,7 @@ fn assert_device_svd_matches_host<R, D>(
         .svd_compact(engine, &codomain_axes(&source), &domain_axes(&source))
         .unwrap();
 
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     let Svd {
         u: device_u,
         s: device_s,
@@ -304,9 +304,15 @@ fn assert_device_svd_matches_host<R, D>(
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
 
-    let u = device_u.to_host(cuda).unwrap();
-    let s = device_s.to_host(cuda).unwrap();
-    let vh = device_vh.to_host(cuda).unwrap();
+    let u = device_u
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let s = device_s
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vh = device_vh
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     for (actual, expected, what) in [
         (&u, &host_u, "svd u"),
         (&s, &host_s, "svd s"),
@@ -393,7 +399,11 @@ fn assert_device_svd_matches_host<R, D>(
 
     // The source is an input, not scratch: bit for bit unchanged.
     assert_eq!(
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         source_payload
     );
 }
@@ -433,7 +443,7 @@ fn device_svd_compact_matches_the_host_at_every_payload() {
 
 fn assert_device_qr_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     codomain: &GradedSpace<R>,
     domain: &GradedSpace<R>,
@@ -453,15 +463,19 @@ fn assert_device_qr_matches_host<R, D>(
     } = source
         .qr_compact(engine, &codomain_axes(&source), &domain_axes(&source))
         .unwrap();
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     let Qr {
         q: device_q,
         r: device_r,
     } = device
         .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let q = device_q.to_host(cuda).unwrap();
-    let r = device_r.to_host(cuda).unwrap();
+    let q = device_q
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let r = device_r
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     assert_eq!(structure(&q), structure(&host_q), "qr q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "qr r [{}]", D::NAME);
@@ -505,7 +519,7 @@ fn device_qr_compact_matches_the_host_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn all_payloads<R: DeviceRule>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         codomain: &GradedSpace<R>,
         domain: &GradedSpace<R>,
@@ -541,7 +555,7 @@ fn device_qr_compact_matches_the_host_at_every_payload() {
 /// host's, and every `R_jj` real and non-negative.
 fn assert_device_qr_laws<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, D>,
     what: &str,
 ) where
@@ -559,12 +573,12 @@ fn assert_device_qr_laws<R, D>(
         .qr_compact(engine, &codomain_axes(source), &domain_axes(source))
         .unwrap();
     let Qr { q, r } = source
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .qr_compact(cuda, &codomain_axes(source), &domain_axes(source))
         .unwrap();
-    let q = q.to_host(cuda).unwrap();
-    let r = r.to_host(cuda).unwrap();
+    let q = q.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+    let r = r.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert_eq!(structure(&q), structure(&host_q), "{what} q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "{what} r [{}]", D::NAME);
     let reconstruction = q.compose(engine, &r).unwrap();
@@ -604,7 +618,7 @@ fn device_qr_compact_obeys_its_laws_on_rank_deficient_and_dual_multileg_blocks()
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn cases<D: FactorPayload>(
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
     ) {
@@ -666,18 +680,22 @@ fn device_qr_returns_the_positive_diagonal_gauge_at_every_payload() {
     let cuda = &mut crate::common::cuda_engine();
     fn assert_gauge<D: FactorPayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) {
         let source = fixture::<U1FusionRule, D>(engine, runtime, leg, leg);
         let terms = source.dense_data().unwrap().len().max(1);
         let Qr { r, .. } = source
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap()
             .qr_compact(cuda, &codomain_axes(&source), &domain_axes(&source))
             .unwrap();
-        let spectra = r.to_host(cuda).unwrap().diagview(engine).unwrap();
+        let spectra = r
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .diagview(engine)
+            .unwrap();
         assert!(
             !spectra.is_empty(),
             "the triangular factor [{}] has no coupled blocks",
@@ -717,7 +735,7 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
     let cuda = &mut crate::common::cuda_engine();
     fn case<D: FactorPayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
     ) {
         let leg =
@@ -737,13 +755,15 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
         )
         .unwrap();
         let Qr { q, r } = source
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap()
             .qr_compact(cuda, &codomain_axes(&source), &domain_axes(&source))
             .unwrap();
         let bound = tolerance::<D>(4, 3.0, 1.0);
         for (factor, expected, what) in [(q, q_expected, "q"), (r, r_expected, "r")] {
-            let factor = factor.to_host(cuda).unwrap();
+            let factor = factor
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap();
             let view = factor.subblock(0).unwrap();
             for (row, expected_row) in expected.iter().enumerate() {
                 for (col, &(re, im)) in expected_row.iter().enumerate() {
@@ -770,7 +790,7 @@ fn device_qr_fixes_a_hand_computed_complex_phase() {
 
 fn assert_device_eigh_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
     diagonal: &[f64; 4],
@@ -801,7 +821,7 @@ fn assert_device_eigh_matches_host<R, D>(
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     let Eigh {
         d: device_d,
         v: device_v,
@@ -813,8 +833,12 @@ fn assert_device_eigh_matches_host<R, D>(
             HermitianTol::DEFAULT,
         )
         .unwrap();
-    let d = device_d.to_host(cuda).unwrap();
-    let v = device_v.to_host(cuda).unwrap();
+    let d = device_d
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let v = device_v
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     assert_eq!(structure(&d), structure(&host_d), "eigh d [{}]", D::NAME);
 
@@ -905,7 +929,7 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn perturbed<D: FactorPayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
         skew: f64,
@@ -919,7 +943,7 @@ fn device_eigh_admits_a_nearly_hermitian_single_precision_block() {
             }
         })
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
     }
 
@@ -1004,13 +1028,13 @@ fn device_factorization_rejections_do_not_depend_on_the_payload() {
     let cuda = &mut crate::common::cuda_engine();
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn assert_rejections<D: FactorPayload>(
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) {
         let device = fixture::<U1FusionRule, D>(engine, runtime, leg, leg)
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         let lazy = device.adjoint(cuda).unwrap();
 
@@ -1100,7 +1124,7 @@ fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
 // The truncation composition at single precision
 // ---------------------------------------------------------------------------
 
-/// Device `svd_compact` -> `to_host` -> `diagview` -> `find_truncated` ->
+/// Device `svd_compact` -> `place` -> `diagview` -> `find_truncated` ->
 /// `restrict_*` reproduces the host composition (host `svd_compact` and the
 /// same primitives) **at the same dtype**.
 ///
@@ -1110,7 +1134,7 @@ fn device_factorizations_handle_blocks_at_unaligned_offsets_at_every_payload() {
 /// postcondition is compared within the spectrum's own tolerance.
 fn assert_truncation_composition<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
     truncation: &Truncation,
@@ -1151,13 +1175,19 @@ fn assert_truncation_composition<R, D>(
         s: device_s,
         vh: device_vh,
     } = source
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .svd_compact(cuda, &codomain_axes(&source), &domain_axes(&source))
         .unwrap();
-    let u = device_u.to_host(cuda).unwrap();
-    let s = device_s.to_host(cuda).unwrap();
-    let vh = device_vh.to_host(cuda).unwrap();
+    let u = device_u
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let s = device_s
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vh = device_vh
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     let found = s.domain()[0]
         .find_truncated(&s.diagview(engine).unwrap(), truncation)
@@ -1276,13 +1306,13 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     type Cost = (u64, u64, u64, u64, u64, u64, u64);
 
     fn measure<D: FactorPayload>(
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> Cost {
         let device = fixture::<U1FusionRule, D>(engine, runtime, leg, leg)
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         // Warm the lane, the scalar operands and the kernels of this dtype.
         drop(
@@ -1381,13 +1411,13 @@ fn complex_device_qr_costs_the_real_calls_and_uploads_nothing() {
     type Cost = (u64, u64, u64, u64, u64, u64, u64, u64);
 
     fn measure<D: FactorPayload>(
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> Cost {
         let device = fixture::<U1FusionRule, D>(engine, runtime, leg, leg)
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         drop(
             device
@@ -1463,7 +1493,7 @@ fn complex_device_qr_costs_the_real_calls_and_uploads_nothing() {
 /// `A A^H + 1` (full rank).
 fn assert_shared_plan_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     codomain: [&GradedSpace<R>; 2],
     domain: &GradedSpace<R>,
@@ -1493,7 +1523,7 @@ fn assert_shared_plan_matches_host<R, D>(
     );
     let kappa = largest / smallest;
     let bound = tolerance::<D>(terms, norm, kappa);
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
 
     let Qr {
         q: host_q,
@@ -1504,7 +1534,10 @@ fn assert_shared_plan_matches_host<R, D>(
     let Qr { q, r } = device
         .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let (q, r) = (q.to_host(cuda).unwrap(), r.to_host(cuda).unwrap());
+    let (q, r) = (
+        q.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        r.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+    );
     assert_eq!(structure(&q), structure(&host_q), "plan qr q [{}]", D::NAME);
     assert_eq!(structure(&r), structure(&host_r), "plan qr r [{}]", D::NAME);
     numerics::assert_slices_close_scaled(
@@ -1535,9 +1568,9 @@ fn assert_shared_plan_matches_host<R, D>(
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
     let (u, s, vh) = (
-        u.to_host(cuda).unwrap(),
-        s.to_host(cuda).unwrap(),
-        vh.to_host(cuda).unwrap(),
+        u.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        s.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        vh.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
     );
     assert_eq!(
         structure(&u),
@@ -1593,7 +1626,7 @@ fn assert_shared_plan_matches_host<R, D>(
                 HermitianTol::DEFAULT,
             )
             .unwrap();
-        let hermitian_device = hermitian.to_cuda(cuda).unwrap();
+        let hermitian_device = hermitian.place(cuda).unwrap();
         let Eigh { d, v } = hermitian_device
             .eigh_full(
                 cuda,
@@ -1602,7 +1635,10 @@ fn assert_shared_plan_matches_host<R, D>(
                 HermitianTol::DEFAULT,
             )
             .unwrap();
-        let (d, v) = (d.to_host(cuda).unwrap(), v.to_host(cuda).unwrap());
+        let (d, v) = (
+            d.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+            v.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
+        );
         assert_eq!(
             structure(&d),
             structure(&host_d),
@@ -1647,7 +1683,7 @@ fn device_factor_plan_publishes_the_host_spaces_at_every_payload() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn all_payloads<R: DeviceRule>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         codomain: [&GradedSpace<R>; 2],
         domain: &GradedSpace<R>,

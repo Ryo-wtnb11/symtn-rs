@@ -65,7 +65,7 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
     for source in [one_tree, many_trees] {
         let adjoint = source.adjoint(engine).unwrap();
         let source = source.axpby(engine, 1.0, &adjoint, 1.0).unwrap();
-        let device = source.to_cuda(cuda).unwrap();
+        let device = source.place(cuda).unwrap();
 
         let before = cuda_transfer_stats();
         let Eigh { d, v } = device
@@ -97,8 +97,8 @@ fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
                 HermitianTol::DEFAULT,
             )
             .unwrap();
-        let d = d.to_host(cuda).unwrap();
-        let v = v.to_host(cuda).unwrap();
+        let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+        let v = v.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         close(engine, &d, &host_d);
         let lhs = source.compose(engine, &v).unwrap();
         let rhs = v.compose(engine, &d).unwrap();

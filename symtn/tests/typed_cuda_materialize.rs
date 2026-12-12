@@ -83,12 +83,12 @@ fn bits<D: Bits>(data: &[D]) -> Vec<[Option<u64>; 2]> {
     data.iter().map(|value| value.parts()).collect()
 }
 
-/// Device `materialize` of `host.to_cuda()` and of its lazy adjoint against
+/// Device `materialize` of `host.place()` and of its lazy adjoint against
 /// the Host results: bit-equal, one fresh payload, no payload upload, no
 /// download.
 fn check<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     host: &TensorMap<R, D>,
     what: &str,
 ) where
@@ -104,7 +104,7 @@ fn check<R, D>(
 {
     assert!(host.subblock_count() >= 2, "{what}: multi-block fixture");
     let host_lazy = host.adjoint(engine).unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     assert!(
         symtn::typed::__network::network_reuse_class(&lazy, false)
@@ -164,7 +164,7 @@ fn check<R, D>(
         );
         assert_eq!(owned.placement(), input.placement(), "{what} {case}");
         assert!(std::ptr::eq(owned.provider(), input.provider()));
-        let back = owned.to_host(cuda).unwrap();
+        let back = owned.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         assert_eq!(
             back.codomain(),
             expected.codomain(),
@@ -183,7 +183,7 @@ fn check<R, D>(
             device
                 .materialize(cuda)
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap()
@@ -197,7 +197,7 @@ fn check<R, D>(
         .unwrap()
         .materialize(cuda)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_eq!(twice.codomain(), host.codomain(), "{what}: adjoint twice");
     assert_eq!(twice.domain(), host.domain(), "{what}: adjoint twice");
@@ -222,7 +222,13 @@ fn check<R, D>(
         )
         .unwrap();
     assert_eq!(
-        bits(device.to_host(cuda).unwrap().dense_data().unwrap()),
+        bits(
+            device
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap()
+        ),
         bits(host.dense_data().unwrap()),
         "{what}: input unchanged"
     );
@@ -239,7 +245,7 @@ fn check<R, D>(
 }
 
 fn fixtures<R, D>(
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     engine: &mut dyn symtn::typed::Engine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
@@ -368,13 +374,13 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
         .unwrap();
     check(engine, cuda, &nan, "U1/c64 NaN");
     let device_adjoint = nan
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .adjoint(cuda)
         .unwrap()
         .materialize(cuda)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert!(device_adjoint
         .dense_data()

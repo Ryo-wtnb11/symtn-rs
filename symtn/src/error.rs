@@ -41,12 +41,11 @@ pub enum Error {
     RuntimeMismatch,
     /// The operands live on different placements (host vs device, different
     /// devices, or different CUDA engines, which are separate allocation
-    /// domains even on one device); transfer explicitly with `to_cuda` /
-    /// `to_host` first.
+    /// domains even on one device); transfer explicitly with `place` first.
     PlacementMismatch,
     /// The operation has no device implementation yet; the message says
     /// which. Device tensors never fall back to host execution silently —
-    /// move the tensor explicitly with `to_host`.
+    /// move the tensor explicitly with `place` on a `CpuEngine`.
     UnsupportedOnDevice(String),
     /// Invalid user input (axes, sectors, spaces); the message says what.
     InvalidArgument(String),

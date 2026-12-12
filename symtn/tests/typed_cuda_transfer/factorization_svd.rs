@@ -45,7 +45,7 @@ where
 /// spectrum), so `u`/`vh` payloads are never compared bit for bit.
 fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, f64>,
     truncation: &Truncation,
 ) where
@@ -66,7 +66,7 @@ fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
         .map(|value| value.to_bits())
         .collect();
     let expected = host_svd_trunc(engine, source, truncation, |value: f64| value);
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
 
     let Svd {
         u: u_device,
@@ -84,9 +84,15 @@ fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
         assert!(runtime.matches(factor.runtime()));
         assert_eq!(factor.placement(), symtn::expert::Placement::Cuda(0));
     }
-    let u = u_device.to_host(cuda).unwrap();
-    let s = s_device.to_host(cuda).unwrap();
-    let vh = vh_device.to_host(cuda).unwrap();
+    let u = u_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let s = s_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vh = vh_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     let found = s.domain()[0]
         .find_truncated(&s.diagview(engine).unwrap(), truncation)
@@ -140,7 +146,7 @@ fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
     );
     assert_eq!(
         source_device
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -280,9 +286,9 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     assert_typed_cuda_svd_matches_host(engine, cuda, &empty);
 
-    let device = rectangular.to_cuda(cuda).unwrap();
+    let device = rectangular.place(cuda).unwrap();
     let source_bits: Vec<_> = device
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -304,12 +310,12 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         let device_result = device
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap();
-        assert_cuda_svd_result(engine, cuda, &rectangular, &expected, device_result);
+        assert_cuda_svd_result(engine, &rectangular, &expected, device_result);
     }
 
     assert_eq!(
         device
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -552,12 +558,12 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
 
     // Repetition and concurrency bear on the device half of the
     // composition, which is `svd_compact`.
-    let device = mixed.to_cuda(cuda).unwrap();
+    let device = mixed.place(cuda).unwrap();
     let expected = device
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap()
         .s
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     let expected_spectrum = expected.diagview(engine).unwrap();
     for _ in 0..2 {
@@ -565,7 +571,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
             .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
             .unwrap()
             .s
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_eq!(actual.diagview(engine).unwrap(), expected_spectrum);
     }
@@ -573,7 +579,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
 
 fn assert_c64_svd_trunc_composition_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, Complex64>,
     truncation: &Truncation,
 ) where
@@ -587,7 +593,7 @@ fn assert_c64_svd_trunc_composition_matches_host<R>(
 {
     let source_data = source.dense_data().unwrap().to_vec();
     let expected = host_svd_trunc(engine, source, truncation, |value: Complex64| value.re);
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
 
     let Svd {
         u: u_device,
@@ -597,9 +603,15 @@ fn assert_c64_svd_trunc_composition_matches_host<R>(
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
     assert_device_factor_handles(source, [&u_device, &s_device, &vh_device]);
-    let u = u_device.to_host(cuda).unwrap();
-    let s = s_device.to_host(cuda).unwrap();
-    let vh = vh_device.to_host(cuda).unwrap();
+    let u = u_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let s = s_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vh = vh_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     let found = s.domain()[0]
         .find_truncated(&s.diagview(engine).unwrap(), truncation)
@@ -646,7 +658,11 @@ fn assert_c64_svd_trunc_composition_matches_host<R>(
         FACTOR_TERMS,
     );
     assert_eq!(
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         source_data
     );
 }

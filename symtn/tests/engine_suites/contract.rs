@@ -240,10 +240,10 @@ on_each_engine! {
         let loops = fz2_tensorkit_loops(
             engine,
             &runtime,
-            |tensor| B::upload(&mut *device.borrow_mut(), &tensor),
+            |tensor| B::upload(&mut device.borrow_mut(), &tensor),
             |_, x, y, spec| x.contract(&mut *device.borrow_mut(), y, spec).unwrap(),
             |engine, tensor| {
-                let host = B::download(&mut *device.borrow_mut(), &tensor);
+                let host = B::download(&mut device.borrow_mut(), &tensor);
                 host.scalar(engine).unwrap()
             },
         );

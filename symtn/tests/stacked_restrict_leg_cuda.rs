@@ -48,7 +48,7 @@ macro_rules! device_restrict {
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
             let members = mixed_members!($engine, $runtime, $a, $dual, $d, count);
-            let device = StackedTensorMap::pack(&members).unwrap().to_cuda($cuda).unwrap();
+            let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
             for (axis, parent) in [$a, $dual, $a, $dual].into_iter().enumerate() {
                 for (choice, selection) in selections(parent).iter().enumerate() {
                     let label = format!(
@@ -75,9 +75,9 @@ macro_rules! device_restrict {
                         .restrict_leg($cuda, &[(axis, selection)])
                         .unwrap();
 
-                    let restricted = restricted.to_host($cuda).unwrap();
-                    let twice = twice.to_host($cuda).unwrap();
-                    let of_selected = of_selected.to_host($cuda).unwrap();
+                    let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+                    let twice = twice.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
+                    let of_selected = of_selected.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
                     for (i, member) in members.iter().enumerate() {
                         let expected = member.restrict_leg($engine, &[(axis, selection)]).unwrap();
                         let actual = restricted.member($engine, i).unwrap();
@@ -118,7 +118,7 @@ macro_rules! device_restrict {
                 let before = cuda_transfer_stats();
                 let restricted = device.restrict_leg($cuda, set).unwrap();
                 assert_eq!(delta(before), ONE_GATHER, "{label}: submissions");
-                let restricted = restricted.to_host($cuda).unwrap();
+                let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
                 for (i, member) in members.iter().enumerate() {
                     let sequential = set.iter().fold(member.clone(), |tensor, &pair| {
                         tensor.restrict_leg($engine, &[pair]).unwrap()
@@ -170,7 +170,7 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
     let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let selection = LegSelection::try_new(&charged, [(q(1), 1..2)]).unwrap();
     let before = cuda_transfer_stats();
@@ -182,7 +182,7 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
     );
     assert_eq!(restricted.len(), 2);
     assert!(restricted
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .member(engine, 1)
         .unwrap()
@@ -204,7 +204,7 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
     assert_eq!(delta(before).2, 0, "blockless chains launch no gather");
     assert_eq!((of_selected.len(), of_restricted.len()), (3, 1));
     for stack in [of_selected, of_restricted] {
-        let host = stack.to_host(cuda).unwrap();
+        let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         assert!(*host.signature() == expected.structure_signature());
         for member in 0..host.len() {
             assert!(host

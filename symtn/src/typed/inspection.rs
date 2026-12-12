@@ -446,7 +446,7 @@ where
     /// MatrixAlgebraKit's `diagview`, and the spectrum reader for a factor that
     /// is diagonal by construction but not stored compactly — an explicitly
     /// materialized compact-SVD `s`, the rectangular `s` of
-    /// [`Self::svd_full`], or a device `s`/`d` brought back with `to_host`.
+    /// [`Self::svd_full`], or a device `s`/`d` brought back with `place`.
     /// A rectangular sector block `m_c x n_c` contributes its leading
     /// `min(m_c, n_c)` diagonal entries; a sector present on only one leg has
     /// no block and no entry ([`GradedSpace::extend_spectrum`] pads such a

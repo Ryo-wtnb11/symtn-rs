@@ -472,6 +472,7 @@ impl symtn_dense::CudaDenseStorage
 pub fn symtn_dense::CudaDenseStorage::capacity(&self) -> usize
 pub fn symtn_dense::CudaDenseStorage::device(&self) -> usize
 pub fn symtn_dense::CudaDenseStorage::download<D: symtn_dense::CudaScalar>(&self, &symtn_dense::CudaDenseContext<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_dense::DenseError>
+pub fn symtn_dense::CudaDenseStorage::download_by_owner<D: symtn_dense::CudaScalar>(&self) -> core::result::Result<alloc::vec::Vec<D>, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseStorage::dtype(&self) -> symtn_dense::DenseDType
 pub fn symtn_dense::CudaDenseStorage::is_empty(&self) -> bool
 pub fn symtn_dense::CudaDenseStorage::len(&self) -> usize

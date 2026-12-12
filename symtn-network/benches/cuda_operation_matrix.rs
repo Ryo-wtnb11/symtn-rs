@@ -53,8 +53,8 @@ mod device {
     use symtn::typed::FusionAlgebraError;
     use symtn::typed::{Complex32, Complex64};
     use symtn::typed::{
-        ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, Engine, GradedSpace,
-        Qr, Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
+        ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, CudaStorage, Eigh, GradedSpace, Qr,
+        Runtime, SpectrumMagnitude, Svd, TensorMap, Truncation,
     };
     use symtn_network::Network;
 
@@ -272,10 +272,10 @@ mod device {
     /// result is handed back rather than dropped inside it, and the completion
     /// barrier runs after the clock stops with its own device traffic recorded
     /// in separate columns.
-    fn measure<T>(
-        engine: &mut dyn Engine,
-        mut operation: impl FnMut(&mut dyn Engine) -> T,
-        mut barrier: impl FnMut(&mut dyn Engine),
+    fn measure<T, G: ?Sized>(
+        engine: &mut G,
+        mut operation: impl FnMut(&mut G) -> T,
+        mut barrier: impl FnMut(&mut G),
     ) -> (T, Sample) {
         let before = cuda_transfer_stats();
         counting_alloc::start();
@@ -432,12 +432,12 @@ mod device {
     /// one operation, and hands back the first call's output together with the
     /// unprinted phase rows. Nothing is validated here: the caller checks the
     /// returned output after both phases have been measured.
-    fn bench<T, E: std::fmt::Display>(
+    fn bench<T, E: std::fmt::Display, G: ?Sized>(
         config: &Config,
-        engine: &mut dyn Engine,
+        engine: &mut G,
         first_phase: &'static str,
-        mut operation: impl FnMut(&mut dyn Engine) -> Result<T, E>,
-        mut barrier: impl FnMut(&mut dyn Engine),
+        mut operation: impl FnMut(&mut G) -> Result<T, E>,
+        mut barrier: impl FnMut(&mut G),
     ) -> Result<(T, [PhaseRow; 2]), String> {
         let (first, cold) = measure(engine, &mut operation, &mut barrier);
         let first = first.map_err(|error| sanitize(&error.to_string()))?;
@@ -655,7 +655,7 @@ mod device {
             .collect();
         let device = host
             .iter()
-            .map(|tensor| tensor.to_cuda(&mut cuda).expect("fixture upload"))
+            .map(|tensor| tensor.place(&mut cuda).expect("fixture upload"))
             .collect();
         let hermitian_host = TensorMap::<R, D>::from_subblock_fn(
             &mut cpu,
@@ -675,7 +675,7 @@ mod device {
         .ok();
         let hermitian_device = hermitian_host
             .as_ref()
-            .and_then(|tensor| tensor.to_cuda(&mut cuda).ok());
+            .and_then(|tensor| tensor.place(&mut cuda).ok());
         (
             Fixture {
                 runtime,
@@ -732,25 +732,25 @@ mod device {
         // transfer roundtrip; the measured operations also run during fixture
         // setup, so their first phase is reported as first_after_setup
         {
-            let (fixture, _cpu, mut cuda) = fixture::<R, D>(config, space, 1);
+            let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
             let source = &fixture.host[0];
             let uploaded = &fixture.device[0];
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = uploaded.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "first_after_setup",
-                |engine: &mut dyn Engine| source.to_cuda(engine),
+                |engine: &mut CudaEngine| source.place(engine),
                 barrier,
             ) {
-                Err(reason) => skip_row(label("to_cuda"), &reason),
+                Err(reason) => skip_row(label("place_cuda"), &reason),
                 Ok((first, rows)) => {
                     let check = verdict(
                         payload_close(
                             first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("roundtrip download")
                                 .dense_data()
                                 .unwrap(),
@@ -759,18 +759,18 @@ mod device {
                         ),
                         "roundtrip_bit_equal",
                     );
-                    print_rows(label("to_cuda"), "cuda", &rows, &check);
-                    print_skip(label("to_cuda"), "host", "no Host counterpart");
+                    print_rows(label("place_cuda"), "cuda", &rows, &check);
+                    print_skip(label("place_cuda"), "host", "no Host counterpart");
                 }
             }
             match bench(
                 config,
                 &mut cuda,
                 "first_after_setup",
-                |engine: &mut dyn Engine| uploaded.to_host(engine),
+                |_: &mut CudaEngine| uploaded.place(&mut cpu),
                 barrier,
             ) {
-                Err(reason) => skip_row(label("to_host"), &reason),
+                Err(reason) => skip_row(label("place_host"), &reason),
                 Ok((first, rows)) => {
                     let check = verdict(
                         payload_close(
@@ -780,8 +780,8 @@ mod device {
                         ),
                         "roundtrip_bit_equal",
                     );
-                    print_rows(label("to_host"), "cuda", &rows, &check);
-                    print_skip(label("to_host"), "host", "no Host counterpart");
+                    print_rows(label("place_host"), "cuda", &rows, &check);
+                    print_skip(label("place_host"), "host", "no Host counterpart");
                 }
             }
         }
@@ -791,14 +791,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 2);
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = lhs_device.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| {
+                |engine: &mut _| {
                     lhs_device.contract(
                         engine,
                         rhs_device,
@@ -818,7 +818,7 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(
                                 lhs.contract(
                                     engine,
@@ -833,13 +833,13 @@ mod device {
                                 .expect("Host contract"),
                             )
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host contract arm");
                     let check = verdict(
                         payload_close(
                             device_first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download")
                                 .dense_data()
                                 .unwrap(),
@@ -860,7 +860,7 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 2);
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = lhs_device.norm(engine, 2.0);
             };
             match lhs_device.adjoint(&mut cuda) {
@@ -871,7 +871,7 @@ mod device {
                         config,
                         &mut cuda,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             lhs_adjoint.contract(
                                 engine,
                                 rhs_device,
@@ -891,7 +891,7 @@ mod device {
                                 config,
                                 &mut cpu,
                                 "cold",
-                                |engine: &mut dyn Engine| {
+                                |engine: &mut _| {
                                     Ok::<_, Never>(
                                         host_adjoint
                                             .contract(
@@ -907,13 +907,13 @@ mod device {
                                             .expect("Host adjoint contract"),
                                     )
                                 },
-                                |_: &mut dyn Engine| {},
+                                |_: &mut _| {},
                             )
                             .expect("Host adjoint contract arm");
                             let check = verdict(
                                 payload_close(
                                     device_first
-                                        .to_host(&mut cuda)
+                                        .place(&mut cpu)
                                         .expect("download")
                                         .dense_data()
                                         .unwrap(),
@@ -945,14 +945,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 2);
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = lhs_device.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| lhs_device.compose(engine, rhs_device),
+                |engine: &mut _| lhs_device.compose(engine, rhs_device),
                 barrier,
             ) {
                 Err(reason) => skip_row(label("compose"), &reason),
@@ -961,16 +961,16 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(lhs.compose(engine, rhs).expect("Host compose"))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host compose arm");
                     let check = verdict(
                         payload_close(
                             device_first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download")
                                 .dense_data()
                                 .unwrap(),
@@ -993,14 +993,14 @@ mod device {
                 let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
                 let host_source = &fixture.host[0];
                 let device_source = &fixture.device[0];
-                let barrier = |engine: &mut dyn Engine| {
+                let barrier = |engine: &mut _| {
                     let _ = device_source.norm(engine, 2.0);
                 };
                 match bench(
                     config,
                     &mut cuda,
                     "cold",
-                    |engine: &mut dyn Engine| {
+                    |engine: &mut _| {
                         let ($t, $e) = (device_source, engine);
                         $call
                     },
@@ -1012,7 +1012,7 @@ mod device {
                             config,
                             &mut cpu,
                             "cold",
-                            |engine: &mut dyn Engine| {
+                            |engine: &mut _| {
                                 Ok::<_, Never>(
                                     {
                                         let ($t, $e) = (host_source, engine);
@@ -1021,13 +1021,13 @@ mod device {
                                     .expect("Host transform"),
                                 )
                             },
-                            |_: &mut dyn Engine| {},
+                            |_: &mut _| {},
                         )
                         .expect("Host transform arm");
                         let check = verdict(
                             payload_close(
                                 device_first
-                                    .to_host(&mut cuda)
+                                    .place(&mut cpu)
                                     .expect("download")
                                     .dense_data()
                                     .unwrap(),
@@ -1052,14 +1052,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
             let source = &fixture.host[0];
             let source_device = &fixture.device[0];
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = source_device.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| source_device.scale(engine, factor),
+                |engine: &mut _| source_device.scale(engine, factor),
                 barrier,
             ) {
                 Err(reason) => skip_row(label("scale"), &reason),
@@ -1068,16 +1068,14 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
-                            Ok::<_, Never>(source.scale(engine, factor).unwrap())
-                        },
-                        |_: &mut dyn Engine| {},
+                        |engine: &mut _| Ok::<_, Never>(source.scale(engine, factor).unwrap()),
+                        |_: &mut _| {},
                     )
                     .expect("Host scale arm");
                     let check = verdict(
                         payload_close(
                             device_first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download")
                                 .dense_data()
                                 .unwrap(),
@@ -1097,14 +1095,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 2);
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = lhs_device.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| lhs_device.axpby(engine, alpha, rhs_device, beta),
+                |engine: &mut _| lhs_device.axpby(engine, alpha, rhs_device, beta),
                 barrier,
             ) {
                 Err(reason) => skip_row(label("add_owned"), &reason),
@@ -1113,16 +1111,16 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(lhs.axpby(engine, alpha, rhs, beta).expect("Host add"))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host add arm");
                     let check = verdict(
                         payload_close(
                             device_first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download")
                                 .dense_data()
                                 .unwrap(),
@@ -1142,7 +1140,7 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 2);
             let (lhs, rhs) = (&fixture.host[0], &fixture.host[1]);
             let (lhs_device, rhs_device) = (&fixture.device[0], &fixture.device[1]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = lhs_device.norm(engine, 2.0);
             };
             match (lhs_device.adjoint(&mut cuda), rhs_device.adjoint(&mut cuda)) {
@@ -1156,9 +1154,7 @@ mod device {
                         config,
                         &mut cuda,
                         "cold",
-                        |engine: &mut dyn Engine| {
-                            lhs_adjoint.axpby(engine, alpha, &rhs_adjoint, beta)
-                        },
+                        |engine: &mut _| lhs_adjoint.axpby(engine, alpha, &rhs_adjoint, beta),
                         barrier,
                     ) {
                         Err(reason) => skip_row(label("add_lazy_fold"), &reason),
@@ -1167,20 +1163,20 @@ mod device {
                                 config,
                                 &mut cpu,
                                 "cold",
-                                |engine: &mut dyn Engine| {
+                                |engine: &mut _| {
                                     Ok::<_, Never>(
                                         host_lhs
                                             .axpby(engine, alpha, &host_rhs, beta)
                                             .expect("Host lazy add"),
                                     )
                                 },
-                                |_: &mut dyn Engine| {},
+                                |_: &mut _| {},
                             )
                             .expect("Host lazy add arm");
                             let check = verdict(
                                 payload_close(
                                     device_first
-                                        .to_host(&mut cuda)
+                                        .place(&mut cpu)
                                         .expect("download")
                                         .materialize(&mut cpu)
                                         .expect("materialize")
@@ -1212,8 +1208,8 @@ mod device {
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| source_device.norm(engine, 2.0),
-                |_: &mut dyn Engine| {},
+                |engine: &mut _| source_device.norm(engine, 2.0),
+                |_: &mut _| {},
             ) {
                 Err(reason) => skip_row(label("norm"), &reason),
                 Ok((device_first, device_rows)) => {
@@ -1221,10 +1217,10 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(source.norm(engine, 2.0).expect("Host norm"))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host norm arm");
                     let check = verdict(
@@ -1246,8 +1242,8 @@ mod device {
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| lhs_device.inner(engine, rhs_device),
-                |_: &mut dyn Engine| {},
+                |engine: &mut _| lhs_device.inner(engine, rhs_device),
+                |_: &mut _| {},
             ) {
                 Err(reason) => skip_row(label("inner"), &reason),
                 Ok((device_first, device_rows)) => {
@@ -1255,10 +1251,10 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(lhs.inner(engine, rhs).expect("Host inner"))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host inner arm");
                     let check = verdict(
@@ -1277,14 +1273,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
             let source = &fixture.host[0];
             let source_device = &fixture.device[0];
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = source_device.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| source_device.svd_compact(engine, &[0], &[1]),
+                |engine: &mut _| source_device.svd_compact(engine, &[0], &[1]),
                 barrier,
             ) {
                 Err(reason) => skip_row(label("svd_compact"), &reason),
@@ -1293,21 +1289,21 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(
                                 source
                                     .svd_compact(engine, &[0], &[1])
                                     .expect("Host svd_compact"),
                             )
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host svd_compact arm");
                     let rebuilt = u
                         .compose(&mut cuda, &s)
                         .and_then(|left| left.compose(&mut cuda, &vh))
                         .expect("device SVD reconstruction")
-                        .to_host(&mut cuda)
+                        .place(&mut cpu)
                         .expect("download");
                     let check = verdict(
                         payload_close(
@@ -1333,17 +1329,17 @@ mod device {
             let source = &fixture.host[0];
             let source_device = &fixture.device[0];
             let truncation = Truncation::rank(degeneracy.max(1));
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = source_device.norm(engine, 2.0);
             };
-            let composed = |engine: &mut dyn Engine| -> Result<_, String> {
+            let composed = |engine: &mut _| -> Result<_, String> {
                 let Svd { u, s, vh } = source_device
                     .svd_compact(engine, &[0], &[1])
                     .map_err(|e| e.to_string())?;
                 let (u, s, vh) = (
-                    u.to_host(engine).map_err(|e| e.to_string())?,
-                    s.to_host(engine).map_err(|e| e.to_string())?,
-                    vh.to_host(engine).map_err(|e| e.to_string())?,
+                    u.place(&mut cpu).map_err(|e| e.to_string())?,
+                    s.place(&mut cpu).map_err(|e| e.to_string())?,
+                    vh.place(&mut cpu).map_err(|e| e.to_string())?,
                 );
                 let found = s.domain()[0]
                     .find_truncated(
@@ -1369,7 +1365,7 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             let Svd { u, s, vh } = source
                                 .svd_compact(engine, &[0], &[1])
                                 .expect("Host svd_compact");
@@ -1393,7 +1389,7 @@ mod device {
                                 found.error,
                             ))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host truncated SVD arm");
                     let kept = device_first.1.diagview(&mut cpu).expect("kept spectrum");
@@ -1427,14 +1423,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
             match (&fixture.hermitian_host, &fixture.hermitian_device) {
                 (Some(source), Some(source_device)) => {
-                    let barrier = |engine: &mut dyn Engine| {
+                    let barrier = |engine: &mut _| {
                         let _ = source_device.norm(engine, 2.0);
                     };
                     match bench(
                         config,
                         &mut cuda,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             source_device.eigh_full(
                                 engine,
                                 &[0],
@@ -1450,7 +1446,7 @@ mod device {
                                 config,
                                 &mut cpu,
                                 "cold",
-                                |engine: &mut dyn Engine| {
+                                |engine: &mut _| {
                                     Ok::<_, Never>(
                                         source
                                             .eigh_full(
@@ -1462,7 +1458,7 @@ mod device {
                                             .expect("Host eigh_full"),
                                     )
                                 },
-                                |_: &mut dyn Engine| {},
+                                |_: &mut _| {},
                             )
                             .expect("Host eigh_full arm");
                             let rebuilt = v
@@ -1472,7 +1468,7 @@ mod device {
                                         .and_then(|adjoint| left.compose(&mut cuda, &adjoint))
                                 })
                                 .expect("device EIGH reconstruction")
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download");
                             let check = verdict(
                                 payload_close(
@@ -1504,14 +1500,14 @@ mod device {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 3);
             let (a, b, c) = (&fixture.host[0], &fixture.host[1], &fixture.host[2]);
             let (ad, bd, cd) = (&fixture.device[0], &fixture.device[1], &fixture.device[2]);
-            let barrier = |engine: &mut dyn Engine| {
+            let barrier = |engine: &mut _| {
                 let _ = ad.norm(engine, 2.0);
             };
             match bench(
                 config,
                 &mut cuda,
                 "cold",
-                |engine: &mut dyn Engine| chain.contract(engine, &[ad, bd, cd]),
+                |engine: &mut _| chain.contract(engine, &[ad, bd, cd]),
                 barrier,
             ) {
                 Err(reason) => skip_row(label("network_chain3"), &reason),
@@ -1520,16 +1516,16 @@ mod device {
                         config,
                         &mut cpu,
                         "cold",
-                        |engine: &mut dyn Engine| {
+                        |engine: &mut _| {
                             Ok::<_, Never>(chain.contract(engine, &[a, b, c]).expect("Host chain"))
                         },
-                        |_: &mut dyn Engine| {},
+                        |_: &mut _| {},
                     )
                     .expect("Host chain arm");
                     let check = verdict(
                         payload_close(
                             device_first
-                                .to_host(&mut cuda)
+                                .place(&mut cpu)
                                 .expect("download")
                                 .dense_data()
                                 .unwrap(),
@@ -1579,14 +1575,14 @@ mod device {
         let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
         let source = &fixture.host[0];
         let source_device = &fixture.device[0];
-        let barrier = |engine: &mut dyn Engine| {
+        let barrier = |engine: &mut _| {
             let _ = source_device.norm(engine, 2.0);
         };
         match bench(
             config,
             &mut cuda,
             "cold",
-            |engine: &mut dyn Engine| source_device.qr_compact(engine, &[0], &[1]),
+            |engine: &mut _| source_device.qr_compact(engine, &[0], &[1]),
             barrier,
         ) {
             Err(reason) => skip_row(labels, &reason),
@@ -1595,20 +1591,20 @@ mod device {
                     config,
                     &mut cpu,
                     "cold",
-                    |engine: &mut dyn Engine| {
+                    |engine: &mut _| {
                         Ok::<_, Never>(
                             source
                                 .qr_compact(engine, &[0], &[1])
                                 .expect("Host qr_compact"),
                         )
                     },
-                    |_: &mut dyn Engine| {},
+                    |_: &mut _| {},
                 )
                 .expect("Host qr_compact arm");
                 let rebuilt = q
                     .compose(&mut cuda, &r)
                     .expect("device QR reconstruction")
-                    .to_host(&mut cuda)
+                    .place(&mut cpu)
                     .expect("download");
                 let check = verdict(
                     payload_close(

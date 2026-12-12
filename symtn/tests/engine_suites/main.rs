@@ -6,23 +6,29 @@
 
 use symtn::typed::{Engine, TensorMap};
 
-/// The Host engine: upload and download are the identity.
+/// The Host engine: upload and download place a Host tensor where it is.
 struct Host;
 
 impl Host {
     fn engine() -> symtn::typed::CpuEngine {
         symtn::typed::CpuEngine::serial()
     }
-    fn upload<R, D>(_: &mut dyn Engine, tensor: &TensorMap<R, D>) -> TensorMap<R, D> {
-        tensor.clone()
+    fn upload<R, D: Clone + 'static>(
+        engine: &mut symtn::typed::CpuEngine,
+        tensor: &TensorMap<R, D>,
+    ) -> TensorMap<R, D> {
+        tensor.place(engine).unwrap()
     }
-    fn download<R, D>(_: &mut dyn Engine, tensor: &TensorMap<R, D>) -> TensorMap<R, D> {
-        tensor.clone()
+    fn download<R, D: Clone + 'static>(
+        engine: &mut symtn::typed::CpuEngine,
+        tensor: &TensorMap<R, D>,
+    ) -> TensorMap<R, D> {
+        tensor.place(engine).unwrap()
     }
 }
 
-/// The CUDA engine on device 0: operands are uploaded and results
-/// downloaded through the engine that owns them.
+/// The CUDA engine on device 0: operands are uploaded into it and results
+/// downloaded by the CUDA runtime that owns them.
 #[cfg(feature = "cuda")]
 struct Cuda;
 
@@ -32,16 +38,18 @@ impl Cuda {
         crate::common::cuda_engine()
     }
     fn upload<R, D: symtn::typed::CudaPayload>(
-        engine: &mut dyn Engine,
+        engine: &mut symtn::typed::CudaEngine,
         tensor: &TensorMap<R, D>,
     ) -> TensorMap<R, D, symtn::typed::CudaStorage<D>> {
-        tensor.to_cuda(engine).unwrap()
+        tensor.place(engine).unwrap()
     }
     fn download<R, D: symtn::typed::CudaPayload>(
-        engine: &mut dyn Engine,
+        _: &mut symtn::typed::CudaEngine,
         tensor: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
     ) -> TensorMap<R, D> {
-        tensor.to_host(engine).unwrap()
+        tensor
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
     }
 }
 
