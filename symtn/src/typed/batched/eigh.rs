@@ -44,8 +44,8 @@ pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
 ///   cuSOLVER requirement under *Supported scope*). Before the gather,
 ///   each sector's eigenvectors of all members take eager's gauge (the
 ///   first largest-magnitude entry of each eigenvector real and
-///   non-negative) by one device op set per sector, plus one upload of
-///   `max n` `i64` row weights per call. With `B > 1` the batched
+///   non-negative) by one gauge kernel launch per sector, with no
+///   upload. With `B > 1` the batched
 ///   solver may differ from the eager one in the last ULPs, so results are
 ///   deterministic for a fixed `B` but not bit-stable across `B`. At `B = 1`
 ///   the solver, gauge and host code are the eager ones.
@@ -1019,14 +1019,7 @@ where
             )
             .map_err(dense_err)?;
         }
-        let weights = routes
-            .iter()
-            .map(|route| route.rank())
-            .max()
-            .map(|rows| symtn_dense::CudaGaugeWeights::upload(cuda, rows))
-            .transpose()
-            .map_err(dense_err)?;
-        for ((((route, raw_vectors), &offset), copies), (target, target_rows)) in routes
+        for ((((route, mut gauged), &offset), copies), (target, target_rows)) in routes
             .iter()
             .zip(vectors)
             .zip(&device.spectrum_offsets)
@@ -1040,15 +1033,9 @@ where
                         .copied()
                 })
                 .collect();
-            let weights = weights
-                .as_ref()
-                .ok_or_else(|| internal_layout_error("an eigh route has no gauge weights"))?;
             // Eager's gauge, on every member's columns at once: the
             // `[n, n, B]` buffer is one stacked factor.
-            let gauged = symtn_dense::cuda_column_gauge_phases::<D>(cuda, &raw_vectors, weights)
-                .and_then(|phases| phases.scale_left::<D>(cuda, &raw_vectors))
-                .map_err(dense_err)?;
-            drop(raw_vectors);
+            symtn_dense::cuda_column_gauge::<D>(cuda, &mut gauged, None).map_err(dense_err)?;
             symtn_dense::cuda_gather_columns_batched_into::<D>(
                 cuda,
                 &mut v.storage.0,

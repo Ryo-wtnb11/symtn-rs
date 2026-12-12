@@ -232,9 +232,9 @@ use symtn_core::{
 use symtn_core::{HostReadableStorage, Placement, TensorStorage};
 #[cfg(feature = "cuda")]
 use symtn_dense::{
-    cuda_column_gauge_phases, cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_into,
+    cuda_column_gauge, cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_into,
     cuda_hermitian_regions as dense_cuda_hermitian_regions, cuda_qr_region as dense_cuda_qr_region,
-    cuda_svd_region as dense_cuda_svd_region, CudaDenseContext, CudaDenseStorage, CudaGaugeWeights,
+    cuda_svd_region as dense_cuda_svd_region, CudaDenseContext, CudaDenseStorage,
 };
 use symtn_operations::scale_value;
 #[cfg(feature = "cuda")]

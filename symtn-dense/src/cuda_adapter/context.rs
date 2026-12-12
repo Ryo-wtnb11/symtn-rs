@@ -443,17 +443,20 @@ impl<'e> CudaDenseContext<'e> {
     /// `Complex32` scalar operands, both of which are lazy per dtype.
     ///
     /// symtn's own kernels, the move kernel (the tree-transform replay,
-    /// [`cuda_move_launch`]) and the grouped GEMM (the contraction core step,
-    /// [`cuda_grouped_gemm_launch`]), are compiled with NVRTC once per process
-    /// and device architecture and loaded once per engine; the warm-up does
-    /// both, so the first transform or contraction does not. That adds no
-    /// transfer and no counter delta: the modules live in the engine's
-    /// vendor-resource store, not in device buffers.
+    /// [`cuda_move_launch`]), the grouped GEMM (the contraction core step,
+    /// [`cuda_grouped_gemm_launch`]) and the column gauge of the device
+    /// factorizations ([`cuda_column_gauge`]), are compiled with NVRTC once per
+    /// process and device architecture and loaded once per engine; the
+    /// warm-up does both, so the first transform, contraction or
+    /// factorization does not. That adds no transfer and no counter delta:
+    /// the modules live in the engine's vendor-resource store, not in device
+    /// buffers.
     ///
     /// Every device buffer created here is dropped before returning.
     pub fn warm_up(&mut self) -> Result<(), DenseError> {
         super::nvrtc_module::ensure_loaded::<super::move_kernel::MoveKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::grouped_gemm::GroupedGemmKernel>(self)?;
+        super::nvrtc_module::ensure_loaded::<super::factor_gauge::GaugeKernel>(self)?;
         // symtn's cuBLAS handle (library load and creation), through the
         // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;

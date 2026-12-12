@@ -817,7 +817,13 @@ fn assert_first_pivot_real_nonnegative(what: &str, column: &[Complex64], toleran
     let pivot = column
         .iter()
         .copied()
-        .reduce(|best, x| if best.norm() < x.norm() { x } else { best })
+        .reduce(|best, x| {
+            if best.norm_sqr() < x.norm_sqr() {
+                x
+            } else {
+                best
+            }
+        })
         .unwrap();
     assert!(
         pivot.im.abs() <= tolerance && pivot.re >= 0.0,
@@ -1038,7 +1044,7 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
     // exact, so these magnitudes are cuSOLVER's. No column or `vh` row may
     // be zeroed (a tie-break that summed tied entries would do that).
     // The exact-tie contract (first row wins) is pinned on hand-built
-    // factors in `symtn-dense/tests/cuda_column_gauge.rs`.
+    // factors in `symtn-dense/src/cuda_adapter/factor_gauge/tests.rs`.
     let runtime = Runtime::new();
     let leg =
         GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)]).unwrap();
@@ -1100,10 +1106,9 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_download() {
-    // What: the rustdoc's cost of the gauge. Per nonempty route, 13 ops for
-    // the phases, 2 per side (broadcast, mul), and 1 conj for a complex
-    // left side. Per call, one gauge-weight upload (no per-route identity
-    // selectors); nothing is downloaded.
+    // What: the rustdoc's cost of the gauge. One launch per nonempty route
+    // for `u` and `vh` together; nothing is uploaded (no per-route identity
+    // selectors, no gauge operands) or downloaded.
     let runtime = Runtime::new();
     let leg = GradedSpace::try_new(
         Arc::new(U1FusionRule),
@@ -1126,19 +1131,8 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
             TensorMap::<U1FusionRule, D>::rand_with_seed(cpu, runtime, [leg, leg], [leg], seed)
                 .unwrap();
         let device = host.to_cuda(cuda).unwrap();
-        let regions = sector_regions(
-            host.logical_space().space().structure(),
-            host.logical_space().space().nout(),
-        )
-        .unwrap();
         let plan = device.compact_factor_plan().unwrap();
-        let max_rows = executed_routes(&plan)
-            .map(|(route, _, _)| regions[route.source_region()].rows())
-            .max()
-            .unwrap();
-        let expected_ops: u64 = executed_routes(&plan)
-            .map(|_| 13 + 2 + 2 + u64::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX))
-            .sum();
+        let expected_ops = executed_routes(&plan).count() as u64;
         let recording = probe::record();
         let before = symtn_dense::cuda_transfer_stats();
         device
@@ -1150,13 +1144,9 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         assert_eq!(after.gauge_ops - before.gauge_ops, expected_ops);
         // The finite-input scan's one scalar; nothing else.
         assert_eq!(after.d2h_calls - before.d2h_calls, 1);
-        // The factors are zeroed on the device; the gauge weights are the
-        // only upload.
-        assert_eq!(after.h2d_calls - before.h2d_calls, 1);
-        assert_eq!(
-            after.h2d_bytes - before.h2d_bytes,
-            (max_rows * std::mem::size_of::<i64>()) as u64
-        );
+        // The factors are zeroed on the device and the gauge takes its
+        // operands by value.
+        assert_eq!(after.h2d_calls - before.h2d_calls, 0);
     }
     check::<f64>(&runtime, &leg, 31);
     check::<Complex64>(&runtime, &leg, 32);
@@ -1401,9 +1391,8 @@ fn typed_cuda_eigh_follows_the_host_gauge_with_and_without_degenerate_spectra() 
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
-    // What: the rustdoc's cost of the eigenvector gauge: per nonempty
-    // route, 13 ops for the phases, 2 for the scaling and 1 conj for a
-    // complex payload.
+    // What: the rustdoc's cost of the eigenvector gauge: one launch per
+    // nonempty route.
     let runtime = Runtime::new();
     let leg = GradedSpace::try_new(
         Arc::new(U1FusionRule),
@@ -1421,9 +1410,7 @@ fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
             .to_cuda(cuda)
             .unwrap();
         let plan = device.compact_factor_plan().unwrap();
-        let expected_ops: u64 = executed_routes(&plan)
-            .map(|_| 13 + 2 + u64::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX))
-            .sum();
+        let expected_ops = executed_routes(&plan).count() as u64;
         let before = symtn_dense::cuda_transfer_stats();
         device
             .eigh_full(

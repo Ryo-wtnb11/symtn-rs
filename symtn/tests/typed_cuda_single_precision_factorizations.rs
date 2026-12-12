@@ -1328,14 +1328,11 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
                 .unwrap(),
         );
         let after = cuda_transfer_stats();
-        // The SVD's and the EIGH's gauges each upload one `i64` weight per
-        // row of their largest route (3 rows for this leg): the uploads
-        // whose bytes do not scale with the payload, so they are taken out
-        // before halving.
-        let gauge_weight_bytes = (2 * 3 * std::mem::size_of::<i64>()) as u64;
+        // Every upload is payload-typed (the gauges upload nothing), so all
+        // H2D bytes halve with the element size.
         (
             after.h2d_calls - before.h2d_calls,
-            after.h2d_bytes - before.h2d_bytes - gauge_weight_bytes,
+            after.h2d_bytes - before.h2d_bytes,
             after.d2h_calls - before.d2h_calls,
             after.d2h_bytes - before.d2h_bytes,
             after.device_allocs - before.device_allocs,

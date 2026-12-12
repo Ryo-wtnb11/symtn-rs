@@ -591,17 +591,24 @@ fn unit_phase<T: GaugeScalar>(value: Complex64, norm_sqr: f64) -> Option<T> {
 /// (`column -> column conj(phase)`) and returns `phase`, or `None` when it
 /// already is.
 fn gauge_left_column<T: GaugeScalar>(column: &mut [T]) -> Option<T> {
-    let mut best = Complex64::new(0.0, 0.0);
+    let best = column[first_largest(column)?].widen();
+    let phase = unit_phase::<T>(best, best.norm_sqr())?;
+    scale(column, phase.conj());
+    Some(phase)
+}
+
+/// The row of the first entry of largest widened `norm_sqr` in `column` (a
+/// later entry must be strictly larger to replace it), or `None` when every
+/// entry's `norm_sqr` is zero or NaN: a NaN entry is never chosen.
+pub(crate) fn first_largest<T: GaugeScalar>(column: &[T]) -> Option<usize> {
+    let mut best = None;
     let mut best_norm_sqr = 0.0;
-    for value in column.iter() {
-        let value = value.widen();
-        let norm_sqr = value.norm_sqr();
+    for (row, value) in column.iter().enumerate() {
+        let norm_sqr = value.widen().norm_sqr();
         if best_norm_sqr < norm_sqr {
-            best = value;
+            best = Some(row);
             best_norm_sqr = norm_sqr;
         }
     }
-    let phase = unit_phase::<T>(best, best_norm_sqr)?;
-    scale(column, phase.conj());
-    Some(phase)
+    best
 }

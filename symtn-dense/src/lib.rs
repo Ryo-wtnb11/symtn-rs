@@ -124,8 +124,7 @@ pub use cuda_adapter::{
 };
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
-    cuda_column_gauge_phases, cuda_copy_spectrum_into, cuda_download_spectra, CudaColumnPhases,
-    CudaGaugeWeights, CudaSpectrum,
+    cuda_column_gauge, cuda_copy_spectrum_into, cuda_download_spectra, CudaSpectrum,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
