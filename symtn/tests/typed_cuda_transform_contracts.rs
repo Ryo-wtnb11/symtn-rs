@@ -101,7 +101,7 @@ fn device_transform_short_circuits_do_no_device_work() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let device = fixture(engine, &runtime).to_cuda(cuda).unwrap();
+    let device = fixture(engine, &runtime).place(cuda).unwrap();
     let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
 
     let (results, counters) = delta(|| {
@@ -121,7 +121,11 @@ fn device_transform_short_circuits_do_no_device_work() {
     );
     for result in results {
         assert_eq!(
-            result.to_host(cuda).unwrap().dense_data().unwrap(),
+            result
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             expected
         );
     }
@@ -136,11 +140,15 @@ fn device_transform_short_circuits_do_no_device_work() {
         .unwrap();
     let rank_zero = endomorphism.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(rank_zero.rank(), 0);
-    let device_zero = rank_zero.to_cuda(cuda).unwrap();
+    let device_zero = rank_zero.place(cuda).unwrap();
     let (transposed, counters) = delta(|| full_transpose!(cuda, device_zero).unwrap());
     assert_eq!(counters, CudaTransferStats::default(), "{counters:?}");
     assert_eq!(
-        transposed.to_host(cuda).unwrap().dense_data().unwrap(),
+        transposed
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         rank_zero.dense_data().unwrap()
     );
 }
@@ -152,7 +160,7 @@ fn device_transform_rejections_happen_before_any_device_work() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let device = fixture(engine, &runtime).to_cuda(cuda).unwrap();
+    let device = fixture(engine, &runtime).place(cuda).unwrap();
     // Warm the structures first, so a rejection cannot be confused with the
     // cold-path uploads of a neighbouring call.
     let _ = device.permute(cuda, &[2, 0], &[1, 3]).unwrap();
@@ -216,17 +224,14 @@ fn device_transform_rejections_happen_before_any_device_work() {
 
 /// A device payload as raw bits, so a NaN-poisoned destination compares equal
 /// to itself.
-fn payload_bits<R>(
-    cuda: &mut dyn symtn::typed::Engine,
-    tensor: &TensorMap<R, f64, symtn::typed::CudaStorage>,
-) -> Vec<u64>
+fn payload_bits<R>(tensor: &TensorMap<R, f64, symtn::typed::CudaStorage>) -> Vec<u64>
 where
     R: symtn::sector::MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn::sector::CheckedFusionAlgebra
         + symtn::sector::SectorCodec,
 {
     tensor
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -249,16 +254,16 @@ fn device_into_admits_the_exact_layout_on_the_shared_runtime_store() {
     let runtime = Runtime::new();
     let host = fixture(engine, &runtime);
     let expected = host.permute(engine, &[2, 0], &[1, 3]).unwrap();
-    let source = host.to_cuda(cuda).unwrap();
+    let source = host.place(cuda).unwrap();
 
     symtn::cache::clear();
-    let mut first = expected.to_cuda(cuda).unwrap();
+    let mut first = expected.place(cuda).unwrap();
     source
         .permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut first))
         .unwrap();
     let cold = completed_transformers();
 
-    let mut second = expected.to_cuda(cuda).unwrap();
+    let mut second = expected.place(cuda).unwrap();
     source
         .permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut second))
         .unwrap();
@@ -273,16 +278,21 @@ fn device_into_admits_the_exact_layout_on_the_shared_runtime_store() {
         "the second call must take the admitted path: {cold:?} -> {warm:?}"
     );
     assert_eq!(
-        first.to_host(cuda).unwrap().dense_data().unwrap(),
-        second.to_host(cuda).unwrap().dense_data().unwrap()
+        first
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+        second
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
     );
 
     // Admission is keyed on the layout pair, so a destination that is *not*
     // this operation's result still misses the lookup and is still rejected.
-    let mut wrong = full_transpose!(engine, host)
-        .unwrap()
-        .to_cuda(cuda)
-        .unwrap();
+    let mut wrong = full_transpose!(engine, host).unwrap().place(cuda).unwrap();
     let error = source
         .permute_into(cuda, &[2, 0], &[1, 3], Dest::overwrite(&mut wrong))
         .unwrap_err();
@@ -302,12 +312,12 @@ fn device_into_rejections_happen_before_any_device_work() {
     let runtime = Runtime::new();
     let host = fixture(engine, &runtime);
     let expected = host.permute(engine, &[2, 0], &[1, 3]).unwrap();
-    let source = host.to_cuda(cuda).unwrap();
+    let source = host.place(cuda).unwrap();
     // Fresh, uniquely owned destinations on demand: a `clone()` would share
     // the payload `Arc` and trip the unique-ownership check instead.
     let host_destination =
         |engine: &mut dyn symtn::typed::Engine| host.permute(engine, &[2, 0], &[1, 3]).unwrap();
-    let device_destination = |cuda: &mut dyn symtn::typed::Engine| expected.to_cuda(cuda).unwrap();
+    let device_destination = |cuda: &mut symtn::typed::CudaEngine| expected.place(cuda).unwrap();
 
     // Warm the structure first, so a rejection cannot be confused with the
     // cold-path uploads of a neighbouring call.
@@ -326,7 +336,7 @@ fn device_into_rejections_happen_before_any_device_work() {
             let expected = $host_call.unwrap_err();
             // Bitwise: the poisoned destinations are NaN, which is not equal
             // to itself.
-            let before = payload_bits(cuda, &$witness);
+            let before = payload_bits(&$witness);
             let (error, counters) = delta(|| $device_call.unwrap_err());
             assert_eq!(error, expected, "{}", $what);
             assert_eq!(
@@ -336,7 +346,7 @@ fn device_into_rejections_happen_before_any_device_work() {
                 $what
             );
             assert_eq!(
-                payload_bits(cuda, &$witness),
+                payload_bits(&$witness),
                 before,
                 "{}: the caller's destination must be untouched",
                 $what
@@ -363,14 +373,14 @@ fn device_into_rejections_happen_before_any_device_work() {
     let zn_fill = |_: &_, indices: &[usize]| indices.iter().map(|&i| i as f64 + 1.0).sum::<f64>();
     let z2_host =
         TensorMap::from_subblock_fn(engine, &runtime, [&z2_leg], [&z2_leg], zn_fill).unwrap();
-    let z2_source = z2_host.to_cuda(cuda).unwrap();
+    let z2_source = z2_host.place(cuda).unwrap();
 
     // 1. Runtime mismatch wins over a rule mismatch: a Z3 destination on
     //    another Runtime.
     let other = Runtime::new();
     let mut host_foreign =
         TensorMap::from_subblock_fn(engine, &other, [&z3_leg], [&z3_leg], |_, _| f64::NAN).unwrap();
-    let mut foreign = host_foreign.to_cuda(cuda).unwrap();
+    let mut foreign = host_foreign.place(cuda).unwrap();
     {
         let witness = foreign.clone();
         let error = rejects_like_host!(
@@ -386,7 +396,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     let mut host_z3 =
         TensorMap::from_subblock_fn(engine, &runtime, [&z3_leg], [&z3_leg], |_, _| f64::NAN)
             .unwrap();
-    let mut z3_destination = host_z3.to_cuda(cuda).unwrap();
+    let mut z3_destination = host_z3.place(cuda).unwrap();
     let lazy_source = source.adjoint(cuda).unwrap();
     let host_lazy_source = host.adjoint(engine).unwrap();
     let z2_lazy_source = z2_source.adjoint(cuda).unwrap();
@@ -493,10 +503,7 @@ fn device_into_rejections_happen_before_any_device_work() {
 
     // 6. A destination on the wrong space, held shared: the space check
     //    precedes the unique-ownership check.
-    let mut wrong_space = full_transpose!(engine, host)
-        .unwrap()
-        .to_cuda(cuda)
-        .unwrap();
+    let mut wrong_space = full_transpose!(engine, host).unwrap().place(cuda).unwrap();
     let wrong_space_handle = wrong_space.clone();
     let mut host_wrong_space = full_transpose!(engine, host).unwrap();
     let host_wrong_space_handle = host_wrong_space.clone();
@@ -562,7 +569,7 @@ fn device_into_rejections_happen_before_any_device_work() {
     let v = u1_leg_2_1_2();
     let mut host_rank_three =
         TensorMap::from_subblock_fn(engine, &runtime, [&v, &v], [&v], |_, _| f64::NAN).unwrap();
-    let mut rank_three = host_rank_three.to_cuda(cuda).unwrap();
+    let mut rank_three = host_rank_three.place(cuda).unwrap();
     {
         let witness = rank_three.clone();
         let error = rejects_like_host!(
@@ -610,9 +617,9 @@ fn device_twist_short_circuits_do_no_device_work() {
     let cuda = &mut crate::common::cuda_engine();
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
-    let bosonic = fixture(engine, &runtime).to_cuda(cuda).unwrap();
+    let bosonic = fixture(engine, &runtime).place(cuda).unwrap();
     let fermionic_host = fermionic_fixture(engine, &runtime);
-    let fermionic = fermionic_host.to_cuda(cuda).unwrap();
+    let fermionic = fermionic_host.place(cuda).unwrap();
     let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
 
     let (results, counters) = delta(|| {
@@ -631,7 +638,11 @@ fn device_twist_short_circuits_do_no_device_work() {
     );
     for result in results {
         assert_eq!(
-            result.to_host(cuda).unwrap().dense_data().unwrap(),
+            result
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             expected
         );
     }
@@ -653,7 +664,11 @@ fn device_twist_short_circuits_do_no_device_work() {
         "one submission per block, as for any other twist: {counters:?}"
     );
     assert_eq!(
-        all_legs.to_host(cuda).unwrap().dense_data().unwrap(),
+        all_legs
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         fermionic_host.dense_data().unwrap()
     );
 }
@@ -666,7 +681,7 @@ fn device_twist_rejections_happen_before_any_device_work() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let host = fermionic_fixture(engine, &runtime);
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     // Warm the shared coefficient operand first, so a rejection cannot be
     // confused with a cold-path upload.
     let _ = device.twist(cuda, &[0, 3], Direction::Forward).unwrap();

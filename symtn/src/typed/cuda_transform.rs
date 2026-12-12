@@ -146,7 +146,7 @@ where
 }
 
 /// The dense device payload of an owned transform input. Device tensors hold
-/// no compact data — `to_cuda` densifies and every device kernel outputs
+/// no compact data — `place` densifies and every device kernel outputs
 /// dense — and a lazy adjoint is lowered onto its parent before staging.
 fn cuda_transform_source<D: CudaPayload>(
     data: Option<&TypedData<D, CudaStorage<D>>>,

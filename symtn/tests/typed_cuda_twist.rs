@@ -56,7 +56,7 @@ impl Payload for Complex64 {
 macro_rules! device_matches_host {
     ($engine:ident, $cuda:ident, $what:expr, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
         let host_source = &$host;
-        let device_source = host_source.to_cuda($cuda).unwrap();
+        let device_source = host_source.place($cuda).unwrap();
         let expected = {
             let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
             let $t = host_source;
@@ -69,7 +69,7 @@ macro_rules! device_matches_host {
             $body
         }
         .unwrap()
-        .to_host($cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
         let what: &str = $what;
         assert_eq!(
@@ -327,7 +327,7 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
     let dual = fz2_leg(true);
     let host: TensorMap<_, Complex64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&leg, &dual], [&leg], complex_fill).unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
 
     for legs in [&[0usize][..], &[2][..], &[0, 1, 2][..]] {
         let expected = host
@@ -340,7 +340,7 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
             .unwrap()
             .twist(cuda, legs, Direction::Forward)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             actual.materialize(engine).unwrap().dense_data().unwrap(),
@@ -362,7 +362,7 @@ fn device_twist_on_a_lazy_adjoint_matches_the_host() {
             .unwrap()
             .twist(cuda, legs, Direction::Inverse)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             inverse_actual

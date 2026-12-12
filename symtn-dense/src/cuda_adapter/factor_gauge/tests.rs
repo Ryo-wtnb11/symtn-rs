@@ -176,7 +176,7 @@ fn factor<D: Lane>(rows: usize, columns: usize, values: &mut Values) -> Vec<D> {
 fn upload<D: Lane>(ctx: &CudaDenseContext, shape: Vec<usize>, data: Vec<D>) -> CudaDenseStorage {
     let host = Tensor::from_vec_col_major(shape, data).unwrap();
     let tensor = upload_tensor(&ctx.runtime, &host).unwrap();
-    CudaDenseStorage::from_tensor::<D>("test_upload", tensor, ctx.device).unwrap()
+    CudaDenseStorage::from_tensor::<D>("test_upload", tensor, ctx).unwrap()
 }
 
 /// The factor shape of `members` stacked `rows x columns` members: rank two

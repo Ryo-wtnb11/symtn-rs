@@ -41,8 +41,8 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
             },
         )
         .unwrap();
-    let lhs_device = lhs.to_cuda(cuda).unwrap();
-    let rhs_device = rhs.to_cuda(cuda).unwrap();
+    let lhs_device = lhs.place(cuda).unwrap();
+    let rhs_device = rhs.place(cuda).unwrap();
 
     // The first device contract contributes only its own work: one GEMM
     // submission for the single coupled block, and no solver call at all.
@@ -70,7 +70,11 @@ fn a_first_contract_on_a_fresh_runtime_does_no_backend_initialization_work() {
     assert_eq!(after.solver_calls, before.solver_calls);
 
     assert_eq!(
-        product.to_host(cuda).unwrap().dense_data().unwrap(),
+        product
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         expected.dense_data().unwrap()
     );
 }

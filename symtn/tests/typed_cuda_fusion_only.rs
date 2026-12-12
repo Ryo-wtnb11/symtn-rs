@@ -207,7 +207,11 @@ fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
     value
 }
 
-fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn planar_operations<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let fib = rule();
     let (v, b) = (leg(&fib, 0, 1), leg(&fib, 2, 3));
@@ -217,7 +221,7 @@ fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wh
     let h = Host::<D>::rand_with_seed(cpu, &runtime, [&v, &v], [&v, &v], 1).unwrap();
     let theta = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v, &v], [&b], 2).unwrap();
     let terms = theta.dense_data().unwrap().len();
-    let (dh, dtheta) = (h.to_cuda(cuda).unwrap(), theta.to_cuda(cuda).unwrap());
+    let (dh, dtheta) = (h.place(cuda).unwrap(), theta.place(cuda).unwrap());
     let spec = ContractSpec {
         lhs: &[2, 3],
         rhs: &[1, 2],
@@ -244,7 +248,7 @@ fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wh
             .transpose(cuda, &[2, 0, 1], &[3])
             .unwrap()
     })
-    .to_host(cuda)
+    .place(&mut symtn::typed::CpuEngine::serial())
     .unwrap();
     let host = h.planar_contract(cpu, &theta, &spec).unwrap();
     assert_same(
@@ -257,29 +261,31 @@ fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wh
     // The full planar rotation and its inverse.
     let t = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v, &v], [&v], 3).unwrap();
     let terms = t.dense_data().unwrap().len();
-    let dt = t.to_cuda(cuda).unwrap();
+    let dt = t.place(cuda).unwrap();
     let rotated = on_device(what, || dt.transpose(cuda, &[3], &[2, 1, 0]).unwrap());
     assert_same(
         &format!("{what}: transpose"),
-        &rotated.to_host(cuda).unwrap(),
+        &rotated
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap(),
         &t.transpose(cpu, &[3], &[2, 1, 0]).unwrap(),
         terms,
     );
     let back = rotated.transpose(cuda, &[3, 2, 1], &[0]).unwrap();
     assert_same(
         &format!("{what}: transpose round trip"),
-        &back.to_host(cuda).unwrap(),
+        &back.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         &t,
         terms,
     );
 
     let a = Host::<D>::rand_with_seed(cpu, &runtime, [&b, &v], [&b], 4).unwrap();
     let c = Host::<D>::rand_with_seed(cpu, &runtime, [&b], [&v, &b], 5).unwrap();
-    let (da, dc) = (a.to_cuda(cuda).unwrap(), c.to_cuda(cuda).unwrap());
+    let (da, dc) = (a.place(cuda).unwrap(), c.place(cuda).unwrap());
     let got = on_device(what, || da.compose(cuda, &dc).unwrap());
     assert_same(
         &format!("{what}: compose"),
-        &got.to_host(cuda).unwrap(),
+        &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         &a.compose(cpu, &c).unwrap(),
         terms,
     );
@@ -289,12 +295,12 @@ fn planar_operations<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, wh
     let unit = leg(&fib, 1, 0);
     let u = Host::<D>::rand_with_seed(cpu, &runtime, [&unit, &b], [&b], 6).unwrap();
     let got = on_device(what, || {
-        u.to_cuda(cuda)
+        u.place(cuda)
             .unwrap()
             .braid(cuda, &[1, 0], &[2], &[0, 1, 2])
             .unwrap()
     })
-    .to_host(cuda)
+    .place(&mut symtn::typed::CpuEngine::serial())
     .unwrap();
     let host = u.braid(cpu, &[1, 0], &[2], &[0, 1, 2]).unwrap();
     assert_same(&format!("{what}: unit braid"), &got, &host, 1);
@@ -329,7 +335,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     let mixed = leg(&fib, 1, 1);
     let source = Host::<f64>::rand_with_seed(cpu, &runtime, [&mixed, &mixed], [&mixed], 7)
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
 
     // The τ-τ crossing needs R: the braid plan refuses it.
@@ -364,7 +370,7 @@ fn device_fusion_only_refuses_every_operation_that_needs_r() {
     // ordinary contraction; `planar_contract` is the entry.
     let other = Host::<f64>::rand_with_seed(cpu, &runtime, [&mixed], [&mixed], 8)
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let error = source
         .contract(

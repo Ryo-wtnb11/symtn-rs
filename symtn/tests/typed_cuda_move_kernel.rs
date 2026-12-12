@@ -54,7 +54,7 @@ struct Case<'a, R> {
 
 fn check<R: DeviceRule, D: DevicePayload>(
     cpu: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: &Case<'_, R>,
 ) {
     let what = format!("{} {}", case.what, D::NAME);
@@ -69,13 +69,13 @@ fn check<R: DeviceRule, D: DevicePayload>(
     )
     .unwrap();
     let terms = host.dense_data().unwrap().len();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
 
     let want = host.permute(cpu, codomain_axes, domain_axes).unwrap();
     let got = device
         .permute(cuda, codomain_axes, domain_axes)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     let (got, want_data) = (got.dense_data().unwrap(), want.dense_data().unwrap());
     if case.exact {
@@ -94,7 +94,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
         Dest::scaled(&mut expected, alpha, one),
     )
     .unwrap();
-    let mut destination = start.to_cuda(cuda).unwrap();
+    let mut destination = start.place(cuda).unwrap();
     device
         .permute_into(
             cuda,
@@ -105,13 +105,21 @@ fn check<R: DeviceRule, D: DevicePayload>(
         .unwrap();
     numerics::assert_slices_close(
         &format!("{what}: accumulate"),
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         expected.dense_data().unwrap(),
         terms,
     );
 }
 
-fn every_dtype<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, case: &Case<'_, R>) {
+fn every_dtype<R: DeviceRule>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    case: &Case<'_, R>,
+) {
     check::<R, f32>(cpu, cuda, case);
     check::<R, f64>(cpu, cuda, case);
     check::<R, Complex32>(cpu, cuda, case);
@@ -219,17 +227,17 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
             }
         })
         .unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     let axes: (&[usize], &[usize]) = (&[0, 2], &[1, 3]);
     let first = device
         .permute(cuda, axes.0, axes.1)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     let second = device
         .permute(cuda, axes.0, axes.1)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         bits(first.dense_data().unwrap()),
@@ -249,7 +257,7 @@ fn in_kernel_recoupling_is_deterministic_and_keeps_the_hosts_non_finite_elements
 /// Move-kernel launches of one warm `permute`.
 fn warm_launches<R: DeviceRule>(
     cpu: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     codomain: &[&GradedSpace<R>],
     domain: &[&GradedSpace<R>],
     axes: (&[usize], &[usize]),
@@ -263,7 +271,7 @@ fn warm_launches<R: DeviceRule>(
         5,
     )
     .unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     drop(device.permute(cuda, axes.0, axes.1).unwrap());
     let before = cuda_transfer_stats();
     drop(device.permute(cuda, axes.0, axes.1).unwrap());

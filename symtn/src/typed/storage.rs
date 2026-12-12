@@ -71,7 +71,7 @@ pub trait TypedStorage<R, D>: TensorStorage<D> + sealed::Sealed + Sized + 'stati
     /// The compact-representation bridge: `Some(t)` on Host, `None` on CUDA.
     ///
     /// Only compact arms may branch on it; CUDA tensors never hold compact
-    /// data, since `to_cuda` densifies and every device kernel outputs dense.
+    /// data, since `place` densifies and every device kernel outputs dense.
     fn as_host(_: ExecToken, t: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>>;
 
     /// [`Self::as_host`] for a compact arm's existing destination.

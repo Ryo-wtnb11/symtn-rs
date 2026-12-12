@@ -121,7 +121,8 @@ is an expert fixed-stride representation of homogeneous members, not a
 required container for ordinary operations. There is no general public work
 graph or symtn-owned second CPU scheduler.
 
-Host/CUDA transfers are explicit `to_cuda` / `to_host` calls. Unsupported
+Host/CUDA transfers are explicit `place(&mut engine)` calls; the engine type
+fixes the destination storage. Unsupported
 combinations fail through trait bounds or typed errors. Placement and
 resource costs are in the [backend policy](backend_policy.md).
 

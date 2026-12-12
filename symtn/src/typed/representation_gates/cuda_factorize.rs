@@ -254,7 +254,7 @@ fn typed_cuda_factorizations_reject_lazy_adjoint_before_runtime_work() {
             indices.iter().sum::<usize>() as f64 + 1.0
         })
         .unwrap();
-    let lazy = source.to_cuda(cuda).unwrap().adjoint(cuda).unwrap();
+    let lazy = source.place(cuda).unwrap().adjoint(cuda).unwrap();
     assert!(matches!(&lazy.repr, TypedTensorRepr::Adjoint(_)));
     assert!(matches!(
         lazy.qr_compact(cuda, &codomain_axes(&lazy), &domain_axes(&lazy)),
@@ -297,7 +297,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         }
     })
     .unwrap();
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
 
     let expected_full = source
         .eigh_full(
@@ -324,8 +324,12 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         v_device.logical_space().provider_arc(),
         source.logical_space().provider_arc()
     ));
-    let d = d_device.to_host(cuda).unwrap();
-    let v = v_device.to_host(cuda).unwrap();
+    let d = d_device
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
+    let v = v_device
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
     assert_typed_map_close(cpu, &d, &expected_full.d, 1.0e-10);
     assert_typed_map_close(
         cpu,
@@ -353,7 +357,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         })
         .unwrap();
     assert!(su2_source.subblock_count() >= 2);
-    let su2_device = su2_source.to_cuda(cuda).unwrap();
+    let su2_device = su2_source.place(cuda).unwrap();
     let Eigh { d: su2_d, v: su2_v } = su2_device
         .eigh_full(
             cuda,
@@ -366,8 +370,8 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         su2_v.logical_space().provider_arc(),
         su2_source.logical_space().provider_arc()
     ));
-    let su2_d = su2_d.to_host(cuda).unwrap();
-    let su2_v = su2_v.to_host(cuda).unwrap();
+    let su2_d = su2_d.place(&mut crate::typed::CpuEngine::serial()).unwrap();
+    let su2_v = su2_v.place(&mut crate::typed::CpuEngine::serial()).unwrap();
     assert_typed_map_close(
         cpu,
         &su2_source
@@ -379,7 +383,9 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         1.0e-10,
     );
 
-    let input_before_failure = device.to_host(cuda).unwrap();
+    let input_before_failure = device
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
     for failure in [("decomposition", 2), ("assembly", 2)] {
         probe::arm(Fault::CudaEigh(failure.0), failure.1);
         assert!(device
@@ -393,7 +399,9 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         probe::disarm();
         assert_typed_map_close(
             cpu,
-            &device.to_host(cuda).unwrap(),
+            &device
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap(),
             &input_before_failure,
             f64::EPSILON,
         );
@@ -406,7 +414,7 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
         }
     })
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     assert!(matches!(
         nonhermitian.eigh_full(cuda, &codomain_axes(&nonhermitian), &domain_axes(&nonhermitian), HermitianTol::DEFAULT),
@@ -448,7 +456,7 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     .unwrap();
     let adjoint = source.adjoint(cpu).unwrap();
     let source = source.axpby(cpu, 1.0, &adjoint, 1.0).unwrap();
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     let sectors = sector_regions(
         device.logical_space().space().structure(),
         device.logical_space().space().nout(),
@@ -472,7 +480,10 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     assert_eq!(recording.get(Event::CudaSelectorUpload), 0);
     let (_, factor_copies, _, _, assembly_gemms, _, _) = qr_counts(&recording);
     assert_eq!((factor_copies, assembly_gemms), (sectors.len(), 0));
-    let (d, v) = (d.to_host(cuda).unwrap(), v.to_host(cuda).unwrap());
+    let (d, v) = (
+        d.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
+        v.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
+    );
     assert_typed_map_close(
         cpu,
         &source
@@ -500,7 +511,7 @@ fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
     let device =
         TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 1.0)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
     let plan = device.compact_factor_plan().unwrap();
     let (route, left, _) = executed_routes(&plan).next().unwrap();
@@ -567,7 +578,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         .iter()
         .filter(|region| region.rows() != 0 && region.cols() != 0)
         .count();
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
     // Every route places each factor by one whole-factor copy; the
     // assembly uploads and downloads nothing.
     let plan = source_device.compact_factor_plan().unwrap();
@@ -646,7 +657,7 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         TensorMap::from_subblock_fn(cpu, &runtime, [&charge0], [&charge1], |_, _| 1.0).unwrap();
     let recording = probe::record();
     empty
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .qr_compact(cuda, &codomain_axes(&empty), &domain_axes(&empty))
         .unwrap()
@@ -684,7 +695,7 @@ fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
         .iter()
         .map(|region| region.rows().min(region.cols()))
         .sum();
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
     // Compact SVD assembles by the same whole-factor copies as QR and
     // shares its copy/selector/GEMM observation.
     let recording = probe::record();
@@ -856,14 +867,23 @@ where
         .svd_compact(cpu, &codomain_axes(host), &domain_axes(host))
         .unwrap();
     let actual = host
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .svd_compact(cuda, &codomain_axes(host), &domain_axes(host))
         .unwrap();
     let actual = Svd {
-        u: actual.u.to_host(cuda).unwrap(),
-        s: actual.s.to_host(cuda).unwrap(),
-        vh: actual.vh.to_host(cuda).unwrap(),
+        u: actual
+            .u
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap(),
+        s: actual
+            .s
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap(),
+        vh: actual
+            .vh
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap(),
     };
     let matrices = |svd: &Svd<TensorMap<R, D>>| {
         (
@@ -1063,14 +1083,14 @@ fn typed_cuda_svd_of_a_near_tie_follows_the_first_largest_entry() {
     )
     .unwrap();
     let Svd { u, s, vh } = host
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .svd_compact(cuda, &codomain_axes(&host), &domain_axes(&host))
         .unwrap();
     let (u, s, vh) = (
-        u.to_host(cuda).unwrap(),
-        s.to_host(cuda).unwrap(),
-        vh.to_host(cuda).unwrap(),
+        u.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
+        s.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
+        vh.place(&mut crate::typed::CpuEngine::serial()).unwrap(),
     );
     let half = std::f64::consts::FRAC_1_SQRT_2;
     let u = u.dense_data().unwrap();
@@ -1130,7 +1150,7 @@ fn typed_cuda_svd_gauge_costs_the_documented_ops_and_only_the_finite_scan_downlo
         let host =
             TensorMap::<U1FusionRule, D>::rand_with_seed(cpu, runtime, [leg, leg], [leg], seed)
                 .unwrap();
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
         let recording = probe::record();
@@ -1245,7 +1265,7 @@ where
         .eigh_full(cpu, &rows, &cols, HermitianTol::DEFAULT)
         .unwrap();
     let actual = host
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
         .unwrap();
@@ -1254,8 +1274,18 @@ where
         gauge_sector_matrices(&expected.v),
     );
     let (device_d, device_v) = (
-        gauge_sector_matrices(&actual.d.to_host(cuda).unwrap()),
-        gauge_sector_matrices(&actual.v.to_host(cuda).unwrap()),
+        gauge_sector_matrices(
+            &actual
+                .d
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap(),
+        ),
+        gauge_sector_matrices(
+            &actual
+                .v
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap(),
+        ),
     );
     assert_eq!(host_v.len(), device_v.len());
     let find = |list: &[(SectorId, usize, usize, Vec<Complex64>)], sector: SectorId| {
@@ -1407,7 +1437,7 @@ fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
         let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
             .unwrap();
         let device = hermitian_fixture::<U1FusionRule, D>(runtime, leg, 43)
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         let plan = device.compact_factor_plan().unwrap();
         let expected_ops = executed_routes(&plan).count() as u64;
@@ -1501,11 +1531,11 @@ where
         .filter(|region| region.rows() != 0 && region.cols() != 0)
         .count();
     assert!(nonempty > 1, "the fixture needs several blocks");
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     let Svd { s, .. } = device
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
         .unwrap();
-    let s = s.to_host(cuda).unwrap();
+    let s = s.place(&mut crate::typed::CpuEngine::serial()).unwrap();
     let expected = downloaded_svd_diagonal_bits(
         cuda,
         &device,
@@ -1807,7 +1837,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
                 expected.contains("input components must be finite"),
                 "{op:?} {entry:?}: Host {expected}"
             );
-            let device = host.to_cuda(cuda).unwrap();
+            let device = host.place(cuda).unwrap();
             let before = symtn_dense::cuda_transfer_stats();
             let refused = run_finite_input_op(cuda, &device, op).unwrap_err();
             let after = symtn_dense::cuda_transfer_stats();
@@ -1833,7 +1863,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
         }
         for entry in finite {
             let device = finite_input_fixture::<D>(runtime, rows, cols, Some(entry))
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap();
             if let Err(err) = run_finite_input_op(cuda, &device, op) {
                 assert!(
@@ -1845,7 +1875,7 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
         // A subnormal entry is an ordinary finite input: the device result
         // is the Host's.
         let host = finite_input_fixture::<D>(runtime, rows, cols, Some((D::SUBNORMAL, 0.0)));
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
         let before = symtn_dense::cuda_transfer_stats();
         run_finite_input_op(cuda, &device, op).unwrap();
         let after = symtn_dense::cuda_transfer_stats();

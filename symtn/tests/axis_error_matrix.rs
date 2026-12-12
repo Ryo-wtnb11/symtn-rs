@@ -16,7 +16,7 @@ use std::sync::Arc;
 use symtn::typed::Dest;
 
 use symtn::typed::{
-    Complex64, ContractSpec, Engine, Error, GradedSpace, OperationError, Runtime, TensorMap,
+    Complex64, ContractSpec, Error, GradedSpace, OperationError, Runtime, TensorMap,
 };
 
 fn permutation(error: &Error, axes: &[usize], rank: usize) {
@@ -248,7 +248,7 @@ macro_rules! multiplicity_free {
         into_matrix!(
             $ops,
             t,
-            |e: &mut dyn Engine| lift(
+            |e: &mut _| lift(
                 e,
                 &host
                     .zeros_like(&mut symtn_dense::CpuEngine::serial())
@@ -270,13 +270,15 @@ fn multiplicity_free_host_axis_errors_have_one_variant_per_kind() {
         ops,
         &rt,
         f64,
-        |_: &mut dyn Engine, x: &TensorMap<_, f64>| x.clone()
+        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, f64>| x.clone()
     );
-    multiplicity_free!(engine, ops, &rt, Complex64, |_: &mut dyn Engine,
-                                                     x: &TensorMap<
-        _,
+    multiplicity_free!(
+        engine,
+        ops,
+        &rt,
         Complex64,
-    >| x.clone());
+        |_: &mut symtn::typed::CpuEngine, x: &TensorMap<_, Complex64>| x.clone()
+    );
 }
 
 #[cfg(feature = "cuda")]
@@ -291,13 +293,15 @@ fn multiplicity_free_device_axis_errors_match_the_host() {
         cuda,
         &rt,
         f64,
-        |e: &mut dyn Engine, x: &TensorMap<_, f64>| x.to_cuda(e).unwrap()
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, f64>| x.place(e).unwrap()
     );
-    multiplicity_free!(engine, cuda, &rt, Complex64, |e: &mut dyn Engine,
-                                                      x: &TensorMap<
-        _,
+    multiplicity_free!(
+        engine,
+        cuda,
+        &rt,
         Complex64,
-    >| x.to_cuda(e).unwrap());
+        |e: &mut symtn::typed::CudaEngine, x: &TensorMap<_, Complex64>| x.place(e).unwrap()
+    );
 }
 
 #[cfg(feature = "cgc-gen")]

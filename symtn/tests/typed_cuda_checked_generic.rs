@@ -112,8 +112,8 @@ fn assert_same<D: Payload>(what: &str, device: &Host<D>, host: &Host<D>, terms: 
     numerics::assert_slices_close(what, got, want, terms);
 }
 
-fn download<D: Payload>(cuda: &mut dyn Engine, t: &Device<D>) -> Host<D> {
-    t.to_host(cuda).unwrap()
+fn download<D: Payload>(t: &Device<D>) -> Host<D> {
+    t.place(&mut symtn::typed::CpuEngine::serial()).unwrap()
 }
 
 /// Asserts that `body` downloads nothing: the device op did not round-trip
@@ -126,21 +126,21 @@ fn on_device<T>(what: &str, body: impl FnOnce() -> T) -> T {
     value
 }
 
-fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
+fn transforms<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let t = rank4::<D>(cpu, &runtime, &g.leg, 3);
     assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
 
     let host = t.permute(cpu, &[3, 0], &[2, 1]).unwrap();
     let got = on_device(what, || device.permute(cuda, &[3, 0], &[2, 1]).unwrap());
-    assert_same(
-        &format!("{what}: permute"),
-        &download(cuda, &got),
-        &host,
-        terms,
-    );
+    assert_same(&format!("{what}: permute"), &download(&got), &host, terms);
     let sorted = |data: &[D]| {
         let mut values: Vec<f64> = data.iter().map(|v| v.wide().norm()).collect();
         values.sort_by(f64::total_cmp);
@@ -153,12 +153,7 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
     );
     // Inverse round trip and norm preservation, independent of the staging.
     let back = got.permute(cuda, &[1, 3, 2], &[0]).unwrap();
-    assert_same(
-        &format!("{what}: round trip"),
-        &download(cuda, &back),
-        &t,
-        terms,
-    );
+    assert_same(&format!("{what}: round trip"), &download(&back), &t, terms);
     let (moved, kept) = (got.norm(cuda, 2.0).unwrap(), t.norm(cpu, 2.0).unwrap());
     assert!(
         (moved - kept).abs() <= numerics::tolerance::<D>(terms, kept),
@@ -167,12 +162,7 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
 
     let host = t.braid(cpu, &[1, 0], &[3, 2], &[0, 1, 2, 3]).unwrap();
     let got = device.braid(cuda, &[1, 0], &[3, 2], &[0, 1, 2, 3]).unwrap();
-    assert_same(
-        &format!("{what}: braid"),
-        &download(cuda, &got),
-        &host,
-        terms,
-    );
+    assert_same(&format!("{what}: braid"), &download(&got), &host, terms);
 
     // A lazy-adjoint source replays through its parent (the result may stay
     // lazy, so both sides are materialized on their own engine).
@@ -192,7 +182,7 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
     });
     assert_same(
         &format!("{what}: lazy-adjoint permute"),
-        &download(cuda, &got),
+        &download(&got),
         &host,
         terms,
     );
@@ -200,19 +190,14 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
     // TensorKit's full planar rotation `transpose(t)`.
     let host = t.transpose(cpu, &[3], &[2, 1, 0]).unwrap();
     let got = device.transpose(cuda, &[3], &[2, 1, 0]).unwrap();
-    assert_same(
-        &format!("{what}: transpose"),
-        &download(cuda, &got),
-        &host,
-        terms,
-    );
+    assert_same(&format!("{what}: transpose"), &download(&got), &host, terms);
 
     for split in 0..=4 {
         let host = t.repartition(cpu, split).unwrap();
         let got = device.repartition(cuda, split).unwrap();
         assert_same(
             &format!("{what}: repartition {split}"),
-            &download(cuda, &got),
+            &download(&got),
             &host,
             terms,
         );
@@ -225,7 +210,7 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
         .unwrap()
         .scale(cpu, D::from_real(0.5))
         .unwrap();
-    let mut got = host.to_cuda(cuda).unwrap();
+    let mut got = host.place(cuda).unwrap();
     t.permute_into(cpu, &[3, 0], &[2, 1], Dest::scaled(&mut host, alpha, beta))
         .unwrap();
     on_device(what, || {
@@ -235,7 +220,7 @@ fn transforms<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLe
     });
     assert_same(
         &format!("{what}: permute_into"),
-        &download(cuda, &got),
+        &download(&got),
         &host,
         terms,
     );
@@ -278,7 +263,7 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, t: &Host<D>, what: &str) 
     let mut all_buffered = None;
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
-        let device = t.to_cuda(cuda).unwrap();
+        let device = t.place(cuda).unwrap();
         let before = cuda_transfer_stats().gemm_calls;
         let got = on_device(what, || device.permute(cuda, &[0, 2], &[1, 3]).unwrap());
         let gemms = cuda_transfer_stats().gemm_calls - before;
@@ -288,7 +273,7 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, t: &Host<D>, what: &str) 
         }
         assert_same(
             &format!("{what}, {route}: permute"),
-            &download(cuda, &got),
+            &download(&got),
             &host,
             terms,
         );
@@ -377,7 +362,7 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     let mut submitted = Vec::new();
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
-        let device = t.to_cuda(cuda).unwrap();
+        let device = t.place(cuda).unwrap();
         let before = cuda_transfer_stats().gemm_calls;
         let got = on_device(what, || {
             device.permute(cuda, &codomain_axes, &domain_axes).unwrap()
@@ -385,7 +370,7 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
         submitted.push(cuda_transfer_stats().gemm_calls - before);
         assert_same(
             &format!("{what}, {route}: permute"),
-            &download(cuda, &got),
+            &download(&got),
             &host,
             terms,
         );
@@ -413,7 +398,7 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let cpu = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     let t = rank4::<f64>(cpu, &Runtime::new(), &lie_groups::su3().leg, 3);
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
     assert!(device.permute(cpu, &[3, 0], &[2, 1]).is_err());
     // The factorizations' own admission, on the current split (no transform
     // runs first): an engine refusal, so a facade error as for every device
@@ -429,7 +414,7 @@ fn device_checked_su3_operations_refuse_a_cpu_engine() {
     let v = lie_groups::su3().leg;
     let square = TensorMap::<Lie, f64>::rand_with_seed(cpu, &Runtime::new(), [&v], [&v], 5)
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     refused(
         square
@@ -471,14 +456,18 @@ fn fermion_leg() -> GradedSpace<FermionSu3> {
 
 /// SU(3) twists are trivial, so the device twist kernel is reached through
 /// the fermionic product; θ = ±1 there, so a forward twist is its own inverse.
-fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, what: &str) {
+fn fermion_twist_and_braid<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let v = fermion_leg();
     let vd = v.dual().unwrap();
     let t = TensorMap::<FermionSu3, D>::rand_with_seed(cpu, &runtime, [&v, &v], [&vd], 5).unwrap();
     assert_has_second_vertex(&t, what);
     let terms = t.dense_data().unwrap().len();
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
     let close = |what: &str, got: &TensorMap<FermionSu3, D>, want: &TensorMap<FermionSu3, D>| {
         assert_eq!(got.codomain(), want.codomain(), "{what}: codomain");
         assert_eq!(got.domain(), want.domain(), "{what}: domain");
@@ -496,12 +485,12 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
     });
     close(
         &format!("{what}: twist"),
-        &got.to_host(cuda).unwrap(),
+        &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         &host,
     );
     // Hand oracle: θ = (−1)^p per twisted leg of fZ2 parity p (SU(3) θ = 1),
     // so each subblock is the source block times (−1)^(p₀ + p₂).
-    let got = got.to_host(cuda).unwrap();
+    let got = got.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     let mut flipped = 0;
     for ((trees, source), (_, twisted)) in t.subblocks().unwrap().zip(got.subblocks().unwrap()) {
         let odd = |sector: &ProductSector<LieIrrep, FermionParityIrrep>| {
@@ -519,11 +508,11 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
         }
     }
     assert!(flipped > 0, "{what}: an odd leg flips a sign");
-    let got = got.to_cuda(cuda).unwrap();
+    let got = got.place(cuda).unwrap();
     let twice = got.twist(cuda, &[0, 2], Direction::Forward).unwrap();
     close(
         &format!("{what}: θ² = 1"),
-        &twice.to_host(cuda).unwrap(),
+        &twice.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         &t,
     );
 
@@ -531,7 +520,7 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
     let got = device.braid(cuda, &[1, 0], &[2], &[0, 1, 2]).unwrap();
     close(
         &format!("{what}: fermionic braid"),
-        &got.to_host(cuda).unwrap(),
+        &got.place(&mut symtn::typed::CpuEngine::serial()).unwrap(),
         &host,
     );
 
@@ -545,9 +534,9 @@ fn fermion_twist_and_braid<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engi
         domain: &[1, 3],
     };
     let host = t.contract(cpu, &y, &spec).unwrap();
-    let dy = y.to_cuda(cuda).unwrap();
+    let dy = y.place(cuda).unwrap();
     let got = on_device(what, || device.contract(cuda, &dy, &spec).unwrap());
-    let got = got.to_host(cuda).unwrap();
+    let got = got.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
     assert_eq!(got.codomain(), host.codomain(), "{what}: contract codomain");
     assert_eq!(got.domain(), host.domain(), "{what}: contract domain");
     numerics::assert_slices_close(
@@ -601,14 +590,19 @@ fn coupled_blocks<D: Payload>(t: &Host<D>) -> Vec<(LieIrrep, usize, usize, Vec<D
         .collect()
 }
 
-fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
+fn contractions<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let v = &g.leg;
     let vd = v.dual().unwrap();
     let a = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, v], 7).unwrap();
     let b = Host::<D>::rand_with_seed(cpu, &runtime, [v, v], [v, &vd], 8).unwrap();
     assert_multiplicity(g, &a, what);
-    let (da, db) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+    let (da, db) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
     // The longest sum: the widest coupled block of `a` (its domain dimension).
     let inner = coupled_blocks(&a)
         .iter()
@@ -618,7 +612,7 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &Lie
 
     // Block-product oracle: block(A ∘ B, c) = block(A, c) · block(B, c).
     let got = on_device(what, || da.compose(cuda, &db).unwrap());
-    let got = download(cuda, &got);
+    let got = download(&got);
     assert_same(
         &format!("{what}: compose"),
         &got,
@@ -648,14 +642,14 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &Lie
     let got = on_device(what, || lazy.compose(cuda, &db).unwrap());
     assert_same(
         &format!("{what}: lazy-adjoint compose"),
-        &download(cuda, &got),
+        &download(&got),
         &a.adjoint(cpu).unwrap().compose(cpu, &b).unwrap(),
         inner,
     );
 
     // A contraction whose operands need source transforms with Multi blocks.
     let t = rank4::<D>(cpu, &runtime, &g.leg, 9);
-    let dt = t.to_cuda(cuda).unwrap();
+    let dt = t.place(cuda).unwrap();
     let spec = ContractSpec {
         lhs: &[0, 3],
         rhs: &[2, 0],
@@ -664,19 +658,14 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &Lie
     };
     let host = t.contract(cpu, &a, &spec).unwrap();
     let got = on_device(what, || dt.contract(cuda, &da, &spec).unwrap());
-    assert_same(
-        &format!("{what}: contract"),
-        &download(cuda, &got),
-        &host,
-        inner,
-    );
+    assert_same(&format!("{what}: contract"), &download(&got), &host, inner);
 
     let a_adjoint = a.adjoint(cpu).unwrap();
     let host_lazy = t.contract(cpu, &a_adjoint, &spec).unwrap();
     let got = on_device(what, || dt.contract(cuda, &lazy, &spec).unwrap());
     assert_same(
         &format!("{what}: lazy-adjoint contract"),
-        &download(cuda, &got),
+        &download(&got),
         &host_lazy,
         inner,
     );
@@ -700,14 +689,14 @@ fn contractions<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &Lie
         let mut want = start.scale(cpu, D::from_real(1.0)).unwrap();
         t.contract_into(cpu, &a, &spec, Dest::scaled(&mut want, alpha, beta))
             .unwrap();
-        let mut got = start.to_cuda(cuda).unwrap();
+        let mut got = start.place(cuda).unwrap();
         on_device(what, || {
             dt.contract_into(cuda, &da, &spec, Dest::scaled(&mut got, alpha, beta))
                 .unwrap()
         });
         assert_same(
             &format!("{what}: contract_into, {label}"),
-            &download(cuda, &got),
+            &download(&got),
             &want,
             inner,
         );
@@ -727,27 +716,27 @@ fn device_checked_lie_contractions_match_block_products_and_the_host() {
     }
 }
 
-fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
+fn traces<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let v = &g.leg;
     let t = Host::<D>::rand_with_seed(cpu, &runtime, [v, v, v], [v, v], 11).unwrap();
     assert_multiplicity(g, &t, what);
     let terms = t.dense_data().unwrap().len();
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
 
     let host = t.trace_pairs(cpu, &[(0, 3)]).unwrap();
     let got = on_device(what, || device.trace_pairs(cuda, &[(0, 3)]).unwrap());
-    assert_same(
-        &format!("{what}: trace"),
-        &download(cuda, &got),
-        &host,
-        terms,
-    );
+    assert_same(&format!("{what}: trace"), &download(&got), &host, terms);
 
     // Tracing (0, 3) is contracting them with id(V ← V), on the device.
     let id = TensorMap::<_, D>::isomorphism(cpu, &runtime, [v], [v])
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let oracle = device
         .contract(
@@ -763,14 +752,14 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, w
         .unwrap();
     assert_same(
         &format!("{what}: trace = identity contraction"),
-        &download(cuda, &got),
-        &download(cuda, &oracle),
+        &download(&got),
+        &download(&oracle),
         terms,
     );
 
     let (alpha, beta) = (D::from_real(0.7), D::from_real(-1.3));
     let mut host = host.scale(cpu, D::from_real(0.5)).unwrap();
-    let mut got = host.to_cuda(cuda).unwrap();
+    let mut got = host.place(cuda).unwrap();
     t.trace_pairs_into(cpu, &[(0, 3)], Dest::scaled(&mut host, alpha, beta))
         .unwrap();
     on_device(what, || {
@@ -780,7 +769,7 @@ fn traces<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, w
     });
     assert_same(
         &format!("{what}: trace_pairs_into"),
-        &download(cuda, &got),
+        &download(&got),
         &host,
         terms,
     );
@@ -799,7 +788,7 @@ fn device_checked_lie_traces_match_the_identity_contraction_and_the_host() {
 
 fn elementwise_and_reductions<D: Payload>(
     cpu: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     g: &LieLeg,
     what: &str,
 ) {
@@ -807,11 +796,11 @@ fn elementwise_and_reductions<D: Payload>(
     let x = rank4::<D>(cpu, &runtime, &g.leg, 13);
     let y = rank4::<D>(cpu, &runtime, &g.leg, 14);
     let terms = x.dense_data().unwrap().len();
-    let (dx, dy) = (x.to_cuda(cuda).unwrap(), y.to_cuda(cuda).unwrap());
+    let (dx, dy) = (x.place(cuda).unwrap(), y.place(cuda).unwrap());
     let (a, b) = (D::from_real(0.7), D::from_real(-1.3));
 
     let got = on_device(what, || dx.axpby(cuda, a, &dy, b).unwrap());
-    let got = download(cuda, &got);
+    let got = download(&got);
     let want: Vec<D> = x
         .dense_data()
         .unwrap()
@@ -832,7 +821,7 @@ fn elementwise_and_reductions<D: Payload>(
         2,
     );
     let got = dx.scale(cuda, a).unwrap();
-    let got = download(cuda, &got);
+    let got = download(&got);
     assert_same(
         &format!("{what}: scale"),
         &got,
@@ -840,7 +829,7 @@ fn elementwise_and_reductions<D: Payload>(
         1,
     );
     let zeros = dx.zeros_like(cuda).unwrap();
-    let zeros = download(cuda, &zeros);
+    let zeros = download(&zeros);
     assert!(zeros
         .dense_data()
         .unwrap()
@@ -850,7 +839,7 @@ fn elementwise_and_reductions<D: Payload>(
     dx.axpby_into(cuda, Dest::scaled(&mut into, a, b)).unwrap();
     numerics::assert_slices_close(
         &format!("{what}: axpby_into"),
-        download(cuda, &into).dense_data().unwrap(),
+        download(&into).dense_data().unwrap(),
         &want,
         2,
     );
@@ -860,7 +849,7 @@ fn elementwise_and_reductions<D: Payload>(
     let got = got.materialize(cuda).unwrap();
     assert_same(
         &format!("{what}: lazy-adjoint scale"),
-        &download(cuda, &got),
+        &download(&got),
         &host.materialize(cpu).unwrap(),
         1,
     );
@@ -916,13 +905,18 @@ fn device_checked_lie_elementwise_and_dim_weighted_reductions() {
     }
 }
 
-fn materialize<D: Payload>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, g: &LieLeg, what: &str) {
+fn materialize<D: Payload>(
+    cpu: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    g: &LieLeg,
+    what: &str,
+) {
     let runtime = Runtime::new();
     let t = rank4::<D>(cpu, &runtime, &g.leg, 17);
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
     let lazy = device.adjoint(cuda).unwrap();
     let got = on_device(what, || lazy.materialize(cuda).unwrap());
-    let got = download(cuda, &got);
+    let got = download(&got);
     let host = t.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     assert_same(&format!("{what}: materialize"), &got, &host, 1);
     // block(t†, c) = block(t, c)ᴴ.
@@ -1106,14 +1100,14 @@ fn weighted_norm_sqr<D: Payload>(t: &Host<D>) -> f64 {
 
 fn factorizations<D: FactorPayload>(
     cpu: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     g: &LieLeg,
     what: &str,
 ) {
     let runtime = Runtime::new();
     let t = rank4::<D>(cpu, &runtime, &g.leg, 23);
     assert_multiplicity(g, &t, what);
-    let device = t.to_cuda(cuda).unwrap();
+    let device = t.place(cuda).unwrap();
     // The matrix view the factorizations decompose, as an independent Host
     // reference for the per-block oracles.
     let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
@@ -1129,7 +1123,7 @@ fn factorizations<D: FactorPayload>(
     let Svd { u, s, vh } = finite_scan_only::<D, _>(&format!("{what}: svd"), || {
         device.svd_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
-    let (u, s, vh) = (download(cuda, &u), download(cuda, &s), download(cuda, &vh));
+    let (u, s, vh) = (download(&u), download(&s), download(&vh));
     let host = t.svd_compact(cpu, &[0, 1], &[2, 3]).unwrap();
     for (got, want, name) in [(&u, &host.u, "u"), (&vh, &host.vh, "vh")] {
         assert_eq!(
@@ -1189,7 +1183,7 @@ fn factorizations<D: FactorPayload>(
     let Qr { q, r } = finite_scan_only::<D, _>(&format!("{what}: qr"), || {
         device.qr_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
-    let (q, r) = (download(cuda, &q), download(cuda, &r));
+    let (q, r) = (download(&q), download(&r));
     let host = t.qr_compact(cpu, &[0, 1], &[2, 3]).unwrap();
     for (got, want, name) in [(&q, &host.q, "q"), (&r, &host.r, "r")] {
         assert_eq!(
@@ -1227,7 +1221,7 @@ fn factorizations<D: FactorPayload>(
     // not; ascending, and eig(h)_c = σ(a)_c² padded with zeros.
     let a_adjoint = a.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     let h = a.compose(cpu, &a_adjoint).unwrap();
-    let device_h = h.to_cuda(cuda).unwrap();
+    let device_h = h.place(cuda).unwrap();
     let before = cuda_transfer_stats();
     let Eigh { d, v } = device_h
         .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
@@ -1240,7 +1234,7 @@ fn factorizations<D: FactorPayload>(
             && downloaded < vectors as u64,
         "{what}: eigh downloads its spectra, not its eigenvectors ({downloaded} bytes)"
     );
-    let (d, v) = (download(cuda, &d), download(cuda, &v));
+    let (d, v) = (download(&d), download(&v));
     let host = h
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap();
@@ -1334,7 +1328,7 @@ fn factorizations<D: FactorPayload>(
         .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
     let device_error = skew
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .eigh_full(cuda, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
         .unwrap_err();
@@ -1354,7 +1348,7 @@ fn factorizations<D: FactorPayload>(
 
 fn truncation<D: FactorPayload>(
     cpu: &mut dyn Engine,
-    cuda: &mut dyn Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     g: &LieLeg,
     what: &str,
 ) {
@@ -1363,11 +1357,11 @@ fn truncation<D: FactorPayload>(
     let a = t.permute(cpu, &[0, 1], &[2, 3]).unwrap();
     let terms = a.dense_data().unwrap().len();
     let Svd { u, s, vh } = t
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap()
         .svd_compact(cuda, &[0, 1], &[2, 3])
         .unwrap();
-    let (u, s, vh) = (download(cuda, &u), download(cuda, &s), download(cuda, &vh));
+    let (u, s, vh) = (download(&u), download(&s), download(&vh));
     let host = t.svd_compact(cpu, &[0, 1], &[2, 3]).unwrap();
     let bond = s.domain()[0].clone();
     let spectra = s.diagview(cpu).unwrap();

@@ -249,9 +249,9 @@ pub struct StackedTensorMap<R, D, S = Vec<D>> {
     runtime: Runtime,
     space: BoundDynamicFusionMapSpace<R>,
     signature: StructureSignature,
-    storage: S,
-    members: usize,
-    member_len: usize,
+    pub(super) storage: S,
+    pub(super) members: usize,
+    pub(super) member_len: usize,
     _payload: PhantomData<D>,
 }
 
@@ -316,7 +316,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
 
     /// This stack's space, signature and Runtime over `storage` holding
     /// `members` members; the placement is read from `storage`.
-    fn with_storage<T: TensorStorage<D>>(
+    pub(super) fn with_storage<T: TensorStorage<D>>(
         &self,
         storage: T,
         members: usize,
@@ -745,52 +745,6 @@ pub(super) fn dense_payload<R, D, S>(
             TypedData::Dense(data) => Ok(data),
             TypedData::Diagonal(_) => Err(PayloadRepresentation::CompactDiagonal),
         },
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl<R, D: CudaPayload> StackedTensorMap<R, D> {
-    /// Uploads the whole stack with one host-to-device transfer into the
-    /// caller's CUDA engine.
-    pub fn to_cuda(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
-        let engine = cx.engine();
-        self.to_cuda_impl(engine)
-    }
-
-    fn to_cuda_impl(
-        &self,
-        engine: &mut dyn Engine,
-    ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
-        let lease = crate::runtime::cuda_call(engine)?;
-        let storage = CudaStorage::upload_members(
-            &lease,
-            self.storage.clone(),
-            self.member_len,
-            self.members,
-        )?;
-        Ok(self.with_storage(storage, self.members))
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl<R, D: CudaPayload> StackedTensorMap<R, D, CudaStorage<D>> {
-    /// Downloads the whole stack with one device-to-host transfer, through
-    /// the caller's CUDA engine that owns it.
-    pub fn to_host(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-    ) -> Result<StackedTensorMap<R, D>, Error> {
-        let engine = cx.engine();
-        self.to_host_impl(engine)
-    }
-
-    fn to_host_impl(&self, engine: &mut dyn Engine) -> Result<StackedTensorMap<R, D>, Error> {
-        let lease = crate::runtime::cuda_call(engine)?;
-        let storage = self.storage.download(&lease)?;
-        Ok(self.with_storage(storage, self.members))
     }
 }
 

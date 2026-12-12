@@ -2280,7 +2280,7 @@ fn compact_full_trace_allocates_no_spectrum_sized_buffer_in_both_modes() {
 }
 
 /// The Host-vs-CUDA column of the matrix: the multiplicity-free rows of every
-/// compact operation run on a device copy (`to_cuda` densifies the compact
+/// compact operation run on a device copy (`place` densifies the compact
 /// operand) and come back equal to the Host result densified. Checked × CUDA
 /// and Fibonacci × CUDA are compile-time capability absences (the device
 /// operations are bounded `MultiplicityFreeRigidSymbols<Scalar = f64>`).
@@ -2313,7 +2313,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
             let row: &str = $row;
             let leg = $leg;
             let host = bond_fixture_on(&fixtures::host_runtime(), &leg, &leg, $label, $conv);
-            let device = [&host.d, &host.e, &host.a, &host.b].map(|t| t.to_cuda(cuda).unwrap());
+            let device = [&host.d, &host.e, &host.a, &host.b].map(|t| t.place(cuda).unwrap());
             let pick_device = |code: char| match code {
                 'd' => &device[0],
                 'e' => &device[1],
@@ -2328,7 +2328,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     _ => device[0].braid(cuda, &[1], &[0], &[0, 1]),
                 }
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap();
                 assert_same(
                     engine,
@@ -2343,7 +2343,7 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                     let actual = device[0]
                         .twist(cuda, legs, direction)
                         .unwrap()
-                        .to_host(cuda)
+                        .place(&mut symtn::typed::CpuEngine::serial())
                         .unwrap();
                     assert_same(
                         engine,
@@ -2371,7 +2371,11 @@ fn cuda_column_matches_the_host_for_every_compact_row() {
                         engine,
                         &format!("{row} {what}"),
                         &expected,
-                        actual.to_host(cuda).unwrap().dense_data().unwrap(),
+                        actual
+                            .place(&mut symtn::typed::CpuEngine::serial())
+                            .unwrap()
+                            .dense_data()
+                            .unwrap(),
                     ),
                     (Err(_), Err(_)) => {}
                     (expected, actual) => panic!(

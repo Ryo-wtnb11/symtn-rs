@@ -39,7 +39,8 @@ this page records intentional differences.
 
 ## Execution and errors
 
-- **Explicit placement.** `to_cuda` / `to_host` move payloads. Supported device
+- **Explicit placement.** `place(&mut engine)` moves payloads to the storage
+  of the engine's type. Supported device
   methods execute on device; unsupported combinations fail through bounds or
   typed errors. See [backend policy](backend_policy.md).
 - **Checked failures.** Fallible methods return `Result`. `qr_compact`,

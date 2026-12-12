@@ -103,12 +103,12 @@ use super::*;
 use symtn::sector::U1FusionRule;
 use symtn::typed::TensorMap;
 
-fn single_precision_upload(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, f32>) {
-    let _ = tensor.to_cuda(engine);
+fn single_precision_upload(engine: &mut symtn::typed::CudaEngine, tensor: &TensorMap<U1FusionRule, f32>) {
+    let _ = tensor.place(engine);
 }
 
-fn double_precision_upload(engine: &mut dyn symtn::typed::Engine, tensor: &TensorMap<U1FusionRule, f64>) {
-    let _ = tensor.to_cuda(engine);
+fn double_precision_upload(engine: &mut symtn::typed::CudaEngine, tensor: &TensorMap<U1FusionRule, f64>) {
+    let _ = tensor.place(engine);
 }
 ```"
 )]

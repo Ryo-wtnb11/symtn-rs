@@ -190,7 +190,7 @@ where
 macro_rules! device_matches_host {
     ($engine:ident, $cuda:ident, $what:expr, $host:expr, |$e:ident, $t:ident| $body:expr) => {{
         let host_source = &$host;
-        let device_source = host_source.to_cuda($cuda).unwrap();
+        let device_source = host_source.place($cuda).unwrap();
         let expected = {
             let $e: &mut dyn symtn::typed::Engine = &mut *$engine;
             let $t = host_source;
@@ -203,7 +203,7 @@ macro_rules! device_matches_host {
             $body
         }
         .unwrap()
-        .to_host($cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
         let what: &str = $what;
         assert_payload_close(
@@ -431,12 +431,14 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
         |e, t| t.permute(e, &[2, 0], &[1, 3])
     );
     let changed = fixture(engine, 1, 3);
-    let device = changed.to_cuda(cuda).unwrap();
+    let device = changed.place(cuda).unwrap();
     for what in ["after a degeneracy change", "warm"] {
         let start = std::time::Instant::now();
         let permuted = device.permute(cuda, &[2, 0], &[1, 3]).unwrap();
         let elapsed = start.elapsed();
-        let permuted = permuted.to_host(cuda).unwrap();
+        let permuted = permuted
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         eprintln!("U1 device permute {what}: {elapsed:?}");
         let expected = changed.permute(engine, &[2, 0], &[1, 3]).unwrap();
         assert_payload_close(
@@ -463,12 +465,12 @@ fn device_repartition_matches_the_host_at_every_split() {
     let u1 = u1_leg(&[(-1, 2), (0, 1), (1, 2)], false);
     let host: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&u1, &u1], [&u1, &u1], real_fill).unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     for num_codomain in 0..=4 {
         let what = format!("U(1) repartition to {num_codomain}");
         let moved = device.repartition(cuda, num_codomain).unwrap();
         let expected = host.repartition(engine, num_codomain).unwrap();
-        let actual = moved.to_host(cuda).unwrap();
+        let actual = moved.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         assert_payload_close(
             actual.dense_data().unwrap(),
             expected.dense_data().unwrap(),
@@ -706,7 +708,7 @@ fn device_lazy_adjoint_transforms_lower_onto_the_parent_like_the_host() {
 /// recouples — a coefficient.
 fn assert_lazy_adjoint_transforms_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     parent: &TensorMap<R, D>,
     what: &str,
     recouples: bool,
@@ -721,7 +723,7 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
     D: Payload + symtn::typed::CudaPayload,
 {
     let host_lazy = parent.adjoint(engine).unwrap();
-    let device_lazy = parent.to_cuda(cuda).unwrap().adjoint(cuda).unwrap();
+    let device_lazy = parent.place(cuda).unwrap().adjoint(cuda).unwrap();
 
     let rank = host_lazy.rank();
     let split = host_lazy.codomain_rank();
@@ -785,7 +787,9 @@ fn assert_lazy_adjoint_transforms_match_host<R, D>(
     let mut scaled = 0usize;
     for (operation, expected, actual) in pairs {
         let label = format!("{what} {operation}");
-        let actual = actual.to_host(cuda).unwrap();
+        let actual = actual
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         assert_payload_close(
             actual.materialize(engine).unwrap().dense_data().unwrap(),
             expected.materialize(engine).unwrap().dense_data().unwrap(),
@@ -898,7 +902,7 @@ fn nan_positions<D: Payload>(data: &[D]) -> Vec<usize> {
 macro_rules! device_overwrite_matches_host {
     ($engine:ident, $cuda:ident, $what:expr, $host:expr, $model:expr, |$e:ident, $t:ident, $d:ident| $body:expr) => {{
         let host_source = &$host;
-        let device_source = host_source.to_cuda($cuda).unwrap();
+        let device_source = host_source.place($cuda).unwrap();
 
         let mut host_destination = poisoned_like($engine, &$model);
         {
@@ -909,7 +913,7 @@ macro_rules! device_overwrite_matches_host {
         }
         .unwrap();
 
-        let mut device_destination = poisoned_like($engine, &$model).to_cuda($cuda).unwrap();
+        let mut device_destination = poisoned_like($engine, &$model).place($cuda).unwrap();
         {
             let $e: &mut dyn symtn::typed::Engine = &mut *$cuda;
             let $t = &device_source;
@@ -919,7 +923,9 @@ macro_rules! device_overwrite_matches_host {
         .unwrap();
 
         let what: &str = $what;
-        let actual = device_destination.to_host($cuda).unwrap();
+        let actual = device_destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         assert_payload_matches(
             actual.dense_data().unwrap(),
             host_destination.dense_data().unwrap(),
@@ -1506,7 +1512,7 @@ fn device_into_reads_a_lazy_source_through_its_parent_like_the_host() {
 /// must never be read), and asserts device == Host == the reference steps.
 fn assert_lazy_into_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     parent: &TensorMap<R, D>,
     alpha: D,
     beta: D,
@@ -1522,7 +1528,7 @@ fn assert_lazy_into_matches_host<R, D>(
     D: Payload + symtn::typed::CudaPayload,
 {
     let host_lazy = parent.adjoint(engine).unwrap();
-    let device_lazy = parent.to_cuda(cuda).unwrap().adjoint(cuda).unwrap();
+    let device_lazy = parent.place(cuda).unwrap().adjoint(cuda).unwrap();
     let owned = host_lazy.materialize(engine).unwrap();
     let rank = host_lazy.rank();
     let split = host_lazy.codomain_rank();
@@ -1560,7 +1566,7 @@ fn assert_lazy_into_matches_host<R, D>(
                 $into
             }
             .unwrap();
-            let mut device_destination = dst0(engine).to_cuda(cuda).unwrap();
+            let mut device_destination = dst0(engine).place(cuda).unwrap();
             {
                 let $e: &mut dyn symtn::typed::Engine = &mut *cuda;
                 let $s = &device_lazy;
@@ -1568,7 +1574,7 @@ fn assert_lazy_into_matches_host<R, D>(
                 $into
             }
             .unwrap();
-            let actual = device_destination.to_host(cuda).unwrap();
+            let actual = device_destination.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
             assert_payload_matches(
                 actual.dense_data().unwrap(),
                 host_destination.dense_data().unwrap(),

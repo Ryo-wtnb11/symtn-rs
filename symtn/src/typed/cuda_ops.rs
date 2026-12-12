@@ -49,22 +49,22 @@ where
 ///
 /// use symtn::sector::U1Irrep;
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};
+/// use symtn::typed::{CpuEngine, CudaDeviceId, CudaEngine, Runtime, Svd, TensorMap, Truncation};
 /// use symtn::typed::GradedSpace;
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let engine = &mut symtn::typed::CpuEngine::serial();
+/// let engine = &mut CpuEngine::serial();
 /// let cuda = &mut CudaEngine::open(CudaDeviceId::from_ordinal(0))?;
 /// let runtime = Runtime::new();
 /// let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 4)])?;
 /// let device = TensorMap::<_, f64>::from_subblock_fn(engine, &runtime, [&leg], [&leg], |_, index| {
 ///     (index[0] + 2 * index[1]) as f64
 /// })?
-/// .to_cuda(cuda)?;
+/// .place(cuda)?;
 ///
 /// let Svd { u, s, vh } = device.svd_compact(cuda, &[0], &[1])?;
 /// // Until a device `restrict_leg` lands, the factors move to the host once.
-/// let (u, s, vh) = (u.to_host(cuda)?, s.to_host(cuda)?, vh.to_host(cuda)?);
+/// let (u, s, vh) = (u.place(engine)?, s.place(engine)?, vh.place(engine)?);
 /// let found = s.domain()[0].find_truncated(&s.diagview(engine)?, &Truncation::rank(2))?;
 /// let u = u.restrict_leg(engine, &[(u.codomain_rank(), &found.selection)])?;
 /// let s = s.restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])?;

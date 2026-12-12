@@ -111,7 +111,7 @@ fn filled_destination<R: DeviceRule, D: DevicePayload>(
 /// no GEMM reaches ([`UNREACHED_CORE_SECTORS`]).
 fn eager<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     case: &Case<R, D>,
     family: &str,
@@ -119,14 +119,15 @@ fn eager<R: DeviceRule, D: DevicePayload>(
     let name = format!("eager {family} {} {}", case.name, D::NAME);
     let spec = case.spec();
     let host = case.host(engine);
-    let (lhs, rhs) = (
-        case.lhs.to_cuda(cuda).unwrap(),
-        case.rhs.to_cuda(cuda).unwrap(),
-    );
+    let (lhs, rhs) = (case.lhs.place(cuda).unwrap(), case.rhs.place(cuda).unwrap());
     let (device, cold) = delta(|| lhs.contract(cuda, &rhs, &spec).unwrap());
     assert_bit_equal(
         &format!("{name} contract"),
-        device.to_host(cuda).unwrap().dense_data().unwrap(),
+        device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host.dense_data().unwrap(),
     );
     let (_, warm) = delta(|| lhs.contract(cuda, &rhs, &spec).unwrap());
@@ -176,7 +177,7 @@ fn eager<R: DeviceRule, D: DevicePayload>(
                     Dest::scaled(&mut expected, alpha, beta),
                 )
                 .unwrap();
-            let mut destination = start.to_cuda(cuda).unwrap();
+            let mut destination = start.place(cuda).unwrap();
             let (_, counters) = delta(|| {
                 lhs.contract_into(
                     cuda,
@@ -188,7 +189,11 @@ fn eager<R: DeviceRule, D: DevicePayload>(
             });
             assert_bit_equal(
                 &what,
-                destination.to_host(cuda).unwrap().dense_data().unwrap(),
+                destination
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .dense_data()
+                    .unwrap(),
                 expected.dense_data().unwrap(),
             );
             // A warm core call (after the grid's first `contract_into` of
@@ -249,7 +254,7 @@ const UNREACHED_CORE_SECTORS: &[&str] = &[
 ];
 
 fn eager_routes<D: DevicePayload>(
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     engine: &mut dyn symtn::typed::Engine,
 ) {
     let runtime = Runtime::new();
@@ -327,7 +332,7 @@ fn rescaled<R: DeviceRule, D: DevicePayload>(
 /// depend on `B`.
 fn members<R: DeviceRule, D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     family: &str,
     case: &Case<R, D>,
 ) {
@@ -340,8 +345,8 @@ fn members<R: DeviceRule, D: DevicePayload>(
     let rhs_one = host_one(|m| &m.rhs);
     let plan = ContractPlan::new(
         engine,
-        &lhs_one.to_cuda(cuda).unwrap(),
-        &rhs_one.to_cuda(cuda).unwrap(),
+        &lhs_one.place(cuda).unwrap(),
+        &rhs_one.place(cuda).unwrap(),
         &spec,
     )
     .unwrap();
@@ -364,10 +369,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 StackedTensorMap::pack(&cases.iter().map(pick).collect::<Vec<_>>()).unwrap()
             };
             let (host_lhs, host_rhs) = (stack(|m| &m.lhs), stack(|m| &m.rhs));
-            let (lhs, rhs) = (
-                host_lhs.to_cuda(cuda).unwrap(),
-                host_rhs.to_cuda(cuda).unwrap(),
-            );
+            let (lhs, rhs) = (host_lhs.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
             // The first call writes stale values (a later call's scaling) into
             // the output the warm call reuses; a rejected call in between keeps
             // that buffer as the spare.
@@ -375,17 +377,17 @@ fn members<R: DeviceRule, D: DevicePayload>(
                 .map(|i| rescaled(engine, case, call + 8, i))
                 .collect();
             let stale_stack =
-                |cuda: &mut dyn symtn::typed::Engine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
+                |cuda: &mut symtn::typed::CudaEngine, pick: fn(&Case<R, D>) -> &TensorMap<R, D>| {
                     StackedTensorMap::pack(&stale.iter().map(pick).collect::<Vec<_>>())
                         .unwrap()
-                        .to_cuda(cuda)
+                        .place(cuda)
                         .unwrap()
                 };
             let (stale_lhs, stale_rhs) =
                 (stale_stack(cuda, |m| &m.lhs), stale_stack(cuda, |m| &m.rhs));
             let longer = StackedTensorMap::pack(&vec![&case.rhs; count + 1])
                 .unwrap()
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap();
             let (_, first) = delta(|| {
                 plan.execute(cuda, &stale_lhs, &stale_rhs, &mut workspace)
@@ -396,32 +398,36 @@ fn members<R: DeviceRule, D: DevicePayload>(
             let (_, warm) = delta(|| {
                 plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
             });
-            let returned = workspace.take_output().unwrap().to_host(cuda).unwrap();
+            let returned = workspace
+                .take_output()
+                .unwrap()
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap();
             let poison: Vec<_> = cases
                 .iter()
                 .map(|case| poisoned_destination(engine, case))
                 .collect();
             let mut dst = StackedTensorMap::pack(&poison.iter().collect::<Vec<_>>())
                 .unwrap()
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap();
             let (_, written_counters) = delta(|| {
                 plan.execute_into(cuda, &lhs, &rhs, Dest::overwrite(&mut dst), &mut into)
                     .unwrap();
             });
-            let written = dst.to_host(cuda).unwrap();
+            let written = dst.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
             let expected = host_plan
                 .execute(engine, &host_lhs, &host_rhs, &mut host_workspace)
                 .unwrap();
             for (i, member) in cases.iter().enumerate() {
-                let rhs_device = member.rhs.to_cuda(cuda).unwrap();
+                let rhs_device = member.rhs.place(cuda).unwrap();
                 let eager = member
                     .lhs
-                    .to_cuda(cuda)
+                    .place(cuda)
                     .unwrap()
                     .contract(cuda, &rhs_device, &spec)
                     .unwrap()
-                    .to_host(cuda)
+                    .place(&mut symtn::typed::CpuEngine::serial())
                     .unwrap();
                 let host = expected.member(engine, i).unwrap();
                 for (form, actual) in [("execute", &returned), ("execute_into", &written)] {
@@ -467,7 +473,7 @@ fn members<R: DeviceRule, D: DevicePayload>(
 
 fn member_routes<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
 ) {
     let runtime = Runtime::new();
     let [_, identity_output, output_transform] = u1_inactive_cases::<D>(engine, &runtime);
@@ -536,7 +542,7 @@ fn signed_cases<D: DevicePayload>(
 /// and unswapped, with and without inactive destination blocks.
 fn direct_member_routes<D: DevicePayload>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
 ) {
     let runtime = Runtime::new();
     let v = u1_non_self_dual();

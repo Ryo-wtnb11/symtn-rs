@@ -563,10 +563,14 @@ fn checked_only_provider_roundtrips_through_typed_cuda_without_algebra_dispatch(
     provider.algebra_queries.store(0, Ordering::Relaxed);
     provider.coefficient_queries.store(0, Ordering::Relaxed);
 
-    let device = source.to_cuda(cuda).unwrap();
-    let restored = device.to_host(cuda).unwrap();
-    let vertex_device = vertex_source.to_cuda(cuda).unwrap();
-    let vertex_restored = vertex_device.to_host(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
+    let restored = device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
+    let vertex_device = vertex_source.place(cuda).unwrap();
+    let vertex_restored = vertex_device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     assert!(std::ptr::eq(restored.provider(), provider.as_ref()));
     assert_eq!(restored.dense_data().unwrap(), expected);

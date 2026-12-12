@@ -778,16 +778,18 @@ mod cuda {
 
     /// The device view has the Host view's geometry, and the device region it
     /// names holds the Host block's entries. The device buffer is read back
-    /// verbatim through `to_host`, which downloads the canonical payload (the
+    /// verbatim through `place`, which downloads the canonical payload (the
     /// parent's, for a lazy adjoint) without relayout.
-    fn device_case<R, D>(cuda: &mut dyn symtn::typed::Engine, what: &str, host: &TensorMap<R, D>)
+    fn device_case<R, D>(cuda: &mut symtn::typed::CudaEngine, what: &str, host: &TensorMap<R, D>)
     where
         R: TypedSectorAdmission,
         R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
         D: Val + symtn::typed::CudaPayload + symtn::typed::CudaScalar,
     {
-        let device: TensorMap<R, D, CudaStorage<D>> = host.to_cuda(cuda).unwrap();
-        let back = device.to_host(cuda).unwrap();
+        let device: TensorMap<R, D, CudaStorage<D>> = host.place(cuda).unwrap();
+        let back = device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         let host_blocks: Vec<_> = host.blocks().unwrap().collect();
         let device_blocks: Vec<_> = device.blocks().unwrap().collect();
         assert_eq!(host_blocks.len(), device_blocks.len(), "{what}");
@@ -839,7 +841,7 @@ mod cuda {
 
     fn run<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         what: &str,
         rt: &Runtime,
         v: &GradedSpace<R>,

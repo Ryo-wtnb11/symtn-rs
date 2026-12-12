@@ -686,12 +686,16 @@ macro_rules! device_suite {
                 let mut host = $prior.materialize(engine).unwrap();
                 #[allow(clippy::redundant_closure_call)]
                 ($host)(&mut host).unwrap();
-                let mut device = $prior.to_cuda(cuda).unwrap();
+                let mut device = $prior.place(cuda).unwrap();
                 #[allow(clippy::redundant_closure_call)]
                 ($device)(&mut device).unwrap();
                 numerics::assert_slices_close(
                     $what,
-                    device.to_host(cuda).unwrap().dense_data().unwrap(),
+                    device
+                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .unwrap()
+                        .dense_data()
+                        .unwrap(),
                     host.dense_data().unwrap(),
                     $terms,
                 );
@@ -700,7 +704,7 @@ macro_rules! device_suite {
         let t = rand(engine, &[&v, &w], &[&v, &w], 1);
         let t2 = rand(engine, &[&v, &w], &[&v, &w], 2);
         let rhs = rand(engine, &[&v, &w], &[&v], 3);
-        let (dt, drhs) = (t.to_cuda(cuda).unwrap(), rhs.to_cuda(cuda).unwrap());
+        let (dt, drhs) = (t.place(cuda).unwrap(), rhs.place(cuda).unwrap());
         let (lazy, dlazy) = (t.adjoint(engine).unwrap(), dt.adjoint(cuda).unwrap());
         let spec = ContractSpec {
             lhs: &[2, 3],
@@ -710,7 +714,7 @@ macro_rules! device_suite {
         };
         let lhs = rand(engine, &[&v], &[&bond], 4);
         let prhs = rand(engine, &[&bond], &[&v], 5);
-        let (dlhs, dprhs) = (lhs.to_cuda(cuda).unwrap(), prhs.to_cuda(cuda).unwrap());
+        let (dlhs, dprhs) = (lhs.place(cuda).unwrap(), prhs.place(cuda).unwrap());
         let partial = ContractSpec {
             lhs: &[1],
             rhs: &[0],
@@ -1097,7 +1101,7 @@ macro_rules! device_suite {
                 .axpby_into(cuda, Dest::scaled(d, D::beta(), D::real(0.0))),
             2
         );
-        let mut destination = prior.to_cuda(cuda).unwrap();
+        let mut destination = prior.place(cuda).unwrap();
         let clone = destination.clone();
         assert_eq!(
             dlazy.materialize(cuda).unwrap().axpby_into(

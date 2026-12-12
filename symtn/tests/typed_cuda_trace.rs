@@ -53,14 +53,14 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
 /// rebuilt as a device lazy adjoint of the device parent, so the device path
 /// under test is the parent read, not a materialized copy.
 fn device<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     tensor: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
     pairs: &[(usize, usize)],
 ) -> TensorMap<R, D> {
     tensor
         .trace_pairs(cuda, pairs)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
 }
 
@@ -69,11 +69,11 @@ fn device<R: DeviceRule, D: DevicePayload>(
 /// accumulation) run on both engines in `engine_suites/trace.rs`; the
 /// fermionic fixtures have no other oracle than the Host.
 fn check<R: DeviceRule, D: DevicePayload>(
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     case: &TraceCase<R, D>,
 ) {
     let host = case.host();
-    let device_result = case.tensor.to_cuda(cuda).unwrap();
+    let device_result = case.tensor.place(cuda).unwrap();
     let actual = device(cuda, &device_result, &case.pairs);
     assert_eq!(
         actual.codomain_rank(),
@@ -90,7 +90,7 @@ fn check<R: DeviceRule, D: DevicePayload>(
     );
 }
 
-fn every_fixture<D: DevicePayload>(cuda: &mut dyn symtn::typed::Engine, runtime: &Runtime) {
+fn every_fixture<D: DevicePayload>(cuda: &mut symtn::typed::CudaEngine, runtime: &Runtime) {
     for case in u1_cases::<D>(runtime) {
         check(cuda, &case);
     }
@@ -126,7 +126,7 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
     let cuda = &mut crate::common::cuda_engine();
     let runtime = Runtime::new();
     let case = &u1_cases::<f64>(&runtime)[0];
-    let source = case.tensor.to_cuda(cuda).unwrap();
+    let source = case.tensor.place(cuda).unwrap();
     let _ = source.trace_pairs(cuda, &case.pairs).unwrap();
     // Out of range, repeated, and a pair of two equal (not dual) codomain legs.
     let malformed: [&[(usize, usize)]; 4] = [&[(0, 5)], &[(0, 3), (3, 4)], &[(0, 0)], &[(0, 2)]];
@@ -151,7 +151,11 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
     let (clone, counters) = delta(|| source.trace_pairs(cuda, &[]).unwrap());
     assert_eq!(counters, CudaTransferStats::default());
     assert_eq!(
-        clone.to_host(cuda).unwrap().dense_data().unwrap(),
+        clone
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         case.tensor.dense_data().unwrap()
     );
 }

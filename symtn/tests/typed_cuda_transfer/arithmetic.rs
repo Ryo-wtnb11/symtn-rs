@@ -45,15 +45,15 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let lhs_provider = lhs.provider() as *const U1FusionRule;
     let rhs_provider = rhs.provider() as *const U1FusionRule;
     let runtime_id = symtn::typed::__network::runtime_identity(&runtime);
-    let lhs_device = lhs.to_cuda(cuda).unwrap();
-    let rhs_device = rhs.to_cuda(cuda).unwrap();
+    let lhs_device = lhs.place(cuda).unwrap();
+    let rhs_device = rhs.place(cuda).unwrap();
 
     for factor in [2.5, -1.75] {
         let expected = lhs.scale(engine, factor).unwrap();
         let actual = lhs_device
             .scale(cuda, factor)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_eq!(
             actual.materialize(engine).unwrap().dense_data().unwrap(),
@@ -69,7 +69,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let actual_add = lhs_device
         .axpby(cuda, alpha, &rhs_device, beta)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_eq!(
         actual_add
@@ -88,11 +88,19 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     assert!(runtime_id.matches(actual_add.runtime()));
     assert_eq!(structural_snapshot(&actual_add), structural_snapshot(&lhs));
     assert_eq!(
-        lhs_device.to_host(cuda).unwrap().dense_data().unwrap(),
+        lhs_device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         lhs_data
     );
     assert_eq!(
-        rhs_device.to_host(cuda).unwrap().dense_data().unwrap(),
+        rhs_device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         rhs_data
     );
     for _ in 0..3 {
@@ -100,7 +108,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             lhs_device
                 .axpby(cuda, alpha, &rhs_device, beta)
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
                 .materialize(engine)
                 .unwrap()
@@ -130,11 +138,11 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .iter()
         .map(|value| value.to_bits())
         .collect();
-    let nonfinite_device = nonfinite.to_cuda(cuda).unwrap();
+    let nonfinite_device = nonfinite.place(cuda).unwrap();
     let exact_zero = nonfinite_device
         .zeros_like(cuda)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert!(exact_zero
         .materialize(engine)
@@ -152,7 +160,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         finite_values[index % finite_values.len()]
     })
     .unwrap();
-    let finite_device = finite.to_cuda(cuda).unwrap();
+    let finite_device = finite.place(cuda).unwrap();
     let assert_nonfinite_numeric_parity = |actual: &[f64], expected: &[f64]| {
         assert_eq!(actual.len(), expected.len());
         for (&actual, &expected) in actual.iter().zip(expected) {
@@ -169,7 +177,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         let actual_scale_zero = nonfinite_device
             .scale(cuda, zero_factor)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_nonfinite_numeric_parity(
             actual_scale_zero
@@ -188,7 +196,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         let actual_zero_alpha = nonfinite_device
             .axpby(cuda, zero_factor, &finite_device, 1.0)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_nonfinite_numeric_parity(
             actual_zero_alpha
@@ -207,7 +215,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         let actual_zero_beta = finite_device
             .axpby(cuda, 1.0, &nonfinite_device, zero_factor)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_nonfinite_numeric_parity(
             actual_zero_beta
@@ -249,7 +257,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     }
     assert_eq!(
         nonfinite_device
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -263,13 +271,21 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
 
     let lhs_lazy = lhs_device.adjoint(cuda).unwrap();
     let rhs_lazy = rhs_device.adjoint(cuda).unwrap();
-    let lazy_scale = lhs_lazy.scale(cuda, alpha).unwrap().to_host(cuda).unwrap();
+    let lazy_scale = lhs_lazy
+        .scale(cuda, alpha)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     let lazy_add = lhs_lazy
         .axpby(cuda, alpha, &rhs_lazy, beta)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-    let lazy_zero = lhs_lazy.zeros_like(cuda).unwrap().to_host(cuda).unwrap();
+    let lazy_zero = lhs_lazy
+        .zeros_like(cuda)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_eq!(
         lazy_scale
             .materialize(engine)
@@ -316,7 +332,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .axpby(engine, alpha, &rhs, beta)
         .unwrap();
     for (device, host) in mixed
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -343,8 +359,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         .unwrap();
     // SU(2) weights the norm by dim(c); the device reduction must too.
     assert!(
-        (su2.to_cuda(cuda).unwrap().norm(cuda, 2.0).unwrap() - su2.norm(engine, 2.0).unwrap())
-            .abs()
+        (su2.place(cuda).unwrap().norm(cuda, 2.0).unwrap() - su2.norm(engine, 2.0).unwrap()).abs()
             < 1e-12
     );
 
@@ -362,11 +377,11 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let empty: TensorMap<_, f64> =
         TensorMap::from_subblock_fn(engine, &runtime, [&charge0], [&charge1], |_, _| f64::NAN)
             .unwrap();
-    let empty_device = empty.to_cuda(cuda).unwrap();
+    let empty_device = empty.place(cuda).unwrap();
     assert!(empty_device
         .scale(cuda, 2.0)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .materialize(engine)
         .unwrap()
@@ -376,7 +391,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     assert!(empty_device
         .axpby(cuda, alpha, &empty_device, beta)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .materialize(engine)
         .unwrap()
@@ -386,7 +401,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     assert!(empty_device
         .zeros_like(cuda)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .materialize(engine)
         .unwrap()
@@ -405,7 +420,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
         |_, _| 1.0,
     )
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     assert_eq!(
         lhs_device.axpby(cuda, alpha, &foreign, beta).unwrap_err(),
@@ -414,7 +429,7 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
     let mismatched =
         TensorMap::from_subblock_fn(engine, &runtime, [&other_leg], [&other_leg], |_, _| 1.0)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
     assert!(matches!(
         lhs_device.axpby(cuda, alpha, &mismatched, beta),
@@ -422,7 +437,11 @@ fn typed_cuda_arithmetic_matches_host_lazy_ownership_and_concurrency() {
             if matches!(*operation, symtn::typed::OperationError::SpaceMismatch { .. })
     ));
     assert_eq!(
-        lhs_device.to_host(cuda).unwrap().dense_data().unwrap(),
+        lhs_device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         lhs_data
     );
 }

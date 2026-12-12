@@ -92,12 +92,12 @@ where
         let mut device_operand = |logical: &TensorMap<R, f64>, adjoint: bool| {
             if adjoint {
                 eager_adjoint_oracle(logical)
-                    .to_cuda(cuda)
+                    .place(cuda)
                     .unwrap()
                     .adjoint(cuda)
                     .unwrap()
             } else {
-                logical.to_cuda(cuda).unwrap()
+                logical.place(cuda).unwrap()
             }
         };
         let lhs_device = device_operand(lhs, lhs_adjoint);
@@ -105,12 +105,12 @@ where
         let contract = lhs_device
             .contract(cuda, &rhs_device, &spec)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
         let compose = lhs_device
             .compose(cuda, &rhs_device)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
 
         assert_cuda_tensor_matches_host(&contract, &expected_contract, provider, &runtime);
@@ -127,56 +127,6 @@ fn typed_cuda_owned_length_validation_names_the_payload_length() {
         DeviceTensor::validate_cuda_owned_len(7, 6),
         Err(Error::Internal(what)) if what.contains("payload length")
     ));
-}
-
-#[cfg(feature = "cuda")]
-#[test]
-fn a_cpu_engine_upload_is_refused_before_compact_expansion_and_lazy_materialization() {
-    // What: `to_cuda` needs the caller's CUDA engine. A CPU engine is a typed
-    // refusal before the compact factor is expanded or the lazy adjoint
-    // materialized, so even a malformed compact payload is never read.
-    let cpu = &mut crate::typed::CpuEngine::serial();
-    let densified = probe::record();
-    let source = u1_lazy_fixture(cpu);
-    let diagonal = source
-        .svd_compact(cpu, &codomain_axes(&source), &domain_axes(&source))
-        .unwrap()
-        .s;
-    let lazy = source.adjoint(cpu).unwrap();
-    let TypedData::Diagonal(spectrum) = owned(&diagonal).data.as_ref() else {
-        unreachable!("SVD factor is compact")
-    };
-    let mut malformed_spectrum = spectrum.clone();
-    for entry in &mut malformed_spectrum {
-        entry.values.clear();
-    }
-    let malformed_expansion = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        symtn_matrixalgebra::seam::diagonal_bond_data(
-            diagonal.logical_space().space(),
-            &malformed_spectrum,
-            &|value| value,
-        )
-    }));
-    assert!(
-        malformed_expansion.is_err() || matches!(malformed_expansion, Ok(Err(_))),
-        "the fixture must fail if compact expansion runs"
-    );
-    let malformed = TensorMap {
-        runtime: diagonal.runtime.clone(),
-        repr: owned_repr(TypedTensorBody::diagonal(
-            diagonal.logical_space().clone(),
-            malformed_spectrum,
-        )),
-    };
-    let refused = |error: Error| {
-        assert!(
-            error_chain(&error).contains("CUDA engine"),
-            "a CPU engine is refused as such: {error}"
-        );
-    };
-    refused(malformed.to_cuda(cpu).unwrap_err());
-    refused(lazy.to_cuda(cpu).unwrap_err());
-    assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
 }
 
 #[cfg(feature = "cuda")]
@@ -213,10 +163,12 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         &|value| value,
     )
     .unwrap();
-    let diagonal_device = diagonal.to_cuda(cuda).unwrap();
+    let diagonal_device = diagonal.place(cuda).unwrap();
     assert_eq!(diagonal_device.placement(), Placement::Cuda(0));
     assert_eq!(densified.get(Event::DiagonalMaterialization), 0);
-    let diagonal_host = diagonal_device.to_host(cuda).unwrap();
+    let diagonal_host = diagonal_device
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
     assert!(matches!(
         owned(&diagonal_host).data.as_ref(),
         TypedData::Dense(_)
@@ -231,7 +183,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         source.dense_data().unwrap(),
     )
     .unwrap();
-    let lazy_device = lazy.to_cuda(cuda).unwrap();
+    let lazy_device = lazy.place(cuda).unwrap();
     let TypedTensorRepr::Adjoint(device_view) = &lazy_device.repr else {
         unreachable!("transfer preserves the lazy view")
     };
@@ -273,7 +225,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         }};
     }
 
-    let source_device = source.to_cuda(cuda).unwrap();
+    let source_device = source.place(cuda).unwrap();
     let empty_storage = {
         let call = crate::runtime::cuda_call(cuda).unwrap();
         CudaStorage::<f64>::upload(&call, &[]).unwrap()
@@ -339,7 +291,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     assert!(matches!(mixed.repr, TypedTensorRepr::Owned(_)));
     let expected_mixed = lazy.axpby(cpu, 2.0, &source, -3.0).unwrap();
     for (device, host) in mixed
-        .to_host(cuda)
+        .place(&mut crate::typed::CpuEngine::serial())
         .unwrap()
         .dense_data()
         .unwrap()
@@ -398,7 +350,9 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     };
     assert!(Arc::ptr_eq(device_view, clone_view));
 
-    let lazy_host = device_clone.to_host(cuda).unwrap();
+    let lazy_host = device_clone
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
     let TypedTensorRepr::Adjoint(_) = &lazy_host.repr else {
         unreachable!("roundtrip preserves the lazy view")
     };
@@ -444,8 +398,8 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
         (arithmetic(&recording), reduction(&recording))
     }
 
-    let real_device = real.to_cuda(cuda).unwrap();
-    let complex_device = complex.to_cuda(cuda).unwrap();
+    let real_device = real.place(cuda).unwrap();
+    let complex_device = complex.place(cuda).unwrap();
     assert_eq!(
         observe(|| real_device.scale(cuda, -2.0).unwrap()),
         observe(|| complex_device
@@ -553,13 +507,13 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
         {
             let mut device_operand = |logical: &TensorMap<U1FusionRule, f64>, adjoint: bool| {
                 if !adjoint {
-                    return logical.to_cuda(cuda).unwrap();
+                    return logical.place(cuda).unwrap();
                 }
                 let parent = eager_adjoint_oracle(logical);
                 if upload_parent_first {
-                    parent.to_cuda(cuda).unwrap().adjoint(cuda).unwrap()
+                    parent.place(cuda).unwrap().adjoint(cuda).unwrap()
                 } else {
-                    parent.adjoint(&mut *cpu).unwrap().to_cuda(cuda).unwrap()
+                    parent.adjoint(&mut *cpu).unwrap().place(cuda).unwrap()
                 }
             };
             let lhs_device = device_operand(&lhs, lhs_adjoint);
@@ -577,8 +531,12 @@ fn typed_cuda_lazy_adjoint_contract_and_compose_match_rectangular_host_oracles()
                 )
                 .unwrap();
             let composed = lhs_device.compose(cuda, &rhs_device).unwrap();
-            let contracted = contracted.to_host(cuda).unwrap();
-            let composed = composed.to_host(cuda).unwrap();
+            let contracted = contracted
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap();
+            let composed = composed
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap();
 
             assert_eq!(
                 contracted.logical_space().space(),
@@ -628,12 +586,12 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
                                   adjoint: bool| {
             if adjoint {
                 eager_adjoint_oracle(logical)
-                    .to_cuda(cuda)
+                    .place(cuda)
                     .unwrap()
                     .adjoint(cuda)
                     .unwrap()
             } else {
-                logical.to_cuda(cuda).unwrap()
+                logical.place(cuda).unwrap()
             }
         };
         let lhs_device = device_operand(&lhs, lhs_adjoint);
@@ -650,12 +608,12 @@ fn typed_cuda_lazy_adjoint_preserves_fermionic_contract_sign() {
                 },
             )
             .unwrap()
-            .to_host(cuda)
+            .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
         let compose = lhs_device
             .compose(cuda, &rhs_device)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut crate::typed::CpuEngine::serial())
             .unwrap();
 
         assert_eq!(contract.dense_data().unwrap(), &[-6.0]);
@@ -741,9 +699,11 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     )
     .unwrap();
     let host = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&leg], [&leg], 3).unwrap();
-    let device = host.to_cuda(cuda).unwrap();
-    let mut destination = host.scale(cpu, 2.0).unwrap().to_cuda(cuda).unwrap();
-    let before = destination.to_host(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
+    let mut destination = host.scale(cpu, 2.0).unwrap().place(cuda).unwrap();
+    let before = destination
+        .place(&mut crate::typed::CpuEngine::serial())
+        .unwrap();
 
     let transfers = symtn_dense::cuda_transfer_stats();
     for error in [
@@ -757,7 +717,11 @@ fn device_and_host_operations_refuse_the_other_engine_kind() {
     }
     assert_eq!(symtn_dense::cuda_transfer_stats(), transfers);
     assert_eq!(
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         before.dense_data().unwrap()
     );
 
@@ -797,13 +761,13 @@ fn device_contraction_leaves_the_tree_transform_cache_unchanged() {
         indices[0] as f64 + 1.0
     })
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     let rhs = TensorMap::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, indices| {
         indices[1] as f64 + 2.0
     })
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
 
     let before = crate::test_cache::completed();
@@ -848,10 +812,7 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     let w = v.dual().unwrap();
     let host_t = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v, &w], 1).unwrap();
     let host_rhs = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&v, &w], [&v], 2).unwrap();
-    let (t, rhs) = (
-        host_t.to_cuda(cuda).unwrap(),
-        host_rhs.to_cuda(cuda).unwrap(),
-    );
+    let (t, rhs) = (host_t.place(cuda).unwrap(), host_rhs.place(cuda).unwrap());
     let spec = ContractSpec {
         lhs: &[2, 3],
         rhs: &[0, 1],
@@ -860,9 +821,9 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
     };
     let oracle = &mut crate::typed::CpuEngine::serial();
     type Device = TensorMap<U1FusionRule, f64, CudaStorage<f64>>;
-    let bits = |other: &mut crate::typed::CudaEngine, device: &Device| -> Vec<u64> {
+    let bits = |device: &Device| -> Vec<u64> {
         device
-            .to_host(other)
+            .place(&mut crate::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap()
@@ -886,11 +847,11 @@ fn typed_cuda_into_rejects_another_engines_destination_untouched() {
                 },
             )
             .unwrap()
-            .to_cuda(&mut *other)
+            .place(&mut *other)
             .unwrap();
-            let before = bits(other, &device);
+            let before = bits(&device);
             assert!(call(&mut *cuda, &mut device).is_err(), "{what}");
-            assert_eq!(bits(other, &device), before, "{what}: destination changed");
+            assert_eq!(bits(&device), before, "{what}: destination changed");
         };
     check(
         "permute_into",

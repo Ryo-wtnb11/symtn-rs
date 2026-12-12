@@ -45,7 +45,7 @@ macro_rules! device_select {
         // B = 3, 17 and 64: the submission count must not move with B.
         for count in [3usize, 17, 64] {
             let members = members!($engine, $runtime, $a, $d, count);
-            let device = StackedTensorMap::pack(&members).unwrap().to_cuda($cuda).unwrap();
+            let device = StackedTensorMap::pack(&members).unwrap().place($cuda).unwrap();
             let mut selections: Vec<Vec<usize>> =
                 SELECTIONS.iter().map(|selection| selection.to_vec()).collect();
             selections.push((0..count).rev().collect());
@@ -64,7 +64,7 @@ macro_rules! device_select {
                 let again = selected.select($cuda, &reversed).unwrap();
                 assert_eq!(delta(before), ONE_GATHER, "{label}: nested select submissions");
 
-                let (selected, again) = (selected.to_host($cuda).unwrap(), again.to_host($cuda).unwrap());
+                let (selected, again) = (selected.place(&mut symtn::typed::CpuEngine::serial()).unwrap(), again.place(&mut symtn::typed::CpuEngine::serial()).unwrap());
                 for (j, &i) in selection.iter().enumerate() {
                     fixtures::assert_bit_exact(
                         selected.member($engine, j).unwrap().dense_data().unwrap(),
@@ -106,7 +106,7 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     let empty = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged], [&neutral]).unwrap();
     let device = StackedTensorMap::pack(&[&empty, &empty])
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let before = cuda_transfer_stats();
     let selected = device.select(cuda, &[1, 0, 1]).unwrap();
@@ -117,7 +117,7 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     );
     assert_eq!(selected.len(), 3);
     assert!(selected
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap()
         .member(engine, 2)
         .unwrap()

@@ -172,14 +172,16 @@ fn fz2_su2_leg() -> GradedSpace<FermionSu2> {
 
 fn assert_round_trip_is_bit_exact<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     host: &TensorMap<R, D>,
 ) where
     R: DeviceRule,
     D: DevicePayload,
 {
-    let device = host.to_cuda(cuda).unwrap();
-    let back = device.to_host(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
+    let back = device
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_bit_exact(
         back.materialize(engine).unwrap().dense_data().unwrap(),
         host.materialize(engine).unwrap().dense_data().unwrap(),
@@ -193,7 +195,11 @@ fn assert_round_trip_is_bit_exact<R, D>(
     // logical payload is read by materializing both sides the same way.
     let one = D::entry(1.0, 0.0);
     let lazy = host.adjoint(engine).unwrap();
-    let lazy_back = lazy.to_cuda(cuda).unwrap().to_host(cuda).unwrap();
+    let lazy_back = lazy
+        .place(cuda)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_bit_exact(
         lazy_back
             .scale(engine, one)
@@ -223,7 +229,7 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
     let fz2su2 = fz2_su2_leg();
 
     fn run<R: DeviceRule, D: DevicePayload>(
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         engine: &mut dyn symtn::typed::Engine,
         runtime: &Runtime,
         leg: &GradedSpace<R>,
@@ -258,7 +264,7 @@ fn device_transfer_round_trips_bit_exactly_at_every_payload() {
 
 fn assert_arithmetic_matches_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
@@ -274,10 +280,14 @@ fn assert_arithmetic_matches_host<R, D>(
     let terms = a.materialize(engine).unwrap().dense_data().unwrap().len();
     let tolerance = combined(2, 8.0);
 
-    let device_a = a.to_cuda(cuda).unwrap();
-    let device_b = b.to_cuda(cuda).unwrap();
+    let device_a = a.place(cuda).unwrap();
+    let device_b = b.place(cuda).unwrap();
 
-    let scaled = device_a.scale(cuda, alpha).unwrap().to_host(cuda).unwrap();
+    let scaled = device_a
+        .scale(cuda, alpha)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_matches_host(
         scaled.materialize(engine).unwrap().dense_data().unwrap(),
         a.scale(engine, alpha)
@@ -298,7 +308,7 @@ fn assert_arithmetic_matches_host<R, D>(
     let summed = device_a
         .axpby(cuda, alpha, &device_b, beta)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_matches_host(
         summed.materialize(engine).unwrap().dense_data().unwrap(),
@@ -310,7 +320,11 @@ fn assert_arithmetic_matches_host<R, D>(
         "add",
     );
 
-    let zeros = device_a.zeros_like(cuda).unwrap().to_host(cuda).unwrap();
+    let zeros = device_a
+        .zeros_like(cuda)
+        .unwrap()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     assert_bit_exact(
         zeros.materialize(engine).unwrap().dense_data().unwrap(),
         &vec![D::entry(0.0, 0.0); terms],
@@ -330,7 +344,7 @@ fn assert_arithmetic_matches_host<R, D>(
         lazy_a
             .axpby(cuda, alpha, &lazy_b, beta)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -344,7 +358,7 @@ fn assert_arithmetic_matches_host<R, D>(
         lazy_a
             .scale(cuda, alpha)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .materialize(engine)
             .unwrap()
@@ -367,7 +381,7 @@ fn assert_arithmetic_matches_host<R, D>(
         lazy_a
             .axpby(cuda, alpha, &device_b, beta)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -385,7 +399,7 @@ fn assert_arithmetic_matches_host<R, D>(
         device_b
             .axpby(cuda, alpha, &lazy_a, beta)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -421,7 +435,7 @@ fn device_arithmetic_matches_the_host_at_every_payload() {
 
 fn assert_reductions_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
@@ -446,8 +460,8 @@ fn assert_reductions_match_host<R, D>(
     let scale = peak(&a) * peak(&b) * terms as f64;
     let tolerance = reduction_tolerance::<D>(terms, scale);
 
-    let device_a = a.to_cuda(cuda).unwrap();
-    let device_b = b.to_cuda(cuda).unwrap();
+    let device_a = a.place(cuda).unwrap();
+    let device_b = b.place(cuda).unwrap();
 
     let host_norm = a.norm(engine, 2.0).unwrap();
     let device_norm = device_a.norm(cuda, 2.0).unwrap();
@@ -556,7 +570,7 @@ where
 /// `f64`/`Complex64` run the same fixtures as the control.
 fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
     hand_weight: f64,
@@ -571,7 +585,7 @@ fn assert_norm_is_overflow_and_underflow_safe<R, D>(
     for (fixture, what, overflows) in fixtures {
         let (host, magnitude) = constant_magnitude::<R, D>(engine, runtime, leg, fixture);
         let n = host.dense_data().unwrap().len();
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
         // Both norms are f64 sums of exactly widened squares.
         let wide_tolerance = 4.0 * n as f64 * f64::EPSILON;
 
@@ -702,7 +716,7 @@ fn device_norm_matches_the_host_where_a_payload_sum_would_overflow_or_underflow(
 /// returns NaN.
 fn assert_inner_survives_overflowing_products<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
     dim_sum: f64,
@@ -738,8 +752,8 @@ fn assert_inner_survives_overflowing_products<R, D>(
     );
 
     let host = a.inner(engine, &b).unwrap();
-    let b_device = b.to_cuda(cuda).unwrap();
-    let device = a.to_cuda(cuda).unwrap().inner(cuda, &b_device).unwrap();
+    let b_device = b.place(cuda).unwrap();
+    let device = a.place(cuda).unwrap().inner(cuda, &b_device).unwrap();
     assert_eq!(
         host,
         hand,
@@ -803,12 +817,12 @@ fn a_warm_single_precision_reduction_costs_one_extra_device_allocation_per_opera
     type Stats = (u64, u64, u64, u64, u64, u64);
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> [Stats; 3] {
         let tensor =
-            |engine: &mut dyn symtn::typed::Engine, cuda: &mut dyn symtn::typed::Engine, seed| {
+            |engine: &mut dyn symtn::typed::Engine, cuda: &mut symtn::typed::CudaEngine, seed| {
                 TensorMap::<U1FusionRule, D>::from_subblock_fn(
                     engine,
                     runtime,
@@ -817,7 +831,7 @@ fn a_warm_single_precision_reduction_costs_one_extra_device_allocation_per_opera
                     fill::<D, _>(seed),
                 )
                 .unwrap()
-                .to_cuda(cuda)
+                .place(cuda)
                 .unwrap()
             };
         let (a, b) = (tensor(engine, cuda, 1.5), tensor(engine, cuda, -2.25));
@@ -903,7 +917,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
     let cuda = &mut crate::common::cuda_engine();
     fn assert_cleared<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<R>,
     ) where
@@ -918,7 +932,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
             fill::<D, _>(1.5),
         )
         .unwrap();
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
         let host_permuted = host.permute(engine, &[1, 2], &[0]).unwrap();
         let poisoned = host_permuted
             .scale(engine, D::entry(f64::NAN, 0.0))
@@ -935,7 +949,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
         );
 
         for alpha in [D::entry(0.0, 0.0), D::entry(-0.0, -0.0)] {
-            let mut destination = poisoned.to_cuda(cuda).unwrap();
+            let mut destination = poisoned.place(cuda).unwrap();
             device
                 .permute_into(
                     cuda,
@@ -945,7 +959,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
                 )
                 .unwrap();
             for (index, &value) in destination
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap()
@@ -977,7 +991,7 @@ fn a_zero_scale_into_clears_a_nan_poisoned_destination() {
 
 fn assert_contract_and_compose_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
@@ -990,8 +1004,8 @@ fn assert_contract_and_compose_match_host<R, D>(
         .unwrap();
     let tolerance = combined(a.dense_data().unwrap().len(), 64.0);
 
-    let device_a = a.to_cuda(cuda).unwrap();
-    let device_b = b.to_cuda(cuda).unwrap();
+    let device_a = a.place(cuda).unwrap();
+    let device_b = b.place(cuda).unwrap();
 
     let host_contract = a
         .contract(
@@ -1018,7 +1032,7 @@ fn assert_contract_and_compose_match_host<R, D>(
                 },
             )
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1032,7 +1046,7 @@ fn assert_contract_and_compose_match_host<R, D>(
         device_a
             .compose(cuda, &device_b)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1049,7 +1063,7 @@ fn assert_contract_and_compose_match_host<R, D>(
             .unwrap()
             .compose(cuda, &device_b)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1087,7 +1101,11 @@ fn assert_contract_and_compose_match_host<R, D>(
         )
         .unwrap();
     assert_matches_host(
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_contract.dense_data().unwrap(),
         tolerance,
         "contract_into",
@@ -1109,7 +1127,11 @@ fn assert_contract_and_compose_match_host<R, D>(
         )
         .unwrap();
     assert_matches_host(
-        destination.to_host(cuda).unwrap().dense_data().unwrap(),
+        destination
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap(),
         host_contract.dense_data().unwrap(),
         tolerance,
         "contract_into is idempotent",
@@ -1154,7 +1176,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
 
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         lhs_codomain: &GradedSpace<FermionParityFusionRule>,
         lhs_domain: &GradedSpace<FermionParityFusionRule>,
@@ -1177,8 +1199,8 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
             |_, _| D::entry(3.0, 0.0),
         )
         .unwrap();
-        let device_lhs = lhs.to_cuda(cuda).unwrap();
-        let device_rhs = rhs.to_cuda(cuda).unwrap();
+        let device_lhs = lhs.place(cuda).unwrap();
+        let device_rhs = rhs.place(cuda).unwrap();
 
         assert_bit_exact(
             device_lhs
@@ -1193,7 +1215,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
                     },
                 )
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -1204,7 +1226,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
             device_lhs
                 .compose(cuda, &device_rhs)
                 .unwrap()
-                .to_host(cuda)
+                .place(&mut symtn::typed::CpuEngine::serial())
                 .unwrap()
                 .dense_data()
                 .unwrap(),
@@ -1275,7 +1297,7 @@ fn device_fermionic_signs_are_exact_at_every_payload() {
 
 fn assert_transforms_match_host<R, D>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     leg: &GradedSpace<R>,
 ) where
@@ -1285,7 +1307,7 @@ fn assert_transforms_match_host<R, D>(
     let host =
         TensorMap::<R, D>::from_subblock_fn(engine, runtime, [leg, leg], [leg], fill::<D, _>(1.5))
             .unwrap();
-    let device = host.to_cuda(cuda).unwrap();
+    let device = host.place(cuda).unwrap();
     // A recoupling combines at most the tree cardinality of one block; three
     // legs over these fixtures keeps that small, so `16` is generous.
     let tolerance = combined(16, 16.0);
@@ -1294,7 +1316,7 @@ fn assert_transforms_match_host<R, D>(
     let device_permuted = device
         .permute(cuda, &[1, 2], &[0])
         .unwrap()
-        .to_host(cuda)
+        .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
     assert_matches_host(
         device_permuted.dense_data().unwrap(),
@@ -1313,7 +1335,7 @@ fn assert_transforms_match_host<R, D>(
         device
             .braid(cuda, &[1, 2], &[0], &levels)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1329,7 +1351,7 @@ fn assert_transforms_match_host<R, D>(
         device
             .repartition(cuda, 1)
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1342,7 +1364,7 @@ fn assert_transforms_match_host<R, D>(
         device
             .transpose(cuda, &[2], &[1, 0])
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1369,7 +1391,7 @@ fn assert_transforms_match_host<R, D>(
         let mut destination = host_permuted
             .scale(engine, poison)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         device
             .permute_into(
@@ -1380,7 +1402,11 @@ fn assert_transforms_match_host<R, D>(
             )
             .unwrap();
         assert_matches_host(
-            destination.to_host(cuda).unwrap().dense_data().unwrap(),
+            destination
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             host_permuted
                 .scale(engine, alpha)
                 .unwrap()
@@ -1394,13 +1420,16 @@ fn assert_transforms_match_host<R, D>(
         let mut bent = host_bent
             .scale(engine, poison)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         device
             .repartition_into(cuda, Dest::scaled(&mut bent, alpha, D::from_real(0.0)))
             .unwrap();
         assert_matches_host(
-            bent.to_host(cuda).unwrap().dense_data().unwrap(),
+            bent.place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             host_bent
                 .scale(engine, alpha)
                 .unwrap()
@@ -1414,7 +1443,7 @@ fn assert_transforms_match_host<R, D>(
         let mut cyclic = host_cyclic
             .scale(engine, poison)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
         device
             .transpose_into(
@@ -1425,7 +1454,11 @@ fn assert_transforms_match_host<R, D>(
             )
             .unwrap();
         assert_matches_host(
-            cyclic.to_host(cuda).unwrap().dense_data().unwrap(),
+            cyclic
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .dense_data()
+                .unwrap(),
             host_cyclic
                 .scale(engine, alpha)
                 .unwrap()
@@ -1444,7 +1477,7 @@ fn assert_transforms_match_host<R, D>(
             .unwrap()
             .permute(cuda, &[2, 0], &[1])
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap()
             .dense_data()
             .unwrap(),
@@ -1493,7 +1526,7 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
 
     fn run<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) {
@@ -1505,11 +1538,11 @@ fn a_single_precision_into_is_transfer_free_when_repeated() {
             fill::<D, _>(1.5),
         )
         .unwrap();
-        let device = host.to_cuda(cuda).unwrap();
+        let device = host.place(cuda).unwrap();
         let mut destination = host
             .permute(engine, &[1, 2], &[0])
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
 
         // Cold: prepares the structure for this pair and this dtype.
@@ -1585,7 +1618,7 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
 
     fn measure<D: DevicePayload>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         leg: &GradedSpace<U1FusionRule>,
     ) -> (u64, u64, u64, u64, u64, u64) {
@@ -1606,8 +1639,8 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
         )
         .unwrap();
         let before = cuda_transfer_stats();
-        let device_a = a.to_cuda(cuda).unwrap();
-        let device_b = b.to_cuda(cuda).unwrap();
+        let device_a = a.place(cuda).unwrap();
+        let device_b = b.place(cuda).unwrap();
         let product = device_a
             .contract(
                 cuda,
@@ -1620,7 +1653,9 @@ fn single_precision_costs_the_same_device_calls_and_half_the_bytes() {
                 },
             )
             .unwrap();
-        let _ = product.to_host(cuda).unwrap();
+        let _ = product
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         let after = cuda_transfer_stats();
         (
             after.h2d_calls - before.h2d_calls,
@@ -1686,38 +1721,4 @@ fn every_payload_dtype_satisfies_both_device_marker_traits() {
     device_factorization_payload::<Complex64>();
     device_factorization_payload::<f32>();
     device_factorization_payload::<Complex32>();
-}
-
-/// The rejection does not depend on the payload dtype: an upload through an
-/// engine that is not a CUDA engine is refused with the same typed error at
-/// every payload.
-#[test]
-fn a_non_cuda_engine_rejects_every_payload_the_same_way() {
-    let engine = &mut symtn::typed::CpuEngine::serial();
-    let runtime = Runtime::new();
-    let leg = u1_leg_2_1_2();
-
-    fn reject<D: DevicePayload>(
-        engine: &mut dyn symtn::typed::Engine,
-        runtime: &Runtime,
-        leg: &GradedSpace<U1FusionRule>,
-    ) -> String {
-        let host = TensorMap::<U1FusionRule, D>::from_subblock_fn(
-            engine,
-            runtime,
-            [leg],
-            [leg],
-            fill::<D, _>(1.5),
-        )
-        .unwrap();
-        match host.to_cuda(engine) {
-            Ok(_) => panic!("a CPU engine must not upload [{}]", D::NAME),
-            Err(error) => format!("{error}"),
-        }
-    }
-
-    let double = reject::<f64>(engine, &runtime, &leg);
-    assert_eq!(reject::<f32>(engine, &runtime, &leg), double);
-    assert_eq!(reject::<Complex32>(engine, &runtime, &leg), double);
-    assert_eq!(reject::<Complex64>(engine, &runtime, &leg), double);
 }

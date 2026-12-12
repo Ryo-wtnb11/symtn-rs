@@ -44,8 +44,10 @@ fn uploads<T>(body: impl FnOnce() -> T) -> (T, [u64; 3]) {
 /// one zeroed device allocation, no upload.
 const OUTPUT_ONLY: [u64; 3] = [0, 0, 1];
 
-fn bits(tensor: &TensorMap<Su2, f64, Device>, cuda: &mut CudaEngine) -> Vec<u64> {
-    let host = tensor.to_host(cuda).unwrap();
+fn bits(tensor: &TensorMap<Su2, f64, Device>) -> Vec<u64> {
+    let host = tensor
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
     host.dense_data()
         .unwrap()
         .iter()
@@ -157,7 +159,7 @@ fn a_warm_eager_transform_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let cuda = &mut engine();
-    let source = su2_tensor(host, &runtime, 0.0).to_cuda(cuda).unwrap();
+    let source = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| permute(cuda, &source));
     assert!(
@@ -169,7 +171,7 @@ fn a_warm_eager_transform_allocates_only_its_output() {
         warm_cost, OUTPUT_ONLY,
         "(h2d_calls, h2d_bytes, device_allocs)"
     );
-    assert_eq!(bits(&warm, cuda), bits(&cold, cuda));
+    assert_eq!(bits(&warm), bits(&cold));
 }
 
 /// T2: transformed operands, core scratch, coefficients and templates are
@@ -180,8 +182,8 @@ fn a_warm_eager_contraction_allocates_only_its_output() {
     let _serial = crate::counting_alloc::serial();
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let cuda = &mut engine();
-    let lhs = su2_tensor(host, &runtime, 0.0).to_cuda(cuda).unwrap();
-    let rhs = su2_tensor(host, &runtime, 0.5).to_cuda(cuda).unwrap();
+    let lhs = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
+    let rhs = su2_tensor(host, &runtime, 0.5).place(cuda).unwrap();
 
     let (cold, cold_cost) = uploads(|| contract(cuda, &lhs, &rhs));
     assert!(
@@ -193,7 +195,7 @@ fn a_warm_eager_contraction_allocates_only_its_output() {
         warm_cost, OUTPUT_ONLY,
         "(h2d_calls, h2d_bytes, device_allocs)"
     );
-    assert_eq!(bits(&warm, cuda), bits(&cold, cuda));
+    assert_eq!(bits(&warm), bits(&cold));
 }
 
 /// T3: state that does not fit the engine's store limit is dropped, never
@@ -207,8 +209,8 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let unbounded = &mut engine();
     let tensor = su2_tensor(host, &runtime, 0.0);
-    let source = tensor.to_cuda(unbounded).unwrap();
-    let reference = bits(&permute(unbounded, &source), unbounded);
+    let source = tensor.place(unbounded).unwrap();
+    let reference = bits(&permute(unbounded, &source));
     assert!(
         symtn::scratch::retained_bytes(unbounded) > 0,
         "the unbounded engine keeps its state"
@@ -217,14 +219,14 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     // Nothing fits: every call is cold.
     let starved = &mut engine();
     set_byte_limit(starved, 1);
-    let source = tensor.to_cuda(starved).unwrap();
+    let source = tensor.place(starved).unwrap();
     let (first, first_cost) = uploads(|| permute(starved, &source));
     assert!(symtn::scratch::retained_bytes(starved) <= 1);
     let (again, again_cost) = uploads(|| permute(starved, &source));
     assert!(symtn::scratch::retained_bytes(starved) <= 1);
     assert_eq!(again_cost, first_cost, "a starved engine stays cold");
-    assert_eq!(bits(&first, starved), reference);
-    assert_eq!(bits(&again, starved), reference);
+    assert_eq!(bits(&first), reference);
+    assert_eq!(bits(&again), reference);
 
     // Room for the cache but not the scratch next to it. A check-in is
     // admitted against every entry of the engine's store, tenferro's own
@@ -235,7 +237,7 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     // store less the Host slot, less one byte. The trim removes symtn's
     // slots only.
     let partial = &mut engine();
-    let source = tensor.to_cuda(partial).unwrap();
+    let source = tensor.place(partial).unwrap();
     permute(partial, &source);
     report(partial, "warm");
     let (cache, scratch, host) = (
@@ -280,8 +282,8 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
         again_cost, OUTPUT_ONLY,
         "the coefficients are not uploaded again: first {first_cost:?}, again {again_cost:?}"
     );
-    assert_eq!(bits(&first, partial), reference);
-    assert_eq!(bits(&again, partial), reference);
+    assert_eq!(bits(&first), reference);
+    assert_eq!(bits(&again), reference);
 }
 
 /// T4: `trim` releases everything; the next call is cold and its result is
@@ -292,7 +294,7 @@ fn trim_makes_the_next_call_cold() {
     let _serial = crate::counting_alloc::serial();
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let cuda = &mut engine();
-    let source = su2_tensor(host, &runtime, 0.0).to_cuda(cuda).unwrap();
+    let source = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
     let warm = permute(cuda, &source);
     assert!(symtn::scratch::retained_bytes(cuda) > 0);
 
@@ -303,7 +305,7 @@ fn trim_makes_the_next_call_cold() {
         cold_cost[1] > 0,
         "the coefficient vector is uploaded again: {cold_cost:?}"
     );
-    assert_eq!(bits(&cold, cuda), bits(&warm, cuda));
+    assert_eq!(bits(&cold), bits(&warm));
 }
 
 /// T5: state is per engine: warming one engine leaves another on the same
@@ -315,7 +317,7 @@ fn two_engines_on_one_device_keep_separate_state() {
     let (host, runtime) = (&mut CpuEngine::serial(), Runtime::new());
     let tensor = su2_tensor(host, &runtime, 0.0);
     let (a, b) = (&mut engine(), &mut engine());
-    let (source_a, source_b) = (tensor.to_cuda(a).unwrap(), tensor.to_cuda(b).unwrap());
+    let (source_a, source_b) = (tensor.place(a).unwrap(), tensor.place(b).unwrap());
 
     let reference = permute(a, &source_a);
     // The upload of B's source kept only B's empty slots, no device state.
@@ -328,6 +330,6 @@ fn two_engines_on_one_device_keep_separate_state() {
     assert!(symtn::scratch::retained_bytes(a) > 0, "trimming B keeps A");
     let (on_a, a_cost) = uploads(|| permute(a, &source_a));
     assert_eq!(a_cost, OUTPUT_ONLY, "A stays warm");
-    assert_eq!(bits(&on_a, a), bits(&reference, a));
-    assert_eq!(bits(&on_b, b), bits(&reference, a));
+    assert_eq!(bits(&on_a), bits(&reference));
+    assert_eq!(bits(&on_b), bits(&reference));
 }

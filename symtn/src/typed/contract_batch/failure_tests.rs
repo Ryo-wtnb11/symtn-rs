@@ -116,11 +116,11 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&w], [&v], 6).unwrap();
     let lhs = StackedTensorMap::pack(&[&a, &a])
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let rhs = StackedTensorMap::pack(&[&b, &b])
         .unwrap()
-        .to_cuda(cuda)
+        .place(cuda)
         .unwrap();
     let spec = super::super::super::ContractSpec {
         lhs: &[2],
@@ -134,7 +134,7 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     let expected = plan
         .execute(cuda, &lhs, &rhs, &mut workspace)
         .unwrap()
-        .to_host(cuda)
+        .place(&mut crate::typed::CpuEngine::serial())
         .unwrap()
         .storage;
     let bytes = workspace.retained_bytes();
@@ -159,5 +159,11 @@ fn cuda_copy_c_failure_keeps_the_temporary_and_the_output() {
     let output = plan.execute(cuda, &lhs, &rhs, &mut workspace).unwrap();
     let recovered = symtn_dense::cuda_transfer_stats();
     assert_eq!(recovered.h2d_calls, failed.h2d_calls, "nothing re-uploaded");
-    assert_eq!(output.to_host(cuda).unwrap().storage, expected);
+    assert_eq!(
+        output
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap()
+            .storage,
+        expected
+    );
 }

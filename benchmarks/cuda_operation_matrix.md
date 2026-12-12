@@ -35,7 +35,7 @@ Mirrors `benchmarks/operation_matrix.md`:
   `cuda-baseline-2026-09-20.md` predates the warm-up and includes the
   initialization in every `cold` cell.
 - `first_after_setup`: used instead of `cold` for the two transfer rows, whose
-  measured operation (`to_cuda`) also runs while the fixture is built. This
+  measured operation (an upload with `place`) also runs while the fixture is built. This
   follows the Host harness, which labels a phase that way whenever a preflight
   call is unavoidable.
 - `warm`: `--warmup` unmeasured calls (default 3), then `--iterations`
@@ -99,7 +99,7 @@ buffers, not bytes retained.
 | provider | `U1`, `fZ2`, `SU2`, `U1xfZ2` (fermion parity x U(1) product) |
 | dtype | `f64`, `c64` (`qr_compact` rows are real-payload only, the pinned row set; device QR admits every payload, #1271) |
 | family | `many-small`, `few-large` |
-| operation | `to_cuda`, `to_host`, `contract_direct`, `contract_lazy_adjoint_lhs`, `compose`, `scale`, `add_owned`, `add_lazy_fold`, `norm`, `inner`, `svd_compact`, `svd_trunc_composition`, `eigh_full`, `qr_compact`, `network_chain3` |
+| operation | `place_cuda`, `place_host`, `contract_direct`, `contract_lazy_adjoint_lhs`, `compose`, `scale`, `add_owned`, `add_lazy_fold`, `norm`, `inner`, `svd_compact`, `svd_trunc_composition`, `eigh_full`, `qr_compact`, `network_chain3` |
 | target | `cuda`, `host` |
 | phase | `cold` (or `first_after_setup` for the transfer rows), `warm`, `skipped` |
 
@@ -166,7 +166,7 @@ library reads them back, so no execution decision depends on them.
 
 | Operation | Check |
 |---|---|
-| `to_cuda` / `to_host` | roundtrip payload is bit-equal to the Host source |
+| `place_cuda` / `place_host` | roundtrip payload is bit-equal to the Host source |
 | `contract_*`, `compose`, `scale`, `add_*`, `network_chain3` | downloaded device result equals the Host result to `1e-9` relative |
 | `norm`, `inner` | device scalar equals the Host scalar to `1e-9` relative |
 | `svd_compact`, `eigh_full`, `qr_compact` | the device factors recompose on device to the source (gauge-independent) |

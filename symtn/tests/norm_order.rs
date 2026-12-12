@@ -228,8 +228,8 @@ fn device_norm_is_the_frobenius_arm_and_rejects_other_exponents() {
     let su2_c64: TensorMap<Su2Rule, Complex64> =
         TensorMap::from_subblock_fn(engine, &rt, [&sv], [&sw], |_, i| complex_fill(i)).unwrap();
 
-    let real = u1_f64.to_cuda(cuda).unwrap();
-    let complex = su2_c64.to_cuda(cuda).unwrap();
+    let real = u1_f64.place(cuda).unwrap();
+    let complex = su2_c64.place(cuda).unwrap();
     let real_norm = real.norm(cuda, 2.0).unwrap();
     let complex_norm = complex.norm(cuda, 2.0).unwrap();
     assert_eq!(
@@ -310,7 +310,7 @@ fn compact_host_reductions_match_the_device_frobenius_arm() {
             "{what}: {got} against {want}"
         );
     };
-    let (device_a, device_b) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+    let (device_a, device_b) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
     close(
         "host compact norm",
         a.norm(engine, 2.0).unwrap().into(),

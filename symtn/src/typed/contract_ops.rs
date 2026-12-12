@@ -551,7 +551,7 @@ where
     ) -> Result<symtn_tensors::PlanarContractOrders, Error> {
         if S::as_host(EXEC, self).is_none() || S::as_host(EXEC, other).is_none() {
             return Err(Error::UnsupportedOnDevice(
-                "planar_contract has no device route; transfer with to_host()".to_owned(),
+                "planar_contract has no device route; place the operands on a CpuEngine".to_owned(),
             ));
         }
         let space = self.logical_space().space();

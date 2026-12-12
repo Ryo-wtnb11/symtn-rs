@@ -102,7 +102,11 @@ fn median(mut samples: Vec<Observation>) -> Observation {
 }
 
 fn dynamic_tree_release_measurement() {
-    fn run<R: DeviceRule>(cpu: &mut dyn Engine, cuda: &mut dyn Engine, case: &Case<R, f64>) {
+    fn run<R: DeviceRule>(
+        cpu: &mut dyn Engine,
+        cuda: &mut symtn::typed::CudaEngine,
+        case: &Case<R, f64>,
+    ) {
         for count in [1, 2, 17] {
             let left: Vec<_> = (0..count)
                 .map(|i| case.lhs.scale(&mut *cpu, 1.0 + i as f64 / 8.0).unwrap())
@@ -110,14 +114,8 @@ fn dynamic_tree_release_measurement() {
             let right: Vec<_> = (0..count)
                 .map(|i| case.rhs.scale(&mut *cpu, 1.0 - i as f64 / 32.0).unwrap())
                 .collect();
-            let lhs = StackedTensorMap::pack(&left)
-                .unwrap()
-                .to_cuda(cuda)
-                .unwrap();
-            let rhs = StackedTensorMap::pack(&right)
-                .unwrap()
-                .to_cuda(cuda)
-                .unwrap();
+            let lhs = StackedTensorMap::pack(&left).unwrap().place(cuda).unwrap();
+            let rhs = StackedTensorMap::pack(&right).unwrap().place(cuda).unwrap();
             let (plan, compile) =
                 observe(|| ContractPlan::new(&mut *cuda, &lhs, &rhs, &case.spec()).unwrap());
             let (mut workspace, reserve) = observe(|| plan.workspace().unwrap());
@@ -138,7 +136,7 @@ fn dynamic_tree_release_measurement() {
             let dest = case.host(&mut *cpu);
             let mut dst = StackedTensorMap::pack(&vec![&dest; count])
                 .unwrap()
-                .to_cuda(&mut *cuda)
+                .place(&mut *cuda)
                 .unwrap();
             let warm_into = median_of(&mut || {
                 plan.execute_into(
@@ -153,12 +151,7 @@ fn dynamic_tree_release_measurement() {
             let eager_inputs: Vec<_> = left
                 .iter()
                 .zip(&right)
-                .map(|(a, b)| {
-                    (
-                        a.to_cuda(&mut *cuda).unwrap(),
-                        b.to_cuda(&mut *cuda).unwrap(),
-                    )
-                })
+                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
                 .collect();
             let eager = median_of(&mut || {
                 for (a, b) in &eager_inputs {
@@ -218,8 +211,8 @@ fn direct_core_release_measurement() {
             });
             let ((lhs, rhs), upload) = observe(|| {
                 (
-                    host_lhs.to_cuda(&mut *cuda).unwrap(),
-                    host_rhs.to_cuda(&mut *cuda).unwrap(),
+                    host_lhs.place(&mut *cuda).unwrap(),
+                    host_rhs.place(&mut *cuda).unwrap(),
                 )
             });
             let (plan, compile) =
@@ -247,7 +240,7 @@ fn direct_core_release_measurement() {
             let dest = case.host(&mut *cpu);
             let mut dst = StackedTensorMap::pack(&vec![&dest; count])
                 .unwrap()
-                .to_cuda(&mut *cuda)
+                .place(&mut *cuda)
                 .unwrap();
             let (_, first_into) = observe(|| {
                 plan.execute_into(
@@ -281,12 +274,7 @@ fn direct_core_release_measurement() {
             let eager_inputs: Vec<_> = left
                 .iter()
                 .zip(&right)
-                .map(|(a, b)| {
-                    (
-                        a.to_cuda(&mut *cuda).unwrap(),
-                        b.to_cuda(&mut *cuda).unwrap(),
-                    )
-                })
+                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
                 .collect();
             let eager = median(
                 (0..11)
@@ -352,8 +340,8 @@ fn signed_core_release_measurement() {
             });
             let ((lhs, rhs), upload) = observe(|| {
                 (
-                    host_lhs.to_cuda(&mut *cuda).unwrap(),
-                    host_rhs.to_cuda(&mut *cuda).unwrap(),
+                    host_lhs.place(&mut *cuda).unwrap(),
+                    host_rhs.place(&mut *cuda).unwrap(),
                 )
             });
             let (plan, compile) =
@@ -381,7 +369,7 @@ fn signed_core_release_measurement() {
             let dest = case.host(&mut *cpu);
             let mut dst = StackedTensorMap::pack(&vec![&dest; count])
                 .unwrap()
-                .to_cuda(&mut *cuda)
+                .place(&mut *cuda)
                 .unwrap();
             let (_, first_into) = observe(|| {
                 plan.execute_into(
@@ -413,12 +401,7 @@ fn signed_core_release_measurement() {
             let eager_inputs: Vec<_> = left
                 .iter()
                 .zip(&right)
-                .map(|(a, b)| {
-                    (
-                        a.to_cuda(&mut *cuda).unwrap(),
-                        b.to_cuda(&mut *cuda).unwrap(),
-                    )
-                })
+                .map(|(a, b)| (a.place(&mut *cuda).unwrap(), b.place(&mut *cuda).unwrap()))
                 .collect();
             let eager = median(
                 (0..11)

@@ -1,7 +1,7 @@
 use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 
-fn assert_roundtrip<R>(cuda: &mut dyn symtn::typed::Engine, source: TensorMap<R, f64>)
+fn assert_roundtrip<R>(cuda: &mut symtn::typed::CudaEngine, source: TensorMap<R, f64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -16,10 +16,12 @@ where
     let structure = structural_snapshot(&source);
     let expected = source.dense_data().unwrap().to_vec();
 
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     assert_eq!(device.placement(), symtn::expert::Placement::Cuda(0));
     let device_clone = device.clone();
-    let restored = device_clone.to_host(cuda).unwrap();
+    let restored = device_clone
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     assert!(std::ptr::eq(restored.provider(), provider));
     assert!(runtime.matches(restored.runtime()));
@@ -109,7 +111,7 @@ fn builtin_and_simple_product_providers_round_trip_through_the_device() {
     );
 }
 
-fn assert_c64_roundtrip<R>(cuda: &mut dyn symtn::typed::Engine, source: TensorMap<R, Complex64>)
+fn assert_c64_roundtrip<R>(cuda: &mut symtn::typed::CudaEngine, source: TensorMap<R, Complex64>)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -128,9 +130,12 @@ where
         "fixture must have nonzero imaginary parts"
     );
 
-    let device = source.to_cuda(cuda).unwrap();
+    let device = source.place(cuda).unwrap();
     assert_eq!(device.placement(), symtn::expert::Placement::Cuda(0));
-    let restored = device.clone().to_host(cuda).unwrap();
+    let restored = device
+        .clone()
+        .place(&mut symtn::typed::CpuEngine::serial())
+        .unwrap();
 
     assert!(std::ptr::eq(restored.provider(), provider));
     assert!(runtime.matches(restored.runtime()));

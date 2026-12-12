@@ -272,7 +272,7 @@ where
 }
 
 /// The dense device payload a contraction operand stores: its own, or a
-/// lazy adjoint's parent's. Device tensors hold no compact data — `to_cuda`
+/// lazy adjoint's parent's. Device tensors hold no compact data — `place`
 /// densifies and every device kernel outputs dense.
 fn cuda_contract_operand<R, D: CudaPayload>(
     t: &TensorMap<R, D, CudaStorage<D>>,

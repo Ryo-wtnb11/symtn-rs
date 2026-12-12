@@ -1350,7 +1350,7 @@ fn device_network_admission_refuses_a_cpu_engine_before_any_operand_check() {
 #[allow(clippy::too_many_arguments)]
 fn assert_asymmetric_cuda_plan_parity<R>(
     engine: &mut dyn symtn::typed::Engine,
-    cuda: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
     runtime: &Runtime,
     x0: &GradedSpace<R>,
     x1: &GradedSpace<R>,
@@ -1369,8 +1369,8 @@ fn assert_asymmetric_cuda_plan_parity<R>(
 {
     let a = TensorMap::<R, f64>::rand_with_seed(engine, runtime, [x0, x1], [y], seed).unwrap();
     let b = TensorMap::rand_with_seed(engine, runtime, [x1], [z0, z1], seed + 1).unwrap();
-    let a_cuda = a.to_cuda(cuda).unwrap();
-    let b_cuda = b.to_cuda(cuda).unwrap();
+    let a_cuda = a.place(cuda).unwrap();
+    let b_cuda = b.place(cuda).unwrap();
     let network = Network::new(
         vec![
             vec![label("i0"), label("i1"), label("j")],
@@ -1520,7 +1520,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         .collect::<Vec<_>>();
     let tensors = host_tensors
         .iter()
-        .map(|tensor| tensor.to_cuda(cuda).unwrap())
+        .map(|tensor| tensor.place(cuda).unwrap())
         .collect::<Vec<_>>();
     let labels = |names: &[&str]| names.iter().copied().map(label).collect::<Vec<_>>();
     let network = Network::new(
@@ -1629,7 +1629,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         let device = cuda_edited
             .execute(cuda, &refs, &mut NetworkExecutionWorkspace::default())
             .unwrap()
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         assert_eq!(device.codomain(), host.codomain(), "{what}");
         assert_eq!(device.domain(), host.domain(), "{what}");
@@ -1651,7 +1651,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
     let bad_rhs =
         TensorMap::<U1FusionRule, f64>::rand_with_seed(engine, &runtime, [&bad], [&good], 748_230)
             .unwrap()
-            .to_cuda(cuda)
+            .place(cuda)
             .unwrap();
     let pair = Network::new(
         vec![labels(&["a", "b"]), labels(&["b", "c"])],
@@ -1685,7 +1685,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
         748_231,
     )
     .unwrap()
-    .to_cuda(cuda)
+    .place(cuda)
     .unwrap();
     let steps = crate::probe::record();
     assert!(planned
@@ -1701,7 +1701,7 @@ fn cuda_network_plans_match_host_and_reject_before_the_first_contract() {
     // buffer is refused before the first step, and so is a CPU engine.
     let other_engine =
         &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
-    let other_domain = host_tensors[1].to_cuda(other_engine).unwrap();
+    let other_domain = host_tensors[1].place(other_engine).unwrap();
     for (what, engine) in [
         (
             "foreign engine operand",
@@ -2319,9 +2319,9 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
             &mut NetworkExecutionWorkspace::default(),
         )
         .unwrap();
-    let on = |cuda: &mut dyn symtn::typed::Engine| {
+    let on = |cuda: &mut symtn::typed::CudaEngine| {
         host.iter()
-            .map(|tensor| tensor.to_cuda(cuda).unwrap())
+            .map(|tensor| tensor.place(cuda).unwrap())
             .collect::<Vec<_>>()
     };
     let (on_a, on_b) = (on(first), on(second));
@@ -2339,7 +2339,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
                 &mut workspace,
             )
             .unwrap_or_else(|error| panic!("{what}: {error}"))
-            .to_host(cuda)
+            .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
         for (&got, &want) in result
             .dense_data()
@@ -2382,7 +2382,7 @@ fn a_network_workspace_follows_the_engine_of_each_call() {
         748_250,
     )
     .unwrap()
-    .to_cuda(second)
+    .place(second)
     .unwrap();
     assert!(planned
         .execute(second, &[&wrong_rank, &on_b[1], &on_b[2]], &mut workspace)

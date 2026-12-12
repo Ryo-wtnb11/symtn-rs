@@ -36,7 +36,7 @@
 //! - Fibonacci and SU(2)_k have complex twists (`Scalar = Complex64`), so
 //!   they have no CUDA methods (compile-time absent); every device-admitted
 //!   twist is ±1.
-//! - CUDA compact storage does not exist (`to_cuda` densifies), so the
+//! - CUDA compact storage does not exist (`place` densifies), so the
 //!   compact column is Host-only.
 //! - Checked Generic and complex-coefficient rules have no CUDA methods
 //!   (compile-time absent).
@@ -442,7 +442,7 @@ fn cuda_rows_match_host() {
     #[allow(clippy::too_many_arguments)]
     fn device_rows<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         lazy_a: &TensorMap<R, D>,
@@ -459,11 +459,11 @@ fn cuda_rows_match_host() {
             + SectorCodec,
         D: CudaFactorizationPayload + Into<Complex64> + std::fmt::Debug,
     {
-        let (a_dev, b_dev) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+        let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
         let host = a.norm(engine, 2.0).unwrap();
         assert!(close(a_dev.norm(cuda, 2.0).unwrap(), host));
         assert!(close(
-            lazy_a.to_cuda(cuda).unwrap().norm(cuda, 2.0).unwrap(),
+            lazy_a.place(cuda).unwrap().norm(cuda, 2.0).unwrap(),
             host
         ));
         assert!(close(
@@ -494,11 +494,14 @@ fn cuda_rows_match_host() {
 
         // Elementwise: the device result equals the Host result.
         let same = |engine: &mut dyn symtn::typed::Engine,
-                    cuda: &mut dyn symtn::typed::Engine,
                     what: &str,
                     device: TensorMap<R, D, CudaStorage<D>>,
                     host: TensorMap<R, D>| {
-            let device = device.to_host(cuda).unwrap().materialize(engine).unwrap();
+            let device = device
+                .place(&mut symtn::typed::CpuEngine::serial())
+                .unwrap()
+                .materialize(engine)
+                .unwrap();
             let host = host.materialize(engine).unwrap();
             assert_eq!(device.codomain(), host.codomain(), "{what}");
             assert_eq!(device.domain(), host.domain(), "{what}");
@@ -513,13 +516,13 @@ fn cuda_rows_match_host() {
         let lazy_b_dev = b_dev.adjoint(cuda).unwrap();
         let device_result = a_dev.scale(cuda, alpha).unwrap();
         let host_result = a.scale(engine, alpha).unwrap();
-        same(engine, cuda, "scale", device_result, host_result);
+        same(engine, "scale", device_result, host_result);
         let device_result = a_dev.axpby(cuda, alpha, &b_dev, beta).unwrap();
         let host_result = a.axpby(engine, alpha, b, beta).unwrap();
-        same(engine, cuda, "axpby", device_result, host_result);
+        same(engine, "axpby", device_result, host_result);
         let device_result = a_dev.zeros_like(cuda).unwrap();
         let host_result = a.zeros_like(engine).unwrap();
-        same(engine, cuda, "zeros_like", device_result, host_result);
+        same(engine, "zeros_like", device_result, host_result);
         let mut destination = b_dev.materialize(cuda).unwrap();
         a_dev
             .axpby_into(cuda, Dest::scaled(&mut destination, alpha, beta))
@@ -527,27 +530,27 @@ fn cuda_rows_match_host() {
         let mut expected = b.materialize(engine).unwrap();
         a.axpby_into(engine, Dest::scaled(&mut expected, alpha, beta))
             .unwrap();
-        same(engine, cuda, "axpby_into", destination, expected);
+        same(engine, "axpby_into", destination, expected);
         let device_result = lazy_dev.scale(cuda, alpha).unwrap();
         let host_result = lazy_a.scale(engine, alpha).unwrap();
-        same(engine, cuda, "lazy scale", device_result, host_result);
+        same(engine, "lazy scale", device_result, host_result);
         let device_result = lazy_dev.axpby(cuda, alpha, &lazy_b_dev, beta).unwrap();
         let host_result = lazy_a.axpby(engine, alpha, &lazy_b, beta).unwrap();
-        same(engine, cuda, "lazy + lazy", device_result, host_result);
+        same(engine, "lazy + lazy", device_result, host_result);
         let device_result = lazy_dev.zeros_like(cuda).unwrap();
         let host_result = lazy_a.zeros_like(engine).unwrap();
-        same(engine, cuda, "lazy zeros_like", device_result, host_result);
+        same(engine, "lazy zeros_like", device_result, host_result);
         // One lazy and one owned operand, both orders, and a lazy
         // `axpby_into` source: the Host rule on the device.
         let owned_b_host = lazy_b.materialize(engine).unwrap();
-        let owned_b = owned_b_host.to_cuda(cuda).unwrap();
+        let owned_b = owned_b_host.place(cuda).unwrap();
         let device_result = lazy_dev.axpby(cuda, alpha, &owned_b, beta).unwrap();
         let host_result = lazy_a.axpby(engine, alpha, &owned_b_host, beta).unwrap();
-        same(engine, cuda, "lazy + owned", device_result, host_result);
+        same(engine, "lazy + owned", device_result, host_result);
         let device_result = owned_b.axpby(cuda, alpha, &lazy_dev, beta).unwrap();
         let host_result = owned_b_host.axpby(engine, alpha, lazy_a, beta).unwrap();
-        same(engine, cuda, "owned + lazy", device_result, host_result);
-        let mut destination = owned_b_host.to_cuda(cuda).unwrap();
+        same(engine, "owned + lazy", device_result, host_result);
+        let mut destination = owned_b_host.place(cuda).unwrap();
         lazy_dev
             .axpby_into(cuda, Dest::scaled(&mut destination, alpha, beta))
             .unwrap();
@@ -555,13 +558,7 @@ fn cuda_rows_match_host() {
         lazy_a
             .axpby_into(engine, Dest::scaled(&mut expected, alpha, beta))
             .unwrap();
-        same(
-            engine,
-            cuda,
-            "lazy axpby_into",
-            destination.clone(),
-            expected,
-        );
+        same(engine, "lazy axpby_into", destination.clone(), expected);
         // The destination checks still run first.
         let shared = destination.clone();
         assert_eq!(
@@ -580,13 +577,7 @@ fn cuda_rows_match_host() {
                 a_dev.svd_compact(cuda, &rows, &cols).unwrap(),
                 a.svd_compact(engine, &rows, &cols).unwrap(),
             );
-            same(
-                engine,
-                cuda,
-                "svd_compact s",
-                device.s.clone(),
-                host.s.clone(),
-            );
+            same(engine, "svd_compact s", device.s.clone(), host.s.clone());
             let device_result = device
                 .u
                 .compose(cuda, &device.s)
@@ -599,21 +590,15 @@ fn cuda_rows_match_host() {
                 .unwrap()
                 .compose(engine, &host.vh)
                 .unwrap();
-            same(engine, cuda, "svd_compact", device_result, host_result);
+            same(engine, "svd_compact", device_result, host_result);
             let (device, host) = (
                 a_dev.qr_compact(cuda, &rows, &cols).unwrap(),
                 a.qr_compact(engine, &rows, &cols).unwrap(),
             );
-            same(
-                engine,
-                cuda,
-                "qr_compact r",
-                device.r.clone(),
-                host.r.clone(),
-            );
+            same(engine, "qr_compact r", device.r.clone(), host.r.clone());
             let device_result = device.q.compose(cuda, &device.r).unwrap();
             let host_result = host.q.compose(engine, &host.r).unwrap();
-            same(engine, cuda, "qr_compact", device_result, host_result);
+            same(engine, "qr_compact", device_result, host_result);
         }
         assert_eq!(
             lazy_dev.svd_compact(cuda, &[0], &[1]).unwrap_err(),
@@ -631,19 +616,13 @@ fn cuda_rows_match_host() {
         // Hermitian eigendecomposition: the device `d` (dense) and `v d v^H`
         // equal the Host's.
         let tol = HermitianTol::DEFAULT;
-        let h_dev = h.to_cuda(cuda).unwrap();
+        let h_dev = h.place(cuda).unwrap();
         for (rows, cols) in [([0], [1]), ([1], [0])] {
             let (device, host) = (
                 h_dev.eigh_full(cuda, &rows, &cols, tol).unwrap(),
                 h.eigh_full(engine, &rows, &cols, tol).unwrap(),
             );
-            same(
-                engine,
-                cuda,
-                "eigh_full d",
-                device.d.clone(),
-                host.d.clone(),
-            );
+            same(engine, "eigh_full d", device.d.clone(), host.d.clone());
             let v_adjoint = device.v.adjoint(cuda).unwrap();
             let device_result = device
                 .v
@@ -658,7 +637,7 @@ fn cuda_rows_match_host() {
                 .unwrap()
                 .compose(engine, &v_adjoint)
                 .unwrap();
-            same(engine, cuda, "eigh_full", device_result, host_result);
+            same(engine, "eigh_full", device_result, host_result);
         }
         assert_eq!(
             h_dev
@@ -853,7 +832,7 @@ fn twist_cuda_rows_match_host() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     fn rows<D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         runtime: &Runtime,
         conv: fn(Complex64) -> D,
     ) where
@@ -866,7 +845,7 @@ fn twist_cuda_rows_match_host() {
                 conv(entry(0.7, ix[0] + 2 * ix[1], ix[1], ix[2]))
             })
             .unwrap();
-        let a_dev = a.to_cuda(cuda).unwrap();
+        let a_dev = a.place(cuda).unwrap();
         for legs in TWIST_LEGS {
             for direction in [Direction::Forward, Direction::Inverse] {
                 for (host, device) in [
@@ -876,7 +855,7 @@ fn twist_cuda_rows_match_host() {
                     let device = device
                         .twist(cuda, legs, direction)
                         .unwrap()
-                        .to_host(cuda)
+                        .place(&mut symtn::typed::CpuEngine::serial())
                         .unwrap();
                     let host = host.twist(engine, legs, direction).unwrap();
                     let (device, host) = (
@@ -1299,7 +1278,7 @@ fn transform_cuda_rows_match_host() {
 
     fn device_rows<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -1324,7 +1303,7 @@ fn transform_cuda_rows_match_host() {
                 );
             }
         };
-        let (a_dev, b_dev) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+        let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
         for (host, device, host_b, device_b) in [
             (a.clone(), a_dev.clone(), b.clone(), b_dev.clone()),
             (
@@ -1364,7 +1343,11 @@ fn transform_cuda_rows_match_host() {
             for (name, host, device) in pairs {
                 let (host, device) = (
                     host.materialize(engine).unwrap(),
-                    device.to_host(cuda).unwrap().materialize(engine).unwrap(),
+                    device
+                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .unwrap()
+                        .materialize(engine)
+                        .unwrap(),
                 );
                 assert_eq!(device.codomain(), host.codomain(), "{name}");
                 assert_eq!(device.domain(), host.domain(), "{name}");
@@ -1402,7 +1385,7 @@ fn transform_cuda_rows_match_host() {
                 .unwrap();
             agree(
                 device_destination
-                    .to_host(cuda)
+                    .place(&mut symtn::typed::CpuEngine::serial())
                     .unwrap()
                     .dense_data()
                     .unwrap(),
@@ -1525,7 +1508,6 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
 
     fn same<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
         what: &str,
         device: TensorMap<R, D, CudaStorage<D>>,
         host: TensorMap<R, D>,
@@ -1539,7 +1521,9 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             + SectorCodec,
         D: CudaPayload + Into<Complex64>,
     {
-        let device = device.to_host(cuda).unwrap();
+        let device = device
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap();
         assert!(device.dense_data().is_ok(), "{what}: owned dense result");
         let host = host.materialize(engine).unwrap();
         assert_eq!(device.codomain(), host.codomain(), "{what}");
@@ -1555,7 +1539,7 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
 
     fn rows<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         coefficients: &[(D, D)],
@@ -1572,8 +1556,8 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
     {
         let lazy = a.adjoint(engine).unwrap();
         let owned = b.adjoint(engine).unwrap().materialize(engine).unwrap();
-        let lazy_dev = a.to_cuda(cuda).unwrap().adjoint(cuda).unwrap();
-        let owned_dev = owned.to_cuda(cuda).unwrap();
+        let lazy_dev = a.place(cuda).unwrap().adjoint(cuda).unwrap();
+        let owned_dev = owned.place(cuda).unwrap();
         let poisoned = owned.scale(engine, nan).unwrap();
         for &(alpha, beta) in coefficients {
             let what = format!("alpha {alpha:?} beta {beta:?}");
@@ -1581,7 +1565,6 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             let host_result = lazy.axpby(engine, alpha, &owned, beta).unwrap();
             same(
                 engine,
-                cuda,
                 &format!("lazy + owned, {what}"),
                 device_result,
                 host_result,
@@ -1590,7 +1573,6 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             let host_result = owned.axpby(engine, alpha, &lazy, beta).unwrap();
             same(
                 engine,
-                cuda,
                 &format!("owned + lazy, {what}"),
                 device_result,
                 host_result,
@@ -1598,20 +1580,14 @@ fn mixed_lazy_axpby_cuda_rows_match_host() {
             // A zero `beta` overwrites a NaN destination on both storages.
             let zero_beta = Into::<Complex64>::into(beta) == Complex64::new(0.0, 0.0);
             let start = if zero_beta { &poisoned } else { &owned };
-            let mut device = start.to_cuda(cuda).unwrap();
+            let mut device = start.place(cuda).unwrap();
             lazy_dev
                 .axpby_into(cuda, Dest::scaled(&mut device, alpha, beta))
                 .unwrap();
             let mut host = start.materialize(engine).unwrap();
             lazy.axpby_into(engine, Dest::scaled(&mut host, alpha, beta))
                 .unwrap();
-            same(
-                engine,
-                cuda,
-                &format!("lazy axpby_into, {what}"),
-                device,
-                host,
-            );
+            same(engine, &format!("lazy axpby_into, {what}"), device, host);
         }
     }
 
@@ -1923,7 +1899,7 @@ fn contract_cuda_rows_match_host() {
 
     fn device_rows<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -1939,12 +1915,15 @@ fn contract_cuda_rows_match_host() {
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::typed::Engine,
-                     cuda: &mut dyn symtn::typed::Engine,
                      device: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
                      host: &TensorMap<R, D>,
                      what: &str| {
             let (device, host) = (
-                device.to_host(cuda).unwrap().materialize(engine).unwrap(),
+                device
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .materialize(engine)
+                    .unwrap(),
                 host.materialize(engine).unwrap(),
             );
             assert_eq!(device.codomain(), host.codomain(), "{what}");
@@ -1959,7 +1938,7 @@ fn contract_cuda_rows_match_host() {
                 );
             }
         };
-        let (a_dev, b_dev) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+        let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
         let (tb, tb_dev) = (
             b.twist(engine, &[1], Direction::Forward).unwrap(),
             b_dev.twist(cuda, &[1], Direction::Forward).unwrap(),
@@ -1973,11 +1952,11 @@ fn contract_cuda_rows_match_host() {
         ] {
             let device_result = device.compose(cuda, &b_dev).unwrap();
             let host_result = host.compose(engine, b).unwrap();
-            agree(engine, cuda, &device_result, &host_result, "compose");
+            agree(engine, &device_result, &host_result, "compose");
             for spec in [CANONICAL, FLAT] {
                 let device_result = device.contract(cuda, &tb_dev, &spec).unwrap();
                 let host_result = host.contract(engine, &tb, &spec).unwrap();
-                agree(engine, cuda, &device_result, &host_result, "contract");
+                agree(engine, &device_result, &host_result, "contract");
             }
             let mut host_destination = host.compose(engine, a).unwrap();
             let mut device_destination = device.compose(cuda, &a_dev).unwrap();
@@ -1998,7 +1977,6 @@ fn contract_cuda_rows_match_host() {
                 .unwrap();
             agree(
                 engine,
-                cuda,
                 &device_destination,
                 &host_destination,
                 "contract_into",
@@ -2028,7 +2006,12 @@ fn contract_cuda_rows_match_host() {
                 representation: PayloadRepresentation::LazyAdjoint
             })
         ));
-        let mut mismatched = a_dev.clone().to_host(cuda).unwrap().to_cuda(cuda).unwrap();
+        let mut mismatched = a_dev
+            .clone()
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .place(cuda)
+            .unwrap();
         assert!(matches!(
             x.contract_into(cuda, &b_dev, &CANONICAL, Dest::scaled(&mut mismatched, alpha, beta)),
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
@@ -2323,7 +2306,7 @@ fn trace_cuda_rows_match_host() {
 
     fn device_rows<R, D>(
         engine: &mut dyn symtn::typed::Engine,
-        cuda: &mut dyn symtn::typed::Engine,
+        cuda: &mut symtn::typed::CudaEngine,
         a: &TensorMap<R, D>,
         b: &TensorMap<R, D>,
         alpha: D,
@@ -2339,12 +2322,15 @@ fn trace_cuda_rows_match_host() {
         D: symtn::typed::CudaPayload + Into<Complex64> + std::fmt::Debug,
     {
         let agree = |engine: &mut dyn symtn::typed::Engine,
-                     cuda: &mut dyn symtn::typed::Engine,
                      device: &TensorMap<R, D, symtn::typed::CudaStorage<D>>,
                      host: &TensorMap<R, D>,
                      what: &str| {
             let (device, host) = (
-                device.to_host(cuda).unwrap().materialize(engine).unwrap(),
+                device
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap()
+                    .materialize(engine)
+                    .unwrap(),
                 host.materialize(engine).unwrap(),
             );
             assert_eq!(device.codomain(), host.codomain(), "{what}");
@@ -2359,7 +2345,7 @@ fn trace_cuda_rows_match_host() {
                 );
             }
         };
-        let (a_dev, b_dev) = (a.to_cuda(cuda).unwrap(), b.to_cuda(cuda).unwrap());
+        let (a_dev, b_dev) = (a.place(cuda).unwrap(), b.place(cuda).unwrap());
         for (host, device) in [
             (a.clone(), a_dev.clone()),
             (a.adjoint(engine).unwrap(), a_dev.adjoint(cuda).unwrap()),
@@ -2367,7 +2353,7 @@ fn trace_cuda_rows_match_host() {
             for pairs in [&[(0, 2)][..], &[(0, 2), (1, 3)]] {
                 let device_result = device.trace_pairs(cuda, pairs).unwrap();
                 let host_result = host.trace_pairs(engine, pairs).unwrap();
-                agree(engine, cuda, &device_result, &host_result, "trace_pairs");
+                agree(engine, &device_result, &host_result, "trace_pairs");
             }
             let mut host_destination = b.trace_pairs(engine, &[(0, 2)]).unwrap();
             let mut device_destination = b_dev.trace_pairs(cuda, &[(0, 2)]).unwrap();
@@ -2386,7 +2372,6 @@ fn trace_cuda_rows_match_host() {
                 .unwrap();
             agree(
                 engine,
-                cuda,
                 &device_destination,
                 &host_destination,
                 "trace_pairs_into",
@@ -2405,14 +2390,18 @@ fn trace_cuda_rows_match_host() {
                 representation: PayloadRepresentation::LazyAdjoint
             })
         ));
-        let mut mismatched = b_dev.clone().to_host(cuda).unwrap().to_cuda(cuda).unwrap();
+        let mut mismatched = b_dev
+            .clone()
+            .place(&mut symtn::typed::CpuEngine::serial())
+            .unwrap()
+            .place(cuda)
+            .unwrap();
         assert!(matches!(
             a_dev.trace_pairs_into(cuda, &[(0, 2)], Dest::scaled(&mut mismatched, alpha, beta)),
             Err(Error::Operation(op)) if matches!(*op, OperationError::SpaceMismatch { .. })
         ));
         agree(
             engine,
-            cuda,
             &mismatched,
             b,
             "a rejected destination is untouched",
