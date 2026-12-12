@@ -558,6 +558,11 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
         &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    // The per-block route, whose raw factors are route scratch.
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
+    );
     let runtime = Runtime::new();
     let provider = Arc::new(su2_rule());
     let leg = GradedSpace::try_new(
@@ -663,6 +668,105 @@ fn typed_cuda_qr_work_and_preflight_are_streamed_and_transactional() {
         .unwrap()
         .pair();
     assert_eq!(qr_counts(&recording), (0, 0, 0, 2, 0, 0, 0));
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
+    // What: one device QR call sends every block that fits one CTA's shared
+    // memory to a single small-factor launch and solves the others with
+    // cuSOLVER, and both routes return the Host's positive-diagonal factors
+    // (unique for these full-rank blocks). The count contract: one launch,
+    // one table upload, a solver call per block over the cap, and no
+    // download beyond the finite-input scan.
+    fn check<D: NonfiniteFixture>(runtime: &Runtime) {
+        let cpu = &mut crate::typed::CpuEngine::serial();
+        let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
+            .unwrap();
+        symtn_dense::set_cuda_small_factor_costs(
+            cuda,
+            Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL),
+        );
+        // A wide 3×5 and a tall 7×2 block, and a 210×210 one over every
+        // payload's cap; diagonally dominant, so well conditioned.
+        let leg = |dims: [usize; 3]| {
+            GradedSpace::try_new(
+                Arc::new(U1FusionRule),
+                (0..3).map(|charge| (U1Irrep::new(charge).unwrap(), dims[charge as usize])),
+            )
+            .unwrap()
+        };
+        let host = TensorMap::from_subblock_fn(
+            cpu,
+            runtime,
+            [&leg([3, 210, 7])],
+            [&leg([5, 210, 2])],
+            |_, index| {
+                let (i, j) = (index[0], index[1]);
+                let re = if i == j {
+                    30.0
+                } else {
+                    ((7 * i + 13 * j) % 11) as f64 / 11.0 - 0.5
+                };
+                D::from_parts(re, ((5 * i + 3 * j) % 7) as f64 / 7.0 - 0.5)
+            },
+        )
+        .unwrap();
+        let expected = host
+            .qr_compact(cpu, &codomain_axes(&host), &domain_axes(&host))
+            .unwrap();
+        let device = host.place(cuda).unwrap();
+        let plan = device.compact_factor_plan().unwrap();
+        let limit = {
+            let mut call = crate::runtime::cuda_call(cuda).unwrap();
+            symtn_dense::cuda_small_factor_shared_limit(&mut call).unwrap()
+        };
+        let over = executed_routes(&plan)
+            .filter(|(route, _, _)| {
+                let region = &plan.source_regions()[route.source_region()];
+                symtn_dense::CudaSmallFactorOp::Qr
+                    .footprint(region.rows(), region.cols(), std::mem::size_of::<D>())
+                    .is_none_or(|bytes| bytes > limit)
+            })
+            .count();
+        assert!(0 < over && over < executed_routes(&plan).count());
+
+        let before = symtn_dense::cuda_transfer_stats();
+        let actual = device
+            .qr_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
+            .unwrap();
+        let after = symtn_dense::cuda_transfer_stats();
+        assert_eq!(
+            (
+                after.small_factor_launches - before.small_factor_launches,
+                after.solver_calls - before.solver_calls,
+                after.h2d_calls - before.h2d_calls,
+                after.d2h_calls - before.d2h_calls,
+            ),
+            (1, over as u64, 1, 1)
+        );
+        let tolerance = 1.0e3 * D::epsilon();
+        for (name, host, device) in [("q", &expected.q, &actual.q), ("r", &expected.r, &actual.r)] {
+            let device = device.place(cpu).unwrap();
+            for (d, h) in device
+                .dense_data()
+                .unwrap()
+                .iter()
+                .zip(host.dense_data().unwrap())
+            {
+                let (d, h) = (d.widen_complex(), h.widen_complex());
+                assert!(
+                    (d - h).norm() <= tolerance * h.norm().max(1.0),
+                    "{name}: {d} vs {h}"
+                );
+            }
+        }
+    }
+    let runtime = Runtime::new();
+    check::<f32>(&runtime);
+    check::<f64>(&runtime);
+    check::<num_complex::Complex32>(&runtime);
+    check::<Complex64>(&runtime);
 }
 
 #[test]
@@ -1879,7 +1983,10 @@ fn assert_device_refuses_nonfinite_input_like_the_host<D: NonfiniteFixture>(runt
         let before = symtn_dense::cuda_transfer_stats();
         run_finite_input_op(cuda, &device, op).unwrap();
         let after = symtn_dense::cuda_transfer_stats();
-        assert!(after.solver_calls > before.solver_calls, "{op:?}");
+        let solves = |stats: symtn_dense::CudaTransferStats| {
+            stats.solver_calls + stats.small_factor_launches
+        };
+        assert!(solves(after) > solves(before), "{op:?}");
         run_finite_input_op(cpu, &host, op).unwrap();
     }
 }

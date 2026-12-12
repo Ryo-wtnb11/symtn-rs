@@ -444,8 +444,9 @@ impl<'e> CudaDenseContext<'e> {
     ///
     /// symtn's own kernels, the move kernel (the tree-transform replay,
     /// [`cuda_move_launch`]), the grouped GEMM (the contraction core step,
-    /// [`cuda_grouped_gemm_launch`]) and the column gauge of the device
-    /// factorizations ([`cuda_column_gauge`]), are compiled with NVRTC once per
+    /// [`cuda_grouped_gemm_launch`]), the column gauge of the device
+    /// factorizations ([`cuda_column_gauge`]) and the small-block QR
+    /// ([`cuda_small_qr_launch`]), are compiled with NVRTC once per
     /// process and device architecture and loaded once per engine; the
     /// warm-up does both, so the first transform, contraction or
     /// factorization does not. That adds no transfer and no counter delta:
@@ -457,6 +458,7 @@ impl<'e> CudaDenseContext<'e> {
         super::nvrtc_module::ensure_loaded::<super::move_kernel::MoveKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::grouped_gemm::GroupedGemmKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::factor_gauge::GaugeKernel>(self)?;
+        super::nvrtc_module::ensure_loaded::<super::small_factor::SmallQrKernel>(self)?;
         // symtn's cuBLAS handle (library load and creation), through the
         // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;

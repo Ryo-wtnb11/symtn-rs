@@ -258,6 +258,7 @@ pub fn cuda_grouped_gemm_launch<D: CudaScalar>(
                 OP,
                 module.function(D::OPERAND_SLOT),
                 (tiles, grid_y, 1),
+                0,
                 session.stream().raw_handle(),
                 &mut params,
             )

@@ -600,9 +600,17 @@ where
 ///
 /// `qr_compact` returns the Host gauge exactly: positive diagonal (`R_jj` real
 /// and non-negative, phase 1 kept where `R_jj == 0`, MatrixAlgebraKit
-/// `positive = true`), applied on device by the backend's own QR primitive
-/// (`QrGauge::PositiveDiagonal`: `Q -> Q D`, `R -> D^H R` with
-/// `D = diag(R_jj / |R_jj|)`) rather than re-derived here.
+/// `positive = true`: `Q -> Q D`, `R -> D^H R` with `D = diag(R_jj / |R_jj|)`).
+///
+/// Blocks whose working set fits one thread block's shared memory, and that
+/// the device's crossover (`CudaSmallFactorCosts`) sends there, are solved
+/// together in one launch of symtn's small-block QR (LAPACK's Householder
+/// `geqr2`/`ung2r`, one thread block per block, gauged and written straight
+/// into `q` and `r`); every other block runs the backend's own QR primitive
+/// (`QrGauge::PositiveDiagonal`). The route changes only speed and
+/// rounding-level values. A call that sends a block to the kernel adds one
+/// table upload and one launch (`small_factor_launches`), and downloads
+/// nothing beyond the finite-input scan.
 ///
 /// The payload dtype is the only degree of freedom; the plan, the routes and
 /// the assembly are the ones the device SVD shares.
@@ -662,11 +670,26 @@ where
             let mut right_data = CudaStorage::zeros(cuda, right_len)?;
             #[cfg(test)]
             probe::hit(probe::Event::CudaQrZeroOutput);
-            for (route, left, right) in executed_routes(plan) {
+            let routes: Vec<_> = executed_routes(plan).collect();
+            for &(route, _, _) in &routes {
+                require_aligned_route(plan, route)?;
+            }
+            // The small blocks in one launch first, then every other block
+            // by its own cuSOLVER QR.
+            let kernel = small_qr_routes::<D>(
+                cuda,
+                plan,
+                &routes,
+                &source.0,
+                &mut left_data,
+                &mut right_data,
+            )?;
+            for (&(route, left, right), _) in
+                routes.iter().zip(&kernel).filter(|(_, kernel)| !**kernel)
+            {
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];
                 let right_region = &plan.right_regions()[right];
-                require_aligned_route(plan, route)?;
                 let (raw_left, raw_right) = cuda_qr_region::<D>(
                     cuda,
                     &source.0,

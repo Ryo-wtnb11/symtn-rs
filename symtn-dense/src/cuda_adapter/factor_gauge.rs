@@ -25,7 +25,10 @@ pub(super) struct GaugeKernel;
 impl KernelSource for GaugeKernel {
     const OP: &'static str = OP;
     const FILE: &'static str = "symtn_factor_gauge.cu";
-    const SOURCE: &'static str = include_str!("factor_gauge.cu");
+    const SOURCE: &'static str = concat!(
+        include_str!("factor_common.cuh"),
+        include_str!("factor_gauge.cu")
+    );
     const ENTRIES: &'static [&'static str] = &[
         "symtn_gauge_f32",
         "symtn_gauge_f64",
@@ -189,6 +192,7 @@ pub fn cuda_column_gauge<D: CudaScalar>(
                 OP,
                 module.function(D::OPERAND_SLOT),
                 (grid, 1, 1),
+                0,
                 session.stream().raw_handle(),
                 &mut params,
             )

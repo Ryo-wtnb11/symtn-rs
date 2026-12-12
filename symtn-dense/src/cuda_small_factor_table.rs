@@ -1,0 +1,312 @@
+//! Host encoding of the job table symtn's small-factor kernels
+//! (`cuda_adapter/small_qr.cu`) replay: every block of one factorization
+//! call whose working set fits one thread block's shared memory, one thread
+//! block (CTA) per block, each with its own shape.
+//!
+//! Pure metadata, compiled and tested without the `cuda` feature, as
+//! `cuda_gemm_table` is.
+//!
+//! Layout, in `i64` words:
+//!
+//! ```text
+//! header [4]     n_jobs, max_sweeps, smem_bytes, 0
+//! jobs   [8·J]   src_off, m, n, a_off, b_off, d_off, d_stride, 0
+//! order  [J]     launch order: the job index of each CTA, footprint descending
+//! status [J]     one word per job, written by the kernels that report one
+//! ```
+//!
+//! Every position is an element offset from an operand base the launch
+//! passes (the source, the left factor `a`, the right factor `b` and the
+//! spectrum diagonal `d`), so the table holds no device address. Sources are
+//! compact (`lda = m`); `a` is `m×k` (`ld = m`) and `b` is `k×n`
+//! (`ld = k`), `k = min(m, n)`. The fields follow `t4a-desc`'s `GemmJob`
+//! naming (offsets, extents, compact leading dimensions); `t4a-desc` has no
+//! factorization descriptor, so the table is symtn's own.
+
+pub(crate) const HEADER_WORDS: usize = 4;
+pub(crate) const JOB_WORDS: usize = 8;
+/// Bytes at the start of every CTA's dynamic shared memory that the kernels
+/// keep for reduction partials and broadcast scalars; the `SCRATCH` of the
+/// kernel sources.
+pub(crate) const SMALL_FACTOR_SCRATCH_BYTES: usize = 256;
+/// The Jacobi sweep cap of the kernels that iterate (LAPACK `gesvj`'s
+/// `NSWEEP`); QR reads none.
+const MAX_SWEEPS: i64 = 30;
+
+/// The factorization a small-factor launch runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CudaSmallFactorOp {
+    /// Compact QR: `Q` (`m×k`) into `a`, `R` (`k×n`, upper trapezoidal) into
+    /// `b`.
+    Qr,
+}
+
+impl CudaSmallFactorOp {
+    /// The dynamic shared bytes one `m×n` job takes with a payload of
+    /// `payload_bytes` per element (the scratch included), or `None` when it
+    /// overflows. QR keeps `A` (`m·n`), `τ` and the diagonal of `R` (`k`
+    /// each).
+    pub fn footprint(self, m: usize, n: usize, payload_bytes: usize) -> Option<usize> {
+        let k = m.min(n);
+        let elements = match self {
+            Self::Qr => m.checked_mul(n)?.checked_add(k.checked_mul(2)?)?,
+        };
+        elements
+            .checked_mul(payload_bytes)?
+            .checked_add(SMALL_FACTOR_SCRATCH_BYTES)
+    }
+}
+
+/// One block of a launch: its source region and where its factors go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CudaSmallFactorJob {
+    pub src_offset: usize,
+    pub rows: usize,
+    pub cols: usize,
+    pub left_offset: usize,
+    pub right_offset: usize,
+}
+
+/// The element extents a launch's operands must cover: one past the largest
+/// position any job reads or writes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CudaSmallFactorBounds {
+    pub src: usize,
+    pub left: usize,
+    pub right: usize,
+}
+
+/// Why a job list has no table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CudaSmallFactorTableError {
+    /// A position, extent or footprint overflows.
+    Overflow,
+    /// Job `job`'s working set exceeds the shared memory one CTA may take.
+    OverShared { job: usize },
+    /// Two jobs write overlapping ranges of one factor.
+    OverlappingDestinations,
+}
+
+/// The encoded table of one launch, and what the launch checks its operands
+/// against.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CudaSmallFactorTableHost {
+    op: CudaSmallFactorOp,
+    words: Vec<i64>,
+    shared_bytes: u32,
+    bounds: CudaSmallFactorBounds,
+}
+
+fn word(value: usize) -> Result<i64, CudaSmallFactorTableError> {
+    i64::try_from(value).map_err(|_| CudaSmallFactorTableError::Overflow)
+}
+
+/// `[start, end)` of a compact `len`-element range at `offset`.
+fn range(offset: usize, len: usize) -> Result<(usize, usize), CudaSmallFactorTableError> {
+    let end = offset
+        .checked_add(len)
+        .ok_or(CudaSmallFactorTableError::Overflow)?;
+    Ok((offset, end))
+}
+
+/// Refuses two overlapping non-empty ranges, in `O(J log J)`.
+fn disjoint(mut ranges: Vec<(usize, usize)>) -> Result<(), CudaSmallFactorTableError> {
+    ranges.retain(|(start, end)| start < end);
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err(CudaSmallFactorTableError::OverlappingDestinations);
+    }
+    Ok(())
+}
+
+impl CudaSmallFactorTableHost {
+    /// Encodes `jobs` of `op` for a payload of `payload_bytes` per element on
+    /// a device whose CTAs may take `shared_limit` bytes of dynamic shared
+    /// memory.
+    ///
+    /// Proves what the launch's safety rests on: every job's working set
+    /// fits `shared_limit`; the destination ranges of distinct jobs are
+    /// pairwise disjoint in each factor (checked here, not owed by the
+    /// caller); the order section is a permutation of the jobs. Every extent
+    /// is computed with checked arithmetic and recorded in the bounds.
+    pub fn build(
+        op: CudaSmallFactorOp,
+        jobs: &[CudaSmallFactorJob],
+        payload_bytes: usize,
+        shared_limit: usize,
+    ) -> Result<Self, CudaSmallFactorTableError> {
+        let overflow = CudaSmallFactorTableError::Overflow;
+        let mut bounds = CudaSmallFactorBounds::default();
+        let mut footprints = Vec::with_capacity(jobs.len());
+        let (mut lefts, mut rights) = (
+            Vec::with_capacity(jobs.len()),
+            Vec::with_capacity(jobs.len()),
+        );
+        let mut words = Vec::with_capacity(HEADER_WORDS + jobs.len() * (JOB_WORDS + 2));
+        words.extend_from_slice(&[word(jobs.len())?, MAX_SWEEPS, 0, 0]);
+        for (index, job) in jobs.iter().enumerate() {
+            let (m, n) = (job.rows, job.cols);
+            let k = m.min(n);
+            let footprint = op.footprint(m, n, payload_bytes).ok_or(overflow)?;
+            if footprint > shared_limit {
+                return Err(CudaSmallFactorTableError::OverShared { job: index });
+            }
+            footprints.push(footprint);
+            let src = range(job.src_offset, m.checked_mul(n).ok_or(overflow)?)?;
+            let left = range(job.left_offset, m.checked_mul(k).ok_or(overflow)?)?;
+            let right = range(job.right_offset, k.checked_mul(n).ok_or(overflow)?)?;
+            bounds.src = bounds.src.max(src.1);
+            bounds.left = bounds.left.max(left.1);
+            bounds.right = bounds.right.max(right.1);
+            lefts.push(left);
+            rights.push(right);
+            words.extend_from_slice(&[
+                word(job.src_offset)?,
+                word(m)?,
+                word(n)?,
+                word(job.left_offset)?,
+                word(job.right_offset)?,
+                0,
+                0,
+                0,
+            ]);
+        }
+        disjoint(lefts)?;
+        disjoint(rights)?;
+        // The largest working sets start first, so the last wave is short.
+        let mut order: Vec<usize> = (0..jobs.len()).collect();
+        order.sort_by_key(|&job| std::cmp::Reverse(footprints[job]));
+        for job in order {
+            words.push(word(job)?);
+        }
+        words.resize(words.len() + jobs.len(), 0);
+        let shared_bytes = footprints.iter().copied().max().unwrap_or(0);
+        let shared_bytes = u32::try_from(shared_bytes).map_err(|_| overflow)?;
+        words[2] = i64::from(shared_bytes);
+        Ok(Self {
+            op,
+            words,
+            shared_bytes,
+            bounds,
+        })
+    }
+
+    pub fn op(&self) -> CudaSmallFactorOp {
+        self.op
+    }
+
+    /// The encoded words.
+    pub fn words(&self) -> &[i64] {
+        &self.words
+    }
+
+    /// The number of jobs: one CTA each.
+    pub fn jobs(&self) -> usize {
+        // The first header word, written from a `usize`.
+        self.words[0] as usize
+    }
+
+    /// The dynamic shared memory of the launch: the largest job's footprint.
+    pub fn shared_bytes(&self) -> u32 {
+        self.shared_bytes
+    }
+
+    pub fn bounds(&self) -> CudaSmallFactorBounds {
+        self.bounds
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(src: usize, m: usize, n: usize, left: usize, right: usize) -> CudaSmallFactorJob {
+        CudaSmallFactorJob {
+            src_offset: src,
+            rows: m,
+            cols: n,
+            left_offset: left,
+            right_offset: right,
+        }
+    }
+
+    #[test]
+    fn the_table_encodes_each_job_and_orders_the_largest_first() {
+        // A tall 4×2, a wide 2×3 and a square 3×3 block, packed back to back.
+        let jobs = [
+            job(0, 4, 2, 0, 0),
+            job(8, 2, 3, 8, 4),
+            job(14, 3, 3, 12, 10),
+        ];
+        let table =
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &jobs, 8, 1 << 20).unwrap();
+        let footprint = |m: usize, n: usize| 256 + 8 * (m * n + 2 * m.min(n));
+        let words = table.words();
+        assert_eq!(words[..4], [3, 30, footprint(3, 3) as i64, 0]);
+        assert_eq!(words[4..12], [0, 4, 2, 0, 0, 0, 0, 0]);
+        assert_eq!(words[12..20], [8, 2, 3, 8, 4, 0, 0, 0]);
+        assert_eq!(words[20..28], [14, 3, 3, 12, 10, 0, 0, 0]);
+        // Footprints 9+6, 8+4 and 6+4 elements: the square first.
+        assert_eq!(words[28..31], [2, 0, 1]);
+        assert_eq!(words[31..], [0, 0, 0]);
+        assert_eq!(table.jobs(), 3);
+        assert_eq!(table.shared_bytes() as usize, footprint(3, 3));
+        assert_eq!(
+            table.bounds(),
+            CudaSmallFactorBounds {
+                src: 23,
+                left: 21,
+                right: 19,
+            }
+        );
+    }
+
+    #[test]
+    fn a_job_fits_exactly_up_to_the_shared_limit() {
+        let limit = CudaSmallFactorOp::Qr.footprint(12, 10, 16).unwrap();
+        let at = [job(0, 12, 10, 0, 0)];
+        assert!(CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, limit).is_ok());
+        assert_eq!(
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, limit - 1),
+            Err(CudaSmallFactorTableError::OverShared { job: 0 })
+        );
+        // One more element than the limit holds.
+        let over = [job(0, 2, 2, 0, 0), job(0, 13, 10, 0, 100)];
+        assert_eq!(
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &over, 16, limit),
+            Err(CudaSmallFactorTableError::OverShared { job: 1 })
+        );
+    }
+
+    #[test]
+    fn overlapping_destinations_are_refused() {
+        let build = |jobs: &[CudaSmallFactorJob]| {
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, jobs, 8, 1 << 20)
+        };
+        // Q of the first 3×2 block covers [0, 6); a Q starting at 5 overlaps.
+        assert_eq!(
+            build(&[job(0, 3, 2, 0, 0), job(6, 3, 2, 5, 4)]),
+            Err(CudaSmallFactorTableError::OverlappingDestinations)
+        );
+        // R of the first covers [0, 4).
+        assert_eq!(
+            build(&[job(0, 3, 2, 0, 0), job(6, 3, 2, 6, 3)]),
+            Err(CudaSmallFactorTableError::OverlappingDestinations)
+        );
+        // Touching ranges and shared sources are fine.
+        assert!(build(&[job(0, 3, 2, 0, 0), job(0, 3, 2, 6, 4)]).is_ok());
+    }
+
+    #[test]
+    fn an_offset_past_the_index_range_is_refused() {
+        assert_eq!(
+            CudaSmallFactorTableHost::build(
+                CudaSmallFactorOp::Qr,
+                &[job(usize::MAX, 2, 2, 0, 0)],
+                8,
+                1 << 20
+            ),
+            Err(CudaSmallFactorTableError::Overflow)
+        );
+    }
+}

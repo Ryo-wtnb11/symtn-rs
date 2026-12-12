@@ -297,6 +297,67 @@ pub(super) fn require_aligned_route(
     }
 }
 
+/// Solves the QR routes the small-factor rule sends to the kernel
+/// (`CudaSmallFactorCosts`, a block that fits one CTA's shared memory) in
+/// one launch, writing `Q` and `R` straight into their aligned regions of the
+/// zeroed `left` and `right`. Returns, per route of `routes`, whether the
+/// kernel took it; the caller solves the others per block. Costs, when any
+/// route is taken: one table upload and one launch, no download.
+pub(super) fn small_qr_routes<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    plan: &CompactFactorPlan,
+    routes: &[(&CompactFactorRoute, usize, usize)],
+    source: &CudaDenseStorage,
+    left: &mut CudaStorage<D>,
+    right: &mut CudaStorage<D>,
+) -> Result<Vec<bool>, Error> {
+    use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSmallFactorTableHost};
+    let op = CudaSmallFactorOp::Qr;
+    let payload = std::mem::size_of::<D>();
+    let source_region = |route: &CompactFactorRoute| &plan.source_regions()[route.source_region()];
+    let shapes: Vec<[usize; 2]> = routes
+        .iter()
+        .map(|&(route, _, _)| [source_region(route).rows(), source_region(route).cols()])
+        .collect();
+    let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
+    let limit = symtn_dense::cuda_small_factor_shared_limit(cuda).map_err(dense_err)?;
+    let routed = costs.kernel_jobs(op, &shapes, payload, limit);
+    let mut jobs = Vec::new();
+    for ((&(route, left, right), &[m, n]), _) in routes
+        .iter()
+        .zip(&shapes)
+        .zip(&routed)
+        .filter(|(_, routed)| **routed)
+    {
+        let k = m.min(n);
+        let (left, right) = (&plan.left_regions()[left], &plan.right_regions()[right]);
+        if (left.rows(), left.cols()) != (m, k) || (right.rows(), right.cols()) != (k, n) {
+            return Err(internal_layout_error(
+                "a CUDA QR factor region does not match its source block",
+            ));
+        }
+        jobs.push(CudaSmallFactorJob {
+            src_offset: source_region(route).range().start,
+            rows: m,
+            cols: n,
+            left_offset: left.range().start,
+            right_offset: right.range().start,
+        });
+    }
+    if jobs.is_empty() {
+        return Ok(routed);
+    }
+    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, limit)
+        .map_err(|_| internal_layout_error("the CUDA QR blocks have no small-factor table"))?;
+    if let Some(table) =
+        symtn_dense::CudaSmallFactorTable::upload(cuda, &table).map_err(dense_err)?
+    {
+        symtn_dense::cuda_small_qr_launch::<D>(cuda, &table, source, &mut left.0, &mut right.0)
+            .map_err(dense_err)?;
+    }
+    Ok(routed)
+}
+
 pub(super) struct TypedCudaQrScratch {
     pub(super) left: CudaDenseStorage,
     pub(super) right: CudaDenseStorage,

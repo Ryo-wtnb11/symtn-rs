@@ -33,6 +33,10 @@ pub(super) trait KernelSource: 'static {
     const SOURCE: &'static str;
     /// The entries [`KernelModule::function`] indexes.
     const ENTRIES: &'static [&'static str];
+    /// Whether the entries take dynamic shared memory beyond the default
+    /// 48 KiB: the load then opts every entry in up to the device's limit
+    /// ([`KernelModule::shared_limit`]).
+    const DYNAMIC_SHARED: bool = false;
 }
 
 fn runtime_error<K: KernelSource>(message: String) -> tenferro_tensor::Error {
@@ -87,6 +91,7 @@ pub(super) struct KernelModule<K> {
     context: RetainedContext,
     module: sys::CUmodule,
     functions: Vec<sys::CUfunction>,
+    shared_limit: u32,
     kernel: PhantomData<fn() -> K>,
 }
 
@@ -125,6 +130,7 @@ impl<K: KernelSource> KernelModule<K> {
             context: RetainedContext::retain_current(K::OP)?,
             module: std::ptr::null_mut(),
             functions: Vec::with_capacity(K::ENTRIES.len()),
+            shared_limit: 0,
             kernel: PhantomData,
         };
         // SAFETY: `image` is a NUL-terminated PTX string; the context is current.
@@ -138,12 +144,63 @@ impl<K: KernelSource> KernelModule<K> {
                 .map_err(|error| runtime_error::<K>(format!("cuModuleGetFunction: {error}")))?;
             module.functions.push(function);
         }
+        if K::DYNAMIC_SHARED {
+            module.shared_limit = module.opt_in_shared()?;
+        }
         Ok(module)
+    }
+
+    /// Opts every entry in to the most dynamic shared memory one block may
+    /// take on this device (`MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`, less the
+    /// entry's static shared memory) and returns the smallest such limit.
+    #[allow(unsafe_code)]
+    fn opt_in_shared(&self) -> TfResult<u32> {
+        let error =
+            |what: &str, error: driver::DriverError| runtime_error::<K>(format!("{what}: {error}"));
+        // SAFETY: `device` is the retained context's device.
+        let optin = unsafe {
+            driver::device::get_attribute(
+                self.context.device,
+                sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+            )
+        }
+        .map_err(|e| error("cuDeviceGetAttribute", e))?;
+        let mut limit = i32::MAX;
+        for &function in &self.functions {
+            use sys::CUfunction_attribute_enum as Attribute;
+            // SAFETY: `function` is an entry of the live module, in the
+            // current context.
+            let fixed = unsafe {
+                driver::function::get_function_attribute(
+                    function,
+                    Attribute::CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
+                )
+            }
+            .map_err(|e| error("cuFuncGetAttribute", e))?;
+            let dynamic = optin.saturating_sub(fixed).max(0);
+            // SAFETY: as above; the value is within the device's opt-in limit.
+            unsafe {
+                driver::function::set_function_attribute(
+                    function,
+                    Attribute::CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+                    dynamic,
+                )
+            }
+            .map_err(|e| error("cuFuncSetAttribute", e))?;
+            limit = limit.min(dynamic);
+        }
+        Ok(u32::try_from(limit).unwrap_or(0))
     }
 
     /// Entry `index` of [`KernelSource::ENTRIES`].
     pub(super) fn function(&self, index: usize) -> sys::CUfunction {
         self.functions[index]
+    }
+
+    /// The dynamic shared memory every entry may take per block: what
+    /// [`KernelSource::DYNAMIC_SHARED`] opted in to, 0 otherwise.
+    pub(super) fn shared_limit(&self) -> u32 {
+        self.shared_limit
     }
 }
 
@@ -162,7 +219,8 @@ pub(super) fn ensure_loaded<K: KernelSource>(ctx: &mut CudaDenseContext) -> Resu
     })
 }
 
-/// Launches `function` over `grid` blocks of 256 threads on `stream`.
+/// Launches `function` over `grid` blocks of 256 threads on `stream`, each
+/// block with `shared_bytes` of dynamic shared memory.
 ///
 /// # Safety
 ///
@@ -173,12 +231,14 @@ pub(super) fn ensure_loaded<K: KernelSource>(ctx: &mut CudaDenseContext) -> Resu
 /// kernel never touches; the kernel reads and writes only inside those
 /// allocations, and no element is written by two threads; `stream` is the
 /// session's own stream, so every operand outlives the work (tenferro frees
-/// in stream order).
+/// in stream order); `shared_bytes` is at most what the entry was opted in to
+/// ([`KernelModule::shared_limit`], or 48 KiB without the opt-in).
 #[allow(unsafe_code)]
 pub(super) unsafe fn launch(
     op: &'static str,
     function: sys::CUfunction,
     grid: (u32, u32, u32),
+    shared_bytes: u32,
     stream: u64,
     params: &mut [*mut c_void],
 ) -> TfResult<()> {
@@ -188,7 +248,7 @@ pub(super) unsafe fn launch(
             function,
             grid,
             (256, 1, 1),
-            0,
+            shared_bytes,
             stream as usize as sys::CUstream,
             params,
         )

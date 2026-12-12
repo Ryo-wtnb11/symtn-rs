@@ -22,7 +22,7 @@ this table together.
 | `<crate>.txt` | every crate below | default features |
 | `symtn-sectors+all.txt` | `symtn-sectors` | `cgc-gen,testing` |
 | `symtn-core+all.txt` | `symtn-core` | `cgc-gen,testing` |
-| `symtn-dense+all.txt` | `symtn-dense` | default + `cuda` |
+| `symtn-dense+all.txt` | `symtn-dense` | default + `cuda,testing` |
 | `symtn-operations+all.txt` | `symtn-operations` | default + `cuda,testing` |
 | `symtn-tensors+all.txt` | `symtn-tensors` | default + `cuda,cgc-gen,testing` |
 | `symtn-matrixalgebra+all.txt` | `symtn-matrixalgebra` | default + `cgc-gen` |

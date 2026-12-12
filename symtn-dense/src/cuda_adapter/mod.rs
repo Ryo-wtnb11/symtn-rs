@@ -43,6 +43,7 @@ mod hermitian;
 mod move_kernel;
 mod nvrtc_module;
 mod raw_session;
+mod small_factor;
 mod storage;
 #[cfg(test)]
 mod tests;
@@ -73,6 +74,12 @@ pub use grouped_gemm::{
 };
 pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
 pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMoveTable};
+#[cfg(any(test, feature = "testing"))]
+pub use small_factor::set_cuda_small_factor_costs;
+pub use small_factor::{
+    cuda_small_factor_costs, cuda_small_factor_shared_limit, cuda_small_qr_launch,
+    CudaSmallFactorTable,
+};
 pub use storage::CudaDenseStorage;
 
 // `context::warm_up` submits an axpby the same way every region call does.
@@ -302,6 +309,7 @@ std::thread_local! {
             gauge_ops: 0,
             move_launches: 0,
             grouped_gemm_launches: 0,
+            small_factor_launches: 0,
         })
     };
 }
@@ -344,7 +352,8 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   successful `dot_general` submissions of the contraction route of the region
 ///   primitives ([`cuda_region_axpby`], [`cuda_region_scale`],
 ///   [`cuda_region_trace_accumulate`]).
-/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH).
+/// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH); a block the
+///   small-factor kernel solves is not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
 ///   copy route of [`cuda_region_axpby`], every [`cuda_region_zero`] and the
 ///   zero fill of a single region GEMM at `alpha = 0`, `beta = 0`.
@@ -356,6 +365,10 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   ([`cuda_grouped_gemm_launch`]), one per core contraction step with a
 ///   job its rule (`cost::CudaGroupedGemmCosts`) keeps grouped; the other
 ///   jobs are `gemm_calls`.
+/// - `small_factor_launches`: launches of symtn's small-factor kernel
+///   ([`cuda_small_qr_launch`]), one per factorization call with a block its
+///   rule (`cost::CudaSmallFactorCosts`) sends there; its job table is one
+///   `h2d_calls`.
 /// - `gauge_ops`: launches of symtn's column gauge kernel
 ///   ([`cuda_column_gauge`]) on compact-SVD `U` and `Vh` and Hermitian
 ///   eigenvectors, one per gauged factor or stacked factor.
@@ -379,6 +392,7 @@ pub struct CudaTransferStats {
     pub gauge_ops: u64,
     pub move_launches: u64,
     pub grouped_gemm_launches: u64,
+    pub small_factor_launches: u64,
 }
 /// Reads the calling thread's CUDA boundary observation counters. See
 /// [`CudaTransferStats`].

@@ -672,6 +672,7 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
         gauge_ops: after.gauge_ops - before.gauge_ops,
         move_launches: after.move_launches - before.move_launches,
         grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
+        small_factor_launches: after.small_factor_launches - before.small_factor_launches,
     };
     (
         value,

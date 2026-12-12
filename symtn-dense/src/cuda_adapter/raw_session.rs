@@ -38,7 +38,7 @@ pub(super) fn in_session<R>(
 /// created, released when the resource drops.
 pub(super) struct RetainedContext {
     pub(super) context: sys::CUcontext,
-    device: sys::CUdevice,
+    pub(super) device: sys::CUdevice,
 }
 
 impl RetainedContext {
