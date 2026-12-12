@@ -91,6 +91,7 @@ impl<D: CudaScalar> CudaStorage<D> {
 
     /// Downloads through the runtime that owns this buffer, without an
     /// engine; see [`CudaDenseStorage::download_by_owner`].
+    #[doc(hidden)]
     pub fn download_by_owner(&self) -> Result<Vec<D>, OperationError> {
         self.0.download_by_owner().map_err(OperationError::Dense)
     }

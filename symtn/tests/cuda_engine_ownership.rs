@@ -401,3 +401,85 @@ fn a_failed_call_on_another_engine_keeps_no_device_state() {
         "a CPU engine owns none"
     );
 }
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn placing_a_device_tensor_on_its_owning_engine_moves_and_allocates_nothing() {
+    let engine = &mut CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let runtime = Runtime::new();
+    let host = fixture(engine, &runtime, 1.0);
+    let device = host.place(cuda).unwrap();
+    let lazy = device.adjoint(cuda).unwrap();
+    let before = cuda_transfer_stats();
+    let stayed = device.place(cuda).unwrap();
+    let stayed_lazy = lazy.place(cuda).unwrap();
+    // No allocation, copy or transfer: the result can only share the payload.
+    assert_eq!(cuda_transfer_stats(), before);
+    assert_eq!(bits(&stayed), bits(&device));
+    drop((stayed_lazy, lazy));
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_device_stack_stays_by_one_device_copy_and_another_engine_is_refused_first() {
+    let engine = &mut CpuEngine::serial();
+    let first = &mut crate::common::cuda_engine();
+    let second = &mut crate::common::cuda_engine();
+    let runtime = Runtime::new();
+    let (v, w) = u1_legs();
+    let host =
+        StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v, &v], &[&w], MEMBERS, 3)).unwrap();
+    let device = host.place(first).unwrap();
+
+    let before = cuda_transfer_stats();
+    let stayed = device.place(first).unwrap();
+    let after = cuda_transfer_stats();
+    assert_eq!(after.h2d_calls, before.h2d_calls, "no upload");
+    assert_eq!(after.d2h_calls, before.d2h_calls, "no download");
+    assert_eq!(after.copy_calls - before.copy_calls, 1, "one device copy");
+    let stayed = stayed.place(engine).unwrap();
+    assert_eq!(stack_values(engine, &stayed), stack_values(engine, &host));
+
+    let before = cuda_transfer_stats();
+    assert!(matches!(
+        device.place(second),
+        Err(symtn::typed::Error::PlacementMismatch)
+    ));
+    assert_eq!(cuda_transfer_stats(), before, "refused before any copy");
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn a_device_tensor_downloads_after_its_engine_is_dropped() {
+    let engine = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let host = fixture(engine, &runtime, 1.0);
+    let (device, stack) = {
+        let mut cuda = crate::common::cuda_engine();
+        let (v, w) = u1_legs();
+        let stack =
+            StackedTensorMap::pack(&members::<_, f64>(&runtime, &[&v], &[&w], MEMBERS, 4)).unwrap();
+        (
+            host.place(&mut cuda).unwrap(),
+            (stack.place(&mut cuda).unwrap(), stack),
+        )
+    };
+    let bytes = std::mem::size_of_val(host.dense_data().unwrap()) as u64;
+    let before = cuda_transfer_stats();
+    let back = device.place(engine).unwrap();
+    let after = cuda_transfer_stats();
+    assert_eq!(after.d2h_calls - before.d2h_calls, 1);
+    assert_eq!(after.d2h_bytes - before.d2h_bytes, bytes);
+    assert_eq!(after.h2d_calls, before.h2d_calls);
+    assert_eq!(back.dense_data().unwrap(), host.dense_data().unwrap());
+
+    let (device_stack, host_stack) = stack;
+    let before = cuda_transfer_stats();
+    let back = device_stack.place(engine).unwrap();
+    assert_eq!(cuda_transfer_stats().d2h_calls - before.d2h_calls, 1);
+    assert_eq!(
+        stack_values(engine, &back),
+        stack_values(engine, &host_stack)
+    );
+}

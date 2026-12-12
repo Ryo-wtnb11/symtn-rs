@@ -15,7 +15,9 @@ pub struct CudaDenseStorage {
     // engine (`download_by_owner`). Why not an engine: an engine also owns
     // submission state and caches, which a tensor must never keep alive or
     // reach; every device operation still borrows the caller's engine and
-    // checks `device` against it.
+    // checks `device` against it. The cost: a buffer that outlives its engine
+    // keeps the runtime alive (its stream and its pinned staging buffer, up to
+    // the staging limit), and the last such drop synchronizes that stream.
     pub(super) runtime: CudaRuntime,
 }
 impl CudaDenseStorage {
@@ -135,6 +137,9 @@ impl CudaDenseStorage {
 
     /// [`Self::download`] through the runtime that owns this buffer, without
     /// an engine: the transfer, its counting and its cost are the same.
+    /// Hidden: the crate seam of a download to the Host, which by design
+    /// checks no engine.
+    #[doc(hidden)]
     pub fn download_by_owner<D: CudaScalar>(&self) -> Result<Vec<D>, DenseError> {
         self.download_with::<D>(&self.runtime)
     }

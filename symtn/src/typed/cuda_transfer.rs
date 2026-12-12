@@ -139,11 +139,23 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         let mut lease = crate::runtime::cuda_call(engine)?;
         ensure_cuda_owns(&lease, "place", &[&stack.storage.0])?;
-        let all = (0..stack.members).collect::<Vec<_>>();
-        let storage =
-            stack
-                .storage
-                .gather_members(&mut lease, stack.member_len, stack.members, &all)?;
+        // Why not an identity `gather_members`: it uploads its index table,
+        // so staying put would cross the boundary. One device-to-device
+        // copy of the `[member_len, members]` buffer moves nothing to or
+        // from the Host. The new buffer is zeroed first only because the
+        // backend allocates no uninitialized device buffer.
+        let mut storage =
+            CudaStorage::<D>::zeros_members(&mut lease, stack.member_len, stack.members)?;
+        cuda_copy_region_into::<D>(
+            &mut lease,
+            &mut storage.0,
+            0,
+            stack.member_len,
+            &stack.storage.0,
+            stack.member_len,
+            stack.members,
+        )
+        .map_err(dense_err)?;
         Ok(stack.with_storage(storage, stack.members))
     }
 }

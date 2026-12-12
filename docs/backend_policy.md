@@ -88,7 +88,9 @@ engine, `&mut CpuEngine` downloads; a tensor already there is not
 transferred). A device payload keeps a handle to the CUDA runtime that
 allocated it, the owner of its memory, so a download needs no CUDA engine; a
 tensor never stores an engine, and every device operation still takes one and
-refuses a payload it does not own. A missing device implementation is
+refuses a payload it does not own. A device tensor that outlives its engine
+keeps that runtime alive (its stream and its pinned staging buffer, up to the
+staging limit); dropping the last such tensor synchronizes the stream. A missing device implementation is
 a compile-time boundary or a typed unsupported error, never a silent Host
 fallback.
 
