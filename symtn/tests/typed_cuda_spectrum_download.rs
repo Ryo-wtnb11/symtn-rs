@@ -3,7 +3,7 @@
 //!
 //! - Compact SVD writes each sector's singular values into `s` on the device:
 //!   it downloads nothing, and its three factors are zeroed on the device, so
-//!   `s` costs no upload; only the gauge's row weights are uploaded.
+//!   `s` costs no upload; the gauge uploads nothing either.
 //! - Full EIGH must read its eigenvalues on the host (non-finite check, ascending
 //!   order, factor-space plan), all sectors' with one download, and
 //!   uploads only those sorted values onto the diagonal of the zeroed `d`;
@@ -73,16 +73,12 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
             (1, bytes(1)),
             "{charges} sectors"
         );
-        // Exactly one upload, the gauge's row weights (every route has 3
-        // rows): the factors are zeroed on the device.
-        assert_eq!(
-            (svd.h2d_calls, svd.h2d_bytes),
-            (1, bytes(3)),
-            "{charges} sectors"
-        );
-        // Per aligned real route: 13 phase ops, then a broadcast and a mul on
-        // each side; the gauge never downloads (checked above).
-        assert_eq!(svd.gauge_ops, 17 * charges as u64, "{charges} sectors");
+        // No upload: the factors are zeroed on the device and the gauge
+        // takes its operands by value.
+        assert_eq!((svd.h2d_calls, svd.h2d_bytes), (0, 0), "{charges} sectors");
+        // One gauge launch per route, `u` and `vh` together; the gauge never
+        // downloads (checked above).
+        assert_eq!(svd.gauge_ops, charges as u64, "{charges} sectors");
         let Svd { s: expected, .. } = host
             .svd_compact(engine, &codomain_axes(&host), &domain_axes(&host))
             .unwrap();
@@ -116,8 +112,8 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         // the O(1)-per-sector Hermiticity verdicts.
         assert!(eigh.d2h_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
         // Exactly the documented uploads: the sorted eigenvalues in one
-        // upload for `d`, whose zero off-diagonal never crosses, the gauge's
-        // row weights (every sector has 3 rows), and one rank-0 Hermiticity
+        // upload for `d`, whose zero off-diagonal never crosses, and one
+        // rank-0 Hermiticity
         // normalizer per sector entering stage 2 (every sector: its maximum
         // is nonzero and finite). `host + host†` is exactly symmetric, so
         // stage 2 decides every sector and no stage-3 normalizer is
@@ -125,11 +121,11 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         // so no selector is uploaded either.
         assert_eq!(
             (eigh.h2d_calls, eigh.h2d_bytes),
-            (2 + charges as u64, bytes(eigenvalues + charges + 3)),
+            (1 + charges as u64, bytes(eigenvalues + charges)),
             "{charges}: {eigh:?}"
         );
-        // Per real route: 13 phase ops, a broadcast and a mul.
-        assert_eq!(eigh.gauge_ops, 15 * charges as u64, "{charges} sectors");
+        // One gauge launch per route.
+        assert_eq!(eigh.gauge_ops, charges as u64, "{charges} sectors");
         let Eigh { d: expected, .. } = hermitian
             .eigh_full(
                 engine,

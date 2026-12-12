@@ -18,9 +18,9 @@ use tenferro_gpu::cuda::raw::with_cuda_engine;
 use tenferro_gpu::cuda::{download_tensor, upload_tensor, CudaRuntime};
 use tenferro_linalg::{LinalgOps, QrGauge, QrOptions};
 use tenferro_tensor::{
-    AllocationDomainId, CompareDir, ContractionScalar, DotGeneralAccumulation, DotGeneralConfig,
-    Engine, Tensor, TensorRead, TensorScalar as TenferroScalar, TensorView, TensorViewMut,
-    TensorWrite, TypedTensor,
+    AllocationDomainId, ContractionScalar, DotGeneralAccumulation, DotGeneralConfig, Engine,
+    Tensor, TensorRead, TensorScalar as TenferroScalar, TensorView, TensorViewMut, TensorWrite,
+    TypedTensor,
 };
 
 use super::{DenseBackend, DenseDType, DenseError, MatrixOp};
@@ -34,6 +34,7 @@ use crate::tensor::dense_dtype_from_tenferro;
 
 mod context;
 mod elementwise;
+mod factor_gauge;
 mod factorization;
 mod finite;
 mod gemm;
@@ -56,11 +57,11 @@ pub use elementwise::{
     cuda_region_trace_accumulate, cuda_region_zero, cuda_widen, CudaRegionBeta,
     CudaRegionCoefficient,
 };
+pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{
-    cuda_column_gauge_phases, cuda_copy_spectrum_into, cuda_download_batched_spectra,
-    cuda_download_spectra, cuda_eigh_region, cuda_eigh_region_batched,
-    cuda_gather_columns_batched_into, cuda_qr_region, cuda_svd_region, CudaColumnPhases,
-    CudaGaugeWeights, CudaSpectrum,
+    cuda_copy_spectrum_into, cuda_download_batched_spectra, cuda_download_spectra,
+    cuda_eigh_region, cuda_eigh_region_batched, cuda_gather_columns_batched_into, cuda_qr_region,
+    cuda_svd_region, CudaSpectrum,
 };
 pub use finite::cuda_all_finite;
 pub use gemm::{
@@ -355,9 +356,9 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   ([`cuda_grouped_gemm_launch`]), one per core contraction step with a
 ///   job its rule (`cost::CudaGroupedGemmCosts`) keeps grouped; the other
 ///   jobs are `gemm_calls`.
-/// - `gauge_ops`: Tenferro op submissions of the column sign/phase gauge
-///   of compact-SVD `U` and Hermitian eigenvectors
-///   ([`cuda_column_gauge_phases`] and [`CudaColumnPhases`]).
+/// - `gauge_ops`: launches of symtn's column gauge kernel
+///   ([`cuda_column_gauge`]) on compact-SVD `U` and `Vh` and Hermitian
+///   eigenvectors, one per gauged factor or stacked factor.
 ///
 /// The counters are per thread: they count the work this module performs on
 /// the thread that reads them, and never work submitted by another thread. A

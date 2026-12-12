@@ -313,20 +313,13 @@ where
             #[cfg(test)]
             probe::hit(probe::Event::CudaSvdZeroOutput);
 
-            let max_rows = executed_routes(plan)
-                .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
-                .max();
-            let weights = max_rows
-                .map(|rows| CudaGaugeWeights::upload(cuda, rows))
-                .transpose()
-                .map_err(dense_err)?;
             for ((route, left, right), &diagonal) in executed_routes(plan).zip(&diagonals) {
                 let rank = route.rank();
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];
                 let right_region = &plan.right_regions()[right];
                 require_aligned_route(plan, route)?;
-                let (raw_left, spectrum, raw_right) = cuda_svd_region::<D>(
+                let (mut u, spectrum, mut vh) = cuda_svd_region::<D>(
                     cuda,
                     &source.0,
                     source_region.range().start,
@@ -338,22 +331,13 @@ where
                         "compact SVD spectrum length does not match its source route",
                     ));
                 }
-                let weights = weights.as_ref().ok_or_else(|| {
-                    internal_layout_error("a compact SVD route has no gauge weights")
-                })?;
                 // The Host gauge: the first largest-|U| entry of each column
                 // real and non-negative.
-                let phases =
-                    cuda_column_gauge_phases::<D>(cuda, &raw_left, weights).map_err(dense_err)?;
-                let left = phases.scale_left::<D>(cuda, &raw_left).map_err(dense_err)?;
-                let right = phases
-                    .scale_right::<D>(cuda, &raw_right, source_region.cols())
-                    .map_err(dense_err)?;
-                drop((phases, raw_left, raw_right));
+                cuda_column_gauge::<D>(cuda, &mut u, Some(&mut vh)).map_err(dense_err)?;
                 // The scratch owns all route-local allocations. It is dropped
                 // at the end of this iteration, bounding peak raw-factor
                 // storage independently of the number of sectors.
-                let scratch = TypedCudaSvdScratch::<D>::new(left, right);
+                let scratch = TypedCudaSvdScratch::<D>::new(u, vh);
                 // Compact SVD keeps the full rank by construction, so the same
                 // proved layout identity applies as for QR.
                 copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
@@ -519,12 +503,6 @@ where
                 &spectra,
             )?;
             let mut vector_data = CudaStorage::zeros(cuda, vector_len)?;
-            let weights = executed_routes(plan)
-                .map(|(route, _, _)| plan.source_regions()[route.source_region()].rows())
-                .max()
-                .map(|rows| CudaGaugeWeights::upload(cuda, rows))
-                .transpose()
-                .map_err(dense_err)?;
             // Every route's `full_rank x kept` column selector, packed back
             // to back so the call makes one upload whatever its route count.
             let mut selector_offsets = Vec::with_capacity(plan.routes().len());
@@ -563,19 +541,13 @@ where
             {
                 #[cfg(test)]
                 Self::inject_cuda_eigh_failure("assembly")?;
-                let raw = raw_vectors[route.source_region()]
+                let mut raw = raw_vectors[route.source_region()]
                     .take()
                     .ok_or_else(|| internal_layout_error("CUDA EIGH route has no eigenvectors"))?;
-                let weights = weights.as_ref().ok_or_else(|| {
-                    internal_layout_error("a CUDA EIGH route has no gauge weights")
-                })?;
                 // The Host gauge: the first largest-|v| entry of each
                 // eigenvector real and non-negative. Per column, so it
-                // commutes with the ascending reorder below; gauging here,
-                // one route at a time, bounds the gauge's working set.
-                let raw = cuda_column_gauge_phases::<D>(cuda, &raw, weights)
-                    .and_then(|phases| phases.scale_left::<D>(cuda, &raw))
-                    .map_err(dense_err)?;
+                // commutes with the ascending reorder below.
+                cuda_column_gauge::<D>(cuda, &mut raw, None).map_err(dense_err)?;
                 let left_region = &plan.left_regions()[left];
                 if !plan.left_preserves_trees(route) {
                     return Err(internal_layout_error(

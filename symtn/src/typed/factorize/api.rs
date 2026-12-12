@@ -364,8 +364,7 @@ where
     /// finite-input check above holds on the device too, after the structural
     /// admission and before any output allocation or solver call.
     ///
-    /// Transfers, exactly: host to device, one upload of `max_c rows_c` `i64`
-    /// gauge weights when any route is nonempty; the factors `u`, `s` and
+    /// Transfers, exactly: host to device, none; the factors `u`, `s` and
     /// `vh` (`s` being `Σ_c k_c²` elements) are zeroed device allocations
     /// (a memset each, no H2D). Device to host, no tensor payload: one
     /// real scalar, the finite-input scan's sum over the payload (a host
@@ -376,11 +375,10 @@ where
     /// `u` and `vh` carry the Host gauge: in every column of each sector's
     /// `u`, the first largest-magnitude entry is real and non-negative, and
     /// the matching `vh` row takes the inverse phase. The fix-up runs on the
-    /// device without a download (`symtn_dense::cuda_column_gauge_phases`):
-    /// 13 Tenferro ops per route for the phases, then per side a scaling of
-    /// the factor before its copy (2 ops), plus one `conj` for a complex left
-    /// side. They are
-    /// counted in `CudaTransferStats::gauge_ops`.
+    /// device without a download or an upload (`symtn_dense::cuda_column_gauge`):
+    /// one kernel launch per route gauges `u` and `vh` together, with the
+    /// Host's bits for the same raw factors, counted in
+    /// `CudaTransferStats::gauge_ops`.
     pub fn svd_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -475,10 +473,9 @@ where
     /// selector GEMM instead.
     ///
     /// `v` carries the Host gauge above, fixed on the device without a
-    /// download (`symtn_dense::cuda_column_gauge_phases`): per route, 13
-    /// Tenferro ops for the phases and 2 for the column scaling, plus one
-    /// `conj` for a complex payload, counted in
-    /// `CudaTransferStats::gauge_ops`.
+    /// download or an upload (`symtn_dense::cuda_column_gauge`): one kernel
+    /// launch per route, with the Host's bits for the same raw eigenvectors,
+    /// counted in `CudaTransferStats::gauge_ops`.
     ///
     /// A nonfinite entry returns [`Error::Operation`] (an `InvalidArgument`:
     /// `eigh input components must be finite`) as on the Host: after the
@@ -502,8 +499,7 @@ where
     ///   the factor-space plan consume.
     /// - Host to device: the `Σ_c n_c` sorted eigenvalues in one upload,
     ///   copied onto the diagonal of the zeroed `d` with one strided device
-    ///   copy per block, the gauge's `max_c n_c` `i64` row weights in one
-    ///   upload, and a packed selector upload only when some
+    ///   copy per block, and a packed selector upload only when some
     ///   sector's solver order is not ascending (none for cuSOLVER `syevd`).
     ///   `d` and `v` are zeroed device allocations (a memset each, no H2D).
     pub fn eigh_full(

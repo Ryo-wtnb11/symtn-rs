@@ -301,18 +301,16 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         let values = count * sum_n * f64_bytes;
         let indices = 2 * count * sum_n * std::mem::size_of::<i64>();
         let normalizers = 2 * sizes.len() * count * f64_bytes;
-        let gauge_weights = sizes.iter().max().unwrap() * std::mem::size_of::<i64>();
         assert!(
-            warm.h2d_bytes as usize <= values + indices + normalizers + gauge_weights,
+            warm.h2d_bytes as usize <= values + indices + normalizers,
             "B={count}: warm H2D {} bytes",
             warm.h2d_bytes
         );
         // Exactly symmetric inputs are decided at stage 2 of admission:
         // two admission downloads plus one spectra download.
         assert_eq!(warm.d2h_calls, 3, "B={count}: downloads");
-        // One eigenvector gauge per sector for all members: 13 phase ops, a
-        // broadcast and a mul.
-        assert_eq!(warm.gauge_ops, 15 * sectors, "B={count}: gauge ops");
+        // One eigenvector gauge launch per sector for all members.
+        assert_eq!(warm.gauge_ops, sectors, "B={count}: gauge ops");
         per_b.insert((
             warm.h2d_calls,
             warm.d2h_calls,
