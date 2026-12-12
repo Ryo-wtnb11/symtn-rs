@@ -9,10 +9,10 @@ impl SharedPayload for usize {}
 impl SharedPayload for &str {}
 
 /// Every Multi block priced buffered, or every one direct.
-const BUFFERED: Route = |blocks| vec![true; blocks.len()];
-const DIRECT: Route = |blocks| vec![false; blocks.len()];
+const BUFFERED: Route = |blocks, _| vec![true; blocks.len()];
+const DIRECT: Route = |blocks, _| vec![false; blocks.len()];
 /// A transform's buffered decision for its `[rows, cols, n]` Multi blocks.
-type Route = fn(&[[usize; 3]]) -> Vec<bool>;
+type Route = fn(&[[usize; 3]], &[bool]) -> Vec<bool>;
 
 fn structure(shapes: Vec<Vec<usize>>) -> Arc<BlockStructure> {
     Arc::new(BlockStructure::packed_column_major(shapes[0].len(), shapes).unwrap())
@@ -582,7 +582,7 @@ where
     let plan = compile_device_plan(task, route).unwrap();
     assert_eq!(
         (plan.direct.len(), plan.recouplings.len()),
-        if route(&[[2, 3, 6]])[0] {
+        if route(&[[2, 3, 6]], &[false])[0] {
             (0, 1)
         } else {
             (1, 0)
@@ -920,7 +920,7 @@ fn the_workspace_holds_only_the_buffered_blocks() {
     .unwrap();
     let task = compiled.task_view().unwrap();
     let mixed =
-        compile_device_plan(task, |blocks| blocks.iter().map(|b| b[2] == 6).collect()).unwrap();
+        compile_device_plan(task, |blocks, _| blocks.iter().map(|b| b[2] == 6).collect()).unwrap();
     assert_eq!((mixed.direct.len(), mixed.recouplings.len()), (1, 1));
     assert_eq!(mixed.recouplings[0].job.lhs_offset, 0);
     assert_eq!(mixed.recouplings[0].job.dst_offset, 0);
@@ -959,4 +959,41 @@ fn a_block_wider_than_the_kernels_radix_is_buffered() {
     .unwrap();
     let plan = compile_device_plan(compiled.task_view().unwrap(), DIRECT).unwrap();
     assert_eq!((plan.direct.len(), plan.recouplings.len()), (0, 1));
+}
+
+#[test]
+fn the_route_decision_sees_which_blocks_the_kernel_cannot_recouple() {
+    // What: a block whose trees share no radix the kernel can walk is
+    // buffered whatever the price, and the decision is told so (its stage
+    // term is then paid), while a block the kernel can recouple is not
+    // marked; a block decided buffered is buffered and the forced one is
+    // buffered even when the decision says direct.
+    let rank = RECOUPLE_MAX_RANK + 1;
+    // One rank for every block: the small one pads with extent-1 axes.
+    let small: Vec<usize> = [2, 3]
+        .into_iter()
+        .chain([1; RECOUPLE_MAX_RANK - 1])
+        .collect();
+    let space = structure(vec![vec![2; rank], vec![2; rank], small.clone(), small]);
+    let reversed: Vec<usize> = (0..rank).rev().collect();
+    let compiled = TreeTransformStructure::compile_structures(
+        &space,
+        &space,
+        &[
+            TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![1.0_f64, 2.0, 3.0, 4.0])
+                .with_source_axes(reversed),
+            TreeTransformBlockSpec::multi(vec![2, 3], vec![2, 3], vec![5.0_f64, 6.0, 7.0, 8.0]),
+        ],
+    )
+    .unwrap();
+    let mut seen = Vec::new();
+    let plan = compile_device_plan(compiled.task_view().unwrap(), |blocks, forced| {
+        seen = blocks.iter().copied().zip(forced.iter().copied()).collect();
+        vec![false; blocks.len()]
+    })
+    .unwrap();
+    seen.sort_unstable();
+    assert_eq!(seen, [([2, 2, 6], false), ([2, 2, 1 << rank], true)]);
+    assert_eq!((plan.direct.len(), plan.recouplings.len()), (1, 1));
+    assert_eq!(plan.recouplings[0].job.rows, 1 << rank);
 }

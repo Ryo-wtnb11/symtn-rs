@@ -241,8 +241,8 @@ pub fn item_time(place: Place<'_>, serial: Duration, width: usize) -> Duration {
 /// `nnz(U)`.
 ///
 /// `stage(B)` is minimized by buffering every block cheaper buffered than
-/// direct, unless the stage term outweighs their total saving
-/// ([`Self::buffered_blocks`]).
+/// direct, unless the stage term outweighs their total saving and no block
+/// the kernel cannot recouple has paid it already ([`Self::buffered_blocks`]).
 ///
 /// The decision changes only speed and the rounding of the recoupled sum,
 /// never which values are computed.
@@ -317,23 +317,32 @@ impl CudaRecoupleCosts {
     }
 
     /// For the `[rows, cols, n]` Multi blocks of one transform, whether each
-    /// is buffered, with the GEMMs priced by `gemm`'s vendor terms. A block
-    /// with one tree on each side is a scaled copy and always direct. One
-    /// pass, `O(K)` for `K` blocks; on a tie the kernel wins (fewer
-    /// submissions).
+    /// is buffered, with the GEMMs priced by `gemm`'s vendor terms. `forced`
+    /// marks the blocks the kernel cannot recouple (buffered whatever the
+    /// price): when there is one, the stage term is paid already and every
+    /// block cheaper buffered joins it. A block with one tree on each side is
+    /// otherwise a scaled copy and direct. One pass, `O(K)` for `K` blocks;
+    /// on a tie the kernel wins (fewer submissions).
     pub fn buffered_blocks(
         &self,
         gemm: &CudaGroupedGemmCosts,
         blocks: &[[usize; 3]],
+        forced: &[bool],
         element_bytes: usize,
     ) -> Vec<bool> {
+        let forced = |index: usize| forced.get(index).copied().unwrap_or(false);
         let cheaper: Vec<bool> = blocks
             .iter()
-            .map(|&block| {
-                block[0].saturating_mul(block[1]) > 1
-                    && self.buffered_ns(gemm, block) < self.direct_ns(block, element_bytes)
+            .enumerate()
+            .map(|(index, &block)| {
+                forced(index)
+                    || (block[0].saturating_mul(block[1]) > 1
+                        && self.buffered_ns(gemm, block) < self.direct_ns(block, element_bytes))
             })
             .collect();
+        if (0..blocks.len()).any(forced) {
+            return cheaper;
+        }
         let saving: f64 = blocks
             .iter()
             .zip(&cheaper)
@@ -1163,7 +1172,7 @@ mod recouple_tests {
         CudaGroupedGemmCosts::new(f64::INFINITY, 0.0, 1, 10.0, 0.0, 0.0);
 
     fn alone(costs: &CudaRecoupleCosts, gemm: &CudaGroupedGemmCosts, block: [usize; 3]) -> bool {
-        costs.buffered_blocks(gemm, &[block], 8)[0]
+        costs.buffered_blocks(gemm, &[block], &[], 8)[0]
     }
 
     #[test]
@@ -1185,7 +1194,7 @@ mod recouple_tests {
         // What: with no stage term a stage's decision is every block's own,
         // whatever else the stage holds.
         let blocks = [[2, 2, 2], [2, 2, 3], [1, 1, 100], [3, 3, 1], [2, 2, 100]];
-        let together = PRICED.buffered_blocks(&VENDOR_10, &blocks, 8);
+        let together = PRICED.buffered_blocks(&VENDOR_10, &blocks, &[], 8);
         let apart: Vec<bool> = blocks
             .iter()
             .map(|&b| alone(&PRICED, &VENDOR_10, b))
@@ -1204,10 +1213,39 @@ mod recouple_tests {
             ..PRICED
         };
         // 12 ns direct each, free GEMMs, 15 ns once.
-        assert_eq!(staged.buffered_blocks(&free, &[[2, 2, 3]], 8), [false]);
+        assert_eq!(staged.buffered_blocks(&free, &[[2, 2, 3]], &[], 8), [false]);
         assert_eq!(
-            staged.buffered_blocks(&free, &[[2, 2, 3]; 2], 8),
+            staged.buffered_blocks(&free, &[[2, 2, 3]; 2], &[], 8),
             [true, true]
+        );
+    }
+
+    #[test]
+    fn a_forced_block_pays_the_stage_term_for_the_others() {
+        // What: a block the kernel cannot recouple is buffered whatever its
+        // price, so the stage term is paid already and a block whose saving
+        // alone is below it joins the buffered route; without the forced
+        // block it stays direct.
+        let free = CudaGroupedGemmCosts::new(f64::INFINITY, 0.0, 1, 0.0, 0.0, 0.0);
+        let staged = CudaRecoupleCosts {
+            stage_ns: 25.0,
+            ..PRICED
+        };
+        let blocks = [[2, 2, 3], [2, 2, 1], [1, 1, 50]];
+        assert_eq!(
+            staged.buffered_blocks(&free, &blocks, &[false; 3], 8),
+            [false; 3]
+        );
+        // The forced block is buffered, and the 12 ns and 4 ns blocks join
+        // it on their own savings; a scaled copy beside a forced block stays
+        // direct.
+        assert_eq!(
+            staged.buffered_blocks(&free, &blocks, &[false, false, true], 8),
+            [true, true, true]
+        );
+        assert_eq!(
+            staged.buffered_blocks(&free, &[[2, 2, 3], [1, 1, 50]], &[true, false], 8),
+            [true, false]
         );
     }
 
@@ -1242,7 +1280,7 @@ mod recouple_tests {
             .zip([4, 8, 8, 16])
         {
             assert!(!costs
-                .buffered_blocks(gemm, &[[33, 33, 32]; 64], bytes)
+                .buffered_blocks(gemm, &[[33, 33, 32]; 64], &[], bytes)
                 .contains(&true));
         }
     }

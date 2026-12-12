@@ -237,7 +237,7 @@ impl CudaSingleMemberRegions {
             });
         }
         // Multi blocks were refused above, so no recoupling route is priced.
-        let device = compile_device_plan(task, |blocks| vec![true; blocks.len()])?;
+        let device = compile_device_plan(task, |blocks, _| vec![true; blocks.len()])?;
         for entry in &device.moves {
             if scaled_coefficient(task, entry, destination_scales)? == 0.0 {
                 return Err(OperationError::UnsupportedDeviceTreeTransform {
@@ -295,7 +295,7 @@ impl CudaSingleMemberRegions {
             src_member_len,
         )?;
         // `admit_scaled` refused every Multi block.
-        let device = compile_device_plan(task, |blocks| vec![true; blocks.len()])?;
+        let device = compile_device_plan(task, |blocks, _| vec![true; blocks.len()])?;
         let source = MemberAxis {
             members,
             member_len: src_member_len,
@@ -623,8 +623,8 @@ where
     // Vendor GEMMs are priced as a core step's are, the engine's override
     // included.
     let gemm = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx);
-    let plan = compile_device_plan(task, |blocks| {
-        costs.buffered_blocks(&gemm, blocks, core::mem::size_of::<D>())
+    let plan = compile_device_plan(task, |blocks, forced| {
+        costs.buffered_blocks(&gemm, blocks, forced, core::mem::size_of::<D>())
     })?;
     task.validate_workspace_requirements::<D>()?;
     validate_plan_layouts(&plan)?;

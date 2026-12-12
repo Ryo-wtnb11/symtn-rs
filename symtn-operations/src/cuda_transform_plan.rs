@@ -159,11 +159,13 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 ///
 /// `buffered` decides the route of the transform's non-empty Multi blocks at
 /// once, from their `[rows, cols, n]` (destination trees, source trees,
-/// elements per tree) in plan order: a block's price depends on what else
-/// the transform buffers (`CudaRecoupleCosts::buffered_blocks`).
+/// elements per tree) in plan order and whether each is forced buffered (its
+/// trees share no column radix the kernel can walk): a block's price depends
+/// on what else the transform buffers (`CudaRecoupleCosts::buffered_blocks`).
+/// A forced block is buffered whatever `buffered` returns for it.
 pub(crate) fn compile_device_plan<C: Copy>(
     task: TreeTransformTaskView<'_, C>,
-    buffered: impl FnOnce(&[[usize; 3]]) -> Vec<bool>,
+    buffered: impl FnOnce(&[[usize; 3]], &[bool]) -> Vec<bool>,
 ) -> Result<DeviceTransformPlan, OperationError> {
     let layouts = task.layouts();
     let mut moves = Vec::new();
@@ -199,27 +201,39 @@ pub(crate) fn compile_device_plan<C: Copy>(
     }
 
     let recoupling_plan = task.recoupling_plan();
-    // The blocks the loop below routes, in its order; a block it rejects
-    // fails the compile before its decision is read.
-    let shapes: Vec<[usize; 3]> = recoupling_plan
-        .entries()
-        .filter_map(|(block_index, _)| match task.blocks().get(block_index) {
-            Some(&TreeTransformBlock::Multi {
-                dst_count,
-                src_count,
-                element_count,
-                ..
-            }) if element_count != 0 => Some([dst_count, src_count, element_count]),
-            _ => None,
-        })
-        .collect();
-    let decisions = buffered(&shapes);
+    // The blocks the loop below routes, in its order, with the kernel's
+    // column radix of their trees (`None`: buffered whatever the price); a
+    // block the loop rejects fails the compile before its route is read.
+    let mut shapes: Vec<[usize; 3]> = Vec::new();
+    let mut radices: Vec<Option<RadixTrees>> = Vec::new();
+    for (block_index, _) in recoupling_plan.entries() {
+        let Some(&TreeTransformBlock::Multi {
+            dst_layout_start,
+            dst_count,
+            src_layout_start,
+            src_count,
+            element_count,
+            ..
+        }) = task.blocks().get(block_index)
+        else {
+            continue;
+        };
+        if element_count == 0 {
+            continue;
+        }
+        let trees = (dst_layout_start..dst_layout_start + dst_count)
+            .chain(src_layout_start..src_layout_start + src_count);
+        shapes.push([dst_count, src_count, element_count]);
+        radices.push(common_radix(task, trees, dst_count, element_count)?);
+    }
+    let forced: Vec<bool> = radices.iter().map(Option::is_none).collect();
+    let decisions = buffered(&shapes, &forced);
     if decisions.len() != shapes.len() {
         return Err(OperationError::Internal {
             message: "device tree transform route decision has the wrong length",
         });
     }
-    let mut decisions = decisions.into_iter();
+    let mut routes = decisions.into_iter().zip(radices);
     let mut recouplings = Vec::new();
     let mut direct = Vec::new();
     let mut direct_sources = Vec::new();
@@ -264,10 +278,9 @@ pub(crate) fn compile_device_plan<C: Copy>(
         if element_count == 0 {
             continue;
         }
-        if !decisions.next().unwrap_or(true) {
-            let trees = (dst_layout_start..dst_layout_start + dst_count)
-                .chain(src_layout_start..src_layout_start + src_count);
-            if let Some((dims, mut placed)) = common_radix(task, trees, dst_count, element_count)? {
+        let (buffer, radix) = routes.next().unwrap_or((true, None));
+        if !buffer {
+            if let Some((dims, mut placed)) = radix {
                 let sources = placed.split_off(dst_count);
                 direct_sources.push(CudaRecoupleSources {
                     offsets: sources.iter().map(|(offset, _)| *offset).collect(),
