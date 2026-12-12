@@ -23,6 +23,7 @@ use common::{
 use num_complex::{Complex32, Complex64};
 use std::sync::Arc;
 use symtn_core::BlockStructure;
+use symtn_dense::cost::CudaGroupedGemmCosts;
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
     cuda_transfer_stats, reset_cuda_transfer_stats, CudaDenseContext, CudaScalar, CudaTransferStats,
@@ -30,7 +31,8 @@ use symtn_dense::{
 use symtn_operations::cuda::CudaStorage;
 use symtn_operations::cuda_transform::CudaSingleMemberRegions;
 use symtn_operations::{
-    set_cuda_recouple_costs, tree_transform_structure_overwrite_with_strided_kernel_raw,
+    set_cuda_grouped_gemm_costs, set_cuda_recouple_costs,
+    tree_transform_structure_overwrite_with_strided_kernel_raw,
     tree_transform_structure_with_strided_kernel_raw, CudaTransformSide, CudaTransformWorkspace,
     CudaTreeTransformDestination, CudaTreeTransformExecutor, OperationError,
     StridedHostKernelAdapter, TreeTransformBlockSpec, TreeTransformStructure,
@@ -225,29 +227,41 @@ fn engine() -> symtn_dense::CudaEngine {
         .expect("a CUDA device")
 }
 
-/// Recoupling prices of one nanosecond per in-kernel multiply-add, free
-/// buffered traffic and a `t_job_ns` GEMM submission: a block is buffered
-/// exactly when `rows·cols·n > t_job_ns`.
-const fn priced(t_job_ns: f64) -> CudaRecoupleCosts {
+/// Recoupling prices of one nanosecond per in-kernel multiply-add and
+/// `block_ns` per buffered block beside free traffic: with free vendor GEMMs
+/// (`ALL_INDIVIDUAL`), a block is buffered exactly when
+/// `rows·cols·n > block_ns`.
+const fn priced(block_ns: f64) -> CudaRecoupleCosts {
     CudaRecoupleCosts {
-        t_job_ns,
         tau_direct_cached_ns: 1.0,
         tau_direct_streamed_ns: 1.0,
         cache_bytes: f64::INFINITY,
         tau_move_ns: 0.0,
-        tau_gemm_ns: 0.0,
+        block_ns,
+        stage_ns: 0.0,
     }
 }
+
+/// Prices under which every Multi block is buffered whatever the GEMMs
+/// cost: the in-kernel route is infinitely dear.
+const EVERY_BLOCK_BUFFERED: CudaRecoupleCosts = CudaRecoupleCosts {
+    tau_direct_cached_ns: f64::INFINITY,
+    tau_direct_streamed_ns: f64::INFINITY,
+    ..priced(0.0)
+};
 
 /// An engine whose structures recouple every Multi block through the GEMM
 /// route, for the tests about that route's workspace.
 fn buffered_engine() -> symtn_dense::CudaEngine {
-    routed_engine(priced(0.0))
+    routed_engine(EVERY_BLOCK_BUFFERED)
 }
 
+/// An engine pricing recoupling with `costs` and its vendor GEMMs free
+/// (`ALL_INDIVIDUAL`), so [`priced`] thresholds are exact.
 fn routed_engine(costs: CudaRecoupleCosts) -> symtn_dense::CudaEngine {
     let mut engine = engine();
     set_cuda_recouple_costs(&mut engine, Some(costs));
+    set_cuda_grouped_gemm_costs(&mut engine, Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL));
     engine
 }
 
@@ -1760,6 +1774,92 @@ fn alternating_recoupling_structures_upload_their_matrices_exactly_once_each() {
     }
 }
 
+/// The recoupling routes a device test forces: the device's own prices
+/// (`None`), every Multi block in the kernel, every one buffered, and a mix
+/// of kernel and GEMM blocks.
+fn buffered_routes() -> [(&'static str, Option<CudaRecoupleCosts>); 4] {
+    [
+        ("device prices", None),
+        ("in kernel", Some(priced(f64::INFINITY))),
+        ("all buffered", Some(EVERY_BLOCK_BUFFERED)),
+        ("mixed", Some(priced(28.0))),
+    ]
+}
+
+fn theta_route_replays<T: DeviceScalar>(
+    ctx: &mut CudaDenseContext,
+    executor: &mut CudaTreeTransformExecutor,
+    fixture: &Fixture,
+    route: &str,
+) {
+    let scales = alternating_scales(fixture);
+    let source = fixture.source::<T>();
+    let destination: Vec<T> = (0..fixture.dst_len())
+        .map(|index| T::from_parts(-3.0 - index as f64, 0.5))
+        .collect();
+    let alpha = T::from_parts(1.5, -0.25);
+    let expected = host_replay_then_scale(fixture, &source, &destination, alpha, &scales);
+    let what = format!("{route} / {} / {}", fixture.name, T::NAME);
+    let structure = fixture.compile();
+    let (dst_structure, src_structure) = (fixture.dst_structure(), fixture.src_structure());
+    let device_src = CudaStorage::<T>::upload(ctx, &source).unwrap();
+    let replay = |ctx: &mut CudaDenseContext, executor: &mut CudaTreeTransformExecutor| {
+        let mut device_dst = CudaStorage::<T>::upload(ctx, &destination).unwrap();
+        let before = cuda_transfer_stats();
+        executor
+            .replay_with_destination_scales(
+                ctx,
+                &structure,
+                &dst_structure,
+                &src_structure,
+                &mut device_dst,
+                &device_src,
+                alpha,
+                CudaTreeTransformDestination::Overwrite,
+                &scales,
+            )
+            .unwrap();
+        let delta = stats_delta(before, cuda_transfer_stats());
+        (device_dst.download(ctx).unwrap(), delta)
+    };
+    let (cold, _) = replay(ctx, executor);
+    assert_close(&cold, &expected, &what);
+    // A warm replay uploads and allocates nothing and repeats the cold one
+    // bit for bit.
+    let (warm, delta) = replay(ctx, executor);
+    assert_eq!(
+        (delta.h2d_calls, delta.device_allocs),
+        (0, 0),
+        "{what}: warm {delta:?}"
+    );
+    let bits = |values: &[T]| values.iter().map(|v| v.bit_pattern()).collect::<Vec<_>>();
+    assert_eq!(bits(&warm), bits(&cold), "{what}: warm bits");
+}
+
+/// Purpose: every recoupling route — in the kernel, buffered and mixed —
+/// matches the Host executor with a
+/// caller scale and a per-block θ, on conjugated and multi-group fixtures in
+/// every payload dtype, and a warm replay repeats it bit for bit without
+/// uploading any prepared state.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn every_recoupling_route_matches_the_host_with_theta_and_replays_warm() {
+    for (route, costs) in buffered_routes() {
+        let mut ctx_engine = match costs {
+            Some(costs) => routed_engine(costs),
+            None => engine(),
+        };
+        let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
+        let mut executor = CudaTreeTransformExecutor::default();
+        for fixture in common::recoupling_fixtures() {
+            theta_route_replays::<f32>(&mut ctx, &mut executor, &fixture, route);
+            theta_route_replays::<f64>(&mut ctx, &mut executor, &fixture, route);
+            theta_route_replays::<Complex32>(&mut ctx, &mut executor, &fixture, route);
+            theta_route_replays::<Complex64>(&mut ctx, &mut executor, &fixture, route);
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn recoupling_replays_match_the_oracle_on_every_route() {
@@ -1774,27 +1874,25 @@ fn recoupling_replays_match_the_oracle_on_every_route() {
     // the in-kernel route (these blocks are far below one GEMM's price), one
     // per block on the GEMM route, and on the mixed route one per replay of
     // `mixed_single_and_multi` (its 8-element group only).
-    for (route, costs) in [
-        ("device prices", None),
-        ("all buffered", Some(priced(0.0))),
-        ("mixed", Some(priced(28.0))),
-    ] {
-        let mut ctx_engine = engine();
-        set_cuda_recouple_costs(&mut ctx_engine, costs);
+    for (route, costs) in buffered_routes() {
+        let mut ctx_engine = match costs {
+            Some(costs) => routed_engine(costs),
+            None => engine(),
+        };
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         let mut executor = CudaTreeTransformExecutor::default();
         for fixture in common::recoupling_fixtures() {
-            let before = cuda_transfer_stats().gemm_calls;
+            let before = cuda_transfer_stats();
             check_fixture::<f32>(&mut ctx, &mut executor, &fixture);
             check_fixture::<f64>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex32>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex64>(&mut ctx, &mut executor, &fixture);
-            let gemms = cuda_transfer_stats().gemm_calls - before;
+            let gemms = stats_delta(before, cuda_transfer_stats()).gemm_calls;
             // Four dtypes, two device replays each.
             let replays = 8;
             let groups = fixture.groups.len() as u64;
             match route {
-                "device prices" => assert_eq!(gemms, 0, "{route} / {}", fixture.name),
+                "device prices" | "in kernel" => assert_eq!(gemms, 0, "{route} / {}", fixture.name),
                 "all buffered" => {
                     assert_eq!(gemms, replays * groups, "{route} / {}", fixture.name)
                 }

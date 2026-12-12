@@ -237,7 +237,7 @@ impl CudaSingleMemberRegions {
             });
         }
         // Multi blocks were refused above, so no recoupling route is priced.
-        let device = compile_device_plan(task, |_, _, _| true)?;
+        let device = compile_device_plan(task, |blocks| vec![true; blocks.len()])?;
         for entry in &device.moves {
             if scaled_coefficient(task, entry, destination_scales)? == 0.0 {
                 return Err(OperationError::UnsupportedDeviceTreeTransform {
@@ -295,7 +295,7 @@ impl CudaSingleMemberRegions {
             src_member_len,
         )?;
         // `admit_scaled` refused every Multi block.
-        let device = compile_device_plan(task, |_, _, _| true)?;
+        let device = compile_device_plan(task, |blocks| vec![true; blocks.len()])?;
         let source = MemberAxis {
             members,
             member_len: src_member_len,
@@ -620,8 +620,11 @@ where
     C: Copy,
 {
     let costs = recouple_costs::<D>(ctx);
-    let plan = compile_device_plan(task, |rows, cols, n| {
-        costs.buffered(rows, cols, n, core::mem::size_of::<D>())
+    // Vendor GEMMs are priced as a core step's are, the engine's override
+    // included.
+    let gemm = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx);
+    let plan = compile_device_plan(task, |blocks| {
+        costs.buffered_blocks(&gemm, blocks, core::mem::size_of::<D>())
     })?;
     task.validate_workspace_requirements::<D>()?;
     validate_plan_layouts(&plan)?;
@@ -1134,9 +1137,10 @@ impl CudaTreeTransformExecutor {
     /// blocks is therefore at most two launches, one per entry with work. A
     /// zero `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
     ///
-    /// A Multi block of `rows` destination and `cols` source trees of `n`
-    /// elements is buffered when [`symtn_dense::cost::CudaRecoupleCosts`]
-    /// prices the GEMM route below the in-kernel one, and always when its
+    /// Which Multi blocks are buffered is decided for the structure as a
+    /// whole by [`symtn_dense::cost::CudaRecoupleCosts::buffered_blocks`]
+    /// (a stage that buffers anything pays its scatter launch once), and a
+    /// block is buffered always when its
     /// trees share no column radix (their baked roles share no divisor chain
     /// of the workspace column) or need more than
     /// [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The

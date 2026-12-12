@@ -795,8 +795,12 @@ symtn launches two kernels of its own. The first is the descriptor-table
 move kernel that replays a tree transform in waves: first one launch of its recouple entry
 for the recoupling blocks recoupled in the kernel and one launch of its move
 entry for Single moves, inactive-layout fills and the packs of blocks a GEMM
-recouples (where that is priced cheaper), then the GEMMs and one move-entry
-launch for their scatters. An eager contraction's two source transforms
+recouples, then one vendor GEMM per buffered block and one move-entry
+launch for their scatters. Which blocks a transform buffers is decided for
+the transform as a whole: a stage that buffers anything pays its scatter
+launch once, and the GEMMs are priced by the core step's vendor-GEMM model.
+A grouped launch of the buffered GEMMs was measured and won on no fixture
+(they are few and tall-skinny), so they stay vendor GEMMs. An eager contraction's two source transforms
 share their wave-0 launches when neither recouples by GEMM: one table holds
 both transforms' items, each tagged with the operand set it reads and writes,
 kept per ordered pair of transforms beside their own tables. An entry with no work is not launched; the

@@ -71,7 +71,9 @@ fn block_end(offset: usize, rows: usize, cols: usize) -> Result<usize, Operation
 /// which other device classes use too until measured. Read when a plan is
 /// prepared and fixed with it: it depends only on the dtype and the device,
 /// both already in the key.
-fn grouped_gemm_costs<D: CudaScalar>(ctx: &mut CudaDenseContext) -> CudaGroupedGemmCosts {
+pub(crate) fn grouped_gemm_costs<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+) -> CudaGroupedGemmCosts {
     #[cfg(any(test, feature = "testing"))]
     if let Some(costs) = grouped_gemm_costs_override(ctx.engine_mut()) {
         return costs;
@@ -96,11 +98,12 @@ fn grouped_gemm_costs_override(
 }
 
 /// Makes plans that `engine` prepares from now on split their core GEMMs
-/// with `costs` (`None`: the device's own constants), so a test or a
+/// with `costs`, and tree transforms price their buffered recoupling GEMMs
+/// with its vendor terms (`None`: the device's own constants), so a test or a
 /// measurement can force every job the kernel can take grouped
 /// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
 /// part is always individual), every job individual
-/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. A plan the engine already
+/// ([`CudaGroupedGemmCosts::ALL_INDIVIDUAL`]), or a chosen split. What the engine already
 /// prepared keeps its split; use a fresh engine. The override lives in the
 /// engine's extension store, so clearing that store (`scratch::trim`)
 /// removes it.

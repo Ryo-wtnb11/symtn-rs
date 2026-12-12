@@ -392,15 +392,16 @@ pub fn cuda_engine() -> symtn::typed::CudaEngine {
 pub fn recoupling_routes(
     mixed: f64,
 ) -> [(&'static str, Option<symtn_dense::cost::CudaRecoupleCosts>); 4] {
-    // One nanosecond per in-kernel multiply-add, free buffered traffic and a
-    // `t_job_ns` GEMM submission: buffered exactly when `rows·cols·n > t_job_ns`.
-    let priced = |t_job_ns| symtn_dense::cost::CudaRecoupleCosts {
-        t_job_ns,
+    // One nanosecond per in-kernel multiply-add and `block_ns` per buffered
+    // block beside free traffic; with the free vendor GEMMs of
+    // `routed_cuda_engine`, buffered exactly when `rows·cols·n > block_ns`.
+    let priced = |block_ns| symtn_dense::cost::CudaRecoupleCosts {
         tau_direct_cached_ns: 1.0,
         tau_direct_streamed_ns: 1.0,
         cache_bytes: f64::INFINITY,
         tau_move_ns: 0.0,
-        tau_gemm_ns: 0.0,
+        block_ns,
+        stage_ns: 0.0,
     };
     [
         ("device prices", None),
@@ -431,12 +432,18 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
 }
 
 /// A CUDA engine on device 0 whose structures price recoupling with `costs`
-/// (`None`: the device's own).
+/// (`None`: the device's own), its vendor GEMMs priced free.
 #[cfg(feature = "cuda")]
 pub fn routed_cuda_engine(
     costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
 ) -> symtn::typed::CudaEngine {
     let mut engine = cuda_engine();
     symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
+    // Free vendor GEMMs: the route thresholds of `recoupling_routes` are
+    // exact.
+    symtn_operations::set_cuda_grouped_gemm_costs(
+        &mut engine,
+        Some(symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL),
+    );
     engine
 }

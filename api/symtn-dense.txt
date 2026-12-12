@@ -48,15 +48,15 @@ pub fn symtn_dense::cost::CudaGroupedGemmCosts::fmt(&self, &mut core::fmt::Forma
 impl core::marker::Copy for symtn_dense::cost::CudaGroupedGemmCosts
 impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaGroupedGemmCosts
 pub struct symtn_dense::cost::CudaRecoupleCosts
+pub symtn_dense::cost::CudaRecoupleCosts::block_ns: f64
 pub symtn_dense::cost::CudaRecoupleCosts::cache_bytes: f64
-pub symtn_dense::cost::CudaRecoupleCosts::t_job_ns: f64
+pub symtn_dense::cost::CudaRecoupleCosts::stage_ns: f64
 pub symtn_dense::cost::CudaRecoupleCosts::tau_direct_cached_ns: f64
 pub symtn_dense::cost::CudaRecoupleCosts::tau_direct_streamed_ns: f64
-pub symtn_dense::cost::CudaRecoupleCosts::tau_gemm_ns: f64
 pub symtn_dense::cost::CudaRecoupleCosts::tau_move_ns: f64
 impl symtn_dense::cost::CudaRecoupleCosts
 pub const symtn_dense::cost::CudaRecoupleCosts::SM80: [Self; 4]
-pub fn symtn_dense::cost::CudaRecoupleCosts::buffered(&self, usize, usize, usize, usize) -> bool
+pub fn symtn_dense::cost::CudaRecoupleCosts::buffered_blocks(&self, &symtn_dense::cost::CudaGroupedGemmCosts, &[[usize; 3]], usize) -> alloc::vec::Vec<bool>
 impl core::clone::Clone for symtn_dense::cost::CudaRecoupleCosts
 pub fn symtn_dense::cost::CudaRecoupleCosts::clone(&self) -> symtn_dense::cost::CudaRecoupleCosts
 impl core::clone::TrivialClone for symtn_dense::cost::CudaRecoupleCosts

@@ -9,8 +9,10 @@ impl SharedPayload for usize {}
 impl SharedPayload for &str {}
 
 /// Every Multi block priced buffered, or every one direct.
-const BUFFERED: fn(usize, usize, usize) -> bool = |_, _, _| true;
-const DIRECT: fn(usize, usize, usize) -> bool = |_, _, _| false;
+const BUFFERED: Route = |blocks| vec![true; blocks.len()];
+const DIRECT: Route = |blocks| vec![false; blocks.len()];
+/// A transform's buffered decision for its `[rows, cols, n]` Multi blocks.
+type Route = fn(&[[usize; 3]]) -> Vec<bool>;
 
 fn structure(shapes: Vec<Vec<usize>>) -> Arc<BlockStructure> {
     Arc::new(BlockStructure::packed_column_major(shapes[0].len(), shapes).unwrap())
@@ -532,11 +534,8 @@ fn close<D: Copy + Into<num_complex::Complex64>>(got: &[D], want: &[D]) -> bool 
     })
 }
 
-fn items_match_the_host_replay<D>(
-    conjugate: bool,
-    make: fn(f64, f64) -> D,
-    route: fn(usize, usize, usize) -> bool,
-) where
+fn items_match_the_host_replay<D>(conjugate: bool, make: fn(f64, f64) -> D, route: Route)
+where
     D: crate::RecouplingCoefficientAction<f64>
         + crate::TreeTransformScalar
         + Copy
@@ -583,7 +582,11 @@ fn items_match_the_host_replay<D>(
     let plan = compile_device_plan(task, route).unwrap();
     assert_eq!(
         (plan.direct.len(), plan.recouplings.len()),
-        if route(2, 3, 6) { (0, 1) } else { (1, 0) }
+        if route(&[[2, 3, 6]])[0] {
+            (0, 1)
+        } else {
+            (1, 0)
+        }
     );
     let singles = task.single_coefficients().to_vec();
     let payload = compiled.gathered_coefficients();
@@ -916,7 +919,8 @@ fn the_workspace_holds_only_the_buffered_blocks() {
     )
     .unwrap();
     let task = compiled.task_view().unwrap();
-    let mixed = compile_device_plan(task, |_, _, n| n == 6).unwrap();
+    let mixed =
+        compile_device_plan(task, |blocks| blocks.iter().map(|b| b[2] == 6).collect()).unwrap();
     assert_eq!((mixed.direct.len(), mixed.recouplings.len()), (1, 1));
     assert_eq!(mixed.recouplings[0].job.lhs_offset, 0);
     assert_eq!(mixed.recouplings[0].job.dst_offset, 0);
