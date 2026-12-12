@@ -77,7 +77,8 @@ struct GaugeArgs {
 /// # Errors
 ///
 /// [`DenseError::DTypeMismatch`], [`DenseError::ShapeMismatch`] for a `left`
-/// below rank two or a `right` that does not match it, and
+/// below rank two, a `right` that does not match it or a factor whose
+/// strides are not compact column-major, and
 /// [`DenseError::Backend`] for a foreign buffer, more than `2^31 - 1` columns
 /// in all, or a failed compile, load or launch. A rejected call writes
 /// nothing.
@@ -124,6 +125,10 @@ pub fn cuda_column_gauge<D: CudaScalar>(
     if rows == 0 || k == 0 || members == 0 {
         return Ok(());
     }
+    // The kernel addresses element `i` of a factor at `i` elements past its
+    // allocation's start (`Session::tensor_mut` yields that start).
+    ensure_compact::<D>(left)?;
+    right.as_deref().map(ensure_compact::<D>).transpose()?;
     let grid = k
         .checked_mul(members)
         .and_then(|columns| u32::try_from(columns).ok())
@@ -191,6 +196,41 @@ pub fn cuda_column_gauge<D: CudaScalar>(
     })?;
     record(|stats| stats.gauge_ops += 1);
     Ok(())
+}
+
+/// Refuses a factor whose strides are not compact column-major. An owned
+/// Tenferro tensor has no element offset (`TypedTensor` exposes none), so
+/// compact strides put element `i` at `i` elements past the allocation base.
+fn ensure_compact<D: CudaScalar>(storage: &CudaDenseStorage) -> Result<(), DenseError> {
+    let tensor =
+        D::typed(&storage.tensor).ok_or_else(|| dtype_mismatch::<D>(OP, &storage.tensor))?;
+    compact_col_major(tensor.shape(), tensor.strides())
+}
+
+fn compact_col_major(shape: &[usize], strides: &[isize]) -> Result<(), DenseError> {
+    let mut step = 1usize;
+    let compact = shape.len() == strides.len()
+        && shape.iter().zip(strides).all(|(&dim, &stride)| {
+            let matches = usize::try_from(stride) == Ok(step);
+            step = step.saturating_mul(dim);
+            matches
+        });
+    if compact {
+        return Ok(());
+    }
+    let mut step = 1usize;
+    Err(DenseError::ShapeMismatch {
+        op: OP,
+        expected: shape
+            .iter()
+            .map(|&dim| {
+                let stride = step;
+                step = step.saturating_mul(dim);
+                stride
+            })
+            .collect(),
+        actual: strides.iter().map(|&stride| stride as usize).collect(),
+    })
 }
 
 #[cfg(test)]

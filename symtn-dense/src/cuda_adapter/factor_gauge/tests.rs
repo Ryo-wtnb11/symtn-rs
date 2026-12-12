@@ -87,6 +87,23 @@ fn the_reduction_tree_picks_the_hosts_first_largest_entry() {
     }
 }
 
+#[test]
+fn only_compact_column_major_factors_are_launched() {
+    assert!(compact_col_major(&[3, 2, 4], &[1, 3, 6]).is_ok());
+    assert!(compact_col_major(&[1, 5], &[1, 1]).is_ok());
+    for (shape, strides) in [
+        (&[3, 2][..], &[2, 1][..]),
+        (&[3, 2], &[1, 4]),
+        (&[3, 2], &[1]),
+        (&[3, 2], &[-1, 3]),
+    ] {
+        assert!(matches!(
+            compact_col_major(shape, strides),
+            Err(DenseError::ShapeMismatch { .. })
+        ));
+    }
+}
+
 trait Lane: CudaScalar + GaugeScalar + std::fmt::Debug {}
 impl Lane for f32 {}
 impl Lane for f64 {}
