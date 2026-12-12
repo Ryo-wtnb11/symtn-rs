@@ -571,10 +571,13 @@ impl CudaGroupedGemmCosts {
 /// column (cuSOLVER's unblocked panel) and the LAPACK flops (`geqrf` plus
 /// `ungqr`).
 ///
-/// A wave is the CTAs the device runs at full speed at once: `sms` times
-/// the CTAs per SM, `⌊shared_per_sm / footprint⌋` capped at `ctas_per_sm`,
-/// at the largest footprint of the launch. The fitting jobs (footprint
-/// within the device's opt-in limit) are ordered by `(footprint, cta)`, and
+/// A wave is the CTAs the device runs at full speed at once: its SM count
+/// times the CTAs per SM, `⌊shared memory per SM / footprint⌋` capped at the
+/// fitted `ctas_per_sm`, at the largest footprint of the launch. The SM
+/// count, the shared memory per SM and the per-block opt-in limit are the
+/// device's own ([`CudaSmallFactorDevice`], read per call); only the prices
+/// and `ctas_per_sm` are fitted. The fitting jobs (footprint within the
+/// opt-in limit) are ordered by `(footprint, cta)`, and
 /// the call takes the prefix `G` that minimizes
 /// `kernel(G) + Σ_{j∉G} per_block(j)`. The launch runs the largest
 /// footprints first, so wave `t` of a `g`-job prefix starts at job
@@ -598,13 +601,22 @@ pub struct CudaSmallFactorCosts {
     pub block_ns: f64,
     pub column_ns: f64,
     pub flop_ns: f64,
+}
+
+/// What the small-factor split reads from the device: the dynamic shared
+/// memory one CTA may opt in to (`MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`), the
+/// SM count and the shared memory per SM
+/// (`MAX_SHARED_MEMORY_PER_MULTIPROCESSOR`). An A100 has 166 912 B, 108
+/// SMs and 167 936 B.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CudaSmallFactorDevice {
+    pub shared_limit: usize,
     pub sms: usize,
     pub shared_per_sm: usize,
 }
 
 impl CudaSmallFactorCosts {
-    /// QR constants for an sm_80 device (A100: 108 SMs, 164 KiB of shared
-    /// memory per SM), one entry per payload dtype in the order f32, f64,
+    /// QR prices for an sm_80 device, one entry per payload dtype in the order f32, f64,
     /// c32, c64, fitted on an A100-SXM4-40GB (qg1, 2026-12-13,
     /// `reviews/small-batched-factor/q1/fit.py`) from warm calls of `J`
     /// equal blocks forced onto each route: square 2–64 and the cap, 4:1
@@ -657,12 +669,10 @@ impl CudaSmallFactorCosts {
         block_ns: 0.0,
         column_ns: 0.0,
         flop_ns: 0.0,
-        sms: 1,
-        shared_per_sm: usize::MAX,
     };
 
-    /// `[launch, job, step, task, chunk, block, column, flop]` on 108 SMs of
-    /// 164 KiB, at most 3 CTAs per SM.
+    /// `[launch, job, step, task, chunk, block, column, flop]`, at most 3
+    /// CTAs per SM.
     const fn sm80(
         [launch_ns, job_ns, step_ns, task_ns, chunk_ns, block_ns, column_ns, flop_ns]: [f64; 8],
     ) -> Self {
@@ -676,8 +686,6 @@ impl CudaSmallFactorCosts {
             block_ns,
             column_ns,
             flop_ns,
-            sms: 108,
-            shared_per_sm: 164 * 1024,
         }
     }
 
@@ -689,10 +697,10 @@ impl CudaSmallFactorCosts {
         }
     }
 
-    /// CTAs of `footprint` bytes one SM runs at once: at least 1, at most
-    /// `ctas_per_sm`.
-    fn resident(&self, footprint: usize) -> usize {
-        (self.shared_per_sm / footprint.max(1)).clamp(1, self.ctas_per_sm.max(1))
+    /// CTAs of `footprint` bytes one SM of `device` runs at once: at least 1,
+    /// at most `ctas_per_sm`.
+    fn resident(&self, device: CudaSmallFactorDevice, footprint: usize) -> usize {
+        (device.shared_per_sm / footprint.max(1)).clamp(1, self.ctas_per_sm.max(1))
     }
 
     /// The modelled time of one CTA on an `m×n` block.
@@ -731,13 +739,14 @@ impl CudaSmallFactorCosts {
 
     /// For the `[m, n]` blocks of one call of `op`, whether each goes to the
     /// kernel (`true`) or takes the per-block path. A block fits when its
-    /// footprint at `payload_bytes` per element is at most `shared_limit`.
+    /// footprint at `payload_bytes` per element is at most the device's
+    /// `shared_limit`.
     pub fn kernel_jobs(
         &self,
         op: crate::CudaSmallFactorOp,
         shapes: &[[usize; 2]],
         payload_bytes: usize,
-        shared_limit: usize,
+        device: CudaSmallFactorDevice,
     ) -> Vec<bool> {
         // (footprint, cta, job) of every fitting job.
         let mut fitting: Vec<(usize, f64, usize)> = shapes
@@ -745,7 +754,7 @@ impl CudaSmallFactorCosts {
             .enumerate()
             .filter_map(|(job, &[m, n])| {
                 let footprint = op.footprint(m, n, payload_bytes)?;
-                (footprint <= shared_limit).then(|| (footprint, self.cta_ns(op, m, n), job))
+                (footprint <= device.shared_limit).then(|| (footprint, self.cta_ns(op, m, n), job))
             })
             .collect();
         fitting.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -761,8 +770,8 @@ impl CudaSmallFactorCosts {
         let mut heads: Vec<Option<Vec<f64>>> = vec![None; self.ctas_per_sm.max(1) + 1];
         let (mut best, mut kernel) = (suffix[0], 0);
         for g in 1..=fitting.len() {
-            let resident = self.resident(fitting[g - 1].0);
-            let wave = self.sms.max(1).saturating_mul(resident);
+            let resident = self.resident(device, fitting[g - 1].0);
+            let wave = device.sms.max(1).saturating_mul(resident);
             let heads = heads[resident].get_or_insert_with(|| {
                 let mut sums: Vec<f64> = fitting.iter().map(|job| job.1).collect();
                 for i in wave..sums.len() {
@@ -786,13 +795,18 @@ impl CudaSmallFactorCosts {
 
 #[cfg(test)]
 mod small_factor_tests {
-    use super::CudaSmallFactorCosts;
+    use super::{CudaSmallFactorCosts, CudaSmallFactorDevice};
     use crate::CudaSmallFactorOp::Qr;
 
     /// The modelled call time of `routed` by direct placement: the jobs
     /// largest footprint first, `C` at a time, each wave priced by its
     /// first job. The definition the residue sums must equal.
-    fn naive_total(costs: &CudaSmallFactorCosts, shapes: &[[usize; 2]], routed: &[bool]) -> f64 {
+    fn naive_total(
+        costs: &CudaSmallFactorCosts,
+        device: CudaSmallFactorDevice,
+        shapes: &[[usize; 2]],
+        routed: &[bool],
+    ) -> f64 {
         let mut kernel: Vec<(usize, f64)> = Vec::new();
         let mut total = 0.0;
         for (&[m, n], &routed) in shapes.iter().zip(routed) {
@@ -806,15 +820,22 @@ mod small_factor_tests {
             return total;
         }
         kernel.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
-        let wave = costs.sms * costs.resident(kernel[0].0);
+        let wave = device.sms * costs.resident(device, kernel[0].0);
         total
             + costs.launch_ns
             + costs.job_ns * kernel.len() as f64
             + kernel.iter().step_by(wave).map(|job| job.1).sum::<f64>()
     }
 
-    /// Unit prices on one SM of `shared_per_sm` bytes, at most 2 CTAs.
-    fn priced(shared_per_sm: usize) -> CudaSmallFactorCosts {
+    /// An A100's device terms.
+    const A100: CudaSmallFactorDevice = CudaSmallFactorDevice {
+        shared_limit: 166_912,
+        sms: 108,
+        shared_per_sm: 167_936,
+    };
+
+    /// Unit prices, at most 2 CTAs per SM.
+    fn priced() -> CudaSmallFactorCosts {
         CudaSmallFactorCosts {
             launch_ns: 50.0,
             job_ns: 1.0,
@@ -825,8 +846,6 @@ mod small_factor_tests {
             block_ns: 40.0,
             column_ns: 1.0,
             flop_ns: 0.001,
-            sms: 1,
-            shared_per_sm,
         }
     }
 
@@ -834,10 +853,15 @@ mod small_factor_tests {
     fn the_split_is_the_cheapest_prefix_by_direct_placement() {
         // Square blocks (the CTA time grows with the footprint), two CTAs
         // per SM up to 7×7 and one above, on one SM: waves of 2 or 1 CTAs.
-        let costs = priced(2 * (256 + 8 * 72));
+        let costs = priced();
+        let device = CudaSmallFactorDevice {
+            shared_limit: usize::MAX,
+            sms: 1,
+            shared_per_sm: 2 * (256 + 8 * 72),
+        };
         for count in 0..9 {
             let shapes: Vec<[usize; 2]> = (0..count).map(|i| [1 + (i * 5) % 9; 2]).collect();
-            let routed = costs.kernel_jobs(Qr, &shapes, 8, usize::MAX);
+            let routed = costs.kernel_jobs(Qr, &shapes, 8, device);
             // Every prefix of the (footprint, cta) order, by direct placement.
             let mut order: Vec<usize> = (0..count).collect();
             order.sort_by_key(|&job| (shapes[job][0], job));
@@ -845,11 +869,12 @@ mod small_factor_tests {
                 .map(|g| {
                     let mut prefix = vec![false; count];
                     order[..g].iter().for_each(|&job| prefix[job] = true);
-                    naive_total(&costs, &shapes, &prefix)
+                    naive_total(&costs, device, &shapes, &prefix)
                 })
                 .fold(f64::INFINITY, f64::min);
             assert!(
-                (naive_total(&costs, &shapes, &routed) - best).abs() <= 1e-9 * best.max(1.0),
+                (naive_total(&costs, device, &shapes, &routed) - best).abs()
+                    <= 1e-9 * best.max(1.0),
                 "{shapes:?}: {routed:?}"
             );
         }
@@ -871,7 +896,7 @@ mod small_factor_tests {
         // What the A100 sweep measured: many small blocks and a single
         // 16×16 go to the kernel, a single wide 48×192 stays per block (its
         // CTA is slower than cuSOLVER's).
-        let limit = 166_912;
+        let limit = A100;
         for (slot, costs) in CudaSmallFactorCosts::SM80_QR.iter().enumerate() {
             let bytes = [4, 8, 8, 16][slot];
             assert!(costs
@@ -888,9 +913,39 @@ mod small_factor_tests {
     }
 
     #[test]
+    fn the_wave_width_is_the_devices_sms_times_its_ctas_per_sm() {
+        // 216 blocks of 8×8, a CTA 8 ns, a per-block solve 0.05 ns (10.8 ns
+        // for all): one wave (108 SMs of 3 CTAs) beats them, two waves do
+        // not. One SM makes 72 waves; shared memory per SM for only one
+        // CTA makes two on 108 SMs.
+        let costs = CudaSmallFactorCosts {
+            step_ns: 1.0,
+            ctas_per_sm: 3,
+            block_ns: 0.05,
+            ..CudaSmallFactorCosts::FREE
+        };
+        let shapes = [[8, 8]; 216];
+        let wide = A100;
+        let narrow = CudaSmallFactorDevice { sms: 1, ..A100 };
+        let tight = CudaSmallFactorDevice {
+            shared_per_sm: Qr.footprint(8, 8, 8).unwrap(),
+            ..A100
+        };
+        assert!(costs.kernel_jobs(Qr, &shapes, 8, wide).iter().all(|&k| k));
+        assert!(costs
+            .kernel_jobs(Qr, &shapes, 8, narrow)
+            .iter()
+            .all(|&k| !k));
+        assert!(costs.kernel_jobs(Qr, &shapes, 8, tight).iter().all(|&k| !k));
+    }
+
+    #[test]
     fn the_forced_routes_keep_a_block_over_the_limit_per_block() {
         let shapes = [[4, 4], [150, 150], [1, 1], [3, 9]];
-        let limit = Qr.footprint(144, 144, 8).unwrap();
+        let limit = CudaSmallFactorDevice {
+            shared_limit: Qr.footprint(144, 144, 8).unwrap(),
+            ..A100
+        };
         assert_eq!(
             CudaSmallFactorCosts::ALL_KERNEL.kernel_jobs(Qr, &shapes, 8, limit),
             [true, false, true, true]

@@ -77,8 +77,7 @@ pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMo
 #[cfg(any(test, feature = "testing"))]
 pub use small_factor::set_cuda_small_factor_costs;
 pub use small_factor::{
-    cuda_small_factor_costs, cuda_small_factor_shared_limit, cuda_small_qr_launch,
-    CudaSmallFactorTable,
+    cuda_small_factor_costs, cuda_small_factor_device, cuda_small_qr_launch, CudaSmallFactorTable,
 };
 pub use storage::CudaDenseStorage;
 

@@ -76,15 +76,13 @@ pub symtn_dense::cost::CudaSmallFactorCosts::ctas_per_sm: usize
 pub symtn_dense::cost::CudaSmallFactorCosts::flop_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::job_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::launch_ns: f64
-pub symtn_dense::cost::CudaSmallFactorCosts::shared_per_sm: usize
-pub symtn_dense::cost::CudaSmallFactorCosts::sms: usize
 pub symtn_dense::cost::CudaSmallFactorCosts::step_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::task_ns: f64
 impl symtn_dense::cost::CudaSmallFactorCosts
 pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_QR: [Self; 4]
-pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, usize) -> alloc::vec::Vec<bool>
+pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, symtn_dense::cost::CudaSmallFactorDevice) -> alloc::vec::Vec<bool>
 pub fn symtn_dense::cost::CudaSmallFactorCosts::sm80_for(symtn_dense::CudaSmallFactorOp, usize) -> Self
 impl core::clone::Clone for symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cost::CudaSmallFactorCosts::clone(&self) -> symtn_dense::cost::CudaSmallFactorCosts
@@ -95,6 +93,21 @@ impl core::fmt::Debug for symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cost::CudaSmallFactorCosts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::cost::CudaSmallFactorCosts
 impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaSmallFactorCosts
+pub struct symtn_dense::cost::CudaSmallFactorDevice
+pub symtn_dense::cost::CudaSmallFactorDevice::shared_limit: usize
+pub symtn_dense::cost::CudaSmallFactorDevice::shared_per_sm: usize
+pub symtn_dense::cost::CudaSmallFactorDevice::sms: usize
+impl core::clone::Clone for symtn_dense::cost::CudaSmallFactorDevice
+pub fn symtn_dense::cost::CudaSmallFactorDevice::clone(&self) -> symtn_dense::cost::CudaSmallFactorDevice
+impl core::clone::TrivialClone for symtn_dense::cost::CudaSmallFactorDevice
+impl core::cmp::Eq for symtn_dense::cost::CudaSmallFactorDevice
+pub fn symtn_dense::cost::CudaSmallFactorDevice::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::cost::CudaSmallFactorDevice
+pub fn symtn_dense::cost::CudaSmallFactorDevice::eq(&self, &symtn_dense::cost::CudaSmallFactorDevice) -> bool
+impl core::fmt::Debug for symtn_dense::cost::CudaSmallFactorDevice
+pub fn symtn_dense::cost::CudaSmallFactorDevice::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::cost::CudaSmallFactorDevice
+impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaSmallFactorDevice
 pub const symtn_dense::cost::STAGES: usize
 pub trait symtn_dense::cost::CostModel
 pub type symtn_dense::cost::CostModel::Time: core::marker::Copy + core::cmp::PartialOrd
@@ -1011,7 +1024,7 @@ pub fn symtn_dense::cuda_region_scale<D: symtn_dense::CudaScalar>(&mut symtn_den
 pub fn symtn_dense::cuda_region_trace_accumulate<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion, bool, D, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_region_zero<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &mut symtn_dense::CudaDenseStorage, &symtn_dense::CudaRegion) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_factor_costs<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, symtn_dense::CudaSmallFactorOp) -> symtn_dense::cost::CudaSmallFactorCosts
-pub fn symtn_dense::cuda_small_factor_shared_limit(&mut symtn_dense::CudaDenseContext<'_>) -> core::result::Result<usize, symtn_dense::DenseError>
+pub fn symtn_dense::cuda_small_factor_device(&mut symtn_dense::CudaDenseContext<'_>) -> core::result::Result<symtn_dense::cost::CudaSmallFactorDevice, symtn_dense::DenseError>
 pub fn symtn_dense::cuda_small_qr_launch<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaSmallFactorTable, &symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage, &mut symtn_dense::CudaDenseStorage) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_svd_region<D: symtn_dense::CudaScalar>(&mut symtn_dense::CudaDenseContext<'_>, &symtn_dense::CudaDenseStorage, usize, usize, usize) -> core::result::Result<(symtn_dense::CudaDenseStorage, symtn_dense::CudaSpectrum, symtn_dense::CudaDenseStorage), symtn_dense::DenseError>
 pub fn symtn_dense::cuda_transfer_stats() -> symtn_dense::CudaTransferStats

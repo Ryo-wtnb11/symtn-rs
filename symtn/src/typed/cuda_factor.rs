@@ -320,8 +320,8 @@ pub(super) fn small_qr_routes<D: CudaPayload>(
         .map(|&(route, _, _)| [source_region(route).rows(), source_region(route).cols()])
         .collect();
     let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
-    let limit = symtn_dense::cuda_small_factor_shared_limit(cuda).map_err(dense_err)?;
-    let routed = costs.kernel_jobs(op, &shapes, payload, limit);
+    let device = symtn_dense::cuda_small_factor_device(cuda).map_err(dense_err)?;
+    let routed = costs.kernel_jobs(op, &shapes, payload, device);
     let mut jobs = Vec::new();
     for ((&(route, left, right), &[m, n]), _) in routes
         .iter()
@@ -347,7 +347,7 @@ pub(super) fn small_qr_routes<D: CudaPayload>(
     if jobs.is_empty() {
         return Ok(routed);
     }
-    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, limit)
+    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, device.shared_limit)
         .map_err(|_| internal_layout_error("the CUDA QR blocks have no small-factor table"))?;
     if let Some(table) =
         symtn_dense::CudaSmallFactorTable::upload(cuda, &table).map_err(dense_err)?

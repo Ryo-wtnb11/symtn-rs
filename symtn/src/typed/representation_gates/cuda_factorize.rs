@@ -719,7 +719,9 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
         let plan = device.compact_factor_plan().unwrap();
         let limit = {
             let mut call = crate::runtime::cuda_call(cuda).unwrap();
-            symtn_dense::cuda_small_factor_shared_limit(&mut call).unwrap()
+            symtn_dense::cuda_small_factor_device(&mut call)
+                .unwrap()
+                .shared_limit
         };
         let over = executed_routes(&plan)
             .filter(|(route, _, _)| {
@@ -785,6 +787,21 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
         cuda,
         Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL),
     );
+    // The smallest square f64 block over this device's cap, and a 4×4 one
+    // that fits.
+    let limit = {
+        let mut call = crate::runtime::cuda_call(cuda).unwrap();
+        symtn_dense::cuda_small_factor_device(&mut call)
+            .unwrap()
+            .shared_limit
+    };
+    let side = (1..)
+        .find(|&n| {
+            symtn_dense::CudaSmallFactorOp::Qr
+                .footprint(n, n, std::mem::size_of::<f64>())
+                .is_none_or(|bytes| bytes > limit)
+        })
+        .unwrap();
     let runtime = Runtime::new();
     let mut tensor = |dim: usize| {
         let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), dim)])
@@ -794,9 +811,7 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
             .place(cuda)
             .unwrap()
     };
-    // 150×150 f64 exceeds the cap (143×143 on any device with at most
-    // 166 912 bytes per block); 4×4 fits.
-    let (over, fits) = (tensor(150), tensor(4));
+    let (over, fits) = (tensor(side), tensor(4));
     let qr = |cuda: &mut crate::typed::CudaEngine,
               t: &TensorMap<U1FusionRule, f64, CudaStorage>| {
         t.qr_compact(cuda, &codomain_axes(t), &domain_axes(t))

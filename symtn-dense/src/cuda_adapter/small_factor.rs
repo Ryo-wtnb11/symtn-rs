@@ -17,7 +17,7 @@ use std::ffi::c_void;
 use super::nvrtc_module::{self, capability, KernelModule, KernelSource};
 use super::raw_session::{self, in_session, TfResult};
 use super::*;
-use crate::cost::CudaSmallFactorCosts;
+use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
     CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
 };
@@ -48,21 +48,32 @@ fn runtime_error(message: String) -> tenferro_tensor::Error {
     raw_session::runtime_error(OP, message)
 }
 
-/// The dynamic shared memory one small-factor CTA may take on the context's
-/// device (its `MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`; 166 912 bytes on sm_80):
-/// a block fits the kernel when its footprint
-/// ([`CudaSmallFactorOp::footprint`]) is at most this. A device attribute
-/// read: it neither compiles nor loads the kernel, so a call that routes no
-/// block to the kernel never does (its first launch or
-/// [`CudaDenseContext::warm_up`] loads it). No transfer.
+/// What the small-factor split reads from the context's device
+/// ([`CudaSmallFactorDevice`]): the dynamic shared memory one CTA may opt in
+/// to (`MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`; a block fits the kernel when its
+/// footprint, [`CudaSmallFactorOp::footprint`], is at most this), the SM
+/// count and the shared memory per SM. Device attribute reads: they neither
+/// compile nor load the kernel, so a call that routes no block to the kernel
+/// never does (its first launch or [`CudaDenseContext::warm_up`] loads it).
+/// No transfer.
 ///
 /// Why the device's limit and not the loaded entries' opt-in: the kernel
 /// takes no static shared memory, so the two are equal (the launch refuses
 /// a table above the entries' opt-in).
-pub fn cuda_small_factor_shared_limit(ctx: &mut CudaDenseContext) -> Result<usize, DenseError> {
+pub fn cuda_small_factor_device(
+    ctx: &mut CudaDenseContext,
+) -> Result<CudaSmallFactorDevice, DenseError> {
+    use tenferro_gpu::cuda::cudarc::driver::sys::CUdevice_attribute as Attribute;
     in_session(ctx, OP, |_| {
         let device = raw_session::current_device(OP)?;
-        Ok(nvrtc_module::shared_optin(OP, device)? as usize)
+        let read = |attribute| nvrtc_module::device_attribute(OP, device, attribute);
+        Ok(CudaSmallFactorDevice {
+            shared_limit: nvrtc_module::shared_optin(OP, device)? as usize,
+            sms: read(Attribute::CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)? as usize,
+            shared_per_sm: read(
+                Attribute::CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_MULTIPROCESSOR,
+            )? as usize,
+        })
     })
 }
 

@@ -77,7 +77,7 @@ fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usi
         r_len += k * block.cols;
     }
     let listed: Vec<_> = job_order.iter().map(|&job| jobs[job]).collect();
-    let limit = cuda_small_factor_shared_limit(ctx).unwrap();
+    let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let host = CudaSmallFactorTableHost::build(
         CudaSmallFactorOp::Qr,
         &listed,
@@ -264,7 +264,7 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     }
     blocks.push(graded);
     // The largest square block the device's limit admits.
-    let limit = cuda_small_factor_shared_limit(ctx).unwrap();
+    let limit = cuda_small_factor_device(ctx).unwrap().shared_limit;
     let side = (1..)
         .take_while(|&n| {
             CudaSmallFactorOp::Qr
