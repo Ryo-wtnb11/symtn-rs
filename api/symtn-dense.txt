@@ -68,18 +68,21 @@ impl core::marker::Copy for symtn_dense::cost::CudaRecoupleCosts
 impl core::marker::StructuralPartialEq for symtn_dense::cost::CudaRecoupleCosts
 pub struct symtn_dense::cost::CudaSmallFactorCosts
 pub symtn_dense::cost::CudaSmallFactorCosts::block_ns: f64
+pub symtn_dense::cost::CudaSmallFactorCosts::chunk_ns: f64
+pub symtn_dense::cost::CudaSmallFactorCosts::column_ns: f64
+pub symtn_dense::cost::CudaSmallFactorCosts::ctas_per_sm: usize
 pub symtn_dense::cost::CudaSmallFactorCosts::flop_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::job_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::launch_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::shared_per_sm: usize
 pub symtn_dense::cost::CudaSmallFactorCosts::sms: usize
-pub symtn_dense::cost::CudaSmallFactorCosts::work_ns: f64
+pub symtn_dense::cost::CudaSmallFactorCosts::step_ns: f64
+pub symtn_dense::cost::CudaSmallFactorCosts::task_ns: f64
 impl symtn_dense::cost::CudaSmallFactorCosts
 pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_QR: [Self; 4]
 pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, usize) -> alloc::vec::Vec<bool>
-pub const fn symtn_dense::cost::CudaSmallFactorCosts::new(f64, f64, f64, f64, f64, usize, usize) -> Self
 pub fn symtn_dense::cost::CudaSmallFactorCosts::sm80_for(symtn_dense::CudaSmallFactorOp, usize) -> Self
 impl core::clone::Clone for symtn_dense::cost::CudaSmallFactorCosts
 pub fn symtn_dense::cost::CudaSmallFactorCosts::clone(&self) -> symtn_dense::cost::CudaSmallFactorCosts
