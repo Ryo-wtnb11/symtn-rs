@@ -51,14 +51,18 @@ fn runtime_error(message: String) -> tenferro_tensor::Error {
 /// The dynamic shared memory one small-factor CTA may take on the context's
 /// device (its `MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`; 166 912 bytes on sm_80):
 /// a block fits the kernel when its footprint
-/// ([`CudaSmallFactorOp::footprint`]) is at most this. Loads the kernel
-/// module on first use (once per engine, as [`CudaDenseContext::warm_up`]
-/// does); no transfer.
+/// ([`CudaSmallFactorOp::footprint`]) is at most this. A device attribute
+/// read: it neither compiles nor loads the kernel, so a call that routes no
+/// block to the kernel never does (its first launch or
+/// [`CudaDenseContext::warm_up`] loads it). No transfer.
+///
+/// Why the device's limit and not the loaded entries' opt-in: the kernel
+/// takes no static shared memory, so the two are equal (the launch refuses
+/// a table above the entries' opt-in).
 pub fn cuda_small_factor_shared_limit(ctx: &mut CudaDenseContext) -> Result<usize, DenseError> {
-    let capability = capability(ctx);
-    in_session(ctx, OP, |session| {
-        let module = session.resource(|| KernelModule::<SmallQrKernel>::load(capability))?;
-        Ok(module.shared_limit() as usize)
+    in_session(ctx, OP, |_| {
+        let device = raw_session::current_device(OP)?;
+        Ok(nvrtc_module::shared_optin(OP, device)? as usize)
     })
 }
 

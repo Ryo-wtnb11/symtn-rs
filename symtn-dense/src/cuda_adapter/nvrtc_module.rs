@@ -157,14 +157,7 @@ impl<K: KernelSource> KernelModule<K> {
     fn opt_in_shared(&self) -> TfResult<u32> {
         let error =
             |what: &str, error: driver::DriverError| runtime_error::<K>(format!("{what}: {error}"));
-        // SAFETY: `device` is the retained context's device.
-        let optin = unsafe {
-            driver::device::get_attribute(
-                self.context.device,
-                sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
-            )
-        }
-        .map_err(|e| error("cuDeviceGetAttribute", e))?;
+        let optin = i32::try_from(shared_optin(K::OP, self.context.device)?).unwrap_or(i32::MAX);
         let mut limit = i32::MAX;
         for &function in &self.functions {
             use sys::CUfunction_attribute_enum as Attribute;
@@ -202,6 +195,22 @@ impl<K: KernelSource> KernelModule<K> {
     pub(super) fn shared_limit(&self) -> u32 {
         self.shared_limit
     }
+}
+
+/// `device`'s `MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`: the most shared memory,
+/// static and dynamic together, one block may opt in to.
+#[allow(unsafe_code)]
+pub(super) fn shared_optin(op: &'static str, device: sys::CUdevice) -> TfResult<u32> {
+    // SAFETY: `device` is a device handle the driver returned (a retained
+    // context's, or the current context's).
+    let optin = unsafe {
+        driver::device::get_attribute(
+            device,
+            sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+        )
+    }
+    .map_err(|error| raw_session::runtime_error(op, format!("cuDeviceGetAttribute: {error}")))?;
+    Ok(u32::try_from(optin).unwrap_or(0))
 }
 
 pub(super) fn capability(ctx: &CudaDenseContext) -> CudaComputeCapability {

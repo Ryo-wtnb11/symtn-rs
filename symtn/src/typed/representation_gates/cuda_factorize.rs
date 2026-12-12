@@ -771,6 +771,57 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
+fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
+    // What: routing reads the device's shared-memory limit without loading
+    // the small-block QR module, so a call whose blocks all exceed the cap
+    // creates no vendor resource for it, and the first call that launches
+    // the kernel creates exactly that one (the engine's vendor-resource
+    // creation count). Every other resource of a QR call (the finite scan's,
+    // cuSOLVER's) exists after the first call.
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let cuda =
+        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL),
+    );
+    let runtime = Runtime::new();
+    let mut tensor = |dim: usize| {
+        let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), dim)])
+            .unwrap();
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &runtime, [&leg], [&leg], 5)
+            .unwrap()
+            .place(cuda)
+            .unwrap()
+    };
+    // 150×150 f64 exceeds the cap (143×143 on any device with at most
+    // 166 912 bytes per block); 4×4 fits.
+    let (over, fits) = (tensor(150), tensor(4));
+    let qr = |cuda: &mut crate::typed::CudaEngine,
+              t: &TensorMap<U1FusionRule, f64, CudaStorage>| {
+        t.qr_compact(cuda, &codomain_axes(t), &domain_axes(t))
+            .unwrap()
+            .pair();
+    };
+    for _ in 0..2 {
+        qr(cuda, &over);
+    }
+    let (inits, launches) = (
+        cuda.vendor_resource_inits(),
+        symtn_dense::cuda_transfer_stats().small_factor_launches,
+    );
+    qr(cuda, &fits);
+    assert_eq!(
+        (
+            cuda.vendor_resource_inits() - inits,
+            symtn_dense::cuda_transfer_stats().small_factor_launches - launches,
+        ),
+        (1, 1)
+    );
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
 fn typed_cuda_svd_work_is_streamed_and_preflight_is_transactional() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
