@@ -40,10 +40,10 @@ mod cuda_hermitian;
 mod cuda_move_table;
 // Layout metadata only, as `cuda_move_table`.
 mod cuda_gemm_table;
-// Layout metadata only, as `cuda_move_table`.
 #[cfg(any(feature = "cuda", test))]
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 mod cuda_region;
+// Layout metadata only, as `cuda_move_table`.
 mod cuda_small_factor_table;
 #[cfg(feature = "tenferro")]
 mod block_kernel {

@@ -607,8 +607,10 @@ where
 /// together in one launch of symtn's small-block QR (LAPACK's Householder
 /// `geqr2`/`ung2r`, one thread block per block, gauged and written straight
 /// into `q` and `r`); every other block runs the backend's own QR primitive
-/// (`QrGauge::PositiveDiagonal`). The route changes only speed and
-/// rounding-level values. A call that sends a block to the kernel adds one
+/// (`QrGauge::PositiveDiagonal`). For a full-rank block the route changes
+/// only speed and rounding-level values; columns of `q` past a block's rank
+/// are determined by rounding on either route and may differ by `O(1)`. A
+/// call that sends a block to the kernel adds one
 /// table upload and one launch (`small_factor_launches`), and downloads
 /// nothing beyond the finite-input scan.
 ///

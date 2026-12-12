@@ -2,7 +2,8 @@
 //! payload dtype: `Q·R = A`, `QᴴQ = I`, `R` upper trapezoidal with a real
 //! non-negative diagonal (for a full-rank block these fix the factors
 //! uniquely, so they are the Host's positive-diagonal QR), hand-computed
-//! columns, the device's shared-memory limit, and bitwise replay.
+//! columns, graded columns, the device's shared-memory limit, and bitwise
+//! replay.
 
 use num_complex::{Complex32, Complex64};
 
@@ -237,6 +238,31 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
         deficient.data[row + 6 * 3] = deficient.data[row];
     }
     blocks.push(deficient);
+    // Graded columns: entries whose squares underflow next to an O(1) entry
+    // of another column, which the block-wide scale leaves as they are; the
+    // complex ones put a tiny imaginary part on the diagonal entry.
+    let c = Complex64::new;
+    let (g, gi, gt) = if epsilon::<D>() > 1e-10 {
+        (1e-21, 1e-23, 1e-30)
+    } else {
+        (1e-161, 1e-170, 1e-200)
+    };
+    blocks.push(Block {
+        rows: 2,
+        cols: 2,
+        data: vec![c(0.0, 0.0), c(g, 0.0), c(1.0, 0.0), c(0.0, 0.0)],
+    });
+    blocks.push(Block {
+        rows: 2,
+        cols: 2,
+        data: vec![c(0.0, gi), c(gt, 0.0), c(1.0, 0.0), c(0.0, 0.0)],
+    });
+    let mut graded = random(5, 4, 1.0, 12);
+    for row in 0..5 {
+        graded.data[row] *= g;
+        graded.data[row + 5 * 2] *= gt;
+    }
+    blocks.push(graded);
     // The largest square block the device's limit admits.
     let limit = cuda_small_factor_shared_limit(ctx).unwrap();
     let side = (1..)
@@ -254,10 +280,12 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     }
 }
 
-/// The same table twice, and the same jobs listed in reverse (another CTA
-/// for every job), give the same bits.
+/// The same table twice, and the same jobs listed in reverse, give the same
+/// bits. The blocks come in pairs of equal footprint (4×6 and 6×4, 3×8 and
+/// 8×3), which the launch order keeps in listed order, so the reversed list
+/// runs each job of a pair on the other's CTA.
 fn replays_bitwise<D: Lane>(ctx: &mut CudaDenseContext) {
-    let blocks: Vec<Block> = [(7, 3), (4, 4), (2, 9), (33, 17)]
+    let blocks: Vec<Block> = [(4, 6), (6, 4), (3, 8), (8, 3)]
         .iter()
         .enumerate()
         .map(|(seed, &(m, n))| random(m, n, 1.0, 20 + seed as u64))

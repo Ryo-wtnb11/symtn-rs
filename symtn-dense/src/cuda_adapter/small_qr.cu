@@ -85,7 +85,8 @@ template <typename T> __device__ inline T warp_sum(T v) {
 }
 
 // LAPACK's safe range for squared norms, sqrt(safmin/eps) and its inverse,
-// rounded inward to powers of two.
+// rounded inward to powers of two: the block-wide scale keeps R and the
+// trailing updates in range; each reflector scales its own column too.
 __device__ inline float  small_bound(float)  { return 0x1p-51f; }
 __device__ inline double small_bound(double) { return 0x1p-484; }
 __device__ inline int big_exponent(float)  { return 51; }
@@ -148,7 +149,7 @@ __device__ void small_qr(const Args<T>& a) {
   const T zero = make<T>(0, 0), one = make<T>(1, 0);
 
   // Load, and scale by 2^e (exact) when the largest entry lies outside the
-  // safe range, so no squared norm overflows or underflows.
+  // safe range, so R and the trailing updates stay in range.
   R amax = 0;
   for (int i = t; i < m * n; i += THREADS) {
     T x = src[i];
@@ -165,31 +166,48 @@ __device__ void small_qr(const Args<T>& a) {
   }
 
   // geqr2: H_j = I - tau_j v v^H, v stored below the diagonal.
+  //
+  // Each reflector is formed on its column scaled by 2^-ec, ec the exponent
+  // of the column's own largest entry (zlarfg's range protection, as an
+  // exact power of two): the block-wide scale above bounds only the block's
+  // largest entry, so a column of entries tiny next to an O(1) entry
+  // elsewhere would otherwise underflow its squared norm. tau and v are
+  // scale-free; beta is scaled back exactly.
   for (int j = 0; j < k; ++j) {
     T* col = A + j * m;
+    R tail_max = 0;
+    for (int i = j + 1 + t; i < m; i += THREADS) tail_max = mx(tail_max, amag(col[i]));
+    tail_max = block_max(tail_max, red);
+    const T alpha = col[j];
+    const R col_max = mx(tail_max, amag(alpha));
+    // H_j = I when the column below the diagonal is exactly zero and alpha
+    // is real (zlarfg's tau = 0).
+    const bool reflects = !(tail_max == 0 && im(alpha) == 0);
+    const int ec = reflects ? exponent(col_max) : 0;
     R tail = 0;
-    for (int i = j + 1 + t; i < m; i += THREADS) tail += abs2(col[i]);
-    tail = block_sum(tail, red);
+    if (reflects) {
+      for (int i = j + 1 + t; i < m; i += THREADS) tail += abs2(scale2(col[i], -ec));
+      tail = block_sum(tail, red);
+    }
     if (t == 0) {
-      const T alpha = col[j];
-      const R ar = re(alpha), ai = im(alpha);
-      if (tail == 0 && ai == 0) {
+      if (!reflects) {
         tau[j] = zero;
         beta[j] = alpha;
       } else {
+        const T as = scale2(alpha, -ec);
+        const R ar = re(as), ai = im(as);
         const R norm = root(ar * ar + ai * ai + tail);
         const R b = ar >= 0 ? -norm : norm;
         tau[j] = make<T>((b - ar) / b, -ai / b);
-        beta[j] = make<T>(b, 0);
-        broadcast[0] = recip(sub(alpha, make<T>(b, 0)));
+        beta[j] = make<T>(scale2(b, ec), 0);
+        broadcast[0] = recip(sub(as, make<T>(b, 0)));
       }
     }
     __syncthreads();
-    const T tj = tau[j];
-    const bool reflects = re(tj) != 0 || im(tj) != 0;
     if (reflects) {
+      const T tj = tau[j];
       const T s = broadcast[0];
-      for (int i = j + 1 + t; i < m; i += THREADS) col[i] = mul(col[i], s);
+      for (int i = j + 1 + t; i < m; i += THREADS) col[i] = mul(scale2(col[i], -ec), s);
       __syncthreads();
       // H_j^H on the trailing columns (zlarf with conj(tau)).
       for (int c = j + 1 + warp; c < n; c += WARPS) reflect(col, A + c * m, j, m, cj(tj), lane);

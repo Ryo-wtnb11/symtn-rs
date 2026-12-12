@@ -848,8 +848,9 @@ written straight into the outputs. Its job table is built per call
 per-block QR after the launch. The rule
 (`symtn_dense::cost::CudaSmallFactorCosts`) takes the prefix of the fitting
 blocks, ordered by footprint, that minimizes the launch's waves plus the
-per-block solves of the rest; it changes speed and rounding-level values,
-never the gauge or the error.
+per-block solves of the rest; it changes speed and rounding-level values
+(columns of `q` past a block's rank are rounding-determined on either
+route), never the gauge or the error.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's

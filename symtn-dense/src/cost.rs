@@ -576,8 +576,9 @@ impl CudaGroupedGemmCosts {
 /// which there are at most 8). A job over the limit always takes the
 /// per-block path.
 ///
-/// The decision changes only speed and rounding-level values, never the
-/// gauge convention, the order of the factors or the error.
+/// The decision changes only speed and rounding-level values (factor
+/// columns past a block's rank are rounding-determined on either route),
+/// never the gauge convention, the order of the factors or the error.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CudaSmallFactorCosts {
     pub launch_ns: f64,
