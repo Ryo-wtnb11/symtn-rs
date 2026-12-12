@@ -45,17 +45,16 @@ use std::sync::{Arc, Weak};
 use symtn_core::{BlockStructure, Placement, TensorStorage};
 use symtn_dense::cost::CudaRecoupleCosts;
 use symtn_dense::{
-    cuda_grouped_gemm_launch, cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby,
-    cuda_region_scale, CudaDenseContext, CudaDenseStorage, CudaGemmJob, CudaGemmOperands,
-    CudaGemmTable, CudaGemmTableHost, CudaMoveItem, CudaMoveOperands, CudaMoveSecond,
+    cuda_matmul_region_into, cuda_move_launch, cuda_region_axpby, cuda_region_scale,
+    CudaDenseContext, CudaDenseStorage, CudaMoveItem, CudaMoveOperands, CudaMoveSecond,
     CudaMoveTable, CudaMoveTableError, CudaMoveTableHost, CudaRecoupleSources, CudaRegion,
-    CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError, DenseGemmBatchJob, MatrixOp,
+    CudaRegionBeta, CudaRegionCoefficient, CudaScalar, DenseError,
 };
 
 use crate::cuda::CudaStorage;
 use crate::cuda_transform_plan::{
-    compile_device_plan, destinations_disjoint, move_waves, DeviceMoveSpec, DeviceRegionSpec,
-    DeviceTransformPlan, PreparedDeviceCache, SharedPayload, SingleCoefficient, StructureKey,
+    compile_device_plan, move_waves, DeviceMoveSpec, DeviceRegionSpec, DeviceTransformPlan,
+    PreparedDeviceCache, SharedPayload, SingleCoefficient, StructureKey,
     DEFAULT_STRUCTURE_CACHE_ENTRIES,
 };
 use crate::fusion_replay::{FusionScaleBlockLayout, FusionStridedBlockLayout};
@@ -621,8 +620,8 @@ where
     C: Copy,
 {
     let costs = recouple_costs::<D>(ctx);
-    // The GEMMs are priced by the split that will run them
-    // (`split_recouplings`), the engine's override included.
+    // Vendor GEMMs are priced as a core step's are, the engine's override
+    // included.
     let gemm = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx);
     let plan = compile_device_plan(task, |blocks| {
         costs.buffered_blocks(&gemm, blocks, core::mem::size_of::<D>())
@@ -653,66 +652,6 @@ where
         },
     );
     Ok((plan, waves))
-}
-
-/// Splits a stage's buffered GEMMs as a core step's are
-/// (`CudaGroupedGemmCosts::individual_jobs`, the engine's grouped-GEMM
-/// prices): the grouped ones go into one table, uploaded here, the rest stay
-/// vendor GEMMs in plan order. Every job is non-empty. Each recoupling GEMM
-/// is `workspace_destination = workspace_source · Uᵀ` unscaled (the caller
-/// scale rides the scatters), so the table holds identity operands and unit
-/// coefficients and launches with `α = 1`, `β = 0`.
-///
-/// The launch requires disjoint destination ranges. The plan lays the
-/// buffered blocks' columns out cumulatively, so they are; the check here
-/// proves it in `O(B log B)` once, before the upload, rather than trusting
-/// the layout.
-fn split_recouplings<D: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    jobs: Vec<RecouplingJob>,
-) -> Result<(Vec<RecouplingJob>, Option<CudaGemmTable>), OperationError> {
-    let shapes: Vec<[usize; 3]> = jobs
-        .iter()
-        .map(|job| [job.rows, job.contracted, job.cols])
-        .collect();
-    let alone = crate::cuda_core_gemm::grouped_gemm_costs::<D>(ctx).individual_jobs(&shapes);
-    let mut individual = Vec::new();
-    let mut grouped = Vec::new();
-    for (job, alone) in jobs.into_iter().zip(alone) {
-        if alone {
-            individual.push(job);
-        } else {
-            grouped.push(CudaGemmJob {
-                job: DenseGemmBatchJob {
-                    dst_offset: job.dst_offset,
-                    lhs_offset: job.lhs_offset,
-                    rhs_offset: job.matrix_offset,
-                    rows: job.rows,
-                    contracted: job.contracted,
-                    cols: job.cols,
-                },
-                coefficient_bits: None,
-            });
-        }
-    }
-    if grouped.is_empty() {
-        return Ok((individual, None));
-    }
-    if !destinations_disjoint(grouped.iter().map(|job| &job.job))? {
-        return Err(OperationError::Internal {
-            message: "device tree transform buffered GEMMs overlap in the workspace",
-        });
-    }
-    // Longest panel chain first, as the core step orders its table: the
-    // order the split priced the launch.
-    grouped.sort_by_key(|job| std::cmp::Reverse(job.job.contracted.div_ceil(16)));
-    let host = CudaGemmTableHost::build([MatrixOp::Identity; 2], D::IS_COMPLEX, &grouped).map_err(
-        |_| OperationError::Internal {
-            message: "device tree transform buffered GEMM table was refused",
-        },
-    )?;
-    let table = CudaGemmTable::upload(ctx, &host).map_err(OperationError::Dense)?;
-    Ok((individual, table))
 }
 
 fn region_beta<D: CudaScalar>(beta: D) -> CudaRegionBeta<D> {
@@ -766,11 +705,6 @@ struct PreparedStructure {
     /// it is wave 0): a pair table is built from exactly what this entry
     /// launches, never from a fresh compile.
     pair_items: Option<Arc<PairItems>>,
-    /// The buffered GEMMs the stage's split groups, uploaded once: one
-    /// launch over the workspace source, the coefficient vector and the
-    /// workspace destination. `recouplings` holds the rest, each its own
-    /// vendor GEMM.
-    gemm_table: Option<CudaGemmTable>,
     recouplings: Vec<RecouplingJob>,
     /// Whether the recouplings address any workspace element at all. A Multi
     /// block of zero element count submits nothing, so no workspace is grown
@@ -929,14 +863,7 @@ impl SharedPayload for PreparedStructure {
     }
 
     fn own_device_bytes(&self) -> usize {
-        self.table
-            .as_ref()
-            .map_or(0, CudaMoveTable::device_bytes)
-            .saturating_add(
-                self.gemm_table
-                    .as_ref()
-                    .map_or(0, CudaGemmTable::device_bytes),
-            )
+        self.table.as_ref().map_or(0, CudaMoveTable::device_bytes)
     }
 }
 
@@ -1203,17 +1130,17 @@ impl CudaTreeTransformExecutor {
     /// Symtn's move kernel ([`cuda_move_launch`]) has two entries: one
     /// launch of the recouple entry for every in-kernel recoupling and one
     /// launch of the move entry for every Single block, inactive destination
-    /// layout and pack column, each skipped when it has nothing to do. The
-    /// buffered recoupling GEMMs follow, split as a core step's are: at most
-    /// one grouped launch for the jobs the split groups and one vendor GEMM
-    /// (`cuda_matmul_region_into`) for each of the rest. Then one launch of
-    /// the move entry for every scatter column. A structure without buffered
+    /// layout and pack column, each skipped when it has nothing to do. One
+    /// GEMM per buffered recoupling block follows (`cuda_matmul_region_into`;
+    /// Tenferro allocates its scratch internally), then one launch of the
+    /// move entry for every scatter column. A structure without buffered
     /// blocks is therefore at most two launches, one per entry with work. A
     /// zero `alpha` skips the GEMMs, and under `Axpby(1)` submits nothing.
     ///
     /// Which Multi blocks are buffered is decided for the structure as a
-    /// whole by [`symtn_dense::cost::CudaRecoupleCosts::buffered_blocks`],
-    /// with the GEMMs priced by that same split; a block is buffered always when its
+    /// whole by [`symtn_dense::cost::CudaRecoupleCosts::buffered_blocks`]
+    /// (a stage that buffers anything pays its scatter launch once), and a
+    /// block is buffered always when its
     /// trees share no column radix (their baked roles share no divisor chain
     /// of the workspace column) or need more than
     /// [`symtn_dense::RECOUPLE_MAX_RANK`] axes. The
@@ -1709,29 +1636,10 @@ impl CudaTreeTransformExecutor {
                 // the host's `U[d][s]`. This is the host's
                 // `recoupling_gemm_batch` contract and TensorKit's
                 // `mul!(dst, src, transpose(U))`.
-                if let Some(gemm_table) = &prepared.gemm_table {
-                    let (Some(scratch), Some(coefficients)) = (scratch.as_mut(), coefficients)
-                    else {
-                        return Err(OperationError::InvalidArgument {
-                            message: "device tree transform recoupling block has no workspace \
-                                      or uploaded matrix",
-                        });
-                    };
-                    cuda_grouped_gemm_launch::<D>(
-                        ctx,
-                        gemm_table,
-                        CudaGemmOperands {
-                            lhs: &scratch.source,
-                            rhs: coefficients,
-                            dst: &mut scratch.destination,
-                            members: None,
-                        },
-                        D::ONE,
-                        CudaRegionBeta::Overwrite,
-                    )
-                    .map_err(OperationError::Dense)?;
-                }
                 for job in &prepared.recouplings {
+                    if job.rows == 0 || job.contracted == 0 || job.cols == 0 {
+                        continue;
+                    }
                     let (Some(scratch), Some(coefficients)) = (scratch.as_mut(), coefficients)
                     else {
                         return Err(OperationError::InvalidArgument {
@@ -1793,7 +1701,7 @@ impl CudaTreeTransformExecutor {
         let (plan, waves) = host_waves::<D, C>(ctx, task, &key.scales)?;
         let host = CudaMoveTableHost::build([&waves[0], &waves[1]], &plan.direct_sources)
             .map_err(table_error)?;
-        let recouplings: Vec<RecouplingJob> = plan
+        let recouplings = plan
             .recouplings
             .iter()
             .map(|entry| RecouplingJob {
@@ -1804,9 +1712,7 @@ impl CudaTreeTransformExecutor {
                 contracted: entry.job.contracted,
                 cols: entry.job.cols,
             })
-            .filter(|job| job.rows > 0 && job.contracted > 0 && job.cols > 0)
             .collect();
-        let (recouplings, gemm_table) = split_recouplings::<D>(ctx, recouplings)?;
         let coefficient_identity = task.coefficient_identity();
         let device_bytes = task
             .coefficient_len()
@@ -1849,7 +1755,6 @@ impl CudaTreeTransformExecutor {
             })
         });
         let prepared = PreparedStructure {
-            gemm_table,
             table,
             pair_items,
             recouplings,

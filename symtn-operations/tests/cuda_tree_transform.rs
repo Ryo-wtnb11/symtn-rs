@@ -251,13 +251,13 @@ const EVERY_BLOCK_BUFFERED: CudaRecoupleCosts = CudaRecoupleCosts {
 };
 
 /// An engine whose structures recouple every Multi block through the GEMM
-/// route, one vendor GEMM each, for the tests about that route's workspace.
+/// route, for the tests about that route's workspace.
 fn buffered_engine() -> symtn_dense::CudaEngine {
     routed_engine(EVERY_BLOCK_BUFFERED)
 }
 
-/// An engine pricing recoupling with `costs` and every GEMM as a free
-/// vendor call (`ALL_INDIVIDUAL`), so [`priced`] thresholds are exact.
+/// An engine pricing recoupling with `costs` and its vendor GEMMs free
+/// (`ALL_INDIVIDUAL`), so [`priced`] thresholds are exact.
 fn routed_engine(costs: CudaRecoupleCosts) -> symtn_dense::CudaEngine {
     let mut engine = engine();
     set_cuda_recouple_costs(&mut engine, Some(costs));
@@ -592,25 +592,15 @@ fn a_warm_replay_transfers_nothing_and_allocates_no_device_buffer() {
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn a_replay_launches_the_move_kernel_once_per_wave() {
-    // In the kernel, and buffered with the stage's GEMMs forced all vendor
-    // or all into one grouped launch.
-    for (buffered, grouped) in [(false, false), (true, false), (true, true)] {
+    for buffered in [false, true] {
         let mut ctx_engine = if buffered {
             buffered_engine()
         } else {
             engine()
         };
-        set_cuda_grouped_gemm_costs(
-            &mut ctx_engine,
-            Some(if grouped {
-                CudaGroupedGemmCosts::ALL_GROUPED
-            } else {
-                CudaGroupedGemmCosts::ALL_INDIVIDUAL
-            }),
-        );
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         let mut executor = CudaTreeTransformExecutor::default();
-        launches_per_wave(&mut ctx, &mut executor, buffered, grouped);
+        launches_per_wave(&mut ctx, &mut executor, buffered);
     }
 }
 
@@ -618,7 +608,6 @@ fn launches_per_wave(
     ctx: &mut CudaDenseContext,
     executor: &mut CudaTreeTransformExecutor,
     buffered: bool,
-    grouped: bool,
 ) {
     let jobs = u64::from(buffered);
     let fixtures = [
@@ -638,24 +627,15 @@ fn launches_per_wave(
             let before = cuda_transfer_stats();
             let _ = device_replay(ctx, executor, &fixture, &source, &destination, overwrite);
             let delta = stats_delta(before, cuda_transfer_stats());
-            // A stage's buffered GEMMs: one vendor GEMM each, or one
-            // grouped launch for all of them.
-            let (vendor, launches) = if grouped {
-                (0, u64::from(gemms > 0))
-            } else {
-                (gemms, 0)
-            };
             assert_eq!(
                 (
                     delta.move_launches,
                     delta.gemm_calls,
-                    delta.grouped_gemm_launches,
                     delta.copy_calls,
                     delta.elementwise_calls
                 ),
-                (waves, vendor, launches, 0, 0),
-                "{} / overwrite = {overwrite} / buffered = {buffered} / grouped = {grouped}: \
-                 {delta:?}",
+                (waves, gemms, 0, 0),
+                "{} / overwrite = {overwrite} / buffered = {buffered}: {delta:?}",
                 fixture.name
             );
         }
@@ -1152,7 +1132,7 @@ fn unit_coefficient_moves_transport_payload_bits_exactly() {
                 T::NAME
             );
             assert_eq!(
-                delta.gemm_calls + delta.grouped_gemm_launches,
+                delta.gemm_calls,
                 0,
                 "{} / {}: {delta:?}",
                 fixture.name,
@@ -1794,39 +1774,15 @@ fn alternating_recoupling_structures_upload_their_matrices_exactly_once_each() {
     }
 }
 
-/// A recoupling route's prices: the recoupling rule's and the stage split's.
-type RoutePrices = (Option<CudaRecoupleCosts>, Option<CudaGroupedGemmCosts>);
-
-/// The recoupling routes a device test forces: the device's own prices,
-/// every Multi block in the kernel, every one buffered with its stage's
-/// GEMMs all vendor, all in one grouped launch, or split by the device's
-/// grouped-GEMM prices, and a mix of kernel and GEMM blocks.
-fn buffered_routes() -> [(&'static str, RoutePrices); 6] {
+/// The recoupling routes a device test forces: the device's own prices
+/// (`None`), every Multi block in the kernel, every one buffered, and a mix
+/// of kernel and GEMM blocks.
+fn buffered_routes() -> [(&'static str, Option<CudaRecoupleCosts>); 4] {
     [
-        ("device prices", (None, None)),
-        ("in kernel", (Some(priced(f64::INFINITY)), None)),
-        (
-            "vendor buffered",
-            (
-                Some(EVERY_BLOCK_BUFFERED),
-                Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL),
-            ),
-        ),
-        (
-            "grouped buffered",
-            (
-                Some(EVERY_BLOCK_BUFFERED),
-                Some(CudaGroupedGemmCosts::ALL_GROUPED),
-            ),
-        ),
-        ("split buffered", (Some(EVERY_BLOCK_BUFFERED), None)),
-        (
-            "mixed",
-            (
-                Some(priced(28.0)),
-                Some(CudaGroupedGemmCosts::ALL_INDIVIDUAL),
-            ),
-        ),
+        ("device prices", None),
+        ("in kernel", Some(priced(f64::INFINITY))),
+        ("all buffered", Some(EVERY_BLOCK_BUFFERED)),
+        ("mixed", Some(priced(28.0))),
     ]
 }
 
@@ -1880,18 +1836,19 @@ fn theta_route_replays<T: DeviceScalar>(
     assert_eq!(bits(&warm), bits(&cold), "{what}: warm bits");
 }
 
-/// Purpose: every recoupling route — in the kernel, buffered with vendor,
-/// grouped or split GEMMs, and mixed — matches the Host executor with a
+/// Purpose: every recoupling route — in the kernel, buffered and mixed —
+/// matches the Host executor with a
 /// caller scale and a per-block θ, on conjugated and multi-group fixtures in
 /// every payload dtype, and a warm replay repeats it bit for bit without
 /// uploading any prepared state.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn every_recoupling_route_matches_the_host_with_theta_and_replays_warm() {
-    for (route, (recouple, split)) in buffered_routes() {
-        let mut ctx_engine = engine();
-        set_cuda_recouple_costs(&mut ctx_engine, recouple);
-        set_cuda_grouped_gemm_costs(&mut ctx_engine, split);
+    for (route, costs) in buffered_routes() {
+        let mut ctx_engine = match costs {
+            Some(costs) => routed_engine(costs),
+            None => engine(),
+        };
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         let mut executor = CudaTreeTransformExecutor::default();
         for fixture in common::recoupling_fixtures() {
@@ -1913,18 +1870,15 @@ fn recoupling_replays_match_the_oracle_on_every_route() {
     // 2·2·6-element one in the kernel), over every payload dtype and both
     // destination modes, against the oracle and against the host executor
     // replaying the same compiled structure.
-    // The route each replay took is read off its GEMM submissions (vendor
-    // GEMMs, grouped launches): none on the in-kernel route (these blocks
-    // are far below one GEMM's price); on the buffered routes one vendor
-    // GEMM per block, one grouped launch per replay, or the device split
-    // between them (one to `groups` submissions); and on the mixed route
-    // one per replay of `mixed_single_and_multi` (its 8-element group only,
-    // whichever way the split sends it).
+    // The route each replay took is read off its GEMM submissions: none on
+    // the in-kernel route (these blocks are far below one GEMM's price), one
+    // per block on the GEMM route, and on the mixed route one per replay of
+    // `mixed_single_and_multi` (its 8-element group only).
     for (route, costs) in buffered_routes() {
-        let (recouple, split) = costs;
-        let mut ctx_engine = engine();
-        set_cuda_recouple_costs(&mut ctx_engine, recouple);
-        set_cuda_grouped_gemm_costs(&mut ctx_engine, split);
+        let mut ctx_engine = match costs {
+            Some(costs) => routed_engine(costs),
+            None => engine(),
+        };
         let mut ctx = CudaDenseContext::new(&mut ctx_engine).unwrap();
         let mut executor = CudaTreeTransformExecutor::default();
         for fixture in common::recoupling_fixtures() {
@@ -1933,24 +1887,17 @@ fn recoupling_replays_match_the_oracle_on_every_route() {
             check_fixture::<f64>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex32>(&mut ctx, &mut executor, &fixture);
             check_fixture::<Complex64>(&mut ctx, &mut executor, &fixture);
-            let delta = stats_delta(before, cuda_transfer_stats());
-            let (vendor, launches) = (delta.gemm_calls, delta.grouped_gemm_launches);
+            let gemms = stats_delta(before, cuda_transfer_stats()).gemm_calls;
             // Four dtypes, two device replays each.
             let replays = 8;
             let groups = fixture.groups.len() as u64;
-            let what = format!("{route} / {}: {delta:?}", fixture.name);
             match route {
-                "device prices" | "in kernel" => assert_eq!((vendor, launches), (0, 0), "{what}"),
-                "vendor buffered" => {
-                    assert_eq!((vendor, launches), (replays * groups, 0), "{what}")
+                "device prices" | "in kernel" => assert_eq!(gemms, 0, "{route} / {}", fixture.name),
+                "all buffered" => {
+                    assert_eq!(gemms, replays * groups, "{route} / {}", fixture.name)
                 }
-                "grouped buffered" => assert_eq!((vendor, launches), (0, replays), "{what}"),
-                "split buffered" => assert!(
-                    (replays..=replays * groups).contains(&(vendor + launches)),
-                    "{what}"
-                ),
                 _ if fixture.name == "mixed_single_and_multi" => {
-                    assert_eq!(vendor + launches, replays, "{what}")
+                    assert_eq!(gemms, replays, "{route} / {}", fixture.name)
                 }
                 _ => {}
             }

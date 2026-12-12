@@ -279,9 +279,9 @@ fn recoupling_routes<D: Payload>(cpu: &mut dyn Engine, t: &Host<D>, what: &str) 
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
         let device = t.to_cuda(cuda).unwrap();
-        let before = crate::common::gemm_submissions();
+        let before = cuda_transfer_stats().gemm_calls;
         let got = on_device(what, || device.permute(cuda, &[0, 2], &[1, 3]).unwrap());
-        let gemms = crate::common::gemm_submissions() - before;
+        let gemms = cuda_transfer_stats().gemm_calls - before;
         crate::common::assert_recoupling_route(what, route, gemms, all_buffered);
         if route == "all buffered" {
             all_buffered = Some(gemms);
@@ -378,11 +378,11 @@ fn wide_recoupling<D: Payload>(cpu: &mut dyn Engine, what: &str) {
     for (route, costs) in crate::common::recoupling_routes(100.0) {
         let cuda = &mut crate::common::routed_cuda_engine(costs);
         let device = t.to_cuda(cuda).unwrap();
-        let before = crate::common::gemm_submissions();
+        let before = cuda_transfer_stats().gemm_calls;
         let got = on_device(what, || {
             device.permute(cuda, &codomain_axes, &domain_axes).unwrap()
         });
-        submitted.push(crate::common::gemm_submissions() - before);
+        submitted.push(cuda_transfer_stats().gemm_calls - before);
         assert_same(
             &format!("{what}, {route}: permute"),
             &download(cuda, &got),

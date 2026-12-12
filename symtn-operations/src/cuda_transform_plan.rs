@@ -135,30 +135,6 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
     usize::try_from(offset).map_err(|_| unsupported("device replay requires a non-negative offset"))
 }
 
-/// Whether the jobs' destination ranges `[dst_offset, dst_offset + rows·cols)`
-/// are pairwise disjoint, in `O(B log B)`: what one grouped launch of them
-/// requires.
-///
-/// # Errors
-///
-/// `ElementCountOverflow` for a range that overflows.
-pub(crate) fn destinations_disjoint<'a>(
-    jobs: impl IntoIterator<Item = &'a DenseGemmBatchJob>,
-) -> Result<bool, OperationError> {
-    let mut ranges = jobs
-        .into_iter()
-        .map(|job| {
-            job.rows
-                .checked_mul(job.cols)
-                .and_then(|len| job.dst_offset.checked_add(len))
-                .map(|end| (job.dst_offset, end))
-                .ok_or(OperationError::ElementCountOverflow)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    ranges.sort_unstable();
-    Ok(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0))
-}
-
 /// Lowers every Single block of `task` to a device region move and every Multi
 /// block either to in-kernel recoupling or, when `buffered` routes it there,
 /// to the host's pack → `Uᵀ` → scatter sequence, skipping the

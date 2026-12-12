@@ -960,34 +960,3 @@ fn a_block_wider_than_the_kernels_radix_is_buffered() {
     let plan = compile_device_plan(compiled.task_view().unwrap(), DIRECT).unwrap();
     assert_eq!((plan.direct.len(), plan.recouplings.len()), (0, 1));
 }
-
-#[test]
-fn buffered_gemm_destinations_are_proven_disjoint() {
-    // What: the grouped launch of a transform's buffered GEMMs needs
-    // disjoint destination ranges; the plan's cumulative workspace layout
-    // gives them, and an overlap or an overflowing range is caught.
-    let job = |dst_offset, rows, cols| DenseGemmBatchJob {
-        dst_offset,
-        lhs_offset: 0,
-        rhs_offset: 0,
-        rows,
-        contracted: 2,
-        cols,
-    };
-    let space = structure(vec![vec![2, 3], vec![2, 3], vec![2, 2], vec![2, 2]]);
-    let compiled = TreeTransformStructure::compile_structures(
-        &space,
-        &space,
-        &[
-            TreeTransformBlockSpec::multi(vec![0, 1], vec![0, 1], vec![1.0_f64, 2.0, 3.0, 4.0]),
-            TreeTransformBlockSpec::multi(vec![2, 3], vec![2, 3], vec![5.0_f64, 6.0, 7.0, 8.0]),
-        ],
-    )
-    .unwrap();
-    let plan = compile_device_plan(compiled.task_view().unwrap(), BUFFERED).unwrap();
-    assert_eq!(plan.recouplings.len(), 2);
-    assert!(destinations_disjoint(plan.recouplings.iter().map(|entry| &entry.job)).unwrap());
-    assert!(destinations_disjoint(&[job(12, 3, 2), job(0, 4, 3)]).unwrap());
-    assert!(!destinations_disjoint(&[job(0, 4, 3), job(11, 3, 2)]).unwrap());
-    assert!(destinations_disjoint(&[job(usize::MAX, 2, 2)]).is_err());
-}

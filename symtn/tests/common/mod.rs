@@ -411,22 +411,11 @@ pub fn recoupling_routes(
     ]
 }
 
-/// The process's GEMM submissions so far: vendor GEMMs and grouped launches.
-/// A transform's buffered GEMMs take either, by its stage split, so a count
-/// of both tells whether a route recoupled by GEMM whatever the split.
-#[cfg(feature = "cuda")]
-pub fn gemm_submissions() -> u64 {
-    let stats = symtn::expert::cuda_transfer_stats();
-    stats.gemm_calls + stats.grouped_gemm_launches
-}
-
 /// Checks the route a [`recoupling_routes`] run took from its GEMM
-/// submissions `gemms` ([`gemm_submissions`]): none on the device's prices
-/// (the suites' blocks are far below one GEMM's price) or in the kernel, some
-/// on the all-buffered route, and on the mixed route some but fewer than the
-/// all-buffered run of the same calls submitted (`all_buffered`, from the
-/// routes' fixed order; [`routed_cuda_engine`] runs every buffered GEMM as
-/// its own vendor call, so a submission is a block).
+/// submissions `gemms`: none on the device's prices (the suites' blocks are
+/// far below one GEMM's price) or in the kernel, some on the all-buffered
+/// route, and on the mixed route some but fewer than the all-buffered run of
+/// the same calls submitted (`all_buffered`, from the routes' fixed order).
 #[cfg(feature = "cuda")]
 pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered: Option<u64>) {
     match (route, all_buffered) {
@@ -443,16 +432,15 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
 }
 
 /// A CUDA engine on device 0 whose structures price recoupling with `costs`
-/// (`None`: the device's own) and run every buffered GEMM as its own vendor
-/// call.
+/// (`None`: the device's own), its vendor GEMMs priced free.
 #[cfg(feature = "cuda")]
 pub fn routed_cuda_engine(
     costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
 ) -> symtn::typed::CudaEngine {
     let mut engine = cuda_engine();
     symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
-    // Every buffered GEMM its own free vendor call: the route thresholds of
-    // `recoupling_routes` are exact and a GEMM submission is a block.
+    // Free vendor GEMMs: the route thresholds of `recoupling_routes` are
+    // exact.
     symtn_operations::set_cuda_grouped_gemm_costs(
         &mut engine,
         Some(symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL),

@@ -97,9 +97,9 @@ fn grouped_gemm_costs_override(
     Some(costs)
 }
 
-/// Makes plans and tree transforms that `engine` prepares from now on split
-/// their core GEMMs and buffered recoupling GEMMs with `costs` (`None`: the
-/// device's own constants), so a test or a
+/// Makes plans that `engine` prepares from now on split their core GEMMs
+/// with `costs`, and tree transforms price their buffered recoupling GEMMs
+/// with its vendor terms (`None`: the device's own constants), so a test or a
 /// measurement can force every job the kernel can take grouped
 /// ([`CudaGroupedGemmCosts::ALL_GROUPED`]; a coefficient with an imaginary
 /// part is always individual), every job individual
