@@ -253,9 +253,10 @@ pub fn cuda_small_qr_launch<D: CudaScalar>(
 /// admission checked before.
 ///
 /// Two-sided cyclic Jacobi (round-robin ordering) in the payload's lane, on
-/// the block scaled by an exact power of two; the solve stops after a sweep
-/// with no rotation, which bounds `‖off(A)‖_F ≤ (√n + 1)·ε·‖A‖_F`, or at the
-/// table's sweep cap. Each job's outcome is its status word
+/// the block scaled by an exact power of two; a pair rotates when its
+/// off-diagonal entry exceeds `ε·‖A‖_F/n'`, and the solve stops after a sweep
+/// with no rotation, which bounds `‖off(A)‖_F ≤ ε·‖A‖_F`, or at the table's
+/// sweep cap. Each job's outcome is its status word
 /// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.
 ///
 /// Checks and errors as [`cuda_small_qr_launch`]'s, with `d` against the

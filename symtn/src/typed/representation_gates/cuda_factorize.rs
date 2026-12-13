@@ -395,6 +395,12 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
     let input_before_failure = device
         .place(&mut crate::typed::CpuEngine::serial())
         .unwrap();
+    // The injected faults sit on the per-block route's solve and assembly;
+    // these blocks are small enough for the kernel route otherwise.
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
+    );
     for failure in [("decomposition", 2), ("assembly", 2)] {
         probe::arm(Fault::CudaEigh(failure.0), failure.1);
         assert!(device
@@ -906,7 +912,7 @@ fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
                 .dense_data()
                 .unwrap()
                 .iter()
-                .zip(expected.d.dense_data().unwrap())
+                .zip(expected.d.materialize(cpu).unwrap().dense_data().unwrap())
             {
                 let (got, want) = (got.widen_complex(), want.widen_complex());
                 assert!(
@@ -997,7 +1003,7 @@ fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
             .dense_data()
             .unwrap()
             .iter()
-            .zip(expected.d.dense_data().unwrap())
+            .zip(expected.d.materialize(cpu).unwrap().dense_data().unwrap())
         {
             assert!((got - want).norm() <= 1e-12, "{got} vs {want}");
         }

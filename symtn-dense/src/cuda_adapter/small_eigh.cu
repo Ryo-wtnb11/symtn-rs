@@ -6,9 +6,11 @@
 // round-robin ordering, Rutishauser's rotation made Hermitian by a phase
 // (reviews/small-batched-factor/design.md §9.3). The block is scaled by an
 // exact power of two so its largest entry lies in [1, 2); a pair rotates
-// only above the relative criterion and the absolute floor eps*|A|_F/n',
-// which bounds every 2x2 quantity. The solve stops after the first sweep
-// with no rotation. Then the eigenvalues are ranked ascending by total
+// only above the absolute floor eps*|A|_F/n', which bounds every 2x2
+// quantity, and the solve stops after the first sweep with no rotation, so
+// |off(A)|_F <= eps*|A|_F. (No relative criterion: symtn claims no relative
+// accuracy, and on graded spectra it kept rotating tiny entries for 60% more
+// sweeps.) Then the eigenvalues are ranked ascending by total
 // order (stable), each eigenvector gets the Host gauge (its first entry of
 // largest widened |.|^2 real non-negative), and both are written in place.
 //
@@ -66,8 +68,11 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   const int np = n + (n & 1), h = np / 2;
   // design.md §9.6: payload A, V, s*e; real lambda, c, a_pp', a_qq'; i32
   // rank, rotate. CudaSmallFactorOp::Eigh.footprint is this layout.
+  // A's leading dimension is odd, so a row (stride la) falls in distinct
+  // shared-memory banks: the row phase is conflict-free for every payload.
+  const int la = n | 1;
   T* A = (T*)(smem + SCRATCH);
-  T* V = A + n * n;
+  T* V = A + la * n;
   T* SE = V + n * n;
   R* lam = (R*)(SE + h);
   R* C = lam + n;
@@ -88,8 +93,8 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
     if (i < j) continue;
     T x = src[idx];
     if (i == j) x = make<T>(re(x), 0);
-    A[idx] = x;
-    if (i != j) A[j + i * n] = cj(x);
+    A[i + j * la] = x;
+    if (i != j) A[j + i * la] = cj(x);
     amax = mx(amax, amag(x));
   }
   amax = block_max(amax, red);
@@ -97,8 +102,9 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   const int e = amax > 0 ? -exponent(amax) : 0;
   R fro2 = 0;
   for (int idx = t; idx < n * n; idx += THREADS) {
-    const T x = scale2(A[idx], e);
-    A[idx] = x;
+    T* a_ij = A + idx % n + (idx / n) * la;
+    const T x = scale2(*a_ij, e);
+    *a_ij = x;
     fro2 += abs2(x);
   }
   fro2 = block_sum(fro2, red);
@@ -111,34 +117,35 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
     ++sweeps;
     if (lane == 0) flags[warp] = 0;
     for (int k = 0; k < np - 1; ++k) {
-      // (i) the step's rotations, from A at the step start.
-      if (lane == 0) {
-        for (int j = warp; j < h; j += WARPS) {
-          int p, q;
-          pair_of(k, j, np, &p, &q);
-          int r = 0;
-          if (q < n) {
-            const R alpha = re(A[p + p * n]), beta = re(A[q + q * n]);
-            const T g = A[p + q * n];
-            const R g2 = abs2(g);
-            if (g2 > floor2 && g2 > eps * eps * amag(alpha) * amag(beta)) {
-              const R ag = root(g2);
-              const R zeta = (beta - alpha) / (2 * ag);
-              const R az = amag(zeta);
-              const R tt = az > zeta_big(amax) ? 1 / (2 * zeta)
-                                                : (zeta >= 0 ? (R)1 : (R)-1) / (az + root(1 + zeta * zeta));
-              const R c = 1 / root(1 + tt * tt);
-              SE[j] = scal(scal(g, 1 / ag), tt * c);
-              C[j] = c;
-              DP[j] = alpha - tt * ag;
-              DQ[j] = beta + tt * ag;
-              r = 1;
-              flags[warp] = 1;
-            }
+      // (i) the step's rotations, from A at the step start: one thread per
+      // pair.
+      int rotated = 0;
+      for (int j = t; j < h; j += THREADS) {
+        int p, q;
+        pair_of(k, j, np, &p, &q);
+        int r = 0;
+        if (q < n) {
+          const R alpha = re(A[p + p * la]), beta = re(A[q + q * la]);
+          const T g = A[p + q * la];
+          const R g2 = abs2(g);
+          if (g2 > floor2) {
+            const R ag = root(g2);
+            const R zeta = (beta - alpha) / (2 * ag);
+            const R az = amag(zeta);
+            const R tt = az > zeta_big(amax) ? 1 / (2 * zeta)
+                                              : (zeta >= 0 ? (R)1 : (R)-1) / (az + root(1 + zeta * zeta));
+            const R c = 1 / root(1 + tt * tt);
+            SE[j] = scal(scal(g, 1 / ag), tt * c);
+            C[j] = c;
+            DP[j] = alpha - tt * ag;
+            DQ[j] = beta + tt * ag;
+            r = 1;
           }
-          rot[j] = r;
         }
+        rot[j] = r;
+        rotated |= r;
       }
+      if (__any_sync(0xffffffffu, rotated) && lane == 0) flags[warp] = 1;
       __syncthreads();
       // (ii) columns of A and V: col_p <- c col_p - conj(se) col_q,
       // col_q <- se col_p + c col_q.
@@ -148,11 +155,13 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
         pair_of(k, j, np, &p, &q);
         const R c = C[j];
         const T se = SE[j], sec = cj(se);
-        for (T* M = A; M; M = M == A ? V : nullptr) {
+        for (int m = 0; m < 2; ++m) {
+          T* M = m == 0 ? A : V;
+          const int ld = m == 0 ? la : n;
           for (int i = lane; i < n; i += 32) {
-            const T xp = M[i + p * n], xq = M[i + q * n];
-            M[i + p * n] = sub(scal(xp, c), mul(sec, xq));
-            M[i + q * n] = add(mul(se, xp), scal(xq, c));
+            const T xp = M[i + p * ld], xq = M[i + q * ld];
+            M[i + p * ld] = sub(scal(xp, c), mul(sec, xq));
+            M[i + q * ld] = add(mul(se, xp), scal(xq, c));
           }
         }
       }
@@ -166,16 +175,16 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
         const R c = C[j];
         const T se = SE[j], sec = cj(se);
         for (int col = lane; col < n; col += 32) {
-          const T xp = A[p + col * n], xq = A[q + col * n];
-          A[p + col * n] = sub(scal(xp, c), mul(se, xq));
-          A[q + col * n] = add(mul(sec, xp), scal(xq, c));
+          const T xp = A[p + col * la], xq = A[q + col * la];
+          A[p + col * la] = sub(scal(xp, c), mul(se, xq));
+          A[q + col * la] = add(mul(sec, xp), scal(xq, c));
         }
         __syncwarp();
         if (lane == 0) {
-          A[p + p * n] = make<T>(DP[j], 0);
-          A[q + q * n] = make<T>(DQ[j], 0);
-          A[p + q * n] = zero;
-          A[q + p * n] = zero;
+          A[p + p * la] = make<T>(DP[j], 0);
+          A[q + q * la] = make<T>(DQ[j], 0);
+          A[p + q * la] = zero;
+          A[q + p * la] = zero;
         }
       }
       __syncthreads();
@@ -191,7 +200,7 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   // Eigenvalues, unscaled (rounded only in the subnormal range).
   R bad = 0;
   for (int j = t; j < n; j += THREADS) {
-    const R l = scale2(re(A[j + j * n]), -e);
+    const R l = scale2(re(A[j + j * la]), -e);
     lam[j] = l;
     if (!finite(l)) bad = 1;
   }

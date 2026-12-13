@@ -180,9 +180,9 @@ fn solve<D: Lane>(
 }
 
 /// The contract on one block: `‖A − VΛVᴴ‖_F ≤ c·ε·(√n + 1)·‖A‖_F` (the
-/// stopping rule's bound), `‖VᴴV − I‖ ≤ c·ε·√n`, eigenvalues ascending by
-/// total order, and every column's first-largest pivot real non-negative
-/// (`c = 1e3`).
+/// stopping rule leaves `‖off‖_F ≤ ε·‖A‖_F`; rounding adds `O(√n·ε)`), `‖VᴴV − I‖ ≤ c·ε·√n`, eigenvalues ascending by
+/// total order, and every column's first-largest pivot real non-negative to
+/// rounding, as the Host gauge leaves it (`c = 1e3`).
 fn assert_eigh<D: Lane>(block: &Block, (v, values): &(Vec<Complex64>, Vec<f64>)) {
     let n = block.n;
     let what = format!("{:?} n = {n}", D::DTYPE);
@@ -221,12 +221,15 @@ fn assert_eigh<D: Lane>(block: &Block, (v, values): &(Vec<Complex64>, Vec<f64>))
             .all(|pair| pair[0].total_cmp(&pair[1]).is_le()),
         "{what}: {values:?} not ascending"
     );
+    // The Host gauge multiplies the column by conj(phase) in the payload's
+    // arithmetic, so its pivot is real to rounding, not exactly
+    // (`fg:gauge_left_column`); the kernel applies the same rule.
     for j in 0..n {
         let column = &v[n * j..][..n];
         if let Some(row) = first_largest(column) {
             let pivot = column[row];
             assert!(
-                pivot.im == 0.0 && pivot.re >= 0.0,
+                pivot.im.abs() <= 4.0 * epsilon::<D>() * pivot.norm() && pivot.re >= 0.0,
                 "{what}: column {j} pivot {pivot}"
             );
         }

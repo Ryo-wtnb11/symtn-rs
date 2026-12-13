@@ -59,8 +59,9 @@ impl CudaSmallFactorOp {
     /// layout:
     ///
     /// - QR: `A` (`m·n`), `τ` and the diagonal of `R` (`k` each), payload.
-    /// - EIGH (`m = n`, `h = ⌈n/2⌉` pairs): payload `A`, `V` (`n²` each) and
-    ///   the pairs' `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
+    /// - EIGH (`m = n`, `h = ⌈n/2⌉` pairs): payload `A` (`n` columns of
+    ///   leading dimension `n` rounded up to odd), `V` (`n²`) and the pairs'
+    ///   `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
     ///   each); `i32` rank (`n`) and rotate flags (`h`). Arrays in
     ///   descending alignment, so none needs padding.
     pub fn footprint(
@@ -78,7 +79,11 @@ impl CudaSmallFactorOp {
                 .checked_mul(payload_bytes)?,
             Self::Eigh => {
                 let h = n.div_ceil(2);
-                let payload = n.checked_mul(n)?.checked_mul(2)?.checked_add(h)?;
+                // A's leading dimension is n rounded up to odd.
+                let payload = (n | 1)
+                    .checked_mul(n)?
+                    .checked_add(n.checked_mul(n)?)?
+                    .checked_add(h)?;
                 let real = n.checked_add(h.checked_mul(3)?)?;
                 payload
                     .checked_mul(payload_bytes)?
@@ -471,6 +476,11 @@ mod tests {
         assert_eq!(
             CudaSmallFactorOp::Eigh.footprint(3, 3, 16, 8),
             Some(256 + 16 * 20 + 8 * 9 + 4 * 5)
+        );
+        // n = 4: A's leading dimension rounds up to 5, so A takes 20.
+        assert_eq!(
+            CudaSmallFactorOp::Eigh.footprint(4, 4, 8, 8),
+            Some(256 + 8 * (20 + 16 + 2) + 8 * (4 + 6) + 4 * (4 + 2))
         );
         // The largest square blocks an A100 (166 912 B) admits.
         let cap = |b, r| {
