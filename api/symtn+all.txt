@@ -15,6 +15,7 @@ pub use symtn::expert::CudaTransferStats
 pub use symtn::expert::DenseBackend
 pub use symtn::expert::DenseDType
 pub use symtn::expert::DenseError
+pub use symtn::expert::Device
 pub use symtn::expert::HostReadableStorage
 pub use symtn::expert::Placement
 pub use symtn::expert::SectorLeg
@@ -398,6 +399,22 @@ pub fn symtn::typed::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 impl core::marker::StructuralPartialEq for symtn::typed::Error
 impl<E> core::convert::From<symtn::typed::Error> for symtn::typed::GenericTensorError<E>
 pub fn symtn::typed::GenericTensorError<E>::from(symtn::typed::Error) -> Self
+pub enum symtn::typed::FactorKind
+pub symtn::typed::FactorKind::Eigh
+pub symtn::typed::FactorKind::Qr
+pub symtn::typed::FactorKind::Svd
+impl core::clone::Clone for symtn::typed::FactorKind
+pub fn symtn::typed::FactorKind::clone(&self) -> symtn::typed::FactorKind
+impl core::clone::TrivialClone for symtn::typed::FactorKind
+impl core::cmp::Eq for symtn::typed::FactorKind
+impl core::cmp::PartialEq for symtn::typed::FactorKind
+pub fn symtn::typed::FactorKind::eq(&self, &symtn::typed::FactorKind) -> bool
+impl core::fmt::Debug for symtn::typed::FactorKind
+pub fn symtn::typed::FactorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for symtn::typed::FactorKind
+pub fn symtn::typed::FactorKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for symtn::typed::FactorKind
+impl core::marker::StructuralPartialEq for symtn::typed::FactorKind
 #[non_exhaustive] pub enum symtn::typed::GenericTensorError<E>
 pub symtn::typed::GenericTensorError::Facade(symtn::typed::Error)
 pub symtn::typed::GenericTensorError::Plan(symtn_tensors::tree_transform::plan::CheckedGenericPlanError<E>)
@@ -511,6 +528,12 @@ pub symtn::typed::TransformIntoSource::Bond
 pub symtn::typed::TransformIntoSource::Bond::dense_source: &'s dyn core::ops::function::Fn() -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError>
 pub symtn::typed::TransformIntoSource::Bond::read: &'s mut dyn core::ops::function::FnMut(&symtn_operations::transform_structure::TreeTransformStructure<C>, &symtn_core::block_structure::structure::BlockStructure, &mut [D]) -> core::result::Result<bool, symtn::typed::Error>
 pub symtn::typed::TransformIntoSource::Stored(&'s S)
+pub enum symtn::typed::Work
+pub symtn::typed::Work::Factor(symtn::typed::FactorKind)
+pub symtn::typed::Work::Gemm
+pub symtn::typed::Work::Gemm::partner_cols: alloc::sync::Arc<(dyn core::ops::function::Fn(symtn_sectors::SectorId) -> usize + core::marker::Send + core::marker::Sync)>
+impl core::clone::Clone for symtn::typed::Work
+pub fn symtn::typed::Work::clone(&self) -> symtn::typed::Work
 pub struct symtn::typed::BlockFusionTrees<S>
 impl<S> symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::codomain_innerlines(&self) -> &[S]
@@ -535,9 +558,38 @@ impl<S: core::fmt::Debug> core::fmt::Debug for symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<S: core::hash::Hash> core::hash::Hash for symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::hash<__H: core::hash::Hasher>(&self, &mut __H)
+pub struct symtn::typed::BlockShape
+pub symtn::typed::BlockShape::cols: usize
+pub symtn::typed::BlockShape::coupled: symtn_sectors::SectorId
+pub symtn::typed::BlockShape::index: usize
+pub symtn::typed::BlockShape::rows: usize
+impl core::clone::Clone for symtn::typed::BlockShape
+pub fn symtn::typed::BlockShape::clone(&self) -> symtn::typed::BlockShape
+impl core::clone::TrivialClone for symtn::typed::BlockShape
+impl core::cmp::Eq for symtn::typed::BlockShape
+pub fn symtn::typed::BlockShape::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn::typed::BlockShape
+pub fn symtn::typed::BlockShape::eq(&self, &symtn::typed::BlockShape) -> bool
+impl core::fmt::Debug for symtn::typed::BlockShape
+pub fn symtn::typed::BlockShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn::typed::BlockShape
+impl core::marker::StructuralPartialEq for symtn::typed::BlockShape
 pub struct symtn::typed::BondTransform<R, D>
 pub symtn::typed::BondTransform::destination: symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>
 pub symtn::typed::BondTransform::output: symtn::typed::BondOutput<D>
+pub struct symtn::typed::By<'h, F>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for alloc::vec::Vec<D>
+pub type alloc::vec::Vec<D>::Dest = symtn::typed::Mixed<D>
+pub fn alloc::vec::Vec<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+pub fn alloc::vec::Vec<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = symtn::typed::Mixed<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for symtn_operations::cuda::CudaStorage<D>
+pub type symtn_operations::cuda::CudaStorage<D>::Dest = symtn::typed::Mixed<D>
+pub fn symtn_operations::cuda::CudaStorage<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+pub fn symtn_operations::cuda::CudaStorage<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
 pub struct symtn::typed::ComposePlan<R, D, S>(_)
 impl<R, D, S> symtn::typed::ComposePlan<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission<Sector = <R as symtn_sectors::algebra::SectorCodec>::Sector, Error = symtn_sectors::algebra::FusionAlgebraError, Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::TensorScalar, S: symtn::typed::PreparedExec<R, D>
 pub fn symtn::typed::ComposePlan<R, D, S>::execute<'a>(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::StackedTensorMap<R, D, S>, &symtn::typed::StackedTensorMap<R, D, S>, &'a mut symtn::typed::ContractWorkspace<R, D, S>) -> core::result::Result<&'a symtn::typed::StackedTensorMap<R, D, S>, symtn::typed::Error>
@@ -676,6 +728,15 @@ impl<R> core::cmp::PartialEq for symtn::typed::GradedSpace<R> where R: symtn_sec
 pub fn symtn::typed::GradedSpace<R>::eq(&self, &Self) -> bool
 impl<R> core::fmt::Debug for symtn::typed::GradedSpace<R>
 pub fn symtn::typed::GradedSpace<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn::typed::HeteroEngine
+impl symtn::typed::HeteroEngine
+pub fn symtn::typed::HeteroEngine::by<F>(&mut self, F) -> symtn::typed::By<'_, F> where F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device
+pub fn symtn::typed::HeteroEngine::cpu_mut(&mut self) -> &mut tenferro_cpu::engine::CpuEngine
+pub fn symtn::typed::HeteroEngine::cuda_mut(&mut self, usize) -> core::option::Option<&mut tenferro_gpu::cuda::engine::CudaEngine>
+pub fn symtn::typed::HeteroEngine::into_parts(self) -> (tenferro_cpu::engine::CpuEngine, alloc::vec::Vec<tenferro_gpu::cuda::engine::CudaEngine>, symtn::typed::Work)
+pub fn symtn::typed::HeteroEngine::new(tenferro_cpu::engine::CpuEngine, impl core::iter::traits::collect::IntoIterator<Item = tenferro_gpu::cuda::engine::CudaEngine>, symtn::typed::Work) -> core::result::Result<Self, symtn::typed::Error>
+impl symtn::typed::ExecContext for symtn::typed::HeteroEngine
+pub fn symtn::typed::HeteroEngine::engines(&mut self) -> symtn::typed::Engines<'_>
 pub struct symtn::typed::LegSelection<R>
 impl<R> symtn::typed::LegSelection<R> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
 pub fn symtn::typed::LegSelection<R>::positions(&self, &<R as symtn_sectors::algebra::TypedSectorAdmission>::Sector) -> core::result::Result<alloc::vec::Vec<usize>, symtn::typed::FacadeError<R>>
@@ -688,6 +749,22 @@ impl<R> core::clone::Clone for symtn::typed::LegSelection<R>
 pub fn symtn::typed::LegSelection<R>::clone(&self) -> Self
 impl<R> core::fmt::Debug for symtn::typed::LegSelection<R>
 pub fn symtn::typed::LegSelection<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn::typed::Mixed<D: symtn::typed::CudaPayload>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = symtn::typed::Mixed<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_cpu::engine::CpuEngine> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = alloc::vec::Vec<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_gpu::cuda::engine::CudaEngine> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = symtn_operations::cuda::CudaStorage<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn_core::storage::TensorStorage<D> for symtn::typed::Mixed<D>
+pub fn symtn::typed::Mixed<D>::len(&self) -> usize
+pub fn symtn::typed::Mixed<D>::placement(&self) -> symtn_core::storage::Placement
 pub struct symtn::typed::PhysicalDense<D>
 pub symtn::typed::PhysicalDense::data: alloc::vec::Vec<D>
 pub symtn::typed::PhysicalDense::shape: alloc::vec::Vec<usize>
@@ -698,6 +775,15 @@ pub fn symtn::typed::PhysicalDense<D>::eq(&self, &symtn::typed::PhysicalDense<D>
 impl<D: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn::typed::PhysicalDense<D>
 impl<D: core::fmt::Debug> core::fmt::Debug for symtn::typed::PhysicalDense<D>
 pub fn symtn::typed::PhysicalDense<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn::typed::Residency
+impl symtn::typed::Residency
+pub fn symtn::typed::Residency::devices(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = symtn_core::storage::Device> + '_
+pub fn symtn::typed::Residency::part_len(&self, symtn_core::storage::Device) -> usize
+impl core::cmp::Eq for symtn::typed::Residency
+impl core::cmp::PartialEq for symtn::typed::Residency
+pub fn symtn::typed::Residency::eq(&self, &Self) -> bool
+impl core::fmt::Debug for symtn::typed::Residency
+pub fn symtn::typed::Residency::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::Runtime
 impl symtn::typed::Runtime
 pub fn symtn::typed::Runtime::new() -> Self
@@ -782,7 +868,7 @@ pub fn symtn::typed::TensorMap<R, D, S>::transpose(&self, &mut impl symtn::typed
 pub fn symtn::typed::TensorMap<R, D, S>::transpose_into(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], &[usize], symtn::typed::Dest<'_, Self, D>) -> core::result::Result<(), symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorTwistDispatch<R, D>, D: symtn::typed::TensorScalar, S: symtn::typed::TwistExec<R, D>
 pub fn symtn::typed::TensorMap<R, D, S>::twist(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], symtn::typed::Direction) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
-impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn_core::storage::TensorStorage<D>
+impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn::typed::StackExec<D>
 pub fn symtn::typed::TensorMap<R, D, S>::structure_signature(&self) -> symtn::typed::StructureSignature
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::HostReadableStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::dense_data(&self) -> core::result::Result<&[D], symtn::typed::Error>
@@ -800,6 +886,8 @@ pub fn symtn::typed::TensorMap<R, D, S>::subblock(&self, usize) -> core::result:
 pub fn symtn::typed::TensorMap<R, D, S>::subblock_count(&self) -> usize
 impl<R, D, S> symtn::typed::TensorMap<R, D, S>
 pub fn symtn::typed::TensorMap<R, D, S>::place<E>(&self, &mut E) -> core::result::Result<symtn::typed::TensorMap<R, D, <S as symtn::typed::PlaceExec>::Dest>, symtn::typed::Error> where S: symtn::typed::PlaceExec<D, E>
+impl<R, D: symtn::typed::CudaPayload> symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>
+pub fn symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>::residency(&self) -> &symtn::typed::Residency
 impl<R, D: symtn::typed::CudaPayload> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>
 impl<R, D> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R> + symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaFactorizationPayload
 impl<R, D> symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R> + symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaFactorizationPayload
@@ -993,6 +1081,8 @@ impl symtn::typed::ExecContext for (dyn tenferro_tensor::backend::Engine + core:
 pub fn (dyn tenferro_tensor::backend::Engine + core::marker::Sync + '_)::engines(&mut self) -> symtn::typed::Engines<'_>
 impl symtn::typed::ExecContext for symtn::typed::Engines<'_>
 pub fn symtn::typed::Engines<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
+impl symtn::typed::ExecContext for symtn::typed::HeteroEngine
+pub fn symtn::typed::HeteroEngine::engines(&mut self) -> symtn::typed::Engines<'_>
 impl<E: tenferro_tensor::backend::Engine> symtn::typed::ExecContext for E
 pub fn E::engines(&mut self) -> symtn::typed::Engines<'_>
 pub trait symtn::typed::FactorExec<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::FusionMode<R>: symtn::typed::TransformExec<R, D>
@@ -1057,6 +1147,22 @@ impl<D: core::clone::Clone + 'static> symtn::typed::PlaceExec<D, tenferro_cpu::e
 pub type alloc::vec::Vec<D>::Dest = alloc::vec::Vec<D>
 pub fn alloc::vec::Vec<D>::place_stack<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::place_tensor<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for alloc::vec::Vec<D>
+pub type alloc::vec::Vec<D>::Dest = symtn::typed::Mixed<D>
+pub fn alloc::vec::Vec<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+pub fn alloc::vec::Vec<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = symtn::typed::Mixed<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload, F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device> symtn::typed::PlaceExec<D, symtn::typed::By<'_, F>> for symtn_operations::cuda::CudaStorage<D>
+pub type symtn_operations::cuda::CudaStorage<D>::Dest = symtn::typed::Mixed<D>
+pub fn symtn_operations::cuda::CudaStorage<D>::place_stack<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+pub fn symtn_operations::cuda::CudaStorage<D>::place_tensor<R>(&mut symtn::typed::By<'_, F>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_cpu::engine::CpuEngine> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = alloc::vec::Vec<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
 impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_cpu::engine::CpuEngine> for symtn_operations::cuda::CudaStorage<D>
 pub type symtn_operations::cuda::CudaStorage<D>::Dest = alloc::vec::Vec<D>
 pub fn symtn_operations::cuda::CudaStorage<D>::place_stack<R>(&mut tenferro_cpu::engine::CpuEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D>, symtn::typed::Error>
@@ -1065,6 +1171,10 @@ impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_gpu::cuda
 pub type alloc::vec::Vec<D>::Dest = symtn_operations::cuda::CudaStorage<D>
 pub fn alloc::vec::Vec<D>::place_stack<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::place_tensor<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_gpu::cuda::engine::CudaEngine> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::Dest = symtn_operations::cuda::CudaStorage<D>
+pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
 impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_gpu::cuda::engine::CudaEngine> for symtn_operations::cuda::CudaStorage<D>
 pub type symtn_operations::cuda::CudaStorage<D>::Dest = symtn_operations::cuda::CudaStorage<D>
 pub fn symtn_operations::cuda::CudaStorage<D>::place_stack<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>

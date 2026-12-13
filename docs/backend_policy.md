@@ -94,6 +94,20 @@ staging limit); dropping the last such tensor synchronizes the stream. A missing
 a compile-time boundary or a typed unsupported error, never a silent Host
 fallback.
 
+A `HeteroEngine` owns one `CpuEngine` and CUDA engines, at most one per
+ordinal, and is an execution context like any engine: a Host tensor runs on
+its CPU engine and a CUDA tensor on the engine of its ordinal. A CUDA tensor
+whose ordinal has no engine there is refused where the operation admits its
+payload, after the operation's structural checks, with the error a single
+wrong engine gives. `place(&mut hx.by(rule))` puts each coupled-sector block
+on the `Device` the rule returns, into `Mixed<D>` storage (one compact part
+per device; `TensorStorage::placement` reports `Placement::Mixed`), moving
+only the blocks whose device changes; placing a `Mixed` tensor for a
+`CpuEngine` or a `CudaEngine` gathers it into one storage again. No other
+operation takes a `Mixed` tensor yet (a compile-time boundary), stacks have
+no per-block residency (`UnsupportedOnDevice`), and automatic placement
+(`place(&mut hx)`) does not exist yet.
+
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,

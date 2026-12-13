@@ -12,7 +12,7 @@
 /// Block views returned by `TensorMap::subblock(s)`, and the placement and
 /// storage contracts of a tensor's buffer.
 pub use symtn_core::{
-    BlockLayout, BlockRef, BlockView, HostReadableStorage, Placement, SectorLeg,
+    BlockLayout, BlockRef, BlockView, Device, HostReadableStorage, Placement, SectorLeg,
     SectorLegConstructionError, TensorStorage,
 };
 /// Per-thread CUDA boundary counters.

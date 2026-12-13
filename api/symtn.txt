@@ -12,6 +12,7 @@ pub use symtn::expert::BlockView
 pub use symtn::expert::DenseBackend
 pub use symtn::expert::DenseDType
 pub use symtn::expert::DenseError
+pub use symtn::expert::Device
 pub use symtn::expert::HostReadableStorage
 pub use symtn::expert::Placement
 pub use symtn::expert::SectorLeg
@@ -767,7 +768,7 @@ pub fn symtn::typed::TensorMap<R, D, S>::transpose(&self, &mut impl symtn::typed
 pub fn symtn::typed::TensorMap<R, D, S>::transpose_into(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], &[usize], symtn::typed::Dest<'_, Self, D>) -> core::result::Result<(), symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorTwistDispatch<R, D>, D: symtn::typed::TensorScalar, S: symtn::typed::TwistExec<R, D>
 pub fn symtn::typed::TensorMap<R, D, S>::twist(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], symtn::typed::Direction) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
-impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn_core::storage::TensorStorage<D>
+impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn::typed::StackExec<D>
 pub fn symtn::typed::TensorMap<R, D, S>::structure_signature(&self) -> symtn::typed::StructureSignature
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::HostReadableStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::dense_data(&self) -> core::result::Result<&[D], symtn::typed::Error>

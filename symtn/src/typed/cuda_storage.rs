@@ -2,15 +2,25 @@ use super::storage::sealed;
 use super::*;
 
 impl<D: CudaPayload> sealed::Sealed for CudaStorage<D> {
+    /// Planning and the transform or contraction lease only need a CUDA
+    /// engine; the device call itself resolves by the payload's ordinal
+    /// ([`cuda_engine`]).
+    fn resolve<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engine {
+        engines.cuda(None)
+    }
+
     fn admit_shortcut_engine(engines: &mut Engines<'_>, storage: &Self) -> Result<(), Error> {
-        let lease = crate::runtime::cuda_call(cuda_engine(engines))?;
+        let lease = crate::runtime::cuda_call(cuda_engine(engines, storage))?;
         ensure_cuda_owns(&lease, "shortcut", &[&storage.0])
     }
 }
 
-/// The engine of the set that runs CUDA payloads.
-pub(crate) fn cuda_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engine {
-    <CudaStorage<f64> as sealed::Sealed>::resolve(engines)
+/// The engine of the set that runs `payload`: the slot of its ordinal.
+pub(crate) fn cuda_engine<'e, D: CudaPayload>(
+    engines: &'e mut Engines<'_>,
+    payload: &CudaStorage<D>,
+) -> &'e mut dyn Engine {
+    engines.cuda(Some(payload.0.device()))
 }
 
 /// The admission modes whose rules have device kernels, as a bound on

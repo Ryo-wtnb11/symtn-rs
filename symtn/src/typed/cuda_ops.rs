@@ -253,7 +253,7 @@ where
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
-            let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+            let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             ensure_cuda_owns(&lease, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
@@ -295,7 +295,7 @@ where
         let middle_len = middle_space.space().required_len()?;
         let right_len = right_space.space().required_len()?;
         let (left_data, middle_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -410,7 +410,7 @@ where
         // a late nonfinite or non-Hermitian sector cannot trigger partial
         // numerical work; finiteness first, as on the Host.
         {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -437,7 +437,7 @@ where
             middle_space.space().structure(),
             middle_space.space().nout(),
         )?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
         let mut vector_data = CudaStorage::zeros(cuda, vector_len)?;
@@ -717,7 +717,7 @@ where
         let right_len = right_space.space().required_len()?;
 
         let (left_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,

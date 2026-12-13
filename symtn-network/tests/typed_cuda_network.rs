@@ -2936,3 +2936,96 @@ mod checked_generic {
         }
     }
 }
+
+/// A three-operand chain with a conjugated middle operand: two steps, an
+/// intermediate, and a lazy adjoint operand that re-enters public
+/// operations with the call's engine set.
+fn hetero_chain() -> Network {
+    net(
+        &[
+            op(&["a"], &["k"]),
+            conj(op(&["l"], &["k"])),
+            op(&["l"], &["b"]),
+        ],
+        &["a"],
+        &["b"],
+    )
+}
+
+fn hetero_operands(
+    engine: &mut dyn Engine,
+    runtime: &Runtime,
+) -> [TensorMap<U1FusionRule, f64>; 3] {
+    let leg = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [
+            (U1Irrep::new(-1).unwrap(), 2),
+            (U1Irrep::new(0).unwrap(), 3),
+            (U1Irrep::new(1).unwrap(), 1),
+        ],
+    )
+    .unwrap();
+    [11, 12, 13]
+        .map(|seed| TensorMap::rand_with_seed(engine, runtime, [&leg], [&leg], seed).unwrap())
+}
+
+fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEngine {
+    symtn::typed::HeteroEngine::new(
+        symtn::typed::CpuEngine::serial(),
+        cuda,
+        symtn::typed::Work::Factor(symtn::typed::FactorKind::Svd),
+    )
+    .unwrap()
+}
+
+#[test]
+fn hetero_engine_contracts_a_host_network_as_its_cpu_engine_does() {
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let [x, y, z] = hetero_operands(cpu, &runtime);
+    let expected = hetero_chain().contract(cpu, &[&x, &y, &z]).unwrap();
+    let mut hx = hetero_engine(Vec::new());
+    let actual = hetero_chain().contract(&mut hx, &[&x, &y, &z]).unwrap();
+    assert_eq!(actual.codomain(), expected.codomain());
+    assert_eq!(actual.domain(), expected.domain());
+    let bits = |t: &TensorMap<U1FusionRule, f64>| {
+        t.dense_data()
+            .unwrap()
+            .iter()
+            .map(|value| value.to_bits())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&actual), bits(&expected));
+}
+
+#[test]
+#[ignore = "needs CUDA"]
+fn hetero_engine_contracts_a_device_network_as_its_cuda_engine_does() {
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let host = hetero_operands(cpu, &runtime);
+    let mut cuda = cuda_engine();
+    let on_cuda = host.each_ref().map(|t| t.place(&mut cuda).unwrap());
+    let expected = hetero_chain()
+        .contract(&mut cuda, &[&on_cuda[0], &on_cuda[1], &on_cuda[2]])
+        .unwrap()
+        .place(cpu)
+        .unwrap();
+    let mut hx = hetero_engine(vec![cuda_engine()]);
+    let on_hx = host
+        .each_ref()
+        .map(|t| t.place(hx.cuda_mut(0).unwrap()).unwrap());
+    let actual = hetero_chain()
+        .contract(&mut hx, &[&on_hx[0], &on_hx[1], &on_hx[2]])
+        .unwrap();
+    assert_eq!(actual.placement(), on_hx[0].placement());
+    let actual = actual.place(cpu).unwrap();
+    assert_eq!(actual.codomain(), expected.codomain());
+    assert_eq!(actual.domain(), expected.domain());
+    numerics::assert_slices_close(
+        "hetero device network",
+        actual.dense_data().unwrap(),
+        expected.dense_data().unwrap(),
+        6,
+    );
+}

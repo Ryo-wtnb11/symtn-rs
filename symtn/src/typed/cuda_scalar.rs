@@ -36,7 +36,7 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
         required_len: usize,
         source: &CudaStorage<D>,
     ) -> Result<CudaStorage<D>, Error> {
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "zeros_like", &[&source.0])?;
         Self::validate_cuda_owned_len(required_len, source.len())?;
@@ -151,7 +151,7 @@ where
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
     ) -> Result<num_complex::Complex64, FacadeError<R>> {
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
         ensure_cuda_owns(&lease, "inner", &[&lhs.0, &rhs.0])?;
         let wide_lhs = lhs.widened::<E>(&mut lease)?;
         let wide_rhs = if std::ptr::eq(lhs, rhs) {
@@ -176,7 +176,7 @@ where
     ) -> Result<<E as symtn_tensors::WideScalar>::Wide, FacadeError<R>> {
         let space = self.logical_space().space();
         let regions = sector_regions(space.structure(), space.nout())?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
         let mut partials = CudaStorage::zeros(cuda, regions.len().max(1))?;
@@ -298,7 +298,8 @@ where
             .map(|(t, coefficient)| Ok((t.cuda_oriented_read(operation)?, coefficient)))
             .collect::<Result<Vec<_>, Error>>()?;
         let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease =
+            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, reads[0].0.source))?;
         let cuda = &mut *lease;
         let sources: Vec<_> = reads.iter().map(|(read, _)| &read.source.0).collect();
         ensure_cuda_owns(cuda, operation, &sources)?;
@@ -360,7 +361,7 @@ where
                 "dense CUDA destination checked above",
             ));
         };
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "axpby_into", &[&source.0, &destination_data.0])?;
         let len = TensorStorage::len(source);

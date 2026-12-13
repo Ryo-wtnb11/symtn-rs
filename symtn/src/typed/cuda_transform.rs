@@ -74,7 +74,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform", &[&source.0])?;
         // Why not report an inexpressible destination layout before spending
@@ -127,7 +127,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform_into", &[&source.0, &destination.0])?;
         executor
@@ -175,7 +175,7 @@ where
         let required_len = space.space().required_len()?;
         let blocks = cuda_twist_regions::<D, C>(space.space(), factor_of, operation)?;
 
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;

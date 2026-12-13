@@ -274,7 +274,7 @@ where
             .map(|map| cuda_adjoint_lowering(map, D::IS_COMPLEX))
             .transpose()?;
 
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "materialize", &[&source.0])?;
         let output = match adjoint {
