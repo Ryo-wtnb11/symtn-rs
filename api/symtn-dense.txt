@@ -72,8 +72,6 @@ pub symtn_dense::cost::CudaSmallFactorCosts::block_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::chunk_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::column_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::ctas_per_sm: usize
-pub symtn_dense::cost::CudaSmallFactorCosts::first_column_ns: f64
-pub symtn_dense::cost::CudaSmallFactorCosts::first_flop_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::flop_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::job_ns: f64
 pub symtn_dense::cost::CudaSmallFactorCosts::launch_ns: f64
