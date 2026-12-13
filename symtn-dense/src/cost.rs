@@ -664,6 +664,8 @@ impl CudaGroupedGemmCosts {
 /// never the gauge convention, the order of the factors or the error.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CudaSmallFactorCosts {
+    /// May be negative: with `job_ns` it prices the first block of a launch
+    /// (`launch_ns + job_ns`), a fitted offset rather than a physical time.
     pub launch_ns: f64,
     pub job_ns: f64,
     pub step_ns: f64,
@@ -774,40 +776,74 @@ impl CudaSmallFactorCosts {
     }
 
     /// EIGH prices for an sm_80 device, one entry per payload dtype in the
-    /// order f32, f64, c32, c64.
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
+    /// 2026-12-13, `reviews/small-batched-factor/e1/fit_eigh.py`, run
+    /// `qg1-r2`) from warm calls of `J` equal Hermitian blocks forced onto
+    /// each route: `n` from 2 to the cap, `J` ∈ {1, 8, 64, 512}, random and
+    /// graded spectra. In stages: the CTA prices against each `J = 1` kernel
+    /// row's own measured sweep count (one CTA, no wave confound); the
+    /// per-block prices from the `J ≤ 8` per-block rows; `job_ns` and
+    /// `ctas_per_sm` from the `J > 1` kernel rows; the expected sweeps from
+    /// every kernel row's reported count. `launch_ns` is the signed offset
+    /// that makes `launch_ns + job_ns` the first block's price over the
+    /// call's floor, which is below a further block's (`job_ns`, about
+    /// 0.11 ms, mostly the per-sector Hermitian admission that both routes
+    /// pay).
     ///
-    /// Not fitted yet: planning estimates from the measured per-block fixed
-    /// cost of device EIGH on an A100 (about 0.5–1 ms a block, the `syevd`
-    /// status barrier included), about 3 µs per Jacobi step and 7 sweeps at
-    /// `n = 64`. They are replaced by a fit of launch-level sweeps.
+    /// On every swept row the chosen route is within `max(1.05, s/s̄)` of
+    /// the faster measured one, `s/s̄` the row's measured sweeps over the
+    /// expected ones (graded spectra take up to about 1.6× the sweeps of
+    /// random ones). Other device classes use these constants until they
+    /// are measured.
     pub const SM80_EIGH: [Self; 4] = [
-        Self::sm80_eigh(150.0, 3.0, 2_500.0, 600_000.0, 5_000.0, 1.0e-2),
-        Self::sm80_eigh(150.0, 3.0, 3_000.0, 600_000.0, 5_000.0, 2.0e-2),
-        Self::sm80_eigh(150.0, 3.0, 3_000.0, 600_000.0, 6_000.0, 2.0e-2),
-        Self::sm80_eigh(150.0, 3.0, 4_000.0, 600_000.0, 7_000.0, 4.0e-2),
+        Self::sm80_eigh(
+            [-25_734.6, 108_092.0, 0.0, 1_102.4, 0.0, 5_119.3],
+            2,
+            [220_996.0, 12_034.2, 0.0],
+            [0.0, 1.667],
+        ),
+        Self::sm80_eigh(
+            [-60_445.4, 113_465.5, 334.5, 815.0, 120.24, 12_025.5],
+            1,
+            [212_568.1, 14_663.1, 5.4053e-1],
+            [0.0, 1.898],
+        ),
+        Self::sm80_eigh(
+            [-35_175.2, 119_471.9, 0.0, 893.5, 218.33, 6_516.4],
+            1,
+            [222_456.0, 12_864.2, 5.4979e-1],
+            [0.0, 1.686],
+        ),
+        Self::sm80_eigh(
+            [-51_209.7, 129_148.6, 589.1, 965.7, 337.27, 7_808.6],
+            1,
+            [228_253.9, 16_314.2, 7.9303e-1],
+            [0.104, 1.864],
+        ),
     ];
 
+    /// `[launch, job, step, task, chunk, tail]`, the CTAs per SM, the
+    /// per-block `[block, column, flop]` and the sweeps `[intercept, per
+    /// doubling]`.
     const fn sm80_eigh(
-        task_ns: f64,
-        chunk_ns: f64,
-        step_ns: f64,
-        block_ns: f64,
-        column_ns: f64,
-        flop_ns: f64,
+        [launch_ns, job_ns, step_ns, task_ns, chunk_ns, tail_ns]: [f64; 6],
+        ctas_per_sm: usize,
+        [block_ns, column_ns, flop_ns]: [f64; 3],
+        [sweeps, sweeps_per_doubling]: [f64; 2],
     ) -> Self {
         Self {
-            launch_ns: 0.0,
-            job_ns: 200.0,
+            launch_ns,
+            job_ns,
             step_ns,
             task_ns,
             chunk_ns,
-            ctas_per_sm: 3,
+            ctas_per_sm,
             block_ns,
             column_ns,
             flop_ns,
-            sweeps: 4.0,
-            sweeps_per_doubling: 0.5,
-            tail_ns: 2_000.0,
+            sweeps,
+            sweeps_per_doubling,
+            tail_ns,
         }
     }
 
@@ -1069,6 +1105,24 @@ mod small_factor_tests {
         let at = |n| costs.cta_ns(crate::CudaSmallFactorOp::Eigh, n, n);
         assert_eq!(at(4), 4.0 * 3.0);
         assert_eq!(at(3), (2.0 + 3f64.log2()) * 3.0);
+    }
+
+    #[test]
+    fn the_sm80_eigh_constants_route_the_measured_crossovers() {
+        // What the A100 sweep measured, for random and graded spectra alike:
+        // a lone 8×8 block is faster in the kernel, a lone 48×48 per block,
+        // and 64 blocks of 32×32 in one launch.
+        let eigh = crate::CudaSmallFactorOp::Eigh;
+        for (slot, costs) in CudaSmallFactorCosts::SM80_EIGH.iter().enumerate() {
+            let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
+            let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(eigh, shapes, bytes, real, A100);
+            assert_eq!(route(&[[8, 8]]), [true], "{slot}");
+            assert_eq!(route(&[[48, 48]]), [false], "{slot}");
+            assert!(
+                route(&[[32, 32]; 64]).iter().all(|&kernel| kernel),
+                "{slot}"
+            );
+        }
     }
 
     #[test]
