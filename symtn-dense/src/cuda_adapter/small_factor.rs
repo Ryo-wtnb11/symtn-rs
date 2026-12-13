@@ -8,9 +8,11 @@
 //! status barrier per SVD and EIGH block inside tenferro), and cuSOLVER's
 //! batched routines take equal shapes only (SVD and EIGH up to 32×32), which
 //! tenferro does not expose. One CTA per block keeps each block's own shape,
-//! so nothing is padded. The kernel runs the reference algorithm (LAPACK
-//! `geqr2`/`ung2r` for QR) and the Host gauge. Its only `unsafe` is the
-//! launch call, documented with the invariant that makes it sound.
+//! so nothing is padded. The QR kernel runs the reference algorithm (LAPACK
+//! `geqr2`/`ung2r`), the EIGH kernel two-sided cyclic Jacobi (one launch and
+//! one status read per call, against a `syevd` status barrier per block),
+//! and both the Host gauge. Their only `unsafe` is the launch call,
+//! documented with the invariant that makes it sound.
 
 use std::ffi::c_void;
 
@@ -33,6 +35,7 @@ impl KernelSource for SmallQrKernel {
     const FILE: &'static str = "symtn_small_qr.cu";
     const SOURCE: &'static str = concat!(
         include_str!("factor_common.cuh"),
+        include_str!("small_factor.cuh"),
         include_str!("small_qr.cu")
     );
     const ENTRIES: &'static [&'static str] = &[
@@ -44,8 +47,26 @@ impl KernelSource for SmallQrKernel {
     const DYNAMIC_SHARED: bool = true;
 }
 
-fn runtime_error(message: String) -> tenferro_tensor::Error {
-    raw_session::runtime_error(OP, message)
+const EIGH_OP: &str = "cuda_eigh";
+
+/// The small Hermitian EIGH kernel's source; entries as [`SmallQrKernel`]'s.
+pub(super) struct SmallEighKernel;
+
+impl KernelSource for SmallEighKernel {
+    const OP: &'static str = EIGH_OP;
+    const FILE: &'static str = "symtn_small_eigh.cu";
+    const SOURCE: &'static str = concat!(
+        include_str!("factor_common.cuh"),
+        include_str!("small_factor.cuh"),
+        include_str!("small_eigh.cu")
+    );
+    const ENTRIES: &'static [&'static str] = &[
+        "symtn_small_eigh_f32",
+        "symtn_small_eigh_f64",
+        "symtn_small_eigh_c32",
+        "symtn_small_eigh_c64",
+    ];
+    const DYNAMIC_SHARED: bool = true;
 }
 
 /// What the small-factor split reads from the context's device
@@ -164,8 +185,8 @@ impl CudaSmallFactorTable {
     }
 }
 
-/// The kernel parameter block; field order and layout match `Args<T>` in
-/// `small_qr.cu` (five addresses as `u64`).
+/// The kernel parameter block; field order and layout match `SmallArgs<T>`
+/// in `small_factor.cuh` (five addresses as `u64`).
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct SmallFactorArgs {
@@ -203,7 +224,6 @@ struct SmallFactorArgs {
 /// shorter than the table's bounds), [`DenseError::Unsupported`] for a table
 /// of another factorization, and [`DenseError::Backend`] for a foreign
 /// buffer, shared factors, or a failed compile, load or launch.
-#[allow(unsafe_code)]
 pub fn cuda_small_qr_launch<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     table: &CudaSmallFactorTable,
@@ -211,71 +231,164 @@ pub fn cuda_small_qr_launch<D: CudaScalar>(
     q: &mut CudaDenseStorage,
     r: &mut CudaDenseStorage,
 ) -> Result<(), DenseError> {
-    if table.op != CudaSmallFactorOp::Qr {
+    launch::<D, SmallQrKernel>(
+        ctx,
+        table,
+        CudaSmallFactorOp::Qr,
+        source,
+        [Some(&*q), Some(&*r), None],
+    )
+}
+
+/// Every job of `table` (a [`CudaSmallFactorOp::Eigh`] table) in one launch:
+/// the Hermitian eigendecomposition of the `n×n` block at `src_offset` of
+/// `source`, read from its lower triangle (mirrored; the diagonal's
+/// imaginary part dropped), as cuSOLVER `syevd` and the Host read it.
+/// `V` (`n×n`, `ld = n`) is written at `left_offset` of `v` and the
+/// eigenvalues, ascending by `total_cmp` (stable), onto the diagonal of `d`
+/// from `diagonal_offset` with stride `n + 1` (real, `+0` imaginary part);
+/// each eigenvector carries the Host gauge (its first entry of largest
+/// `norm_sqr` real non-negative). The rest of `d` is not written: the caller
+/// passes zeroed outputs. `source` must be finite and Hermitian, the
+/// admission checked before.
+///
+/// Two-sided cyclic Jacobi (round-robin ordering) in the payload's lane, on
+/// the block scaled by an exact power of two; the solve stops after a sweep
+/// with no rotation, which bounds `‖off(A)‖_F ≤ (√n + 1)·ε·‖A‖_F`, or at the
+/// table's sweep cap. Each job's outcome is its status word
+/// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.
+///
+/// Checks and errors as [`cuda_small_qr_launch`]'s, with `d` against the
+/// table's `middle` bound. Counts one `small_factor_launches`.
+pub fn cuda_small_eigh_launch<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    table: &CudaSmallFactorTable,
+    source: &CudaDenseStorage,
+    v: &mut CudaDenseStorage,
+    d: &mut CudaDenseStorage,
+) -> Result<(), DenseError> {
+    launch::<D, SmallEighKernel>(
+        ctx,
+        table,
+        CudaSmallFactorOp::Eigh,
+        source,
+        [Some(&*v), None, Some(&*d)],
+    )
+}
+
+/// The status word of every job of `table` after its launch, in job order
+/// (`STATUS_*` in the low byte, the sweeps used in bits 8–15): one download
+/// of the table, counted in [`cuda_transfer_stats`]; it waits for the launch.
+pub fn cuda_small_factor_statuses(
+    ctx: &CudaDenseContext,
+    table: &CudaSmallFactorTable,
+) -> Result<Vec<i64>, DenseError> {
+    let words = download_scalars::<i64>(ctx, &table.tensor)?;
+    let jobs = table.jobs as usize;
+    let start = crate::cuda_small_factor_table::HEADER_WORDS
+        + jobs * (crate::cuda_small_factor_table::JOB_WORDS + 1);
+    words
+        .get(start..start + jobs)
+        .map(<[i64]>::to_vec)
+        .ok_or_else(|| cuda_error(EIGH_OP, "the downloaded table is shorter than its jobs"))
+}
+
+/// One launch of kernel `K` over `table` (of `op`) with the destination
+/// operands `[left, right, middle]` (`None` for the ones `op` never writes).
+#[allow(unsafe_code)]
+fn launch<D: CudaScalar, K: KernelSource>(
+    ctx: &mut CudaDenseContext,
+    table: &CudaSmallFactorTable,
+    op: CudaSmallFactorOp,
+    source: &CudaDenseStorage,
+    outputs: [Option<&CudaDenseStorage>; 3],
+) -> Result<(), DenseError> {
+    let name = K::OP;
+    if table.op != op {
         return Err(DenseError::Unsupported {
-            op: OP,
-            message: format!("a {:?} table on the QR kernel", table.op),
+            op: name,
+            message: format!("a {:?} table on the {op:?} kernel", table.op),
         });
     }
-    for operand in [source, &*q, &*r] {
-        ensure_payload_dtype::<D>(OP, operand)?;
-        ctx.ensure_owns(OP, std::slice::from_ref(&operand))?;
+    for operand in std::iter::once(source).chain(outputs.iter().flatten().copied()) {
+        ensure_payload_dtype::<D>(name, operand)?;
+        ctx.ensure_owns(name, std::slice::from_ref(&operand))?;
     }
     let bounds = table.bounds;
-    if source.len() < bounds.src || q.len() < bounds.left || r.len() < bounds.right {
+    let length = |operand: Option<&CudaDenseStorage>| operand.map_or(0, CudaDenseStorage::len);
+    if source.len() < bounds.src
+        || length(outputs[0]) < bounds.left
+        || length(outputs[1]) < bounds.right
+        || length(outputs[2]) < bounds.middle
+    {
         return Err(DenseError::OutOfBounds);
     }
     let capability = capability(ctx);
-    let (q, r) = (&*q, &*r);
     let (jobs, shared_bytes, table_tensor) = (table.jobs, table.shared_bytes, &table.tensor);
-    fn typed<D: CudaScalar>(storage: &CudaDenseStorage) -> TfResult<&TypedTensor<D>> {
-        D::typed(&storage.tensor).ok_or_else(|| runtime_error("payload dtype".into()))
-    }
-    in_session(ctx, OP, |session| {
-        let module = session.resource(|| KernelModule::<SmallQrKernel>::load(capability))?;
+    let error = |message: String| raw_session::runtime_error(name, message);
+    in_session(ctx, name, |session| {
+        let module = session.resource(|| KernelModule::<K>::load(capability))?;
         if shared_bytes > module.shared_limit() {
-            return Err(runtime_error(format!(
+            return Err(error(format!(
                 "{shared_bytes} bytes of shared memory per block, the device allows {}",
                 module.shared_limit()
             )));
         }
         let table_typed = table_tensor
             .as_typed::<i64>()
-            .ok_or_else(|| runtime_error("the small-factor table is not i64".into()))?;
+            .ok_or_else(|| error("the small-factor table is not i64".into()))?;
+        fn typed<'s, D: CudaScalar>(
+            name: &'static str,
+            storage: &'s CudaDenseStorage,
+        ) -> TfResult<&'s TypedTensor<D>> {
+            D::typed(&storage.tensor)
+                .ok_or_else(|| raw_session::runtime_error(name, "payload dtype".into()))
+        }
+        let mut addresses = [0u64; 3];
+        for (address, output) in addresses.iter_mut().zip(outputs) {
+            if let Some(output) = output {
+                *address = session.tensor_mut(typed::<D>(name, output)?)?.raw_ptr() as u64;
+            }
+        }
         let mut args = SmallFactorArgs {
-            src: session.tensor(typed::<D>(source)?)?.raw_ptr() as u64,
-            left: session.tensor_mut(typed::<D>(q)?)?.raw_ptr() as u64,
-            right: session.tensor_mut(typed::<D>(r)?)?.raw_ptr() as u64,
-            middle: 0,
-            table: session.tensor(table_typed)?.raw_ptr() as u64,
+            src: session.tensor(typed::<D>(name, source)?)?.raw_ptr() as u64,
+            left: addresses[0],
+            right: addresses[1],
+            middle: addresses[2],
+            table: session.tensor_mut(table_typed)?.raw_ptr() as u64,
         };
-        if args.left == args.right || args.src == args.left || args.src == args.right {
-            return Err(runtime_error("the factors share an allocation".into()));
+        let used: Vec<u64> = std::iter::once(args.src)
+            .chain(addresses.into_iter().filter(|&address| address != 0))
+            .collect();
+        if (1..used.len()).any(|i| used[..i].contains(&used[i])) {
+            return Err(error("the operands share an allocation".into()));
         }
         let mut params = [(&mut args as *mut SmallFactorArgs).cast::<c_void>()];
         // SAFETY: the function is entry `D::OPERAND_SLOT` of this engine's
-        // small QR module (the resource store is per engine, and the raw
-        // scope makes its context current), opted in to `shared_limit` bytes
-        // of dynamic shared memory, which `shared_bytes` does not exceed;
+        // module of `K` (the resource store is per engine, and the raw scope
+        // makes its context current), opted in to `shared_limit` bytes of
+        // dynamic shared memory, which `shared_bytes` does not exceed;
         // `params` holds one pointer to a `SmallFactorArgs`, the layout of
-        // that entry's `Args<T>`, alive for this call. Every address is a
-        // registered allocation of this runtime (`Session::tensor`/
-        // `tensor_mut`), and the three operands are distinct allocations;
-        // `middle` is null and the QR kernel never touches it. CTA `c` reads
-        // the table within its words, then only job `order[c]`: its source
-        // range (read) and its `Q` and `R` ranges (write), all within the
-        // table's bounds, checked above against the operand lengths. The
-        // order section is a permutation of the jobs and the builder proved
-        // the destination ranges of distinct jobs disjoint, so distinct CTAs
-        // write disjoint elements; within a CTA every global element is one
-        // thread's, written after the barrier that ends every shared-memory
-        // read it depends on. Each CTA's shared working set is its job's
-        // footprint, at most `shared_bytes`. The stream is the session's
-        // own, so every operand outlives the work (tenferro frees in stream
-        // order).
+        // that entry's `SmallArgs<T>`, alive for this call. Every address is
+        // a registered allocation of this runtime (`Session::tensor`/
+        // `tensor_mut`), the source and the outputs are distinct
+        // allocations, and an output `op` never writes is null and never
+        // touched by `K`. CTA `c` reads the table's header, job and order
+        // words, then only job `order[c]`: its source range (read), its
+        // destination ranges (write) and its own status word (write, EIGH),
+        // all within the table's bounds, checked above against the operand
+        // lengths. The order section is a permutation of the jobs and the
+        // builder proved the destination ranges of distinct jobs disjoint in
+        // each output, so distinct CTAs write disjoint elements; within a CTA
+        // every global element is one thread's, written after the barrier
+        // that ends every shared-memory read it depends on. Each CTA's shared
+        // working set is its job's footprint (the builder's formula is the
+        // kernel's layout), at most `shared_bytes`. The stream is the
+        // session's own, so every operand outlives the work (tenferro frees
+        // in stream order).
         unsafe {
             nvrtc_module::launch(
-                OP,
+                name,
                 module.function(D::OPERAND_SLOT),
                 (jobs, 1, 1),
                 shared_bytes,
@@ -288,5 +401,7 @@ pub fn cuda_small_qr_launch<D: CudaScalar>(
     Ok(())
 }
 
+#[cfg(test)]
+mod eigh_tests;
 #[cfg(test)]
 mod tests;

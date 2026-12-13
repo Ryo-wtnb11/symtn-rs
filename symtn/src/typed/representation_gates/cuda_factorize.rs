@@ -3,6 +3,15 @@ use super::*;
 use crate::su2::{su2_irrep, su2_rule};
 use crate::typed::probe::{Fault, Gauge};
 
+/// A CUDA engine on device 0 whose factorizations split their blocks with
+/// `route` (`ALL_KERNEL` or `ALL_PER_BLOCK`).
+fn cuda_engine_on(route: symtn_dense::cost::CudaSmallFactorCosts) -> crate::typed::CudaEngine {
+    let mut engine =
+        crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    symtn_dense::set_cuda_small_factor_costs(&mut engine, Some(route));
+    engine
+}
+
 /// `(qr calls, factor copies, selector uploads, zeroed outputs, assembly
 /// GEMMs, live route scratch, peak route scratch)` in `recording`.
 fn qr_counts(recording: &probe::Recording) -> (usize, usize, usize, usize, usize, usize, usize) {
@@ -431,7 +440,8 @@ fn typed_cuda_eigh_full_matches_host_without_hidden_materialization() {
 fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+        // The per-block route, whose assembly this pins.
+        &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
     // What: cuSOLVER's ascending order is the published one, so each route
     // copies its eigenvectors once, with no selector upload and no GEMM,
     // over multi-tree sectors, and every column pairs with its value
@@ -500,7 +510,8 @@ fn typed_cuda_eigh_ascending_order_assembles_by_one_copy_per_sector() {
 fn typed_cuda_eigh_selector_assembly_applies_a_non_identity_order() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+        // The per-block route, whose selector this pins.
+        &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
     // What: a solver order that is not ascending (cuSOLVER's normally is,
     // but `total_cmp` still orders `-0.0` before `+0.0`) publishes column
     // `c` of the sector's `v` as raw eigenvector `order[c]`. The selector is
@@ -727,7 +738,13 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
             .filter(|(route, _, _)| {
                 let region = &plan.source_regions()[route.source_region()];
                 symtn_dense::CudaSmallFactorOp::Qr
-                    .footprint(region.rows(), region.cols(), std::mem::size_of::<D>())
+                    .footprint(
+                        region.rows(),
+                        region.cols(),
+                        std::mem::size_of::<D>(),
+                        std::mem::size_of::<D>()
+                            / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX)),
+                    )
                     .is_none_or(|bytes| bytes > limit)
             })
             .count();
@@ -772,6 +789,222 @@ fn typed_cuda_qr_solves_fitting_blocks_in_one_launch_beside_cusolver() {
 }
 
 #[test]
+fn a_device_eigh_returns_the_lowest_failing_sectors_status() {
+    // What: the sector whose error a call returns. Kernel jobs report a
+    // status per source region; the per-block loop stops at its first
+    // failing region, so a kernel failure below it wins and one above loses.
+    let cap = symtn_dense::STATUS_SWEEP_CAP;
+    let jobs = [
+        (4, cap | (30 << 8)),
+        (1, 0),
+        (6, cap),
+        (2, symtn_dense::STATUS_NONFINITE),
+    ];
+    assert_eq!(first_status(&jobs, cap, 3), None);
+    assert_eq!(first_status(&jobs, cap, 5), Some(4));
+    assert_eq!(first_status(&jobs, cap, usize::MAX), Some(4));
+    assert_eq!(
+        first_status(&jobs, symtn_dense::STATUS_NONFINITE, usize::MAX),
+        Some(2)
+    );
+}
+
+/// A Hermitian `n`-block per U(1) charge with entries of `D`: diagonally
+/// dominant, with an imaginary part on complex payloads.
+fn eigh_fixture<D: NonfiniteFixture>(
+    runtime: &Runtime,
+    dims: &[usize],
+) -> TensorMap<U1FusionRule, D> {
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let leg = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        dims.iter()
+            .enumerate()
+            .map(|(charge, &dim)| (U1Irrep::new(charge as i32).unwrap(), dim)),
+    )
+    .unwrap();
+    TensorMap::from_subblock_fn(cpu, runtime, [&leg], [&leg], |_, index| {
+        let (i, j) = (index[0], index[1]);
+        let re = if i == j {
+            (2 + i) as f64
+        } else {
+            1.0 / (1.0 + i.abs_diff(j) as f64)
+        };
+        D::from_parts(re, 0.01 * (i as f64 - j as f64))
+    })
+    .unwrap()
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_eigh_solves_fitting_blocks_in_one_launch_beside_cusolver() {
+    // What: one device EIGH call sends every block that fits one CTA's
+    // shared memory to a single small-factor launch and solves the others
+    // with cuSOLVER, both against the Host (eigenvalues, and v·d = a·v with
+    // v unitary). The count contract against the per-block route on the
+    // same call: one launch; a solver call and a gauge launch per block over
+    // the cap only; one more upload (the job table) and one more download
+    // (the statuses), the spectra round trip staying for the per-block
+    // blocks.
+    fn check<D: NonfiniteFixture>(runtime: &Runtime) {
+        let cpu = &mut crate::typed::CpuEngine::serial();
+        let probe = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL);
+        let limit = {
+            let mut call = crate::runtime::cuda_call(probe).unwrap();
+            symtn_dense::cuda_small_factor_device(&mut call)
+                .unwrap()
+                .shared_limit
+        };
+        let real = std::mem::size_of::<D>()
+            / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
+        let over = (1..)
+            .find(|&n| {
+                symtn_dense::CudaSmallFactorOp::Eigh
+                    .footprint(n, n, std::mem::size_of::<D>(), real)
+                    .is_none_or(|bytes| bytes > limit)
+            })
+            .unwrap();
+        // 3, 7 and 1 fit; `over` does not.
+        let host = eigh_fixture::<D>(runtime, &[3, over, 7, 1]);
+        let (rows, cols) = (codomain_axes(&host), domain_axes(&host));
+        let expected = host
+            .eigh_full(cpu, &rows, &cols, HermitianTol::DEFAULT)
+            .unwrap();
+        let mut deltas = Vec::new();
+        for route in [
+            symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK,
+            symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL,
+        ] {
+            let cuda = &mut cuda_engine_on(route);
+            let device = host.place(cuda).unwrap();
+            // Warm: module loads and pools.
+            device
+                .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
+                .unwrap();
+            let before = symtn_dense::cuda_transfer_stats();
+            let actual = device
+                .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
+                .unwrap();
+            let after = symtn_dense::cuda_transfer_stats();
+            deltas.push((
+                after.small_factor_launches - before.small_factor_launches,
+                after.solver_calls - before.solver_calls,
+                after.gauge_ops - before.gauge_ops,
+                after.h2d_calls - before.h2d_calls,
+                after.d2h_calls - before.d2h_calls,
+            ));
+            let d = actual
+                .d
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap();
+            let v = actual
+                .v
+                .place(&mut crate::typed::CpuEngine::serial())
+                .unwrap();
+            let tolerance = 1.0e3 * D::epsilon() * over as f64;
+            for (got, want) in d
+                .dense_data()
+                .unwrap()
+                .iter()
+                .zip(expected.d.dense_data().unwrap())
+            {
+                let (got, want) = (got.widen_complex(), want.widen_complex());
+                assert!(
+                    (got - want).norm() <= tolerance * want.norm().max(1.0),
+                    "{got} vs {want}"
+                );
+            }
+            let (av, vd) = (host.compose(cpu, &v).unwrap(), v.compose(cpu, &d).unwrap());
+            assert_typed_map_close(cpu, &av, &vd, tolerance);
+            assert!(is_isometric!(cpu, v, tolerance));
+        }
+        let (per_block, kernel) = (deltas[0], deltas[1]);
+        assert_eq!((per_block.0, per_block.1, per_block.2), (0, 4, 4));
+        assert_eq!(
+            kernel,
+            (1, 1, 1, per_block.3 + 1, per_block.4 + 1),
+            "per-block {per_block:?}"
+        );
+    }
+    let runtime = Runtime::new();
+    check::<f32>(&runtime);
+    check::<f64>(&runtime);
+    check::<num_complex::Complex32>(&runtime);
+    check::<Complex64>(&runtime);
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_eigh_reads_the_lower_triangle_on_both_routes() {
+    // What: an admitted block whose upper triangle differs from the
+    // conjugate of its lower one at 1e-8 (HermitianTol 1e-6) is decomposed
+    // as the mirrored lower triangle on both device routes; the oracle is
+    // the Host on the explicitly mirrored lower triangle.
+    let cpu = &mut crate::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let leg =
+        GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 6)]).unwrap();
+    let entry = |i: usize, j: usize| {
+        let (lo, hi) = (i.min(j), i.max(j));
+        let base = if lo == hi {
+            (3 + lo) as f64
+        } else {
+            0.5 / (1 + hi - lo) as f64
+        };
+        Complex64::new(base, 0.1 * (i as f64 - j as f64))
+    };
+    let perturbed = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
+        cpu,
+        &runtime,
+        [&leg],
+        [&leg],
+        |_, index| {
+            let (i, j) = (index[0], index[1]);
+            entry(i, j)
+                + if i < j {
+                    Complex64::new(1e-8, -1e-8)
+                } else {
+                    Complex64::new(0.0, 0.0)
+                }
+        },
+    )
+    .unwrap();
+    let mirrored = TensorMap::<U1FusionRule, Complex64>::from_subblock_fn(
+        cpu,
+        &runtime,
+        [&leg],
+        [&leg],
+        |_, index| entry(index[0], index[1]),
+    )
+    .unwrap();
+    let tol = HermitianTol::relative(1e-6).unwrap();
+    let expected = mirrored.eigh_full(cpu, &[0], &[1], tol).unwrap();
+    for route in [
+        symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL,
+        symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK,
+    ] {
+        let cuda = &mut cuda_engine_on(route);
+        let actual = perturbed
+            .place(cuda)
+            .unwrap()
+            .eigh_full(cuda, &[0], &[1], tol)
+            .unwrap();
+        let d = actual
+            .d
+            .place(&mut crate::typed::CpuEngine::serial())
+            .unwrap();
+        for (got, want) in d
+            .dense_data()
+            .unwrap()
+            .iter()
+            .zip(expected.d.dense_data().unwrap())
+        {
+            assert!((got - want).norm() <= 1e-12, "{got} vs {want}");
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires a real CUDA device"]
 fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     // What: routing reads the device's shared-memory limit without loading
@@ -798,7 +1031,7 @@ fn typed_cuda_qr_loads_the_small_block_kernel_only_when_it_launches_it() {
     let side = (1..)
         .find(|&n| {
             symtn_dense::CudaSmallFactorOp::Qr
-                .footprint(n, n, std::mem::size_of::<f64>())
+                .footprint(n, n, 8, 8)
                 .is_none_or(|bytes| bytes > limit)
         })
         .unwrap();
@@ -1415,6 +1648,9 @@ where
 /// group, or a vector whose pivot is ambiguous at solver rounding, agrees
 /// by its projector. Also: the pivot of every device column is real and
 /// non-negative. Returns how many vectors were compared entrywise.
+///
+/// Runs on both device routes (the small-block kernel and per-block
+/// cuSOLVER) and returns the sum of their entrywise comparisons.
 fn assert_device_eigh_gauge_matches_host<R, D>(host: &TensorMap<R, D>) -> usize
 where
     R: symtn_core::TypedSectorAdmission<
@@ -1426,9 +1662,32 @@ where
         + SectorCodec,
     D: CudaFactorizationPayload,
 {
+    use symtn_dense::cost::CudaSmallFactorCosts;
+    [
+        CudaSmallFactorCosts::ALL_KERNEL,
+        CudaSmallFactorCosts::ALL_PER_BLOCK,
+    ]
+    .into_iter()
+    .map(|route| assert_device_eigh_gauge_matches_host_on(host, route))
+    .sum()
+}
+
+fn assert_device_eigh_gauge_matches_host_on<R, D>(
+    host: &TensorMap<R, D>,
+    route: symtn_dense::cost::CudaSmallFactorCosts,
+) -> usize
+where
+    R: symtn_core::TypedSectorAdmission<
+            Sector = <R as symtn_core::SectorCodec>::Sector,
+            Error = symtn_core::FusionAlgebraError,
+            Mode = symtn_core::MultiplicityFreeAdmissionMode,
+        > + MultiplicityFreeRigidSymbols<Scalar = f64>
+        + CheckedFusionAlgebra
+        + SectorCodec,
+    D: CudaFactorizationPayload,
+{
     let cpu = &mut crate::typed::CpuEngine::serial();
-    let cuda =
-        &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    let cuda = &mut cuda_engine_on(route);
     let tolerance = 1.0e3 * D::epsilon();
     let (rows, cols) = (codomain_axes(host), domain_axes(host));
     let expected = host
@@ -1604,8 +1863,8 @@ fn typed_cuda_eigh_gauge_costs_the_documented_ops() {
     )
     .unwrap();
     fn check<D: CudaFactorizationPayload>(runtime: &Runtime, leg: &GradedSpace<U1FusionRule>) {
-        let cuda = &mut crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0))
-            .unwrap();
+        // The per-block route, whose gauge launches this pins.
+        let cuda = &mut cuda_engine_on(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK);
         let device = hermitian_fixture::<U1FusionRule, D>(runtime, leg, 43)
             .place(cuda)
             .unwrap();

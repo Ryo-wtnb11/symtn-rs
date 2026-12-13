@@ -1,5 +1,5 @@
 //! Host encoding of the job table symtn's small-factor kernels
-//! (`cuda_adapter/small_qr.cu`) replay: every block of one factorization
+//! (`cuda_adapter/small_qr.cu`, `cuda_adapter/small_eigh.cu`) replay: every block of one factorization
 //! call whose working set fits one thread block's shared memory, one thread
 //! block (CTA) per block, each with its own shape.
 //!
@@ -12,14 +12,18 @@
 //! header [4]     n_jobs, max_sweeps, smem_bytes, 0
 //! jobs   [8·J]   src_off, m, n, a_off, b_off, d_off, d_stride, 0
 //! order  [J]     launch order: the job index of each CTA, footprint descending
-//! status [J]     one word per job, written by the kernels that report one
+//! status [J]     one word per job, written by the kernels that report one:
+//!                bits 0–7 the status (0 converged, 1 the sweep cap reached,
+//!                2 a nonfinite eigenvalue), bits 8–15 the sweeps used
 //! ```
 //!
 //! Every position is an element offset from an operand base the launch
 //! passes (the source, the left factor `a`, the right factor `b` and the
 //! spectrum diagonal `d`), so the table holds no device address. Sources are
 //! compact (`lda = m`); `a` is `m×k` (`ld = m`) and `b` is `k×n`
-//! (`ld = k`), `k = min(m, n)`. The fields follow `t4a-desc`'s `GemmJob`
+//! (`ld = k`), `k = min(m, n)`. EIGH has `m = n`, writes `V` (`n×n`) into
+//! `a`, nothing into `b`, and the eigenvalues onto the diagonal of `d`
+//! (`n` elements from `d_off`, stride `d_stride = n + 1`). The fields follow `t4a-desc`'s `GemmJob`
 //! naming (offsets, extents, compact leading dimensions); `t4a-desc` has no
 //! factorization descriptor, so the table is symtn's own.
 
@@ -32,6 +36,10 @@ pub(crate) const SMALL_FACTOR_SCRATCH_BYTES: usize = 256;
 /// The Jacobi sweep cap of the kernels that iterate (LAPACK `gesvj`'s
 /// `NSWEEP`); QR reads none.
 const MAX_SWEEPS: i64 = 30;
+/// `STATUS_*`: the low byte of a status word.
+pub const STATUS_CONVERGED: i64 = 0;
+pub const STATUS_SWEEP_CAP: i64 = 1;
+pub const STATUS_NONFINITE: i64 = 2;
 
 /// The factorization a small-factor launch runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,21 +47,85 @@ pub enum CudaSmallFactorOp {
     /// Compact QR: `Q` (`m×k`) into `a`, `R` (`k×n`, upper trapezoidal) into
     /// `b`.
     Qr,
+    /// Hermitian EIGH of an `n×n` block (the lower triangle): `V` into `a`,
+    /// the ascending eigenvalues onto the diagonal of `d`.
+    Eigh,
 }
 
 impl CudaSmallFactorOp {
     /// The dynamic shared bytes one `m×n` job takes with a payload of
-    /// `payload_bytes` per element (the scratch included), or `None` when it
-    /// overflows. QR keeps `A` (`m·n`), `τ` and the diagonal of `R` (`k`
-    /// each).
-    pub fn footprint(self, m: usize, n: usize, payload_bytes: usize) -> Option<usize> {
+    /// `payload_bytes` per element whose real lane is `real_bytes` (the
+    /// scratch included), or `None` when it overflows. Exactly the kernel's
+    /// layout:
+    ///
+    /// - QR: `A` (`m·n`), `τ` and the diagonal of `R` (`k` each), payload.
+    /// - EIGH (`m = n`, `h = ⌈n/2⌉` pairs): payload `A`, `V` (`n²` each) and
+    ///   the pairs' `s·e` (`h`); real `λ` (`n`), `c`, `a_pp'`, `a_qq'` (`h`
+    ///   each); `i32` rank (`n`) and rotate flags (`h`). Arrays in
+    ///   descending alignment, so none needs padding.
+    pub fn footprint(
+        self,
+        m: usize,
+        n: usize,
+        payload_bytes: usize,
+        real_bytes: usize,
+    ) -> Option<usize> {
         let k = m.min(n);
-        let elements = match self {
-            Self::Qr => m.checked_mul(n)?.checked_add(k.checked_mul(2)?)?,
+        let bytes = match self {
+            Self::Qr => m
+                .checked_mul(n)?
+                .checked_add(k.checked_mul(2)?)?
+                .checked_mul(payload_bytes)?,
+            Self::Eigh => {
+                let h = n.div_ceil(2);
+                let payload = n.checked_mul(n)?.checked_mul(2)?.checked_add(h)?;
+                let real = n.checked_add(h.checked_mul(3)?)?;
+                payload
+                    .checked_mul(payload_bytes)?
+                    .checked_add(real.checked_mul(real_bytes)?)?
+                    .checked_add(n.checked_add(h)?.checked_mul(4)?)?
+            }
         };
-        elements
-            .checked_mul(payload_bytes)?
-            .checked_add(SMALL_FACTOR_SCRATCH_BYTES)
+        bytes.checked_add(SMALL_FACTOR_SCRATCH_BYTES)
+    }
+
+    /// The `[start, end)` element ranges one job writes in `a`, `b` and `d`
+    /// (an empty range where the op writes nothing).
+    fn destinations(
+        self,
+        job: &CudaSmallFactorJob,
+    ) -> Result<[(usize, usize); 3], CudaSmallFactorTableError> {
+        let overflow = CudaSmallFactorTableError::Overflow;
+        let (m, n) = (job.rows, job.cols);
+        let k = m.min(n);
+        let empty = (0, 0);
+        Ok(match self {
+            Self::Qr => [
+                range(job.left_offset, m.checked_mul(k).ok_or(overflow)?)?,
+                range(job.right_offset, k.checked_mul(n).ok_or(overflow)?)?,
+                empty,
+            ],
+            Self::Eigh => {
+                if m != n {
+                    return Err(CudaSmallFactorTableError::NotSquare);
+                }
+                let diagonal = match n {
+                    0 => empty,
+                    _ => range(
+                        job.diagonal_offset,
+                        (n - 1)
+                            .checked_mul(n + 1)
+                            .and_then(|span| span.checked_add(1))
+                            .ok_or(overflow)?,
+                    )?,
+                };
+                [
+                    range(job.left_offset, n.checked_mul(n).ok_or(overflow)?)?,
+                    empty,
+                    diagonal,
+                ]
+            }
+        })
     }
 }
 
@@ -65,6 +137,8 @@ pub struct CudaSmallFactorJob {
     pub cols: usize,
     pub left_offset: usize,
     pub right_offset: usize,
+    /// EIGH: the first diagonal element of the job's `d` block; QR: unused.
+    pub diagonal_offset: usize,
 }
 
 /// The element extents a launch's operands must cover: one past the largest
@@ -74,6 +148,7 @@ pub struct CudaSmallFactorBounds {
     pub src: usize,
     pub left: usize,
     pub right: usize,
+    pub middle: usize,
 }
 
 /// Why a job list has no table.
@@ -85,6 +160,8 @@ pub enum CudaSmallFactorTableError {
     OverShared { job: usize },
     /// Two jobs write overlapping ranges of one factor.
     OverlappingDestinations,
+    /// An EIGH job whose block is not square.
+    NotSquare,
 }
 
 /// The encoded table of one launch, and what the launch checks its operands
@@ -120,9 +197,9 @@ fn disjoint(mut ranges: Vec<(usize, usize)>) -> Result<(), CudaSmallFactorTableE
 }
 
 impl CudaSmallFactorTableHost {
-    /// Encodes `jobs` of `op` for a payload of `payload_bytes` per element on
-    /// a device whose CTAs may take `shared_limit` bytes of dynamic shared
-    /// memory.
+    /// Encodes `jobs` of `op` for a payload of `payload_bytes` per element
+    /// (real lane `real_bytes`) on a device whose CTAs may take
+    /// `shared_limit` bytes of dynamic shared memory.
     ///
     /// Proves what the launch's safety rests on: every job's working set
     /// fits `shared_limit`; the destination ranges of distinct jobs are
@@ -133,46 +210,51 @@ impl CudaSmallFactorTableHost {
         op: CudaSmallFactorOp,
         jobs: &[CudaSmallFactorJob],
         payload_bytes: usize,
+        real_bytes: usize,
         shared_limit: usize,
     ) -> Result<Self, CudaSmallFactorTableError> {
         let overflow = CudaSmallFactorTableError::Overflow;
         let mut bounds = CudaSmallFactorBounds::default();
         let mut footprints = Vec::with_capacity(jobs.len());
-        let (mut lefts, mut rights) = (
-            Vec::with_capacity(jobs.len()),
-            Vec::with_capacity(jobs.len()),
-        );
+        let mut written: [Vec<(usize, usize)>; 3] = Default::default();
         let mut words = Vec::with_capacity(HEADER_WORDS + jobs.len() * (JOB_WORDS + 2));
         words.extend_from_slice(&[word(jobs.len())?, MAX_SWEEPS, 0, 0]);
         for (index, job) in jobs.iter().enumerate() {
             let (m, n) = (job.rows, job.cols);
-            let k = m.min(n);
-            let footprint = op.footprint(m, n, payload_bytes).ok_or(overflow)?;
+            let footprint = op
+                .footprint(m, n, payload_bytes, real_bytes)
+                .ok_or(overflow)?;
             if footprint > shared_limit {
                 return Err(CudaSmallFactorTableError::OverShared { job: index });
             }
             footprints.push(footprint);
             let src = range(job.src_offset, m.checked_mul(n).ok_or(overflow)?)?;
-            let left = range(job.left_offset, m.checked_mul(k).ok_or(overflow)?)?;
-            let right = range(job.right_offset, k.checked_mul(n).ok_or(overflow)?)?;
+            let [left, right, middle] = op.destinations(job)?;
             bounds.src = bounds.src.max(src.1);
             bounds.left = bounds.left.max(left.1);
             bounds.right = bounds.right.max(right.1);
-            lefts.push(left);
-            rights.push(right);
+            bounds.middle = bounds.middle.max(middle.1);
+            for (ranges, written_range) in written.iter_mut().zip([left, right, middle]) {
+                ranges.push(written_range);
+            }
+            let (diagonal, stride) = match op {
+                CudaSmallFactorOp::Qr => (0, 0),
+                CudaSmallFactorOp::Eigh => (word(job.diagonal_offset)?, word(n + 1)?),
+            };
             words.extend_from_slice(&[
                 word(job.src_offset)?,
                 word(m)?,
                 word(n)?,
                 word(job.left_offset)?,
                 word(job.right_offset)?,
-                0,
-                0,
+                diagonal,
+                stride,
                 0,
             ]);
         }
-        disjoint(lefts)?;
-        disjoint(rights)?;
+        for ranges in written {
+            disjoint(ranges)?;
+        }
         // The largest working sets start first, so the last wave is short.
         let mut order: Vec<usize> = (0..jobs.len()).collect();
         order.sort_by_key(|&job| std::cmp::Reverse(footprints[job]));
@@ -189,6 +271,21 @@ impl CudaSmallFactorTableHost {
             shared_bytes,
             bounds,
         })
+    }
+
+    /// Sets the sweep cap the iterating kernels read (the header's
+    /// `max_sweeps`), so a test can reach the cap.
+    #[cfg(any(test, feature = "testing"))]
+    #[doc(hidden)]
+    pub fn set_max_sweeps(&mut self, max_sweeps: u8) {
+        self.words[1] = i64::from(max_sweeps);
+    }
+
+    /// The status section of a table's words downloaded after a launch.
+    pub fn statuses<'w>(&self, words: &'w [i64]) -> &'w [i64] {
+        let jobs = self.jobs();
+        let start = HEADER_WORDS + jobs * (JOB_WORDS + 1);
+        &words[start.min(words.len())..(start + jobs).min(words.len())]
     }
 
     pub fn op(&self) -> CudaSmallFactorOp {
@@ -227,6 +324,14 @@ mod tests {
             cols: n,
             left_offset: left,
             right_offset: right,
+            diagonal_offset: 0,
+        }
+    }
+
+    fn eigh(src: usize, n: usize, v: usize, d: usize) -> CudaSmallFactorJob {
+        CudaSmallFactorJob {
+            diagonal_offset: d,
+            ..job(src, n, n, v, 0)
         }
     }
 
@@ -239,7 +344,7 @@ mod tests {
             job(14, 3, 3, 12, 10),
         ];
         let table =
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &jobs, 8, 1 << 20).unwrap();
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &jobs, 8, 8, 1 << 20).unwrap();
         let footprint = |m: usize, n: usize| 256 + 8 * (m * n + 2 * m.min(n));
         let words = table.words();
         assert_eq!(words[..4], [3, 30, footprint(3, 3) as i64, 0]);
@@ -257,23 +362,24 @@ mod tests {
                 src: 23,
                 left: 21,
                 right: 19,
+                middle: 0,
             }
         );
     }
 
     #[test]
     fn a_job_fits_exactly_up_to_the_shared_limit() {
-        let limit = CudaSmallFactorOp::Qr.footprint(12, 10, 16).unwrap();
+        let limit = CudaSmallFactorOp::Qr.footprint(12, 10, 16, 8).unwrap();
         let at = [job(0, 12, 10, 0, 0)];
-        assert!(CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, limit).is_ok());
+        assert!(CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, 8, limit).is_ok());
         assert_eq!(
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, limit - 1),
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &at, 16, 8, limit - 1),
             Err(CudaSmallFactorTableError::OverShared { job: 0 })
         );
         // One more element than the limit holds.
         let over = [job(0, 2, 2, 0, 0), job(0, 13, 10, 0, 100)];
         assert_eq!(
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &over, 16, limit),
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &over, 16, 8, limit),
             Err(CudaSmallFactorTableError::OverShared { job: 1 })
         );
     }
@@ -281,7 +387,7 @@ mod tests {
     #[test]
     fn overlapping_destinations_are_refused() {
         let build = |jobs: &[CudaSmallFactorJob]| {
-            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, jobs, 8, 1 << 20)
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, jobs, 8, 8, 1 << 20)
         };
         // Q of the first 3×2 block covers [0, 6); a Q starting at 5 overlaps.
         assert_eq!(
@@ -304,9 +410,81 @@ mod tests {
                 CudaSmallFactorOp::Qr,
                 &[job(usize::MAX, 2, 2, 0, 0)],
                 8,
+                8,
                 1 << 20
             ),
             Err(CudaSmallFactorTableError::Overflow)
+        );
+    }
+
+    #[test]
+    fn eigh_jobs_write_v_and_a_diagonal_and_nothing_into_b() {
+        // Two 3×3 blocks: V at 0 and 9, each d block 3×3 with its diagonal
+        // at 0 and 9 (elements 0, 4, 8 and 9, 13, 17).
+        let table = CudaSmallFactorTableHost::build(
+            CudaSmallFactorOp::Eigh,
+            &[eigh(0, 3, 0, 0), eigh(9, 3, 9, 9)],
+            16,
+            8,
+            1 << 20,
+        )
+        .unwrap();
+        let words = table.words();
+        assert_eq!(words[4..12], [0, 3, 3, 0, 0, 0, 4, 0]);
+        assert_eq!(words[12..20], [9, 3, 3, 9, 0, 9, 4, 0]);
+        assert_eq!(
+            table.bounds(),
+            CudaSmallFactorBounds {
+                src: 18,
+                left: 18,
+                right: 0,
+                middle: 18,
+            }
+        );
+        // The status section is the last J words.
+        let downloaded: Vec<i64> = (0..words.len() as i64).collect();
+        assert_eq!(table.statuses(&downloaded), [22, 23]);
+    }
+
+    #[test]
+    fn eigh_diagonals_may_not_overlap_and_blocks_must_be_square() {
+        let build = |jobs: &[CudaSmallFactorJob]| {
+            CudaSmallFactorTableHost::build(CudaSmallFactorOp::Eigh, jobs, 8, 8, 1 << 20)
+        };
+        // The first 2×2 diagonal covers [0, 4); a second starting at 3
+        // overlaps, at 4 it does not.
+        assert_eq!(
+            build(&[eigh(0, 2, 0, 0), eigh(4, 2, 4, 3)]),
+            Err(CudaSmallFactorTableError::OverlappingDestinations)
+        );
+        assert!(build(&[eigh(0, 2, 0, 0), eigh(4, 2, 4, 4)]).is_ok());
+        assert_eq!(
+            build(&[job(0, 2, 3, 0, 0)]),
+            Err(CudaSmallFactorTableError::NotSquare)
+        );
+    }
+
+    #[test]
+    fn the_eigh_footprint_is_the_kernels_layout() {
+        // n = 3: h = 2 pairs; payload A, V (9 each) and s·e (2), real λ (3)
+        // and c, a_pp', a_qq' (2 each), i32 rank (3) and flags (2).
+        assert_eq!(
+            CudaSmallFactorOp::Eigh.footprint(3, 3, 16, 8),
+            Some(256 + 16 * 20 + 8 * 9 + 4 * 5)
+        );
+        // The largest square blocks an A100 (166 912 B) admits.
+        let cap = |b, r| {
+            (1..)
+                .take_while(|&n| {
+                    CudaSmallFactorOp::Eigh
+                        .footprint(n, n, b, r)
+                        .is_some_and(|bytes| bytes <= 166_912)
+                })
+                .last()
+        };
+        assert_eq!(
+            [cap(4, 4), cap(8, 8), cap(8, 4), cap(16, 8)],
+            [Some(143), Some(101), Some(101), Some(71)]
         );
     }
 }
