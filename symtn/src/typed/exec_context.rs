@@ -7,6 +7,9 @@ use super::Engine;
 /// call: symtn does not retain the engine. An eager Host contraction leaves
 /// its execution scratch in a CPU engine's extension store for the next call
 /// on that engine ([`crate::scratch`]).
+///
+/// [`Engines`] has no public constructor: a type that wraps an engine
+/// implements [`Self::engines`] by returning that engine's `engines()`.
 pub trait ExecContext {
     /// The engine set the call runs on.
     fn engines(&mut self) -> Engines<'_>;
