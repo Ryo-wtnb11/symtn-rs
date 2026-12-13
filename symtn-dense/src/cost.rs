@@ -882,15 +882,14 @@ impl CudaSmallFactorCosts {
     /// non-square stage (`rect_column_ns`) and its once-per-call term
     /// (`first_column_ns`, `first_flop_ns`).
     ///
-    /// On every swept row but three the chosen route is within
-    /// `max(1.05, s/s̄, s̄/s)` of the faster measured one, `s/s̄` the row's
-    /// measured sweeps over the expected ones. The three are lone blocks
-    /// within 1.15 of the faster route, where cuSOLVER `gesvdj`, itself a
-    /// Jacobi solver, costs 0.9–1.3× its own mean over the input classes,
-    /// which a route chosen without seeing the input cannot follow, or
-    /// where the minimum time is one fast outlier (c64 71×71: minimum
-    /// 8.47 ms, median 10.77 ms). Other device classes use these
-    /// constants until they are measured.
+    /// The route rule cannot see the input, and both routes are Jacobi
+    /// solvers whose cost depends on it (cuSOLVER `gesvdj` spreads
+    /// 1.1–1.8× per shape across the input classes), so the fit is gated on
+    /// what the rule controls: for every swept `(J, shape)`, the chosen
+    /// route's geometric-mean time over the random, graded and
+    /// rank-deficient inputs is within 1.05 of the better route's (worst
+    /// 1.04, on minimum times; 1.035 on medians). Other device classes use
+    /// these constants until they are measured.
     pub const SM80_SVD: [Self; 4] = [
         Self::sm80_svd(
             [40_153.6, 368.8, 533.0, 1_196.9, 40.69, 125.3],
