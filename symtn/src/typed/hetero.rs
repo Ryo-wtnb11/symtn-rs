@@ -17,6 +17,7 @@ use super::*;
 
 /// The factorization a block is priced for by automatic placement.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum FactorKind {
     /// `svd_compact`.
     Svd,
@@ -30,17 +31,11 @@ pub enum FactorKind {
 ///
 /// It is a pricing input only: it plays no part in executing an operation,
 /// and no operation reads it.
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
 pub enum Work {
     /// Each block is factorized by this kind.
     Factor(FactorKind),
-    /// Each stored block `c` (`m_c × k_c`) is multiplied by a partner of
-    /// `partner_cols(c)` columns. Placement is deterministic only when the
-    /// closure is pure.
-    Gemm {
-        /// The partner's column count for a coupled sector.
-        partner_cols: Arc<dyn Fn(SectorId) -> usize + Send + Sync>,
-    },
 }
 
 /// A CPU engine and CUDA engines, at most one per device ordinal, owned as
@@ -128,14 +123,13 @@ impl ExecContext for HeteroEngine {
 }
 
 /// One coupled-sector block as a placement rule sees it: its position in
-/// the tensor's block order (the order of [`TensorMap::blocks`]), its
-/// coupled sector, and its matrix shape.
+/// the tensor's block order and its matrix shape, both as
+/// [`TensorMap::blocks`] reports them (a lazy adjoint's blocks are its
+/// parent's, transposed).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockShape {
     /// The block's position in ascending coupled-sector order.
     pub index: usize,
-    /// The block's coupled sector.
-    pub coupled: SectorId,
     /// Rows of the block matrix.
     pub rows: usize,
     /// Columns of the block matrix.
@@ -541,10 +535,12 @@ fn map_payloads<R, D, S, T>(
 }
 
 impl<F: Fn(BlockShape) -> Device> By<'_, F> {
-    /// The rule's target residency for a body laid out as `space`.
+    /// The rule's target residency for a stored body laid out as `space`,
+    /// read through a lazy adjoint when `adjoint` (each block transposed).
     fn target<R>(
         &self,
         space: &BoundDynamicFusionMapSpace<R>,
+        adjoint: bool,
     ) -> Result<(Arc<[CoupledSectorRegion]>, Residency), Error> {
         let structure = space.space().structure();
         let nout = space.space().nout();
@@ -553,12 +549,12 @@ impl<F: Fn(BlockShape) -> Device> By<'_, F> {
             .iter()
             .enumerate()
             .map(|(index, region)| {
-                let device = (self.rule)(BlockShape {
-                    index,
-                    coupled: region.coupled(),
-                    rows: region.rows(),
-                    cols: region.cols(),
-                });
+                let (rows, cols) = if adjoint {
+                    (region.cols(), region.rows())
+                } else {
+                    (region.rows(), region.cols())
+                };
+                let device = (self.rule)(BlockShape { index, rows, cols });
                 match device {
                     Device::Cuda(ordinal) if !self.hx.ordinals.contains(&ordinal) => {
                         Err(Error::InvalidArgument(format!(
@@ -573,6 +569,10 @@ impl<F: Fn(BlockShape) -> Device> By<'_, F> {
         let residency = Residency::new(Arc::clone(structure), nout, &regions, &devices);
         Ok((regions, residency))
     }
+}
+
+fn is_adjoint<R, D, S>(tensor: &TensorMap<R, D, S>) -> bool {
+    matches!(tensor.repr, TypedTensorRepr::Adjoint(_))
 }
 
 fn no_mixed_stack() -> Error {
@@ -606,7 +606,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, Mixed<D>>, Error> {
         map_payloads(tensor, |body| {
-            let (regions, target) = by.target(&body.space)?;
+            let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
             let densified;
             let data: &[D] = match body.data.as_ref() {
                 TypedData::Dense(data) => data,
@@ -645,7 +645,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
             let TypedData::Dense(storage) = body.data.as_ref() else {
                 unreachable!("typed CUDA storage is never compact")
             };
-            let (regions, target) = by.target(&body.space)?;
+            let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
             let device = Device::Cuda(storage.0.device());
             let source = Source::whole(device, Part::Cuda(storage), &regions);
             assemble(by.hx, &source, &regions, target)
@@ -673,7 +673,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
         let TypedData::Dense(mixed) = body.data.as_ref() else {
             unreachable!("Mixed storage is dense only")
         };
-        let (regions, target) = by.target(&body.space)?;
+        let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
         if *mixed.residency == target {
             for storage in &mixed.devices {
                 owning_engine(by.hx, storage.0.device(), Some(storage))?;

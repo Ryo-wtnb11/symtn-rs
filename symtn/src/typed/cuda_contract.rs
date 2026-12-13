@@ -108,9 +108,10 @@ where
     fn lease_members<'e>(
         _: ExecToken,
         engines: &'e mut Engines<'_>,
+        operand: &Self,
         workspace: &mut ContractWorkspace<R, D, Self>,
     ) -> Result<CudaMembersLease<'e>, Error> {
-        let lease = match crate::runtime::cuda_call(engines.cuda(None)) {
+        let lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines, operand)) {
             Ok(lease) => lease,
             Err(error) => {
                 workspace.drop_device_state(None);

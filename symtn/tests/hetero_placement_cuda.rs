@@ -200,3 +200,41 @@ fn two_engines_on_one_ordinal_are_refused() {
         Err(Error::InvalidArgument(_))
     ));
 }
+
+#[test]
+#[ignore = "needs CUDA"]
+fn a_changed_residency_moves_only_the_blocks_that_change_device() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hetero(vec![cuda_engine()]);
+    let tensor = fixture(cpu);
+    let bytes: Vec<u64> = tensor
+        .blocks()
+        .unwrap()
+        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
+        .collect();
+    assert_eq!(bytes.len(), 4);
+    let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
+    // From [Host, Cuda, Host, Cuda]: block 0 arrives on the device, block 1
+    // leaves it, block 2 stays on the Host and block 3 on the device.
+    let moved = |block: BlockShape| match block.index {
+        0 | 3 => Device::Cuda(0),
+        _ => Device::Host,
+    };
+    reset_cuda_transfer_stats();
+    let replaced = mixed.place(&mut hx.by(moved)).unwrap();
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, bytes[0]));
+    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, bytes[1]));
+    let residency = replaced.residency();
+    assert_eq!(
+        residency.devices().collect::<Vec<_>>(),
+        [Device::Cuda(0), Device::Host, Device::Host, Device::Cuda(0)]
+    );
+    let elements = |index: usize| (bytes[index] / 8) as usize;
+    assert_eq!(residency.part_len(Device::Host), elements(1) + elements(2));
+    assert_eq!(
+        residency.part_len(Device::Cuda(0)),
+        elements(0) + elements(3)
+    );
+    assert_eq!(bits(&replaced.place(cpu).unwrap()), bits(&tensor));
+}

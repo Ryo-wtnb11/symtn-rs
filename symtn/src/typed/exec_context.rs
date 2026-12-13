@@ -86,17 +86,21 @@ impl<'a> Engines<'a> {
                 cpu,
                 cuda,
                 ordinals,
-            } => {
-                let slot = ordinal
-                    .and_then(|ordinal| ordinals.iter().position(|&o| o == ordinal))
-                    .unwrap_or(0);
-                match cuda.get_mut(slot) {
-                    Some(engine) => engine,
-                    None => &mut **cpu,
-                }
-            }
+            } => match cuda.get_mut(cuda_slot(ordinals, ordinal)) {
+                Some(engine) => engine,
+                None => &mut **cpu,
+            },
         }
     }
+}
+
+/// The CUDA slot for `ordinal`: its own when the set holds one, else the
+/// first (whose engine the ownership check then refuses).
+#[cfg(feature = "cuda")]
+fn cuda_slot(ordinals: &[usize], ordinal: Option<usize>) -> usize {
+    ordinal
+        .and_then(|ordinal| ordinals.iter().position(|&o| o == ordinal))
+        .unwrap_or(0)
 }
 
 /// Reborrows every slot, so an operation that re-enters a public operation
@@ -164,5 +168,15 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_cuda_payload_resolves_to_the_slot_of_its_ordinal() {
+        let ordinals = [3, 5];
+        assert_eq!(cuda_slot(&ordinals, Some(5)), 1);
+        assert_eq!(cuda_slot(&ordinals, Some(3)), 0);
+        // No slot for the ordinal: the first, which the ownership check refuses.
+        assert_eq!(cuda_slot(&ordinals, Some(4)), 0);
+        assert_eq!(cuda_slot(&ordinals, None), 0);
     }
 }

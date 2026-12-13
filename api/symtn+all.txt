@@ -399,7 +399,7 @@ pub fn symtn::typed::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 impl core::marker::StructuralPartialEq for symtn::typed::Error
 impl<E> core::convert::From<symtn::typed::Error> for symtn::typed::GenericTensorError<E>
 pub fn symtn::typed::GenericTensorError<E>::from(symtn::typed::Error) -> Self
-pub enum symtn::typed::FactorKind
+#[non_exhaustive] pub enum symtn::typed::FactorKind
 pub symtn::typed::FactorKind::Eigh
 pub symtn::typed::FactorKind::Qr
 pub symtn::typed::FactorKind::Svd
@@ -528,12 +528,21 @@ pub symtn::typed::TransformIntoSource::Bond
 pub symtn::typed::TransformIntoSource::Bond::dense_source: &'s dyn core::ops::function::Fn() -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError>
 pub symtn::typed::TransformIntoSource::Bond::read: &'s mut dyn core::ops::function::FnMut(&symtn_operations::transform_structure::TreeTransformStructure<C>, &symtn_core::block_structure::structure::BlockStructure, &mut [D]) -> core::result::Result<bool, symtn::typed::Error>
 pub symtn::typed::TransformIntoSource::Stored(&'s S)
-pub enum symtn::typed::Work
+#[non_exhaustive] pub enum symtn::typed::Work
 pub symtn::typed::Work::Factor(symtn::typed::FactorKind)
-pub symtn::typed::Work::Gemm
-pub symtn::typed::Work::Gemm::partner_cols: alloc::sync::Arc<(dyn core::ops::function::Fn(symtn_sectors::SectorId) -> usize + core::marker::Send + core::marker::Sync)>
 impl core::clone::Clone for symtn::typed::Work
 pub fn symtn::typed::Work::clone(&self) -> symtn::typed::Work
+impl core::clone::TrivialClone for symtn::typed::Work
+impl core::cmp::Eq for symtn::typed::Work
+pub fn symtn::typed::Work::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn::typed::Work
+pub fn symtn::typed::Work::eq(&self, &symtn::typed::Work) -> bool
+impl core::fmt::Debug for symtn::typed::Work
+pub fn symtn::typed::Work::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for symtn::typed::Work
+pub fn symtn::typed::Work::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for symtn::typed::Work
+impl core::marker::StructuralPartialEq for symtn::typed::Work
 pub struct symtn::typed::BlockFusionTrees<S>
 impl<S> symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::codomain_innerlines(&self) -> &[S]
@@ -560,7 +569,6 @@ impl<S: core::hash::Hash> core::hash::Hash for symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::hash<__H: core::hash::Hasher>(&self, &mut __H)
 pub struct symtn::typed::BlockShape
 pub symtn::typed::BlockShape::cols: usize
-pub symtn::typed::BlockShape::coupled: symtn_sectors::SectorId
 pub symtn::typed::BlockShape::index: usize
 pub symtn::typed::BlockShape::rows: usize
 impl core::clone::Clone for symtn::typed::BlockShape
@@ -1182,7 +1190,7 @@ pub fn symtn_operations::cuda::CudaStorage<D>::place_tensor<R>(&mut tenferro_gpu
 pub trait symtn::typed::PreparedExec<R, D>: symtn::typed::TypedStorage<R, D>
 pub type symtn::typed::PreparedExec::MembersLease<'e>
 pub fn symtn::typed::PreparedExec::contract_members(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractPlan<R, D, Self>, &mut symtn::typed::ContractWorkspace<R, D, Self>, &mut Self::MembersLease, &mut Self, (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), usize, D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn::typed::Error>
-pub fn symtn::typed::PreparedExec::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<Self::MembersLease, symtn::typed::Error>
+pub fn symtn::typed::PreparedExec::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &Self, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<Self::MembersLease, symtn::typed::Error>
 pub fn symtn::typed::PreparedExec::owns_output(symtn::typed::storage::sealed::ExecToken, &Self::MembersLease, &Self) -> bool
 pub fn symtn::typed::PreparedExec::retained_payload_bytes(symtn::typed::storage::sealed::ExecToken, &Self, usize) -> usize
 pub fn symtn::typed::PreparedExec::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D, Self>) -> usize
@@ -1190,7 +1198,7 @@ pub fn symtn::typed::PreparedExec::zeroed_members(symtn::typed::storage::sealed:
 impl<R, D: symtn::typed::TensorScalar> symtn::typed::PreparedExec<R, D> for alloc::vec::Vec<D>
 pub type alloc::vec::Vec<D>::MembersLease<'e> = &'e mut dyn tenferro_tensor::backend::Engine
 pub fn alloc::vec::Vec<D>::contract_members(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractPlan<R, D>, &mut symtn::typed::ContractWorkspace<R, D>, &mut &mut dyn tenferro_tensor::backend::Engine, &mut Self, (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), usize, D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn::typed::Error>
-pub fn alloc::vec::Vec<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &mut symtn::typed::ContractWorkspace<R, D>) -> core::result::Result<&'e mut dyn tenferro_tensor::backend::Engine, symtn::typed::Error>
+pub fn alloc::vec::Vec<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &Self, &mut symtn::typed::ContractWorkspace<R, D>) -> core::result::Result<&'e mut dyn tenferro_tensor::backend::Engine, symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::owns_output(symtn::typed::storage::sealed::ExecToken, &&mut dyn tenferro_tensor::backend::Engine, &Self) -> bool
 pub fn alloc::vec::Vec<D>::retained_payload_bytes(symtn::typed::storage::sealed::ExecToken, &Self, usize) -> usize
 pub fn alloc::vec::Vec<D>::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D>) -> usize
@@ -1198,7 +1206,7 @@ pub fn alloc::vec::Vec<D>::zeroed_members(symtn::typed::storage::sealed::ExecTok
 impl<R, D> symtn::typed::PreparedExec<R, D> for symtn_operations::cuda::CudaStorage<D> where R: symtn_sectors::algebra::TypedSectorAdmission<Mode = symtn_sectors::algebra::MultiplicityFreeAdmissionMode> + symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra + symtn_sectors::algebra::SectorCodec, D: symtn::typed::CudaPayload
 pub type symtn_operations::cuda::CudaStorage<D>::MembersLease<'e> = symtn::typed::cuda_contract::CudaMembersLease<'e>
 pub fn symtn_operations::cuda::CudaStorage<D>::contract_members(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractPlan<R, D, Self>, &mut symtn::typed::ContractWorkspace<R, D, Self>, &mut symtn::typed::cuda_contract::CudaMembersLease<'_>, &mut Self, (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), usize, D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn::typed::Error>
-pub fn symtn_operations::cuda::CudaStorage<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<symtn::typed::cuda_contract::CudaMembersLease<'e>, symtn::typed::Error>
+pub fn symtn_operations::cuda::CudaStorage<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &Self, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<symtn::typed::cuda_contract::CudaMembersLease<'e>, symtn::typed::Error>
 pub fn symtn_operations::cuda::CudaStorage<D>::owns_output(symtn::typed::storage::sealed::ExecToken, &symtn::typed::cuda_contract::CudaMembersLease<'_>, &Self) -> bool
 pub fn symtn_operations::cuda::CudaStorage<D>::retained_payload_bytes(symtn::typed::storage::sealed::ExecToken, &Self, usize) -> usize
 pub fn symtn_operations::cuda::CudaStorage<D>::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D, Self>) -> usize

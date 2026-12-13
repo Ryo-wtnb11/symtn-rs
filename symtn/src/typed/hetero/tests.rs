@@ -110,3 +110,39 @@ fn a_host_operation_on_the_hetero_engine_runs_on_its_cpu_engine() {
     let actual = tensor.contract(&mut hx, &tensor, &spec).unwrap();
     assert_eq!(bits(cpu, &actual), bits(cpu, &expected));
 }
+
+#[test]
+fn a_rule_sees_each_block_as_blocks_reports_it_also_through_a_lazy_adjoint() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let runtime = Runtime::new();
+    let rows = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
+    )
+    .unwrap();
+    let cols = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [(U1Irrep::new(0).unwrap(), 5), (U1Irrep::new(1).unwrap(), 1)],
+    )
+    .unwrap();
+    let tensor =
+        TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &runtime, [&rows], [&cols], 1).unwrap();
+    for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
+        let expected: Vec<_> = source
+            .blocks()
+            .unwrap()
+            .enumerate()
+            .map(|(index, (_, block))| (index, block.rows(), block.cols()))
+            .collect();
+        let seen = std::cell::RefCell::new(Vec::new());
+        source
+            .place(&mut hx.by(|block: BlockShape| {
+                seen.borrow_mut()
+                    .push((block.index, block.rows, block.cols));
+                Device::Host
+            }))
+            .unwrap();
+        assert_eq!(seen.into_inner(), expected);
+    }
+}
