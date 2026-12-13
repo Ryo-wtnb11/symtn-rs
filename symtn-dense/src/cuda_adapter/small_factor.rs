@@ -279,7 +279,8 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
 
 /// The status word of every job of `table` after its launch, in job order
 /// (`STATUS_*` in the low byte, the sweeps used in bits 8–15): one download
-/// of the table, counted in [`cuda_transfer_stats`]; it waits for the launch.
+/// of the whole table (`4 + 10·J` words; tenferro downloads whole tensors),
+/// counted in [`cuda_transfer_stats`]; it waits for the launch.
 pub fn cuda_small_factor_statuses(
     ctx: &CudaDenseContext,
     table: &CudaSmallFactorTable,
@@ -382,7 +383,10 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // builder proved the destination ranges of distinct jobs disjoint in
         // each output, so distinct CTAs write disjoint elements; within a CTA
         // every global element is one thread's, written after the barrier
-        // that ends every shared-memory read it depends on. Each CTA's shared
+        // that ends every shared-memory read it depends on; every barrier is
+        // reached by all threads of the CTA (each kernel's branches around
+        // a barrier depend only on CTA-uniform values, and an empty EIGH job
+        // returns before the first). Each CTA's shared
         // working set is its job's footprint (the builder's formula is the
         // kernel's layout), at most `shared_bytes`. The stream is the
         // session's own, so every operand outlives the work (tenferro frees

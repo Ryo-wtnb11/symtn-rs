@@ -476,8 +476,9 @@ where
     ///   EIGH: two-sided cyclic Jacobi on the lower triangle, the eigenvalues
     ///   ranked ascending and the Host gauge applied in the kernel, `v` and
     ///   the diagonal of `d` written in place. Nothing numerical crosses to
-    ///   the host: the call uploads its job table and downloads one status
-    ///   word per such block. A block that does not converge within the
+    ///   the host: the call uploads its job table (`4 + 10·J` words for `J`
+    ///   such blocks) and downloads it back once to read each block's status
+    ///   word. A block that does not converge within the
     ///   sweep cap returns the error a failed device solver returns
     ///   (`DenseError::Backend`, op `cuda_eigh`).
     /// - Every other block is solved by cuSOLVER `syevd`. Its eigenvalues
@@ -510,7 +511,7 @@ where
     /// - Device to host: the `syevd` sectors' eigenvalues (`Σ_c n_c` real
     ///   values) in one download, which the non-finite check and the host
     ///   ascending order consume; and, when any sector took the small-block
-    ///   kernel, its status words in one download.
+    ///   kernel, its job table with the status words in one download.
     /// - Host to device: the `syevd` sectors' `Σ_c n_c` sorted eigenvalues in
     ///   one upload, copied onto the diagonal of the zeroed `d` with one
     ///   strided device copy per block, and a packed selector upload only

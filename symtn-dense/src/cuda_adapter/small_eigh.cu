@@ -65,6 +65,14 @@ __device__ void small_eigh(const SmallArgs<T>& a) {
   const i64 job = table[HEADER + JOB_WORDS * jobs + blockIdx.x];
   const i64* w = table + HEADER + JOB_WORDS * job;
   const int n = (int)w[J_N];
+  // An empty block has nothing to solve; it returns before any barrier (n
+  // is the same for every thread of the CTA), so its zero-trip step loop
+  // never leaves the sweep flags' reset and read without the barrier
+  // between them.
+  if (n == 0) {
+    if (threadIdx.x == 0) table[HEADER + (JOB_WORDS + 1) * jobs + job] = 0;
+    return;
+  }
   const int np = n + (n & 1), h = np / 2;
   // design.md §9.6: payload A, V, s*e; real lambda, c, a_pp', a_qq'; i32
   // rank, rotate. CudaSmallFactorOp::Eigh.footprint is this layout.

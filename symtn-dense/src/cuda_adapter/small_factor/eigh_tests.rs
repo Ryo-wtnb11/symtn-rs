@@ -270,9 +270,10 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
             n: 2,
             data: vec![c(0.0, 0.0); 4],
         },
+        Block { n: 0, data: vec![] },
     ];
     let complex = D::IS_COMPLEX;
-    let (solved, statuses) = solve::<D>(ctx, &blocks, &[0, 1, 2, 3, 4], None);
+    let (solved, statuses) = solve::<D>(ctx, &blocks, &[0, 1, 2, 3, 4, 5], None);
     let tol = 1e2 * epsilon::<D>();
     let close = |got: &[Complex64], want: &[Complex64], what: &str| {
         for (g, w) in got.iter().zip(want) {
@@ -323,6 +324,9 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
     );
     assert_eq!(solved[4].1, [0.0, 0.0]);
     assert_eq!(solved[4].0, [o, z, z, o]);
+    // An empty block: converged in zero sweeps, nothing written.
+    assert_eq!(statuses[5], STATUS_CONVERGED);
+    assert!(solved[5].0.is_empty() && solved[5].1.is_empty());
 }
 
 /// Random, graded, degenerate, clustered, near-diagonal, scaled, odd and
