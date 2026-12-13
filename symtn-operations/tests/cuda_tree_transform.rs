@@ -233,9 +233,10 @@ fn engine() -> symtn_dense::CudaEngine {
 /// `rows·cols·n > block_ns`.
 const fn priced(block_ns: f64) -> CudaRecoupleCosts {
     CudaRecoupleCosts {
-        tau_direct_cached_ns: 1.0,
-        tau_direct_streamed_ns: 1.0,
-        cache_bytes: f64::INFINITY,
+        tau_direct_traffic_ns: 0.0,
+        tau_direct_mac_ns: 1.0,
+        tau_direct_strided_mac_ns: 1.0,
+        tau_row_ns: 0.0,
         tau_move_ns: 0.0,
         block_ns,
         stage_ns: 0.0,
@@ -245,8 +246,9 @@ const fn priced(block_ns: f64) -> CudaRecoupleCosts {
 /// Prices under which every Multi block is buffered whatever the GEMMs
 /// cost: the in-kernel route is infinitely dear.
 const EVERY_BLOCK_BUFFERED: CudaRecoupleCosts = CudaRecoupleCosts {
-    tau_direct_cached_ns: f64::INFINITY,
-    tau_direct_streamed_ns: f64::INFINITY,
+    tau_direct_traffic_ns: f64::INFINITY,
+    tau_direct_mac_ns: f64::INFINITY,
+    tau_direct_strided_mac_ns: f64::INFINITY,
     ..priced(0.0)
 };
 
