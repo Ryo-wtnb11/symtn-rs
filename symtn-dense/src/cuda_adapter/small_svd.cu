@@ -12,8 +12,9 @@
 // test is relative because U is W with normalized columns: an absolute
 // floor on the Gram entries cannot bound U's orthogonality for small
 // singular values. A column at or below the floor is never rotated; its
-// direction is completed orthonormally at the end (classical Gram-Schmidt,
-// twice, from the unit vector of the row the accepted columns weigh least),
+// direction is completed orthonormally at the end (classical Gram-Schmidt
+// from the unit vector of the row the accepted columns weigh least, a
+// second pass only when the first keeps under half its norm),
 // which moves the reconstruction by at most 2*sqrt(k)*eps*|A|_F. The floor
 // sits at the rounding a rotation leaves in a column it collapses. Not
 // lower (eps*|W|_F/k', say): the noise columns of a rank-deficient block
@@ -30,8 +31,8 @@
 // identical whatever the grid order.
 
 // Scratch after the 8 reduction partials at 0: the least-weight search's
-// per-warp weights and rows, the sweep flags, and the chosen row.
-enum : int { WEIGHTS = 64, FLAGS = 128, ROWS = 160, PICK = 192 };
+// per-warp weights and rows, the sweep flags, the chosen row and its weight.
+enum : int { WEIGHTS = 64, FLAGS = 128, ROWS = 160, PICK = 192, PICK_WEIGHT = 200 };
 
 // The row `row` with weight `weight` comes before (`a_weight`, `a_row`):
 // the smaller weight, then the lower row.
@@ -49,6 +50,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   int* flags = (int*)(smem + FLAGS);
   int* rows = (int*)(smem + ROWS);
   int* pick = (int*)(smem + PICK);
+  R* pick_weight = (R*)(smem + PICK_WEIGHT);
   i64* table = a.table;
   const i64 jobs = table[0];
   const i64 max_sweeps = table[1];
@@ -215,19 +217,31 @@ __device__ void small_svd(const SmallArgs<T>& a) {
 
   // Complete the null columns in increasing order. The accepted columns
   // are the non-null ones and the null ones already completed. P holds the
-  // second pass's coefficients (the phases are formed only afterwards).
+  // second pass's coefficients (the phases are formed only afterwards). The
+  // row weights rho_i = sum over accepted columns of |u[i]|^2 are kept in
+  // the last null column, free until its own completion, which reads them
+  // before it writes there; each completion adds its |x_i|^2.
+  int last = -1;
+  for (int j = 0; j < k; ++j)
+    if (nulls[j]) last = j;
+  R* rho = last >= 0 ? (R*)(W + last * ld) : nullptr;
+  if (last >= 0) {
+    for (int i = t; i < L; i += THREADS) {
+      R weight = 0;
+      for (int acc = 0; acc < k; ++acc)
+        if (!nulls[acc]) weight += abs2(W[i + acc * ld]);
+      rho[i] = weight;
+    }
+    __syncthreads();
+  }
   for (int j = 0; j < k; ++j) {
     if (!nulls[j]) continue;
     // The row the accepted columns weigh least, the first on ties: its unit
-    // vector has the largest residual, at least (L - r)/L.
+    // vector has the largest residual, 1 - rho >= (L - r)/L.
     R best = 0;
     int best_row = L;
     for (int i = t; i < L; i += THREADS) {
-      R weight = 0;
-      for (int acc = 0; acc < k; ++acc) {
-        if (nulls[acc] && acc >= j) continue;
-        weight += abs2(W[i + acc * ld]);
-      }
+      const R weight = rho[i];
       if (best_row == L || lighter(weight, i, best, best_row)) { best = weight; best_row = i; }
     }
     for (int s = 16; s > 0; s >>= 1) {
@@ -243,9 +257,15 @@ __device__ void small_svd(const SmallArgs<T>& a) {
       for (int v = 1; v < WARPS; ++v)
         if (rows[v] < L && (pr == L || lighter(weights[v], rows[v], pw, pr))) { pw = weights[v]; pr = rows[v]; }
       *pick = pr;
+      *pick_weight = pw;
     }
     __syncthreads();
     const int row = *pick;
+    // Twice is enough (Parlett-Kahan): when the first pass keeps at least
+    // half of e_row's squared norm (1 - rho >= 1/2), its loss of
+    // orthogonality is O(eps), and a second pass changes nothing that
+    // matters; below that it runs.
+    const bool second = *pick_weight > (R)0.5;
     T* x = W + j * ld;
     // First pass: x = e_row - sum_acc conj(u_acc[row]) u_acc.
     for (int i = t; i < L; i += THREADS) {
@@ -257,27 +277,35 @@ __device__ void small_svd(const SmallArgs<T>& a) {
       x[i] = xi;
     }
     __syncthreads();
-    // Second pass: x -= sum_acc (u_acc^H x) u_acc.
-    for (int acc = warp; acc < k; acc += WARPS) {
-      if (nulls[acc] && acc >= j) continue;
-      T d = zero;
-      for (int i = lane; i < L; i += 32) d = add(d, mul(cj(W[i + acc * ld]), x[i]));
-      d = warp_sum(d);
-      if (lane == 0) P[acc] = d;
-    }
-    __syncthreads();
     R norm2 = 0;
-    for (int i = t; i < L; i += THREADS) {
-      T xi = x[i];
-      for (int acc = 0; acc < k; ++acc) {
+    if (second) {
+      // Second pass: x -= sum_acc (u_acc^H x) u_acc.
+      for (int acc = warp; acc < k; acc += WARPS) {
         if (nulls[acc] && acc >= j) continue;
-        xi = sub(xi, mul(P[acc], W[i + acc * ld]));
+        T d = zero;
+        for (int i = lane; i < L; i += 32) d = add(d, mul(cj(W[i + acc * ld]), x[i]));
+        d = warp_sum(d);
+        if (lane == 0) P[acc] = d;
       }
-      x[i] = xi;
-      norm2 += abs2(xi);
+      __syncthreads();
+      for (int i = t; i < L; i += THREADS) {
+        T xi = x[i];
+        for (int acc = 0; acc < k; ++acc) {
+          if (nulls[acc] && acc >= j) continue;
+          xi = sub(xi, mul(P[acc], W[i + acc * ld]));
+        }
+        x[i] = xi;
+        norm2 += abs2(xi);
+      }
+    } else {
+      for (int i = t; i < L; i += THREADS) norm2 += abs2(x[i]);
     }
     const R inv = 1 / root(block_sum(norm2, red));
-    for (int i = t; i < L; i += THREADS) x[i] = scal(x[i], inv);
+    for (int i = t; i < L; i += THREADS) {
+      const T xi = scal(x[i], inv);
+      x[i] = xi;
+      if (j != last) rho[i] += abs2(xi);
+    }
     __syncthreads();
   }
 

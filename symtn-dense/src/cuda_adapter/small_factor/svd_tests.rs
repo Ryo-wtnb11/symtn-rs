@@ -93,6 +93,21 @@ fn with_singular_values(m: usize, n: usize, values: &[f64]) -> Block {
     Block::new(m, n, a)
 }
 
+/// A rank-`rank` `m×n` block: the product of `m×rank` and `rank×n` random
+/// factors.
+fn low_rank(m: usize, n: usize, rank: usize, seed: u64) -> Block {
+    let (left, right) = (random(m, rank, 1.0, seed), random(rank, n, 1.0, seed + 1));
+    let data = (0..m * n)
+        .map(|index| {
+            let (i, j) = (index % m, index / m);
+            (0..rank)
+                .map(|t| left.data[i + m * t] * right.data[t + rank * j])
+                .sum()
+        })
+        .collect();
+    Block::new(m, n, data)
+}
+
 /// Per block, `U` (`m×k`), the singular values from the diagonal of `s` and
 /// `Vh` (`k×n`), widened; and the status words.
 type Factors = (Vec<Complex64>, Vec<f64>, Vec<Complex64>);
@@ -366,8 +381,9 @@ fn hand_computed<D: Lane>(ctx: &mut CudaDenseContext) {
 }
 
 /// Random tall, wide and square, scaled, graded, degenerate, clustered,
-/// rank-deficient, nearly parallel, odd, long and at-the-cap blocks in one
-/// ragged launch.
+/// rank-deficient (tall, square, wide, and zero), nearly parallel, odd, long
+/// and at-the-cap blocks in one ragged launch; `assert_svd` pins U's and
+/// Vh's orthonormality at every rank.
 fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
     let single = epsilon::<D>() > 1e-10;
     let (tiny, huge) = if single {
@@ -394,19 +410,17 @@ fn every_class<D: Lane>(ctx: &mut CudaDenseContext) {
         with_singular_values(7, 5, &[2.0, 2.0, 5.0, 2.0, 1.0]),
         // Clustered.
         with_singular_values(5, 4, &[1.0, 1.0 + 1e-10, 1.0 + 2e-10, 3.0]),
-        // Rank 2 of 5: a product of 6×2 and 2×5 factors.
-        {
-            let (left, right) = (random(6, 2, 1.0, 10), random(2, 5, 1.0, 11));
-            let data = (0..30)
-                .map(|index| {
-                    let (i, j) = (index % 6, index / 6);
-                    (0..2)
-                        .map(|r| left.data[i + 6 * r] * right.data[r + 2 * j])
-                        .sum()
-                })
-                .collect();
-            Block::new(6, 5, data)
-        },
+        // Rank-deficient, every completion path: tall with few null columns
+        // (one CGS pass), square with one null column among 15 accepted (a
+        // random 16-vector's largest entry squared is far below 1/2, so the
+        // least-weight row keeps less than half its norm and the second
+        // pass runs), wide, and tall with many null columns.
+        low_rank(6, 5, 2, 10),
+        low_rank(16, 16, 15, 40),
+        low_rank(3, 7, 2, 42),
+        low_rank(40, 12, 3, 44),
+        Block::new(2, 5, vec![Complex64::new(0.0, 0.0); 10]),
+        Block::new(4, 4, vec![Complex64::new(0.0, 0.0); 16]),
         // Duplicated and exactly zero columns.
         {
             let mut block = random(5, 4, 1.0, 12);

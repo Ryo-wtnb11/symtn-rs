@@ -690,9 +690,11 @@ pub struct CudaSmallFactorCosts {
     pub rect_column_ns: f64,
     /// SVD only: once per call with a per-block route, the price of its
     /// largest per-block block beyond the per-block price,
-    /// `first_column_ns·k + first_flop_ns·L·k²`. A lone per-block solve was
-    /// measured 20–30 % above the following ones of the same call at
-    /// `k ≥ 48`, which the kernel route does not show.
+    /// `first_column_ns·k + first_flop_ns·L·k²`. It prices a measurement
+    /// state, not work: an nsys trace shows every block of a call costs the
+    /// same, and that short measured calls run at the GPU's starting clock,
+    /// 20–30 % slower than the ramped clock of longer ones
+    /// (`reviews/small-batched-factor` design.md §10.15).
     pub first_column_ns: f64,
     pub first_flop_ns: f64,
 }
@@ -872,8 +874,10 @@ impl CudaSmallFactorCosts {
 
     /// SVD prices for an sm_80 device, one entry per payload dtype in the
     /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
-    /// `reviews/small-batched-factor/s1/fit_svd.py`, the cuSOLVER rows of sweep
-    /// `s1/qg1-fit` and the kernel rows of `s1/qg1-fit-r2`) from
+    /// `reviews/small-batched-factor/s1/fit_svd.py`: the cuSOLVER rows of sweep
+    /// `s1/qg1-fit`, the kernel rows of `s1/qg1-fit-r2`, and both routes of
+    /// the rows near the crossover from `s1/qg1-fit-r3`, measured back to
+    /// back) from
     /// warm calls of `J` equal blocks forced onto each route: square `k` from
     /// 2 to the cap, 2:1 and 4:1 tall and wide, `k ∈ {4, 8}` with the long
     /// side up to the cap, `J ∈ {1, 8, 64, 512}`, random, graded and
@@ -888,31 +892,39 @@ impl CudaSmallFactorCosts {
     /// what the rule controls: for every swept `(J, shape)`, the chosen
     /// route's geometric-mean time over the random, graded and
     /// rank-deficient inputs is within 1.05 of the better route's (worst
-    /// 1.04, on minimum times; 1.035 on medians). Other device classes use
-    /// these constants until they are measured.
+    /// 1.049, on minimum times; 1.046 on medians).
+    ///
+    /// For a single input the kernel can be the slower route where it is
+    /// chosen: one-sided Jacobi needs 1.5–1.8× the sweeps on a graded
+    /// spectrum (the same in every dtype), and f32's crossover lies
+    /// nearest. The worst measured case is f32, a lone graded 48×192
+    /// block at 1.279× cuSOLVER's time (1.276× on medians, both routes in
+    /// one run); f64 1.168× (a lone rank-deficient 96×48 block), c32 and
+    /// c64 none. Other device classes use these constants until they are
+    /// measured.
     pub const SM80_SVD: [Self; 4] = [
         Self::sm80_svd(
-            [40_153.6, 368.8, 533.0, 1_196.9, 40.69, 125.3],
+            [40_654.4, 370.1, 532.5, 1_173.5, 42.85, 118.9],
             3,
-            [332_891.8, 23_028.1, 2.7803e-1, 11_233.5, 2_792.3, 8.6598e-2],
+            [332_862.4, 23_014.5, 2.7763e-1, 11_260.2, 2_829.3, 8.6513e-2],
             [0.435, 1.472],
         ),
         Self::sm80_svd(
-            [43_644.1, 306.4, 628.8, 1_383.6, 80.10, 112.8],
+            [42_564.7, 306.9, 635.1, 1_373.4, 79.33, 115.6],
             2,
-            [321_212.7, 38_920.1, 4.1549e-1, 9_620.4, 5_272.0, 3.4627e-1],
+            [321_251.6, 39_013.7, 4.1906e-1, 9_480.7, 5_012.7, 3.4479e-1],
             [0.187, 1.821],
         ),
         Self::sm80_svd(
-            [45_402.8, 372.2, 649.2, 1_022.5, 109.15, 262.4],
+            [45_386.5, 372.3, 656.5, 1_013.9, 109.89, 259.8],
             3,
-            [391_870.8, 40_141.6, 3.1473e-1, 11_676.7, 4_736.8, 5.8684e-1],
+            [391_878.2, 40_144.5, 3.1504e-1, 11_670.2, 4_733.6, 5.8572e-1],
             [0.357, 1.593],
         ),
         Self::sm80_svd(
-            [81_312.0, 319.5, 321.6, 1_605.9, 202.29, 151.5],
+            [56_295.7, 317.8, 388.4, 1_594.2, 182.55, 224.9],
             2,
-            [353_048.8, 79_356.6, 1.5409e-1, 14_115.6, 20_448.1, 0.0],
+            [348_781.2, 80_750.5, 0.0, 14_203.9, 14_459.9, 0.0],
             [0.188, 1.859],
         ),
     ];
