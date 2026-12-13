@@ -968,8 +968,8 @@ fn the_route_decision_sees_which_blocks_the_kernel_cannot_recouple() {
     // What: a block whose trees share no radix the kernel can walk is
     // buffered whatever the price, and the decision is told so (its stage
     // term is then paid), while a block the kernel can recouple is not
-    // marked; a block decided buffered is buffered and the forced one is
-    // buffered even when the decision says direct.
+    // marked; the forced one is buffered even when the decision says
+    // direct.
     let rank = RECOUPLE_MAX_RANK + 1;
     // One rank for every block: the small one pads with extent-1 axes.
     let small: Vec<usize> = [2, 3]

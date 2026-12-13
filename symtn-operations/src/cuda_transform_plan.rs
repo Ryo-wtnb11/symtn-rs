@@ -229,6 +229,11 @@ pub(crate) fn compile_device_plan<C: Copy>(
         radices.push(common_radix(task, trees, dst_count, element_count)?);
     }
     let forced: Vec<bool> = radices.iter().map(Option::is_none).collect();
+    // Known limit: the flag reads only the leading axis's stride, not its
+    // extent, so a contiguous leading axis shorter than a warp still counts
+    // as coalesced. The fit tooling records that extent per block (`d0` in
+    // `reviews/symtn-2683/fit.py`'s layout log) should a short-axis price be
+    // needed; the strided price is fitted without it.
     let contiguous: Vec<bool> = shapes
         .iter()
         .zip(&radices)

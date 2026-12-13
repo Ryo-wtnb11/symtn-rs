@@ -290,12 +290,15 @@ impl CudaRecoupleCosts {
     /// permutes and the contraction stages. The buffered prices: least
     /// squares on vendor minus direct of every row (the call's other work
     /// cancels), with `block_ns` bounded below by minus the vendor launch.
-    /// On every fit row and contraction stage the rule's route is within
-    /// 1.02× of the fastest forced route and on every hold-out (SU(2)
+    /// The rule's route, measured under these constants
+    /// (`reviews/symtn-2683/qg1-confirm/judge.txt`), is within 1.03× of the
+    /// fastest forced route on every fit call, 1.04× on every contraction
+    /// output stage and 1.08× on every source stage (the worst SU(3)
+    /// 0-0-0-24 in c64), and within 1.02× on every hold-out (SU(2)
     /// 4-4-4-4-4-4-4-4, 8-8-8-8, 24-24 and 0-12-0-12, SU(3) 2-2-2-2,
-    /// 3-3-3-3-3-3-3, 24-0-0-24 and 0-12-12, permute and contract) within
-    /// 1.00× where it buffers everything or nothing; its mixed decisions are
-    /// measured under these constants in the confirmation pass.
+    /// 3-3-3-3-3-3-3, 24-0-0-24 and 0-12-12, permute and contract). The
+    /// SU(3) 24-0-0-24 contraction on the rule's route takes 0.88–0.95 of
+    /// its time with every block buffered.
     ///
     /// Other device classes use these constants until they are measured: the
     /// choice affects only speed and the order of the recoupled sum.
@@ -359,12 +362,17 @@ impl CudaRecoupleCosts {
     /// as a test's free vendor GEMMs, must not make buffering cheaper than
     /// its traffic.
     fn buffered_ns(&self, gemm: &CudaGroupedGemmCosts, [rows, cols, n]: [usize; 3]) -> f64 {
+        let launch = gemm.individual_launch_ns;
+        if !launch.is_finite() {
+            // A model that never runs a job alone: buffering is not an option.
+            return f64::INFINITY;
+        }
+        let vendor = gemm.individual_ns([n, cols, rows]) - launch;
         let (rows, cols, n) = (rows as f64, cols as f64, n as f64);
-        (self.block_ns + gemm.individual_launch_ns).max(0.0)
+        (self.block_ns + launch).max(0.0)
             + (cols + 2.0 * rows) * n * self.tau_move_ns
             + n * self.tau_row_ns
-            + gemm.per_k_ns * cols
-            + gemm.mac_ns * n * cols * rows
+            + vendor
     }
 
     /// For the `[rows, cols, n]` Multi blocks of one transform, whether each

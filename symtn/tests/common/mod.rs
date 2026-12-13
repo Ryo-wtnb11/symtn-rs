@@ -414,7 +414,8 @@ pub fn recoupling_routes(
 
 /// Checks the route a [`recoupling_routes`] run took from its GEMM
 /// submissions `gemms`: none on the device's prices (the suites' blocks are
-/// far below one GEMM's price) or in the kernel, some on the all-buffered
+/// far below one vendor GEMM's price on the device's GEMM model) or in the
+/// kernel, some on the all-buffered
 /// route, and on the mixed route some but fewer than the all-buffered run of
 /// the same calls submitted (`all_buffered`, from the routes' fixed order).
 #[cfg(feature = "cuda")]
@@ -432,19 +433,17 @@ pub fn assert_recoupling_route(what: &str, route: &str, gemms: u64, all_buffered
     }
 }
 
-/// A CUDA engine on device 0 whose structures price recoupling with `costs`
-/// (`None`: the device's own), its vendor GEMMs priced free.
+/// A CUDA engine on device 0 whose structures price recoupling with `costs`:
+/// the device's own recoupling and GEMM prices for `None`, else `costs`
+/// with free vendor GEMMs, so the thresholds of [`recoupling_routes`] are
+/// exact.
 #[cfg(feature = "cuda")]
 pub fn routed_cuda_engine(
     costs: Option<symtn_dense::cost::CudaRecoupleCosts>,
 ) -> symtn::typed::CudaEngine {
     let mut engine = cuda_engine();
+    let gemm = costs.map(|_| symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL);
     symtn_operations::set_cuda_recouple_costs(&mut engine, costs);
-    // Free vendor GEMMs: the route thresholds of `recoupling_routes` are
-    // exact.
-    symtn_operations::set_cuda_grouped_gemm_costs(
-        &mut engine,
-        Some(symtn_dense::cost::CudaGroupedGemmCosts::ALL_INDIVIDUAL),
-    );
+    symtn_operations::set_cuda_grouped_gemm_costs(&mut engine, gemm);
     engine
 }
