@@ -12,6 +12,7 @@ pub use symtn::expert::BlockView
 pub use symtn::expert::DenseBackend
 pub use symtn::expert::DenseDType
 pub use symtn::expert::DenseError
+pub use symtn::expert::Device
 pub use symtn::expert::HostReadableStorage
 pub use symtn::expert::Placement
 pub use symtn::expert::SectorLeg
@@ -767,7 +768,7 @@ pub fn symtn::typed::TensorMap<R, D, S>::transpose(&self, &mut impl symtn::typed
 pub fn symtn::typed::TensorMap<R, D, S>::transpose_into(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], &[usize], symtn::typed::Dest<'_, Self, D>) -> core::result::Result<(), symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorTwistDispatch<R, D>, D: symtn::typed::TensorScalar, S: symtn::typed::TwistExec<R, D>
 pub fn symtn::typed::TensorMap<R, D, S>::twist(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[usize], symtn::typed::Direction) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
-impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn_core::storage::TensorStorage<D>
+impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, S: symtn::typed::StackExec<D>
 pub fn symtn::typed::TensorMap<R, D, S>::structure_signature(&self) -> symtn::typed::StructureSignature
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::HostReadableStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::dense_data(&self) -> core::result::Result<&[D], symtn::typed::Error>
@@ -982,7 +983,7 @@ pub fn alloc::vec::Vec<D>::place_tensor<R>(&mut tenferro_cpu::engine::CpuEngine,
 pub trait symtn::typed::PreparedExec<R, D>: symtn::typed::TypedStorage<R, D>
 pub type symtn::typed::PreparedExec::MembersLease<'e>
 pub fn symtn::typed::PreparedExec::contract_members(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractPlan<R, D, Self>, &mut symtn::typed::ContractWorkspace<R, D, Self>, &mut Self::MembersLease, &mut Self, (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), usize, D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn::typed::Error>
-pub fn symtn::typed::PreparedExec::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<Self::MembersLease, symtn::typed::Error>
+pub fn symtn::typed::PreparedExec::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &Self, &mut symtn::typed::ContractWorkspace<R, D, Self>) -> core::result::Result<Self::MembersLease, symtn::typed::Error>
 pub fn symtn::typed::PreparedExec::owns_output(symtn::typed::storage::sealed::ExecToken, &Self::MembersLease, &Self) -> bool
 pub fn symtn::typed::PreparedExec::retained_payload_bytes(symtn::typed::storage::sealed::ExecToken, &Self, usize) -> usize
 pub fn symtn::typed::PreparedExec::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D, Self>) -> usize
@@ -990,7 +991,7 @@ pub fn symtn::typed::PreparedExec::zeroed_members(symtn::typed::storage::sealed:
 impl<R, D: symtn::typed::TensorScalar> symtn::typed::PreparedExec<R, D> for alloc::vec::Vec<D>
 pub type alloc::vec::Vec<D>::MembersLease<'e> = &'e mut dyn tenferro_tensor::backend::Engine
 pub fn alloc::vec::Vec<D>::contract_members(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractPlan<R, D>, &mut symtn::typed::ContractWorkspace<R, D>, &mut &mut dyn tenferro_tensor::backend::Engine, &mut Self, (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), (&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &Self), usize, D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn::typed::Error>
-pub fn alloc::vec::Vec<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &mut symtn::typed::ContractWorkspace<R, D>) -> core::result::Result<&'e mut dyn tenferro_tensor::backend::Engine, symtn::typed::Error>
+pub fn alloc::vec::Vec<D>::lease_members<'e>(symtn::typed::storage::sealed::ExecToken, &'e mut symtn::typed::Engines<'_>, &Self, &mut symtn::typed::ContractWorkspace<R, D>) -> core::result::Result<&'e mut dyn tenferro_tensor::backend::Engine, symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::owns_output(symtn::typed::storage::sealed::ExecToken, &&mut dyn tenferro_tensor::backend::Engine, &Self) -> bool
 pub fn alloc::vec::Vec<D>::retained_payload_bytes(symtn::typed::storage::sealed::ExecToken, &Self, usize) -> usize
 pub fn alloc::vec::Vec<D>::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D>) -> usize

@@ -25,7 +25,7 @@ where
             .dst_structure()
             .required_len()
             .map_err(Error::from)?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace", &[&src.0])?;
         // The accumulating replay starts from these zeros.
@@ -58,7 +58,7 @@ where
         beta: D,
     ) -> Result<(), TransformExecError> {
         let src = cuda_trace_source(source, compact)?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace_into", &[&src.0, &destination.0])?;
         symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
@@ -108,9 +108,10 @@ where
     fn lease_members<'e>(
         _: ExecToken,
         engines: &'e mut Engines<'_>,
+        operand: &Self,
         workspace: &mut ContractWorkspace<R, D, Self>,
     ) -> Result<CudaMembersLease<'e>, Error> {
-        let lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines)) {
+        let lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines, operand)) {
             Ok(lease) => lease,
             Err(error) => {
                 workspace.drop_device_state(None);
@@ -208,7 +209,7 @@ where
             rhs: rhs_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
         let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract", &[&lhs.0, &rhs.0])?;
         let mut dst = CudaStorage::zeros(cuda, destination_len).map_err(Error::from)?;
@@ -252,7 +253,7 @@ where
             rhs: rhs_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
         let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract_into", &[&lhs.0, &rhs.0, &destination.0])?;
         symtn_tensors::execute_storage_contract_resolution_on_cuda(

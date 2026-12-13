@@ -22,7 +22,7 @@ pub(super) mod sealed {
         fn resolve<'e>(
             engines: &'e mut crate::typed::Engines<'_>,
         ) -> &'e mut dyn symtn_dense::Engine {
-            engines.slot()
+            engines.host()
         }
     }
 

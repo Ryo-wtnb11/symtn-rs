@@ -16,6 +16,9 @@ use super::*;
 /// | `CudaStorage<D>`  | `CudaEngine` | `CudaStorage<D>`  | none (a stack: one device copy); the engine must own it |
 /// | `CudaStorage<D>`  | `CpuEngine`  | `Vec<D>`          | one download by the owning runtime    |
 ///
+/// The per-block pairs of a `HeteroEngine` (`By`, and `Mixed<D>` storage)
+/// are listed on their impls.
+///
 /// Why one impl per (stored storage, engine) pair rather than a destination
 /// storage associated with the engine alone: the move depends on both ends,
 /// and an engine that places each block separately later maps to its own

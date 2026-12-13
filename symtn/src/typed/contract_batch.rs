@@ -376,7 +376,7 @@ where
     ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engines, workspace) {
+        let mut lease = match S::lease_members(EXEC, engines, &lhs.storage, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };
@@ -457,7 +457,7 @@ where
         let (dst, alpha, beta) = dst.into_parts();
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engines, workspace) {
+        let mut lease = match S::lease_members(EXEC, engines, &lhs.storage, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };

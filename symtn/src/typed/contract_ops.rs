@@ -1215,10 +1215,12 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// drops the workspace's device state (outputs, spare, member scratch and
     /// templates) of any other engine, so no later error of this call keeps
     /// it. An engine of the wrong kind is refused here, before any output is
-    /// allocated; it owns none of that state either.
+    /// allocated; it owns none of that state either. The engine is the one of
+    /// the set that runs `operand`, the left stack's payload.
     fn lease_members<'e>(
         _: ExecToken,
         engines: &'e mut Engines<'_>,
+        operand: &Self,
         workspace: &mut ContractWorkspace<R, D, Self>,
     ) -> Result<Self::MembersLease<'e>, Error>;
 
@@ -1268,6 +1270,7 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
     fn lease_members<'e>(
         _: ExecToken,
         engines: &'e mut Engines<'_>,
+        _: &Self,
         _: &mut ContractWorkspace<R, D>,
     ) -> Result<&'e mut dyn Engine, Error> {
         Ok(host_engine(engines))

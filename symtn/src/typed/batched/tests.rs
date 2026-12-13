@@ -3,10 +3,11 @@ use std::hash::{Hash, Hasher};
 
 use std::sync::Arc;
 
-use symtn_core::{Placement, RuleIdentity, TensorStorage, U1FusionRule, U1Irrep};
+use symtn_core::{Placement, RuleIdentity, U1FusionRule, U1Irrep};
 
 use super::super::Runtime;
-use super::super::{owned_repr, GradedSpace, TensorMap, TypedTensorBody};
+use super::super::{GradedSpace, TensorMap};
+use super::StructureSignature;
 
 #[test]
 fn spectra_publication_failure_does_not_publish_factors() {
@@ -93,21 +94,6 @@ fn compose_failure_after_the_output_is_taken_keeps_it_unobservable() {
     assert!(workspace.take_output().is_some());
 }
 
-struct PlacedStorage {
-    len: usize,
-    placement: Placement,
-}
-
-impl TensorStorage<f64> for PlacedStorage {
-    fn len(&self) -> usize {
-        self.len
-    }
-
-    fn placement(&self) -> Placement {
-        self.placement
-    }
-}
-
 fn hash_of<T: Hash>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
@@ -131,26 +117,18 @@ fn placement_alone_separates_signatures() {
     )
     .unwrap();
     let host = TensorMap::<_, f64>::zeros(engine, &runtime, [&leg, &leg], [&leg]).unwrap();
-    let placed = |placement| TensorMap::<_, f64, PlacedStorage> {
-        runtime: runtime.clone(),
-        repr: owned_repr(TypedTensorBody::dense(
-            host.logical_space().clone(),
-            PlacedStorage {
-                len: host.dense_data().unwrap().len(),
-                placement,
-            },
-        )),
-    };
+    let placed =
+        |placement| StructureSignature::of_space(host.logical_space(), placement, &runtime);
     let host_signature = host.structure_signature();
-    let cuda0 = placed(Placement::Cuda(0)).structure_signature();
-    let cuda1 = placed(Placement::Cuda(1)).structure_signature();
-    let host_again = placed(Placement::Host).structure_signature();
+    let cuda0 = placed(Placement::Cuda(0));
+    let cuda1 = placed(Placement::Cuda(1));
+    let host_again = placed(Placement::Host);
 
     assert!(host_signature != cuda0);
     assert!(cuda0 != cuda1);
     assert!(host_signature == host_again);
     assert_eq!(hash_of(&host_signature), hash_of(&host_again));
-    assert!(cuda0 == placed(Placement::Cuda(0)).structure_signature());
+    assert!(cuda0 == placed(Placement::Cuda(0)));
 }
 
 #[test]

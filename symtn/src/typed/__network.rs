@@ -41,7 +41,6 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
 ) -> Result<usize, Error> {
-    let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
     let payloads: Vec<&CudaDenseStorage> = tensors
         .iter()
         .filter_map(|tensor| match tensor.storage_body().data.as_ref() {
@@ -49,6 +48,8 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
             TypedData::Diagonal(_) => None,
         })
         .collect();
+    let ordinal = payloads.first().map(|payload| payload.device());
+    let lease = crate::runtime::cuda_call(engines.cuda(ordinal))?;
     ensure_cuda_owns(&lease, "network", &payloads)?;
     Ok(lease.device())
 }

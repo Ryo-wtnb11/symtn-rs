@@ -499,6 +499,10 @@ pub(crate) use storage::{admit_host_engine, host_engine, resolve_engine, with_co
 mod cuda_storage;
 #[cfg(feature = "cuda")]
 pub(crate) use cuda_storage::cuda_engine;
+#[cfg(feature = "cuda")]
+mod hetero;
+#[cfg(feature = "cuda")]
+pub use hetero::{BlockShape, By, FactorKind, HeteroEngine, Mixed, Residency, Work};
 mod transform_ops;
 mod twist_flip;
 use transform_ops::{

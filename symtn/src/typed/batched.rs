@@ -177,12 +177,17 @@ impl std::fmt::Debug for StructureSignature {
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
-    S: TensorStorage<D>,
+    S: StackExec<D>,
 {
     /// The [`StructureSignature`] of this tensor's logical structure.
     ///
     /// Builds no new structure: it clones the shared hom-space and block
     /// structure handles and a weak Runtime handle.
+    ///
+    /// Why bounded on [`StackExec`]: a signature keys stacking and prepared
+    /// plans, which only stackable storages have; a `Mixed` payload's
+    /// per-block residency is not part of the signature, so two of them
+    /// differing only there would compare equal.
     pub fn structure_signature(&self) -> StructureSignature {
         StructureSignature::of_space(self.logical_space(), self.placement(), &self.runtime)
     }
@@ -757,7 +762,8 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
         members: &[usize],
         _len: usize,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease =
+            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
         let storage =
             stack
                 .storage
@@ -795,7 +801,8 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
             )
             .map_err(Error::from)?
         };
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
+        let mut lease =
+            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
         let storage = stack
             .storage
             .gather_member_elements(&mut lease, stack.member_len, stack.members, elements)

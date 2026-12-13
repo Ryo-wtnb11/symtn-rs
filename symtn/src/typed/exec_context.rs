@@ -20,26 +20,107 @@ pub trait ExecContext {
 /// An operation carries the whole set through its typed body and picks the
 /// engine for a payload only where it admits that payload's storage, so the
 /// order in which an operation reports its errors does not depend on the set.
-/// A single engine fills the set's one slot.
+/// A single engine fills one slot that serves every storage; a
+/// `HeteroEngine` fills a CPU slot and one slot per CUDA ordinal.
 pub struct Engines<'a> {
-    engine: &'a mut dyn Engine,
+    slots: Slots<'a>,
+}
+
+enum Slots<'a> {
+    Single(&'a mut dyn Engine),
+    #[cfg(feature = "cuda")]
+    Hetero {
+        cpu: &'a mut dyn Engine,
+        cuda: &'a mut [symtn_dense::CudaEngine],
+        ordinals: &'a [usize],
+    },
 }
 
 impl<'a> Engines<'a> {
     pub(crate) fn single(engine: &'a mut dyn Engine) -> Self {
-        Self { engine }
+        Self {
+            slots: Slots::Single(engine),
+        }
     }
 
-    /// The slot that runs every storage while the set holds one engine.
-    /// Callers reach it only through `Sealed::resolve`.
-    pub(crate) fn slot(&mut self) -> &mut dyn Engine {
-        &mut *self.engine
+    /// `cuda[i]` runs ordinal `ordinals[i]`.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn hetero(
+        cpu: &'a mut dyn Engine,
+        cuda: &'a mut [symtn_dense::CudaEngine],
+        ordinals: &'a [usize],
+    ) -> Self {
+        Self {
+            slots: Slots::Hetero {
+                cpu,
+                cuda,
+                ordinals,
+            },
+        }
+    }
+
+    /// The slot that runs Host payloads. Callers reach it only through
+    /// `Sealed::resolve`.
+    pub(crate) fn host(&mut self) -> &mut dyn Engine {
+        match &mut self.slots {
+            Slots::Single(engine) => &mut **engine,
+            #[cfg(feature = "cuda")]
+            Slots::Hetero { cpu, .. } => &mut **cpu,
+        }
+    }
+
+    /// The slot that runs CUDA payloads on `ordinal` (any CUDA slot for
+    /// `None`).
+    ///
+    /// Why a missing slot still yields an engine rather than an error: the
+    /// refusal belongs to the admission point that receives it, so an
+    /// operation reports its structural errors first, exactly as when the
+    /// caller passes the wrong single engine. Another ordinal's CUDA engine
+    /// is refused by the ownership check (`PlacementMismatch`), and the CPU
+    /// slot, when no CUDA slot exists, by `cuda_call`.
+    #[cfg(feature = "cuda")]
+    pub(crate) fn cuda(&mut self, ordinal: Option<usize>) -> &mut dyn Engine {
+        match &mut self.slots {
+            Slots::Single(engine) => &mut **engine,
+            Slots::Hetero {
+                cpu,
+                cuda,
+                ordinals,
+            } => match cuda.get_mut(cuda_slot(ordinals, ordinal)) {
+                Some(engine) => engine,
+                None => &mut **cpu,
+            },
+        }
     }
 }
 
+/// The CUDA slot for `ordinal`: its own when the set holds one, else the
+/// first (whose engine the ownership check then refuses).
+#[cfg(feature = "cuda")]
+fn cuda_slot(ordinals: &[usize], ordinal: Option<usize>) -> usize {
+    ordinal
+        .and_then(|ordinal| ordinals.iter().position(|&o| o == ordinal))
+        .unwrap_or(0)
+}
+
+/// Reborrows every slot, so an operation that re-enters a public operation
+/// with its set keeps the CUDA slots.
 impl ExecContext for Engines<'_> {
     fn engines(&mut self) -> Engines<'_> {
-        Engines::single(&mut *self.engine)
+        let slots = match &mut self.slots {
+            Slots::Single(engine) => Slots::Single(&mut **engine),
+            #[cfg(feature = "cuda")]
+            Slots::Hetero {
+                cpu,
+                cuda,
+                ordinals,
+            } => Slots::Hetero {
+                cpu: &mut **cpu,
+                cuda,
+                ordinals,
+            },
+        };
+        Engines { slots }
     }
 }
 
@@ -69,3 +150,33 @@ erased_engine_context!(
     dyn Engine + Sync + '_,
     dyn Engine + Send + Sync + '_,
 );
+
+#[cfg(all(test, feature = "cuda"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reborrowed_hetero_set_keeps_every_slot() {
+        let mut cpu = symtn_dense::CpuEngine::serial();
+        let ordinals = [3, 5];
+        let mut engines = Engines::hetero(&mut cpu, &mut [], &ordinals);
+        let reborrowed = ExecContext::engines(&mut engines);
+        assert!(matches!(
+            reborrowed.slots,
+            Slots::Hetero {
+                ordinals: &[3, 5],
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_cuda_payload_resolves_to_the_slot_of_its_ordinal() {
+        let ordinals = [3, 5];
+        assert_eq!(cuda_slot(&ordinals, Some(5)), 1);
+        assert_eq!(cuda_slot(&ordinals, Some(3)), 0);
+        // No slot for the ordinal: the first, which the ownership check refuses.
+        assert_eq!(cuda_slot(&ordinals, Some(4)), 0);
+        assert_eq!(cuda_slot(&ordinals, None), 0);
+    }
+}

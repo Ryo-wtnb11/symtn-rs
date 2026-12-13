@@ -877,13 +877,14 @@ where
         // Factors retained for another engine are dropped first, before the
         // source check and any solver work, so no error of this call keeps
         // them (a non-CUDA engine owns none of them either).
-        let mut lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines)) {
-            Ok(lease) => lease,
-            Err(error) => {
-                *buffers = None;
-                return Err(error.into());
-            }
-        };
+        let mut lease =
+            match crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &source.storage)) {
+                Ok(lease) => lease,
+                Err(error) => {
+                    *buffers = None;
+                    return Err(error.into());
+                }
+            };
         let cuda = &mut *lease;
         let routes = &device.routes;
         if buffers.as_ref().is_some_and(|(d, v)| {

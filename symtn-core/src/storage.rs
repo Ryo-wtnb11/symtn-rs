@@ -5,11 +5,61 @@ pub(crate) type MultiplicityVec = SmallVec<[MultiplicityIndex; 8]>;
 /// Inline storage for `usize` metadata (dims, strides, indices, permutations).
 pub type DimVec = SmallVec<[usize; 8]>;
 
+/// Where a tensor's storage lives, as [`TensorStorage::placement`] reports it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Placement {
     Host,
     /// Storage resident on a CUDA device, identified by its ordinal.
     Cuda(usize),
+    /// Storage whose coupled-sector blocks live on more than one device; each
+    /// block's [`Device`] is in the storage's residency.
+    Mixed,
+}
+
+/// Where one coupled-sector block lives.
+///
+/// Why a type apart from [`Placement`]: a single block cannot be "mixed", so a
+/// per-block answer (a placement rule, a residency table) has no `Mixed`
+/// variant to return. The only conversion is the fallible
+/// `TryFrom<Placement>`, which rejects [`Placement::Mixed`] by returning it;
+/// there is no `From` or `Into` in either direction, so a per-block rule can
+/// never hand back a tensor-level placement:
+///
+/// ```
+/// use symtn_core::{Device, Placement};
+///
+/// assert_eq!(Device::try_from(Placement::Cuda(1)), Ok(Device::Cuda(1)));
+/// assert_eq!(Device::try_from(Placement::Mixed), Err(Placement::Mixed));
+/// ```
+///
+/// ```compile_fail
+/// use symtn_core::{Device, Placement};
+///
+/// let _ = Device::from(Placement::Host);
+/// ```
+///
+/// ```compile_fail
+/// use symtn_core::{Device, Placement};
+///
+/// let _: Placement = Device::Host.into();
+/// ```
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Device {
+    Host,
+    /// A CUDA device, identified by its ordinal.
+    Cuda(usize),
+}
+
+impl TryFrom<Placement> for Device {
+    type Error = Placement;
+
+    fn try_from(placement: Placement) -> Result<Self, Placement> {
+        match placement {
+            Placement::Host => Ok(Self::Host),
+            Placement::Cuda(ordinal) => Ok(Self::Cuda(ordinal)),
+            Placement::Mixed => Err(placement),
+        }
+    }
 }
 
 pub trait TensorStorage<T> {
