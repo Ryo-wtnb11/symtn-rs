@@ -407,6 +407,13 @@ jobs:
       - name: Run CUDA-feature doctests
         working-directory: symtn
         run: cargo test --locked -p symtn -p symtn-network --doc --no-default-features --features cuda,cpu-faer
+      - name: Build CUDA-feature docs with warnings denied
+        working-directory: symtn
+        run: |
+          cargo doc --locked --no-deps -p symtn-dense -p symtn-operations -p symtn --no-default-features --features cuda,cpu-faer
+          cargo doc --locked --no-deps -p symtn-dense -p symtn-operations -p symtn --no-default-features --features cuda,cpu-faer --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
 
   test-linux:
     name: cargo test (ubuntu-latest)
