@@ -872,7 +872,8 @@ impl CudaSmallFactorCosts {
 
     /// SVD prices for an sm_80 device, one entry per payload dtype in the
     /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
-    /// `reviews/small-batched-factor/s1/fit_svd.py`, sweep `s1/qg1-fit`) from
+    /// `reviews/small-batched-factor/s1/fit_svd.py`, the cuSOLVER rows of sweep
+    /// `s1/qg1-fit` and the kernel rows of `s1/qg1-fit-r2`) from
     /// warm calls of `J` equal blocks forced onto each route: square `k` from
     /// 2 to the cap, 2:1 and 4:1 tall and wide, `k ∈ {4, 8}` with the long
     /// side up to the cap, `J ∈ {1, 8, 64, 512}`, random, graded and
@@ -881,32 +882,36 @@ impl CudaSmallFactorCosts {
     /// non-square stage (`rect_column_ns`) and its once-per-call term
     /// (`first_column_ns`, `first_flop_ns`).
     ///
-    /// On every swept row the chosen route is within `max(1.05, s/s̄, s̄/s)`
-    /// of the faster measured one, `s/s̄` the row's measured sweeps over the
-    /// expected ones, except f64's lone 48×96 and 96×48 random blocks
-    /// (1.34 against 1.25). Other device classes use these constants until
-    /// they are measured.
+    /// On every swept row but three the chosen route is within
+    /// `max(1.05, s/s̄, s̄/s)` of the faster measured one, `s/s̄` the row's
+    /// measured sweeps over the expected ones. The three are lone blocks
+    /// within 1.15 of the faster route, where cuSOLVER `gesvdj`, itself a
+    /// Jacobi solver, costs 0.9–1.3× its own mean over the input classes,
+    /// which a route chosen without seeing the input cannot follow, or
+    /// where the minimum time is one fast outlier (c64 71×71: minimum
+    /// 8.47 ms, median 10.77 ms). Other device classes use these
+    /// constants until they are measured.
     pub const SM80_SVD: [Self; 4] = [
         Self::sm80_svd(
-            [41_198.1, 367.2, 462.9, 1_142.2, 46.47, 94.2],
+            [40_153.6, 368.8, 533.0, 1_196.9, 40.69, 125.3],
             3,
             [332_891.8, 23_028.1, 2.7803e-1, 11_233.5, 2_792.3, 8.6598e-2],
-            [0.168, 1.690],
+            [0.435, 1.472],
         ),
         Self::sm80_svd(
-            [44_612.8, 302.3, 573.9, 1_375.6, 75.29, 113.6],
+            [43_644.1, 306.4, 628.8, 1_383.6, 80.10, 112.8],
             2,
             [321_212.7, 38_920.1, 4.1549e-1, 9_620.4, 5_272.0, 3.4627e-1],
-            [0.0, 2.007],
+            [0.187, 1.821],
         ),
         Self::sm80_svd(
-            [47_986.4, 374.4, 476.4, 1_076.3, 125.33, 202.0],
+            [45_402.8, 372.2, 649.2, 1_022.5, 109.15, 262.4],
             3,
             [391_870.8, 40_141.6, 3.1473e-1, 11_676.7, 4_736.8, 5.8684e-1],
-            [0.356, 1.597],
+            [0.357, 1.593],
         ),
         Self::sm80_svd(
-            [82_012.0, 318.9, 290.2, 1_616.2, 207.18, 128.4],
+            [81_312.0, 319.5, 321.6, 1_605.9, 202.29, 151.5],
             2,
             [353_048.8, 79_356.6, 1.5409e-1, 14_115.6, 20_448.1, 0.0],
             [0.188, 1.859],
