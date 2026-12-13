@@ -242,10 +242,11 @@ pub fn item_time(place: Place<'_>, serial: Duration, width: usize) -> Duration {
 /// block whatever its tree counts (the vendor GEMM of a tall-skinny job runs
 /// at a rate per row its multiply-add term does not carry), `block_ns` the
 /// rest of a buffered block's own cost, and `stage_ns` what a stage pays once
-/// when it buffers anything (its scatter launch). `block_ns` may be negative
-/// down to minus the vendor launch: a stage submits its GEMMs back to back
-/// on one stream, each overlapping the previous one, which the GEMM model's
-/// launch term (measured on isolated calls) does not see. `vendor` is the vendor-GEMM price
+/// when it buffers anything (its scatter launch). `block_ns` may be negative:
+/// a stage submits its GEMMs back to back on one stream, each overlapping
+/// the previous one, which the GEMM model's launch term (measured on
+/// isolated calls) does not see. It is a credit on that launch, so the
+/// per-block price is `max(block_ns + launch, 0)`. `vendor` is the vendor-GEMM price
 /// of the engine's GEMM model ([`CudaGroupedGemmCosts`]: launch, `k` and
 /// multiply-add terms), the one the core step's split uses. Zero recoupling
 /// entries are multiplied, not skipped, so the work is `rows·cols`, not
@@ -352,11 +353,18 @@ impl CudaRecoupleCosts {
         (rows + cols) * n * self.tau_direct_traffic_ns + rows * cols * n * mac
     }
 
+    /// `block_ns` adjusts the vendor launch (it credits the overlap of back
+    /// to back submissions), so the two are added and floored at zero
+    /// together: a GEMM model whose launch is cheaper than the credit, such
+    /// as a test's free vendor GEMMs, must not make buffering cheaper than
+    /// its traffic.
     fn buffered_ns(&self, gemm: &CudaGroupedGemmCosts, [rows, cols, n]: [usize; 3]) -> f64 {
-        self.block_ns
-            + (cols as f64 + 2.0 * rows as f64) * n as f64 * self.tau_move_ns
-            + n as f64 * self.tau_row_ns
-            + gemm.individual_ns([n, cols, rows])
+        let (rows, cols, n) = (rows as f64, cols as f64, n as f64);
+        (self.block_ns + gemm.individual_launch_ns).max(0.0)
+            + (cols + 2.0 * rows) * n * self.tau_move_ns
+            + n * self.tau_row_ns
+            + gemm.per_k_ns * cols
+            + gemm.mac_ns * n * cols * rows
     }
 
     /// For the `[rows, cols, n]` Multi blocks of one transform, whether each
@@ -1337,6 +1345,31 @@ mod recouple_tests {
         let blocks = [[2, 2, 3]];
         assert_eq!(costs.buffered_blocks(&gemm, &blocks, &[], &[true]), [false]);
         assert_eq!(costs.buffered_blocks(&gemm, &blocks, &[], &[false]), [true]);
+    }
+
+    #[test]
+    fn a_launch_credit_never_prices_buffering_below_its_traffic() {
+        // What: the per-block term credits the vendor launch, so it is
+        // floored with it: under free vendor GEMMs (a test's route override)
+        // a negative credit leaves the block's traffic, never a negative
+        // price that buffers every small block.
+        let costs = CudaRecoupleCosts {
+            block_ns: -4_000.0,
+            ..PRICED
+        };
+        let free = CudaGroupedGemmCosts::ALL_INDIVIDUAL;
+        // 2 x 2 x 3: 12 ns in the kernel, 0 ns buffered: buffered.
+        assert!(alone(&costs, &free, [2, 2, 3]));
+        // With a 1 ns per-element move the block costs 18 ns buffered, more
+        // than the 12 ns kernel, whatever the credit.
+        let moved = CudaRecoupleCosts {
+            tau_move_ns: 1.0,
+            ..costs
+        };
+        assert!(!alone(&moved, &free, [2, 2, 3]));
+        // A real 10 us launch keeps the credit: 10000 - 4000 = 6000 ns.
+        let launch = CudaGroupedGemmCosts::new(f64::INFINITY, 0.0, 1, 10_000.0, 0.0, 0.0);
+        assert!(!alone(&costs, &launch, [2, 2, 3]), "6000 ns > 12 ns");
     }
 
     #[test]
