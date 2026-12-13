@@ -48,7 +48,9 @@ pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
 ///   upload. With `B > 1` the batched
 ///   solver may differ from the eager one in the last ULPs, so results are
 ///   deterministic for a fixed `B` but not bit-stable across `B`. At `B = 1`
-///   the solver, gauge and host code are the eager ones.
+///   each member agrees with device eager within `eigh_full`'s contract
+///   (eigenvalues and eigenvector projectors, to rounding): eager solves
+///   its small sectors with symtn's Jacobi kernel, this plan with cuSOLVER.
 /// - **Host**: after the whole batch is admitted, each member runs eager's
 ///   per-sector solver stage, gauge-fixed exactly as Host eager (the
 ///   largest-magnitude entry of each eigenvector real and positive), and is
