@@ -369,7 +369,7 @@ impl Network {
     /// The sliced half of [`PlannedNetwork::execute`] on dense Host payloads.
     pub(crate) fn execute_symmetric_sliced<R, D>(
         &self,
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D>],
         plan: &SymmetricSlicedPlan,
         measured_payload_ceiling: usize,
@@ -473,7 +473,7 @@ impl Network {
 
             let refs = owned.iter().collect::<Vec<_>>();
             let partial = planned
-                .execute_with_workspace_meter(engine, &refs, &mut workspace, Some(&mut meter))
+                .execute_with_workspace_meter(engines, &refs, &mut workspace, Some(&mut meter))
                 .map_err(map_metered_network_error)?;
             #[cfg(test)]
             crate::probe::hit(crate::probe::Event::SliceJobCompleted);
@@ -489,7 +489,7 @@ impl Network {
                 .map_err(map_payload_error::<FacadeError<R>>)?;
 
             __network::network_scatter_add_assign(
-                engine,
+                engines,
                 &mut accumulator,
                 &partial,
                 &scatter_ranges,

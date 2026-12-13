@@ -9,7 +9,7 @@ where
 {
     /// The one body of the exponential: a compact diagonal exponentiates its
     /// entries, everything else takes the dense route.
-    pub(super) fn factor_exp(&self, engine: &mut dyn Engine) -> Result<Self, FacadeError<R>> {
+    pub(super) fn factor_exp(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
         // TensorKit `exp!`: `domain == codomain` before anything else.
         symtn_matrixalgebra::seam::EndomorphismFamily::Exp
             .require_endomorphism(self.logical_space().space().homspace())
@@ -35,12 +35,12 @@ where
             .same_homspace_output(space)
             .map_err(|error| R::Mode::map_root_error(EXEC, error))?;
         let local = matches!(&self.repr, TypedTensorRepr::Adjoint(_))
-            .then(|| self.materialized_tensor_uncached(engine))
+            .then(|| self.materialized_tensor_uncached(engines))
             .transpose()?;
         let (space, data) = local.as_ref().unwrap_or(self).dense_operand()?;
         let input = BoundDynamicTensorRef::try_new(space, &data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             symtn_matrixalgebra::seam::op::Exp,
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {
@@ -64,7 +64,7 @@ where
     /// densely into the final output.
     pub(super) fn factor_solve(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rhs: &Self,
     ) -> Result<Self, FacadeError<R>> {
         if self.logical_space().space().homspace().codomain()
@@ -80,7 +80,7 @@ where
             // Only a compact divisor reads a lazy `rhs` in place; the dense
             // route materializes both operands.
             let output = self.factor_output_space(self.solve_homspace(rhs))?;
-            return self.dense_solve(engine, rhs, output);
+            return self.dense_solve(engines, rhs, output);
         };
         self.admit_compact(spectrum)?;
         reject_singular_compact_divisor(spectrum)?;
@@ -106,13 +106,13 @@ where
     /// the sector solves into `output`.
     fn dense_solve(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rhs: &Self,
         output: BoundDynamicFusionMapSpace<R>,
     ) -> Result<Self, FacadeError<R>> {
         let mut materialize = |tensor: &Self| {
             matches!(&tensor.repr, TypedTensorRepr::Adjoint(_))
-                .then(|| tensor.materialized_tensor_uncached(engine))
+                .then(|| tensor.materialized_tensor_uncached(engines))
                 .transpose()
         };
         let (divisor_local, rhs_local) = (materialize(self)?, materialize(rhs)?);
@@ -123,7 +123,7 @@ where
             BoundDynamicTensorRef::try_new(divisor_space, &divisor_data).map_err(Error::from)?;
         let rhs = BoundDynamicTensorRef::try_new(rhs_space, &rhs_data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             symtn_matrixalgebra::seam::op::Solve { rhs },
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {

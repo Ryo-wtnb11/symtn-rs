@@ -225,16 +225,16 @@ fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
     let other = GradedSpace::try_new(other_provider, [(zero, 2)]).unwrap();
     let wrong_authority = TensorMap::<_, f64>::zeros(engine, &runtime, [&other], [&other]).unwrap();
     assert!(matches!(destination
-        .network_scatter_add_assign(engine, &wrong_authority, &[None, None]), Err(Error::InvalidArgument(message)) if message.contains("different sector provider")));
+        .network_scatter_add_assign(&mut engine.engines(), &wrong_authority, &[None, None]), Err(Error::InvalidArgument(message)) if message.contains("different sector provider")));
     assert_eq!(destination.dense_data().unwrap(), before);
 
     assert!(
-        matches!(destination.network_scatter_add_assign(engine, &destination.clone(), &[None]), Err(Error::InvalidArgument(message)) if message.contains("1 ranges") && message.contains("rank-2"))
+        matches!(destination.network_scatter_add_assign(&mut engine.engines(), &destination.clone(), &[None]), Err(Error::InvalidArgument(message)) if message.contains("1 ranges") && message.contains("rank-2"))
     );
 
     let wrong_split = TensorMap::<_, f64>::zeros(engine, &runtime, [&full, &full], []).unwrap();
     assert!(matches!(destination
-        .network_scatter_add_assign(engine, &wrong_split, &[None, None]), Err(Error::InvalidArgument(message)) if message.contains("codomain/domain split (2, 0)") && message.contains("(1, 1)")));
+        .network_scatter_add_assign(&mut engine.engines(), &wrong_split, &[None, None]), Err(Error::InvalidArgument(message)) if message.contains("codomain/domain split (2, 0)") && message.contains("(1, 1)")));
     assert_eq!(destination.dense_data().unwrap(), before);
 
     // A non-vacuum rank-one map has no admissible blocks, so only logical
@@ -248,10 +248,10 @@ fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
     let empty_piece = TensorMap::<_, f64>::zeros(engine, &runtime, [&charged_piece], []).unwrap();
     assert_eq!(empty_destination.subblock_count(), 0);
     empty_destination
-        .network_scatter_add_assign(engine, &empty_piece, &[Some(1..2)])
+        .network_scatter_add_assign(&mut engine.engines(), &empty_piece, &[Some(1..2)])
         .unwrap();
     assert!(matches!(empty_destination
-        .network_scatter_add_assign(engine, &empty_piece, &[Some(2..3)]), Err(Error::InvalidArgument(message)) if message.contains("destination range")));
+        .network_scatter_add_assign(&mut engine.engines(), &empty_piece, &[Some(2..3)]), Err(Error::InvalidArgument(message)) if message.contains("destination range")));
 
     let two_sectors = GradedSpace::try_new(
         provider,
@@ -261,7 +261,7 @@ fn network_scatter_seals_authority_split_and_zero_block_legs_before_mutation() {
     let empty_two = TensorMap::<_, f64>::zeros(engine, &runtime, [&two_sectors], []).unwrap();
     assert_eq!(empty_two.subblock_count(), 0);
     assert!(matches!(empty_destination
-        .network_scatter_add_assign(engine, &empty_two, &[Some(0..1)]), Err(Error::InvalidArgument(message)) if message.contains("destination range")));
+        .network_scatter_add_assign(&mut engine.engines(), &empty_two, &[Some(0..1)]), Err(Error::InvalidArgument(message)) if message.contains("destination range")));
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn network_scatter_reads_complex_lazy_adjoint_parent_without_materializing() {
     let mut destination =
         TensorMap::zeros(engine, &runtime, codomain.iter(), domain.iter()).unwrap();
     destination
-        .network_scatter_add_assign(engine, &lazy, &[None, None])
+        .network_scatter_add_assign(&mut engine.engines(), &lazy, &[None, None])
         .unwrap();
     let expected = (0..2)
         .flat_map(|column| {

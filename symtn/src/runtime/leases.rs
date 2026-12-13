@@ -1,4 +1,5 @@
 use super::*;
+use crate::typed::Engines;
 use symtn_dense::Engine;
 
 /// The execution scratch of one operation (tree-transform and contraction
@@ -53,13 +54,16 @@ impl ContextLease {
     /// results. A panic in `f` drops the lease, and the next call builds a
     /// fresh one. Every eager transform and contraction takes its context
     /// through this scope; nothing else can take or return the lease.
+    /// `slot` picks the engine of the set that keeps the lease: the one that
+    /// runs the operation's storage.
     pub(crate) fn with_engine<T>(
-        engine: &mut dyn Engine,
-        f: impl FnOnce(&mut dyn Engine, &mut Self) -> T,
+        engines: &mut Engines<'_>,
+        slot: for<'e, 'x> fn(&'e mut Engines<'x>) -> &'e mut dyn Engine,
+        f: impl FnOnce(&mut Engines<'_>, &mut Self) -> T,
     ) -> T {
-        let mut lease = Self::checkout(engine);
-        let result = f(engine, &mut lease);
-        lease.checkin(engine);
+        let mut lease = Self::checkout(slot(engines));
+        let result = f(engines, &mut lease);
+        lease.checkin(slot(engines));
         result
     }
 

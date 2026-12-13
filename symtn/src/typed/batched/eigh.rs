@@ -1,8 +1,8 @@
 use super::*;
 #[cfg(feature = "cuda")]
 use crate::typed::ensure_cuda_owns;
+use crate::typed::Engines;
 use crate::typed::ExecContext;
-use symtn_dense::Engine;
 
 /// The factors of one [`EighFullPlan::execute`], borrowed from its workspace.
 ///
@@ -199,19 +199,19 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Self, Error> {
-        let engine = cx.engine();
-        Self::new_impl(engine, source, rows, cols, hermitian_tol)
+        let engines = &mut cx.engines();
+        Self::new_impl(engines, source, rows, cols, hermitian_tol)
     }
 
     fn new_impl(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D, S>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Self, Error> {
         // Host-local work: the engine is the uniform call shape.
-        let _ = engine;
+        let _ = engines;
         let nout = source.space.space().nout();
         if !rows.iter().copied().eq(0..nout)
             || !cols.iter().copied().eq(nout..source.space.space().rank())
@@ -462,13 +462,13 @@ where
         source: &StackedTensorMap<R, D, S>,
         workspace: &'a mut EighFullWorkspace<R, D, S>,
     ) -> Result<EighStackOutput<'a, R, D, S>, BatchError> {
-        let engine = cx.engine();
-        self.execute_impl(engine, source, workspace)
+        let engines = &mut cx.engines();
+        self.execute_impl(engines, source, workspace)
     }
 
     fn execute_impl<'a>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D, S>,
         workspace: &'a mut EighFullWorkspace<R, D, S>,
     ) -> Result<EighStackOutput<'a, R, D, S>, BatchError> {
@@ -476,7 +476,7 @@ where
         // The stack call drops buffers of another engine before it checks
         // the source, so no error keeps them.
         let mut buffers = workspace.output.take();
-        if let Err(error) = S::eigh_full_stack(engine, EXEC, self, source, &mut buffers, workspace)
+        if let Err(error) = S::eigh_full_stack(engines, EXEC, self, source, &mut buffers, workspace)
         {
             return Err(workspace.output.fail(buffers, error));
         }
@@ -501,7 +501,7 @@ where
     /// its diagonals.
     pub(in crate::typed) fn run_host(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D>,
         buffers: &mut Option<StackPair<R, D, Vec<D>>>,
         sorted: &mut Vec<f64>,
@@ -578,8 +578,10 @@ where
         // Each member streams on the whole engine.
         let mut dense = runtime.lease_dense();
         // One linear-algebra scope for the batch: eager opens one per member.
-        let faults =
-            symtn_matrixalgebra::seam::in_linalg_scope(engine, dense.dense(), |dense, engine| {
+        let faults = symtn_matrixalgebra::seam::in_linalg_scope(
+            crate::typed::host_engine(engines),
+            dense.dense(),
+            |dense, engine| {
                 let mut faults = Vec::new();
                 for member in 0..members {
                     let data = &storage[member * len..(member + 1) * len];
@@ -634,8 +636,9 @@ where
                     }
                 }
                 Ok(faults)
-            })
-            .map_err(Error::from)?;
+            },
+        )
+        .map_err(Error::from)?;
         drop(dense);
         if !faults.is_empty() {
             return Err(BatchError::MemberRejected { members: faults });
@@ -863,7 +866,7 @@ where
     /// every member's sorted eigenvalues, member-major (`Σ n` per member).
     pub(in crate::typed) fn run_cuda(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &StackedTensorMap<R, D, CudaStorage<D>>,
         buffers: &mut Option<StackPair<R, D, CudaStorage<D>>>,
         sorted: &mut Vec<f64>,
@@ -874,7 +877,7 @@ where
         // Factors retained for another engine are dropped first, before the
         // source check and any solver work, so no error of this call keeps
         // them (a non-CUDA engine owns none of them either).
-        let mut lease = match crate::runtime::cuda_call(engine) {
+        let mut lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines)) {
             Ok(lease) => lease,
             Err(error) => {
                 *buffers = None;

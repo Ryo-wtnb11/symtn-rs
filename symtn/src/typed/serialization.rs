@@ -1,10 +1,10 @@
 //! Stable semantic persistence for the public typed Host representation.
 
+use crate::typed::Engines;
 use crate::typed::{ExecContext, EXEC};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
-use symtn_dense::Engine;
 
 use num_complex::{Complex32, Complex64};
 use symtn_core::{FusionTreeKey, MultiplicityIndex, SectorLeg, TypedSectorAdmission};
@@ -1485,7 +1485,7 @@ fn copy_logical_values<D: Copy, C, F>(
 }
 
 fn build_dense<R, D, C>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     runtime: &Runtime,
     provider: &Arc<R>,
     record: SpaceRecord<R::Sector>,
@@ -1517,7 +1517,7 @@ where
             ));
         }
     }
-    let mut data = super::placed_zeros(engine, required, || vec![D::from_real(0.0); required])
+    let mut data = super::placed_zeros(engines, required, || vec![D::from_real(0.0); required])
         .map_err(|error| DecodeError::Facade(error.into()))?;
     for index in 0..structure.block_count() {
         let block = structure
@@ -1646,7 +1646,7 @@ where
 }
 
 fn build_adjoint<R, D, C>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     parent: TensorMap<R, D>,
 ) -> Result<TensorMap<R, D>, DecodeError<C, FacadeError<R>>>
 where
@@ -1654,7 +1654,7 @@ where
     R::Mode: TypedAdjointSpace<R>,
     D: TensorScalar,
 {
-    let tensor = parent.adjoint(&mut *engine).map_err(DecodeError::Facade)?;
+    let tensor = parent.adjoint(&mut *engines).map_err(DecodeError::Facade)?;
     if !matches!(tensor.repr, TypedTensorRepr::Adjoint(_)) {
         return Err(DecodeError::InvalidFormat(
             "lazy-adjoint record is not lazy for this provider mode".to_string(),
@@ -1664,7 +1664,7 @@ where
 }
 
 fn decode_tensor<R, D, C>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     runtime: &Runtime,
     bytes: &[u8],
     limits: DecodeLimits,
@@ -1683,7 +1683,7 @@ where
     reader.finish().map_err(DecodeError::InvalidFormat)?;
     match record {
         TensorRecord::Dense { space, blocks } => {
-            build_dense(engine, runtime, &provider, space, blocks, limits)
+            build_dense(engines, runtime, &provider, space, blocks, limits)
         }
         TensorRecord::Diagonal { space, spectrum } => {
             build_diagonal(runtime, &provider, space, spectrum, limits)
@@ -1693,14 +1693,14 @@ where
             parent_blocks,
         } => {
             let parent = build_dense(
-                &mut *engine,
+                &mut *engines,
                 runtime,
                 &provider,
                 parent_space,
                 parent_blocks,
                 limits,
             )?;
-            build_adjoint(engine, parent)
+            build_adjoint(engines, parent)
         }
     }
 }
@@ -1833,12 +1833,12 @@ where
     where
         C: TypedPersistenceCodec<R>,
     {
-        let engine = cx.engine();
-        Self::from_bytes_with_impl(engine, bytes, limits, codec)
+        let engines = &mut cx.engines();
+        Self::from_bytes_with_impl(engines, bytes, limits, codec)
     }
 
     fn from_bytes_with_impl<C>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         bytes: &[u8],
         limits: DecodeLimits,
         codec: &C,
@@ -1847,7 +1847,7 @@ where
         C: TypedPersistenceCodec<R>,
     {
         // Host-local work: the engine is the uniform call shape.
-        let _ = engine;
+        let _ = engines;
         preflight_graded_space::<C::Error, FacadeError<R>>(bytes, limits)?;
         let (mut reader, key) = read_header(bytes, limits, KIND_SPACE, SCALAR_NONE)?;
         let provider = resolve_provider(codec, key)?;
@@ -1904,12 +1904,12 @@ macro_rules! tensor_persistence_impl {
             where
                 C: TypedPersistenceCodec<R>,
             {
-                let engine = cx.engine();
-                Self::from_bytes_with_impl(engine, runtime, bytes, limits, codec)
+                let engines = &mut cx.engines();
+                Self::from_bytes_with_impl(engines, runtime, bytes, limits, codec)
             }
 
             fn from_bytes_with_impl<C>(
-                engine: &mut dyn Engine,
+                engines: &mut Engines<'_>,
                 runtime: &Runtime,
                 bytes: &[u8],
                 limits: DecodeLimits,
@@ -1918,7 +1918,7 @@ macro_rules! tensor_persistence_impl {
             where
                 C: TypedPersistenceCodec<R>,
             {
-                decode_tensor(engine, runtime, bytes, limits, codec)
+                decode_tensor(engines, runtime, bytes, limits, codec)
             }
         }
     };

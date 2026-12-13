@@ -68,20 +68,20 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D>,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.otimes_impl(engine, other)
+        let engines = &mut cx.engines();
+        self.otimes_impl(engines, other)
     }
 
     fn otimes_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D>,
     ) -> Result<Self, FacadeError<R>> {
         if !self.runtime.same_runtime(&other.runtime) {
             return Err(Error::RuntimeMismatch.into());
         }
-        let lhs_owned = self.materialized_tensor_uncached(engine)?;
-        let rhs_owned = other.materialized_tensor_uncached(engine)?;
+        let lhs_owned = self.materialized_tensor_uncached(engines)?;
+        let rhs_owned = other.materialized_tensor_uncached(engines)?;
         let (Some(lhs_body), Some(rhs_body)) = (lhs_owned.owned_body(), rhs_owned.owned_body())
         else {
             return Err(internal_layout_error("uncached materialization is owned").into());
@@ -355,13 +355,13 @@ where
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.contract_impl(engine, other, spec)
+        let engines = &mut cx.engines();
+        self.contract_impl(engines, other, spec)
     }
 
     fn contract_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
@@ -377,9 +377,9 @@ where
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 // The compact arm multiplies spectra itself, before any
                 // checked storage kernel.
-                admit_host_engine(engine)?;
+                admit_host_engine(engines)?;
                 if let Some(compact) = lhs.try_contract_diagonal(
-                    engine,
+                    engines,
                     rhs,
                     spec.lhs,
                     spec.rhs,
@@ -391,7 +391,7 @@ where
             }
         }
         let (space, data) = <R::Mode as TypedTensorContractDispatch<R, D>>::contract(
-            EXEC, engine, self, other, spec, None,
+            EXEC, engines, self, other, spec, None,
         )?;
         Ok(self.published(space, data))
     }
@@ -481,14 +481,14 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.contract_into_impl(engine, other, spec, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.contract_into_impl(engines, other, spec, destination, alpha, beta)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn contract_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
         destination: &mut Self,
@@ -523,14 +523,14 @@ where
             S::as_host_mut(EXEC, destination),
         ) {
             if (lhs.spectrum().is_some() || rhs.spectrum().is_some())
-                && lhs.try_contract_diagonal_into(engine, rhs, spec, dst, alpha, beta)?
+                && lhs.try_contract_diagonal_into(engines, rhs, spec, dst, alpha, beta)?
             {
                 return Ok(());
             }
         }
         <R::Mode as TypedTensorContractDispatch<R, D>>::contract_into(
             EXEC,
-            engine,
+            engines,
             self,
             other,
             spec,
@@ -685,13 +685,13 @@ where
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.planar_contract_impl(engine, other, spec)
+        let engines = &mut cx.engines();
+        self.planar_contract_impl(engines, other, spec)
     }
 
     fn planar_contract_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
     ) -> Result<Self, FacadeError<R>> {
@@ -700,11 +700,11 @@ where
         }
         let orders = self.planar_orders(other, spec)?;
         if self.is_bosonic() {
-            return self.contract(&mut *engine, other, spec);
+            return self.contract(&mut *engines, other, spec);
         }
         let (space, data) = <R::Mode as TypedTensorContractDispatch<R, D>>::contract(
             EXEC,
-            engine,
+            engines,
             self,
             other,
             spec,
@@ -750,14 +750,14 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.planar_contract_into_impl(engine, other, spec, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.planar_contract_into_impl(engines, other, spec, destination, alpha, beta)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn planar_contract_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
         destination: &mut Self,
@@ -784,11 +784,11 @@ where
         destination_precheck(destination, &other.storage_body().data)?;
         let orders = self.planar_orders(other, spec)?;
         if self.is_bosonic() {
-            return self.contract_into_impl(engine, other, spec, destination, alpha, beta);
+            return self.contract_into_impl(engines, other, spec, destination, alpha, beta);
         }
         <R::Mode as TypedTensorContractDispatch<R, D>>::contract_into(
             EXEC,
-            engine,
+            engines,
             self,
             other,
             spec,
@@ -857,13 +857,13 @@ where
                 Mode = MultiplicityFreeAdmissionMode,
             >,
     {
-        let engine = cx.engine();
-        self.deligne_product_impl(engine, other, product)
+        let engines = &mut cx.engines();
+        self.deligne_product_impl(engines, other, product)
     }
 
     fn deligne_product_impl<R2, C>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R2, D>,
         product: Arc<ProductFusionRule<R, R2, C>>,
     ) -> Result<TensorMap<ProductFusionRule<R, R2, C>, D>, Error>
@@ -922,9 +922,9 @@ where
             |sector| ProductSector::new(left_vacuum.clone(), sector),
             |sector| sector.right().clone(),
         )?;
-        let left = left.commit(engine)?;
-        let right = right.commit(engine)?;
-        left.otimes(&mut *engine, &right)
+        let left = left.commit(engines)?;
+        let right = right.commit(engines)?;
+        left.otimes(&mut *engines, &right)
     }
 }
 
@@ -1014,13 +1014,13 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.compose_impl(engine, other)
+        let engines = &mut cx.engines();
+        self.compose_impl(engines, other)
     }
 
     fn compose_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
     ) -> Result<Self, FacadeError<R>> {
         // Runtime first, exactly as `contract`: crossing runtimes is a
@@ -1031,14 +1031,14 @@ where
         }
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
-                admit_host_engine(engine)?;
+                admit_host_engine(engines)?;
                 if let Some(compact) = lhs.compose_compact(rhs)? {
                     return Ok(S::from_host(EXEC, compact)?);
                 }
             }
         }
         let (space, data) =
-            <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engine, self, other)?;
+            <R::Mode as TypedTensorContractDispatch<R, D>>::compose(EXEC, engines, self, other)?;
         Ok(self.published(space, data))
     }
 }
@@ -1172,7 +1172,7 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
     /// destination, reading each operand's stored payload (a lazy adjoint's
     /// parent; Host densifies a compact operand).
     fn contract_owned<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D, Self>,
@@ -1185,7 +1185,7 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
     /// destination that passed every admission check.
     #[allow(clippy::too_many_arguments)]
     fn contract_into<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D, Self>,
@@ -1218,7 +1218,7 @@ pub trait PreparedExec<R, D>: TypedStorage<R, D> {
     /// allocated; it owns none of that state either.
     fn lease_members<'e>(
         _: ExecToken,
-        engine: &'e mut dyn Engine,
+        engines: &'e mut Engines<'_>,
         workspace: &mut ContractWorkspace<R, D, Self>,
     ) -> Result<Self::MembersLease<'e>, Error>;
 
@@ -1267,10 +1267,10 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
 
     fn lease_members<'e>(
         _: ExecToken,
-        engine: &'e mut dyn Engine,
+        engines: &'e mut Engines<'_>,
         _: &mut ContractWorkspace<R, D>,
     ) -> Result<&'e mut dyn Engine, Error> {
-        Ok(engine)
+        Ok(host_engine(engines))
     }
 
     fn zeroed_members(
@@ -1328,7 +1328,7 @@ impl<R, D: TensorScalar> PreparedExec<R, D> for Vec<D> {
 
 impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
     fn contract_owned<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D>,
@@ -1350,7 +1350,7 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
         let (_, lhs_data) = lhs.fusion_operand_and_data();
         let (_, rhs_data) = rhs.fusion_operand_and_data();
         execute_owned(
-            engine,
+            host_engine(engines),
             lease.context(),
             resolution,
             destination,
@@ -1360,7 +1360,7 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
     }
 
     fn contract_into<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D>,
@@ -1373,7 +1373,7 @@ impl<R, D: TensorScalar> ContractExec<R, D> for Vec<D> {
         D: RecouplingCoefficientAction<C>,
     {
         host_contract(
-            engine,
+            engines,
             replay,
             lhs,
             rhs,
@@ -1395,7 +1395,7 @@ fn host_contract_probe<C: symtn_tensors::DenseBlockScalar>(
 }
 
 fn host_contract<R, D: TensorScalar, C: symtn_tensors::DenseBlockScalar>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     replay: ContractReplay<'_, D, C>,
     lhs: &TensorMap<R, D>,
     rhs: &TensorMap<R, D>,
@@ -1416,7 +1416,7 @@ fn host_contract<R, D: TensorScalar, C: symtn_tensors::DenseBlockScalar>(
     let (_, lhs_data) = lhs.fusion_operand_and_data();
     let (_, rhs_data) = rhs.fusion_operand_and_data();
     execute(
-        engine,
+        host_engine(engines),
         lease.context(),
         resolution,
         (destination_structure, destination),

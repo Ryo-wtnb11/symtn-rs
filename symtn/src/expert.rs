@@ -31,11 +31,11 @@ pub use symtn_tensors::{TreeTransformOperation, TreeTransformOperationKind};
 use crate::sector::{
     CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec, TypedSectorAdmission,
 };
+use crate::typed::Engines;
 use crate::typed::ExecContext;
 use crate::typed::{
     Error, FacadeError, SectorSpectrum, TensorMap, TensorScalar, TypedTensorRootDispatch,
 };
-use symtn_dense::Engine;
 
 /// Returns the compact diagonal spectrum without materializing dense data.
 ///
@@ -55,13 +55,13 @@ where
     R::Mode: TypedTensorRootDispatch<R>,
     D: TensorScalar,
 {
-    let engine = cx.engine();
-    diagonal_spectrum_impl(engine, tensor)
+    let engines = &mut cx.engines();
+    diagonal_spectrum_impl(engines, tensor)
 }
 
 #[allow(clippy::type_complexity)]
 fn diagonal_spectrum_impl<R, D>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
 ) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, FacadeError<R>>
 where
@@ -69,7 +69,7 @@ where
     R::Mode: TypedTensorRootDispatch<R>,
     D: TensorScalar,
 {
-    crate::typed::admit_host_engine(engine)?;
+    crate::typed::admit_host_engine(engines)?;
     tensor.diagonal_spectrum()
 }
 
@@ -91,12 +91,12 @@ where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
 {
-    let engine = cx.engine();
-    is_diagonal_impl(engine, tensor, tol)
+    let engines = &mut cx.engines();
+    is_diagonal_impl(engines, tensor, tol)
 }
 
 fn is_diagonal_impl<R, D>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     tol: f64,
 ) -> Result<bool, Error>
@@ -104,5 +104,5 @@ where
     R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     D: TensorScalar,
 {
-    tensor.is_diagonal(engine, tol)
+    tensor.is_diagonal(engines, tol)
 }

@@ -640,15 +640,18 @@ fn unique_planning_scratch_is_charged_and_released() {
     let runtime = Runtime::new();
     // (planning bytes, the whole lease's ledger)
     let ledger = |engine: &mut symtn_dense::CpuEngine| {
-        ContextLease::with_engine(engine, |_, lease| {
-            let planning = lease
-                .context()
-                .multiplicity_free_lane::<f64>()
-                .unwrap()
-                .tree_context()
-                .planning_retained_bytes();
-            (planning, lease.retained_bytes())
-        })
+        crate::typed::with_context_lease::<Vec<f64>, _>(
+            &mut crate::typed::Engines::single(engine),
+            |_, lease| {
+                let planning = lease
+                    .context()
+                    .multiplicity_free_lane::<f64>()
+                    .unwrap()
+                    .tree_context()
+                    .planning_retained_bytes();
+                (planning, lease.retained_bytes())
+            },
+        )
     };
     let fixture = |charge: i32| {
         let engine = &mut symtn_dense::CpuEngine::serial();

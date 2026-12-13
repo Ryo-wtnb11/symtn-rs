@@ -1,5 +1,4 @@
 use super::*;
-use symtn_dense::Engine;
 
 impl<R, D> TypedTensorTraceDispatch<R, D> for MultiplicityFreeAdmissionMode
 where
@@ -11,7 +10,7 @@ where
 {
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -26,7 +25,7 @@ where
             read,
             |structure, compact, nout| {
                 S::trace_owned(
-                    engine,
+                    engines,
                     EXEC,
                     structure,
                     nout,
@@ -41,7 +40,7 @@ where
 
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -60,7 +59,7 @@ where
             || destination_storage_mut(destination),
             |structure, compact, destination| {
                 S::trace_into(
-                    engine,
+                    engines,
                     EXEC,
                     structure,
                     compact,
@@ -85,7 +84,7 @@ where
 {
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -100,7 +99,7 @@ where
             read,
             |structure, compact, nout| {
                 S::trace_owned(
-                    engine,
+                    engines,
                     EXEC,
                     structure,
                     nout,
@@ -115,7 +114,7 @@ where
 
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -134,7 +133,7 @@ where
             || destination_storage_mut(destination).map_err(Self::FacadeError::from),
             |structure, compact, destination| {
                 S::trace_into(
-                    engine,
+                    engines,
                     EXEC,
                     structure,
                     compact,
@@ -163,7 +162,7 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     /// (`dst_nout` its codomain rank), reading `source`'s stored payload (a
     /// lazy adjoint's parent).
     fn trace_owned(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         dst_nout: usize,
@@ -177,7 +176,7 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
     /// `beta` pass over every destination layout first.
     #[allow(clippy::too_many_arguments)]
     fn trace_into(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
@@ -193,7 +192,7 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
 /// materialized.
 impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
     fn trace_owned(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         dst_nout: usize,
@@ -206,7 +205,7 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         }
         let body = source.storage_body();
         symtn_operations::host_pool::region(
-            engine,
+            crate::typed::host_engine(engines),
             symtn_operations::host_pool::HostPoolSite::Strided,
             |exec| {
                 symtn_tensors::tensortrace_fusion_structure_owned_host(
@@ -223,7 +222,7 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
     }
 
     fn trace_into(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
@@ -257,12 +256,12 @@ impl<R, D: TensorScalar> TraceExec<R, D> for Vec<D> {
         // traced adds run on the calling thread.
         if beta.is_zero() {
             symtn_operations::host_pool::region(
-                engine,
+                crate::typed::host_engine(engines),
                 symtn_operations::host_pool::HostPoolSite::Strided,
                 trace,
             )?
         } else {
-            symtn_operations::host_pool::admit(engine)?;
+            symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
             trace(symtn_operations::host_pool::Exec::serial())
         }
         .map_err(TransformExecError::Replay)
@@ -474,13 +473,13 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         pairs: &[(usize, usize)],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.trace_pairs_impl(engine, pairs)
+        let engines = &mut cx.engines();
+        self.trace_pairs_impl(engines, pairs)
     }
 
     fn trace_pairs_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         pairs: &[(usize, usize)],
     ) -> Result<Self, FacadeError<R>> {
         let braiding =
@@ -490,7 +489,7 @@ where
         };
         let (space, data) = <R::Mode as TypedTensorTraceDispatch<R, D>>::trace(
             EXEC,
-            engine,
+            engines,
             self,
             |structure| self.compact_full_trace(structure),
             source.spec(),
@@ -552,13 +551,13 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.trace_pairs_into_impl(engine, pairs, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.trace_pairs_into_impl(engines, pairs, destination, alpha, beta)
     }
 
     fn trace_pairs_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         pairs: &[(usize, usize)],
         destination: &mut Self,
         alpha: D,
@@ -581,13 +580,13 @@ where
         let braiding =
             <R::Mode as TypedTensorModeDispatch<R>>::braiding_style(EXEC, self.provider());
         let Some(source) = trace_source(self, braiding, pairs)? else {
-            return Ok(axpby_into_checked(engine, self, destination, alpha, beta)?);
+            return Ok(axpby_into_checked(engines, self, destination, alpha, beta)?);
         };
         // Why the storage body: a lazy adjoint is read through its parent.
         destination_precheck(destination, &source.body.data)?;
         <R::Mode as TypedTensorTraceDispatch<R, D>>::trace_into(
             EXEC,
-            engine,
+            engines,
             self,
             |structure| self.compact_full_trace(structure),
             source.spec(),
@@ -620,7 +619,7 @@ where
 /// storage's kernel and the commit, on the engine's context.
 #[allow(private_bounds)]
 fn contract_owned_multiplicity_free<'a, R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     lhs: &'a TensorMap<R, D, S>,
     rhs: &'a TensorMap<R, D, S>,
     request: symtn_tensors::ContractRequest<'a>,
@@ -638,14 +637,18 @@ where
         request,
     )?;
     let core = staged.try_core()?;
-    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let resolution = match core {
             symtn_tensors::CoreRoute::Hit(core) => core,
             symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(engine, &mut staged, miss)?,
+                .plan_staged_contract_beyond_core::<R>(
+                    crate::typed::resolve_engine::<S>(engines),
+                    &mut staged,
+                    miss,
+                )?,
         };
         let data = S::contract_owned(
-            engine,
+            engines,
             EXEC,
             ContractReplay::new::<MultiplicityFreeTreeLane>(
                 lease,
@@ -662,7 +665,7 @@ where
 
 #[allow(private_bounds)]
 fn contract_multiplicity_free<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
     spec: &ContractSpec<'_>,
@@ -678,7 +681,7 @@ where
     #[cfg(test)]
     super::probe::hit(super::probe::Event::ContractSeamCall);
     contract_owned_multiplicity_free(
-        engine,
+        engines,
         lhs,
         rhs,
         contract_request(spec, &output_axes, planar),
@@ -692,7 +695,7 @@ where
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn contract_into_multiplicity_free<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
     spec: &ContractSpec<'_>,
@@ -723,14 +726,18 @@ where
     staged.require_destination(destination.logical_space().space())?;
     let destination = destination_storage_mut(destination)?;
     let core = staged.try_core()?;
-    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let resolution = match core {
             symtn_tensors::CoreRoute::Hit(core) => core,
             symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
-                .plan_staged_contract_beyond_core::<R>(engine, &mut staged, miss)?,
+                .plan_staged_contract_beyond_core::<R>(
+                    crate::typed::resolve_engine::<S>(engines),
+                    &mut staged,
+                    miss,
+                )?,
         };
         S::contract_into(
-            engine,
+            engines,
             EXEC,
             ContractReplay::new::<MultiplicityFreeTreeLane>(
                 lease,
@@ -762,17 +769,17 @@ where
     D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
 {
     fn contract<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
         spec: &ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        contract_multiplicity_free(engine, lhs, rhs, spec, planar)
+        contract_multiplicity_free(engines, lhs, rhs, spec, planar)
     }
 
     fn contract_into<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
         spec: &ContractSpec<'_>,
@@ -781,15 +788,15 @@ where
         alpha: Self,
         beta: Self,
     ) -> Result<(), Error> {
-        contract_into_multiplicity_free(engine, lhs, rhs, spec, planar, destination, alpha, beta)
+        contract_into_multiplicity_free(engines, lhs, rhs, spec, planar, destination, alpha, beta)
     }
 
     fn compose<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        contract_owned_multiplicity_free(engine, lhs, rhs, symtn_tensors::ContractRequest::Compose)
+        contract_owned_multiplicity_free(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
 }
 

@@ -76,7 +76,7 @@ where
     /// operation-local materialization.
     fn factor_input<'a>(
         &'a self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
         local: &'a mut Option<Self>,
     ) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, FacadeError<R>> {
@@ -90,7 +90,7 @@ where
                     .map_err(Error::from)?,
             )),
             AdjointRule::Materialize => {
-                let local = local.insert(self.materialized_tensor_uncached(engine)?);
+                let local = local.insert(self.materialized_tensor_uncached(engines)?);
                 Ok(owned_factor_source(
                     local
                         .owned_body()
@@ -109,19 +109,19 @@ where
     /// never redirects again.
     fn adjoint_of_parent(
         &self,
-        engine: &mut dyn Engine,
-        f: impl FnOnce(&Self, &mut dyn Engine) -> Result<Self, FacadeError<R>>,
+        engines: &mut Engines<'_>,
+        f: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, FacadeError<R>>,
     ) -> Result<Self, FacadeError<R>> {
-        Ok(f(&self.adjoint(&mut *engine)?, engine)?
-            .adjoint(&mut *engine)?
-            .materialized_tensor_uncached(engine)?)
+        Ok(f(&self.adjoint(&mut *engines)?, engines)?
+            .adjoint(&mut *engines)?
+            .materialized_tensor_uncached(engines)?)
     }
 
     /// A seam factor in the storage its route produced; the adjoint of a
     /// dense factor is materialized detached.
     fn factor_output(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         output: symtn_matrixalgebra::seam::FactorOutput<R, D>,
     ) -> Result<Self, FacadeError<R>> {
         Ok(match output {
@@ -133,8 +133,8 @@ where
             }
             symtn_matrixalgebra::seam::FactorOutput::DenseAdjoint(factor) => {
                 wrap_factor_on(&self.runtime, factor)
-                    .adjoint(&mut *engine)?
-                    .materialized_tensor_uncached(engine)?
+                    .adjoint(&mut *engines)?
+                    .materialized_tensor_uncached(engines)?
             }
         })
     }
@@ -144,7 +144,7 @@ where
     /// labels and sorted by label.
     fn factor_values<V, O>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
     ) -> Result<Vec<SectorSpectrum<R::Sector, V>>, FacadeError<R>>
@@ -157,9 +157,9 @@ where
         >,
     {
         let mut local = None;
-        let source = self.factor_input(engine, op, &mut local)?;
+        let source = self.factor_input(engines, op, &mut local)?;
         let raw = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             seam_op,
             source,
@@ -183,7 +183,7 @@ where
     /// The one body of QR: each factor keeps the storage its route produced.
     fn factor_qr<O>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
     ) -> Result<Qr<Self>, FacadeError<R>>
@@ -196,17 +196,17 @@ where
         >,
     {
         let mut local = None;
-        let source = self.factor_input(engine, op, &mut local)?;
+        let source = self.factor_input(engines, op, &mut local)?;
         let Qr { q, r } = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             seam_op,
             source,
         )
         .map_err(|error| R::Mode::map_factor_error(EXEC, error))?;
         Ok(Qr {
-            q: self.factor_output(engine, q)?,
-            r: self.factor_output(engine, r)?,
+            q: self.factor_output(engines, q)?,
+            r: self.factor_output(engines, r)?,
         })
     }
 
@@ -215,7 +215,7 @@ where
     /// read in place.
     fn factor_lq<O>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
     ) -> Result<Lq<Self>, FacadeError<R>>
@@ -227,10 +227,10 @@ where
             Output = Lq<symtn_matrixalgebra::seam::FactorOutput<R, D>>,
         >,
     {
-        let Lq { l, q } = self.seam_factors(engine, op, seam_op)?;
+        let Lq { l, q } = self.seam_factors(engines, op, seam_op)?;
         Ok(Lq {
-            l: self.factor_output(engine, l)?,
-            q: self.factor_output(engine, q)?,
+            l: self.factor_output(engines, l)?,
+            q: self.factor_output(engines, q)?,
         })
     }
 
@@ -239,9 +239,9 @@ where
     /// null space) of its parent, detached.
     fn factor_null<O>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
-        partner: impl FnOnce(&Self, &mut dyn Engine) -> Result<Self, FacadeError<R>>,
+        partner: impl FnOnce(&Self, &mut Engines<'_>) -> Result<Self, FacadeError<R>>,
         seam_op: O,
     ) -> Result<Self, FacadeError<R>>
     where
@@ -256,12 +256,12 @@ where
         if matches!(&self.repr, TypedTensorRepr::Adjoint(_))
             && op.adjoint_rule() == AdjointRule::Redirect
         {
-            return self.adjoint_of_parent(engine, partner);
+            return self.adjoint_of_parent(engines, partner);
         }
         let mut local = None;
-        let source = self.factor_input(engine, op, &mut local)?;
+        let source = self.factor_input(engines, op, &mut local)?;
         let factor = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             seam_op,
             source,
@@ -274,18 +274,21 @@ where
     /// read in place as the right polar of its parent `A = p wh`: `A^H =
     /// wh^H p`, with `wh^H` detached. A compact diagonal factors directly on
     /// its bond.
-    fn factor_left_polar(&self, engine: &mut dyn Engine) -> Result<LeftPolar<Self>, FacadeError<R>>
+    fn factor_left_polar(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<LeftPolar<Self>, FacadeError<R>>
     where
         D: FactorizationScalar,
     {
         let LeftPolar { w, p } = self.seam_factors(
-            engine,
+            engines,
             FactorOp::LeftPolar,
             symtn_matrixalgebra::seam::op::LeftPolar,
         )?;
         Ok(LeftPolar {
-            w: self.factor_output(engine, w)?,
-            p: self.factor_output(engine, p)?,
+            w: self.factor_output(engines, w)?,
+            p: self.factor_output(engines, p)?,
         })
     }
 
@@ -293,19 +296,19 @@ where
     /// [`Self::factor_left_polar`].
     fn factor_right_polar(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
     ) -> Result<RightPolar<Self>, FacadeError<R>>
     where
         D: FactorizationScalar,
     {
         let RightPolar { p, wh } = self.seam_factors(
-            engine,
+            engines,
             FactorOp::RightPolar,
             symtn_matrixalgebra::seam::op::RightPolar,
         )?;
         Ok(RightPolar {
-            p: self.factor_output(engine, p)?,
-            wh: self.factor_output(engine, wh)?,
+            p: self.factor_output(engines, p)?,
+            wh: self.factor_output(engines, wh)?,
         })
     }
 
@@ -313,16 +316,16 @@ where
     /// diagonal on the spectrum bond `fuse(V)` (`seam::spectrum_bond`).
     fn factor_eigh_full(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>>
     where
         D: FactorizationScalar,
     {
         let mut local = None;
-        let source = self.factor_input(engine, FactorOp::EighFull, &mut local)?;
+        let source = self.factor_input(engines, FactorOp::EighFull, &mut local)?;
         let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             symtn_matrixalgebra::seam::op::EighFull { hermitian_tol },
             source,
@@ -346,16 +349,16 @@ where
     #[allow(clippy::type_complexity)]
     fn factor_eig_full(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
     ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>>
     where
         D: AdvancedLinalgScalar,
         <D as FactorScalar>::Eig: TensorScalar,
     {
         let mut local = None;
-        let source = self.factor_input(engine, FactorOp::EigFull, &mut local)?;
+        let source = self.factor_input(engines, FactorOp::EigFull, &mut local)?;
         let out = symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             symtn_matrixalgebra::seam::op::EigFull,
             source,
@@ -382,7 +385,7 @@ where
     /// lazy adjoint's dense parent is read in place.
     fn seam_factors<O>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         op: FactorOp,
         seam_op: O,
     ) -> Result<O::Output, FacadeError<R>>
@@ -398,10 +401,10 @@ where
                         .map_err(Error::from)?,
                 }
             }
-            _ => self.factor_input(engine, op, &mut local)?,
+            _ => self.factor_input(engines, op, &mut local)?,
         };
         symtn_matrixalgebra::seam::factor::<R::Mode, _, _, _, _>(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             seam_op,
             source,
@@ -411,12 +414,12 @@ where
 
     /// The one body of compact SVD: `s` is a compact diagonal on the fresh
     /// spectrum bond `fuse(V)` (`seam::spectrum_bond`).
-    fn factor_svd_compact(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, FacadeError<R>>
+    fn factor_svd_compact(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>>
     where
         D: FactorizationScalar,
     {
         let (u, vh, mut spectrum) = self.seam_factors(
-            engine,
+            engines,
             FactorOp::SvdCompact,
             symtn_matrixalgebra::seam::op::SvdCompact,
         )?;
@@ -437,15 +440,15 @@ where
     /// `svd_compact!(::DiagonalAlgorithm)` is `svd_full!`). Otherwise `s` is
     /// compact on the spectrum bond when every sector is square, and
     /// dense (possibly rectangular) when not.
-    fn factor_svd_full(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, FacadeError<R>>
+    fn factor_svd_full(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>>
     where
         D: FactorizationScalar,
     {
         if self.spectrum().is_some() {
-            return self.factor_svd_compact(engine);
+            return self.factor_svd_compact(engines);
         }
         let factors = self.seam_factors(
-            engine,
+            engines,
             FactorOp::SvdFull,
             symtn_matrixalgebra::seam::op::SvdFull,
         )?;
@@ -500,21 +503,21 @@ where
 {
     /// Compact QR of `t`'s current split.
     fn qr_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>>;
 
     /// Compact SVD of `t`'s current split.
     fn svd_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>>;
 
     /// Hermitian eigendecomposition of `t`'s current split.
     fn eigh_full(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
@@ -524,7 +527,7 @@ where
     /// `buffers` (allocated when `None`) and `workspace`'s sorted spectra,
     /// after the plan checked the workspace and the source signature.
     fn eigh_full_stack(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
@@ -542,36 +545,36 @@ where
     D: FactorizationScalar,
 {
     fn qr_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
     ) -> Result<Qr<TensorMap<R, D>>, FacadeError<R>> {
         t.factor_qr(
-            engine,
+            engines,
             FactorOp::QrCompact,
             symtn_matrixalgebra::seam::op::QrCompact,
         )
     }
 
     fn svd_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
     ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>> {
-        t.factor_svd_compact(engine)
+        t.factor_svd_compact(engines)
     }
 
     fn eigh_full(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D>>, FacadeError<R>> {
-        t.factor_eigh_full(engine, hermitian_tol)
+        t.factor_eigh_full(engines, hermitian_tol)
     }
 
     fn eigh_full_stack(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         plan: &EighFullPlan<R, D>,
         source: &StackedTensorMap<R, D>,
@@ -581,6 +584,6 @@ where
     where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     {
-        plan.run_host(engine, source, buffers, &mut workspace.sorted)
+        plan.run_host(engines, source, buffers, &mut workspace.sorted)
     }
 }

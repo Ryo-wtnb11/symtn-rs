@@ -105,7 +105,7 @@ impl<D: Clone + 'static> PlaceExec<D, CpuEngine> for Vec<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(&mut Engines::single(engine))?;
         Ok(tensor.clone())
     }
 
@@ -114,7 +114,7 @@ impl<D: Clone + 'static> PlaceExec<D, CpuEngine> for Vec<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(&mut Engines::single(engine))?;
         Ok(stack.with_storage(stack.storage.clone(), stack.members))
     }
 }

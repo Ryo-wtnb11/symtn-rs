@@ -12,7 +12,7 @@ where
     /// The zeroed device output, then every term accumulates (`beta = 1`), so
     /// no `beta` pass is submitted.
     fn trace_owned(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         _dst_nout: usize,
@@ -25,7 +25,7 @@ where
             .dst_structure()
             .required_len()
             .map_err(Error::from)?;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace", &[&src.0])?;
         // The accumulating replay starts from these zeros.
@@ -48,7 +48,7 @@ where
     /// The executor admits every region before its first submission, so a
     /// rejected replay leaves the caller's destination byte-identical.
     fn trace_into(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         structure: &symtn_tensors::TensorTraceFusionStructure<f64>,
         compact: Option<D>,
@@ -58,7 +58,7 @@ where
         beta: D,
     ) -> Result<(), TransformExecError> {
         let src = cuda_trace_source(source, compact)?;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace_into", &[&src.0, &destination.0])?;
         symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
@@ -107,10 +107,10 @@ where
 
     fn lease_members<'e>(
         _: ExecToken,
-        engine: &'e mut dyn Engine,
+        engines: &'e mut Engines<'_>,
         workspace: &mut ContractWorkspace<R, D, Self>,
     ) -> Result<CudaMembersLease<'e>, Error> {
-        let lease = match crate::runtime::cuda_call(engine) {
+        let lease = match crate::runtime::cuda_call(crate::typed::cuda_engine(engines)) {
             Ok(lease) => lease,
             Err(error) => {
                 workspace.drop_device_state(None);
@@ -190,7 +190,7 @@ where
     D: CudaPayload,
 {
     fn contract_owned<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D, Self>,
@@ -208,7 +208,7 @@ where
             rhs: rhs_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract", &[&lhs.0, &rhs.0])?;
         let mut dst = CudaStorage::zeros(cuda, destination_len).map_err(Error::from)?;
@@ -232,7 +232,7 @@ where
     /// The route executor admits every region before its first submission,
     /// so a rejected replay leaves the caller's destination byte-identical.
     fn contract_into<C: symtn_tensors::DenseBlockScalar>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: ContractReplay<'_, D, C>,
         lhs: &TensorMap<R, D, Self>,
@@ -252,7 +252,7 @@ where
             rhs: rhs_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let (cuda, transforms, scratch, core_gemms) = lease.split_contract();
         ensure_cuda_owns(cuda, "contract_into", &[&lhs.0, &rhs.0, &destination.0])?;
         symtn_tensors::execute_storage_contract_resolution_on_cuda(

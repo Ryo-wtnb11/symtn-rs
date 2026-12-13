@@ -4,6 +4,7 @@ use crate::sector::{
     U1Irrep,
 };
 use crate::typed::GradedSpace;
+use symtn_dense::Engine;
 use symtn_dense::MatrixOp;
 use symtn_operations::{fusion_replay::Rank2GemmBatchJob, Rank2Gemm, StridedHostKernelAdapter};
 

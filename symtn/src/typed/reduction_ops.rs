@@ -18,21 +18,21 @@ where
     ///
     /// [`Error::InvalidArgument`] on a tensor with legs.
     pub fn scalar(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<D, Error> {
-        let engine = cx.engine();
-        self.scalar_impl(engine)
+        let engines = &mut cx.engines();
+        self.scalar_impl(engines)
     }
 
-    fn scalar_impl(&self, engine: &mut dyn Engine) -> Result<D, Error> {
+    fn scalar_impl(&self, engines: &mut Engines<'_>) -> Result<D, Error> {
         if self.rank() != 0 {
             return Err(Error::InvalidArgument(format!(
                 "scalar() requires a rank-0 tensor, got rank {}",
                 self.rank()
             )));
         }
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         // A rank-0 payload holds at most one element; summing gives the empty
         // payload its zero for free.
-        let materialized = self.materialized_tensor_uncached(engine)?;
+        let materialized = self.materialized_tensor_uncached(engines)?;
         Ok(materialized
             .owned_body()
             .expect("uncached materialization is owned")
@@ -263,23 +263,23 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         p: f64,
     ) -> Result<f64, FacadeError<R>> {
-        let engine = cx.engine();
-        self.norm_impl(engine, p)
+        let engines = &mut cx.engines();
+        self.norm_impl(engines, p)
     }
 
-    fn norm_impl(&self, engine: &mut dyn Engine, p: f64) -> Result<f64, FacadeError<R>> {
+    fn norm_impl(&self, engines: &mut Engines<'_>, p: f64) -> Result<f64, FacadeError<R>> {
         // Checked before any dispatch so an invalid `p` is rejected the same
         // way on every representation and storage.
         validate_norm_p(p)?;
         if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
-            admit_host_engine(engine)?;
+            admit_host_engine(engines)?;
             return compact_norm(spectrum, self.logical_space().provider(), p);
         }
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             return S::dense_norm(
-                engine,
+                engines,
                 EXEC,
                 &Self {
                     runtime: self.runtime.clone(),
@@ -288,7 +288,7 @@ where
                 p,
             );
         }
-        S::dense_norm(engine, EXEC, self, p)
+        S::dense_norm(engines, EXEC, self, p)
     }
 
     /// Returns the quantum-dimension-weighted Frobenius inner product
@@ -326,25 +326,25 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
     ) -> Result<D, FacadeError<R>> {
-        let engine = cx.engine();
-        self.inner_impl(engine, other)
+        let engines = &mut cx.engines();
+        self.inner_impl(engines, other)
     }
 
     fn inner_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
     ) -> Result<D, FacadeError<R>> {
         super::linear_ops::require_same_runtime_and_space(self, other)?;
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
-                admit_host_engine(engine)?;
+                admit_host_engine(engines)?;
             }
             if let Some(value) = lhs.compact_inner_arms(rhs)? {
                 return Ok(value);
             }
         }
-        S::dense_inner(engine, EXEC, self, other)
+        S::dense_inner(engines, EXEC, self, other)
     }
 }
 
@@ -432,7 +432,7 @@ where
 {
     /// `norm(t, p)` of an owned dense tensor, `p` already validated.
     fn dense_norm(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
@@ -441,7 +441,7 @@ where
     /// `inner(x, y)` of two dense operands, owned or lazy adjoint, on one
     /// runtime and one space.
     fn dense_inner(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
@@ -455,12 +455,12 @@ where
     D: TensorScalar,
 {
     fn dense_norm(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
         p: f64,
     ) -> Result<f64, FacadeError<R>> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let provider = t.logical_space().provider();
         let payload = t
             .owned_body()
@@ -473,7 +473,7 @@ where
             == symtn_core::FusionStyleKind::Unique;
         // One token for every pass: the sum and, out of range, the rescue's
         // maximum and scaled sum.
-        vector_region(engine, data.len(), |exec| {
+        vector_region(crate::typed::host_engine(engines), data.len(), |exec| {
             let exec = std::cell::RefCell::new(exec);
             let max = || -> Result<f64, Error> {
                 let mut exec = exec.borrow_mut();
@@ -541,12 +541,12 @@ where
     }
 
     fn dense_inner(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D>,
         y: &TensorMap<R, D>,
     ) -> Result<D, FacadeError<R>> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let provider = x.logical_space().provider();
         if matches!(&x.repr, TypedTensorRepr::Adjoint(_))
             || matches!(&y.repr, TypedTensorRepr::Adjoint(_))
@@ -587,7 +587,7 @@ where
         let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
         let structure = x.logical_space().space().structure();
         let nout = x.logical_space().space().nout();
-        let value = vector_region(engine, lhs.len(), |exec| {
+        let value = vector_region(crate::typed::host_engine(engines), lhs.len(), |exec| {
             dense_weighted_inner(
                 unique,
                 structure,
@@ -763,12 +763,12 @@ where
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
     pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<D, FacadeError<R>> {
-        let engine = cx.engine();
-        self.tr_impl(engine)
+        let engines = &mut cx.engines();
+        self.tr_impl(engines)
     }
 
-    fn tr_impl(&self, engine: &mut dyn Engine) -> Result<D, FacadeError<R>> {
-        admit_host_engine(engine)?;
+    fn tr_impl(&self, engines: &mut Engines<'_>) -> Result<D, FacadeError<R>> {
+        admit_host_engine(engines)?;
         let hom = self.logical_space().space().homspace();
         // The weighted trace below indexes codomain axis `i` together with
         // domain axis `nout + i` and would be meaningless without this check.
@@ -795,7 +795,7 @@ where
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             return Ok(FactorScalar::adjoint(
-                Self::adjoint_parent(view, &self.runtime).tr(&mut *engine)?,
+                Self::adjoint_parent(view, &self.runtime).tr(&mut *engines)?,
             ));
         }
         Ok(D::from_complex64(weighted_trace(

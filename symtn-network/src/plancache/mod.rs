@@ -460,7 +460,7 @@ impl CachedPlan {
     /// which decided the operand count and admission before the lookup.
     pub(crate) fn execute<R, D, S>(
         &self,
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
@@ -470,7 +470,7 @@ impl CachedPlan {
         S: crate::network::NetworkOperandStorage<R, D>,
     {
         self.execute_leased(tensors, |planned, tensors, workspace| {
-            planned.execute_admitted(engine, tensors, workspace)
+            planned.execute_admitted(engines, tensors, workspace)
         })
     }
 

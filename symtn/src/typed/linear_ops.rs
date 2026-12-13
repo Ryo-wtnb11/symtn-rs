@@ -20,7 +20,7 @@ impl<R> TensorMap<R, num_complex::Complex64> {
     ///
     /// The materialization of a lazy adjoint input can fail on the engine.
     pub fn real(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, f64>, Error> {
-        self.map_parts(cx.engine(), |value| value.re)
+        self.map_parts(&mut cx.engines(), |value| value.re)
     }
 
     /// The element-wise imaginary part, as an f64 tensor map on the same
@@ -34,17 +34,17 @@ impl<R> TensorMap<R, num_complex::Complex64> {
     ///
     /// As [`Self::real`].
     pub fn imag(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<TensorMap<R, f64>, Error> {
-        self.map_parts(cx.engine(), |value| value.im)
+        self.map_parts(&mut cx.engines(), |value| value.im)
     }
 
     /// The shared owned-input route of [`Self::real`] / [`Self::imag`].
     fn map_parts(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         part: impl Fn(num_complex::Complex64) -> f64,
     ) -> Result<TensorMap<R, f64>, Error> {
-        admit_host_engine(engine)?;
-        let materialized = self.materialized_tensor_uncached(engine)?;
+        admit_host_engine(engines)?;
+        let materialized = self.materialized_tensor_uncached(engines)?;
         let source = materialized
             .owned_body()
             .expect("uncached materialization is owned");
@@ -117,24 +117,24 @@ where
         y: &TensorMap<R, D, S>,
         beta: D,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.axpby_impl(engine, alpha, y, beta)
+        let engines = &mut cx.engines();
+        self.axpby_impl(engines, alpha, y, beta)
     }
 
     fn axpby_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         alpha: D,
         y: &TensorMap<R, D, S>,
         beta: D,
     ) -> Result<Self, FacadeError<R>> {
-        Ok(self.axpby_checked(engine, alpha, y, beta)?)
+        Ok(self.axpby_checked(engines, alpha, y, beta)?)
     }
 
     /// The one body of [`Self::axpby`].
     fn axpby_checked(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         alpha: D,
         other: &Self,
         beta: D,
@@ -144,7 +144,7 @@ where
         require_same_runtime_and_space(self, other)?;
         if let (Some(x), Some(y)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if x.spectrum().is_some() || y.spectrum().is_some() {
-                admit_host_engine(engine)?;
+                admit_host_engine(engines)?;
             }
             if let Some(sum) = x.compact_axpby(alpha, y, beta)? {
                 return S::from_host(EXEC, sum);
@@ -155,14 +155,14 @@ where
         {
             // `alpha A^H + beta B^H == (conj(alpha) A + conj(beta) B)^H`.
             let sum = self.parent_of(x).axpby_checked(
-                engine,
+                engines,
                 FactorScalar::adjoint(alpha),
                 &other.parent_of(y),
                 FactorScalar::adjoint(beta),
             )?;
             return sum.lazy_adjoint_on(&x.adjoint);
         }
-        S::combine(engine, EXEC, self, alpha, Some((other, beta)))
+        S::combine(engines, EXEC, self, alpha, Some((other, beta)))
     }
 
     /// Returns `factor * self`.
@@ -177,13 +177,13 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         factor: D,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.scale_impl(engine, factor)
+        let engines = &mut cx.engines();
+        self.scale_impl(engines, factor)
     }
 
-    fn scale_impl(&self, engine: &mut dyn Engine, factor: D) -> Result<Self, FacadeError<R>> {
+    fn scale_impl(&self, engines: &mut Engines<'_>, factor: D) -> Result<Self, FacadeError<R>> {
         if let Some(spectrum) = self.spectrum() {
-            admit_host_engine(engine)?;
+            admit_host_engine(engines)?;
             return Ok(self.with_spectrum(
                 spectrum
                     .iter()
@@ -201,10 +201,10 @@ where
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
             let parent = self
                 .parent_of(view)
-                .scale(&mut *engine, FactorScalar::adjoint(factor))?;
+                .scale(&mut *engines, FactorScalar::adjoint(factor))?;
             return Ok(parent.lazy_adjoint_on(&view.adjoint)?);
         }
-        Ok(S::combine(engine, EXEC, self, factor, None)?)
+        Ok(S::combine(engines, EXEC, self, factor, None)?)
     }
 
     /// `destination = alpha * self + beta * destination`: BLAS `axpby`,
@@ -281,18 +281,18 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.axpby_into_impl(engine, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.axpby_into_impl(engines, destination, alpha, beta)
     }
 
     fn axpby_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,
     ) -> Result<(), FacadeError<R>> {
-        Ok(axpby_into_checked(engine, self, destination, alpha, beta)?)
+        Ok(axpby_into_checked(engines, self, destination, alpha, beta)?)
     }
 }
 
@@ -442,7 +442,7 @@ fn lazy_plus_spectrum<R, D: TensorScalar>(
 pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// A fresh exact-zero dense payload on an owned dense `t`'s space.
     fn zeros(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error>;
@@ -452,7 +452,7 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// one runtime and space, and at most one is a lazy adjoint; `x` alone
     /// is owned.
     fn combine(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         alpha: D,
@@ -462,7 +462,7 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
     /// `destination = alpha * x + beta * destination` into an admitted
     /// destination: same runtime and space, owned dense, unaliased, unique.
     fn axpby_into(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         destination: &mut TensorMap<R, D, Self>,
@@ -473,37 +473,37 @@ pub trait ElementwiseExec<R, D>: TypedStorage<R, D> {
 
 impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
     fn zeros(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let len = t
             .owned_body()
             .expect("owned zero input")
             .materialized_dense_data()
             .as_ref()
             .len();
-        Ok(t.with_data(super::placed_zeros(engine, len, || {
+        Ok(t.with_data(super::placed_zeros(engines, len, || {
             symtn_tensors::zeroed_payload(len)
         })?))
     }
 
     fn combine(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D>,
         alpha: D,
         y: Option<(&TensorMap<R, D>, D)>,
     ) -> Result<TensorMap<R, D>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let Some((y, beta)) = y else {
             let data = x
                 .owned_body()
                 .expect("owned scale input")
                 .materialized_dense_data();
             let data: &[D] = &data;
-            let scaled = vector_region(engine, data.len(), |exec| {
+            let scaled = vector_region(crate::typed::host_engine(engines), data.len(), |exec| {
                 if exec.is_serial() {
                     Ok(if alpha.is_zero() {
                         vec![D::zero() * alpha; data.len()]
@@ -543,7 +543,7 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
             .materialized_dense_data();
         let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
         let combine = move |x: D, y: D| scale_value(x, alpha) + scale_value(y, beta);
-        let sum = vector_region(engine, lhs.len(), |exec| {
+        let sum = vector_region(crate::typed::host_engine(engines), lhs.len(), |exec| {
             if exec.is_serial() {
                 Ok(lhs.iter().zip(rhs).map(|(&x, &y)| combine(x, y)).collect())
             } else {
@@ -554,14 +554,14 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
     }
 
     fn axpby_into(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         x: &TensorMap<R, D>,
         destination: &mut TensorMap<R, D>,
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let TypedTensorRepr::Owned(destination_body) = &mut destination.repr else {
             return Err(internal_layout_error("ordinary destination checked above"));
         };
@@ -579,13 +579,13 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                             "tensors have different dense payload lengths",
                         ));
                     }
-                    vector_region(engine, source.len(), |exec| {
+                    vector_region(crate::typed::host_engine(engines), source.len(), |exec| {
                         axpby_slice(destination_data, source, alpha, beta, exec)
                     })??;
                 }
                 TypedData::Diagonal(spectrum) => {
                     let len = destination_data.len();
-                    vector_region(engine, len, |exec| {
+                    vector_region(crate::typed::host_engine(engines), len, |exec| {
                         scale_slice(destination_data, beta, exec)
                     })??;
                     add_spectrum_into(
@@ -618,7 +618,7 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                 // would skip forks the plan takes.
                 if alpha.is_one() && beta.is_zero() {
                     symtn_operations::host_pool::region(
-                        engine,
+                        crate::typed::host_engine(engines),
                         symtn_operations::host_pool::HostPoolSite::Strided,
                         axpby,
                     )??;
@@ -765,16 +765,16 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         factor: D,
     ) -> Result<(), FacadeError<R>> {
-        let engine = cx.engine();
-        self.scale_in_place_impl(engine, factor)
+        let engines = &mut cx.engines();
+        self.scale_in_place_impl(engines, factor)
     }
 
     fn scale_in_place_impl(
         &mut self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         factor: D,
     ) -> Result<(), FacadeError<R>> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let (body, factor) = match &mut self.repr {
             TypedTensorRepr::Owned(body) => (Arc::get_mut(body), factor),
             TypedTensorRepr::Adjoint(view) => (
@@ -788,8 +788,10 @@ where
         match data {
             TypedData::Dense(data) => {
                 let len = data.len();
-                vector_region(engine, len, |exec| scale_slice(data, factor, exec))
-                    .map_err(Error::from)??;
+                vector_region(crate::typed::host_engine(engines), len, |exec| {
+                    scale_slice(data, factor, exec)
+                })
+                .map_err(Error::from)??;
             }
             TypedData::Diagonal(spectrum) => {
                 for entry in spectrum.iter_mut() {
@@ -925,7 +927,7 @@ pub(super) fn require_same_runtime_and_space<R, D, S>(
 /// `trace_pairs_into`: the TensorKit order (runtime, space, then the
 /// destination checks) before the one storage kernel.
 pub(super) fn axpby_into_checked<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     x: &TensorMap<R, D, S>,
     destination: &mut TensorMap<R, D, S>,
     alpha: D,
@@ -940,5 +942,5 @@ where
         &x.storage_body().data,
         x.logical_space().space(),
     )?;
-    S::axpby_into(engine, EXEC, x, destination, alpha, beta)
+    S::axpby_into(engines, EXEC, x, destination, alpha, beta)
 }

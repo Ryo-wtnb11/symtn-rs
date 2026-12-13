@@ -10,18 +10,18 @@ where
     /// The one body of the inverse. A lazy adjoint is redirected,
     /// `(A^H)^-1 = (A^-1)^H`; a compact diagonal inverts its entries
     /// (TensorKit `inv(::DiagonalTensorMap)`).
-    pub(super) fn factor_inv(&self, engine: &mut dyn Engine) -> Result<Self, FacadeError<R>> {
+    pub(super) fn factor_inv(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
         self.require_isomorphic("inv requires isomorphic codomain and domain")?;
-        self.factor_inv_admitted(engine)
+        self.factor_inv_admitted(engines)
     }
 
     /// The representation stage of [`Self::factor_inv`]. The redirect
     /// re-enters here rather than at the preflight: `A^H` and `A` are
     /// isomorphic together, so the parent needs no second check.
-    fn factor_inv_admitted(&self, engine: &mut dyn Engine) -> Result<Self, FacadeError<R>> {
+    fn factor_inv_admitted(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
         if matches!(&self.repr, TypedTensorRepr::Adjoint(_)) {
             const { assert!(redirects(FactorOp::Inv)) };
-            return self.adjoint_of_parent(engine, |t, engine| t.factor_inv_admitted(engine));
+            return self.adjoint_of_parent(engines, |t, engines| t.factor_inv_admitted(engines));
         }
         if let Some(spectrum) = self.spectrum() {
             self.admit_compact(spectrum)?;
@@ -31,7 +31,7 @@ where
         let (space, data) = self.dense_operand()?;
         let input = BoundDynamicTensorRef::try_new(space, &data).map_err(Error::from)?;
         let factor = symtn_matrixalgebra::seam::matrix_function(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             symtn_matrixalgebra::seam::op::Inv,
             symtn_matrixalgebra::seam::MatrixFunctionSource::Dense {
@@ -48,7 +48,7 @@ where
     /// inverts its retained entries.
     pub(super) fn factor_pinv(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rcond: f64,
     ) -> Result<Self, FacadeError<R>> {
         // Ahead of every arm, so all of them answer alike: the dense arms of
@@ -103,13 +103,13 @@ where
             }
         };
         let out = symtn_matrixalgebra::seam::matrix_function(
-            engine,
+            crate::typed::host_engine(engines),
             RuntimeDense(&self.runtime),
             op,
             source,
         )
         .map_err(Error::from)?;
-        self.factor_output(engine, out)
+        self.factor_output(engines, out)
     }
 }
 

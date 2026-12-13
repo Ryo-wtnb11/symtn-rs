@@ -8,6 +8,7 @@
 use super::*;
 use crate::sector::{U1FusionRule, U1Irrep};
 use crate::typed::{ContractSpec, GradedSpace, TensorMap};
+use symtn_dense::Engine;
 
 /// Exactly representable payload in `{-2, -1, ±0, 1, 2}`.
 fn exact(len: usize, salt: usize) -> Vec<f64> {

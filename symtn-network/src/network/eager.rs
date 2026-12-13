@@ -14,7 +14,7 @@ pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
 
     #[doc(hidden)]
     fn contract_network(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         network: &Network,
         tensors: &[&Self],
     ) -> Result<Self, Self::Error>;
@@ -64,7 +64,7 @@ impl Network {
         cx: &mut (impl ExecContext + ?Sized),
         tensors: &[&T],
     ) -> Result<T, T::Error> {
-        T::contract_network(cx.engine(), self, tensors)
+        T::contract_network(&mut cx.engines(), self, tensors)
     }
 
     fn validate_operand_count(&self, operands: usize) -> Result<(), Error> {
@@ -120,7 +120,7 @@ where
     D: TensorScalar,
 {
     fn admit_operands(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), FacadeError<R>>;
@@ -131,7 +131,7 @@ where
         reason = "sliced execution returns its tensor and measured statistics together"
     )]
     fn execute_sliced(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D, Self>],
         payload_ceiling: usize,
@@ -145,7 +145,7 @@ where
     D: TensorScalar + Send + Sync + 'static,
 {
     fn admit_operands(
-        _engine: &mut dyn symtn::typed::Engine,
+        _engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D>],
         contracts: bool,
     ) -> Result<(), FacadeError<R>> {
@@ -153,7 +153,7 @@ where
     }
 
     fn execute_sliced(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         planned: &PlannedNetwork,
         tensors: &[&TensorMap<R, D>],
         payload_ceiling: usize,
@@ -161,7 +161,7 @@ where
         let sliced = planned.sliced_execution();
         sliced
             .network
-            .execute_symmetric_sliced(engine, tensors, &sliced.plan, payload_ceiling)
+            .execute_symmetric_sliced(engines, tensors, &sliced.plan, payload_ceiling)
     }
 }
 
@@ -173,15 +173,15 @@ where
     D: CudaPayload,
 {
     fn admit_operands(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), FacadeError<R>> {
-        cuda_operand_admission(engine, tensors, contracts)
+        cuda_operand_admission(engines, tensors, contracts)
     }
 
     fn execute_sliced(
-        _engine: &mut dyn symtn::typed::Engine,
+        _engines: &mut symtn::typed::Engines<'_>,
         _planned: &PlannedNetwork,
         _tensors: &[&TensorMap<R, D, Self>],
         _payload_ceiling: usize,
@@ -216,14 +216,14 @@ where
     type Error = FacadeError<R>;
 
     fn contract_network(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         network: &Network,
         tensors: &[&Self],
     ) -> Result<Self, Self::Error> {
         network.validate_operand_count(tensors.len())?;
-        S::admit_operands(engine, tensors, tensors.len() > 1)?;
+        S::admit_operands(engines, tensors, tensors.len() > 1)?;
         network.contract_preflight(tensors)?;
         crate::plancache::get_or_plan_network(network, tensors, &runtime_optimizer(tensors))?
-            .execute(engine, tensors)
+            .execute(engines, tensors)
     }
 }

@@ -111,7 +111,7 @@ where
     #[allow(clippy::too_many_arguments)]
     pub(super) fn try_contract_diagonal(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &Self,
         lhs_axes: &[usize],
         rhs_axes: &[usize],
@@ -137,7 +137,7 @@ where
                 };
                 match layout {
                     None => Ok(Some(product)),
-                    Some(operation) => product.tree_transform(engine, operation).map(Some),
+                    Some(operation) => product.tree_transform(engines, operation).map(Some),
                 }
             }
             DiagonalContractPattern::Scaled {
@@ -149,7 +149,7 @@ where
                 let completed = scaled.scaled_axis(Some(axis), spectrum)?;
                 let completed = match layout {
                     None => completed,
-                    Some(operation) => completed.tree_transform(engine, operation)?,
+                    Some(operation) => completed.tree_transform(engines, operation)?,
                 };
                 if !rebind {
                     return Ok(Some(completed));
@@ -199,7 +199,7 @@ where
     #[allow(clippy::too_many_arguments)]
     pub(super) fn try_contract_diagonal_into(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &Self,
         spec: &ContractSpec<'_>,
         destination: &mut Self,
@@ -217,7 +217,7 @@ where
         };
         // Every arm below multiplies spectra or writes `destination` itself,
         // before any checked storage kernel.
-        super::admit_host_engine(engine)?;
+        super::admit_host_engine(engines)?;
         let (tensor, operation) = match pattern {
             DiagonalContractPattern::Product => {
                 let Some(product) = self.compose_compact(other)? else {
@@ -270,7 +270,7 @@ where
         };
         let probe_operation = operation.clone();
         tensor.tree_transform_into(
-            engine,
+            engines,
             destination,
             alpha,
             beta,
@@ -557,7 +557,7 @@ where
 /// that structure's dense replay of the densified spectrum, as on the dense
 /// route.
 pub(super) fn transform_rank_one_diagonal<R, D>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     operation: &TreeTransformOperation,
 ) -> Result<Option<TensorMap<R, D>>, FacadeError<R>>
@@ -577,12 +577,12 @@ where
     {
         return Ok(None);
     }
-    super::admit_host_engine(engine)?;
+    super::admit_host_engine(engines)?;
     let BondTransform {
         destination,
         output,
     } = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_bond_spectrum(
-        EXEC, engine, tensor, spectrum, operation, braid,
+        EXEC, engines, tensor, spectrum, operation, braid,
     )?;
     let data = match (output, braid) {
         (BondOutput::Spectrum(spectrum), false) => {

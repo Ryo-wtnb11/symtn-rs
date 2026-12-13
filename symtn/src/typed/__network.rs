@@ -32,16 +32,16 @@ pub fn cuda_engine_device<R, D: CudaPayload>(
     cx: &mut (impl ExecContext + ?Sized),
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
 ) -> Result<usize, Error> {
-    let engine = cx.engine();
-    cuda_engine_device_impl(engine, tensors)
+    let engines = &mut cx.engines();
+    cuda_engine_device_impl(engines, tensors)
 }
 
 #[cfg(feature = "cuda")]
 fn cuda_engine_device_impl<R, D: CudaPayload>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
 ) -> Result<usize, Error> {
-    let lease = crate::runtime::cuda_call(engine)?;
+    let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
     let payloads: Vec<&CudaDenseStorage> = tensors
         .iter()
         .filter_map(|tensor| match tensor.storage_body().data.as_ref() {
@@ -142,12 +142,12 @@ where
     R: TypedSectorAdmission,
     D: TensorScalar,
 {
-    let engine = cx.engine();
-    network_scatter_add_assign_impl(engine, destination, source, ranges)
+    let engines = &mut cx.engines();
+    network_scatter_add_assign_impl(engines, destination, source, ranges)
 }
 
 fn network_scatter_add_assign_impl<R, D>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     destination: &mut TensorMap<R, D>,
     source: &TensorMap<R, D>,
     ranges: &[Option<std::ops::Range<usize>>],
@@ -156,7 +156,7 @@ where
     R: TypedSectorAdmission,
     D: TensorScalar,
 {
-    destination.network_scatter_add_assign(engine, source, ranges)
+    destination.network_scatter_add_assign(engines, source, ranges)
 }
 
 /// The raw logical leg of `space`, for typed network replay admission.
