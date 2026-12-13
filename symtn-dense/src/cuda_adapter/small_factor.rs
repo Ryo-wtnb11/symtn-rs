@@ -79,7 +79,7 @@ pub fn cuda_small_factor_device(
 
 /// The split constants for `op` at payload `D` on the context's device: the
 /// sm_80 entry, which other device classes use too until measured, or what
-/// [`set_cuda_small_factor_costs`] set on the engine.
+/// `set_cuda_small_factor_costs` set on the engine.
 pub fn cuda_small_factor_costs<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     op: CudaSmallFactorOp,
