@@ -131,7 +131,7 @@ pub(crate) enum CatOperandData<'a, D> {
 impl CatCopyPlan {
     pub(crate) fn execute<D: ScalarOps>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         sources: [CatOperandData<'_, D>; 2],
     ) -> Result<Vec<D>, Error> {
         let side = match self.side {
@@ -140,7 +140,7 @@ impl CatCopyPlan {
         };
         if let [CatOperandData::Dense(lhs), CatOperandData::Dense(rhs)] = sources {
             return symtn_operations::host_pool::region(
-                engine,
+                crate::typed::host_engine(engines),
                 symtn_operations::host_pool::HostPoolSite::Strided,
                 |exec| {
                     symtn_tensors::try_cat_owned_raw(
@@ -242,7 +242,7 @@ impl CatCopyPlan {
             }
         }
         symtn_operations::host_pool::region(
-            engine,
+            crate::typed::host_engine(engines),
             symtn_operations::host_pool::HostPoolSite::Strided,
             |exec| {
                 symtn_operations::try_cat_owned_mixed_raw(
@@ -664,7 +664,7 @@ pub(crate) fn cat_homspace(
 }
 
 /// A fresh payload of `len` exact positive zeros, first touched by the
-/// workers of `engine` along the Host vector chunk map
+/// workers of the Host engine of `engines` along the Host vector chunk map
 /// (`symtn_operations::host_vector`): chunk `k` is written by the member that
 /// runs chunk `k` of every vector operation on this engine, so a later
 /// forked `inner`, `norm` or `axpby_into` reads each chunk from its own NUMA
@@ -677,12 +677,12 @@ pub(crate) fn cat_homspace(
 /// node's memory controller then streams it remotely, which can be slower
 /// than the serial loop.
 pub(crate) fn placed_zeros<D: ScalarOps>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     len: usize,
     serial: impl FnOnce() -> Vec<D>,
 ) -> Result<Vec<D>, Error> {
     Ok(symtn_operations::host_pool::vector_region(
-        engine,
+        crate::typed::host_engine(engines),
         len,
         |exec| {
             if exec.is_serial() {
@@ -713,16 +713,16 @@ pub(crate) fn map_checked_unit_layout_error(error: symtn_core::CheckedFusionSpac
 
 /// Fills a freshly-built coupled space without inspecting its provider.
 ///
-/// The payload is first touched by `engine`'s team ([`placed_zeros`]); the
+/// The payload is first touched by the Host engine's team ([`placed_zeros`]); the
 /// fill itself still runs in storage order on the calling thread, so the
 /// values do not depend on the engine.
 pub(crate) fn apply_fill<S: ScalarOps>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     space: &DynamicFusionMapSpace,
     fill: Fill<'_, S>,
 ) -> Result<Vec<S>, Error> {
     let len = space.required_len()?;
-    let mut data = placed_zeros(engine, len, || vec![S::from_real(0.0); len])?;
+    let mut data = placed_zeros(engines, len, || vec![S::from_real(0.0); len])?;
     match fill {
         Fill::Zeros => {}
         Fill::Rand(seed) => {

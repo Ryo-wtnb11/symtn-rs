@@ -300,7 +300,7 @@ pub use symtn_core::{
 /// `CpuBatchStrategy` from `tenferro_cpu`.
 pub use symtn_dense::{CpuEngine, Engine, PinStrategy, Pool};
 mod exec_context;
-pub use exec_context::ExecContext;
+pub use exec_context::{Engines, ExecContext};
 /// The caller-owned CUDA engine every device operation borrows, and the
 /// device id it opens on.
 ///
@@ -491,12 +491,14 @@ mod reduction_ops;
 pub use reduction_ops::ReduceExec;
 mod restrict;
 mod storage;
-pub(crate) use storage::admit_host_engine;
 pub(crate) use storage::sealed::{ExecToken, EXEC};
 #[doc(hidden)]
 pub use storage::TypedStorage;
+pub(crate) use storage::{admit_host_engine, host_engine, resolve_engine, with_context_lease};
 #[cfg(feature = "cuda")]
 mod cuda_storage;
+#[cfg(feature = "cuda")]
+pub(crate) use cuda_storage::cuda_engine;
 mod transform_ops;
 mod twist_flip;
 use transform_ops::{

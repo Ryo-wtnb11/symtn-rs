@@ -19,11 +19,11 @@
 //! warm one. After a failed `execute_into` the caller's destination contents
 //! are unspecified; a validation error never writes them.
 
+use crate::typed::Engines;
 use crate::typed::ExecContext;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;
-use symtn_dense::Engine;
 
 use symtn_core::{
     BlockStructureContent, CheckedFusionAlgebra, CoupledSectorRegion, HomSpaceId,
@@ -407,12 +407,12 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         i: usize,
     ) -> Result<TensorMap<R, D>, Error> {
-        let engine = cx.engine();
-        self.member_impl(engine, i)
+        let engines = &mut cx.engines();
+        self.member_impl(engines, i)
     }
 
-    fn member_impl(&self, engine: &mut dyn Engine, i: usize) -> Result<TensorMap<R, D>, Error> {
-        super::admit_host_engine(engine)?;
+    fn member_impl(&self, engines: &mut Engines<'_>, i: usize) -> Result<TensorMap<R, D>, Error> {
+        super::admit_host_engine(engines)?;
         if i >= self.members {
             return Err(Error::BatchMemberOutOfRange {
                 member: i,
@@ -454,13 +454,13 @@ impl<R, D, S: StackExec<D>> StackedTensorMap<R, D, S> {
         cx: &mut (impl ExecContext + ?Sized),
         members: &[usize],
     ) -> Result<Self, Error> {
-        let engine = cx.engine();
-        self.select_impl(engine, members)
+        let engines = &mut cx.engines();
+        self.select_impl(engines, members)
     }
 
-    fn select_impl(&self, engine: &mut dyn Engine, members: &[usize]) -> Result<Self, Error> {
+    fn select_impl(&self, engines: &mut Engines<'_>, members: &[usize]) -> Result<Self, Error> {
         let len = self.selection_len(members)?;
-        S::select_members(engine, EXEC, self, members, len)
+        S::select_members(engines, EXEC, self, members, len)
     }
 }
 
@@ -511,13 +511,13 @@ where
     where
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        let engine = cx.engine();
-        self.restrict_leg_impl(engine, legs)
+        let engines = &mut cx.engines();
+        self.restrict_leg_impl(engines, legs)
     }
 
     fn restrict_leg_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, FacadeError<R>>
     where
@@ -525,7 +525,7 @@ where
     {
         require_restriction_set(&self.space, legs)?;
         let destination = restricted_space(&self.space, legs)?;
-        Ok(S::restrict_members(engine, EXEC, self, destination, legs)?)
+        Ok(S::restrict_members(engines, EXEC, self, destination, legs)?)
     }
 }
 
@@ -544,7 +544,7 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// The stack of `stack`'s members `members`, whose checked payload
     /// length is `len`.
     fn select_members<R>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         members: &[usize],
@@ -554,7 +554,7 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
     /// The stack over the checked `destination` holding every member of
     /// `stack` restricted by `legs`.
     fn restrict_members<R: TypedSectorAdmission>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
@@ -566,13 +566,13 @@ pub trait StackExec<D>: TensorStorage<D> + super::storage::sealed::Sealed + Size
 
 impl<D: Copy> StackExec<D> for Vec<D> {
     fn select_members<R>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D>,
         members: &[usize],
         len: usize,
     ) -> Result<StackedTensorMap<R, D>, Error> {
-        super::admit_host_engine(engine)?;
+        super::admit_host_engine(engines)?;
         let mut storage = Vec::with_capacity(len);
         for &member in members {
             storage
@@ -582,7 +582,7 @@ impl<D: Copy> StackExec<D> for Vec<D> {
     }
 
     fn restrict_members<R: TypedSectorAdmission>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D>,
         destination: BoundDynamicFusionMapSpace<R>,
@@ -591,7 +591,7 @@ impl<D: Copy> StackExec<D> for Vec<D> {
     where
         D: TensorScalar,
     {
-        super::admit_host_engine(engine)?;
+        super::admit_host_engine(engines)?;
         let data = symtn_tensors::stacked_fusion_restrict_owned(
             destination.space().structure(),
             FusionOperand::direct(stack.space.space()),
@@ -751,13 +751,13 @@ pub(super) fn dense_payload<R, D, S>(
 #[cfg(feature = "cuda")]
 impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
     fn select_members<R>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         members: &[usize],
         _len: usize,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let storage =
             stack
                 .storage
@@ -766,7 +766,7 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
     }
 
     fn restrict_members<R: TypedSectorAdmission>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
         destination: BoundDynamicFusionMapSpace<R>,
@@ -795,7 +795,7 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
             )
             .map_err(Error::from)?
         };
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let storage = stack
             .storage
             .gather_member_elements(&mut lease, stack.member_len, stack.members, elements)

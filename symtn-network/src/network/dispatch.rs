@@ -40,12 +40,12 @@ where
 
     /// Lowers a `conj`-marked operand to its adjoint on this storage.
     fn adjoint_operand(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
 
     fn contract_step(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         destination: &mut Option<TensorMap<R, D, S>>,
@@ -55,7 +55,7 @@ where
     /// Reorients the operand of a zero-step schedule (a relabel), the one
     /// result no contraction step writes in its output orientation.
     fn permute_final(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         codomain: &[usize],
         domain: &[usize],
@@ -108,7 +108,7 @@ impl<T> StepOutput<T> {
 /// through `contract_into` (`beta = 0`), otherwise the step returns the eager
 /// result.
 fn host_contract_step<R, D, S>(
-    engine: &mut dyn symtn::typed::Engine,
+    engines: &mut symtn::typed::Engines<'_>,
     lhs: &TensorMap<R, D, S>,
     rhs: &TensorMap<R, D, S>,
     destination: &mut Option<TensorMap<R, D, S>>,
@@ -124,14 +124,14 @@ where
     crate::probe::hit(crate::probe::Event::ContractStep);
     if let Some(destination) = destination {
         lhs.contract_into(
-            engine,
+            engines,
             rhs,
             spec,
             symtn::typed::Dest::overwrite(destination),
         )?;
         Ok(StepOutput::Overwritten)
     } else {
-        Ok(StepOutput::Returned(lhs.contract(engine, rhs, spec)?))
+        Ok(StepOutput::Returned(lhs.contract(engines, rhs, spec)?))
     }
 }
 
@@ -172,29 +172,29 @@ where
     }
 
     fn adjoint_operand(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, Error> {
-        tensor.adjoint(engine)
+        tensor.adjoint(engines)
     }
 
     fn contract_step(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         destination: &mut Option<TensorMap<R, D, S>>,
         spec: &ContractSpec<'_>,
     ) -> Result<StepOutput<TensorMap<R, D, S>>, Error> {
-        host_contract_step(engine, lhs, rhs, destination, spec)
+        host_contract_step(engines, lhs, rhs, destination, spec)
     }
 
     fn permute_final(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         codomain: &[usize],
         domain: &[usize],
     ) -> Result<TensorMap<R, D, S>, Error> {
-        tensor.permute(engine, codomain, domain)
+        tensor.permute(engines, codomain, domain)
     }
 }
 
@@ -229,28 +229,28 @@ where
     }
 
     fn adjoint_operand(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
-        tensor.adjoint(engine)
+        tensor.adjoint(engines)
     }
 
     fn contract_step(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         destination: &mut Option<TensorMap<R, D, S>>,
         spec: &ContractSpec<'_>,
     ) -> Result<StepOutput<TensorMap<R, D, S>>, FacadeError<R>> {
-        host_contract_step(engine, lhs, rhs, destination, spec)
+        host_contract_step(engines, lhs, rhs, destination, spec)
     }
 
     fn permute_final(
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         codomain: &[usize],
         domain: &[usize],
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
-        tensor.permute(engine, codomain, domain)
+        tensor.permute(engines, codomain, domain)
     }
 }

@@ -71,14 +71,14 @@ where
         rhs_rows: &[usize],
         rhs_cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.solve_impl(engine, rows, cols, rhs, rhs_rows, rhs_cols)
+        let engines = &mut cx.engines();
+        self.solve_impl(engines, rows, cols, rhs, rhs_rows, rhs_cols)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn solve_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
         rhs: &TensorMap<R, D>,
@@ -89,9 +89,9 @@ where
         // change them, so the first error does not depend on the roles or on
         // the rhs's ownership; the shape checks need the permuted operands. A moved compact divisor also becomes dense.
         self.require_solve_operands(rhs)?;
-        self.with_leg_roles(engine, rows, cols, |lhs, engine| {
-            rhs.with_leg_roles(engine, rhs_rows, rhs_cols, |right, engine| {
-                lhs.factor_solve(engine, right)
+        self.with_leg_roles(engines, rows, cols, |lhs, engines| {
+            rhs.with_leg_roles(engines, rhs_rows, rhs_cols, |right, engines| {
+                lhs.factor_solve(engines, right)
             })
         })
     }
@@ -170,18 +170,20 @@ where
         cols: &[usize],
         rcond: f64,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.pinv_impl(engine, rows, cols, rcond)
+        let engines = &mut cx.engines();
+        self.pinv_impl(engines, rows, cols, rcond)
     }
 
     fn pinv_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
         rcond: f64,
     ) -> Result<Self, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_pinv(engine, rcond))
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_pinv(engines, rcond)
+        })
     }
 }
 
@@ -273,18 +275,18 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.qr_compact_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.qr_compact_impl(engines, rows, cols)
     }
 
     fn qr_compact_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
-            S::qr_compact(engine, EXEC, t)
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            S::qr_compact(engines, EXEC, t)
         })
     }
 
@@ -385,18 +387,18 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.svd_compact_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.svd_compact_impl(engines, rows, cols)
     }
 
     fn svd_compact_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
-            S::svd_compact(engine, EXEC, t)
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            S::svd_compact(engines, EXEC, t)
         })
     }
 
@@ -526,19 +528,19 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.eigh_full_impl(engine, rows, cols, hermitian_tol)
+        let engines = &mut cx.engines();
+        self.eigh_full_impl(engines, rows, cols, hermitian_tol)
     }
 
     fn eigh_full_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
-            S::eigh_full(engine, EXEC, t, hermitian_tol)
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            S::eigh_full(engines, EXEC, t, hermitian_tol)
         })
     }
 }
@@ -609,17 +611,17 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.svd_full_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.svd_full_impl(engines, rows, cols)
     }
 
     fn svd_full_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_svd_full(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_svd_full(engines))
     }
 }
 
@@ -675,19 +677,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Lq<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.lq_compact_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.lq_compact_impl(engines, rows, cols)
     }
 
     fn lq_compact_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Lq<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_lq(
-                engine,
+                engines,
                 FactorOp::LqCompact,
                 symtn_matrixalgebra::seam::op::LqCompact,
             )
@@ -751,16 +753,16 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         f: impl Fn(D) -> D,
     ) -> Result<Self, Error> {
-        let engine = cx.engine();
-        self.map_diagonal_impl(engine, f)
+        let engines = &mut cx.engines();
+        self.map_diagonal_impl(engines, f)
     }
 
     fn map_diagonal_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         f: impl Fn(D) -> D,
     ) -> Result<Self, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let Some(spectrum) = self.spectrum() else {
             return Err(Error::InvalidArgument(
                 "map_diagonal requires a compact diagonal tensor (a compact factor or a \
@@ -806,19 +808,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.qr_full_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.qr_full_impl(engines, rows, cols)
     }
 
     fn qr_full_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_qr(
-                engine,
+                engines,
                 FactorOp::QrFull,
                 symtn_matrixalgebra::seam::op::QrFull,
             )
@@ -860,19 +862,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Lq<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.lq_full_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.lq_full_impl(engines, rows, cols)
     }
 
     fn lq_full_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Lq<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_lq(
-                engine,
+                engines,
                 FactorOp::LqFull,
                 symtn_matrixalgebra::seam::op::LqFull,
             )
@@ -913,19 +915,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.svd_vals_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.svd_vals_impl(engines, rows, cols)
     }
 
     fn svd_vals_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
-                engine,
+                engines,
                 FactorOp::SvdVals,
                 symtn_matrixalgebra::seam::op::SvdVals,
             )
@@ -966,20 +968,20 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.eigh_vals_impl(engine, rows, cols, hermitian_tol)
+        let engines = &mut cx.engines();
+        self.eigh_vals_impl(engines, rows, cols, hermitian_tol)
     }
 
     fn eigh_vals_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, f64>>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
-                engine,
+                engines,
                 FactorOp::EighVals,
                 symtn_matrixalgebra::seam::op::EighVals { hermitian_tol },
             )
@@ -1022,22 +1024,22 @@ where
         Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
         FacadeError<R>,
     > {
-        let engine = cx.engine();
-        self.eig_vals_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.eig_vals_impl(engines, rows, cols)
     }
 
     fn eig_vals_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<
         Vec<SectorSpectrum<<R as TypedSectorAdmission>::Sector, num_complex::Complex64>>,
         FacadeError<R>,
     > {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_values(
-                engine,
+                engines,
                 FactorOp::EigVals,
                 symtn_matrixalgebra::seam::op::EigVals,
             )
@@ -1113,17 +1115,17 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.eig_full_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.eig_full_impl(engines, rows, cols)
     }
 
     fn eig_full_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Eig<TensorMap<R, <D as FactorScalar>::Eig>>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_eig_full(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_eig_full(engines))
     }
 }
 
@@ -1230,23 +1232,23 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.left_null_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.left_null_impl(engines, rows, cols)
     }
 
     fn left_null_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_null(
-                engine,
+                engines,
                 FactorOp::LeftNull,
-                |parent, engine| {
+                |parent, engines| {
                     parent.factor_null(
-                        engine,
+                        engines,
                         FactorOp::RightNull,
                         |_, _| {
                             // A lazy adjoint's parent is owned, so it is
@@ -1324,23 +1326,23 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.right_null_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.right_null_impl(engines, rows, cols)
     }
 
     fn right_null_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| {
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
             t.factor_null(
-                engine,
+                engines,
                 FactorOp::RightNull,
-                |parent, engine| {
+                |parent, engines| {
                     parent.factor_null(
-                        engine,
+                        engines,
                         FactorOp::LeftNull,
                         |_, _| {
                             // A lazy adjoint's parent is owned, so it is
@@ -1415,17 +1417,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.left_polar_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.left_polar_impl(engines, rows, cols)
     }
 
     fn left_polar_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_left_polar(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_left_polar(engines)
+        })
     }
 
     /// Returns the right polar decomposition `self = p * wh` as a
@@ -1449,17 +1453,19 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RightPolar<Self>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.right_polar_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.right_polar_impl(engines, rows, cols)
     }
 
     fn right_polar_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<RightPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_right_polar(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_right_polar(engines)
+        })
     }
 }
 
@@ -1521,17 +1527,17 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.inv_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.inv_impl(engines, rows, cols)
     }
 
     fn inv_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_inv(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_inv(engines))
     }
 }
 
@@ -1627,16 +1633,16 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.exp_impl(engine, rows, cols)
+        let engines = &mut cx.engines();
+        self.exp_impl(engines, rows, cols)
     }
 
     fn exp_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        self.with_leg_roles(engine, rows, cols, |t, engine| t.factor_exp(engine))
+        self.with_leg_roles(engines, rows, cols, |t, engines| t.factor_exp(engines))
     }
 }

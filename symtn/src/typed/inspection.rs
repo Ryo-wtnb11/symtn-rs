@@ -82,11 +82,11 @@ where
     /// broken. On CUDA also [`Error::PlacementMismatch`] for a payload of
     /// another device or engine, and CUDA backend errors.
     pub fn materialize(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, Error> {
-        let engine = cx.engine();
-        self.materialize_impl(engine)
+        let engines = &mut cx.engines();
+        self.materialize_impl(engines)
     }
 
-    fn materialize_impl(&self, engine: &mut dyn Engine) -> Result<Self, Error> {
+    fn materialize_impl(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
         fn dense<D, S>(data: &TypedData<D, S>) -> Result<&S, Error> {
             match data {
                 TypedData::Dense(storage) => Ok(storage),
@@ -100,7 +100,7 @@ where
                 if let Some((host, spectrum)) =
                     S::as_host(EXEC, self).and_then(|t| Some((t, t.spectrum()?)))
                 {
-                    admit_host_engine(engine)?;
+                    admit_host_engine(engines)?;
                     let data = symtn_matrixalgebra::seam::diagonal_bond_data(
                         host.logical_space().space(),
                         spectrum,
@@ -119,7 +119,7 @@ where
                 )
             }
         };
-        let storage = S::materialize(engine, EXEC, self, source, map.as_ref())?;
+        let storage = S::materialize(engines, EXEC, self, source, map.as_ref())?;
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(
@@ -139,7 +139,7 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
     /// `source` without a `map`, else lazy adjoint `t`'s parent `source`
     /// written block by block as `map` names.
     fn materialize(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         source: &Self,
@@ -149,13 +149,13 @@ pub trait MaterializeExec<R, D>: TypedStorage<R, D> {
 
 impl<R, D: TensorScalar> MaterializeExec<R, D> for Vec<D> {
     fn materialize(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         _t: &TensorMap<R, D>,
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let Some(map) = map else {
             return Ok(source.clone());
         };
@@ -179,14 +179,14 @@ where
     /// Infallible for the reason [`TypedTensorBody::materialized_dense_data`]
     /// is: the diagonal fill is total on a bond space this module built from
     /// that same spectrum.
-    pub(super) fn shareable_dense_payload(&self, engine: &mut dyn Engine) -> Arc<TypedData<D>> {
+    pub(super) fn shareable_dense_payload(&self, engines: &mut Engines<'_>) -> Arc<TypedData<D>> {
         if let Some(body) = self.owned_body() {
             if matches!(body.data.as_ref(), TypedData::Dense(_)) {
                 return Arc::clone(&body.data);
             }
         }
         let materialized = self
-            .materialize(&mut *engine)
+            .materialize(&mut *engines)
             .expect("a pre-admitted typed tensor must materialize");
         Arc::clone(
             &materialized
@@ -201,10 +201,10 @@ where
     /// kernel or algebraic redirect when one implements the same semantics.
     pub(super) fn materialized_tensor_uncached(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
     ) -> Result<Self, Error> {
         match &self.repr {
-            TypedTensorRepr::Adjoint(_) => self.materialize(&mut *engine),
+            TypedTensorRepr::Adjoint(_) => self.materialize(&mut *engines),
             TypedTensorRepr::Owned(_) => Ok(self.clone()),
         }
     }
@@ -324,12 +324,12 @@ where
     where
         I: IntoIterator<Item = SectorSpectrum<R::Sector, D>>,
     {
-        let engine = cx.engine();
-        Self::diagonal_impl(engine, runtime, bond, spectra)
+        let engines = &mut cx.engines();
+        Self::diagonal_impl(engines, runtime, bond, spectra)
     }
 
     fn diagonal_impl<I>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         bond: &GradedSpace<R>,
         spectra: I,
@@ -337,7 +337,7 @@ where
     where
         I: IntoIterator<Item = SectorSpectrum<R::Sector, D>>,
     {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let spectra: Vec<_> = spectra.into_iter().collect();
         let mut labels: Vec<_> = spectra.iter().map(|entry| &entry.sector).collect();
         labels.sort_unstable();
@@ -482,15 +482,15 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
     ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
-        let engine = cx.engine();
-        self.diagview_impl(engine)
+        let engines = &mut cx.engines();
+        self.diagview_impl(engines)
     }
 
     fn diagview_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
     ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let body = self.owned_body().ok_or_else(|| {
             FacadeError::<R>::from(Error::InvalidArgument(
                 "diagview requires an owned tensor, not a lazy adjoint".to_string(),
@@ -606,7 +606,7 @@ where
     /// non-finite tolerances are rejected before every shortcut.
     ///
     /// Scale `tol` to the payload dtype, as [`FactorizationScalar`] describes.
-    pub(crate) fn is_diagonal(&self, engine: &mut dyn Engine, tol: f64) -> Result<bool, Error> {
+    pub(crate) fn is_diagonal(&self, engines: &mut Engines<'_>, tol: f64) -> Result<bool, Error> {
         if !tol.is_finite() || tol < 0.0 {
             return Err(Error::InvalidArgument(
                 "diagonal tolerance must be finite and nonnegative".into(),
@@ -618,7 +618,7 @@ where
         if self.rank() != 2 || self.codomain_rank() != 1 || self.domain_rank() != 1 {
             return Ok(false);
         }
-        let materialized = self.materialized_tensor_uncached(engine)?;
+        let materialized = self.materialized_tensor_uncached(engines)?;
         let data_payload = materialized
             .owned_body()
             .expect("uncached materialization is owned")

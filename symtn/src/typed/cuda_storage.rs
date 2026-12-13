@@ -2,10 +2,15 @@ use super::storage::sealed;
 use super::*;
 
 impl<D: CudaPayload> sealed::Sealed for CudaStorage<D> {
-    fn admit_shortcut_engine(engine: &mut dyn Engine, storage: &Self) -> Result<(), Error> {
-        let lease = crate::runtime::cuda_call(engine)?;
+    fn admit_shortcut_engine(engines: &mut Engines<'_>, storage: &Self) -> Result<(), Error> {
+        let lease = crate::runtime::cuda_call(cuda_engine(engines))?;
         ensure_cuda_owns(&lease, "shortcut", &[&storage.0])
     }
+}
+
+/// The engine of the set that runs CUDA payloads.
+pub(crate) fn cuda_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engine {
+    <CudaStorage<f64> as sealed::Sealed>::resolve(engines)
 }
 
 /// The admission modes whose rules have device kernels, as a bound on

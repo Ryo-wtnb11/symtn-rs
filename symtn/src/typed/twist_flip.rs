@@ -62,13 +62,13 @@ where
         legs: &[usize],
         direction: Direction,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.twist_impl(engine, legs, direction)
+        let engines = &mut cx.engines();
+        self.twist_impl(engines, legs, direction)
     }
 
     fn twist_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         legs: &[usize],
         direction: Direction,
     ) -> Result<Self, FacadeError<R>> {
@@ -82,7 +82,7 @@ where
             .into());
         }
         if legs.is_empty() {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         let provider = self.provider();
@@ -105,11 +105,11 @@ where
                     .into());
                 }
             }
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         if braiding.is_bosonic() {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
@@ -123,17 +123,17 @@ where
             // provider after all fallible twist values had been staged.
             return Ok(self
                 .parent_of(view)
-                .twist_owned(engine, &axes, !inverse)?
+                .twist_owned(engines, &axes, !inverse)?
                 .lazy_adjoint_on(&view.adjoint)?);
         }
-        self.twist_owned(engine, legs, inverse)
+        self.twist_owned(engines, legs, inverse)
     }
 
     /// The twist of an owned tensor on its own space: unless every twist value
     /// is one, one scaled copy of the compact spectrum or the dense payload.
     fn twist_owned(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         legs: &[usize],
         inverse: bool,
     ) -> Result<Self, FacadeError<R>> {
@@ -147,11 +147,11 @@ where
             legs,
         )?
         else {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         };
         if S::as_host(EXEC, self).is_some_and(|t| t.spectrum().is_some()) {
-            admit_host_engine(engine)?;
+            admit_host_engine(engines)?;
         }
         if let Some(compact) = S::as_host(EXEC, self)
             .and_then(|t| compact_arms::twist_spectrum(t, legs, inverse, &theta))
@@ -160,7 +160,7 @@ where
         }
         let name = if inverse { "inverse twist" } else { "twist" };
         Ok(S::scale_blocks(
-            engine,
+            engines,
             EXEC,
             self,
             &twist_block_factor(&theta, nout, legs, inverse),
@@ -200,7 +200,7 @@ pub trait TwistExec<R, D>: TypedStorage<R, D> {
     /// scaled by `factor_of(block key)`; `operation` names the call in a
     /// capability error.
     fn scale_blocks<C: TwistCoefficient<D>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
@@ -210,13 +210,13 @@ pub trait TwistExec<R, D>: TypedStorage<R, D> {
 
 impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
     fn scale_blocks<C: TwistCoefficient<D>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D>,
         factor_of: &dyn Fn(&BlockKey) -> C,
         _: &'static str,
     ) -> Result<TensorMap<R, D>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let space = t.logical_space();
         let mut data = t
             .owned_body()
@@ -278,17 +278,17 @@ where
         legs: &[usize],
         direction: Direction,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.flip_impl(engine, legs, direction)
+        let engines = &mut cx.engines();
+        self.flip_impl(engines, legs, direction)
     }
 
     fn flip_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         legs: &[usize],
         direction: Direction,
     ) -> Result<Self, FacadeError<R>> {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let inverse = direction.is_inverse();
         let rank = self.rank();
         let name = if inverse { "inverse flip" } else { "flip" };

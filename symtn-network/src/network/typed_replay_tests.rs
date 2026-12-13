@@ -1333,7 +1333,12 @@ fn device_network_admission_refuses_a_cpu_engine_before_any_operand_check() {
     // is a typed refusal decided from the engine alone, before operand
     // metadata or any step. No GPU is needed.
     let cpu = &mut symtn::typed::CpuEngine::serial();
-    let error = cuda_operand_admission::<U1FusionRule, f64>(cpu, &[], true).unwrap_err();
+    let error = cuda_operand_admission::<U1FusionRule, f64>(
+        &mut symtn::typed::ExecContext::engines(cpu),
+        &[],
+        true,
+    )
+    .unwrap_err();
     let mut chain = error.to_string();
     let mut source = std::error::Error::source(&error);
     while let Some(cause) = source {

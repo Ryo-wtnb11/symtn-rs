@@ -150,14 +150,21 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.permute_into_impl(engine, codomain_axes, domain_axes, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.permute_into_impl(
+            engines,
+            codomain_axes,
+            domain_axes,
+            destination,
+            alpha,
+            beta,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
     fn permute_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
         destination: &mut Self,
@@ -165,7 +172,7 @@ where
         beta: D,
     ) -> Result<(), FacadeError<R>> {
         self.tree_transform_into(
-            engine,
+            engines,
             destination,
             alpha,
             beta,
@@ -207,9 +214,9 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
+        let engines = &mut cx.engines();
         self.braid_into_impl(
-            engine,
+            engines,
             codomain_axes,
             domain_axes,
             levels,
@@ -222,7 +229,7 @@ where
     #[allow(clippy::too_many_arguments)]
     fn braid_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
         levels: &[usize],
@@ -239,7 +246,7 @@ where
         )?;
         let probe_operation = operation.clone();
         self.tree_transform_into(
-            engine,
+            engines,
             destination,
             alpha,
             beta,
@@ -271,14 +278,21 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.transpose_into_impl(engine, codomain_axes, domain_axes, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.transpose_into_impl(
+            engines,
+            codomain_axes,
+            domain_axes,
+            destination,
+            alpha,
+            beta,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
     fn transpose_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
         destination: &mut Self,
@@ -286,7 +300,7 @@ where
         beta: D,
     ) -> Result<(), FacadeError<R>> {
         self.tree_transform_into(
-            engine,
+            engines,
             destination,
             alpha,
             beta,
@@ -334,13 +348,13 @@ where
         destination: Dest<'_, Self, D>,
     ) -> Result<(), FacadeError<R>> {
         let (destination, alpha, beta) = destination.into_parts();
-        let engine = cx.engine();
-        self.repartition_into_impl(engine, destination, alpha, beta)
+        let engines = &mut cx.engines();
+        self.repartition_into_impl(engines, destination, alpha, beta)
     }
 
     fn repartition_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -349,7 +363,7 @@ where
         let source_rank = self.rank();
         let destination_codomain_rank = destination.codomain_rank();
         let destination_rank = destination.rank();
-        self.tree_transform_into(engine,
+        self.tree_transform_into(engines,
             destination,
             alpha,
             beta,
@@ -392,7 +406,7 @@ where
     #[allow(clippy::too_many_arguments)]
     pub(super) fn tree_transform_into(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         destination: &mut Self,
         alpha: D,
         beta: D,
@@ -417,7 +431,7 @@ where
         destination_precheck(destination, &self.storage_body().data)?;
         <R::Mode as TypedTensorTransformDispatch<R, D>>::transform_into(
             EXEC,
-            engine,
+            engines,
             self,
             destination,
             alpha,
@@ -532,22 +546,22 @@ where
         codomain_axes: &[usize],
         domain_axes: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.permute_impl(engine, codomain_axes, domain_axes)
+        let engines = &mut cx.engines();
+        self.permute_impl(engines, codomain_axes, domain_axes)
     }
 
     fn permute_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
     ) -> Result<Self, FacadeError<R>> {
         if self.axes_are_identity(codomain_axes, domain_axes) {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         self.tree_transform(
-            engine,
+            engines,
             TreeTransformOperation::permute(
                 codomain_axes.iter().copied(),
                 domain_axes.iter().copied(),
@@ -563,16 +577,16 @@ where
     /// (malformed axes, non-symmetric braiding) are returned before `op` runs.
     pub(super) fn with_leg_roles<T>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         rows: &[usize],
         cols: &[usize],
-        op: impl FnOnce(&Self, &mut dyn Engine) -> Result<T, FacadeError<R>>,
+        op: impl FnOnce(&Self, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
     ) -> Result<T, FacadeError<R>> {
         if self.axes_are_identity(rows, cols) {
-            return op(self, engine);
+            return op(self, engines);
         }
-        let permuted = self.permute(&mut *engine, rows, cols)?;
-        op(&permuted, engine)
+        let permuted = self.permute(&mut *engines, rows, cols)?;
+        op(&permuted, engines)
     }
 
     /// TensorKit `braid`: re-arranges legs with an explicit braid, one level
@@ -613,13 +627,13 @@ where
         domain_axes: &[usize],
         levels: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.braid_impl(engine, codomain_axes, domain_axes, levels)
+        let engines = &mut cx.engines();
+        self.braid_impl(engines, codomain_axes, domain_axes, levels)
     }
 
     fn braid_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
         levels: &[usize],
@@ -635,12 +649,12 @@ where
             .into());
         }
         if self.axes_are_identity(codomain_axes, domain_axes) {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         let nout = self.codomain_rank();
         self.tree_transform(
-            engine,
+            engines,
             TreeTransformOperation::braid(
                 codomain_axes.iter().copied(),
                 domain_axes.iter().copied(),
@@ -675,20 +689,20 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         num_codomain: usize,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.repartition_impl(engine, num_codomain)
+        let engines = &mut cx.engines();
+        self.repartition_impl(engines, num_codomain)
     }
 
     fn repartition_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         num_codomain: usize,
     ) -> Result<Self, FacadeError<R>> {
         if num_codomain == self.codomain_rank() {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
-        self.planar(engine, PlanarRequestKind::Repartition { num_codomain })
+        self.planar(engines, PlanarRequestKind::Repartition { num_codomain })
     }
 
     /// TensorKit `transpose(t, (p₁, p₂))`: the planar transpose with an
@@ -726,22 +740,22 @@ where
         codomain_axes: &[usize],
         domain_axes: &[usize],
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.transpose_impl(engine, codomain_axes, domain_axes)
+        let engines = &mut cx.engines();
+        self.transpose_impl(engines, codomain_axes, domain_axes)
     }
 
     fn transpose_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         codomain_axes: &[usize],
         domain_axes: &[usize],
     ) -> Result<Self, FacadeError<R>> {
         if self.axes_are_identity(codomain_axes, domain_axes) {
-            self.admit_shortcut_engine(engine)?;
+            self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         }
         self.planar(
-            engine,
+            engines,
             PlanarRequestKind::Explicit {
                 codomain_axes,
                 domain_axes,
@@ -756,7 +770,7 @@ where
     /// kind; duplicating it here would allow the definitions to drift.
     fn planar(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         kind: PlanarRequestKind<'_>,
     ) -> Result<Self, FacadeError<R>> {
         let operation = with_planar_axes(
@@ -775,7 +789,7 @@ where
             },
         )
         .map_err(FacadeError::<R>::from)?;
-        self.tree_transform(engine, operation)
+        self.tree_transform(engines, operation)
     }
 
     /// The one body of every admitted permutation, braid and planar
@@ -783,12 +797,12 @@ where
     /// else one dense transform published as an owned tensor.
     pub(super) fn tree_transform(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         operation: TreeTransformOperation,
     ) -> Result<Self, FacadeError<R>> {
         if let Some(host) = S::as_host(EXEC, self) {
             if let Some(compact) =
-                compact_arms::transform_rank_one_diagonal(engine, host, &operation)?
+                compact_arms::transform_rank_one_diagonal(engines, host, &operation)?
             {
                 return Ok(S::from_host(EXEC, compact)?);
             }
@@ -796,14 +810,14 @@ where
         if let TypedTensorRepr::Adjoint(_) = &self.repr {
             if let Some(lazy) =
                 <R::Mode as TypedTensorTransformDispatch<R, D>>::try_lazy_adjoint_transform(
-                    EXEC, engine, self, &operation,
+                    EXEC, engines, self, &operation,
                 )?
             {
                 return Ok(lazy);
             }
         }
         let (space, data) = <R::Mode as TypedTensorTransformDispatch<R, D>>::transform(
-            EXEC, engine, self, operation,
+            EXEC, engines, self, operation,
         )?;
         Ok(Self {
             runtime: self.runtime.clone(),
@@ -865,11 +879,11 @@ where
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
     pub fn adjoint(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.adjoint_impl(engine)
+        let engines = &mut cx.engines();
+        self.adjoint_impl(engines)
     }
 
-    fn adjoint_impl(&self, engine: &mut dyn Engine) -> Result<Self, FacadeError<R>> {
+    fn adjoint_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
         // A dense lazy view moves no payload, so it needs nothing of the
         // engine; a compact spectrum is conjugated into a new one here, Host
         // arithmetic the engine admits like any other.
@@ -877,7 +891,7 @@ where
             .owned_body()
             .is_some_and(|body| matches!(body.data.as_ref(), TypedData::Diagonal(_)))
         {
-            admit_host_engine(engine)?;
+            admit_host_engine(engines)?;
         }
         self.lazy_adjoint()
     }

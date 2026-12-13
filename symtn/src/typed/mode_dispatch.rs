@@ -384,36 +384,36 @@ where
 {
     fn transform_bond_spectrum(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
         require_representable: bool,
     ) -> Result<BondTransform<R, D>, Error> {
-        D::transform_bond_spectrum(engine, tensor, spectrum, operation, require_representable)
+        D::transform_bond_spectrum(engines, tensor, spectrum, operation, require_representable)
     }
 
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: &TreeTransformOperation,
     ) -> Result<Option<TensorMap<R, D, S>>, Error> {
-        D::try_lazy_adjoint(engine, tensor, operation)
+        D::try_lazy_adjoint(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        D::transform(engine, tensor, operation)
+        D::transform(engines, tensor, operation)
     }
 
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -422,7 +422,7 @@ where
         exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Error> {
         D::transform_into(
-            engine,
+            engines,
             source,
             destination,
             alpha,
@@ -443,7 +443,7 @@ where
 {
     fn transform_bond_spectrum(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
@@ -451,13 +451,13 @@ where
     ) -> Result<BondTransform<R, D>, Self::FacadeError> {
         let source = tensor.logical_space();
         let (destination, outcome) =
-            crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+            crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
                 let outcome = lease
                     .context()
                     .generic_lane::<D>()?
                     .tree_context_mut()
                     .tree_transform_structure_checked_generic_in(
-                        engine,
+                        crate::typed::host_engine(engines),
                         source,
                         operation,
                         |structure, preview| {
@@ -484,16 +484,16 @@ where
 
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: &TreeTransformOperation,
     ) -> Result<Option<TensorMap<R, D, S>>, Self::FacadeError> {
-        lazy_adjoint_of_transformed_parent(engine, tensor, operation)
+        lazy_adjoint_of_transformed_parent(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
@@ -503,19 +503,19 @@ where
             .owned_body()
             .ok_or_else(|| internal_layout_error("checked Generic transform input is owned"))?;
         let src_len = transform_source_len(body)?;
-        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             let staged = lease
                 .context()
                 .generic_lane::<D>()?
                 .tree_context_mut()
                 .stage_tree_transform_checked_generic_in(
-                    engine,
+                    crate::typed::resolve_engine::<S>(engines),
                     symtn_tensors::FusionSource::Direct(&body.space),
                     src_len,
                     &operation,
                 )?;
             let data = S::replay_owned(
-                engine,
+                engines,
                 EXEC,
                 TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
                 tensor,
@@ -530,7 +530,7 @@ where
     /// only, so a checked entry can never hit it.
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -541,13 +541,13 @@ where
         let operation = operation()?;
         let destination_space = destination.logical_space().space().clone();
         let source_len = transform_source_len(source.storage_body())?;
-        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             let staged = lease
                 .context()
                 .generic_lane::<D>()?
                 .tree_context_mut()
                 .stage_tree_transform_into_checked_generic_in::<R, Self::FacadeError>(
-                engine,
+                crate::typed::resolve_engine::<S>(engines),
                 source.fusion_source(),
                 source_len,
                 &operation,
@@ -556,7 +556,7 @@ where
             let destination_data = destination_storage_mut(destination)?;
             with_transform_into_source(source, &operation, alpha, beta, |input| {
                 S::replay_into(
-                    engine,
+                    engines,
                     EXEC,
                     TreeReplay::staged::<CheckedGenericTreeLane, _, _>(lease, &staged),
                     input,
@@ -800,18 +800,18 @@ where
 {
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
         planar: Option<&symtn_tensors::PlanarContractOrders>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        D::contract(engine, lhs, rhs, spec, planar)
+        D::contract(engines, lhs, rhs, spec, planar)
     }
 
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
@@ -820,16 +820,16 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        D::contract_into(engine, lhs, rhs, spec, planar, destination, alpha, beta)
+        D::contract_into(engines, lhs, rhs, spec, planar, destination, alpha, beta)
     }
 
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        D::compose(engine, lhs, rhs)
+        D::compose(engines, lhs, rhs)
     }
 }
 
@@ -843,7 +843,7 @@ where
 {
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
@@ -851,12 +851,12 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
         let output_axes = spec.output_axes();
         let request = contract_request(spec, &output_axes, planar);
-        checked_generic_contract_owned(engine, lhs, rhs, request)
+        checked_generic_contract_owned(engines, lhs, rhs, request)
     }
 
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
@@ -876,11 +876,13 @@ where
         let destination = destination_storage_mut(destination)?;
         let resolution = match staged.try_core()? {
             symtn_tensors::CoreRoute::Hit(core) => core,
-            symtn_tensors::CoreRoute::Miss(miss) => staged.plan_beyond_core(engine, miss)?,
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
+            }
         };
-        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             S::contract_into(
-                engine,
+                engines,
                 EXEC,
                 ContractReplay::new::<CheckedGenericTreeLane>(
                     lease,
@@ -902,11 +904,11 @@ where
 
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
-        checked_generic_contract_owned(engine, lhs, rhs, symtn_tensors::ContractRequest::Compose)
+        checked_generic_contract_owned(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
 }
 
@@ -914,7 +916,7 @@ where
 /// the staging, the planner under the call's transaction, the storage's
 /// kernel on the engine's context, then the commit and publication.
 fn checked_generic_contract_owned<'a, R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     lhs: &'a TensorMap<R, D, S>,
     rhs: &'a TensorMap<R, D, S>,
     request: symtn_tensors::ContractRequest<'a>,
@@ -935,11 +937,13 @@ where
     )?;
     let resolution = match staged.try_core()? {
         symtn_tensors::CoreRoute::Hit(core) => core,
-        symtn_tensors::CoreRoute::Miss(miss) => staged.plan_beyond_core(engine, miss)?,
+        symtn_tensors::CoreRoute::Miss(miss) => {
+            staged.plan_beyond_core(crate::typed::resolve_engine::<S>(engines), miss)?
+        }
     };
-    let data = crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+    let data = crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         S::contract_owned(
-            engine,
+            engines,
             EXEC,
             ContractReplay::new::<CheckedGenericTreeLane>(
                 lease,

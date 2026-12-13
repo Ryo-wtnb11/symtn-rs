@@ -57,7 +57,7 @@ where
     D: CudaPayload,
 {
     fn replay_owned<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         t: &TensorMap<R, D, Self>,
@@ -74,7 +74,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform", &[&source.0])?;
         // Why not report an inexpressible destination layout before spending
@@ -107,7 +107,7 @@ where
     /// expressibility and Stage C before its first submission, so a rejected
     /// replay leaves the caller's destination byte-identical.
     fn replay_into<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         source: TransformIntoSource<'_, D, Self, C>,
@@ -127,7 +127,7 @@ where
             source: source_structure,
             ..
         } = replay;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let (cuda, executor) = lease.split();
         ensure_cuda_owns(cuda, "transform_into", &[&source.0, &destination.0])?;
         executor
@@ -164,7 +164,7 @@ where
     D: CudaPayload,
 {
     fn scale_blocks<C: TwistCoefficient<D>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         factor_of: &dyn Fn(&BlockKey) -> C,
@@ -175,7 +175,7 @@ where
         let required_len = space.space().required_len()?;
         let blocks = cuda_twist_regions::<D, C>(space.space(), factor_of, operation)?;
 
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;

@@ -225,7 +225,7 @@ where
     /// errors, as for every device operation.
     fn cuda_factor_preflight(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         operation: &'static str,
         endomorphism: Option<symtn_matrixalgebra::seam::EndomorphismFamily>,
     ) -> Result<(&CudaStorage<D>, CompactFactorPlan), FacadeError<R>> {
@@ -253,7 +253,7 @@ where
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
-            let lease = crate::runtime::cuda_call(engine)?;
+            let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
             ensure_cuda_owns(&lease, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
@@ -261,23 +261,23 @@ where
     }
 
     /// [`TensorMap::svd_compact`] on the current split.
-    fn svd_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Svd<Self>, FacadeError<R>> {
+    fn svd_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Svd<Self>, FacadeError<R>> {
         // As for typed CUDA QR, all provider work and final-space admission
         // complete before the execution lock and before any output exists.
-        let (source, plan) = self.cuda_factor_preflight(engine, "svd_compact", None)?;
+        let (source, plan) = self.cuda_factor_preflight(engines, "svd_compact", None)?;
         let spaces = (
             self.left_factor_space(&plan)?,
             self.right_factor_space(&plan)?,
             self.bond_factor_space(&plan)?,
         );
-        self.svd_compact_device(engine, source, &plan, spaces)
+        self.svd_compact_device(engines, source, &plan, spaces)
             .map_err(device_error::<R>)
     }
 
     /// The device stage of [`Self::svd_compact_matrix`].
     fn svd_compact_device(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &CudaStorage<D>,
         plan: &CompactFactorPlan,
         (left_space, right_space, middle_space): (
@@ -295,7 +295,7 @@ where
         let middle_len = middle_space.space().required_len()?;
         let right_len = right_space.space().required_len()?;
         let (left_data, middle_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(engine)?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -373,20 +373,20 @@ where
     /// [`TensorMap::eigh_full`] on the current split.
     fn eigh_full_matrix(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>> {
         // The Host compact factor plan: an endomorphism's compact bond keeps
         // every eigenpair (`min(n, n) = n`), so its left route is EIGH's.
         let (source, plan) = self.cuda_factor_preflight(
-            engine,
+            engines,
             "eigh_full",
             Some(symtn_matrixalgebra::seam::EndomorphismFamily::EighFull),
         )?;
         let left_space = self.left_factor_space(&plan)?;
         let middle_space = self.bond_factor_space(&plan)?;
         self.eigh_full_device(
-            engine,
+            engines,
             source,
             &plan,
             left_space,
@@ -399,7 +399,7 @@ where
     /// The device stage of [`Self::eigh_full_matrix`].
     fn eigh_full_device(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &CudaStorage<D>,
         plan: &CompactFactorPlan,
         left_space: BoundDynamicFusionMapSpace<R>,
@@ -410,7 +410,7 @@ where
         // a late nonfinite or non-Hermitian sector cannot trigger partial
         // numerical work; finiteness first, as on the Host.
         {
-            let mut lease = crate::runtime::cuda_call(engine)?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -437,7 +437,7 @@ where
             middle_space.space().structure(),
             middle_space.space().nout(),
         )?;
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let cuda = &mut *lease;
         let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
         let mut vector_data = CudaStorage::zeros(cuda, vector_len)?;
@@ -694,20 +694,20 @@ where
     D: CudaFactorizationPayload,
 {
     /// [`TensorMap::qr_compact`] on the current split.
-    fn qr_compact_matrix(&self, engine: &mut dyn Engine) -> Result<Qr<Self>, FacadeError<R>> {
+    fn qr_compact_matrix(&self, engines: &mut Engines<'_>) -> Result<Qr<Self>, FacadeError<R>> {
         // Provider queries and final HomSpace admission belong outside the
         // execution lock; the plan owns every source-to-factor route.
-        let (source, plan) = self.cuda_factor_preflight(engine, "qr_compact", None)?;
+        let (source, plan) = self.cuda_factor_preflight(engines, "qr_compact", None)?;
         let left_space = self.left_factor_space(&plan)?;
         let right_space = self.right_factor_space(&plan)?;
-        self.qr_compact_device(engine, source, &plan, left_space, right_space)
+        self.qr_compact_device(engines, source, &plan, left_space, right_space)
             .map_err(device_error::<R>)
     }
 
     /// The device stage of [`Self::qr_compact_matrix`].
     fn qr_compact_device(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &CudaStorage<D>,
         plan: &CompactFactorPlan,
         left_space: BoundDynamicFusionMapSpace<R>,
@@ -717,7 +717,7 @@ where
         let right_len = right_space.space().required_len()?;
 
         let (left_data, right_data) = {
-            let mut lease = crate::runtime::cuda_call(engine)?;
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
             let cuda = &mut *lease;
             require_finite_cuda_input::<D>(
                 cuda,
@@ -784,32 +784,32 @@ where
     D: CudaFactorizationPayload,
 {
     fn qr_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
-        t.qr_compact_matrix(engine)
+        t.qr_compact_matrix(engines)
     }
 
     fn svd_compact(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
-        t.svd_compact_matrix(engine)
+        t.svd_compact_matrix(engines)
     }
 
     fn eigh_full(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
-        t.eigh_full_matrix(engine, hermitian_tol)
+        t.eigh_full_matrix(engines, hermitian_tol)
     }
 
     fn eigh_full_stack(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         plan: &EighFullPlan<R, D, Self>,
         source: &StackedTensorMap<R, D, Self>,
@@ -820,7 +820,7 @@ where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     {
         plan.run_cuda(
-            engine,
+            engines,
             source,
             buffers,
             &mut workspace.sorted,

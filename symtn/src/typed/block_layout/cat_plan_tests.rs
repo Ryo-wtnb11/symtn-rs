@@ -15,7 +15,7 @@ fn declined_plan_is_an_internal_layout_error() {
     };
     let error = plan
         .execute(
-            engine,
+            &mut engine.engines(),
             [
                 CatOperandData::Dense(&[1.0, 2.0, 3.0, 4.0]),
                 CatOperandData::Dense(&[5.0, 6.0, 7.0, 8.0, 9.0, 10.0]),

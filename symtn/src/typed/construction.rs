@@ -46,12 +46,12 @@ where
     /// Payload half of [`Self::build`]: fills only a fully admitted layout and
     /// validates its final data length before publication.
     fn fill_space(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         space: BoundDynamicFusionMapSpace<R>,
         fill: Fill<'_, D>,
     ) -> Result<Self, FacadeError<R>> {
-        let data = apply_fill(engine, space.space(), fill).map_err(FacadeError::<R>::from)?;
+        let data = apply_fill(engines, space.space(), fill).map_err(FacadeError::<R>::from)?;
         BoundDynamicTensorRef::try_new(&space, &data)
             .map_err(Error::from)
             .map_err(FacadeError::<R>::from)?;
@@ -62,7 +62,7 @@ where
     }
 
     fn build(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         provider: Arc<R>,
         codomain: &[&GradedSpace<R>],
@@ -70,7 +70,7 @@ where
         fill: Fill<'_, D>,
     ) -> Result<Self, FacadeError<R>> {
         let space = Self::build_space(provider, codomain, domain)?;
-        Self::fill_space(engine, runtime, space, fill)
+        Self::fill_space(engines, runtime, space, fill)
     }
 
     /// Zero tensor map on `codomain <- domain` (TensorKit `zeros(T, W <- V)`).
@@ -124,12 +124,12 @@ where
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        let engine = cx.engine();
-        Self::zeros_impl(engine, runtime, codomain, domain)
+        let engines = &mut cx.engines();
+        Self::zeros_impl(engines, runtime, codomain, domain)
     }
 
     fn zeros_impl<'a, Codomain, Domain>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
@@ -139,12 +139,12 @@ where
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let codomain: Vec<_> = codomain.into_iter().collect();
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
-        Self::build(engine, runtime, provider, &codomain, &domain, Fill::Zeros)
+        Self::build(engines, runtime, provider, &codomain, &domain, Fill::Zeros)
     }
 
     /// Tensor map whose every symmetry-allowed element is produced by
@@ -177,12 +177,12 @@ where
         F: FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> D,
         R: 'a,
     {
-        let engine = cx.engine();
-        Self::from_subblock_fn_impl(engine, runtime, codomain, domain, fill)
+        let engines = &mut cx.engines();
+        Self::from_subblock_fn_impl(engines, runtime, codomain, domain, fill)
     }
 
     fn from_subblock_fn_impl<'a, Codomain, Domain, F>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
@@ -194,7 +194,7 @@ where
         F: FnMut(&BlockFusionTrees<R::Sector>, &[usize]) -> D,
         R: 'a,
     {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let codomain: Vec<_> = codomain.into_iter().collect();
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
@@ -220,7 +220,7 @@ where
                 indices,
             )
         };
-        Self::fill_space(engine, runtime, space, Fill::BlockFn(&mut callback))
+        Self::fill_space(engines, runtime, space, Fill::BlockFn(&mut callback))
     }
 
     /// Random tensor map using an explicit deterministic splitmix64 seed.
@@ -253,12 +253,12 @@ where
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        let engine = cx.engine();
-        Self::rand_with_seed_impl(engine, runtime, codomain, domain, seed)
+        let engines = &mut cx.engines();
+        Self::rand_with_seed_impl(engines, runtime, codomain, domain, seed)
     }
 
     fn rand_with_seed_impl<'a, Codomain, Domain>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: Codomain,
         domain: Domain,
@@ -269,13 +269,13 @@ where
         Domain: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         let codomain: Vec<_> = codomain.into_iter().collect();
         let domain: Vec<_> = domain.into_iter().collect();
         let legs: Vec<_> = codomain.iter().chain(&domain).copied().collect();
         let provider = Arc::clone(Self::authority(&legs)?);
         Self::build(
-            engine,
+            engines,
             runtime,
             provider,
             &codomain,
@@ -317,7 +317,7 @@ where
     /// builds zeros and writes the (partial) identity into every
     /// coupled-sector matrix.
     fn structural<'a, C, M>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: C,
         domain: M,
@@ -356,7 +356,7 @@ where
             .into());
         }
         let mut tensor = Self::build(
-            engine,
+            engines,
             runtime,
             Arc::clone(&provider),
             &codomain,
@@ -414,12 +414,12 @@ where
         M: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        let engine = cx.engine();
-        Self::isomorphism_impl(engine, runtime, codomain, domain)
+        let engines = &mut cx.engines();
+        Self::isomorphism_impl(engines, runtime, codomain, domain)
     }
 
     fn isomorphism_impl<'a, C, M>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: C,
         domain: M,
@@ -429,8 +429,8 @@ where
         M: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        admit_host_engine(engine)?;
-        Self::structural(engine, runtime, codomain, domain, false)
+        admit_host_engine(engines)?;
+        Self::structural(engines, runtime, codomain, domain, false)
     }
 
     /// The canonical isometry `codomain <- domain` (TensorKit
@@ -466,12 +466,12 @@ where
         M: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        let engine = cx.engine();
-        Self::isometry_impl(engine, runtime, codomain, domain)
+        let engines = &mut cx.engines();
+        Self::isometry_impl(engines, runtime, codomain, domain)
     }
 
     fn isometry_impl<'a, C, M>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         runtime: &Runtime,
         codomain: C,
         domain: M,
@@ -481,8 +481,8 @@ where
         M: IntoIterator<Item = &'a GradedSpace<R>>,
         R: 'a,
     {
-        admit_host_engine(engine)?;
-        Self::structural(engine, runtime, codomain, domain, true)
+        admit_host_engine(engines)?;
+        Self::structural(engines, runtime, codomain, domain, true)
     }
 }
 
@@ -499,17 +499,17 @@ where
     /// zero, independently of non-finite source values. A lazy adjoint zeros
     /// its canonical parent and stays a lazy adjoint.
     pub fn zeros_like(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.zeros_like_impl(engine)
+        let engines = &mut cx.engines();
+        self.zeros_like_impl(engines)
     }
 
-    fn zeros_like_impl(&self, engine: &mut dyn Engine) -> Result<Self, FacadeError<R>> {
+    fn zeros_like_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
         if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            let parent = self.parent_of(view).zeros_like(&mut *engine)?;
+            let parent = self.parent_of(view).zeros_like(&mut *engines)?;
             return Ok(parent.lazy_adjoint_on(&view.adjoint)?);
         }
         if let Some(spectrum) = self.spectrum() {
-            admit_host_engine(engine)?;
+            admit_host_engine(engines)?;
             return Ok(self.with_spectrum(
                 spectrum
                     .iter()
@@ -520,6 +520,6 @@ where
                     .collect(),
             ));
         }
-        Ok(S::zeros(engine, EXEC, self)?)
+        Ok(S::zeros(engines, EXEC, self)?)
     }
 }

@@ -320,7 +320,7 @@ where
     /// so a failed call on a new engine keeps nothing of the old one, and
     /// again after parked destinations are re-attached. A Host workspace
     /// keeps everything (a CPU engine owns every Host buffer).
-    fn drop_foreign_device_state(&mut self, engine: &mut dyn symtn::typed::Engine)
+    fn drop_foreign_device_state(&mut self, engines: &mut symtn::typed::Engines<'_>)
     where
         R: TypedSectorAdmission,
         R::Mode: NetworkModeDispatch<R, D, S>,
@@ -328,7 +328,7 @@ where
         S: NetworkOperandStorage<R, D>,
     {
         let mut foreign = |tensor: &TensorMap<R, D, S>| {
-            S::admit_operands(engine, std::slice::from_ref(&tensor), false).is_err()
+            S::admit_operands(engines, std::slice::from_ref(&tensor), false).is_err()
         };
         for buffers in &mut self.intermediates {
             if buffers.output.as_ref().is_some_and(&mut foreign) {
@@ -471,7 +471,7 @@ impl PlannedNetwork {
 /// the same step, and schedules are produced only by `compile_schedule`.
 #[cfg(feature = "cuda")]
 pub(super) fn cuda_operand_admission<R, D>(
-    engine: &mut dyn symtn::typed::Engine,
+    engines: &mut symtn::typed::Engines<'_>,
     tensors: &[&TensorMap<R, D, CudaStorage<D>>],
     contracts: bool,
 ) -> Result<(), FacadeError<R>>
@@ -480,7 +480,7 @@ where
     R::Mode: NetworkModeDispatch<R, D, CudaStorage<D>>,
     D: CudaPayload,
 {
-    __network::cuda_engine_device(engine, tensors)?;
+    __network::cuda_engine_device(engines, tensors)?;
     if tensors.is_empty() {
         return Err(invalid("network execution requires at least one operand").into());
     }
@@ -563,16 +563,16 @@ impl PlannedNetwork {
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        let engine = cx.engine();
-        workspace.drop_foreign_device_state(engine);
+        let engines = &mut cx.engines();
+        workspace.drop_foreign_device_state(engines);
         workspace.last_slice_stats = None;
         if self.sliced.is_some() {
             let (result, stats) =
-                S::execute_sliced(engine, self, tensors, workspace.payload_ceiling)?;
+                S::execute_sliced(engines, self, tensors, workspace.payload_ceiling)?;
             workspace.last_slice_stats = Some(stats);
             return Ok(result);
         }
-        self.execute_impl(engine, tensors, workspace)
+        self.execute_impl(engines, tensors, workspace)
     }
 
     pub(super) fn sliced_execution(&self) -> &SlicedExecution {
@@ -583,7 +583,7 @@ impl PlannedNetwork {
 
     fn execute_impl<R, D, S>(
         &self,
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
@@ -601,8 +601,8 @@ impl PlannedNetwork {
             ))
             .into());
         }
-        S::admit_operands(engine, tensors, !self.schedule.steps.is_empty())?;
-        self.execute_admitted(engine, tensors, workspace)
+        S::admit_operands(engines, tensors, !self.schedule.steps.is_empty())?;
+        self.execute_admitted(engines, tensors, workspace)
     }
 
     /// [`Self::execute`] after its operand count and admission, for callers
@@ -610,7 +610,7 @@ impl PlannedNetwork {
     /// [`Network::contract`] before its plan lookup.
     pub(crate) fn execute_admitted<R, D, S>(
         &self,
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
@@ -620,7 +620,7 @@ impl PlannedNetwork {
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        match self.execute_with_workspace_meter(engine, tensors, workspace, None) {
+        match self.execute_with_workspace_meter(engines, tensors, workspace, None) {
             Ok(result) => Ok(result),
             Err(MeteredNetworkError::Tensor(error)) => Err(error),
             Err(MeteredNetworkError::Payload(_)) => {
@@ -631,7 +631,7 @@ impl PlannedNetwork {
 
     pub(super) fn execute_with_workspace_meter<R, D, S>(
         &self,
-        engine: &mut dyn symtn::typed::Engine,
+        engines: &mut symtn::typed::Engines<'_>,
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         mut meter: Option<&mut PayloadMeter>,
@@ -694,7 +694,7 @@ impl PlannedNetwork {
                 .enumerate()
                 .map(|(index, tensor)| {
                     if self.conj[index] {
-                        <R::Mode as NetworkModeDispatch<R, D, S>>::adjoint_operand(engine, tensor)
+                        <R::Mode as NetworkModeDispatch<R, D, S>>::adjoint_operand(engines, tensor)
                     } else {
                         Ok((*tensor).clone())
                     }
@@ -782,7 +782,7 @@ impl PlannedNetwork {
             }
         }
         // Re-attached parked destinations get the same engine purge.
-        workspace.drop_foreign_device_state(engine);
+        workspace.drop_foreign_device_state(engines);
         workspace.slots.fill(None);
         workspace.producers.fill(None);
         for (index, lowered) in lowered.into_iter().enumerate() {
@@ -813,7 +813,7 @@ impl PlannedNetwork {
                 domain: &step.domain,
             };
             let contracted = <R::Mode as NetworkModeDispatch<R, D, S>>::contract_step(
-                engine, lhs, rhs, buffer, &spec,
+                engines, lhs, rhs, buffer, &spec,
             )?;
             if let Some(meter) = meter.as_deref_mut() {
                 let mut payloads =
@@ -848,7 +848,7 @@ impl PlannedNetwork {
             .ok_or_else(|| FacadeError::<R>::from(invalid("no final tensor produced")))?;
         if let Some((codomain, domain)) = &self.schedule.final_permutation {
             let output = <R::Mode as NetworkModeDispatch<R, D, S>>::permute_final(
-                engine, result, codomain, domain,
+                engines, result, codomain, domain,
             )?;
             if let Some(meter) = meter {
                 let mut payloads = intermediate_payloads(intermediates);

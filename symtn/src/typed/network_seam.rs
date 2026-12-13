@@ -247,7 +247,7 @@ where
     /// Adds every source block into the matching destination block rectangle.
     pub(crate) fn network_scatter_add_assign(
         &mut self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &Self,
         ranges: &[Option<std::ops::Range<usize>>],
     ) -> Result<(), Error> {
@@ -367,7 +367,7 @@ where
         };
         // Why no token: the scatter is a `beta = 1` strided add, which runs
         // on the calling thread whatever token it gets.
-        symtn_operations::host_pool::admit(engine)?;
+        symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
         symtn_tensors::fusion_scatter_add_assign(
             symtn_operations::host_pool::Exec::serial(),
             &destination_structure,

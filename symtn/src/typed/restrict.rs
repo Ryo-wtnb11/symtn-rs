@@ -103,20 +103,20 @@ where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        let engine = cx.engine();
-        self.restrict_leg_impl(engine, legs)
+        let engines = &mut cx.engines();
+        self.restrict_leg_impl(engines, legs)
     }
 
     fn restrict_leg_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<Self, FacadeError<R>>
     where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        admit_host_engine(engine)?;
+        admit_host_engine(engines)?;
         require_restriction_set(self.logical_space(), legs)?;
         let compact = self
             .spectrum()
@@ -214,13 +214,13 @@ where
         R: TypedSectorAdmission,
         R::Mode: TypedTensorRootDispatch<R>,
     {
-        let engine = cx.engine();
-        self.embed_leg_impl(engine, axis, selection)
+        let engines = &mut cx.engines();
+        self.embed_leg_impl(engines, axis, selection)
     }
 
     fn embed_leg_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         axis: usize,
         selection: &LegSelection<R>,
     ) -> Result<Self, FacadeError<R>>
@@ -241,7 +241,7 @@ where
         let (source, source_data) = self.fusion_operand_and_data();
         // Why no token: the scatter is a `beta = 1` strided add, which runs
         // on the calling thread whatever token it gets.
-        symtn_operations::host_pool::admit(engine)?;
+        symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
         symtn_tensors::fusion_scatter_add_assign(
             symtn_operations::host_pool::Exec::serial(),
             destination.space().structure(),

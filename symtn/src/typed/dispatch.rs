@@ -210,7 +210,7 @@ where
     /// dense replay of the densified spectrum with the same structure.
     fn transform_bond_spectrum(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
         operation: &TreeTransformOperation,
@@ -223,7 +223,7 @@ where
     /// hold a lazy adjoint.
     fn try_lazy_adjoint_transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        _engine: &mut dyn Engine,
+        _engines: &mut Engines<'_>,
         _tensor: &TensorMap<R, D, S>,
         _operation: &TreeTransformOperation,
     ) -> Result<Option<TensorMap<R, D, S>>, Self::FacadeError> {
@@ -235,7 +235,7 @@ where
     /// adjoint never reaches it: `try_lazy_adjoint_transform` takes it first.
     fn transform<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
@@ -252,7 +252,7 @@ where
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         destination: &mut TensorMap<R, D, S>,
         alpha: D,
@@ -287,7 +287,7 @@ where
     R: TypedSectorAdmission,
 {
     fn transform_bond_spectrum(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<Self>],
         operation: &TreeTransformOperation,
@@ -295,20 +295,20 @@ where
     ) -> Result<BondTransform<R, Self>, Error>;
 
     fn try_lazy_adjoint<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self, S>,
         operation: &TreeTransformOperation,
     ) -> Result<Option<TensorMap<R, Self, S>>, Error>;
 
     fn transform<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, Self, S>,
         destination: &mut TensorMap<R, Self, S>,
         alpha: Self,
@@ -322,7 +322,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
     TensorScalar
 {
     fn contract<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
         spec: &ContractSpec<'_>,
@@ -331,7 +331,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
 
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
         spec: &ContractSpec<'_>,
@@ -342,7 +342,7 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
     ) -> Result<(), Error>;
 
     fn compose<S: ContractExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
@@ -465,7 +465,7 @@ where
     /// ([`TensorMap::planar_contract`]) instead of the ordinary one.
     fn contract<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
@@ -482,7 +482,7 @@ where
     #[allow(clippy::too_many_arguments)]
     fn contract_into<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
         spec: &ContractSpec<'_>,
@@ -496,7 +496,7 @@ where
     /// payload, into a fresh destination payload of their storage.
     fn compose<S: ContractExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
@@ -516,7 +516,7 @@ where
     /// commit.
     fn trace<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -532,7 +532,7 @@ where
     #[allow(clippy::too_many_arguments)]
     fn trace_into<S: TraceExec<R, D>>(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D, S>,
         read: impl FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> Option<D>,
         axes: symtn_tensors::TensorTraceAxisSpec<'_>,
@@ -636,14 +636,14 @@ where
 {
     fn insert_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
     ) -> Result<TensorMap<R, D>, Self::FacadeError>;
 
     fn remove_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
     ) -> Result<TensorMap<R, D>, Self::FacadeError>;
@@ -660,20 +660,20 @@ where
 {
     fn insert_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
     ) -> Result<TensorMap<R, D>, Self::FacadeError> {
-        tensor.insert_unit_multiplicity_free(engine, insertion)
+        tensor.insert_unit_multiplicity_free(engines, insertion)
     }
 
     fn remove_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
     ) -> Result<TensorMap<R, D>, Self::FacadeError> {
-        tensor.remove_unit_multiplicity_free(engine, axis)
+        tensor.remove_unit_multiplicity_free(engines, axis)
     }
 }
 
@@ -687,19 +687,19 @@ where
 {
     fn insert_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         insertion: UnitLegInsertion,
     ) -> Result<TensorMap<R, D>, Self::FacadeError> {
-        generic_insert_unit(engine, tensor, insertion)
+        generic_insert_unit(engines, tensor, insertion)
     }
 
     fn remove_unit(
         _: ExecToken,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, D>,
         axis: usize,
     ) -> Result<TensorMap<R, D>, Self::FacadeError> {
-        generic_remove_unit(engine, tensor, axis)
+        generic_remove_unit(engines, tensor, axis)
     }
 }

@@ -3,9 +3,9 @@
 use super::*;
 #[cfg(test)]
 use crate::su2::{su2_irrep, su2_rule};
+use crate::typed::Engines;
 use crate::typed::PreparedExec;
 use crate::typed::{Dest, ExecContext};
-use symtn_dense::Engine;
 use symtn_tensors::{HostContractMembersWorkspace, OutputAxisOrder, StorageContractResolution};
 
 #[cfg(test)]
@@ -126,17 +126,17 @@ where
         rhs: &StackedTensorMap<R, D, S>,
         spec: &super::super::ContractSpec<'_>,
     ) -> Result<Self, Error> {
-        let engine = cx.engine();
-        Self::new_impl(engine, lhs, rhs, spec)
+        let engines = &mut cx.engines();
+        Self::new_impl(engines, lhs, rhs, spec)
     }
 
     fn new_impl(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
         spec: &super::super::ContractSpec<'_>,
     ) -> Result<Self, Error> {
-        Self::prepare(engine, lhs, rhs, Some(spec))
+        Self::prepare(engines, lhs, rhs, Some(spec))
     }
 
     /// The one constructor of both prepared operations: `Some(spec)` is the
@@ -145,7 +145,7 @@ where
     /// because a fermionic composition and the contraction over the same
     /// legs differ by the supertrace twist.
     fn prepare(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
         spec: Option<&super::super::ContractSpec<'_>>,
@@ -185,7 +185,7 @@ where
                 let mut lease = crate::runtime::ContextLease::new();
                 let lane = lease.context().multiplicity_free_lane::<D>()?;
                 let resolution = lane.plan_contract::<_>(
-                    engine,
+                    crate::typed::resolve_engine::<S>(engines),
                     &space,
                     operands.0,
                     operands.1,
@@ -363,20 +363,20 @@ where
         rhs: &StackedTensorMap<R, D, S>,
         workspace: &'a mut ContractWorkspace<R, D, S>,
     ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
-        let engine = cx.engine();
-        self.execute_impl(engine, lhs, rhs, workspace)
+        let engines = &mut cx.engines();
+        self.execute_impl(engines, lhs, rhs, workspace)
     }
 
     fn execute_impl<'a>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
         workspace: &'a mut ContractWorkspace<R, D, S>,
     ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engine, workspace) {
+        let mut lease = match S::lease_members(EXEC, engines, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };
@@ -442,13 +442,13 @@ where
         dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
         workspace: &mut ContractWorkspace<R, D, S>,
     ) -> Result<(), Error> {
-        let engine = cx.engine();
-        self.execute_into_impl(engine, lhs, rhs, dst, workspace)
+        let engines = &mut cx.engines();
+        self.execute_into_impl(engines, lhs, rhs, dst, workspace)
     }
 
     fn execute_into_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
         dst: Dest<'_, StackedTensorMap<R, D, S>, D>,
@@ -457,7 +457,7 @@ where
         let (dst, alpha, beta) = dst.into_parts();
         self.check_workspace(workspace)?;
         // First, so no later error of this call keeps another engine's state.
-        let mut lease = match S::lease_members(EXEC, engine, workspace) {
+        let mut lease = match S::lease_members(EXEC, engines, workspace) {
             Ok(lease) => lease,
             Err(error) => return Err(workspace.output.hide(error)),
         };
@@ -570,7 +570,7 @@ where
         lhs: &StackedTensorMap<R, D, S>,
         rhs: &StackedTensorMap<R, D, S>,
     ) -> Result<Self, Error> {
-        ContractPlan::prepare(cx.engine(), lhs, rhs, None).map(Self)
+        ContractPlan::prepare(&mut cx.engines(), lhs, rhs, None).map(Self)
     }
 
     /// The signature of every output member.
@@ -603,7 +603,7 @@ where
         rhs: &StackedTensorMap<R, D, S>,
         workspace: &'a mut ContractWorkspace<R, D, S>,
     ) -> Result<&'a StackedTensorMap<R, D, S>, Error> {
-        self.0.execute_impl(cx.engine(), lhs, rhs, workspace)
+        self.0.execute_impl(&mut cx.engines(), lhs, rhs, workspace)
     }
 
     /// Composes every member pair into the caller's `dst`,
@@ -626,7 +626,7 @@ where
         workspace: &mut ContractWorkspace<R, D, S>,
     ) -> Result<(), Error> {
         self.0
-            .execute_into_impl(cx.engine(), lhs, rhs, dst, workspace)
+            .execute_into_impl(&mut cx.engines(), lhs, rhs, dst, workspace)
     }
 }
 

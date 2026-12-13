@@ -286,7 +286,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
     /// `alpha · structure(t)` into a fresh payload of `replay`'s destination
     /// structure, for an owned `t` (Host densifies a compact diagonal).
     fn replay_owned<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         t: &TensorMap<R, D, Self>,
@@ -298,7 +298,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
     /// `destination = alpha · structure(source) + beta · destination` into a
     /// destination that passed every admission check.
     fn replay_into<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         source: TransformIntoSource<'_, D, Self, C>,
@@ -312,7 +312,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
 
 impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
     fn replay_owned<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         t: &TensorMap<R, D>,
@@ -332,7 +332,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
             ..
         } = replay;
         owned(
-            engine,
+            host_engine(engines),
             lease.context(),
             structure,
             destination,
@@ -344,7 +344,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
     }
 
     fn replay_into<C: Copy>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
         source: TransformIntoSource<'_, D, Self, C>,
@@ -366,7 +366,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
             TransformIntoSource::Bond { read, dense_source } => {
                 // The bond read writes the destination itself, ahead of the
                 // replay's own engine admission.
-                admit_host_engine(engine)?;
+                admit_host_engine(engines)?;
                 if read(structure, destination_structure, destination.as_mut_slice())? {
                     return Ok(());
                 }
@@ -375,7 +375,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
             }
         };
         into(
-            engine,
+            host_engine(engines),
             lease.context(),
             structure,
             destination_structure,

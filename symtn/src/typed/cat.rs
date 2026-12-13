@@ -79,13 +79,13 @@ where
         other: &TensorMap<R, D>,
         side: Side,
     ) -> Result<Self, FacadeError<R>> {
-        let engine = cx.engine();
-        self.cat_impl(engine, other, side)
+        let engines = &mut cx.engines();
+        self.cat_impl(engines, other, side)
     }
 
     fn cat_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         other: &TensorMap<R, D>,
         side: Side,
     ) -> Result<Self, FacadeError<R>> {
@@ -121,7 +121,7 @@ where
             axis,
             side,
         )
-        .and_then(|plan| plan.execute(engine, [lhs_data, rhs_data]))
+        .and_then(|plan| plan.execute(engines, [lhs_data, rhs_data]))
         .map_err(FacadeError::<R>::from)?;
         Ok(Self {
             runtime: self.runtime.clone(),

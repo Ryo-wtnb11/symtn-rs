@@ -36,7 +36,7 @@ pub(super) fn axpby_bond_diagonal<D: TensorScalar>(
 #[allow(private_bounds)]
 #[allow(clippy::too_many_arguments)]
 fn tree_transform_into_multiplicity_free<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     source: &TensorMap<R, D, S>,
     destination: &mut TensorMap<R, D, S>,
     alpha: D,
@@ -87,7 +87,7 @@ where
         let destination_structure = Arc::clone(destination.logical_space().space().structure());
         let nout = destination.codomain_rank();
         let destination_data = destination_storage_mut(destination)?;
-        return crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        return crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             let replay = TreeReplay::new::<MultiplicityFreeTreeLane>(
                 lease,
                 &structure,
@@ -96,7 +96,7 @@ where
                 nout,
             );
             Ok(S::replay_into(
-                engine,
+                engines,
                 EXEC,
                 replay,
                 TransformIntoSource::Stored(data),
@@ -109,11 +109,11 @@ where
     let operation = operation()?;
     let destination_space = destination.logical_space().space().clone();
     let source_len = transform_source_len(source.storage_body())?;
-    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let staged = D::lane(lease.context())?
             .tree_context_mut()
             .stage_tree_transform_into_multiplicity_free_in(
-                engine,
+                crate::typed::resolve_engine::<S>(engines),
                 source.fusion_source(),
                 source_len,
                 &operation,
@@ -122,7 +122,7 @@ where
         let destination_data = destination_storage_mut(destination)?;
         with_transform_into_source(source, &operation, alpha, beta, |input| {
             S::replay_into(
-                engine,
+                engines,
                 EXEC,
                 TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
                 input,
@@ -153,7 +153,7 @@ where
 /// staging, the storage's replay into a fresh payload, and the commit.
 #[allow(private_bounds)]
 fn tree_transform_multiplicity_free_owned<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D, S>,
     operation: TreeTransformOperation,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>
@@ -175,17 +175,17 @@ where
     let src_len = transform_source_len(body)?;
     #[cfg(test)]
     super::probe::hit(super::probe::Event::TreeTransformSeamCall);
-    crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+    crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let staged = D::lane(lease.context())?
             .tree_context_mut()
             .stage_tree_transform_multiplicity_free_in(
-                engine,
+                crate::typed::resolve_engine::<S>(engines),
                 symtn_tensors::FusionSource::Direct(&body.space),
                 src_len,
                 &operation,
             )?;
         let data = S::replay_owned(
-            engine,
+            engines,
             EXEC,
             TreeReplay::staged::<MultiplicityFreeTreeLane, _, _>(lease, &staged),
             tensor,
@@ -199,7 +199,7 @@ where
 /// of either coefficient lane.
 #[allow(private_bounds)]
 fn transform_bond_spectrum_multiplicity_free<R, D>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D>,
     spectrum: &[symtn_matrixalgebra::SectorSpectrum<D>],
     operation: &TreeTransformOperation,
@@ -216,11 +216,11 @@ where
 {
     let source = tensor.logical_space();
     let (destination, outcome) =
-        crate::runtime::ContextLease::with_engine(engine, |engine, lease| {
+        crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
             D::lane(lease.context())?
                 .tree_context_mut()
                 .tree_transform_structure_multiplicity_free_in(
-                    engine,
+                    crate::typed::host_engine(engines),
                     source,
                     operation,
                     |structure, preview| {
@@ -266,7 +266,7 @@ impl<R, D> BondTransform<R, D> {
 /// parent's owned transform, one body for every mode. `None` unless `tensor`
 /// is a lazy adjoint.
 pub(in crate::typed) fn lazy_adjoint_of_transformed_parent<R, D, S>(
-    engine: &mut dyn Engine,
+    engines: &mut Engines<'_>,
     tensor: &TensorMap<R, D, S>,
     operation: &TreeTransformOperation,
 ) -> Result<Option<TensorMap<R, D, S>>, FacadeError<R>>
@@ -286,8 +286,8 @@ where
         runtime: tensor.runtime.clone(),
         repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
     }
-    .tree_transform(engine, lowered)?
-    .adjoint(&mut *engine)
+    .tree_transform(engines, lowered)?
+    .adjoint(&mut *engines)
     .map(Some)
 }
 
@@ -305,14 +305,14 @@ where
         >,
 {
     fn transform_bond_spectrum(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self>,
         spectrum: &[symtn_matrixalgebra::SectorSpectrum<Self>],
         operation: &TreeTransformOperation,
         require_representable: bool,
     ) -> Result<BondTransform<R, Self>, Error> {
         transform_bond_spectrum_multiplicity_free(
-            engine,
+            engines,
             tensor,
             spectrum,
             operation,
@@ -321,23 +321,23 @@ where
     }
 
     fn try_lazy_adjoint<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self, S>,
         operation: &TreeTransformOperation,
     ) -> Result<Option<TensorMap<R, Self, S>>, Error> {
-        lazy_adjoint_of_transformed_parent(engine, tensor, operation)
+        lazy_adjoint_of_transformed_parent(engines, tensor, operation)
     }
 
     fn transform<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         tensor: &TensorMap<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
-        tree_transform_multiplicity_free_owned(engine, tensor, operation)
+        tree_transform_multiplicity_free_owned(engines, tensor, operation)
     }
 
     fn transform_into<S: TransformExec<R, Self>>(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, Self, S>,
         destination: &mut TensorMap<R, Self, S>,
         alpha: Self,
@@ -346,7 +346,7 @@ where
         exact_layout_probe: impl FnOnce(&mut dyn FnMut(symtn_tensors::TreeTransformOperationView<'_>)),
     ) -> Result<(), Error> {
         tree_transform_into_multiplicity_free(
-            engine,
+            engines,
             source,
             destination,
             alpha,

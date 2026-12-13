@@ -179,7 +179,7 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(&mut Engines::single(engine))?;
         let download = |body: &Arc<TypedTensorBody<R, D, CudaStorage<D>>>| {
             let TypedData::Dense(storage) = body.data.as_ref() else {
                 unreachable!("typed CUDA storage is never compact")
@@ -205,7 +205,7 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D>, Error> {
-        admit_host_engine(engine)?;
+        admit_host_engine(&mut Engines::single(engine))?;
         let storage = stack.storage.download_by_owner()?;
         Ok(stack.with_storage(storage, stack.members))
     }
@@ -262,7 +262,7 @@ where
     D: CudaPayload,
 {
     fn materialize(
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         source: &Self,
@@ -274,7 +274,7 @@ where
             .map(|map| cuda_adjoint_lowering(map, D::IS_COMPLEX))
             .transpose()?;
 
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "materialize", &[&source.0])?;
         let output = match adjoint {

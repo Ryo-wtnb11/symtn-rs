@@ -10,10 +10,19 @@ pub(super) mod sealed {
         /// working path would give, so a short circuit never succeeds on an
         /// engine the operation itself refuses.
         fn admit_shortcut_engine(
-            _engine: &mut dyn symtn_dense::Engine,
+            _engines: &mut crate::typed::Engines<'_>,
             _storage: &Self,
         ) -> Result<(), crate::typed::Error> {
             Ok(())
+        }
+
+        /// The engine of the set that runs this storage's payload, picked
+        /// only where an operation admits that payload, so a set never
+        /// changes which refusal a call reports first.
+        fn resolve<'e>(
+            engines: &'e mut crate::typed::Engines<'_>,
+        ) -> &'e mut dyn symtn_dense::Engine {
+            engines.slot()
         }
     }
 
@@ -32,8 +41,8 @@ pub(super) mod sealed {
 }
 
 impl<D> sealed::Sealed for Vec<D> {
-    fn admit_shortcut_engine(engine: &mut dyn Engine, _: &Self) -> Result<(), Error> {
-        admit_host_engine(engine)
+    fn admit_shortcut_engine(engines: &mut Engines<'_>, _: &Self) -> Result<(), Error> {
+        admit_host_engine(engines)
     }
 }
 
@@ -100,13 +109,13 @@ impl<R, D: 'static> TypedStorage<R, D> for Vec<D> {
 impl<R, D, S: TypedStorage<R, D>> TensorMap<R, D, S> {
     /// [`sealed::Sealed::admit_shortcut_engine`] for this tensor's stored
     /// payload, called by every short circuit before it returns a clone.
-    pub(super) fn admit_shortcut_engine(&self, engine: &mut dyn Engine) -> Result<(), Error> {
+    pub(super) fn admit_shortcut_engine(&self, engines: &mut Engines<'_>) -> Result<(), Error> {
         match self.storage_body().data.as_ref() {
             TypedData::Dense(storage) => {
-                <S as sealed::Sealed>::admit_shortcut_engine(engine, storage)
+                <S as sealed::Sealed>::admit_shortcut_engine(engines, storage)
             }
             // A compact spectrum lives on the Host only.
-            TypedData::Diagonal(_) => admit_host_engine(engine),
+            TypedData::Diagonal(_) => admit_host_engine(engines),
         }
     }
 }
@@ -115,6 +124,27 @@ impl<R, D, S: TypedStorage<R, D>> TensorMap<R, D, S> {
 /// Host region makes before it runs, for entries whose arithmetic needs no
 /// token, so it takes none. A broken CPU engine, a CUDA engine or any other
 /// engine is a typed error, never a serial fallback.
-pub(crate) fn admit_host_engine(engine: &mut dyn Engine) -> Result<(), Error> {
-    Ok(symtn_operations::host_pool::admit(engine)?)
+pub(crate) fn admit_host_engine(engines: &mut Engines<'_>) -> Result<(), Error> {
+    Ok(symtn_operations::host_pool::admit(host_engine(engines))?)
+}
+
+/// Runs `f` on the transform or contraction lease of the engine that runs
+/// storage `S` ([`crate::runtime::ContextLease::with_engine`]).
+pub(crate) fn with_context_lease<S: sealed::Sealed, T>(
+    engines: &mut Engines<'_>,
+    f: impl FnOnce(&mut Engines<'_>, &mut crate::runtime::ContextLease) -> T,
+) -> T {
+    crate::runtime::ContextLease::with_engine(engines, S::resolve, f)
+}
+
+/// The engine of the set that runs storage `S`'s payloads.
+pub(crate) fn resolve_engine<'e, S: sealed::Sealed>(
+    engines: &'e mut Engines<'_>,
+) -> &'e mut dyn Engine {
+    S::resolve(engines)
+}
+
+/// The engine of the set that runs Host (`Vec`) payloads.
+pub(crate) fn host_engine<'e>(engines: &'e mut Engines<'_>) -> &'e mut dyn Engine {
+    resolve_engine::<Vec<()>>(engines)
 }

@@ -710,13 +710,13 @@ where
         cx: &mut (impl ExecContext + ?Sized),
         source: &TensorMap<R, D>,
     ) -> Result<Self, Error> {
-        let engine = cx.engine();
-        self.absorb_impl(engine, source)
+        let engines = &mut cx.engines();
+        self.absorb_impl(engines, source)
     }
 
     fn absorb_impl(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         source: &TensorMap<R, D>,
     ) -> Result<Self, Error> {
         let destination_space = self.logical_space().space();
@@ -762,8 +762,8 @@ where
             }
         }
         // A lazy input still takes an operation-local dense payload.
-        let destination = self.materialized_tensor_uncached(engine)?;
-        let source = source.materialized_tensor_uncached(engine)?;
+        let destination = self.materialized_tensor_uncached(engines)?;
+        let source = source.materialized_tensor_uncached(engines)?;
         let destination_body = destination
             .owned_body()
             .expect("uncached materialization is owned");
@@ -905,13 +905,13 @@ where
     ///   no mapped variant, and adding one would duplicate its block walk.
     fn convert_payload<E>(
         &self,
-        engine: &mut dyn Engine,
+        engines: &mut Engines<'_>,
         convert: impl Fn(D) -> E,
     ) -> Result<TensorMap<R, E>, Error> {
         let body = match &self.repr {
             TypedTensorRepr::Owned(body) => body.convert_payload(convert),
             TypedTensorRepr::Adjoint(_) => self
-                .materialized_tensor_uncached(engine)?
+                .materialized_tensor_uncached(engines)?
                 .owned_body()
                 .expect("uncached materialization is owned")
                 .convert_payload(convert),
@@ -1091,14 +1091,14 @@ where
     where
         D: PayloadConversion<To>,
     {
-        let engine = cx.engine();
-        self.convert_impl(engine)
+        let engines = &mut cx.engines();
+        self.convert_impl(engines)
     }
 
-    fn convert_impl<To>(&self, engine: &mut dyn Engine) -> Result<TensorMap<R, To>, Error>
+    fn convert_impl<To>(&self, engines: &mut Engines<'_>) -> Result<TensorMap<R, To>, Error>
     where
         D: PayloadConversion<To>,
     {
-        self.convert_payload(engine, |value| value.convert_value(EXEC))
+        self.convert_payload(engines, |value| value.convert_value(EXEC))
     }
 }

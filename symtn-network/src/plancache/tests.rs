@@ -240,7 +240,9 @@ fn a_failed_execution_quarantines_its_lease() {
     )
     .unwrap();
     let cached = super::get_or_plan_network(&network, &tensors, &Default::default()).unwrap();
-    cached.execute(engine, &tensors).unwrap();
+    cached
+        .execute(&mut symtn::typed::ExecContext::engines(engine), &tensors)
+        .unwrap();
     let warm = super::plan_cache_stats(&runtime);
     assert_eq!(warm.idle_workspaces, 1, "a success recycles its lease");
 
@@ -253,7 +255,9 @@ fn a_failed_execution_quarantines_its_lease() {
     let after = super::plan_cache_stats(&runtime);
     assert_eq!(after.idle_workspaces, 0, "the failed lease is quarantined");
 
-    cached.execute(engine, &tensors).unwrap();
+    cached
+        .execute(&mut symtn::typed::ExecContext::engines(engine), &tensors)
+        .unwrap();
     let rebuilt = super::plan_cache_stats(&runtime);
     assert_eq!(
         rebuilt.workspaces_created,
