@@ -355,32 +355,52 @@ where
     ///
     /// # CUDA storage
     ///
-    /// Owned dense device storage is factored as a stream over the coupled
-    /// sectors: each nonempty route is decomposed and assembled before its
-    /// raw device factors are dropped. The returned `s` is a dense CUDA
-    /// tensor, because CUDA diagonal storage is not part of the typed storage
-    /// contract; each route's singular values are copied into its diagonal on
-    /// the device (element stride `k + 1`). A moved leg-role split is one
-    /// device permute. A lazy adjoint device operand returns
-    /// [`Error::UnsupportedOnDevice`] before any output exists. The
-    /// finite-input check above holds on the device too, after the structural
-    /// admission and before any output allocation or solver call.
-    ///
-    /// Transfers, exactly: host to device, none; the factors `u`, `s` and
-    /// `vh` (`s` being `Σ_c k_c²` elements) are zeroed device allocations
-    /// (a memset each, no H2D). Device to host, no tensor payload: one
-    /// real scalar, the finite-input scan's sum over the payload (a host
-    /// sync); the singular values never cross to the host, so the call ends
-    /// without a spectrum download. The backend still reads O(1)
-    /// solver-status metadata per route, a host barrier each.
+    /// Owned dense device storage is factored on the device. The returned
+    /// `s` is a dense CUDA tensor, because CUDA diagonal storage is not part
+    /// of the typed storage contract; each route's singular values are
+    /// written onto its diagonal on the device (element stride `k + 1`). A
+    /// moved leg-role split is one device permute. A lazy adjoint device
+    /// operand returns [`Error::UnsupportedOnDevice`] before any output
+    /// exists. The finite-input check above holds on the device too, after
+    /// the structural admission and before any output allocation or solver
+    /// call.
     ///
     /// `u` and `vh` carry the Host gauge: in every column of each sector's
     /// `u`, the first largest-magnitude entry is real and non-negative, and
-    /// the matching `vh` row takes the inverse phase. The fix-up runs on the
-    /// device without a download or an upload (`symtn_dense::cuda_column_gauge`):
-    /// one kernel launch per route gauges `u` and `vh` together, with the
-    /// Host's bits for the same raw factors, counted in
-    /// `CudaTransferStats::gauge_ops`.
+    /// the matching `vh` row takes the inverse phase. Each nonempty block
+    /// takes one of two routes, chosen per call by the device's cost model
+    /// (`CudaSmallFactorCosts`); the route changes speed and rounding-level
+    /// values (columns past a block's numerical rank are an orthonormal
+    /// completion on either route), never the order, the gauge or the
+    /// error:
+    ///
+    /// - Small blocks (whose working set fits one thread block's shared
+    ///   memory) are solved together in one launch of symtn's small-block
+    ///   SVD: one-sided Jacobi on the shorter side, the singular values
+    ///   ranked descending and the Host gauge applied in the kernel, `u`,
+    ///   `vh` and the diagonal of `s` written in place. Nothing numerical
+    ///   crosses to the host: the call uploads its job table (`4 + 10·J`
+    ///   words for `J` such blocks) and downloads it back once to read each
+    ///   block's status word. A block that does not converge within the
+    ///   sweep cap returns the error a failed device solver returns
+    ///   (`DenseError::Backend`, op `cuda_svd`).
+    /// - Every other block is decomposed by tenferro's device SVD and
+    ///   assembled before its raw device factors are dropped: one whole-factor
+    ///   copy each for `u` and `vh`, one strided copy of the singular values,
+    ///   and one launch of the column gauge (`symtn_dense::cuda_column_gauge`)
+    ///   for `u` and `vh` together, with the Host's bits for the same raw
+    ///   factors, counted in `CudaTransferStats::gauge_ops`. The backend
+    ///   reads O(1) solver-status metadata per such block, a host barrier
+    ///   each.
+    ///
+    /// Transfers, exactly: the factors `u`, `s` and `vh` (`s` being
+    /// `Σ_c k_c²` elements) are zeroed device allocations (a memset each, no
+    /// H2D). Device to host, no tensor payload: one real scalar, the
+    /// finite-input scan's sum over the payload (a host sync), and, when any
+    /// block took the small-block kernel, its job table with the status
+    /// words in one download; the singular values never cross to the host.
+    /// Host to device: the small-block kernel's job table, when any block
+    /// took it, in one upload; nothing else.
     pub fn svd_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

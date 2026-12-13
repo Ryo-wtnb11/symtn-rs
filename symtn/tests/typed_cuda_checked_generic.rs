@@ -946,22 +946,38 @@ fn device_checked_lie_materialize_matches_the_conjugate_transpose() {
 }
 
 /// Runs a device factorization that, as for every rule
-/// (`typed_cuda_spectrum_download.rs`), downloads only the one scalar of its
-/// finite-input scan (`require_finite_cuda_input`): no factor and no
-/// spectrum reaches the Host.
-fn finite_scan_only<D, T>(what: &str, body: impl FnOnce() -> T) -> T {
+/// (`typed_cuda_spectrum_download.rs`), sends no factor and no spectrum to
+/// the Host: it downloads the one scalar of its finite-input scan
+/// (`require_finite_cuda_input`) and, for an op whose small-block kernel
+/// reports statuses (`reports_status`, SVD), the job table with those
+/// statuses (`8·(4 + 10·J)` bytes for `J ≥ 1` jobs) exactly when the
+/// call launched that kernel.
+fn finite_scan_only<D, T>(what: &str, reports_status: bool, body: impl FnOnce() -> T) -> T {
     let before = cuda_transfer_stats();
     let value = body();
     let after = cuda_transfer_stats();
+    let launched = after.small_factor_launches - before.small_factor_launches;
+    let tables = if reports_status { launched } else { 0 };
     assert_eq!(
         after.d2h_calls - before.d2h_calls,
-        1,
-        "{what}: one download"
+        1 + tables,
+        "{what}: the scalar and {tables} status tables"
     );
-    assert!(
-        after.d2h_bytes - before.d2h_bytes <= std::mem::size_of::<D>() as u64,
-        "{what}: the download is one scalar"
-    );
+    let bytes = after.d2h_bytes - before.d2h_bytes;
+    let scalar = std::mem::size_of::<D>() as u64;
+    if tables == 0 {
+        assert!(bytes <= scalar, "{what}: the download is one scalar");
+    } else {
+        // Whatever the scalar's width (at most the payload's), the rest is
+        // one table of `4 + 10·J` i64 words.
+        let table = (0..=scalar)
+            .filter_map(|width| bytes.checked_sub(width))
+            .find(|table| table % 8 == 0 && table / 8 > 4 && (table / 8 - 4) % 10 == 0);
+        assert!(
+            table.is_some(),
+            "{what}: {bytes} bytes are not one scalar and one status table"
+        );
+    }
     value
 }
 
@@ -1120,7 +1136,7 @@ fn factorizations<D: FactorPayload>(
 
     // Compact SVD: a device repartition with Multi blocks, then one
     // factorization per coupled sector.
-    let Svd { u, s, vh } = finite_scan_only::<D, _>(&format!("{what}: svd"), || {
+    let Svd { u, s, vh } = finite_scan_only::<D, _>(&format!("{what}: svd"), true, || {
         device.svd_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
     let (u, s, vh) = (download(&u), download(&s), download(&vh));
@@ -1180,7 +1196,7 @@ fn factorizations<D: FactorPayload>(
     );
 
     // Compact QR: positive diagonal.
-    let Qr { q, r } = finite_scan_only::<D, _>(&format!("{what}: qr"), || {
+    let Qr { q, r } = finite_scan_only::<D, _>(&format!("{what}: qr"), false, || {
         device.qr_compact(cuda, &[0, 1], &[2, 3]).unwrap()
     });
     let (q, r) = (download(&q), download(&r));

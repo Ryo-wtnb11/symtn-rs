@@ -85,6 +85,7 @@ pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_KERNEL: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK: Self
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_EIGH: [Self; 4]
 pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_QR: [Self; 4]
+pub const symtn_dense::cost::CudaSmallFactorCosts::SM80_SVD: [Self; 4]
 pub fn symtn_dense::cost::CudaSmallFactorCosts::kernel_jobs(&self, symtn_dense::CudaSmallFactorOp, &[[usize; 2]], usize, usize, symtn_dense::cost::CudaSmallFactorDevice) -> alloc::vec::Vec<bool>
 pub fn symtn_dense::cost::CudaSmallFactorCosts::sm80_for(symtn_dense::CudaSmallFactorOp, usize) -> Self
 impl core::clone::Clone for symtn_dense::cost::CudaSmallFactorCosts
@@ -249,6 +250,7 @@ impl core::marker::StructuralPartialEq for symtn_dense::CudaMoveTableError
 pub enum symtn_dense::CudaSmallFactorOp
 pub symtn_dense::CudaSmallFactorOp::Eigh
 pub symtn_dense::CudaSmallFactorOp::Qr
+pub symtn_dense::CudaSmallFactorOp::Svd
 impl symtn_dense::CudaSmallFactorOp
 pub fn symtn_dense::CudaSmallFactorOp::footprint(self, usize, usize, usize, usize) -> core::option::Option<usize>
 impl core::clone::Clone for symtn_dense::CudaSmallFactorOp

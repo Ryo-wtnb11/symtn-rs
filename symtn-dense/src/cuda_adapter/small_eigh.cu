@@ -18,40 +18,6 @@
 // identical whatever the grid order.
 enum : int { FLAGS = 128, VERDICT = 160 };
 
-__device__ inline float  lane_eps(float)  { return 0x1p-23f; }
-__device__ inline double lane_eps(double) { return 0x1p-52; }
-// Beyond this |zeta|, 1 + zeta^2 rounds to zeta^2 and t = 1/(2 zeta).
-__device__ inline float  zeta_big(float)  { return 0x1p12f; }
-__device__ inline double zeta_big(double) { return 0x1p26; }
-
-template <typename R> __device__ inline Cx<R> scal(Cx<R> x, R c) { return {x.re * c, x.im * c}; }
-__device__ inline float  scal(float x, float c)    { return x * c; }
-__device__ inline double scal(double x, double c)  { return x * c; }
-
-// f64::total_cmp's key: the bits, the magnitude bits flipped for negatives.
-__device__ inline long long total_key(double x) {
-  long long k = __double_as_longlong(x);
-  return k ^ ((k >> 63) & 0x7fffffffffffffffLL);
-}
-__device__ inline long long total_key(float x) {
-  int k = __float_as_int(x);
-  return (long long)(k ^ ((k >> 31) & 0x7fffffff));
-}
-
-__device__ inline bool finite(float x)  { return isfinite(x); }
-__device__ inline bool finite(double x) { return isfinite(x); }
-
-// Pair `j` of step `k` of the round-robin on n' indices: (k, n'-1) for
-// j = 0, ((k+j) mod (n'-1), (k-j) mod (n'-1)) otherwise, ordered p < q.
-__device__ inline void pair_of(int k, int j, int np, int* p, int* q) {
-  const int m = np - 1;
-  int a, b;
-  if (j == 0) { a = k; b = m; }
-  else { a = (k + j) % m; b = (k - j + m) % m; }
-  *p = a < b ? a : b;
-  *q = a < b ? b : a;
-}
-
 template <typename T>
 __device__ void small_eigh(const SmallArgs<T>& a) {
   typedef typename Lane<T>::R R;

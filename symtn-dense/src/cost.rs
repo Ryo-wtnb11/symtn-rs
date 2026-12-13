@@ -636,7 +636,9 @@ impl CudaGroupedGemmCosts {
 /// with its barriers and reductions; per step, warp tasks (one trailing
 /// column each, 8 warps at a time); per task, 32-row chunks. For QR, step
 /// `j` of `geqr2` has `⌈(n-j-1)/8⌉` task rounds of `⌈(m-j)/32⌉` chunks,
-/// and `ung2r` the same over the `k` columns of `Q`. Counting tasks apart
+/// and `ung2r` the same over the `k` columns of `Q`. The Jacobi kernels
+/// (EIGH, SVD) price their expected sweeps of `k'−1` steps instead
+/// (`cta_ns`'s arms). Counting tasks apart
 /// from chunks is what separates a wide block (many columns of few rows)
 /// from its tall transpose. `job_ns` is each routed block's own host and
 /// launch share. The per-block path pays a submission floor, a term per
@@ -675,9 +677,10 @@ pub struct CudaSmallFactorCosts {
     pub block_ns: f64,
     pub column_ns: f64,
     pub flop_ns: f64,
-    /// EIGH only: the expected Jacobi sweeps `sweeps + sweeps_per_doubling ·
-    /// log2(n)` (the final check sweep included) and the output's price per
-    /// column (ranking and gauge).
+    /// EIGH and SVD: the expected Jacobi sweeps `sweeps +
+    /// sweeps_per_doubling · log2(k)` (the final check sweep included) and
+    /// the output's price per column (EIGH) or per column and 32-row chunk
+    /// (SVD: σ, normalization, completion and gauge).
     pub sweeps: f64,
     pub sweeps_per_doubling: f64,
     pub tail_ns: f64,
@@ -847,12 +850,27 @@ impl CudaSmallFactorCosts {
         }
     }
 
+    /// SVD prices for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64: provisional, the same for every dtype, from
+    /// the EIGH fit's per-step prices and a per-block `gesvdj` call of about
+    /// 0.8 ms, until the qg1 fit of
+    /// `reviews/small-batched-factor/s1/fit_svd.py` replaces them.
+    pub const SM80_SVD: [Self; 4] = [Self::SM80_SVD_PROVISIONAL; 4];
+
+    const SM80_SVD_PROVISIONAL: Self = Self::sm80_eigh(
+        [20_000.0, 5_000.0, 400.0, 1_500.0, 200.0, 500.0],
+        2,
+        [800_000.0, 10_000.0, 0.5],
+        [0.0, 1.8],
+    );
+
     /// The sm_80 constants of `op` for payload slot `slot` (f32, f64, c32,
     /// c64).
     pub fn sm80_for(op: crate::CudaSmallFactorOp, slot: usize) -> Self {
         match op {
             crate::CudaSmallFactorOp::Qr => Self::SM80_QR[slot],
             crate::CudaSmallFactorOp::Eigh => Self::SM80_EIGH[slot],
+            crate::CudaSmallFactorOp::Svd => Self::SM80_SVD[slot],
         }
     }
 
@@ -892,6 +910,20 @@ impl CudaSmallFactorCosts {
                     * (self.step_ns + self.task_ns * rounds + self.chunk_ns * rounds * chunks)
                     + self.tail_ns * n as f64
             }
+            crate::CudaSmallFactorOp::Svd => {
+                // Per sweep k'-1 steps of one barrier; per step ⌈k'/16⌉
+                // rounds of 8 warp pair tasks, each over the 32-row chunks
+                // of W (L rows) and of V (k rows); the output per column
+                // over W's chunks.
+                let (long, k) = (m.max(n), m.min(n));
+                let padded = k + k % 2;
+                let steps = padded.saturating_sub(1) as f64;
+                let rounds = padded.div_ceil(16) as f64;
+                let chunks = (long.div_ceil(32) + k.div_ceil(32)) as f64;
+                let sweeps = self.sweeps + self.sweeps_per_doubling * (k.max(1) as f64).log2();
+                sweeps * steps * (self.step_ns + rounds * (self.task_ns + self.chunk_ns * chunks))
+                    + self.tail_ns * (k * long.div_ceil(32)) as f64
+            }
         }
     }
 
@@ -909,6 +941,12 @@ impl CudaSmallFactorCosts {
             crate::CudaSmallFactorOp::Eigh => {
                 let n = n as f64;
                 self.block_ns + self.column_ns * n + self.flop_ns * n * n * n
+            }
+            crate::CudaSmallFactorOp::Svd => {
+                // gesvdj's own sweeps are in flop_ns: its work per sweep is
+                // O(L·k²).
+                let (long, k) = (m.max(n) as f64, m.min(n) as f64);
+                self.block_ns + self.column_ns * k + self.flop_ns * long * k * k
             }
         }
     }
@@ -1105,6 +1143,31 @@ mod small_factor_tests {
         let at = |n| costs.cta_ns(crate::CudaSmallFactorOp::Eigh, n, n);
         assert_eq!(at(4), 4.0 * 3.0);
         assert_eq!(at(3), (2.0 + 3f64.log2()) * 3.0);
+    }
+
+    #[test]
+    fn an_svd_cta_costs_its_sweeps_over_the_shorter_side() {
+        // 4×9 (wide) and 9×4 (tall): k = 4, 3 steps a sweep, 1 round,
+        // 1 + 1 chunks; 2 + 1·log2(4) = 4 expected sweeps. A tail per
+        // column and chunk of the long side.
+        let svd = crate::CudaSmallFactorOp::Svd;
+        let costs = CudaSmallFactorCosts {
+            step_ns: 1.0,
+            task_ns: 10.0,
+            chunk_ns: 100.0,
+            tail_ns: 1000.0,
+            sweeps: 2.0,
+            sweeps_per_doubling: 1.0,
+            ..CudaSmallFactorCosts::FREE
+        };
+        let expected = 4.0 * 3.0 * (1.0 + 10.0 + 100.0 * 2.0) + 1000.0 * 4.0;
+        assert_eq!(costs.cta_ns(svd, 4, 9), expected);
+        assert_eq!(costs.cta_ns(svd, 9, 4), expected);
+        // 40 rows: two chunks of W.
+        assert_eq!(
+            costs.cta_ns(svd, 40, 4),
+            4.0 * 3.0 * (1.0 + 10.0 + 100.0 * 3.0) + 1000.0 * 8.0
+        );
     }
 
     #[test]
