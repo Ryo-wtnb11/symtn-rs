@@ -88,6 +88,9 @@ pub(crate) enum Fault {
     /// Device `eigh_full` fails at one check of the named stage.
     #[cfg(feature = "cuda")]
     CudaEigh(&'static str),
+    /// Device `svd_compact`'s per-block solve fails.
+    #[cfg(feature = "cuda")]
+    CudaSvd,
 }
 
 pub(super) struct Probe {

@@ -636,7 +636,9 @@ impl CudaGroupedGemmCosts {
 /// with its barriers and reductions; per step, warp tasks (one trailing
 /// column each, 8 warps at a time); per task, 32-row chunks. For QR, step
 /// `j` of `geqr2` has `⌈(n-j-1)/8⌉` task rounds of `⌈(m-j)/32⌉` chunks,
-/// and `ung2r` the same over the `k` columns of `Q`. Counting tasks apart
+/// and `ung2r` the same over the `k` columns of `Q`. The Jacobi kernels
+/// (EIGH, SVD) price their expected sweeps of `k'−1` steps instead
+/// (`cta_ns`'s arms). Counting tasks apart
 /// from chunks is what separates a wide block (many columns of few rows)
 /// from its tall transpose. `job_ns` is each routed block's own host and
 /// launch share. The per-block path pays a submission floor, a term per
@@ -675,12 +677,17 @@ pub struct CudaSmallFactorCosts {
     pub block_ns: f64,
     pub column_ns: f64,
     pub flop_ns: f64,
-    /// EIGH only: the expected Jacobi sweeps `sweeps + sweeps_per_doubling ·
-    /// log2(n)` (the final check sweep included) and the output's price per
-    /// column (ranking and gauge).
+    /// EIGH and SVD: the expected Jacobi sweeps `sweeps +
+    /// sweeps_per_doubling · log2(k)` (the final check sweep included) and
+    /// the output's price per column (EIGH) or per column and 32-row chunk
+    /// (SVD: σ, normalization, completion and gauge).
     pub sweeps: f64,
     pub sweeps_per_doubling: f64,
     pub tail_ns: f64,
+    /// SVD only: the per-block path's price per column of a block that is
+    /// not square (cuSOLVER `gesvdj`'s extra stage for `m ≠ n`, about one
+    /// QR panel per column; tenferro passes the block untransposed).
+    pub rect_column_ns: f64,
 }
 
 /// What the small-factor split reads from the device: the dynamic shared
@@ -752,6 +759,7 @@ impl CudaSmallFactorCosts {
         sweeps: 0.0,
         sweeps_per_doubling: 0.0,
         tail_ns: 0.0,
+        rect_column_ns: 0.0,
     };
 
     /// `[launch, job, step, task, chunk, block, column, flop]`, at most 3
@@ -772,6 +780,7 @@ impl CudaSmallFactorCosts {
             sweeps: 0.0,
             sweeps_per_doubling: 0.0,
             tail_ns: 0.0,
+            rect_column_ns: 0.0,
         }
     }
 
@@ -844,6 +853,89 @@ impl CudaSmallFactorCosts {
             sweeps,
             sweeps_per_doubling,
             tail_ns,
+            rect_column_ns: 0.0,
+        }
+    }
+
+    /// SVD prices for an sm_80 device, one entry per payload dtype in the
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
+    /// `reviews/small-batched-factor/s1/fit_svd.py`) from warm calls of `J`
+    /// equal blocks forced onto each route: square `k` from 2 to the cap,
+    /// 2:1 and 4:1 tall and wide, `k ∈ {4, 8}` with the long side up to the
+    /// cap, `J ∈ {1, 8, 64, 512}`, random, graded and rank-deficient
+    /// inputs. All rows are at the GPU's boosted clock (1410 MHz): the rows
+    /// near the crossover were measured for both routes back to back after
+    /// a GEMM spin, with the clock logged; the rest were scaled from the
+    /// low clock state by each route's median ratio on the shared rows
+    /// (`s1/normalize_clock.py`). Staged as [`Self::SM80_EIGH`]; the
+    /// expected sweeps in relative error, and the per-block route with its
+    /// non-square stage (`rect_column_ns`).
+    ///
+    /// The route rule cannot see the input, and both routes are Jacobi
+    /// solvers whose cost depends on it (cuSOLVER `gesvdj` spreads
+    /// 1.1–1.8× per shape across the input classes), so the fit is gated on
+    /// what the rule controls: for every swept `(J, shape)`, the chosen
+    /// route's geometric-mean time over the random, graded and
+    /// rank-deficient inputs is within 1.05 of the better route's (worst
+    /// 1.000 in every dtype, on minimum and median times).
+    ///
+    /// For a single input the kernel can be the slower route where it is
+    /// chosen: one-sided Jacobi needs 1.5–1.8× the sweeps on a graded
+    /// spectrum (the same in every dtype), and f32's crossover lies
+    /// nearest. The worst measured case is f32, a lone graded 48×192
+    /// block at 1.142× cuSOLVER's time (1.138× on medians); f64, c32 and
+    /// c64 none. Other device classes use these constants until they are
+    /// measured.
+    pub const SM80_SVD: [Self; 4] = [
+        Self::sm80_svd(
+            [10_134.2, 288.4, 420.4, 930.5, 31.98, 97.4],
+            3,
+            [262_302.5, 20_020.3, 2.6211e-1, 9_046.2],
+            [0.435, 1.472],
+        ),
+        Self::sm80_svd(
+            [2_042.0, 239.6, 495.3, 1_078.9, 62.61, 88.3],
+            2,
+            [241_791.6, 33_406.7, 4.6460e-1, 7_480.9],
+            [0.187, 1.821],
+        ),
+        Self::sm80_svd(
+            [1_112.8, 290.8, 497.2, 811.0, 84.35, 208.4],
+            3,
+            [295_499.9, 33_883.5, 4.7518e-1, 9_193.7],
+            [0.360, 1.591],
+        ),
+        Self::sm80_svd(
+            [-13_866.4, 316.3, 480.3, 1_543.3, 170.69, 267.9],
+            2,
+            [317_490.6, 89_784.9, 0.0, 10_681.0],
+            [0.191, 1.858],
+        ),
+    ];
+
+    /// `[launch, job, step, task, chunk, tail]`, the CTAs per SM, the
+    /// per-block `[block, column, flop, rect_column]` and the sweeps
+    /// `[intercept, per doubling]`.
+    const fn sm80_svd(
+        [launch_ns, job_ns, step_ns, task_ns, chunk_ns, tail_ns]: [f64; 6],
+        ctas_per_sm: usize,
+        [block_ns, column_ns, flop_ns, rect_column_ns]: [f64; 4],
+        [sweeps, sweeps_per_doubling]: [f64; 2],
+    ) -> Self {
+        Self {
+            launch_ns,
+            job_ns,
+            step_ns,
+            task_ns,
+            chunk_ns,
+            ctas_per_sm,
+            block_ns,
+            column_ns,
+            flop_ns,
+            sweeps,
+            sweeps_per_doubling,
+            tail_ns,
+            rect_column_ns,
         }
     }
 
@@ -853,6 +945,7 @@ impl CudaSmallFactorCosts {
         match op {
             crate::CudaSmallFactorOp::Qr => Self::SM80_QR[slot],
             crate::CudaSmallFactorOp::Eigh => Self::SM80_EIGH[slot],
+            crate::CudaSmallFactorOp::Svd => Self::SM80_SVD[slot],
         }
     }
 
@@ -892,6 +985,20 @@ impl CudaSmallFactorCosts {
                     * (self.step_ns + self.task_ns * rounds + self.chunk_ns * rounds * chunks)
                     + self.tail_ns * n as f64
             }
+            crate::CudaSmallFactorOp::Svd => {
+                // Per sweep k'-1 steps of one barrier; per step ⌈k'/16⌉
+                // rounds of 8 warp pair tasks, each over the 32-row chunks
+                // of W (L rows) and of V (k rows); the output per column
+                // over W's chunks.
+                let (long, k) = (m.max(n), m.min(n));
+                let padded = k + k % 2;
+                let steps = padded.saturating_sub(1) as f64;
+                let rounds = padded.div_ceil(16) as f64;
+                let chunks = (long.div_ceil(32) + k.div_ceil(32)) as f64;
+                let sweeps = self.sweeps + self.sweeps_per_doubling * (k.max(1) as f64).log2();
+                sweeps * steps * (self.step_ns + rounds * (self.task_ns + self.chunk_ns * chunks))
+                    + self.tail_ns * (k * long.div_ceil(32)) as f64
+            }
         }
     }
 
@@ -909,6 +1016,13 @@ impl CudaSmallFactorCosts {
             crate::CudaSmallFactorOp::Eigh => {
                 let n = n as f64;
                 self.block_ns + self.column_ns * n + self.flop_ns * n * n * n
+            }
+            crate::CudaSmallFactorOp::Svd => {
+                // gesvdj's own sweeps are in flop_ns: its work per sweep is
+                // O(L·k²).
+                let (long, k) = (m.max(n) as f64, m.min(n) as f64);
+                let rect = if m == n { 0.0 } else { self.rect_column_ns * k };
+                self.block_ns + self.column_ns * k + self.flop_ns * long * k * k + rect
             }
         }
     }
@@ -1105,6 +1219,66 @@ mod small_factor_tests {
         let at = |n| costs.cta_ns(crate::CudaSmallFactorOp::Eigh, n, n);
         assert_eq!(at(4), 4.0 * 3.0);
         assert_eq!(at(3), (2.0 + 3f64.log2()) * 3.0);
+    }
+
+    #[test]
+    fn an_svd_cta_costs_its_sweeps_over_the_shorter_side() {
+        // 4×9 (wide) and 9×4 (tall): k = 4, 3 steps a sweep, 1 round,
+        // 1 + 1 chunks; 2 + 1·log2(4) = 4 expected sweeps. A tail per
+        // column and chunk of the long side.
+        let svd = crate::CudaSmallFactorOp::Svd;
+        let costs = CudaSmallFactorCosts {
+            step_ns: 1.0,
+            task_ns: 10.0,
+            chunk_ns: 100.0,
+            tail_ns: 1000.0,
+            sweeps: 2.0,
+            sweeps_per_doubling: 1.0,
+            ..CudaSmallFactorCosts::FREE
+        };
+        let expected = 4.0 * 3.0 * (1.0 + 10.0 + 100.0 * 2.0) + 1000.0 * 4.0;
+        assert_eq!(costs.cta_ns(svd, 4, 9), expected);
+        assert_eq!(costs.cta_ns(svd, 9, 4), expected);
+        // 40 rows: two chunks of W.
+        assert_eq!(
+            costs.cta_ns(svd, 40, 4),
+            4.0 * 3.0 * (1.0 + 10.0 + 100.0 * 3.0) + 1000.0 * 8.0
+        );
+    }
+
+    #[test]
+    fn a_rectangular_per_block_svd_pays_its_extra_stage_per_column() {
+        let svd = crate::CudaSmallFactorOp::Svd;
+        let costs = CudaSmallFactorCosts {
+            rect_column_ns: 10.0,
+            ..CudaSmallFactorCosts::FREE
+        };
+        assert_eq!(costs.per_block_ns(svd, 48, 48), 0.0);
+        assert_eq!(costs.per_block_ns(svd, 96, 48), 480.0);
+        assert_eq!(costs.per_block_ns(svd, 48, 96), 480.0);
+        // Only SVD's per-block path has the stage.
+        assert_eq!(
+            costs.per_block_ns(crate::CudaSmallFactorOp::Qr, 96, 48),
+            0.0
+        );
+    }
+
+    #[test]
+    fn the_sm80_svd_constants_route_the_measured_crossovers() {
+        // What the A100 sweep measured for random inputs: a lone 16×16 and
+        // 64 blocks of 32×32 are faster in the kernel, a lone 96×96 per
+        // block.
+        let svd = crate::CudaSmallFactorOp::Svd;
+        for (slot, costs) in CudaSmallFactorCosts::SM80_SVD.iter().enumerate() {
+            let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
+            let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(svd, shapes, bytes, real, A100);
+            assert_eq!(route(&[[16, 16]]), [true], "{slot}");
+            assert_eq!(route(&[[96, 96]]), [false], "{slot}");
+            assert!(
+                route(&[[32, 32]; 64]).iter().all(|&kernel| kernel),
+                "{slot}"
+            );
+        }
     }
 
     #[test]

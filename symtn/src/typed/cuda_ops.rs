@@ -313,19 +313,64 @@ where
             #[cfg(test)]
             probe::hit(probe::Event::CudaSvdZeroOutput);
 
-            for ((route, left, right), &diagonal) in executed_routes(plan).zip(&diagonals) {
+            let routes: Vec<_> = executed_routes(plan).collect();
+            for &(route, _, _) in &routes {
+                require_aligned_route(plan, route)?;
+            }
+            // The small blocks in one launch first, then every other block
+            // by its own cuSOLVER SVD.
+            let (kernel, launch) = small_svd_routes::<D>(
+                cuda,
+                plan,
+                &routes,
+                &diagonals,
+                &source.0,
+                [&mut left_data, &mut right_data, &mut middle_data],
+            )?;
+            // A kernel job below `below` that reached its sweep cap.
+            let capped = |cuda: &CudaDenseContext, below: usize| -> Result<Option<Error>, Error> {
+                let Some(launch) = &launch else {
+                    return Ok(None);
+                };
+                Ok(first_status(
+                    &launch.statuses(cuda)?,
+                    symtn_dense::STATUS_SWEEP_CAP,
+                    below,
+                )
+                .map(|region| sweep_cap_error(symtn_dense::CudaSmallFactorOp::Svd, region)))
+            };
+            for ((&(route, left, right), &diagonal), _) in routes
+                .iter()
+                .zip(&diagonals)
+                .zip(&kernel)
+                .filter(|(_, kernel)| !**kernel)
+            {
                 let rank = route.rank();
                 let source_region = &plan.source_regions()[route.source_region()];
                 let left_region = &plan.left_regions()[left];
                 let right_region = &plan.right_regions()[right];
-                require_aligned_route(plan, route)?;
-                let (mut u, spectrum, mut vh) = cuda_svd_region::<D>(
+                let solved = cuda_svd_region::<D>(
                     cuda,
                     &source.0,
                     source_region.range().start,
                     source_region.rows(),
                     source_region.cols(),
-                )?;
+                );
+                #[cfg(test)]
+                let solved = solved.and_then(|solved| {
+                    if probe::fires(probe::Fault::CudaSvd) {
+                        return Err(Error::InvalidArgument(
+                            "injected CUDA SVD decomposition failure".into(),
+                        ));
+                    }
+                    Ok(solved)
+                });
+                // A kernel sector below this one that failed its solve is
+                // the call's error, as on the per-block route.
+                let (mut u, spectrum, mut vh) = match solved {
+                    Ok(solved) => solved,
+                    Err(error) => return Err(capped(cuda, route.source_region())?.unwrap_or(error)),
+                };
                 if spectrum.len() != rank {
                     return Err(internal_layout_error(
                         "compact SVD spectrum length does not match its source route",
@@ -350,6 +395,9 @@ where
                     rank + 1,
                 )
                 .map_err(dense_err)?;
+            }
+            if let Some(error) = capped(cuda, plan.source_regions().len())? {
+                return Err(error);
             }
             (left_data, middle_data, right_data)
         };
@@ -482,7 +530,9 @@ where
                             symtn_dense::STATUS_SWEEP_CAP,
                             index,
                         )
-                        .map_or(error, eigh_sweep_cap_error))
+                        .map_or(error, |region| {
+                            sweep_cap_error(symtn_dense::CudaSmallFactorOp::Eigh, region)
+                        }))
                     }
                 };
                 device_spectra.push(values);
@@ -495,7 +545,10 @@ where
                 symtn_dense::STATUS_SWEEP_CAP,
                 plan.source_regions().len(),
             ) {
-                return Err(eigh_sweep_cap_error(region));
+                return Err(sweep_cap_error(
+                    symtn_dense::CudaSmallFactorOp::Eigh,
+                    region,
+                ));
             }
             let nonfinite = || {
                 OperationError::Dense(symtn_dense::DenseError::NumericalFailure {

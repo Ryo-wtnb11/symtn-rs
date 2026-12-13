@@ -9,10 +9,11 @@
 //! batched routines take equal shapes only (SVD and EIGH up to 32×32), which
 //! tenferro does not expose. One CTA per block keeps each block's own shape,
 //! so nothing is padded. The QR kernel runs the reference algorithm (LAPACK
-//! `geqr2`/`ung2r`), the EIGH kernel two-sided cyclic Jacobi (one launch and
-//! one status read per call, against a `syevd` status barrier per block),
-//! and both the Host gauge. Their only `unsafe` is the launch call,
-//! documented with the invariant that makes it sound.
+//! `geqr2`/`ung2r`), the EIGH kernel two-sided cyclic Jacobi and the SVD
+//! kernel one-sided Jacobi (each one launch and one status read per call,
+//! against a `syevd` or `gesvdj` status barrier per block), and all three
+//! the Host gauge. Their only `unsafe` is the launch call, documented with
+//! the invariant that makes it sound.
 
 use std::ffi::c_void;
 
@@ -67,6 +68,37 @@ impl KernelSource for SmallEighKernel {
         "symtn_small_eigh_c64",
     ];
     const DYNAMIC_SHARED: bool = true;
+}
+
+const SVD_OP: &str = "cuda_svd";
+
+/// The small compact SVD kernel's source; entries as [`SmallQrKernel`]'s.
+pub(super) struct SmallSvdKernel;
+
+impl KernelSource for SmallSvdKernel {
+    const OP: &'static str = SVD_OP;
+    const FILE: &'static str = "symtn_small_svd.cu";
+    const SOURCE: &'static str = concat!(
+        include_str!("factor_common.cuh"),
+        include_str!("small_factor.cuh"),
+        include_str!("small_svd.cu")
+    );
+    const ENTRIES: &'static [&'static str] = &[
+        "symtn_small_svd_f32",
+        "symtn_small_svd_f64",
+        "symtn_small_svd_c32",
+        "symtn_small_svd_c64",
+    ];
+    const DYNAMIC_SHARED: bool = true;
+}
+
+/// The error label of `op`'s kernel, the one its per-block route reports.
+fn op_label(op: CudaSmallFactorOp) -> &'static str {
+    match op {
+        CudaSmallFactorOp::Qr => OP,
+        CudaSmallFactorOp::Eigh => EIGH_OP,
+        CudaSmallFactorOp::Svd => SVD_OP,
+    }
 }
 
 /// What the small-factor split reads from the context's device
@@ -277,6 +309,47 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
     )
 }
 
+/// Every job of `table` (a [`CudaSmallFactorOp::Svd`] table) in one launch:
+/// the compact SVD of the `m×n` block at `src_offset` of `source`, `U`
+/// (`m×k`, `ld = m`) written at `left_offset` of `u`, `Vh` (`k×n`, `ld = k`)
+/// at `right_offset` of `vh` and the singular values, descending by
+/// `total_cmp` (stable), onto the diagonal of `s` from `diagonal_offset`
+/// with stride `k + 1` (real, `+0` imaginary part). Each column of `U`
+/// carries the Host gauge (its first entry of largest `norm_sqr` real
+/// non-negative) and the matching row of `Vh` the inverse phase. The rest of
+/// `s` is not written: the caller passes zeroed outputs. `source` must be
+/// finite, the input contract checked before.
+///
+/// One-sided Jacobi on the shorter side (`A`, or `Aᴴ` for a wide block) in
+/// the payload's lane, on the block scaled by an exact power of two: a pair
+/// of columns rotates when both lie above the null floor `ε·‖A‖_F` and
+/// their cosine exceeds the computed cosine's resolution, so the columns of
+/// `U` are orthonormal for every rank (a column at the floor is completed
+/// orthonormally, which moves the reconstruction by at most
+/// `2√k·ε‖A‖_F`).
+/// The solve stops after a sweep with no rotation, or at the table's sweep
+/// cap; each job's outcome is its status word
+/// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.
+///
+/// Checks and errors as [`cuda_small_qr_launch`]'s, with `s` against the
+/// table's `middle` bound. Counts one `small_factor_launches`.
+pub fn cuda_small_svd_launch<D: CudaScalar>(
+    ctx: &mut CudaDenseContext,
+    table: &CudaSmallFactorTable,
+    source: &CudaDenseStorage,
+    u: &mut CudaDenseStorage,
+    vh: &mut CudaDenseStorage,
+    s: &mut CudaDenseStorage,
+) -> Result<(), DenseError> {
+    launch::<D, SmallSvdKernel>(
+        ctx,
+        table,
+        CudaSmallFactorOp::Svd,
+        source,
+        [Some(&*u), Some(&*vh), Some(&*s)],
+    )
+}
+
 /// The status word of every job of `table` after its launch, in job order
 /// (`STATUS_*` in the low byte, the sweeps used in bits 8–15): one download
 /// of the whole table (`4 + 10·J` words; tenferro downloads whole tensors),
@@ -292,7 +365,12 @@ pub fn cuda_small_factor_statuses(
     words
         .get(start..start + jobs)
         .map(<[i64]>::to_vec)
-        .ok_or_else(|| cuda_error(EIGH_OP, "the downloaded table is shorter than its jobs"))
+        .ok_or_else(|| {
+            cuda_error(
+                op_label(table.op),
+                "the downloaded table is shorter than its jobs",
+            )
+        })
 }
 
 /// One launch of kernel `K` over `table` (of `op`) with the destination
@@ -377,16 +455,16 @@ fn launch<D: CudaScalar, K: KernelSource>(
         // allocations, and an output `op` never writes is null and never
         // touched by `K`. CTA `c` reads the table's header, job and order
         // words, then only job `order[c]`: its source range (read), its
-        // destination ranges (write) and its own status word (write, EIGH),
-        // all within the table's bounds, checked above against the operand
-        // lengths. The order section is a permutation of the jobs and the
+        // destination ranges (write) and its own status word (write, EIGH
+        // and SVD), all within the table's bounds, checked above against the
+        // operand lengths. The order section is a permutation of the jobs and the
         // builder proved the destination ranges of distinct jobs disjoint in
         // each output, so distinct CTAs write disjoint elements; within a CTA
         // every global element is one thread's, written after the barrier
         // that ends every shared-memory read it depends on; every barrier is
         // reached by all threads of the CTA (each kernel's branches around
-        // a barrier depend only on CTA-uniform values, and an empty EIGH job
-        // returns before the first). Each CTA's shared
+        // a barrier depend only on CTA-uniform values, and an empty EIGH or
+        // SVD job returns before the first). Each CTA's shared
         // working set is its job's footprint (the builder's formula is the
         // kernel's layout), at most `shared_bytes`. The stream is the
         // session's own, so every operand outlives the work (tenferro frees
@@ -408,5 +486,7 @@ fn launch<D: CudaScalar, K: KernelSource>(
 
 #[cfg(test)]
 mod eigh_tests;
+#[cfg(test)]
+mod svd_tests;
 #[cfg(test)]
 mod tests;

@@ -855,7 +855,13 @@ route), never the gauge or the error. The small-block EIGH does the same for
 per sector block, the eigenvalues ranked ascending and the Host gauge applied
 in the kernel, `v` and the diagonal of `d` written in place, one status word
 per block read back once per call; its price includes the expected Jacobi
-sweeps, and the other blocks keep cuSOLVER `syevd`.
+sweeps, and the other blocks keep cuSOLVER `syevd`. The small-block SVD does
+the same for `svd_compact`: one-sided Jacobi on the shorter side (a pair of
+columns rotates while their cosine exceeds the computed cosine's resolution
+and both lie above a null floor of `ε·‖A‖_F`, whose columns are completed
+orthonormally), the singular values ranked descending and the Host gauge
+applied in the kernel, `u`, `vh` and the diagonal of `s` written in place,
+one status word per block; the other blocks keep tenferro's device SVD.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's

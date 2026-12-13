@@ -78,7 +78,7 @@ pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMo
 pub use small_factor::set_cuda_small_factor_costs;
 pub use small_factor::{
     cuda_small_eigh_launch, cuda_small_factor_costs, cuda_small_factor_device,
-    cuda_small_factor_statuses, cuda_small_qr_launch, CudaSmallFactorTable,
+    cuda_small_factor_statuses, cuda_small_qr_launch, cuda_small_svd_launch, CudaSmallFactorTable,
 };
 pub use storage::CudaDenseStorage;
 
@@ -366,11 +366,11 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   job its rule (`cost::CudaGroupedGemmCosts`) keeps grouped; the other
 ///   jobs are `gemm_calls`.
 /// - `small_factor_launches`: launches of symtn's small-factor kernel
-///   ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`]), one per
-///   factorization call with a block its
-///   rule (`cost::CudaSmallFactorCosts`) sends there; its job table is one
-///   `h2d_calls`, and EIGH's status read ([`cuda_small_factor_statuses`])
-///   one `d2h_calls`.
+///   ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`],
+///   [`cuda_small_svd_launch`]), one per factorization call with a block
+///   its rule (`cost::CudaSmallFactorCosts`) sends there; its job table is
+///   one `h2d_calls`, and EIGH's and SVD's status read
+///   ([`cuda_small_factor_statuses`]) one `d2h_calls`.
 /// - `gauge_ops`: launches of symtn's column gauge kernel
 ///   ([`cuda_column_gauge`]) on compact-SVD `U` and `Vh` and Hermitian
 ///   eigenvectors, one per gauged factor or stacked factor.
