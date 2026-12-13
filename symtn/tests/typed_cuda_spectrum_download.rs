@@ -47,6 +47,11 @@ fn delta(before: CudaTransferStats) -> CudaTransferStats {
 fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
+    // EIGH's per-block route, whose spectrum round trip this pins.
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
+    );
     let runtime = Runtime::new();
     let bytes = |len: usize| (len * std::mem::size_of::<f64>()) as u64;
     for charges in [1_usize, 9] {

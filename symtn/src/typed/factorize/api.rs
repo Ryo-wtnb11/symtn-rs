@@ -464,18 +464,32 @@ where
     /// leg-role split is one device permute. A lazy adjoint device operand
     /// returns [`Error::UnsupportedOnDevice`] before any output exists.
     ///
-    /// No truncation decision is made: every eigenpair is kept. Eigenvalues are
-    /// the only numerical payload that crosses to the host, where they are
-    /// put in the Host order (ascending per sector; cuSOLVER `syevd` already
-    /// returns it, so only an O(n) check runs); the eigenvectors stay on the
-    /// device and are copied into `v` (one copy per route). Only if some
-    /// sector's order is not the identity are the columns gathered by a
-    /// selector GEMM instead.
+    /// No truncation decision is made: every eigenpair is kept. Each coupled
+    /// sector takes one of two routes, chosen per call by the device's cost
+    /// model (`CudaSmallFactorCosts`); the route changes speed and
+    /// rounding-level values (a degenerate eigenspace's basis is
+    /// backend-dependent either way), never the order, the gauge or the
+    /// error:
     ///
-    /// `v` carries the Host gauge above, fixed on the device without a
-    /// download or an upload (`symtn_dense::cuda_column_gauge`): one kernel
-    /// launch per route, with the Host's bits for the same raw eigenvectors,
-    /// counted in `CudaTransferStats::gauge_ops`.
+    /// - Small blocks (whose working set fits one thread block's shared
+    ///   memory) are solved together in one launch of symtn's small-block
+    ///   EIGH: two-sided cyclic Jacobi on the lower triangle, the eigenvalues
+    ///   ranked ascending and the Host gauge applied in the kernel, `v` and
+    ///   the diagonal of `d` written in place. Nothing numerical crosses to
+    ///   the host: the call uploads its job table (`4 + 10·J` words for `J`
+    ///   such blocks) and downloads it back once to read each block's status
+    ///   word. A block that does not converge within the
+    ///   sweep cap returns the error a failed device solver returns
+    ///   (`DenseError::Backend`, op `cuda_eigh`).
+    /// - Every other block is solved by cuSOLVER `syevd`. Its eigenvalues
+    ///   cross to the host, where they are put in the Host order (ascending;
+    ///   `syevd` already returns it, so only an O(n) check runs); the
+    ///   eigenvectors stay on the device and are copied into `v` (one copy
+    ///   per route), or gathered by a selector GEMM if some sector's order is
+    ///   not the identity. `v` carries the Host gauge above, fixed on the
+    ///   device without a transfer (`symtn_dense::cuda_column_gauge`): one
+    ///   launch per route, with the Host's bits for the same raw
+    ///   eigenvectors, counted in `CudaTransferStats::gauge_ops`.
     ///
     /// A nonfinite entry returns [`Error::Operation`] (an `InvalidArgument`:
     /// `eigh input components must be finite`) as on the Host: after the
@@ -494,14 +508,17 @@ where
     ///   stage 2 (nonzero, finite input maximum) and per sector entering
     ///   stage 3 (nonzero, finite residual maximum): at most two per
     ///   sector.
-    /// - Device to host: all sectors' eigenvalues (`Σ_c n_c` real values) in
-    ///   one download, which the non-finite check, the host ascending order and
-    ///   the factor-space plan consume.
-    /// - Host to device: the `Σ_c n_c` sorted eigenvalues in one upload,
-    ///   copied onto the diagonal of the zeroed `d` with one strided device
-    ///   copy per block, and a packed selector upload only when some
-    ///   sector's solver order is not ascending (none for cuSOLVER `syevd`).
-    ///   `d` and `v` are zeroed device allocations (a memset each, no H2D).
+    /// - Device to host: the `syevd` sectors' eigenvalues (`Σ_c n_c` real
+    ///   values) in one download, which the non-finite check and the host
+    ///   ascending order consume; and, when any sector took the small-block
+    ///   kernel, its job table with the status words in one download.
+    /// - Host to device: the `syevd` sectors' `Σ_c n_c` sorted eigenvalues in
+    ///   one upload, copied onto the diagonal of the zeroed `d` with one
+    ///   strided device copy per block, and a packed selector upload only
+    ///   when some sector's solver order is not ascending (none for cuSOLVER
+    ///   `syevd`); and, when any sector took the small-block kernel, its job
+    ///   table in one upload. `d` and `v` are zeroed device allocations (a
+    ///   memset each, no H2D).
     pub fn eigh_full(
         &self,
         cx: &mut (impl ExecContext + ?Sized),

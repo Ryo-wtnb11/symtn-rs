@@ -51,6 +51,11 @@ fn close(
 fn eigh_assembly_gemms_and_uploads_do_not_depend_on_the_tree_count() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
+    // The per-block route, whose assembly this pins.
+    symtn_dense::set_cuda_small_factor_costs(
+        cuda,
+        Some(symtn_dense::cost::CudaSmallFactorCosts::ALL_PER_BLOCK),
+    );
     let runtime = Runtime::new();
     let small = u1_leg(&[(-1, 2), (0, 1), (1, 2)]);
     // The same five coupled sectors with the same matrix sizes (4, 4, 9, 4,

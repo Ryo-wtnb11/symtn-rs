@@ -10,7 +10,9 @@
 //! gauge-invariant quantities: real members against device
 //! eager, the Host eager decomposition and the Jacobi oracle, complex members
 //! against a hand-made `U diag(λ) Uᴴ` and the Host prepared plan. At `B = 1`
-//! the handle must be bit-identical (IEEE `==`) to device eager.
+//! each member agrees with device eager within `eigh_full`'s contract
+//! (eigenvalues and eigenvector projectors, to rounding): eager's small
+//! sectors take the Jacobi kernel, so the bits differ.
 
 #![cfg(feature = "cuda")]
 
@@ -45,8 +47,8 @@ use crate::fixtures;
 
 use fixtures::{codomain_axes, delta, domain_axes};
 
-/// Checks every member of one device execute against device eager (and at
-/// `B = 1` bit for bit), and against Host eager through the oracle.
+/// Checks every member of one device execute against device eager within
+/// `eigh_full`'s contract, and against Host eager through the oracle.
 fn check_device_batch<R>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
@@ -107,16 +109,6 @@ fn check_device_batch<R>(
             v.structure_signature() == eager_v.structure_signature(),
             "{what}: v space"
         );
-        if inputs.len() == 1 {
-            assert!(
-                d.dense_data().unwrap() == eager_d.dense_data().unwrap(),
-                "{what}: d bit-identical to eager"
-            );
-            assert!(
-                v.dense_data().unwrap() == eager_v.dense_data().unwrap(),
-                "{what}: v bit-identical to eager"
-            );
-        }
         // Values in `spectra` are the diagonal of `d`, sector for sector.
         let diagonal = sector_matrices(&d);
         for entry in &output.spectra[member] {
@@ -530,8 +522,7 @@ fn non_finite_entries_and_eigenvalues_reject_their_members() {
 /// gauge-free ([`check_spectral`]) against `oracles` when given and against
 /// the Host prepared plan on the same members, every stored entry of `d`
 /// against the spectra ([`assert_diagonal_only`]),
-/// and at `B = 1` bit for bit against device eager, whose solver and gauge
-/// the plan shares.
+/// and at `B = 1` gauge-free against device eager.
 fn check_complex_device_batch<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
@@ -593,23 +584,20 @@ fn check_complex_device_batch<R, D>(
                 .unwrap()
                 .eigh_full(cuda, &rows, &cols, HermitianTol::DEFAULT)
                 .unwrap();
-            assert!(
-                d.dense_data().unwrap()
-                    == eager_d
-                        .place(&mut symtn::typed::CpuEngine::serial())
-                        .unwrap()
-                        .dense_data()
-                        .unwrap(),
-                "{what}: d bit-identical to device eager"
+            let eager = spectral_reference(
+                &eager_d
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap(),
+                &eager_v
+                    .place(&mut symtn::typed::CpuEngine::serial())
+                    .unwrap(),
             );
-            assert!(
-                v.dense_data().unwrap()
-                    == eager_v
-                        .place(&mut symtn::typed::CpuEngine::serial())
-                        .unwrap()
-                        .dense_data()
-                        .unwrap(),
-                "{what}: v bit-identical to device eager"
+            check_spectral(
+                &format!("{what} vs device eager"),
+                input,
+                &d,
+                &v,
+                Some(&eager),
             );
         }
     }
@@ -923,7 +911,10 @@ fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
             );
             check_member(what, input, &d, &v, (&host_d, &host_v), f64::EPSILON);
             if inputs.len() == 1 {
-                let Eigh { v: eager_v, .. } = input
+                let Eigh {
+                    d: eager_d,
+                    v: eager_v,
+                } = input
                     .place(cuda)
                     .unwrap()
                     .eigh_full(
@@ -933,15 +924,15 @@ fn a_failed_batch_leaves_no_observable_output_and_the_next_call_is_whole() {
                         HermitianTol::DEFAULT,
                     )
                     .unwrap();
-                assert!(
-                    v.dense_data().unwrap()
-                        == eager_v
-                            .place(&mut symtn::typed::CpuEngine::serial())
-                            .unwrap()
-                            .dense_data()
-                            .unwrap(),
-                    "{what}: B = 1 bits"
+                let eager = (
+                    eager_d
+                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .unwrap(),
+                    eager_v
+                        .place(&mut symtn::typed::CpuEngine::serial())
+                        .unwrap(),
                 );
+                check_member(what, input, &d, &v, (&eager.0, &eager.1), f64::EPSILON);
             }
         }
     };

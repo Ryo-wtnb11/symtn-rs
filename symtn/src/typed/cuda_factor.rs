@@ -193,11 +193,15 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
 /// `symtn_matrixalgebra::diagonal_bond_data`: one upload of the `Σ n` values
 /// and one strided copy per block, so the zero off-diagonal never crosses
 /// the bus.
+///
+/// Blocks of a sector in `skip` (written elsewhere, by the small-factor
+/// kernel) are passed over without a lookup.
 pub(crate) fn write_diagonal_values<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     structure: &BlockStructure,
     data: &mut CudaStorage<D>,
     spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
+    skip: &HashSet<SectorId>,
 ) -> Result<(), Error> {
     let mut cursor = super::fusion_tree::SpectrumCursor::default();
     let mut values = Vec::new();
@@ -208,6 +212,9 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
             continue;
         };
         let sector = tree.codomain_tree().coupled();
+        if skip.contains(&sector) {
+            continue;
+        }
         let Some(entry) = cursor.find(spectra, sector) else {
             continue;
         };
@@ -321,7 +328,9 @@ pub(super) fn small_qr_routes<D: CudaPayload>(
         .collect();
     let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
     let device = symtn_dense::cuda_small_factor_device(cuda).map_err(dense_err)?;
-    let routed = costs.kernel_jobs(op, &shapes, payload, device);
+    let real =
+        std::mem::size_of::<D>() / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
+    let routed = costs.kernel_jobs(op, &shapes, payload, real, device);
     let mut jobs = Vec::new();
     for ((&(route, left, right), &[m, n]), _) in routes
         .iter()
@@ -342,12 +351,13 @@ pub(super) fn small_qr_routes<D: CudaPayload>(
             cols: n,
             left_offset: left.range().start,
             right_offset: right.range().start,
+            diagonal_offset: 0,
         });
     }
     if jobs.is_empty() {
         return Ok(routed);
     }
-    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, device.shared_limit)
+    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, real, device.shared_limit)
         .map_err(|_| internal_layout_error("the CUDA QR blocks have no small-factor table"))?;
     if let Some(table) =
         symtn_dense::CudaSmallFactorTable::upload(cuda, &table).map_err(dense_err)?
@@ -356,6 +366,121 @@ pub(super) fn small_qr_routes<D: CudaPayload>(
             .map_err(dense_err)?;
     }
     Ok(routed)
+}
+
+/// The kernel half of a device EIGH call: the launched table and, per job,
+/// the plan's source region.
+pub(super) struct SmallEighLaunch {
+    table: symtn_dense::CudaSmallFactorTable,
+    regions: Vec<usize>,
+}
+
+/// The low byte of a small-factor status word.
+pub(super) fn status_code(word: i64) -> i64 {
+    word & 0xff
+}
+
+/// The lowest source region below `below` whose job reported `code`, from
+/// `(region, status word)` pairs: the sector whose error the call returns
+/// (the per-block path stops at its first failing region).
+pub(super) fn first_status(jobs: &[(usize, i64)], code: i64, below: usize) -> Option<usize> {
+    jobs.iter()
+        .filter(|&&(region, word)| region < below && status_code(word) == code)
+        .map(|&(region, _)| region)
+        .min()
+}
+
+impl SmallEighLaunch {
+    /// Each job's `(source region, status word)`: one download, which waits
+    /// for the launch.
+    pub(super) fn statuses(&self, cuda: &CudaDenseContext) -> Result<Vec<(usize, i64)>, Error> {
+        let words =
+            symtn_dense::cuda_small_factor_statuses(cuda, &self.table).map_err(dense_err)?;
+        Ok(self.regions.iter().copied().zip(words).collect())
+    }
+}
+
+/// A kernel job that reached the sweep cap: the variant an eager device
+/// solver failure reaches the caller as on the per-block route.
+pub(super) fn eigh_sweep_cap_error(region: usize) -> Error {
+    dense_err(symtn_dense::DenseError::Backend {
+        backend: symtn_dense::DenseBackend::Cuda,
+        op: "cuda_eigh",
+        message: format!("Jacobi EIGH of source region {region} did not converge in its sweep cap"),
+    })
+}
+
+/// Solves the EIGH regions the small-factor rule sends to the kernel
+/// (`CudaSmallFactorCosts`, a block that fits one CTA's shared memory) in
+/// one launch, writing `V` and the ascending eigenvalues straight into their
+/// aligned regions of the zeroed `vectors` and `diagonal`. Returns, per
+/// source region of `plan`, whether the kernel took it, and the launch to
+/// read the statuses from; the caller solves the others per block. Costs,
+/// when any region is taken: one table upload and one launch.
+pub(super) fn small_eigh_routes<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    plan: &CompactFactorPlan,
+    middle_regions: &[CoupledSectorRegion],
+    source: &CudaDenseStorage,
+    vectors: &mut CudaStorage<D>,
+    diagonal: &mut CudaStorage<D>,
+) -> Result<(Vec<bool>, Option<SmallEighLaunch>), Error> {
+    use symtn_dense::{CudaSmallFactorJob, CudaSmallFactorOp, CudaSmallFactorTableHost};
+    let op = CudaSmallFactorOp::Eigh;
+    let payload = std::mem::size_of::<D>();
+    let real =
+        std::mem::size_of::<D>() / (1 + usize::from(<D as symtn_dense::CudaScalar>::IS_COMPLEX));
+    let routes: Vec<_> = executed_routes(plan).collect();
+    let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
+    let shapes: Vec<[usize; 2]> = routes
+        .iter()
+        .map(|&(route, _, _)| [route.rank(); 2])
+        .collect();
+    let costs = symtn_dense::cuda_small_factor_costs::<D>(cuda, op);
+    let device = symtn_dense::cuda_small_factor_device(cuda).map_err(dense_err)?;
+    let routed = costs.kernel_jobs(op, &shapes, payload, real, device);
+    let mut kernel = vec![false; plan.source_regions().len()];
+    let (mut jobs, mut regions) = (Vec::new(), Vec::new());
+    for (((route, left, _), &diagonal_offset), _) in routes
+        .iter()
+        .zip(&diagonals)
+        .zip(&routed)
+        .filter(|(_, routed)| **routed)
+    {
+        let n = route.rank();
+        let source_region = &plan.source_regions()[route.source_region()];
+        let left = &plan.left_regions()[*left];
+        if !plan.left_preserves_trees(route)
+            || (left.rows(), left.cols()) != (n, n)
+            || (source_region.rows(), source_region.cols()) != (n, n)
+        {
+            return Err(internal_layout_error(
+                "a CUDA EIGH eigenvector region does not reproduce its source tree layout",
+            ));
+        }
+        kernel[route.source_region()] = true;
+        regions.push(route.source_region());
+        jobs.push(CudaSmallFactorJob {
+            src_offset: source_region.range().start,
+            rows: n,
+            cols: n,
+            left_offset: left.range().start,
+            right_offset: 0,
+            diagonal_offset,
+        });
+    }
+    if jobs.is_empty() {
+        return Ok((kernel, None));
+    }
+    let table = CudaSmallFactorTableHost::build(op, &jobs, payload, real, device.shared_limit)
+        .map_err(|_| internal_layout_error("the CUDA EIGH blocks have no small-factor table"))?;
+    let Some(table) = symtn_dense::CudaSmallFactorTable::upload(cuda, &table).map_err(dense_err)?
+    else {
+        return Ok((kernel, None));
+    };
+    symtn_dense::cuda_small_eigh_launch::<D>(cuda, &table, source, &mut vectors.0, &mut diagonal.0)
+        .map_err(dense_err)?;
+    Ok((kernel, Some(SmallEighLaunch { table, regions })))
 }
 
 pub(super) struct TypedCudaQrScratch {

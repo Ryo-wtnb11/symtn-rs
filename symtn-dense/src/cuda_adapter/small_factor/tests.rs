@@ -71,6 +71,7 @@ fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usi
             cols: block.cols,
             left_offset: q_len,
             right_offset: r_len,
+            diagonal_offset: 0,
         });
         src.extend(block.data.iter().map(|&value| D::narrow(value)));
         q_len += block.rows * k;
@@ -82,6 +83,7 @@ fn solve<D: Lane>(ctx: &mut CudaDenseContext, blocks: &[Block], job_order: &[usi
         CudaSmallFactorOp::Qr,
         &listed,
         std::mem::size_of::<D>(),
+        std::mem::size_of::<<D as TenferroScalar>::Real>(),
         limit,
     )
     .unwrap();
@@ -268,7 +270,12 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
     let side = (1..)
         .take_while(|&n| {
             CudaSmallFactorOp::Qr
-                .footprint(n, n, std::mem::size_of::<D>())
+                .footprint(
+                    n,
+                    n,
+                    std::mem::size_of::<D>(),
+                    std::mem::size_of::<<D as TenferroScalar>::Real>(),
+                )
                 .is_some_and(|bytes| bytes <= limit)
         })
         .last()
@@ -358,8 +365,10 @@ fn operands_shorter_than_the_table_are_refused_before_the_launch() {
         cols: 2,
         left_offset: 0,
         right_offset: 0,
+        diagonal_offset: 0,
     };
-    let host = CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &[job], 8, 1 << 16).unwrap();
+    let host =
+        CudaSmallFactorTableHost::build(CudaSmallFactorOp::Qr, &[job], 8, 8, 1 << 16).unwrap();
     let table = CudaSmallFactorTable::upload(&ctx, &host).unwrap().unwrap();
     let source = CudaDenseStorage::upload::<f64>(&ctx, &[1.0; 6]).unwrap();
     let mut q = CudaDenseStorage::zeros::<f64>(&mut ctx, 5).unwrap();

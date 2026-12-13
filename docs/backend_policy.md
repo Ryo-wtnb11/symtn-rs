@@ -850,7 +850,12 @@ per-block QR after the launch. The rule
 blocks, ordered by footprint, that minimizes the launch's waves plus the
 per-block solves of the rest; it changes speed and rounding-level values
 (columns of `q` past a block's rank are rounding-determined on either
-route), never the gauge or the error.
+route), never the gauge or the error. The small-block EIGH does the same for
+`eigh_full`: two-sided cyclic Jacobi on the lower triangle, one thread block
+per sector block, the eigenvalues ranked ascending and the Host gauge applied
+in the kernel, `v` and the diagonal of `d` written in place, one status word
+per block read back once per call; its price includes the expected Jacobi
+sweeps, and the other blocks keep cuSOLVER `syevd`.
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's
