@@ -159,13 +159,15 @@ fn offset_to_usize(offset: isize) -> Result<usize, OperationError> {
 ///
 /// `buffered` decides the route of the transform's non-empty Multi blocks at
 /// once, from their `[rows, cols, n]` (destination trees, source trees,
-/// elements per tree) in plan order and whether each is forced buffered (its
-/// trees share no column radix the kernel can walk): a block's price depends
-/// on what else the transform buffers (`CudaRecoupleCosts::buffered_blocks`).
-/// A forced block is buffered whatever `buffered` returns for it.
+/// elements per tree) in plan order, whether each is forced buffered (its
+/// trees share no column radix the kernel can walk) and whether every
+/// source tree reads the radix's leading axis, the one a warp walks,
+/// contiguously: a block's price depends on that and on what else the
+/// transform buffers (`CudaRecoupleCosts::buffered_blocks`). A forced block
+/// is buffered whatever `buffered` returns for it.
 pub(crate) fn compile_device_plan<C: Copy>(
     task: TreeTransformTaskView<'_, C>,
-    buffered: impl FnOnce(&[[usize; 3]], &[bool]) -> Vec<bool>,
+    buffered: impl FnOnce(&[[usize; 3]], &[bool], &[bool]) -> Vec<bool>,
 ) -> Result<DeviceTransformPlan, OperationError> {
     let layouts = task.layouts();
     let mut moves = Vec::new();
@@ -227,7 +229,18 @@ pub(crate) fn compile_device_plan<C: Copy>(
         radices.push(common_radix(task, trees, dst_count, element_count)?);
     }
     let forced: Vec<bool> = radices.iter().map(Option::is_none).collect();
-    let decisions = buffered(&shapes, &forced);
+    let contiguous: Vec<bool> = shapes
+        .iter()
+        .zip(&radices)
+        .map(|(&[rows, _, _], radix)| {
+            radix.as_ref().is_none_or(|(_, placed)| {
+                placed[rows..]
+                    .iter()
+                    .all(|(_, strides)| strides.first().is_none_or(|&stride| stride == 1))
+            })
+        })
+        .collect();
+    let decisions = buffered(&shapes, &forced, &contiguous);
     if decisions.len() != shapes.len() {
         return Err(OperationError::Internal {
             message: "device tree transform route decision has the wrong length",

@@ -398,6 +398,7 @@ pub fn recoupling_routes(
     let priced = |block_ns| symtn_dense::cost::CudaRecoupleCosts {
         tau_direct_traffic_ns: 0.0,
         tau_direct_mac_ns: 1.0,
+        tau_direct_strided_mac_ns: 1.0,
         tau_row_ns: 0.0,
         tau_move_ns: 0.0,
         block_ns,
