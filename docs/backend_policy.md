@@ -858,7 +858,7 @@ per block read back once per call; its price includes the expected Jacobi
 sweeps, and the other blocks keep cuSOLVER `syevd`. The small-block SVD does
 the same for `svd_compact`: one-sided Jacobi on the shorter side (a pair of
 columns rotates while their cosine exceeds the computed cosine's resolution
-and both lie above a null floor of `ε·‖A‖_F/k`, whose columns are completed
+and both lie above a null floor of `ε·‖A‖_F`, whose columns are completed
 orthonormally), the singular values ranked descending and the Host gauge
 applied in the kernel, `u`, `vh` and the diagonal of `s` written in place,
 one status word per block; the other blocks keep tenferro's device SVD.

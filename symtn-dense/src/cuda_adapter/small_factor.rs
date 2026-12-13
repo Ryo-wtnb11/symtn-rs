@@ -322,10 +322,11 @@ pub fn cuda_small_eigh_launch<D: CudaScalar>(
 ///
 /// One-sided Jacobi on the shorter side (`A`, or `Aᴴ` for a wide block) in
 /// the payload's lane, on the block scaled by an exact power of two: a pair
-/// of columns rotates when both lie above the null floor `ε·‖A‖_F/k'` and
+/// of columns rotates when both lie above the null floor `ε·‖A‖_F` and
 /// their cosine exceeds the computed cosine's resolution, so the columns of
 /// `U` are orthonormal for every rank (a column at the floor is completed
-/// orthonormally, which moves the reconstruction by at most `2ε‖A‖_F`).
+/// orthonormally, which moves the reconstruction by at most
+/// `2√k·ε‖A‖_F`).
 /// The solve stops after a sweep with no rotation, or at the table's sweep
 /// cap; each job's outcome is its status word
 /// ([`cuda_small_factor_statuses`]). A replay is bitwise reproducible.

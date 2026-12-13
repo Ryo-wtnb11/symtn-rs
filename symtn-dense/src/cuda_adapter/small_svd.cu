@@ -7,14 +7,18 @@
 // W = A (m >= n) or A^H (m < n), L x k with k = min(m, n), scaled by an exact
 // power of two so its largest entry lies in [1, 2). Pairs of columns follow
 // the parallel round-robin ordering; a pair rotates when both columns lie
-// above the null floor phi = eps*|W|_F/k' and their cosine exceeds
+// above the null floor phi = eps*|W|_F and their cosine exceeds
 // tol = (ceil(L/32) + 16)*eps, the resolution of the computed cosine. The
 // test is relative because U is W with normalized columns: an absolute
 // floor on the Gram entries cannot bound U's orthogonality for small
 // singular values. A column at or below the floor is never rotated; its
 // direction is completed orthonormally at the end (classical Gram-Schmidt,
 // twice, from the unit vector of the row the accepted columns weigh least),
-// which moves the reconstruction by at most 2*eps*|A|_F. The solve stops
+// which moves the reconstruction by at most 2*sqrt(k)*eps*|A|_F. The floor
+// sits at the rounding a rotation leaves in a column it collapses. Not
+// lower (eps*|W|_F/k', say): the noise columns of a rank-deficient block
+// would lie above it, and orthogonalizing them to the relative test costs
+// about 1.7x the sweeps of a full-rank block. The solve stops
 // after the first sweep with no rotation, or at the table's sweep cap.
 // Then the singular values (each column's norm, with its own exact
 // power-of-two scale) are ranked descending by total order (stable), every
@@ -97,7 +101,7 @@ __device__ void small_svd(const SmallArgs<T>& a) {
   }
   fro2 = block_sum(fro2, red);
   const R eps = lane_eps(amax);
-  const R floor2 = eps * eps * fro2 / ((R)kp * (R)kp);
+  const R floor2 = eps * eps * fro2;
   const R tol = ((R)((L + 31) / 32) + (R)16) * eps;
 
   int sweeps = 0, status = 0;

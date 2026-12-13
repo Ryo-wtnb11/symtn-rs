@@ -684,6 +684,17 @@ pub struct CudaSmallFactorCosts {
     pub sweeps: f64,
     pub sweeps_per_doubling: f64,
     pub tail_ns: f64,
+    /// SVD only: the per-block path's price per column of a block that is
+    /// not square (cuSOLVER `gesvdj`'s extra stage for `m ≠ n`, about one
+    /// QR panel per column; tenferro passes the block untransposed).
+    pub rect_column_ns: f64,
+    /// SVD only: once per call with a per-block route, the price of its
+    /// largest per-block block beyond the per-block price,
+    /// `first_column_ns·k + first_flop_ns·L·k²`. A lone per-block solve was
+    /// measured 20–30 % above the following ones of the same call at
+    /// `k ≥ 48`, which the kernel route does not show.
+    pub first_column_ns: f64,
+    pub first_flop_ns: f64,
 }
 
 /// What the small-factor split reads from the device: the dynamic shared
@@ -755,6 +766,9 @@ impl CudaSmallFactorCosts {
         sweeps: 0.0,
         sweeps_per_doubling: 0.0,
         tail_ns: 0.0,
+        rect_column_ns: 0.0,
+        first_column_ns: 0.0,
+        first_flop_ns: 0.0,
     };
 
     /// `[launch, job, step, task, chunk, block, column, flop]`, at most 3
@@ -775,6 +789,9 @@ impl CudaSmallFactorCosts {
             sweeps: 0.0,
             sweeps_per_doubling: 0.0,
             tail_ns: 0.0,
+            rect_column_ns: 0.0,
+            first_column_ns: 0.0,
+            first_flop_ns: 0.0,
         }
     }
 
@@ -847,22 +864,82 @@ impl CudaSmallFactorCosts {
             sweeps,
             sweeps_per_doubling,
             tail_ns,
+            rect_column_ns: 0.0,
+            first_column_ns: 0.0,
+            first_flop_ns: 0.0,
         }
     }
 
     /// SVD prices for an sm_80 device, one entry per payload dtype in the
-    /// order f32, f64, c32, c64: provisional, the same for every dtype, from
-    /// the EIGH fit's per-step prices and a per-block `gesvdj` call of about
-    /// 0.8 ms, until the qg1 fit of
-    /// `reviews/small-batched-factor/s1/fit_svd.py` replaces them.
-    pub const SM80_SVD: [Self; 4] = [Self::SM80_SVD_PROVISIONAL; 4];
+    /// order f32, f64, c32, c64, fitted on an A100-SXM4-40GB (qg1,
+    /// `reviews/small-batched-factor/s1/fit_svd.py`, sweep `s1/qg1-fit`) from
+    /// warm calls of `J` equal blocks forced onto each route: square `k` from
+    /// 2 to the cap, 2:1 and 4:1 tall and wide, `k ∈ {4, 8}` with the long
+    /// side up to the cap, `J ∈ {1, 8, 64, 512}`, random, graded and
+    /// rank-deficient inputs. Staged as [`Self::SM80_EIGH`]; the expected
+    /// sweeps in relative error, and the per-block route with its
+    /// non-square stage (`rect_column_ns`) and its once-per-call term
+    /// (`first_column_ns`, `first_flop_ns`).
+    ///
+    /// On every swept row the chosen route is within `max(1.05, s/s̄, s̄/s)`
+    /// of the faster measured one, `s/s̄` the row's measured sweeps over the
+    /// expected ones, except f64's lone 48×96 and 96×48 random blocks
+    /// (1.34 against 1.25). Other device classes use these constants until
+    /// they are measured.
+    pub const SM80_SVD: [Self; 4] = [
+        Self::sm80_svd(
+            [41_198.1, 367.2, 462.9, 1_142.2, 46.47, 94.2],
+            3,
+            [332_891.8, 23_028.1, 2.7803e-1, 11_233.5, 2_792.3, 8.6598e-2],
+            [0.168, 1.690],
+        ),
+        Self::sm80_svd(
+            [44_612.8, 302.3, 573.9, 1_375.6, 75.29, 113.6],
+            2,
+            [321_212.7, 38_920.1, 4.1549e-1, 9_620.4, 5_272.0, 3.4627e-1],
+            [0.0, 2.007],
+        ),
+        Self::sm80_svd(
+            [47_986.4, 374.4, 476.4, 1_076.3, 125.33, 202.0],
+            3,
+            [391_870.8, 40_141.6, 3.1473e-1, 11_676.7, 4_736.8, 5.8684e-1],
+            [0.356, 1.597],
+        ),
+        Self::sm80_svd(
+            [82_012.0, 318.9, 290.2, 1_616.2, 207.18, 128.4],
+            2,
+            [353_048.8, 79_356.6, 1.5409e-1, 14_115.6, 20_448.1, 0.0],
+            [0.188, 1.859],
+        ),
+    ];
 
-    const SM80_SVD_PROVISIONAL: Self = Self::sm80_eigh(
-        [20_000.0, 5_000.0, 400.0, 1_500.0, 200.0, 500.0],
-        2,
-        [800_000.0, 10_000.0, 0.5],
-        [0.0, 1.8],
-    );
+    /// `[launch, job, step, task, chunk, tail]`, the CTAs per SM, the
+    /// per-block `[block, column, flop, rect_column, first_column,
+    /// first_flop]` and the sweeps `[intercept, per doubling]`.
+    const fn sm80_svd(
+        [launch_ns, job_ns, step_ns, task_ns, chunk_ns, tail_ns]: [f64; 6],
+        ctas_per_sm: usize,
+        [block_ns, column_ns, flop_ns, rect_column_ns, first_column_ns, first_flop_ns]: [f64; 6],
+        [sweeps, sweeps_per_doubling]: [f64; 2],
+    ) -> Self {
+        Self {
+            launch_ns,
+            job_ns,
+            step_ns,
+            task_ns,
+            chunk_ns,
+            ctas_per_sm,
+            block_ns,
+            column_ns,
+            flop_ns,
+            sweeps,
+            sweeps_per_doubling,
+            tail_ns,
+            rect_column_ns,
+            first_column_ns,
+            first_flop_ns,
+        }
+    }
 
     /// The sm_80 constants of `op` for payload slot `slot` (f32, f64, c32,
     /// c64).
@@ -946,8 +1023,21 @@ impl CudaSmallFactorCosts {
                 // gesvdj's own sweeps are in flop_ns: its work per sweep is
                 // O(L·k²).
                 let (long, k) = (m.max(n) as f64, m.min(n) as f64);
-                self.block_ns + self.column_ns * k + self.flop_ns * long * k * k
+                let rect = if m == n { 0.0 } else { self.rect_column_ns * k };
+                self.block_ns + self.column_ns * k + self.flop_ns * long * k * k + rect
             }
+        }
+    }
+
+    /// The once-per-call price of `op`'s per-block route on an `m×n` block,
+    /// when it is the call's largest per-block block.
+    fn first_block_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
+        match op {
+            crate::CudaSmallFactorOp::Svd => {
+                let (long, k) = (m.max(n) as f64, m.min(n) as f64);
+                self.first_column_ns * k + self.first_flop_ns * long * k * k
+            }
+            _ => 0.0,
         }
     }
 
@@ -973,12 +1063,30 @@ impl CudaSmallFactorCosts {
             })
             .collect();
         fitting.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        // suffix[i]: the per-block solves of fitting[i..], summed from the
-        // back so an infinite price never meets a subtraction.
+        // The once-per-call term of the largest per-block block: over the
+        // jobs that do not fit, then over fitting[i..].
+        let mut routed_fits = vec![false; shapes.len()];
+        for job in &fitting {
+            routed_fits[job.2] = true;
+        }
+        let over = shapes
+            .iter()
+            .zip(&routed_fits)
+            .filter(|(_, fits)| !**fits)
+            .map(|(&[m, n], _)| self.first_block_ns(op, m, n))
+            .fold(0.0, f64::max);
+        // suffix[i]: the per-block solves of fitting[i..] with that term,
+        // summed from the back so an infinite price never meets a
+        // subtraction.
         let mut suffix = vec![0.0; fitting.len() + 1];
+        let mut first = vec![over; fitting.len() + 1];
         for i in (0..fitting.len()).rev() {
             let [m, n] = shapes[fitting[i].2];
             suffix[i] = suffix[i + 1] + self.per_block_ns(op, m, n);
+            first[i] = first[i + 1].max(self.first_block_ns(op, m, n));
+        }
+        for (sum, first) in suffix.iter_mut().zip(&first) {
+            *sum += first;
         }
         // heads[r][i]: Σ cta[i], cta[i - C], ... for the wave width C of r
         // CTAs per SM.
@@ -1168,6 +1276,60 @@ mod small_factor_tests {
             costs.cta_ns(svd, 40, 4),
             4.0 * 3.0 * (1.0 + 10.0 + 100.0 * 3.0) + 1000.0 * 8.0
         );
+    }
+
+    #[test]
+    fn a_rectangular_per_block_svd_pays_its_extra_stage_per_column() {
+        let svd = crate::CudaSmallFactorOp::Svd;
+        let costs = CudaSmallFactorCosts {
+            rect_column_ns: 10.0,
+            ..CudaSmallFactorCosts::FREE
+        };
+        assert_eq!(costs.per_block_ns(svd, 48, 48), 0.0);
+        assert_eq!(costs.per_block_ns(svd, 96, 48), 480.0);
+        assert_eq!(costs.per_block_ns(svd, 48, 96), 480.0);
+        // Only SVD's per-block path has the stage.
+        assert_eq!(
+            costs.per_block_ns(crate::CudaSmallFactorOp::Qr, 96, 48),
+            0.0
+        );
+    }
+
+    #[test]
+    fn the_first_per_block_svd_is_priced_once_per_call() {
+        // A per-block block costs 10 ns plus, once per call, 100 ns per
+        // column of the largest per-block block; a launch 300 ns.
+        let svd = crate::CudaSmallFactorOp::Svd;
+        let costs = CudaSmallFactorCosts {
+            launch_ns: 300.0,
+            block_ns: 10.0,
+            first_column_ns: 100.0,
+            ..CudaSmallFactorCosts::FREE
+        };
+        // One 4×4 block: 410 ns per block against 300 ns in the kernel.
+        assert_eq!(costs.kernel_jobs(svd, &[[4, 4]], 8, 8, A100), [true]);
+        // A block over the limit stays per block and pays the once-per-call
+        // term; the small one then costs only 10 ns more per block.
+        let over = [[4, 4], [200, 200]];
+        assert_eq!(costs.kernel_jobs(svd, &over, 8, 8, A100), [false, false]);
+    }
+
+    #[test]
+    fn the_sm80_svd_constants_route_the_measured_crossovers() {
+        // What the A100 sweep measured for random inputs: a lone 16×16 and
+        // 64 blocks of 32×32 are faster in the kernel, a lone 96×96 per
+        // block.
+        let svd = crate::CudaSmallFactorOp::Svd;
+        for (slot, costs) in CudaSmallFactorCosts::SM80_SVD.iter().enumerate() {
+            let (bytes, real) = [(4, 4), (8, 8), (8, 4), (16, 8)][slot];
+            let route = |shapes: &[[usize; 2]]| costs.kernel_jobs(svd, shapes, bytes, real, A100);
+            assert_eq!(route(&[[16, 16]]), [true], "{slot}");
+            assert_eq!(route(&[[96, 96]]), [false], "{slot}");
+            assert!(
+                route(&[[32, 32]; 64]).iter().all(|&kernel| kernel),
+                "{slot}"
+            );
+        }
     }
 
     #[test]
