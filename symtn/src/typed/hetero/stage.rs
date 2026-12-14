@@ -23,6 +23,9 @@ pub(super) enum Part<'a, D: CudaPayload> {
 pub(super) struct Source<'a, D: CudaPayload> {
     pub(super) parts: SmallVec<[(Device, Part<'a, D>); 2]>,
     pub(super) region: std::borrow::Cow<'a, [(Device, usize)]>,
+    /// The payload when it is a `Mixed` one, whose parts a placement may
+    /// share.
+    pub(super) mixed: Option<&'a Mixed<D>>,
 }
 
 impl<'a, D: CudaPayload> Source<'a, D> {
@@ -38,6 +41,7 @@ impl<'a, D: CudaPayload> Source<'a, D> {
                 .iter()
                 .map(|region| (device, region.range().start))
                 .collect(),
+            mixed: None,
         }
     }
 
@@ -53,6 +57,7 @@ impl<'a, D: CudaPayload> Source<'a, D> {
         Self {
             parts,
             region: std::borrow::Cow::Borrowed(&mixed.residency.region),
+            mixed: Some(mixed),
         }
     }
 

@@ -182,14 +182,14 @@ pub(super) fn collect<D: CudaPayload>(
     outputs: Vec<(Device, PartOut<D>)>,
 ) -> Mixed<D> {
     let mut mixed = Mixed {
-        host: Vec::new(),
+        host: Arc::new(Vec::new()),
         devices: SmallVec::new(),
         residency: Arc::clone(residency),
     };
     for (_, output) in outputs {
         match output {
-            PartOut::Host(data) => mixed.host = data,
-            PartOut::Cuda(storage) => mixed.devices.push(storage),
+            PartOut::Host(data) => mixed.host = Arc::new(data),
+            PartOut::Cuda(storage) => mixed.devices.push(Arc::new(storage)),
         }
     }
     mixed
@@ -397,11 +397,13 @@ where
         beta: D,
     ) -> Result<(), Error> {
         let source = owned(x, "axpby_into")?;
-        admit_operands(
-            engines,
-            "axpby_into",
-            &[source, owned(destination, "axpby_into")?],
-        )?;
+        let into = owned(destination, "axpby_into")?;
+        // A re-placement shares its unchanged parts with its source, so the
+        // destination is written only when it alone holds every part.
+        if !into.parts_unique() {
+            return Err(Error::DestinationShared);
+        }
+        admit_operands(engines, "axpby_into", &[source, into])?;
         let TypedTensorRepr::Owned(destination_body) = &mut destination.repr else {
             return Err(internal_layout_error("ordinary destination checked above"));
         };
@@ -418,10 +420,16 @@ where
         if residency.part_len(Device::Host) > 0 {
             inputs.push((
                 Device::Host,
-                IntoPart::Host(staging.host(&residency)?, &mut destination.host),
+                IntoPart::Host(
+                    staging.host(&residency)?,
+                    Arc::get_mut(&mut destination.host)
+                        .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
+                ),
             ));
         }
         for destination in destination.devices.iter_mut() {
+            let destination = Arc::get_mut(destination)
+                .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
             let ordinal = destination.0.device();
             inputs.push((
                 Device::Cuda(ordinal),

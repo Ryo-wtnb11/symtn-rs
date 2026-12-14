@@ -102,7 +102,10 @@ payload, after the operation's structural checks, with the error a single
 wrong engine gives. `place(&mut hx.by(rule))` puts each coupled-sector block
 on the `Device` the rule returns, into `Mixed<D>` storage (one compact part
 per device; `TensorStorage::placement` reports `Placement::Mixed`), moving
-only the blocks whose device changes; placing a `Mixed` tensor for a
+only the blocks whose device changes (re-placing a `Mixed` tensor shares
+each part that keeps its blocks and offsets with the source, so a result
+sharing a part is, like a clone, a shared `axpby_into` destination while
+the source lives); placing a `Mixed` tensor for a
 `CpuEngine` or a `CudaEngine` gathers it into one storage again.
 
 An operation on a `Mixed` tensor admits every part (ownership, the CPU slot,

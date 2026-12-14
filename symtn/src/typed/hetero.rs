@@ -308,10 +308,19 @@ impl Eq for Residency {}
 /// }
 /// ```
 pub struct Mixed<D: CudaPayload> {
-    host: Vec<D>,
+    host: Arc<Vec<D>>,
     /// One per resident CUDA ordinal, ascending.
-    devices: SmallVec<[CudaStorage<D>; 1]>,
+    devices: SmallVec<[Arc<CudaStorage<D>>; 1]>,
     residency: Arc<Residency>,
+}
+
+impl<D: CudaPayload> Mixed<D> {
+    /// Whether no other payload shares a part: a re-placement shares the
+    /// parts it leaves unchanged with its source.
+    fn parts_unique(&self) -> bool {
+        Arc::strong_count(&self.host) == 1
+            && self.devices.iter().all(|part| Arc::strong_count(part) == 1)
+    }
 }
 
 impl<D: CudaPayload> TensorStorage<D> for Mixed<D> {
@@ -356,8 +365,10 @@ fn owning_engine<'e, D: CudaPayload>(
 /// `target`'s device for it, moving only the blocks whose device changes
 /// ([`stage::stage`]): one download per source device that blocks leave and
 /// one upload per destination device that blocks arrive on. Each part is
-/// then assembled on its device: the blocks that stay copied in place
-/// beside the arrived ones, or the upload itself when every block arrives.
+/// then assembled on its device: shared with the source when it is a
+/// `Mixed` part holding the same blocks at the same offsets (nothing moves
+/// or is copied for it), else the blocks that stay copied in place beside
+/// the arrived ones, or the upload itself when every block arrives.
 fn assemble<D: CudaPayload>(
     engines: &mut Engines<'_>,
     source: &Source<'_, D>,
@@ -379,18 +390,38 @@ fn assemble<D: CudaPayload>(
     );
     let mut staged = stage::stage(engines, source, &plan)?;
 
-    let mut host = Vec::with_capacity(target.part_len(Device::Host));
+    let mut host = Arc::new(Vec::new());
     let mut devices = SmallVec::new();
     for &(device, len) in &target.part_len {
         let at = target.starts(device);
-        match device {
-            Device::Host => {
+        // Same blocks at the same offsets: no block arrives on or leaves
+        // this device, so the plan moved nothing for it.
+        let unchanged = source
+            .mixed
+            .filter(|mixed| mixed.residency.starts(device) == at)
+            .map(|mixed| &mixed.residency);
+        match (device, unchanged) {
+            (Device::Host, Some(_)) => {
+                host = Arc::clone(&source.mixed.expect("an unchanged part has a source").host);
+            }
+            (Device::Cuda(ordinal), Some(_)) => {
+                let mixed = source.mixed.expect("an unchanged part has a source");
+                let part = mixed
+                    .devices
+                    .iter()
+                    .find(|part| part.0.device() == ordinal)
+                    .ok_or_else(|| internal_layout_error("a resident ordinal has a part"))?;
+                devices.push(Arc::clone(part));
+            }
+            (Device::Host, None) => {
+                let mut data = Vec::with_capacity(len);
                 let read = stage::host_read(&plan, source, &staged, at)?;
                 for (piece, from, _, n) in read.runs() {
-                    host.extend_from_slice(&read.pieces[piece][from..from + n]);
+                    data.extend_from_slice(&read.pieces[piece][from..from + n]);
                 }
+                host = Arc::new(data);
             }
-            Device::Cuda(ordinal) => {
+            (Device::Cuda(ordinal), None) => {
                 let read = stage::cuda_read(&plan, source, &staged, ordinal, at)?;
                 let arrives_whole = read.kinds.as_slice() == [Piece::Upload]
                     && matches!(read.runs().as_slice(), [(0, 0, 0, n)] if *n == len);
@@ -412,7 +443,7 @@ fn assemble<D: CudaPayload>(
                     }
                     part
                 };
-                devices.push(part);
+                devices.push(Arc::new(part));
             }
         }
     }
@@ -500,7 +531,7 @@ fn no_mixed_stack() -> Error {
 /// |-------------------|---------------|-------------------|-----------------------------------------|
 /// | `Vec<D>`          | `By`          | `Mixed<D>`        | one upload per device part; Host blocks copied into the Host part |
 /// | `CudaStorage<D>`  | `By`          | `Mixed<D>`        | device copies of the blocks that stay; one download of the blocks that leave |
-/// | `Mixed<D>`        | `By`          | `Mixed<D>`        | only blocks whose device changes; the same residency shares the payload |
+/// | `Mixed<D>`        | `By`          | `Mixed<D>`        | only blocks whose device changes; a part keeping its blocks and offsets is shared with the source, and the same residency shares the payload |
 /// | `Mixed<D>`        | `CpuEngine`   | `Vec<D>`          | one download per device part, assembled in canonical layout |
 /// | `Mixed<D>`        | `CudaEngine`  | `CudaStorage<D>`  | one upload of the Host part, device copies of the engine's part; a part on another device is [`Error::PlacementMismatch`] |
 ///
@@ -509,7 +540,9 @@ fn no_mixed_stack() -> Error {
 /// transfer; a rule that names an ordinal the [`HeteroEngine`] holds no
 /// engine for is [`Error::InvalidArgument`], also before any transfer.
 /// Stacks have no per-block residency: placing one for `By` is
-/// [`Error::UnsupportedOnDevice`].
+/// [`Error::UnsupportedOnDevice`]. A part shared with the source makes the
+/// result, like a clone, refused as an `axpby_into` destination
+/// ([`Error::DestinationShared`]) while the source lives.
 impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Vec<D> {
     type Dest = Mixed<D>;
 

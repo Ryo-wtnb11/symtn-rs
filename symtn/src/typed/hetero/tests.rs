@@ -278,6 +278,64 @@ fn a_host_part_reading_staged_blocks_equals_reading_its_operand_whole() {
     assert_eq!(bits(&destination), bits(&expected));
 }
 
+/// A re-placement reuses a part exactly when that device holds the same
+/// blocks at the same offsets in both residencies: here device 0 keeps
+/// block 0, while blocks 1 and 2 exchange the Host and device 1.
+#[test]
+fn a_re_placement_reuses_exactly_the_parts_whose_blocks_and_offsets_are_unchanged() {
+    let cpu = &mut CpuEngine::serial();
+    let tensor = fixture(cpu);
+    let space = tensor.logical_space().space();
+    let regions = sector_regions(space.structure(), space.nout()).unwrap();
+    let residency = |devices: &[Device]| {
+        Residency::new(
+            Arc::clone(space.structure()),
+            space.nout(),
+            &regions,
+            devices,
+        )
+    };
+    let (g0, g1) = (Device::Cuda(0), Device::Cuda(1));
+    let from = residency(&[g0, Device::Host, g1]);
+    let to = residency(&[g0, g1, Device::Host]);
+    let unchanged =
+        |from: &Residency, to: &Residency, device| from.starts(device) == to.starts(device);
+    assert!(unchanged(&from, &to, g0));
+    assert!(!unchanged(&from, &to, Device::Host));
+    assert!(!unchanged(&from, &to, g1));
+    // Block 0 leaves device 0, which keeps block 2: block 2 moves to offset
+    // 0 of a smaller part, so device 0's part is rebuilt.
+    let from = residency(&[g0, Device::Host, g0]);
+    let to = residency(&[Device::Host, Device::Host, g0]);
+    assert!(!unchanged(&from, &to, g0));
+}
+
+/// A destination that shares a part with another payload (as a
+/// re-placement shares its unchanged parts with its source) is refused as
+/// shared, and is left as it was.
+#[test]
+fn an_axpby_into_destination_sharing_a_part_is_refused_untouched() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let x = fixture(cpu);
+    let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let TypedData::Dense(stored) = mx.storage_body().data.as_ref() else {
+        unreachable!()
+    };
+    let sharing = Mixed {
+        host: Arc::clone(&stored.host),
+        devices: SmallVec::new(),
+        residency: Arc::clone(&stored.residency),
+    };
+    let mut destination = mx.with_mixed(sharing);
+    let before = mixed_bits(mx.clone());
+    assert_eq!(
+        mx.axpby_into(&mut hx, Dest::scaled(&mut destination, 2.0, 0.5)),
+        Err(Error::DestinationShared)
+    );
+    assert_eq!(mixed_bits(destination), before);
+}
+
 type FermionicRule =
     symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
 
