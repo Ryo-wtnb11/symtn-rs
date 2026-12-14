@@ -218,6 +218,66 @@ fn kernels_a_mixed_payload_lacks_are_refused() {
     ));
 }
 
+/// A part's second operand read from two buffers (its own blocks and the
+/// blocks staged to it, interleaved) gives the Host kernels the values the
+/// operand held whole in the part's order gives them, bit for bit.
+#[test]
+fn a_host_part_reading_staged_blocks_equals_reading_its_operand_whole() {
+    use super::stage::{BlockRead, Piece, Read};
+    let cpu = &mut CpuEngine::serial();
+    // Part blocks of 9, 1, 4 and 2 elements; blocks 0 and 2 are resident
+    // (at 0 and 9 of their own part), blocks 1 and 3 staged (at 0 and 1).
+    let lens = [9, 1, 4, 2];
+    let x: Vec<f64> = (0..16).map(|i| i as f64 * 0.75 - 4.0).collect();
+    let whole: Vec<f64> = (0..16).map(|i| (i * i) as f64 * 0.125 - 1.0).collect();
+    let starts = [0, 9, 10, 14];
+    let resident: Vec<f64> = [0, 2]
+        .iter()
+        .flat_map(|&b| whole[starts[b]..starts[b] + lens[b]].iter().copied())
+        .collect();
+    let staged: Vec<f64> = [1, 3]
+        .iter()
+        .flat_map(|&b| whole[starts[b]..starts[b] + lens[b]].iter().copied())
+        .collect();
+    let block = |block, piece, from| BlockRead {
+        block,
+        piece,
+        from,
+        at: starts[block],
+        len: lens[block],
+    };
+    let read = Read {
+        pieces: smallvec::smallvec![resident.as_slice(), staged.as_slice()],
+        kinds: smallvec::smallvec![Piece::Resident, Piece::Download(0)],
+        blocks: vec![
+            block(0, 0, 0),
+            block(1, 1, 0),
+            block(2, 0, 9),
+            block(3, 1, 1),
+        ],
+    };
+    assert!(read.whole(16).is_none());
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+
+    let expected =
+        super::super::linear_ops::host_combine(cpu, &x, 2.0, Some((&whole, -1.5))).unwrap();
+    let combined = elementwise::host_combine_read(cpu, &x, 2.0, Some((&read, -1.5))).unwrap();
+    assert_eq!(bits(&combined), bits(&expected));
+
+    let mut expected = x.clone();
+    super::super::linear_ops::axpby_slice(
+        &mut expected,
+        &whole,
+        2.0,
+        0.5,
+        symtn_operations::host_pool::Exec::serial(),
+    )
+    .unwrap();
+    let mut destination = x.clone();
+    elementwise::host_axpby_read_into(cpu, &read, &mut destination, 2.0, 0.5).unwrap();
+    assert_eq!(bits(&destination), bits(&expected));
+}
+
 type FermionicRule =
     symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
 

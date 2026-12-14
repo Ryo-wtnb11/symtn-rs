@@ -145,8 +145,11 @@ through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An
 owned result keeps the receiver's residency, an `axpby_into` destination
-keeps its own, and an operand on another residency is first staged to it,
-moving only the blocks on another device (counted transfers). A lazy-adjoint
+keeps its own, and an operand on another residency is first staged to it:
+the blocks that change device move (one download per device they leave,
+one upload per device they arrive on, counted transfers), and every block
+that stays on its device is read in place, so a staging transfers and
+allocates only the remote blocks' bytes. A lazy-adjoint
 operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
 `inner`) is `UnsupportedOnDevice`: its blocks live where its parent's do, but
 the elementwise kernels' oriented read addresses the parent by full

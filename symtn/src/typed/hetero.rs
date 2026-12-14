@@ -20,7 +20,6 @@
 
 use smallvec::SmallVec;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
-use symtn_dense::{cuda_copy_strided_into, CudaRegion};
 
 use super::storage::sealed;
 use super::*;
@@ -29,9 +28,11 @@ mod elementwise;
 mod factor;
 mod materialize;
 mod orchestrate;
+mod stage;
 mod twist;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
+use stage::{copy_runs, push_run, Part, Piece, Plan, Source};
 
 /// A CPU engine and CUDA engines, at most one per device ordinal, owned as
 /// one execution context.
@@ -336,104 +337,6 @@ impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
     }
 }
 
-/// One stored part of a payload being placed.
-#[derive(Clone, Copy)]
-enum Part<'a, D: CudaPayload> {
-    Host(&'a [D]),
-    Cuda(&'a CudaStorage<D>),
-}
-
-/// A payload being placed: its parts and, per block, the part and offset.
-struct Source<'a, D: CudaPayload> {
-    parts: SmallVec<[(Device, Part<'a, D>); 2]>,
-    region: std::borrow::Cow<'a, [(Device, usize)]>,
-}
-
-impl<'a, D: CudaPayload> Source<'a, D> {
-    /// A payload held whole in one part, in canonical layout.
-    fn whole(device: Device, part: Part<'a, D>, regions: &[CoupledSectorRegion]) -> Self {
-        Self {
-            parts: smallvec::smallvec![(device, part)],
-            region: regions
-                .iter()
-                .map(|region| (device, region.range().start))
-                .collect(),
-        }
-    }
-
-    fn mixed(mixed: &'a Mixed<D>) -> Self {
-        let mut parts: SmallVec<[(Device, Part<'a, D>); 2]> =
-            smallvec::smallvec![(Device::Host, Part::Host(&mixed.host))];
-        parts.extend(
-            mixed
-                .devices
-                .iter()
-                .map(|storage| (Device::Cuda(storage.0.device()), Part::Cuda(storage))),
-        );
-        Self {
-            parts,
-            region: std::borrow::Cow::Borrowed(&mixed.residency.region),
-        }
-    }
-
-    fn part(&self, device: Device) -> Part<'a, D> {
-        self.parts
-            .iter()
-            .find(|(d, _)| *d == device)
-            .map(|&(_, part)| part)
-            .expect("every block's device has a part")
-    }
-}
-
-/// `(source offset, destination offset, len)` moves, adjacent ones merged.
-fn push_run(runs: &mut Vec<(usize, usize, usize)>, src: usize, dst: usize, len: usize) {
-    if len == 0 {
-        return;
-    }
-    if let Some(last) = runs.last_mut() {
-        if last.0 + last.2 == src && last.1 + last.2 == dst {
-            last.2 += len;
-            return;
-        }
-    }
-    runs.push((src, dst, len));
-}
-
-/// One device-to-device copy per run.
-fn copy_runs<D: CudaPayload>(
-    cuda: &mut CudaDenseContext,
-    src: &CudaStorage<D>,
-    dst: &mut CudaStorage<D>,
-    runs: &[(usize, usize, usize)],
-) -> Result<(), Error> {
-    for &(from, to, len) in runs {
-        let src_region = CudaRegion::new(vec![len], vec![1], from).map_err(dense_err)?;
-        let dst_region = CudaRegion::new(vec![len], vec![1], to).map_err(dense_err)?;
-        cuda_copy_strided_into::<D>(cuda, &src.0, &src_region, &mut dst.0, &dst_region)
-            .map_err(dense_err)?;
-    }
-    Ok(())
-}
-
-/// `src`'s elements at `runs` (destination offsets packing them), as one
-/// Host buffer: the part itself when the runs take all of it in order, else
-/// one device gather first. One download either way.
-fn download_runs<D: CudaPayload>(
-    engine: &mut dyn Engine,
-    src: &CudaStorage<D>,
-    runs: &[(usize, usize, usize)],
-    len: usize,
-) -> Result<Vec<D>, Error> {
-    if runs == [(0, 0, src.len())] {
-        return Ok(src.download_by_owner()?);
-    }
-    let mut lease = crate::runtime::cuda_call(engine)?;
-    let mut packed = CudaStorage::<D>::zeros(&mut lease, len)?;
-    copy_runs(&mut lease, src, &mut packed, runs)?;
-    drop(lease);
-    Ok(packed.download_by_owner()?)
-}
-
 /// The engine of `ordinal` in the set, which must own `storage` when
 /// given: an ordinal without its own engine is refused by that check.
 fn owning_engine<'e, D: CudaPayload>(
@@ -450,9 +353,11 @@ fn owning_engine<'e, D: CudaPayload>(
 }
 
 /// Places `source` (laid out as `regions`) so block `i` lands on
-/// `devices[i]`, moving only the blocks whose device changes: one download
-/// per source device that blocks leave, one upload per destination device
-/// that blocks arrive on, and device copies for blocks that stay.
+/// `target`'s device for it, moving only the blocks whose device changes
+/// ([`stage::stage`]): one download per source device that blocks leave and
+/// one upload per destination device that blocks arrive on. Each part is
+/// then assembled on its device: the blocks that stay copied in place
+/// beside the arrived ones, or the upload itself when every block arrives.
 fn assemble<D: CudaPayload>(
     engines: &mut Engines<'_>,
     source: &Source<'_, D>,
@@ -461,100 +366,50 @@ fn assemble<D: CudaPayload>(
 ) -> Result<Mixed<D>, Error> {
     // Admission, before any transfer: every source device part belongs to
     // its engine in the set (the target's ordinals were checked by the
-    // caller: a rule's against the HeteroEngine, a staging target's as an
-    // admitted operand's).
+    // caller against the HeteroEngine).
     for &(device, part) in &source.parts {
         if let (Device::Cuda(ordinal), Part::Cuda(storage)) = (device, part) {
             owning_engine(engines, ordinal, Some(storage))?;
         }
     }
-
-    // Every block leaving a device, packed per source device and downloaded
-    // once.
-    let mut leaving = Vec::new();
-    for &(device, part) in &source.parts {
-        let Part::Cuda(storage) = part else { continue };
-        let Device::Cuda(ordinal) = device else {
-            continue;
-        };
-        let mut runs = Vec::new();
-        let mut offsets = vec![usize::MAX; regions.len()];
-        let mut len = 0;
-        for (index, (region, &(from, offset))) in regions.iter().zip(&*source.region).enumerate() {
-            if from == device && target.region[index].0 != device {
-                let n = region.range().len();
-                push_run(&mut runs, offset, len, n);
-                offsets[index] = len;
-                len += n;
-            }
-        }
-        if len > 0 {
-            let engine = owning_engine::<D>(engines, ordinal, None)?;
-            let data = download_runs(engine, storage, &runs, len)?;
-            leaving.push((device, offsets, data));
-        }
-    }
-    let host_copy = |index: usize, region: &CoupledSectorRegion| -> &[D] {
-        let (from, offset) = source.region[index];
-        let n = region.range().len();
-        match source.part(from) {
-            Part::Host(data) => &data[offset..offset + n],
-            Part::Cuda(_) => {
-                let (_, offsets, data) = leaving
-                    .iter()
-                    .find(|(device, _, _)| *device == from)
-                    .expect("a leaving block was downloaded");
-                &data[offsets[index]..offsets[index] + n]
-            }
-        }
-    };
+    let plan = Plan::new(
+        &source.region,
+        regions.iter().map(|region| region.range().len()).collect(),
+        target.devices().collect(),
+    );
+    let mut staged = stage::stage(engines, source, &plan)?;
 
     let mut host = Vec::with_capacity(target.part_len(Device::Host));
     let mut devices = SmallVec::new();
     for &(device, len) in &target.part_len {
+        let at = target.starts(device);
         match device {
             Device::Host => {
-                for (index, region) in regions.iter().enumerate() {
-                    if target.region[index].0 == Device::Host {
-                        host.extend_from_slice(host_copy(index, region));
-                    }
+                let read = stage::host_read(&plan, source, &staged, at)?;
+                for (piece, from, _, n) in read.runs() {
+                    host.extend_from_slice(&read.pieces[piece][from..from + n]);
                 }
             }
             Device::Cuda(ordinal) => {
-                // Blocks arriving from elsewhere, packed in block order; and
-                // blocks staying on this device.
-                let mut arriving = Vec::new();
-                let mut arriving_runs = Vec::new();
-                let mut staying_runs = Vec::new();
-                for (index, region) in regions.iter().enumerate() {
-                    let (to_device, to) = target.region[index];
-                    if to_device != device {
-                        continue;
-                    }
-                    let (from, from_offset) = source.region[index];
-                    let n = region.range().len();
-                    if from == device {
-                        push_run(&mut staying_runs, from_offset, to, n);
-                    } else {
-                        push_run(&mut arriving_runs, arriving.len(), to, n);
-                        arriving.extend_from_slice(host_copy(index, region));
-                    }
-                }
-                let engine = owning_engine::<D>(engines, ordinal, None)?;
-                let mut lease = crate::runtime::cuda_call(engine)?;
-                let part = if staying_runs.is_empty() {
-                    // Every block arrives: the packed buffer is the part.
-                    CudaStorage::upload_owned(&lease, arriving)?
+                let read = stage::cuda_read(&plan, source, &staged, ordinal, at)?;
+                let arrives_whole = read.kinds.as_slice() == [Piece::Upload]
+                    && matches!(read.runs().as_slice(), [(0, 0, 0, n)] if *n == len);
+                let part = if arrives_whole {
+                    drop(read);
+                    staged.take_upload(ordinal)?
                 } else {
+                    let engine = owning_engine::<D>(engines, ordinal, None)?;
+                    let mut lease = crate::runtime::cuda_call(engine)?;
                     let mut part = CudaStorage::<D>::zeros(&mut lease, len)?;
-                    if !arriving.is_empty() {
-                        let staged = CudaStorage::upload_owned(&lease, arriving)?;
-                        copy_runs(&mut lease, &staged, &mut part, &arriving_runs)?;
+                    for (piece, buffer) in read.pieces.iter().enumerate() {
+                        let runs: Vec<_> = read
+                            .runs()
+                            .into_iter()
+                            .filter(|run| run.0 == piece)
+                            .map(|(_, from, at, n)| (from, at, n))
+                            .collect();
+                        copy_runs(&mut lease, buffer, &mut part, &runs)?;
                     }
-                    let Part::Cuda(stay) = source.part(device) else {
-                        unreachable!("a staying block's part is on its device")
-                    };
-                    copy_runs(&mut lease, stay, &mut part, &staying_runs)?;
                     part
                 };
                 devices.push(part);

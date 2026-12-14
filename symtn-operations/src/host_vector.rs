@@ -205,6 +205,51 @@ where
     })
 }
 
+/// [`zip_owned`] with `b` held in consecutive pieces that tile `0..a.len()`
+/// in order: `[f(a[i], b_i)]`, `b_i` element `i` of the pieces' concatenation,
+/// in one pass on the same chunks, without concatenating them.
+pub fn zip_pieces_owned<D>(
+    a: &[D],
+    b: &[&[D]],
+    f: impl Fn(D, D) -> D + Sync,
+    exec: Exec<'_>,
+) -> Result<Vec<D>, OperationError>
+where
+    D: Copy + Send + Sync,
+{
+    let mut starts = Vec::with_capacity(b.len());
+    let mut total = 0usize;
+    for piece in b {
+        starts.push(total);
+        total += piece.len();
+    }
+    check_len(a.len(), total)?;
+    let n = a.len();
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let w = width(&exec, n);
+    let chunk = chunk_len(n, w);
+    initialize_owned(n, |spare| {
+        let mut slots: Vec<&mut [MaybeUninit<D>]> = spare.chunks_mut(chunk).collect();
+        let shares = vec![1; slots.len()];
+        exec.limit(w)
+            .fork_sized_slots(&shares, &mut slots, |k, out, _| {
+                let start = k * chunk;
+                let mut piece = starts.partition_point(|&s| s <= start) - 1;
+                for (i, slot) in (start..).zip(out.iter_mut()) {
+                    while i >= starts[piece] + b[piece].len() {
+                        piece += 1;
+                    }
+                    slot.write(f(a[i], b[piece][i - starts[piece]]));
+                }
+            })
+            .map_err(|_| OperationError::Internal {
+                message: "one unit share per chunk fits the limited token",
+            })
+    })
+}
+
 /// `chunk(r)` for every chunk `r` of `0..n` on `exec`, in chunk order.
 pub fn reduce_chunks<W>(
     n: usize,
@@ -267,5 +312,28 @@ mod tests {
                 assert_eq!(handed, ours, "n = {n}, w = {w}");
             }
         }
+    }
+
+    #[test]
+    fn zip_pieces_owned_equals_zip_owned_over_the_concatenation() {
+        // Purpose: a second operand held in pieces (cut inside and across
+        // the chunks, one piece empty) gives the elements of the operand
+        // held whole, on a forking team as on one thread.
+        let mut pool = test_pool(4);
+        let n = 1usize << 18;
+        let a: Vec<f64> = (0..n).map(|i| i as f64 * 0.5).collect();
+        let b: Vec<f64> = (0..n).map(|i| (i % 97) as f64 - 3.0).collect();
+        let cuts = [0, 3, 3, n / 4 + 1, n / 2, n - 1, n];
+        let pieces: Vec<&[f64]> = cuts.windows(2).map(|w| &b[w[0]..w[1]]).collect();
+        let f = |x: f64, y: f64| 2.0 * x - y;
+        let whole = zip_owned(&a, &b, f, Exec::serial()).unwrap();
+        assert_eq!(
+            zip_pieces_owned(&a, &pieces, f, Exec::serial()).unwrap(),
+            whole
+        );
+        let forked = pool
+            .with_exec(|exec| zip_pieces_owned(&a, &pieces, f, exec))
+            .unwrap();
+        assert_eq!(forked, whole);
     }
 }
