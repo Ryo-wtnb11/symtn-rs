@@ -53,7 +53,10 @@ A test exists to protect a stated purpose; write the purpose first, then the
 assertion that checks exactly it. Reviewers judge every test by that pair.
 
 1. One purpose per test, named in the test name; the assertion checks that
-   purpose and nothing incidental.
+   purpose and nothing incidental. The name is the shortest phrase that
+   states the purpose (`foreign_spectrum_rejected`, not a full sentence);
+   conditions and details go in the doc comment. When you edit an existing
+   test, shorten its name the same way.
 2. Correctness oracles are independent of the code under test: dense
    expansion, hand values, TensorKit reference steps, or F/R-symbol
    composition. Never compare against a recorded earlier output of the same
