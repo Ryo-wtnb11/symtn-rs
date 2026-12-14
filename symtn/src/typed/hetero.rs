@@ -14,8 +14,9 @@
 //! `inner`, `norm`), `twist`, `materialize`, and `qr_compact`,
 //! `svd_compact` and `eigh_full` (on the current split) exist, each body running on a part through its
 //! [`symtn_core::PartRegions`]; the tree transforms (`permute`, `braid`,
-//! `transpose`, `repartition` and their `_into`) run each destination block
-//! on the device holding it; any other operation has
+//! `transpose`, `repartition` and their `_into`) and `trace_pairs` (and
+//! `trace_pairs_into`) run each destination block on the device holding
+//! it; any other operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
@@ -33,6 +34,7 @@ mod orchestrate;
 #[cfg(test)]
 mod partition_tests;
 mod stage;
+mod trace;
 mod transform;
 mod twist;
 use super::cuda_transfer::admit_device_bytes;
@@ -276,7 +278,7 @@ impl Eq for Residency {}
 /// for [`HeteroEngine::by`].
 ///
 /// The elementwise family, `twist`, `materialize`, the factorizations
-/// with a device route and the tree transforms run on it; an
+/// with a device route, the tree transforms and `trace_pairs` run on it; an
 /// operation outside them does not compile:
 ///
 /// ```
@@ -297,6 +299,7 @@ impl Eq for Residency {}
 ///     let _ = t.braid(hx, &[1], &[0], &[0, 1]);
 ///     let _ = t.transpose(hx, &[1], &[0]);
 ///     let _ = t.repartition(hx, 0);
+///     let _ = t.trace_pairs(hx, &[(0, 1)]);
 /// }
 /// ```
 ///

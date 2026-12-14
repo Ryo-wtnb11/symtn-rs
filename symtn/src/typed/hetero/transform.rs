@@ -118,7 +118,7 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
 }
 
 /// A residency's devices as a restriction key side.
-fn devices(residency: &Residency) -> Box<[Device]> {
+pub(super) fn devices(residency: &Residency) -> Box<[Device]> {
     residency.devices().collect()
 }
 
@@ -191,7 +191,7 @@ fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
 }
 
 /// The devices holding a part of `residency`, Host first.
-fn part_devices(residency: &Residency) -> Vec<Device> {
+pub(super) fn part_devices(residency: &Residency) -> Vec<Device> {
     residency
         .part_len
         .iter()

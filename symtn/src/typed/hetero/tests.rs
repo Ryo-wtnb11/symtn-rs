@@ -1408,3 +1408,52 @@ fn transforms_of_a_host_part() {
     .unwrap();
     check(destination, expected);
 }
+
+/// `trace_pairs` of an all-Host Mixed payload, owned, lazy-adjoint and
+/// `_into`, equals the Host trace bit for bit and keeps every block on the
+/// Host.
+#[test]
+fn trace_of_a_host_part() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let runtime = Runtime::new();
+    let leg = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [
+            (U1Irrep::new(-1).unwrap(), 1),
+            (U1Irrep::new(0).unwrap(), 2),
+            (U1Irrep::new(1).unwrap(), 2),
+        ],
+    )
+    .unwrap();
+    let x: TensorMap<U1FusionRule, f64> =
+        TensorMap::rand_with_seed(cpu, &runtime, [&leg, &leg], [&leg, &leg], 13).unwrap();
+    let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
+                 host: TensorMap<U1FusionRule, f64>| {
+        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        let cpu = &mut CpuEngine::serial();
+        assert_eq!(mixed_bits(mixed), bits(cpu, &host));
+    };
+    check(
+        mx.trace_pairs(&mut hx, &[(0, 2)]).unwrap(),
+        x.trace_pairs(cpu, &[(0, 2)]).unwrap(),
+    );
+    let (ma, a) = (mx.adjoint(&mut hx).unwrap(), x.adjoint(cpu).unwrap());
+    check(
+        ma.trace_pairs(&mut hx, &[(1, 3)]).unwrap(),
+        a.trace_pairs(cpu, &[(1, 3)]).unwrap(),
+    );
+    let start = x
+        .trace_pairs(cpu, &[(0, 2)])
+        .unwrap()
+        .scale(cpu, 3.0)
+        .unwrap();
+    let mut expected = start.scale(cpu, 1.0).unwrap();
+    x.trace_pairs_into(cpu, &[(0, 2)], Dest::scaled(&mut expected, 2.0, 0.5))
+        .unwrap();
+    let mut destination = start.place(&mut hx.by(|_| Device::Host)).unwrap();
+    mx.trace_pairs_into(&mut hx, &[(0, 2)], Dest::scaled(&mut destination, 2.0, 0.5))
+        .unwrap();
+    check(destination, expected);
+}

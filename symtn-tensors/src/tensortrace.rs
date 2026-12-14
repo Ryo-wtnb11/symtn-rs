@@ -34,10 +34,12 @@ use symtn_operations::{ConjugateValue, RealStructuralCoefficient, RecouplingCoef
 #[cfg(feature = "cuda")]
 mod cuda;
 mod pipeline;
+mod restrict;
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use cuda::tensortrace_fusion_structure_into_on_cuda;
 use pipeline::{build_trace_terms, trace_geometry, trace_preflight};
+pub use restrict::TraceSubset;
 use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
 
 #[derive(Clone, Copy)]
@@ -142,17 +144,32 @@ impl<'a> OrientedTraceSource<'a> {
 /// fusion group whose lowered terms are resident in the process-global
 /// transformation-coefficient cache makes no symbol queries and no split;
 /// only a whole successful compile publishes what it built.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct TensorTraceFusionStructure<C> {
     core: Arc<TraceCore<C>>,
     dst_structure: Arc<BlockStructure>,
     src_structure: Arc<BlockStructure>,
+    /// Whether the core was resident in the completed-transformer cache
+    /// when this handle was bound: a restriction is cached only then,
+    /// since a refused core is rebuilt, with a new identity, on every call.
+    cached: bool,
+}
+
+impl<C: PartialEq> PartialEq for TensorTraceFusionStructure<C> {
+    fn eq(&self, other: &Self) -> bool {
+        self.core == other.core
+            && self.dst_structure == other.dst_structure
+            && self.src_structure == other.src_structure
+    }
 }
 
 /// The structure-free part of a compiled trace, as the completed-transformer
 /// cache keeps it: everything but the two structures it is bound to.
 #[derive(Debug, PartialEq)]
 pub(crate) struct TraceCore<C> {
+    /// Shared by every handle bound to this core; keys the core's
+    /// restrictions without retaining it.
+    identity: Arc<()>,
     dst_rank: usize,
     src_rank: usize,
     output_axes: Vec<usize>,
@@ -171,6 +188,7 @@ impl<C> TraceCore<C> {
             + self.trace_lhs_axes.capacity()
             + self.trace_rhs_axes.capacity();
         core::mem::size_of::<Self>()
+            .saturating_add(core::mem::size_of::<[usize; 2]>())
             .saturating_add(words.saturating_mul(core::mem::size_of::<usize>()))
             .saturating_add(
                 self.terms
@@ -373,7 +391,7 @@ impl<C> TensorTraceFusionStructure<C> {
             &axis_plan,
             dst_codomain_rank,
         )?;
-        let structure = Self::assemble(axis_plan, terms, dst_structure, src)?;
+        let mut structure = Self::assemble(axis_plan, terms, dst_structure, src)?;
         pending.publish(epoch);
         if let Some(staged) = completed.staged::<C>(
             &identity,
@@ -381,7 +399,7 @@ impl<C> TensorTraceFusionStructure<C> {
             &structure,
             src,
         ) {
-            publish_staged_trace(staged, epoch);
+            structure.cached = publish_staged_trace(staged, epoch);
         }
         Ok(structure)
     }
@@ -398,6 +416,7 @@ impl<C> TensorTraceFusionStructure<C> {
             core,
             dst_structure,
             src_structure: Arc::clone(src.structure),
+            cached: true,
         }
     }
 
@@ -424,6 +443,7 @@ impl<C> TensorTraceFusionStructure<C> {
 
         Ok(Self {
             core: Arc::new(TraceCore {
+                identity: Arc::new(()),
                 dst_rank: dst_structure.rank(),
                 src_rank: src.structure.rank(),
                 output_axes: axis_plan.output_axes,
@@ -434,6 +454,7 @@ impl<C> TensorTraceFusionStructure<C> {
             }),
             dst_structure,
             src_structure: Arc::clone(src.structure),
+            cached: false,
         })
     }
 

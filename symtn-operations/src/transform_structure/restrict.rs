@@ -139,15 +139,28 @@ fn rebase(
         .ok_or(OperationError::ElementCountOverflow)
 }
 
+/// Per block of a structure, its index in a part's structure, if held.
+#[doc(hidden)]
+pub type BlockMap = Box<[Option<usize>]>;
+
 /// The blocks of `structure` inside the regions `starts` holds, at their
-/// rebased offsets, in block order.
-fn part_structure(
+/// rebased offsets, in block order, and per block of `structure` its index
+/// there (`None` for a block elsewhere, or an empty block outside every
+/// region). The one builder of a part's structure, for every restricted
+/// replay. O(blocks · log regions).
+///
+/// # Errors
+///
+/// The block-structure errors of the part's blocks.
+#[doc(hidden)]
+pub fn part_blocks(
     structure: &BlockStructure,
     regions: &[CoupledSectorRegion],
     starts: &[Option<usize>],
-) -> Result<BlockStructure, OperationError> {
+) -> Result<(BlockStructure, BlockMap), OperationError> {
     let mut blocks = Vec::new();
-    for index in 0..structure.block_count() {
+    let mut map = vec![None; structure.block_count()].into_boxed_slice();
+    for (index, slot) in map.iter_mut().enumerate() {
         let block = structure.block(index)?;
         let Some((region, start)) = region_of(regions, offset_to_isize(block.offset())?)
             .and_then(|region| Some((region, starts[region]?)))
@@ -155,6 +168,7 @@ fn part_structure(
             continue;
         };
         let offset = start + (block.offset() - regions[region].range().start);
+        *slot = Some(blocks.len());
         blocks.push(BlockSpec::with_key(
             block.key().clone(),
             block.shape().to_vec(),
@@ -162,10 +176,30 @@ fn part_structure(
             offset,
         )?);
     }
-    Ok(BlockStructure::from_blocks_with_rank(
-        structure.rank(),
-        blocks,
-    )?)
+    Ok((
+        BlockStructure::from_blocks_with_rank(structure.rank(), blocks)?,
+        map,
+    ))
+}
+
+/// The region of `regions` holding block `index` of `structure`, `None`
+/// for an empty block outside every region.
+///
+/// # Errors
+///
+/// `InvalidArgument` when a non-empty block lies outside the regions.
+#[doc(hidden)]
+pub fn block_region(
+    structure: &BlockStructure,
+    regions: &[CoupledSectorRegion],
+    index: usize,
+) -> Result<Option<usize>, OperationError> {
+    let block = structure.block(index)?;
+    match region_of(regions, offset_to_isize(block.offset())?) {
+        Some(region) => Ok(Some(region)),
+        None if block.shape().contains(&0) => Ok(None),
+        None => Err(outside_regions()),
+    }
 }
 
 /// Where each of `dst_count` destination regions of a mixed-residency
@@ -560,8 +594,8 @@ impl<T: Copy> TreeTransformStructure<T> {
                 .cmp(&tree_transform_block_weight(lhs, &table.entries))
         });
 
-        let dst_structure = part_structure(&self.dst_structure, dst_regions, dst_starts)?;
-        let src_structure = part_structure(&self.src_structure, src_regions, &view_starts)?;
+        let (dst_structure, _) = part_blocks(&self.dst_structure, dst_regions, dst_starts)?;
+        let (src_structure, _) = part_blocks(&self.src_structure, src_regions, &view_starts)?;
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
             compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
