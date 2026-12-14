@@ -192,10 +192,11 @@ where
                 let (operand, source) = rhs.fusion_operand_and_data();
                 symtn_tensors::oriented_fusion_add_owned(
                     output.space().structure(),
+                    symtn_core::AllRegions,
                     operand,
-                    &source,
+                    &[(&source[..], symtn_core::AllRegions)],
                     operand,
-                    &source,
+                    &[(&source[..], symtn_core::AllRegions)],
                     D::from_real(1.0),
                     D::from_real(0.0),
                 )

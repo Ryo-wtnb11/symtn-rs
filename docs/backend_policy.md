@@ -102,7 +102,10 @@ payload, after the operation's structural checks, with the error a single
 wrong engine gives. `place(&mut hx.by(rule))` puts each coupled-sector block
 on the `Device` the rule returns, into `Mixed<D>` storage (one compact part
 per device; `TensorStorage::placement` reports `Placement::Mixed`), moving
-only the blocks whose device changes; placing a `Mixed` tensor for a
+only the blocks whose device changes (re-placing a `Mixed` tensor shares
+each part that keeps its blocks and offsets with the source, so a result
+sharing a part is, like a clone, a shared `axpby_into` destination while
+the source lives); placing a `Mixed` tensor for a
 `CpuEngine` or a `CudaEngine` gathers it into one storage again.
 
 An operation on a `Mixed` tensor admits every part (ownership, the CPU slot,
@@ -113,7 +116,11 @@ work beyond its allocation spawns nothing); the parts' CUDA transfer counters ar
 thread before it returns. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
-`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA); so
+`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA; each
+part computes its blocks' weighted products, the Host part split across the
+CPU slot's team as the Host reduction splits a payload, and the products
+are summed in global block order, the grouping of the serial Host `inner`,
+which an all-Host call on a one-thread engine equals bit for bit); so
 do `twist` and `materialize`, on site with no transfer between devices
 (a device part's `materialize` uploads only what the CUDA one uploads for its
 part, and allocates its output inside its own kernel, as the CUDA one does,
@@ -145,13 +152,19 @@ through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An
 owned result keeps the receiver's residency, an `axpby_into` destination
-keeps its own, and an operand on another residency is first staged to it,
-moving only the blocks on another device (counted transfers). A lazy-adjoint
-operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
-`inner`) is `UnsupportedOnDevice`: its blocks live where its parent's do, but
-the elementwise kernels' oriented read addresses the parent by full
-canonical offsets and does not take a part's subset yet (`materialize` the
-lazy operand first). Every other operation has no `Mixed`
+keeps its own, and an operand on another residency is first staged to it:
+the blocks that change device move (one download per device they leave,
+one upload per device they arrive on, counted transfers), and every block
+that stays on its device is read in place, so a staging transfers and
+allocates only the remote blocks' bytes. One lazy-adjoint operand of
+`axpby` or `axpby_into` is read through its parent's parts: block `c` of
+the adjoint is the adjoint of the parent's block `c`, so the parent's block
+`c` is staged to where the target's block `c` lives and each part reads it
+in the logical orientation (the Host oriented kernels on the part's
+`PartRegions`, the CUDA adjoint lowering rebased per buffer); a lazy `x`
+keeps its parent's residency by sector. `inner` of a lazy adjoint is
+`UnsupportedOnDevice`, as on CUDA, whose `inner` has no lazy-adjoint
+kernel (`materialize` the operand first). Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`). There is no automatic placement: a
 `HeteroEngine` holds execution resources only and takes no description of

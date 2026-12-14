@@ -112,7 +112,8 @@ where
             .map(|region| {
                 let dim =
                     <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled())?;
-                Ok((region.range().start, region.rows() * region.cols(), dim))
+                let offset = region.range().start;
+                Ok((offset, 0, offset, region.rows() * region.cols(), dim))
             })
             .collect::<Result<Vec<_>, FacadeError<R>>>()?;
         Ok(cuda_weighted_inner(
@@ -170,16 +171,36 @@ pub(super) fn cuda_weighted_inner<D: CudaPayload>(
     engine: &mut dyn Engine,
     lhs: &CudaStorage<D>,
     rhs: &CudaStorage<D>,
-    blocks: &[(usize, usize, f64)],
+    blocks: &[InnerBlock],
 ) -> Result<num_complex::Complex64, Error> {
+    let mut total = num_complex::Complex64::new(0.0, 0.0);
+    cuda_block_inners(engine, lhs, &[rhs], blocks, |_, value| total += value)?;
+    Ok(total)
+}
+
+/// One block of a weighted inner: `(lhs offset, rhs buffer, rhs offset,
+/// len, weight)`.
+pub(super) type InnerBlock = (usize, usize, usize, usize, f64);
+
+/// [`cuda_weighted_inner`] block by block, the rhs read from one of the
+/// buffers `rhs`: `each(index, weight * <lhs_b, rhs_b>)` in block order, in
+/// the wide `f64` lane. Summed in block order from zero, the values give
+/// [`cuda_weighted_inner`] bit for bit.
+pub(super) fn cuda_block_inners<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    lhs: &CudaStorage<D>,
+    rhs: &[&CudaStorage<D>],
+    blocks: &[InnerBlock],
+    each: impl FnMut(usize, num_complex::Complex64),
+) -> Result<(), Error> {
     match D::DTYPE {
         symtn_dense::DenseDType::F32 => {
-            cuda_weighted_inner_widened::<D, f64>(engine, lhs, rhs, blocks)
+            cuda_weighted_inner_widened::<D, f64>(engine, lhs, rhs, blocks, each)
         }
         symtn_dense::DenseDType::C32 => {
-            cuda_weighted_inner_widened::<D, num_complex::Complex64>(engine, lhs, rhs, blocks)
+            cuda_weighted_inner_widened::<D, num_complex::Complex64>(engine, lhs, rhs, blocks, each)
         }
-        _ => Ok(cuda_weighted_inner_wide(engine, lhs, rhs, blocks)?.widen_complex()),
+        _ => cuda_weighted_inner_wide(engine, lhs, rhs, blocks, each),
     }
 }
 
@@ -213,37 +234,54 @@ pub(super) fn cuda_weighted_inner<D: CudaPayload>(
 fn cuda_weighted_inner_widened<D: CudaPayload, E: CudaPayload>(
     engine: &mut dyn Engine,
     lhs: &CudaStorage<D>,
-    rhs: &CudaStorage<D>,
-    blocks: &[(usize, usize, f64)],
-) -> Result<num_complex::Complex64, Error> {
+    rhs: &[&CudaStorage<D>],
+    blocks: &[InnerBlock],
+    each: impl FnMut(usize, num_complex::Complex64),
+) -> Result<(), Error> {
     let mut lease = crate::runtime::cuda_call(&mut *engine)?;
-    ensure_cuda_owns(&lease, "inner", &[&lhs.0, &rhs.0])?;
+    let owned: smallvec::SmallVec<[_; 3]> = std::iter::once(&lhs.0)
+        .chain(rhs.iter().map(|rhs| &rhs.0))
+        .collect();
+    ensure_cuda_owns(&lease, "inner", &owned)?;
     let wide_lhs = lhs.widened::<E>(&mut lease)?;
-    let wide_rhs = if std::ptr::eq(lhs, rhs) {
-        None
-    } else {
-        Some(rhs.widened::<E>(&mut lease)?)
-    };
+    let wide_rhs = rhs
+        .iter()
+        .map(|&rhs| {
+            Ok(if std::ptr::eq(lhs, rhs) {
+                None
+            } else {
+                Some(rhs.widened::<E>(&mut lease)?)
+            })
+        })
+        .collect::<Result<smallvec::SmallVec<[_; 2]>, Error>>()?;
     drop(lease);
-    let wide_rhs = wide_rhs.as_ref().unwrap_or(&wide_lhs);
-    Ok(cuda_weighted_inner_wide(engine, &wide_lhs, wide_rhs, blocks)?.widen_complex())
+    let wide_rhs: smallvec::SmallVec<[&CudaStorage<E>; 2]> = wide_rhs
+        .iter()
+        .map(|wide| wide.as_ref().unwrap_or(&wide_lhs))
+        .collect();
+    cuda_weighted_inner_wide(engine, &wide_lhs, &wide_rhs, blocks, each)
 }
 
-/// [`cuda_weighted_inner`] over operands already in the lane `E`: the
-/// cross-block total in `E`'s wide accumulator.
+/// [`cuda_block_inners`] over operands already in the lane `E`: each
+/// block's weighted product in `E`'s wide accumulator, widened to
+/// `Complex64`.
 fn cuda_weighted_inner_wide<E: CudaPayload>(
     engine: &mut dyn Engine,
     lhs: &CudaStorage<E>,
-    rhs: &CudaStorage<E>,
-    blocks: &[(usize, usize, f64)],
-) -> Result<<E as symtn_tensors::WideScalar>::Wide, Error> {
+    rhs: &[&CudaStorage<E>],
+    blocks: &[InnerBlock],
+    mut each: impl FnMut(usize, num_complex::Complex64),
+) -> Result<(), Error> {
     let mut lease = crate::runtime::cuda_call(engine)?;
     let cuda = &mut *lease;
-    ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
+    let owned: smallvec::SmallVec<[_; 3]> = std::iter::once(&lhs.0)
+        .chain(rhs.iter().map(|rhs| &rhs.0))
+        .collect();
+    ensure_cuda_owns(cuda, "inner", &owned)?;
     let mut partials = CudaStorage::zeros(cuda, blocks.len().max(1))?;
     {
         let mut gemm = CudaStorageGemm::new(cuda);
-        for (index, &(offset, len, _)) in blocks.iter().enumerate() {
+        for (index, &(lhs_offset, source, rhs_offset, len, _)) in blocks.iter().enumerate() {
             if len == 0 {
                 continue;
             }
@@ -251,9 +289,9 @@ fn cuda_weighted_inner_wide<E: CudaPayload>(
                 &mut partials,
                 index,
                 lhs,
-                offset,
-                rhs,
-                offset,
+                lhs_offset,
+                rhs[source],
+                rhs_offset,
                 1,
                 len,
                 1,
@@ -265,14 +303,12 @@ fn cuda_weighted_inner_wide<E: CudaPayload>(
     }
     let values = download_cuda_reduction_partials(&partials, cuda)?;
     drop(lease);
-    Ok(blocks.iter().zip(values).fold(
-        <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(0.0),
-        |total, (&(_, _, weight), value)| {
-            total
-                + value.widen()
-                    * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(weight)
-        },
-    ))
+    for (index, (&(_, _, _, _, weight), value)) in blocks.iter().zip(values).enumerate() {
+        let weighted = value.widen()
+            * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(weight);
+        each(index, weighted.widen_complex());
+    }
+    Ok(())
 }
 
 impl<R, D> ReduceExec<R, D> for CudaStorage<D>
@@ -351,12 +387,17 @@ where
             .map(|(t, coefficient)| Ok((t.cuda_oriented_read(operation)?, coefficient)))
             .collect::<Result<Vec<_>, Error>>()?;
         let mut lease =
-            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, reads[0].0.source))?;
+            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, reads[0].0.sources[0]))?;
         let cuda = &mut *lease;
-        let sources: Vec<_> = reads.iter().map(|(read, _)| &read.source.0).collect();
+        let sources: Vec<_> = reads
+            .iter()
+            .flat_map(|(read, _)| read.sources.iter().map(|source| &source.0))
+            .collect();
         ensure_cuda_owns(cuda, operation, &sources)?;
         for (read, _) in &reads {
-            TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, read.source.len())?;
+            for source in &read.sources {
+                TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, source.len())?;
+            }
         }
         let mut output = CudaStorage::zeros(cuda, required_len)?;
         #[cfg(test)]
@@ -378,7 +419,7 @@ where
         beta: D,
     ) -> Result<(), Error> {
         let read = x.cuda_oriented_read("axpby_into")?;
-        let source = read.source;
+        let source = read.sources[0];
         let TypedTensorRepr::Owned(destination_body) = &mut destination.repr else {
             return Err(internal_layout_error(
                 "ordinary CUDA destination checked above",
@@ -410,10 +451,10 @@ pub(super) fn cuda_combine_into<D: CudaPayload>(
     let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
     let mut mode = symtn_dense::CudaRegionBeta::Overwrite;
     for (read, coefficient) in reads.iter().filter(|(_, c)| !c.is_zero()) {
-        for (source_region, output_region) in &read.moves {
+        for (source, source_region, output_region) in &read.moves {
             symtn_dense::cuda_region_axpby::<D>(
                 cuda,
-                &read.source.0,
+                &read.sources[*source].0,
                 source_region,
                 read.conj,
                 *coefficient,
@@ -442,8 +483,7 @@ pub(super) fn cuda_axpby_read_into<D: CudaPayload>(
     alpha: D,
     beta: D,
 ) -> Result<(), Error> {
-    let source = read.source;
-    let len = TensorStorage::len(source);
+    let len = TensorStorage::len(destination_data);
     if len == 0 {
         return Ok(());
     }
@@ -460,10 +500,10 @@ pub(super) fn cuda_axpby_read_into<D: CudaPayload>(
     } else {
         symtn_dense::CudaRegionBeta::Scale(beta)
     };
-    for (source_region, destination_region) in &read.moves {
+    for (source, source_region, destination_region) in &read.moves {
         symtn_dense::cuda_region_axpby::<D>(
             cuda,
-            &source.0,
+            &read.sources[*source].0,
             source_region,
             read.conj,
             alpha,
@@ -477,13 +517,15 @@ pub(super) fn cuda_axpby_read_into<D: CudaPayload>(
     Ok(())
 }
 
-/// A dense CUDA operand read in its logical orientation: its stored
-/// payload and the (stored region, logical region) moves that cover its
+/// A dense CUDA operand read in its logical orientation: the buffers that
+/// hold its stored payload (one for a whole payload; a part's own blocks
+/// and the blocks staged to it for a part of a mixed-residency payload)
+/// and the (buffer, stored region, logical region) moves that cover its
 /// logical layout, read conjugated when `conj`.
 pub(super) struct CudaOrientedRead<'a, D: CudaPayload> {
-    source: &'a CudaStorage<D>,
-    moves: Vec<(symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
-    conj: bool,
+    pub(super) sources: smallvec::SmallVec<[&'a CudaStorage<D>; 2]>,
+    pub(super) moves: Vec<(usize, symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
+    pub(super) conj: bool,
 }
 
 impl<'a, D: CudaPayload> CudaOrientedRead<'a, D> {
@@ -492,8 +534,29 @@ impl<'a, D: CudaPayload> CudaOrientedRead<'a, D> {
         let region = symtn_dense::CudaRegion::packed(&[TensorStorage::len(source)], 0)
             .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
         Ok(Self {
-            source,
-            moves: vec![(region.clone(), region)],
+            sources: smallvec::smallvec![source],
+            moves: vec![(0, region.clone(), region)],
+            conj: false,
+        })
+    }
+
+    /// An owned operand read from `sources` by `(buffer, offset there,
+    /// offset in the output, len)` runs.
+    pub(super) fn runs(
+        sources: smallvec::SmallVec<[&'a CudaStorage<D>; 2]>,
+        runs: &[(usize, usize, usize, usize)],
+    ) -> Result<Self, Error> {
+        let region = |len: usize, offset: usize| {
+            symtn_dense::CudaRegion::packed(&[len], offset)
+                .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))
+        };
+        let moves = runs
+            .iter()
+            .map(|&(source, from, at, len)| Ok((source, region(len, from)?, region(len, at)?)))
+            .collect::<Result<_, Error>>()?;
+        Ok(Self {
+            sources,
+            moves,
             conj: false,
         })
     }
@@ -522,9 +585,10 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
             false,
             symtn_core::AllRegions,
             symtn_core::AllRegions,
+            0,
         )?;
         Ok(CudaOrientedRead {
-            source,
+            sources: smallvec::smallvec![source],
             moves: lowering.copies,
             conj: true,
         })

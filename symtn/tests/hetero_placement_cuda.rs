@@ -4,7 +4,8 @@
 //! - `Vec -> Mixed -> Vec` and `CudaStorage -> Mixed -> CudaStorage` are
 //!   bitwise exact, and each transfer direction carries exactly the bytes
 //!   of the blocks that cross it.
-//! - Placing a `Mixed` tensor again by the same rule moves nothing.
+//! - Placing a `Mixed` tensor again by the same rule moves nothing, and a
+//!   re-placement shares each part whose blocks and offsets it keeps.
 //! - A device part owned by another engine is `PlacementMismatch` before any
 //!   transfer.
 //! - A `HeteroEngine` without an engine for a tensor's ordinal refuses it
@@ -231,5 +232,39 @@ fn a_changed_residency_moves_only_the_blocks_that_change_device() {
         residency.part_len(Device::Cuda(0)),
         elements(0) + elements(3)
     );
+    assert_eq!(bits(&replaced.place(cpu).unwrap()), bits(&tensor));
+}
+
+/// From [device 0, Host, device 1, Host] to [device 0, device 1, Host,
+/// Host]: device 0 keeps block 0 at offset 0, so its part is shared with the
+/// source, block 3 stays on the Host, and only blocks 1 and 2 move: one
+/// upload of block 1 (which is device 1's whole new part) and one download
+/// of block 2 (device 1's whole old part). Nothing is copied on a device,
+/// and the upload is the only allocation. That the shared part is the
+/// source's own buffer is asserted by the GPU-free unit test of `assemble`.
+#[test]
+#[ignore = "needs two CUDA devices"]
+fn a_re_placement_shares_a_part_whose_blocks_and_offsets_are_unchanged() {
+    let cpu = &mut CpuEngine::serial();
+    let second = symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(1))
+        .expect("CUDA device 1 must be available for the two-device suite");
+    let mut hx = hetero(vec![cuda_engine(), second]);
+    let tensor = fixture(cpu);
+    let bytes: Vec<u64> = tensor
+        .blocks()
+        .unwrap()
+        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
+        .collect();
+    let rule = |devices: [Device; 4]| move |block: BlockShape| devices[block.index];
+    let (g0, g1, host) = (Device::Cuda(0), Device::Cuda(1), Device::Host);
+    let mixed = tensor
+        .place(&mut hx.by(rule([g0, host, g1, host])))
+        .unwrap();
+    reset_cuda_transfer_stats();
+    let replaced = mixed.place(&mut hx.by(rule([g0, g1, host, host]))).unwrap();
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, bytes[1]));
+    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, bytes[2]));
+    assert_eq!((stats.copy_calls, stats.device_allocs), (0, 1));
     assert_eq!(bits(&replaced.place(cpu).unwrap()), bits(&tensor));
 }

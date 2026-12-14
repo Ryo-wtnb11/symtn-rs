@@ -89,7 +89,7 @@ where
         for storage in &source.devices {
             let device = Device::Cuda(storage.0.device());
             let (parent, adjoint) = parts(device, storage.len())?;
-            let lowering = cuda_adjoint_lowering(map, D::IS_COMPLEX, parent, adjoint)?;
+            let lowering = cuda_adjoint_lowering(map, D::IS_COMPLEX, parent, adjoint, 0)?;
             inputs.push((device, MaterializePart::Cuda(storage, Some(lowering))));
         }
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {

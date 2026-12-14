@@ -4,21 +4,30 @@
 //! An owned result keeps the receiver's residency (`self`'s, §3.1 of the
 //! design: the elementwise families move nothing at equal residency); an
 //! `_into` destination keeps its own, and a second operand on another
-//! residency is first staged to it, block by block, on the calling thread
-//! (counted by the transfer statistics). A lazy-adjoint operand that
-//! reaches a kernel (one lazy operand of `axpby`, `axpby_into` or `inner`)
-//! is [`Error::UnsupportedOnDevice`]. Its block `c` is the adjoint of its
-//! parent's block `c`, on the same device, so nothing crosses parts; but the
-//! oriented read (the elementwise device kernels' `cuda_adjoint_lowering`
-//! copies, and the Host oriented kernels) is not given a part's subset yet,
-//! so it would address the parent by its full canonical offsets.
+//! residency is first staged to it on the calling thread ([`Staging`]):
+//! only its blocks on another device move (counted by the transfer
+//! statistics), and each part reads its blocks that stay in place, beside
+//! the moved ones.
+//!
+//! One lazy-adjoint operand of `axpby` or `axpby_into` is read through its
+//! parent: block `c` of the adjoint is the adjoint of the parent's block
+//! `c`, so the parent's block `c` is staged to where the target's block `c`
+//! lives, and each part reads it in the logical orientation through the
+//! oriented kernels on the part's pieces (the Host oriented kernels on
+//! [`PartRegions`], the device adjoint lowering per piece). A lazy `x`
+//! keeps its parent's residency by sector, so nothing moves for it. `inner`
+//! of a lazy adjoint is [`Error::UnsupportedOnDevice`], as on CUDA, whose
+//! `inner` has no lazy-adjoint kernel.
 
 use super::super::cuda_scalar::{
-    cuda_axpby_read_into, cuda_combine_into, cuda_weighted_inner, CudaOrientedRead,
+    cuda_axpby_read_into, cuda_block_inners, cuda_combine_into, CudaOrientedRead,
 };
 use super::super::cuda_storage::CudaAdmission;
+use super::super::cuda_transfer::cuda_adjoint_lowering;
 use super::super::linear_ops::{axpby_slice, host_combine};
+use super::stage::Read;
 use super::*;
+use symtn_core::PartRegions;
 
 /// The only phase of an elementwise kernel.
 pub(super) const COMPUTE: u8 = 0;
@@ -48,8 +57,8 @@ pub(super) fn owned<'t, R, D: CudaPayload>(
             TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
         },
         TypedTensorRepr::Adjoint(_) => Err(Error::UnsupportedOnDevice(format!(
-            "{operation} of a lazy adjoint on Mixed storage: the oriented read addresses \
-             full canonical offsets, not part offsets; materialize the operand first"
+            "{operation} of a lazy adjoint on Mixed storage, as on CUDA storage: \
+             materialize the operand first"
         ))),
     }
 }
@@ -77,24 +86,87 @@ pub(super) fn admit_operands<D: CudaPayload>(
     Ok(())
 }
 
-/// `source` on `target`'s residency: itself when equal, else its blocks
-/// staged there ([`assemble`]).
-fn staged_to<D: CudaPayload>(
-    engines: &mut Engines<'_>,
-    source: &Mixed<D>,
-    target: &Arc<Residency>,
-) -> Result<Option<Mixed<D>>, Error> {
-    if *source.residency == **target {
-        return Ok(None);
+/// An operand's blocks staged to a target residency: the blocks that
+/// change device moved ([`stage::stage`]), the others read in place.
+pub(super) struct Staging<'a, D: CudaPayload> {
+    source: Source<'a, D>,
+    plan: Plan,
+    staged: stage::Staged<D>,
+    /// Per stored block, the target block of the same coupled sector (a lazy
+    /// adjoint's stored blocks are its parent's); `None` for the identity.
+    map: Option<Box<[usize]>>,
+}
+
+impl<'a, D: CudaPayload> Staging<'a, D> {
+    /// Stages `operand` (laid out as `to`) to `to`'s residency.
+    pub(super) fn new(
+        engines: &mut Engines<'_>,
+        operand: &'a Mixed<D>,
+        to: &Residency,
+    ) -> Result<Self, Error> {
+        let regions = sector_regions(&to.structure, to.nout)?;
+        Self::mapped(engines, operand, &regions, to, None)
     }
-    let regions = sector_regions(&target.structure, target.nout)?;
-    assemble(
-        engines,
-        &Source::mixed(source),
-        &regions,
-        Arc::clone(target),
-    )
-    .map(Some)
+
+    /// Stages `operand`, laid out as `regions`, to `to`'s residency, its
+    /// block `i` read where `to`'s block `map[i]` lives (`i` without `map`).
+    fn mapped(
+        engines: &mut Engines<'_>,
+        operand: &'a Mixed<D>,
+        regions: &[CoupledSectorRegion],
+        to: &Residency,
+        map: Option<Box<[usize]>>,
+    ) -> Result<Self, Error> {
+        let source = Source::mixed(operand);
+        let target = |index: usize| map.as_ref().map_or(index, |map| map[index]);
+        let plan = Plan::new(
+            &source.region,
+            regions.iter().map(|region| region.range().len()).collect(),
+            (0..regions.len())
+                .map(|index| to.region[target(index)].0)
+                .collect(),
+        );
+        let staged = stage::stage(engines, &source, &plan)?;
+        Ok(Self {
+            source,
+            plan,
+            staged,
+            map,
+        })
+    }
+
+    /// The target block of stored block `index`.
+    fn target(&self, index: usize) -> usize {
+        self.map.as_ref().map_or(index, |map| map[index])
+    }
+
+    /// Per stored block, its offset in `to`'s part on `device`.
+    fn at<'t>(
+        &'t self,
+        to: &'t Residency,
+        device: Device,
+    ) -> std::borrow::Cow<'t, [Option<usize>]> {
+        let starts = to.starts(device);
+        match &self.map {
+            None => std::borrow::Cow::Borrowed(starts),
+            Some(map) => map
+                .iter()
+                .map(|&target| starts.get(target).copied().flatten())
+                .collect(),
+        }
+    }
+
+    /// The reads of the Host part of `to`.
+    fn host(&self, to: &Residency) -> Result<Read<'_, [D]>, Error> {
+        let at = self.at(to, Device::Host);
+        stage::host_read(&self.plan, &self.source, &self.staged, &at)
+    }
+
+    /// The reads of the part on CUDA `ordinal` of `to`.
+    fn cuda(&self, to: &Residency, ordinal: usize) -> Result<Read<'_, CudaStorage<D>>, Error> {
+        let at = self.at(to, Device::Cuda(ordinal));
+        stage::cuda_read(&self.plan, &self.source, &self.staged, ordinal, &at)
+    }
 }
 
 /// The global index of the first block on `device`: the region a part's
@@ -107,31 +179,29 @@ pub(super) fn first_block(residency: &Residency, device: Device) -> usize {
         .unwrap_or(0)
 }
 
-/// One part of up to two operands on one residency.
+/// One part of `x` and, staged to `x`'s residency, of a second operand.
 enum Operands<'a, D: CudaPayload> {
-    Host(&'a [D], Option<&'a [D]>),
-    Cuda(&'a CudaStorage<D>, Option<&'a CudaStorage<D>>),
+    Host(&'a [D], Option<Read<'a, [D]>>),
+    Cuda(&'a CudaStorage<D>, Option<Read<'a, CudaStorage<D>>>),
 }
 
-/// The parts of `x` (and of `y`, on `x`'s residency), Host first.
+/// The parts of `x` with the reads of `y` staged to it, Host first.
 fn parts<'a, D: CudaPayload>(
     x: &'a Mixed<D>,
-    y: Option<&'a Mixed<D>>,
-) -> Vec<(Device, Operands<'a, D>)> {
+    y: Option<&'a Staging<'_, D>>,
+) -> Result<Vec<(Device, Operands<'a, D>)>, Error> {
+    let residency = &x.residency;
     let mut parts = Vec::with_capacity(x.devices.len() + 1);
-    if x.residency.part_len(Device::Host) > 0 {
-        parts.push((
-            Device::Host,
-            Operands::Host(&x.host, y.map(|y| y.host.as_slice())),
-        ));
+    if residency.part_len(Device::Host) > 0 {
+        let read = y.map(|y| y.host(residency)).transpose()?;
+        parts.push((Device::Host, Operands::Host(x.host.as_slice(), read)));
     }
-    for (index, storage) in x.devices.iter().enumerate() {
-        parts.push((
-            Device::Cuda(storage.0.device()),
-            Operands::Cuda(storage, y.map(|y| &y.devices[index])),
-        ));
+    for storage in &x.devices {
+        let ordinal = storage.0.device();
+        let read = y.map(|y| y.cuda(residency, ordinal)).transpose()?;
+        parts.push((Device::Cuda(ordinal), Operands::Cuda(storage, read)));
     }
-    parts
+    Ok(parts)
 }
 
 /// One part of a result.
@@ -150,14 +220,14 @@ pub(super) fn collect<D: CudaPayload>(
     outputs: Vec<(Device, PartOut<D>)>,
 ) -> Mixed<D> {
     let mut mixed = Mixed {
-        host: Vec::new(),
+        host: Arc::new(Vec::new()),
         devices: SmallVec::new(),
         residency: Arc::clone(residency),
     };
     for (_, output) in outputs {
         match output {
-            PartOut::Host(data) => mixed.host = data,
-            PartOut::Cuda(storage) => mixed.devices.push(storage),
+            PartOut::Host(data) => mixed.host = Arc::new(data),
+            PartOut::Cuda(storage) => mixed.devices.push(Arc::new(storage)),
         }
     }
     mixed
@@ -217,13 +287,12 @@ fn combine_parts<D: CudaPayload>(
     y: Option<(&Mixed<D>, D)>,
 ) -> Result<Mixed<D>, Error> {
     let outputs = allocate_outputs(engines, x)?;
-    let staged = match y {
-        Some((y, _)) => staged_to(engines, y, &x.residency)?,
+    let staging = match y {
+        Some((y, _)) => Some(Staging::new(engines, y, &x.residency)?),
         None => None,
     };
-    let y_on_x = y.map(|(y, beta)| (staged.as_ref().unwrap_or(y), beta));
-    let beta = y_on_x.map(|(_, beta)| beta);
-    let inputs = with_outputs(parts(x, y_on_x.map(|(y, _)| y)), outputs);
+    let beta = y.map(|(_, beta)| beta);
+    let inputs = with_outputs(parts(x, staging.as_ref())?, outputs);
     let residency = &x.residency;
     let outputs = run_stage(
         engines.stage(),
@@ -231,7 +300,7 @@ fn combine_parts<D: CudaPayload>(
         |label, (operands, output): WithOutput<'_, D>, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
             match operands {
-                Operands::Host(x, y) => host_combine(engine, x, alpha, y.zip(beta))
+                Operands::Host(x, y) => host_combine_read(engine, x, alpha, y.as_ref().zip(beta))
                     .map(PartOut::Host)
                     .map_err(fault),
                 Operands::Cuda(x, y) => {
@@ -240,7 +309,8 @@ fn combine_parts<D: CudaPayload>(
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
                     let mut reads = vec![(CudaOrientedRead::packed(x).map_err(fault)?, alpha)];
                     if let (Some(y), Some(beta)) = (y, beta) {
-                        reads.push((CudaOrientedRead::packed(y).map_err(fault)?, beta));
+                        let read = CudaOrientedRead::runs(y.pieces.clone(), &y.runs());
+                        reads.push((read.map_err(fault)?, beta));
                     }
                     cuda_combine_into(&mut lease, &reads, &mut output).map_err(fault)?;
                     Ok(PartOut::Cuda(output))
@@ -249,6 +319,57 @@ fn combine_parts<D: CudaPayload>(
         },
     )?;
     Ok(collect(residency, outputs))
+}
+
+/// `alpha * x + beta * y` (or `alpha * x`) on a Host part, `y` read from its
+/// pieces: one pass either way, the same expression per element as
+/// [`host_combine`].
+pub(super) fn host_combine_read<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    x: &[D],
+    alpha: D,
+    y: Option<(&Read<'_, [D]>, D)>,
+) -> Result<Vec<D>, Error> {
+    let Some((read, beta)) = y else {
+        return host_combine(engine, x, alpha, None);
+    };
+    if let Some(y) = read.whole(x.len()) {
+        return host_combine(engine, x, alpha, Some((y, beta)));
+    }
+    let pieces: Vec<&[D]> = read
+        .runs()
+        .into_iter()
+        .map(|(piece, from, _, n)| &read.pieces[piece][from..from + n])
+        .collect();
+    let combine = move |x: D, y: D| scale_value(x, alpha) + scale_value(y, beta);
+    Ok(symtn_operations::host_pool::vector_region(
+        engine,
+        x.len(),
+        |exec| symtn_operations::host_vector::zip_pieces_owned(x, &pieces, combine, exec),
+    )??)
+}
+
+/// `destination = alpha * source + beta * destination` on a Host part,
+/// `source` read from its pieces, each run on the part's one token.
+pub(super) fn host_axpby_read_into<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    source: &Read<'_, [D]>,
+    destination: &mut [D],
+    alpha: D,
+    beta: D,
+) -> Result<(), Error> {
+    symtn_operations::host_pool::vector_region(engine, destination.len(), |mut exec| {
+        for (piece, from, at, n) in source.runs() {
+            axpby_slice(
+                &mut destination[at..at + n],
+                &source.pieces[piece][from..from + n],
+                alpha,
+                beta,
+                exec.reborrow(),
+            )?;
+        }
+        Ok::<_, Error>(())
+    })?
 }
 
 /// The elementwise kernels on a Mixed payload: each part computes on its own
@@ -293,14 +414,25 @@ where
         y: Option<(&TensorMap<R, D, Self>, D)>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let operation = if y.is_some() { "axpby" } else { "scale" };
-        let lhs = owned(x, operation)?;
+        let lhs = stored(x)?;
         let rhs = y
-            .map(|(y, beta)| Ok::<_, Error>((owned(y, operation)?, beta)))
+            .map(|(y, beta)| stored(y).map(|y| (y, beta)))
             .transpose()?;
-        let mut operands = vec![lhs];
-        operands.extend(rhs.map(|(rhs, _)| rhs));
+        let mut operands = vec![lhs.0];
+        operands.extend(rhs.map(|((rhs, _), _)| rhs));
         admit_operands(engines, operation, &operands)?;
-        Ok(x.with_mixed(combine_parts(engines, lhs, alpha, rhs)?))
+        match (lhs, rhs) {
+            ((lhs, None), None) => Ok(x.with_mixed(combine_parts(engines, lhs, alpha, None)?)),
+            ((lhs, None), Some(((rhs, None), beta))) => {
+                Ok(x.with_mixed(combine_parts(engines, lhs, alpha, Some((rhs, beta)))?))
+            }
+            (lhs, Some((rhs, beta))) => {
+                Ok(x.with_mixed(oriented_combine(engines, x, lhs, alpha, rhs, beta)?))
+            }
+            ((_, Some(_)), None) => Err(internal_layout_error(
+                "a lazy adjoint is scaled through its parent",
+            )),
+        }
     }
 
     /// The destination keeps its residency; `x`'s blocks on another device
@@ -313,12 +445,17 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Error> {
-        let source = owned(x, "axpby_into")?;
-        admit_operands(
-            engines,
-            "axpby_into",
-            &[source, owned(destination, "axpby_into")?],
-        )?;
+        let (source, lazy) = stored(x)?;
+        let into = owned(destination, "axpby_into")?;
+        // A re-placement shares its unchanged parts with its source, so the
+        // destination is written only when it alone holds every part.
+        if !into.parts_unique() {
+            return Err(Error::DestinationShared);
+        }
+        admit_operands(engines, "axpby_into", &[source, into])?;
+        if lazy.is_some() {
+            return oriented_axpby_into(engines, (source, lazy), destination, alpha, beta);
+        }
         let TypedTensorRepr::Owned(destination_body) = &mut destination.repr else {
             return Err(internal_layout_error("ordinary destination checked above"));
         };
@@ -329,36 +466,38 @@ where
                 "unique dense destination checked above",
             ));
         };
-        let staged = staged_to(engines, source, &destination.residency)?;
-        let source = staged.as_ref().unwrap_or(source);
         let residency = Arc::clone(&destination.residency);
+        let staging = Staging::new(engines, source, &residency)?;
         let mut inputs = Vec::with_capacity(destination.devices.len() + 1);
         if residency.part_len(Device::Host) > 0 {
             inputs.push((
                 Device::Host,
-                IntoPart::Host(source.host.as_slice(), &mut destination.host),
+                IntoPart::Host(
+                    staging.host(&residency)?,
+                    Arc::get_mut(&mut destination.host)
+                        .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
+                ),
             ));
         }
-        for (source, destination) in source.devices.iter().zip(destination.devices.iter_mut()) {
+        for destination in destination.devices.iter_mut() {
+            let destination = Arc::get_mut(destination)
+                .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
+            let ordinal = destination.0.device();
             inputs.push((
-                Device::Cuda(destination.0.device()),
-                IntoPart::Cuda(source, destination),
+                Device::Cuda(ordinal),
+                IntoPart::Cuda(staging.cuda(&residency, ordinal)?, destination),
             ));
         }
         run_stage(engines.stage(), inputs, |label, input, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(&residency, label), error);
             match input {
                 IntoPart::Host(source, destination) => {
-                    let len = source.len();
-                    symtn_operations::host_pool::vector_region(engine, len, |exec| {
-                        axpby_slice(destination, source, alpha, beta, exec)
-                    })
-                    .map_err(|error| fault(error.into()))?
-                    .map_err(fault)
+                    host_axpby_read_into(engine, &source, destination, alpha, beta).map_err(fault)
                 }
                 IntoPart::Cuda(source, destination) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
-                    let read = CudaOrientedRead::packed(source).map_err(fault)?;
+                    let read = CudaOrientedRead::runs(source.pieces.clone(), &source.runs())
+                        .map_err(fault)?;
                     cuda_axpby_read_into(&mut lease, &read, destination, alpha, beta).map_err(fault)
                 }
             }
@@ -369,13 +508,15 @@ where
 
 /// One part of an `axpby_into`: the staged source and the destination part.
 enum IntoPart<'a, D: CudaPayload> {
-    Host(&'a [D], &'a mut Vec<D>),
-    Cuda(&'a CudaStorage<D>, &'a mut CudaStorage<D>),
+    Host(Read<'a, [D]>, &'a mut Vec<D>),
+    Cuda(Read<'a, CudaStorage<D>>, &'a mut CudaStorage<D>),
 }
 
-/// `inner(x, y)` weighted by each block's `dim(c)`, conjugate-linear in `x`:
-/// each part's partial sum in the wide `f64` lane, summed in part order (Host
-/// first, then ascending ordinals).
+/// `inner(x, y)` weighted by each block's `dim(c)`, conjugate-linear in `x`,
+/// `y` staged to `x`'s residency: each part's weighted per-block products in
+/// the wide `f64` lane, summed from zero in global block order whatever part
+/// holds each block ([`sum_in_block_order`]), the grouping of the serial Host
+/// reduction over the whole payload.
 fn weighted_inner<R, D>(
     engines: &mut Engines<'_>,
     x: &TensorMap<R, D, Mixed<D>>,
@@ -390,46 +531,34 @@ where
     let residency = &lhs.residency;
     let regions = sector_regions(&residency.structure, residency.nout)?;
     let provider = x.logical_space().provider();
-    let weighted = regions
+    let weights = regions
         .iter()
-        .zip(&*residency.region)
-        .map(|(region, &(device, offset))| {
-            let dim =
-                <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled())?;
-            Ok((device, (offset, region.range().len(), dim)))
-        })
-        .collect::<Result<Vec<_>, FacadeError<R>>>()?;
-    let blocks_on = |device: Device| -> Vec<(usize, usize, f64)> {
-        weighted
-            .iter()
-            .filter(|(d, _)| *d == device)
-            .map(|&(_, block)| block)
-            .collect()
-    };
-    let staged = staged_to(engines, rhs, residency)?;
-    let rhs = staged.as_ref().unwrap_or(rhs);
-    let inputs = parts(lhs, Some(rhs))
-        .into_iter()
-        .map(|(label, operands)| (label, (operands, blocks_on(label))))
-        .collect();
+        .map(|region| <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled()))
+        .collect::<Result<Vec<f64>, FacadeError<R>>>()?;
+    let staging = Staging::new(engines, rhs, residency)?;
+    let inputs = parts(lhs, Some(&staging))?;
+    let weights = &weights;
     let partials = run_stage(
         engines.stage(),
         inputs,
-        |label, (operands, blocks): (Operands<'_, D>, Vec<(usize, usize, f64)>), engine| {
+        |label, operands: Operands<'_, D>, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
             match operands {
-                Operands::Host(x, Some(y)) => Ok(blocks.iter().fold(
-                    num_complex::Complex64::new(0.0, 0.0),
-                    |total, &(offset, len, weight)| {
-                        let range = offset..offset + len;
-                        total
-                            + super::super::numeric::wide_conj_dot(&x[range.clone()], &y[range])
-                                .widen_complex()
-                                * weight
-                    },
-                )),
+                Operands::Host(x, Some(y)) => {
+                    host_block_inners(engine, x, &y, weights).map_err(fault)
+                }
                 Operands::Cuda(x, Some(y)) => {
-                    cuda_weighted_inner(engine, x, y, &blocks).map_err(fault)
+                    let blocks: Vec<_> = y
+                        .blocks
+                        .iter()
+                        .map(|b| (b.at, b.piece, b.from, b.len, weights[b.block]))
+                        .collect();
+                    let mut values = Vec::with_capacity(blocks.len());
+                    cuda_block_inners(engine, x, &y.pieces, &blocks, |index, value| {
+                        values.push((y.blocks[index].block, value));
+                    })
+                    .map_err(fault)?;
+                    Ok(values)
                 }
                 Operands::Host(_, None) | Operands::Cuda(_, None) => Err(fault(Error::Internal(
                     "inner part without its second operand",
@@ -437,15 +566,79 @@ where
             }
         },
     )?;
-    Ok(partials.into_iter().fold(
-        num_complex::Complex64::new(0.0, 0.0),
-        |total, (_, partial)| total + partial,
+    Ok(sum_in_block_order(
+        partials.into_iter().flat_map(|(_, values)| values),
     ))
 }
 
-/// The reductions on a Mixed payload: each part's weighted partial sum on
-/// its own device, combined on the Host in part order. Like the CUDA norm,
-/// only `p = 2` exists.
+/// The per-block values of every part, summed from zero in ascending
+/// global block order.
+///
+/// Why block order rather than part order: the sum then groups as the
+/// serial Host reduction over the whole payload does (block by block, in
+/// block order), whatever the residency, so moving a block between devices
+/// does not regroup the sum.
+pub(super) fn sum_in_block_order(
+    values: impl IntoIterator<Item = (usize, num_complex::Complex64)>,
+) -> num_complex::Complex64 {
+    let mut values: Vec<_> = values.into_iter().collect();
+    values.sort_by_key(|&(block, _)| block);
+    values.into_iter().fold(
+        num_complex::Complex64::new(0.0, 0.0),
+        |total, (_, value)| total + value,
+    )
+}
+
+/// Per block of a Host part, `weight * <x_b, y_b>` in the wide `f64` lane,
+/// in block order, `y` read from its pieces.
+///
+/// The part is split into the fixed chunks of the engine's team, as the
+/// Host reduction splits a whole payload (`numeric::chunked_region_sum`): a
+/// chunk sums each piece of a block it covers, and a block split across
+/// chunks adds its pieces in chunk order. On a serial engine each block is
+/// one piece, so its value is the serial Host reduction's term for it.
+pub(super) fn host_block_inners<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    x: &[D],
+    y: &Read<'_, [D]>,
+    weights: &[f64],
+) -> Result<Vec<(usize, num_complex::Complex64)>, Error> {
+    let blocks = &y.blocks;
+    let chunks = symtn_operations::host_pool::vector_region(engine, x.len(), |exec| {
+        symtn_operations::host_vector::reduce_chunks(x.len(), exec, |chunk| {
+            let first = blocks.partition_point(|block| block.at + block.len <= chunk.start);
+            let mut values: SmallVec<[(usize, num_complex::Complex64); 4]> = SmallVec::new();
+            for block in &blocks[first..] {
+                if block.at >= chunk.end {
+                    break;
+                }
+                let start = block.at.max(chunk.start);
+                let end = (block.at + block.len).min(chunk.end);
+                if start >= end {
+                    continue;
+                }
+                let from = block.from + (start - block.at);
+                let rhs = &y.pieces[block.piece][from..from + (end - start)];
+                let dot = super::super::numeric::wide_conj_dot(&x[start..end], rhs);
+                values.push((block.block, dot.widen_complex() * weights[block.block]));
+            }
+            values
+        })
+    })??;
+    let mut values: Vec<(usize, num_complex::Complex64)> = Vec::with_capacity(blocks.len());
+    for (block, value) in chunks.into_iter().flatten() {
+        match values.last_mut() {
+            Some(last) if last.0 == block => last.1 += value,
+            _ => values.push((block, value)),
+        }
+    }
+    Ok(values)
+}
+
+/// The reductions on a Mixed payload: each part's weighted per-block
+/// products on its own device (the Host part across the CPU slot's team),
+/// combined on the Host in global block order. Like the CUDA norm, only
+/// `p = 2` exists.
 impl<R, D> ReduceExec<R, D> for Mixed<D>
 where
     R: TypedSectorAdmission,
@@ -480,4 +673,365 @@ where
         admit_operands(engines, "inner", &[lhs, rhs])?;
         weighted_inner(engines, x, lhs, rhs).map(D::from_complex64)
     }
+}
+/// An elementwise operand's stored payload and, for a lazy adjoint, the
+/// adjoint view over it (its parent's payload).
+pub(super) type Stored<'t, R, D> = (&'t Mixed<D>, Option<&'t symtn_tensors::LazyAdjointSpace<R>>);
+
+/// The stored payload of an elementwise operand, owned or a lazy adjoint.
+pub(super) fn stored<R, D: CudaPayload>(
+    t: &TensorMap<R, D, Mixed<D>>,
+) -> Result<Stored<'_, R, D>, Error> {
+    let (body, lazy) = match &t.repr {
+        TypedTensorRepr::Owned(body) => (body, None),
+        TypedTensorRepr::Adjoint(view) => (&view.parent, Some(&view.adjoint)),
+    };
+    match body.data.as_ref() {
+        TypedData::Dense(mixed) => Ok((mixed, lazy)),
+        TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
+    }
+}
+
+/// An operand on a target residency over the logical layout `regions`: its
+/// stored regions (the parent's for a lazy adjoint) and its staging there,
+/// each stored block `c` read where the target's block `c` lives.
+struct LazyOperand<'a, R, D: CudaPayload> {
+    lazy: Option<&'a symtn_tensors::LazyAdjointSpace<R>>,
+    regions: Arc<[CoupledSectorRegion]>,
+    staging: Staging<'a, D>,
+}
+
+impl<'a, R, D: CudaPayload> LazyOperand<'a, R, D> {
+    fn new(
+        engines: &mut Engines<'_>,
+        (mixed, lazy): Stored<'a, R, D>,
+        to: &Residency,
+        to_regions: &[CoupledSectorRegion],
+    ) -> Result<Self, Error> {
+        let regions = match lazy {
+            Some(lazy) => {
+                let parent = lazy.parent().space();
+                sector_regions(parent.structure(), parent.nout())?
+            }
+            None => sector_regions(&to.structure, to.nout)?,
+        };
+        let map = regions
+            .iter()
+            .map(|region| {
+                to_regions
+                    .binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled)
+                    .map_err(|_| internal_layout_error("a stored block has a logical sector"))
+            })
+            .collect::<Result<Box<[usize]>, Error>>()?;
+        let staging = Staging::mapped(engines, mixed, &regions, to, Some(map))?;
+        Ok(Self {
+            lazy,
+            regions,
+            staging,
+        })
+    }
+
+    /// The operand's orientation over its stored layout.
+    fn operand<'s>(
+        &'s self,
+        logical: &'s DynamicFusionMapSpace,
+    ) -> symtn_tensors::FusionOperand<'s> {
+        match self.lazy {
+            Some(lazy) => lazy.operand(),
+            None => symtn_tensors::FusionOperand::direct(logical),
+        }
+    }
+
+    /// Every part's reads of the operand on `to`, Host first.
+    fn reads(&self, to: &Residency) -> Result<Vec<(Device, PartRead<'_, D>)>, Error> {
+        to.part_len
+            .iter()
+            .map(|&(device, _)| {
+                Ok((
+                    device,
+                    match device {
+                        Device::Host => PartRead::Host(self.staging.host(to)?),
+                        Device::Cuda(ordinal) => PartRead::Cuda(self.staging.cuda(to, ordinal)?),
+                    },
+                ))
+            })
+            .collect()
+    }
+}
+
+/// A Host part's read as the oriented kernels' pieces: each buffer with
+/// the stored regions it holds.
+fn host_pieces<'r, D>(
+    read: &'r Read<'_, [D]>,
+    regions: &'r [CoupledSectorRegion],
+) -> Result<Vec<(&'r [D], PartRegions<'r>)>, Error> {
+    read.pieces
+        .iter()
+        .zip(&read.starts)
+        .map(|(&piece, starts)| Ok((piece, PartRegions::new(regions, starts, piece.len())?)))
+        .collect()
+}
+
+/// A device part's read in the operand's logical orientation: an owned
+/// operand by runs, a lazy one through the adjoint lowering of each piece
+/// (its parent blocks there, rebased, and the part's logical blocks they
+/// give), conjugated in the read.
+fn oriented_cuda_read<'r, R, D: CudaPayload>(
+    operand: &LazyOperand<'_, R, D>,
+    read: &'r Read<'_, CudaStorage<D>>,
+    to: &Residency,
+    to_regions: &[CoupledSectorRegion],
+    device: Device,
+) -> Result<CudaOrientedRead<'r, D>, Error> {
+    let sources = read.pieces.iter().copied().collect();
+    let Some(lazy) = operand.lazy else {
+        return CudaOrientedRead::runs(sources, &read.runs());
+    };
+    let map = lazy.block_map();
+    let at = to.starts(device);
+    let mut moves = Vec::new();
+    for (piece, (buffer, starts)) in read.pieces.iter().zip(&read.starts).enumerate() {
+        let parent = PartRegions::new(&operand.regions, starts, buffer.len())?;
+        let mut held = vec![None; to_regions.len()];
+        for (index, start) in starts.iter().enumerate() {
+            if start.is_some() {
+                let logical = operand.staging.target(index);
+                held[logical] = at[logical];
+            }
+        }
+        let adjoint = PartRegions::new(to_regions, &held, to.part_len(device))?;
+        let lowering = cuda_adjoint_lowering(&map, false, parent, adjoint, piece)?;
+        if moves.is_empty() {
+            moves = lowering.copies;
+        } else {
+            moves.extend(lowering.copies);
+        }
+    }
+    Ok(CudaOrientedRead {
+        sources,
+        moves,
+        conj: true,
+    })
+}
+
+/// One part of `alpha * op(x) + beta * op(y)` with a lazy-adjoint operand:
+/// on the Host each operand's pieces, on a device both reads and the
+/// zeroed output.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per part per operation, moved once into its thread"
+)]
+enum OrientedPart<'a, D: CudaPayload> {
+    Host(
+        Vec<(&'a [D], PartRegions<'a>)>,
+        Vec<(&'a [D], PartRegions<'a>)>,
+    ),
+    Cuda(
+        CudaOrientedRead<'a, D>,
+        CudaOrientedRead<'a, D>,
+        CudaStorage<D>,
+    ),
+}
+
+/// `alpha * op(x) + beta * op(y)` with one lazy-adjoint operand, on the
+/// residency of `x` in its logical layout: an owned `x`'s, or a lazy `x`'s
+/// parent's mapped by coupled sector (block `c` of `x` lives with its
+/// parent's block `c`). Each operand is staged to it as a stored payload,
+/// a lazy one's parent blocks moving to where the target's block of the
+/// same sector lives, and each part reads both in their logical
+/// orientation: the Host part through the oriented kernel on its pieces, a
+/// device part through the adjoint lowering of each piece.
+fn oriented_combine<R, D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    x: &TensorMap<R, D, Mixed<D>>,
+    lhs: Stored<'_, R, D>,
+    alpha: D,
+    rhs: Stored<'_, R, D>,
+    beta: D,
+) -> Result<Mixed<D>, Error> {
+    let logical = x.logical_space().space();
+    let to_regions = sector_regions(logical.structure(), logical.nout())?;
+    let to = match lhs.1 {
+        None => Arc::clone(&lhs.0.residency),
+        Some(lazy) => {
+            let parent = lazy.parent().space();
+            let parent_regions = sector_regions(parent.structure(), parent.nout())?;
+            Arc::new(lhs.0.residency.by_sector(
+                &parent_regions,
+                Arc::clone(logical.structure()),
+                logical.nout(),
+                &to_regions,
+            )?)
+        }
+    };
+    // A lazy `x`'s device parts have its parent's ordinals and lengths.
+    let mut outputs = allocate_outputs(engines, lhs.0)?.into_iter();
+    let xs = LazyOperand::new(engines, lhs, &to, &to_regions)?;
+    let ys = LazyOperand::new(engines, rhs, &to, &to_regions)?;
+    let (x_reads, y_reads) = (xs.reads(&to)?, ys.reads(&to)?);
+    let mut inputs = Vec::with_capacity(x_reads.len());
+    for ((device, x_read), (_, y_read)) in x_reads.iter().zip(&y_reads) {
+        let part = match (x_read, y_read) {
+            (PartRead::Host(x_read), PartRead::Host(y_read)) => OrientedPart::Host(
+                host_pieces(x_read, &xs.regions)?,
+                host_pieces(y_read, &ys.regions)?,
+            ),
+            (PartRead::Cuda(x_read), PartRead::Cuda(y_read)) => OrientedPart::Cuda(
+                oriented_cuda_read(&xs, x_read, &to, &to_regions, *device)?,
+                oriented_cuda_read(&ys, y_read, &to, &to_regions, *device)?,
+                outputs
+                    .next()
+                    .ok_or(Error::Internal("one output per device part"))?,
+            ),
+            _ => return Err(internal_layout_error("both operands read on one device")),
+        };
+        inputs.push((*device, part));
+    }
+    let (x_operand, y_operand) = (xs.operand(logical), ys.operand(logical));
+    // The Host part's own layout, built only where a Host part exists.
+    let host_out = || {
+        PartRegions::new(
+            &to_regions,
+            to.starts(Device::Host),
+            to.part_len(Device::Host),
+        )
+    };
+    let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
+        let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
+        match part {
+            OrientedPart::Host(x_pieces, y_pieces) => symtn_tensors::oriented_fusion_add_owned(
+                logical.structure(),
+                host_out().map_err(|error| fault(error.into()))?,
+                x_operand,
+                &x_pieces,
+                y_operand,
+                &y_pieces,
+                alpha,
+                beta,
+            )
+            .map(PartOut::Host)
+            .map_err(|error| fault(error.into())),
+            OrientedPart::Cuda(x_read, y_read, mut output) => {
+                let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                cuda_combine_into(&mut lease, &[(x_read, alpha), (y_read, beta)], &mut output)
+                    .map_err(fault)?;
+                Ok(PartOut::Cuda(output))
+            }
+        }
+    })?;
+    Ok(collect(&to, outputs))
+}
+
+/// One part of `destination = alpha * op(x) + beta * destination` with a
+/// lazy-adjoint `x`.
+enum OrientedInto<'a, D: CudaPayload> {
+    Host(Vec<(&'a [D], PartRegions<'a>)>, &'a mut Vec<D>),
+    Cuda(CudaOrientedRead<'a, D>, &'a mut CudaStorage<D>),
+}
+
+/// `destination = alpha * op(x) + beta * destination` for a lazy-adjoint
+/// `x`: its parent's blocks staged to the destination's residency by
+/// coupled sector, each part reading them in the logical orientation. The
+/// caller admitted both payloads and checked that the destination holds
+/// every part alone.
+fn oriented_axpby_into<R, D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    x: Stored<'_, R, D>,
+    destination: &mut TensorMap<R, D, Mixed<D>>,
+    alpha: D,
+    beta: D,
+) -> Result<(), Error> {
+    let structure = Arc::clone(destination.logical_space().space().structure());
+    let nout = destination.logical_space().space().nout();
+    let to_regions = sector_regions(&structure, nout)?;
+    let TypedTensorRepr::Owned(body) = &mut destination.repr else {
+        return Err(internal_layout_error("ordinary destination checked above"));
+    };
+    let Some(TypedData::Dense(destination)) =
+        Arc::get_mut(body).and_then(|body| Arc::get_mut(&mut body.data))
+    else {
+        return Err(internal_layout_error(
+            "unique dense destination checked above",
+        ));
+    };
+    let to = Arc::clone(&destination.residency);
+    let xs = LazyOperand::new(engines, x, &to, &to_regions)?;
+    let reads = xs.reads(&to)?;
+    let mut parts = destination.devices.iter_mut();
+    let mut host = Some(&mut destination.host);
+    let mut inputs = Vec::with_capacity(reads.len());
+    for (device, read) in &reads {
+        let part = match read {
+            PartRead::Host(read) => OrientedInto::Host(
+                host_pieces(read, &xs.regions)?,
+                host.take()
+                    .and_then(Arc::get_mut)
+                    .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
+            ),
+            PartRead::Cuda(read) => OrientedInto::Cuda(
+                oriented_cuda_read(&xs, read, &to, &to_regions, *device)?,
+                parts
+                    .next()
+                    .and_then(Arc::get_mut)
+                    .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
+            ),
+        };
+        inputs.push((*device, part));
+    }
+    let operand = xs
+        .lazy
+        .ok_or_else(|| internal_layout_error("a lazy operand takes this path"))?
+        .operand();
+    // The Host part's own layout, built only where a Host part exists.
+    let host_out = || {
+        PartRegions::new(
+            &to_regions,
+            to.starts(Device::Host),
+            to.part_len(Device::Host),
+        )
+    };
+    run_stage(engines.stage(), inputs, |label, part, engine| {
+        let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
+        match part {
+            OrientedInto::Host(pieces, destination) => {
+                let host_out = host_out().map_err(|error| fault(error.into()))?;
+                let mut axpby = |exec: symtn_operations::host_pool::Exec<'_>| {
+                    symtn_tensors::oriented_fusion_axpby_into(
+                        exec,
+                        &structure,
+                        host_out,
+                        destination,
+                        operand,
+                        &pieces,
+                        alpha,
+                        beta,
+                    )
+                };
+                // As on a Host payload: only a plain copy takes the team.
+                if alpha.is_one() && beta.is_zero() {
+                    symtn_operations::host_pool::region(
+                        engine,
+                        symtn_operations::host_pool::HostPoolSite::Strided,
+                        axpby,
+                    )
+                    .map_err(|error| fault(error.into()))?
+                    .map_err(|error| fault(error.into()))
+                } else {
+                    axpby(symtn_operations::host_pool::Exec::serial())
+                        .map_err(|error| fault(error.into()))
+                }
+            }
+            OrientedInto::Cuda(read, destination) => {
+                let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
+                cuda_axpby_read_into(&mut lease, &read, destination, alpha, beta).map_err(fault)
+            }
+        }
+    })?;
+    Ok(())
+}
+
+/// A part's reads of one operand.
+enum PartRead<'a, D: CudaPayload> {
+    Host(Read<'a, [D]>),
+    Cuda(Read<'a, CudaStorage<D>>),
 }

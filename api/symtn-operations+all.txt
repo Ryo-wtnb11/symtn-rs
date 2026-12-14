@@ -387,6 +387,7 @@ pub fn symtn_operations::host_vector::map_into<D>(&mut [D], &[D], impl core::ops
 pub fn symtn_operations::host_vector::map_owned<D>(&[D], impl core::ops::function::Fn(D) -> D + core::marker::Send + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
 pub fn symtn_operations::host_vector::reduce_chunks<W>(usize, threadteam::exec::Exec<'_>, impl core::ops::function::Fn(core::ops::range::Range<usize>) -> W + core::marker::Sync) -> core::result::Result<alloc::vec::Vec<W>, symtn_operations::OperationError> where W: core::marker::Send
 pub fn symtn_operations::host_vector::zip_owned<D>(&[D], &[D], impl core::ops::function::Fn(D, D) -> D + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_operations::host_vector::zip_pieces_owned<D>(&[D], &[&[D]], impl core::ops::function::Fn(D, D) -> D + core::marker::Sync, threadteam::exec::Exec<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::marker::Send + core::marker::Sync
 pub mod symtn_operations::kernel_adapter
 #[non_exhaustive] pub struct symtn_operations::kernel_adapter::BakedFusedLayout<'a>
 pub symtn_operations::kernel_adapter::BakedFusedLayout::dims: &'a [usize]

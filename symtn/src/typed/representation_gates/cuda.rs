@@ -1175,6 +1175,7 @@ where
         D::IS_COMPLEX,
         symtn_core::AllRegions,
         symtn_core::AllRegions,
+        0,
     )
     .unwrap();
     // The elementwise kernels read every dtype through the copies.
@@ -1183,6 +1184,7 @@ where
         false,
         symtn_core::AllRegions,
         symtn_core::AllRegions,
+        0,
     )
     .unwrap();
 
@@ -1249,7 +1251,7 @@ where
     let lowered: Vec<_> = regions
         .copies
         .iter()
-        .map(|(source, destination)| (geometry(source), geometry(destination)))
+        .map(|(_, source, destination)| (geometry(source), geometry(destination)))
         .collect();
     assert_eq!(lowered, copies, "strided copies");
 

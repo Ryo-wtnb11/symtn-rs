@@ -478,6 +478,7 @@ pub fn symtn_core::AllRegions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core
 impl core::marker::Copy for symtn_core::AllRegions
 impl symtn_core::RegionSubset for symtn_core::AllRegions
 pub const symtn_core::AllRegions::ALL: bool
+pub fn symtn_core::AllRegions::held_len(&self, usize) -> usize
 pub fn symtn_core::AllRegions::len(&self, usize) -> usize
 pub fn symtn_core::AllRegions::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::AllRegions::locate_region(&self, usize, usize) -> core::option::Option<usize>
@@ -1199,6 +1200,7 @@ impl<'a> symtn_core::PartRegions<'a>
 pub fn symtn_core::PartRegions<'a>::new(&'a [symtn_core::CoupledSectorRegion], &'a [core::option::Option<usize>], usize) -> core::result::Result<Self, symtn_core::CoreError>
 impl symtn_core::RegionSubset for symtn_core::PartRegions<'_>
 pub const symtn_core::PartRegions<'_>::ALL: bool
+pub fn symtn_core::PartRegions<'_>::held_len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::PartRegions<'_>::locate_region(&self, usize, usize) -> core::option::Option<usize>
@@ -1399,16 +1401,19 @@ impl<T> symtn_core::HostWritableStorage<T> for alloc::vec::Vec<T>
 pub fn alloc::vec::Vec<T>::as_mut_slice(&mut self) -> &mut [T]
 pub trait symtn_core::RegionSubset: symtn_core::block_structure::region_subset::sealed::Sealed + core::marker::Copy + core::marker::Send + core::marker::Sync
 pub const symtn_core::RegionSubset::ALL: bool
+pub fn symtn_core::RegionSubset::held_len(&self, usize) -> usize
 pub fn symtn_core::RegionSubset::len(&self, usize) -> usize
 pub fn symtn_core::RegionSubset::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::RegionSubset::locate_region(&self, usize, usize) -> core::option::Option<usize>
 impl symtn_core::RegionSubset for symtn_core::AllRegions
 pub const symtn_core::AllRegions::ALL: bool
+pub fn symtn_core::AllRegions::held_len(&self, usize) -> usize
 pub fn symtn_core::AllRegions::len(&self, usize) -> usize
 pub fn symtn_core::AllRegions::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::AllRegions::locate_region(&self, usize, usize) -> core::option::Option<usize>
 impl symtn_core::RegionSubset for symtn_core::PartRegions<'_>
 pub const symtn_core::PartRegions<'_>::ALL: bool
+pub fn symtn_core::PartRegions<'_>::held_len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::PartRegions<'_>::locate_region(&self, usize, usize) -> core::option::Option<usize>
