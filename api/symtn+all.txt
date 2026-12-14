@@ -357,6 +357,10 @@ pub symtn::typed::Error::BatchSignatureMismatch::field: symtn::typed::SignatureF
 pub symtn::typed::Error::BatchSignatureMismatch::member: core::option::Option<usize>
 pub symtn::typed::Error::Core(alloc::boxed::Box<symtn_core::error::CoreError>)
 pub symtn::typed::Error::DestinationShared
+pub symtn::typed::Error::DeviceMemory
+pub symtn::typed::Error::DeviceMemory::available: usize
+pub symtn::typed::Error::DeviceMemory::device: symtn_core::storage::Device
+pub symtn::typed::Error::DeviceMemory::needed: usize
 pub symtn::typed::Error::FusionAlgebra(alloc::boxed::Box<symtn_sectors::algebra::FusionAlgebraError>)
 pub symtn::typed::Error::Internal(&'static str)
 pub symtn::typed::Error::InvalidArgument(alloc::string::String)

@@ -32,6 +32,7 @@ mod orchestrate;
 mod partition_tests;
 mod stage;
 mod twist;
+use super::cuda_transfer::admit_device_bytes;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
 use stage::{copy_runs, push_run, Part, Piece, Plan, Source};
@@ -390,18 +391,53 @@ fn assemble<D: CudaPayload>(
         regions.iter().map(|region| region.range().len()).collect(),
         target.devices().collect(),
     );
+    // Same blocks at the same offsets: no block arrives on or leaves this
+    // device, so the plan moves nothing for it and the part is shared.
+    let unchanged = |device: Device| {
+        source
+            .mixed
+            .filter(|mixed| mixed.residency.starts(device) == target.starts(device))
+    };
+
+    // Capacity, before any allocation: every CUDA device a block is read
+    // from or placed on, ascending, so the error names the smallest one
+    // that cannot hold its share.
+    let mut ordinals: SmallVec<[usize; 2]> = source
+        .parts
+        .iter()
+        .map(|&(device, _)| device)
+        .chain(target.part_len.iter().map(|&(device, _)| device))
+        .filter_map(|device| match device {
+            Device::Cuda(ordinal) => Some(ordinal),
+            Device::Host => None,
+        })
+        .collect();
+    ordinals.sort_unstable();
+    ordinals.dedup();
+    for ordinal in ordinals {
+        let device = Device::Cuda(ordinal);
+        let stored = match source.part(device) {
+            Ok(Part::Cuda(storage)) => storage.len(),
+            _ => 0,
+        };
+        let part = if unchanged(device).is_some() {
+            0
+        } else {
+            target.part_len(device)
+        };
+        let elements = plan.cuda_elements(ordinal, stored, part);
+        let engine = owning_engine::<D>(engines, ordinal, None)?;
+        let lease = crate::runtime::cuda_call(engine)?;
+        admit_device_bytes::<D>(&lease, elements)?;
+    }
+
     let mut staged = stage::stage(engines, source, &plan)?;
 
     let mut host = Arc::new(Vec::new());
     let mut devices = SmallVec::new();
     for &(device, len) in &target.part_len {
         let at = target.starts(device);
-        // Same blocks at the same offsets: no block arrives on or leaves
-        // this device, so the plan moved nothing for it.
-        let unchanged = source
-            .mixed
-            .filter(|mixed| mixed.residency.starts(device) == at);
-        match (device, unchanged) {
+        match (device, unchanged(device)) {
             (Device::Host, Some(mixed)) => {
                 host = Arc::clone(&mixed.host);
             }
@@ -535,6 +571,11 @@ fn no_mixed_stack() -> Error {
 /// | `Mixed<D>`        | `CpuEngine`   | `Vec<D>`          | one download per device part, assembled in canonical layout |
 /// | `Mixed<D>`        | `CudaEngine`  | `CudaStorage<D>`  | one upload of the Host part, device copies of the engine's part; a part on another device is [`Error::PlacementMismatch`] |
 ///
+/// Before any allocation, each CUDA device's peak bytes (a new part with the
+/// upload of its arriving blocks, or the gather of its leaving blocks; a
+/// shared part costs nothing) must fit what it has available, else
+/// [`Error::DeviceMemory`] names the smallest such ordinal; a rule that
+/// overfills a device is never adjusted.
 /// A compact diagonal is placed dense. A device part must belong to the
 /// engine of its ordinal (`PlacementMismatch` otherwise), checked before any
 /// transfer; a rule that names an ordinal the [`HeteroEngine`] holds no
@@ -704,6 +745,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
             };
             let device_parts: Vec<_> = mixed.devices.iter().map(|storage| &storage.0).collect();
             ensure_cuda_owns(&lease, "place", &device_parts)?;
+            admit_device_bytes::<D>(&lease, TensorStorage::len(mixed) + mixed.host.len())?;
             let residency = &mixed.residency;
             let regions = sector_regions(&residency.structure, residency.nout)?;
             let (mut host_runs, mut device_runs) = (Vec::new(), Vec::new());

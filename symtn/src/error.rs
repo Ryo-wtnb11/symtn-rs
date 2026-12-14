@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use symtn_core::{CoreError, FusionAlgebraError};
+use symtn_core::{CoreError, Device, FusionAlgebraError};
 use symtn_matrixalgebra::TruncationError;
 use symtn_tensors::OperationError;
 
@@ -106,6 +106,18 @@ pub enum Error {
         /// The observed payload bytes.
         required: usize,
     },
+    /// `place` would allocate more on `device` than it has available, so it
+    /// allocated and transferred nothing. `available` is the device's total
+    /// memory less a headroom of `max(512 MiB, total / 10)` less the bytes
+    /// the engine's runtime already holds; other processes are not seen.
+    DeviceMemory {
+        /// The device that cannot hold its part.
+        device: Device,
+        /// The bytes the placement allocates on `device`.
+        needed: usize,
+        /// The bytes still available there.
+        available: usize,
+    },
 }
 
 /// The explicit remedy an [`Error::Unsupported`] names. Its `Display` is the
@@ -171,6 +183,14 @@ impl fmt::Display for Error {
             Self::WorkspaceLimitExceeded { limit, required } => write!(
                 f,
                 "observed {required} payload bytes, the workspace ceiling is {limit}"
+            ),
+            Self::DeviceMemory {
+                device,
+                needed,
+                available,
+            } => write!(
+                f,
+                "placing needs {needed} bytes on {device:?}, {available} are available"
             ),
         }
     }

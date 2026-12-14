@@ -233,3 +233,40 @@ fn typed_cuda_c64_roundtrip_is_bit_exact_across_providers() {
         .unwrap(),
     );
 }
+
+/// A placement larger than the whole device is refused with the exact bytes
+/// it needs, before any allocation or transfer. The compact diagonal keeps
+/// only `dim` values on the Host; densified it is `dim² · 8` bytes, above
+/// any device's memory.
+#[test]
+#[ignore = "requires a CUDA device"]
+fn oversized_place_refused() {
+    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+    use symtn::typed::{Error, SectorSpectrum};
+
+    let cpu = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let runtime = Runtime::new();
+    let dim = 200_000;
+    let charge = U1Irrep::new(0).unwrap();
+    let leg = GradedSpace::try_new(Arc::new(U1FusionRule), [(charge, dim)]).unwrap();
+    let spectrum = SectorSpectrum {
+        sector: charge,
+        values: vec![1.0_f64; dim],
+    };
+    let huge = TensorMap::diagonal(cpu, &runtime, &leg, [spectrum]).unwrap();
+
+    reset_cuda_transfer_stats();
+    let Err(Error::DeviceMemory {
+        device,
+        needed,
+        available,
+    }) = huge.place(cuda)
+    else {
+        panic!("an oversized placement must be DeviceMemory");
+    };
+    assert_eq!(device, Device::Cuda(0));
+    assert_eq!(needed, dim * dim * std::mem::size_of::<f64>());
+    assert!(available < needed);
+    assert_eq!(cuda_transfer_stats(), Default::default());
+}

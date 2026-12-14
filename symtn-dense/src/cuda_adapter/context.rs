@@ -384,6 +384,22 @@ impl<'e> CudaDenseContext<'e> {
         self.device.ordinal
     }
 
+    /// Bytes symtn may still allocate on this engine's device: its total
+    /// memory less a headroom of `max(512 MiB, total / 10)` less the bytes
+    /// this engine's runtime already holds. Other processes on the device
+    /// are not seen.
+    #[doc(hidden)]
+    pub fn available_bytes(&self) -> usize {
+        // Why not a public tenferro API: tenferro 0.13 exposes this runtime's
+        // live bytes only through the doc-hidden `CudaRuntime::stats()`, and
+        // device-wide free memory (`cuMemGetInfo`) not at all. Replace both
+        // once tenferro exposes a public memory query.
+        crate::cuda_memory::available_device_bytes(
+            self.runtime.device_info().total_memory_bytes(),
+            self.runtime.stats().live_bytes,
+        )
+    }
+
     /// Runs the smallest real operation against each backend library this
     /// context can reach, so their one-time initialization is paid here
     /// rather than by the first user operation.
