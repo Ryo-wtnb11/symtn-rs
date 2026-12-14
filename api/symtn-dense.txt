@@ -203,6 +203,124 @@ pub fn symtn_dense::lanes::Work::run(&self, usize, &mut Self::Job, &mut Self::La
 pub fn symtn_dense::lanes::run_native<W: symtn_dense::lanes::Work, A: symtn_dense::lanes::Assignment<W>>(tcontract_exec::exec::Exec<'_>, &W, A, &mut [<W as symtn_dense::lanes::Work>::Job], &mut [<W as symtn_dense::lanes::Work>::Lane]) -> core::result::Result<symtn_dense::lanes::Outcome<<W as symtn_dense::lanes::Work>::Error>, symtn_dense::lanes::Refusal<threadteam::error::Error>>
 pub fn symtn_dense::lanes::split_leaves(usize, usize, usize, &impl core::ops::function::Fn(usize) -> u64, &mut impl core::ops::function::FnMut(core::ops::range::Range<usize>, usize))
 pub type symtn_dense::lanes::Outcome<E> = core::result::Result<(), (usize, E)>
+pub mod symtn_dense::machine_profile
+#[non_exhaustive] pub enum symtn_dense::machine_profile::MachineProfileStatus
+pub symtn_dense::machine_profile::MachineProfileStatus::BuiltIn
+pub symtn_dense::machine_profile::MachineProfileStatus::Ignored
+pub symtn_dense::machine_profile::MachineProfileStatus::Ignored::reason: alloc::string::String
+pub symtn_dense::machine_profile::MachineProfileStatus::Online
+pub symtn_dense::machine_profile::MachineProfileStatus::Profile
+pub symtn_dense::machine_profile::MachineProfileStatus::Profile::path: std::path::PathBuf
+impl core::clone::Clone for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::clone(&self) -> symtn_dense::machine_profile::MachineProfileStatus
+impl core::cmp::Eq for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::eq(&self, &symtn_dense::machine_profile::MachineProfileStatus) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::MachineProfileStatus
+#[non_exhaustive] pub enum symtn_dense::machine_profile::MachineProfileTable
+pub symtn_dense::machine_profile::MachineProfileTable::Movement
+pub symtn_dense::machine_profile::MachineProfileTable::SmallFactor
+pub symtn_dense::machine_profile::MachineProfileTable::SmallFactor::dtype: symtn_dense::DenseDType
+pub symtn_dense::machine_profile::MachineProfileTable::SmallFactor::op: symtn_dense::machine_profile::SmallFactorOp
+impl core::clone::Clone for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::clone(&self) -> symtn_dense::machine_profile::MachineProfileTable
+impl core::clone::TrivialClone for symtn_dense::machine_profile::MachineProfileTable
+impl core::cmp::Eq for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::eq(&self, &symtn_dense::machine_profile::MachineProfileTable) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::machine_profile::MachineProfileTable
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::MachineProfileTable
+#[non_exhaustive] pub enum symtn_dense::machine_profile::SmallFactorOp
+pub symtn_dense::machine_profile::SmallFactorOp::Eigh
+pub symtn_dense::machine_profile::SmallFactorOp::Qr
+pub symtn_dense::machine_profile::SmallFactorOp::Svd
+impl core::clone::Clone for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::clone(&self) -> symtn_dense::machine_profile::SmallFactorOp
+impl core::clone::TrivialClone for symtn_dense::machine_profile::SmallFactorOp
+impl core::cmp::Eq for symtn_dense::machine_profile::SmallFactorOp
+impl core::cmp::PartialEq for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::eq(&self, &symtn_dense::machine_profile::SmallFactorOp) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::machine_profile::SmallFactorOp
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::SmallFactorOp
+pub struct symtn_dense::machine_profile::Entry
+pub symtn_dense::machine_profile::Entry::key: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+pub symtn_dense::machine_profile::Entry::model: u32
+pub symtn_dense::machine_profile::Entry::table: alloc::string::String
+pub symtn_dense::machine_profile::Entry::values: alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+impl symtn_dense::machine_profile::Entry
+pub fn symtn_dense::machine_profile::Entry::value(&self, &str) -> core::option::Option<&str>
+impl core::clone::Clone for symtn_dense::machine_profile::Entry
+pub fn symtn_dense::machine_profile::Entry::clone(&self) -> symtn_dense::machine_profile::Entry
+impl core::cmp::PartialEq for symtn_dense::machine_profile::Entry
+pub fn symtn_dense::machine_profile::Entry::eq(&self, &symtn_dense::machine_profile::Entry) -> bool
+impl core::default::Default for symtn_dense::machine_profile::Entry
+pub fn symtn_dense::machine_profile::Entry::default() -> symtn_dense::machine_profile::Entry
+impl core::fmt::Debug for symtn_dense::machine_profile::Entry
+pub fn symtn_dense::machine_profile::Entry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::Entry
+pub struct symtn_dense::machine_profile::MachineProfile
+impl symtn_dense::machine_profile::MachineProfile
+pub fn symtn_dense::machine_profile::MachineProfile::entries(&self) -> impl core::iter::traits::iterator::Iterator<Item = &symtn_dense::machine_profile::Entry>
+pub fn symtn_dense::machine_profile::MachineProfile::find(&self, &str, u32, &[(&str, alloc::string::String)]) -> core::result::Result<&symtn_dense::machine_profile::Entry, core::option::Option<alloc::string::String>>
+pub fn symtn_dense::machine_profile::MachineProfile::insert(&mut self, symtn_dense::machine_profile::Entry)
+pub fn symtn_dense::machine_profile::MachineProfile::parse(impl core::convert::Into<std::path::PathBuf>, &str) -> Self
+pub fn symtn_dense::machine_profile::MachineProfile::process() -> &'static Self
+pub fn symtn_dense::machine_profile::MachineProfile::read(&std::path::Path) -> Self
+pub fn symtn_dense::machine_profile::MachineProfile::render(&self) -> alloc::string::String
+pub fn symtn_dense::machine_profile::MachineProfile::write(&self, &std::path::Path) -> core::io::error::Result<()>
+impl core::clone::Clone for symtn_dense::machine_profile::MachineProfile
+pub fn symtn_dense::machine_profile::MachineProfile::clone(&self) -> symtn_dense::machine_profile::MachineProfile
+impl core::default::Default for symtn_dense::machine_profile::MachineProfile
+pub fn symtn_dense::machine_profile::MachineProfile::default() -> symtn_dense::machine_profile::MachineProfile
+impl core::fmt::Debug for symtn_dense::machine_profile::MachineProfile
+pub fn symtn_dense::machine_profile::MachineProfile::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_dense::machine_profile::MovementEntry
+pub symtn_dense::machine_profile::MovementEntry::a: [f64; 2]
+pub symtn_dense::machine_profile::MovementEntry::bandwidth: alloc::vec::Vec<f64>
+pub symtn_dense::machine_profile::MovementEntry::bandwidth_bytes: f64
+pub symtn_dense::machine_profile::MovementEntry::element: [[f64; 3]; 2]
+pub symtn_dense::machine_profile::MovementEntry::item_dispatch: alloc::vec::Vec<f64>
+pub symtn_dense::machine_profile::MovementEntry::plan_dispatch: alloc::vec::Vec<f64>
+pub symtn_dense::machine_profile::MovementEntry::run: [[f64; 3]; 2]
+impl symtn_dense::machine_profile::MovementEntry
+pub fn symtn_dense::machine_profile::MovementEntry::values(&self) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
+impl core::clone::Clone for symtn_dense::machine_profile::MovementEntry
+pub fn symtn_dense::machine_profile::MovementEntry::clone(&self) -> symtn_dense::machine_profile::MovementEntry
+impl core::cmp::PartialEq for symtn_dense::machine_profile::MovementEntry
+pub fn symtn_dense::machine_profile::MovementEntry::eq(&self, &symtn_dense::machine_profile::MovementEntry) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::MovementEntry
+pub fn symtn_dense::machine_profile::MovementEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::MovementEntry
+pub const symtn_dense::machine_profile::DTYPES: [&str; 4]
+pub const symtn_dense::machine_profile::MAX_CTAS_PER_SM: usize
+pub const symtn_dense::machine_profile::MAX_ENTRIES: usize
+pub const symtn_dense::machine_profile::MOVEMENT_MODEL: u32
+pub const symtn_dense::machine_profile::MOVEMENT_TABLE: &str
+pub const symtn_dense::machine_profile::PROFILE_VAR: &str
+pub const symtn_dense::machine_profile::SLOT_DTYPES: [symtn_dense::DenseDType; 4]
+pub const symtn_dense::machine_profile::SMALL_FACTOR_MODELS: [u32; 3]
+pub const symtn_dense::machine_profile::SMALL_FACTOR_TABLES: [&str; 3]
+pub fn symtn_dense::machine_profile::cpu_key(usize) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+pub fn symtn_dense::machine_profile::gpu_key(&str, (u32, u32), usize, usize, i32) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+pub fn symtn_dense::machine_profile::machine_profile_status(&mut dyn tenferro_tensor::backend::Engine) -> alloc::vec::Vec<(symtn_dense::machine_profile::MachineProfileTable, symtn_dense::machine_profile::MachineProfileStatus)>
+pub fn symtn_dense::machine_profile::movement_entry(&symtn_dense::machine_profile::MachineProfile, usize) -> (symtn_dense::machine_profile::MachineProfileStatus, core::option::Option<symtn_dense::machine_profile::MovementEntry>)
+pub fn symtn_dense::machine_profile::movement_modeled(&tenferro_cpu::engine::CpuEngine) -> bool
+pub fn symtn_dense::machine_profile::op_index(symtn_dense::CudaSmallFactorOp) -> usize
+pub fn symtn_dense::machine_profile::profile_path(impl core::ops::function::Fn(&str) -> core::option::Option<std::ffi::os_str::OsString>) -> core::option::Option<std::path::PathBuf>
+pub fn symtn_dense::machine_profile::small_factor_tables(&symtn_dense::machine_profile::MachineProfile, &[(&str, alloc::string::String)]) -> symtn_dense::machine_profile::SmallFactorTables
+pub fn symtn_dense::machine_profile::small_factor_value(&symtn_dense::cost::CudaSmallFactorCosts) -> alloc::string::String
+pub fn symtn_dense::machine_profile::with_profile<R>(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnOnce(&symtn_dense::machine_profile::MachineProfile) -> R) -> R
+pub type symtn_dense::machine_profile::SmallFactorTables = [[(symtn_dense::machine_profile::MachineProfileStatus, core::option::Option<symtn_dense::cost::CudaSmallFactorCosts>); 4]; 3]
 pub enum symtn_dense::CudaGemmTableError
 pub symtn_dense::CudaGemmTableError::Overflow
 pub symtn_dense::CudaGemmTableError::TooLarge
@@ -493,6 +611,40 @@ impl core::hash::Hash for symtn_dense::FactorPlacement
 pub fn symtn_dense::FactorPlacement::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for symtn_dense::FactorPlacement
 impl core::marker::StructuralPartialEq for symtn_dense::FactorPlacement
+#[non_exhaustive] pub enum symtn_dense::MachineProfileStatus
+pub symtn_dense::MachineProfileStatus::BuiltIn
+pub symtn_dense::MachineProfileStatus::Ignored
+pub symtn_dense::MachineProfileStatus::Ignored::reason: alloc::string::String
+pub symtn_dense::MachineProfileStatus::Online
+pub symtn_dense::MachineProfileStatus::Profile
+pub symtn_dense::MachineProfileStatus::Profile::path: std::path::PathBuf
+impl core::clone::Clone for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::clone(&self) -> symtn_dense::machine_profile::MachineProfileStatus
+impl core::cmp::Eq for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::eq(&self, &symtn_dense::machine_profile::MachineProfileStatus) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::MachineProfileStatus
+pub fn symtn_dense::machine_profile::MachineProfileStatus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::MachineProfileStatus
+#[non_exhaustive] pub enum symtn_dense::MachineProfileTable
+pub symtn_dense::MachineProfileTable::Movement
+pub symtn_dense::MachineProfileTable::SmallFactor
+pub symtn_dense::MachineProfileTable::SmallFactor::dtype: symtn_dense::DenseDType
+pub symtn_dense::MachineProfileTable::SmallFactor::op: symtn_dense::machine_profile::SmallFactorOp
+impl core::clone::Clone for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::clone(&self) -> symtn_dense::machine_profile::MachineProfileTable
+impl core::clone::TrivialClone for symtn_dense::machine_profile::MachineProfileTable
+impl core::cmp::Eq for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::eq(&self, &symtn_dense::machine_profile::MachineProfileTable) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for symtn_dense::machine_profile::MachineProfileTable
+pub fn symtn_dense::machine_profile::MachineProfileTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::machine_profile::MachineProfileTable
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::MachineProfileTable
 pub enum symtn_dense::MatrixOp
 pub symtn_dense::MatrixOp::Adjoint
 pub symtn_dense::MatrixOp::Identity
@@ -511,6 +663,20 @@ impl core::hash::Hash for symtn_dense::MatrixOp
 pub fn symtn_dense::MatrixOp::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for symtn_dense::MatrixOp
 impl core::marker::StructuralPartialEq for symtn_dense::MatrixOp
+#[non_exhaustive] pub enum symtn_dense::SmallFactorOp
+pub symtn_dense::SmallFactorOp::Eigh
+pub symtn_dense::SmallFactorOp::Qr
+pub symtn_dense::SmallFactorOp::Svd
+impl core::clone::Clone for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::clone(&self) -> symtn_dense::machine_profile::SmallFactorOp
+impl core::clone::TrivialClone for symtn_dense::machine_profile::SmallFactorOp
+impl core::cmp::Eq for symtn_dense::machine_profile::SmallFactorOp
+impl core::cmp::PartialEq for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::eq(&self, &symtn_dense::machine_profile::SmallFactorOp) -> bool
+impl core::fmt::Debug for symtn_dense::machine_profile::SmallFactorOp
+pub fn symtn_dense::machine_profile::SmallFactorOp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_dense::machine_profile::SmallFactorOp
+impl core::marker::StructuralPartialEq for symtn_dense::machine_profile::SmallFactorOp
 pub struct symtn_dense::CudaGemmBounds
 pub symtn_dense::CudaGemmBounds::dst: usize
 pub symtn_dense::CudaGemmBounds::lhs: usize
@@ -801,6 +967,7 @@ pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usi
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::grouped_coefficient([u64; 2], u32) -> core::option::Option<u64>
+pub fn symtn_dense::machine_profile_status(&mut dyn tenferro_tensor::backend::Engine) -> alloc::vec::Vec<(symtn_dense::machine_profile::MachineProfileTable, symtn_dense::machine_profile::MachineProfileStatus)>
 pub fn symtn_dense::strided_batch_runs(&[symtn_dense::DenseGemmBatchJob]) -> alloc::vec::Vec<usize>
 pub fn symtn_dense::strided_batch_runs_into(&[symtn_dense::DenseGemmBatchJob], &mut alloc::vec::Vec<usize>)
 pub type symtn_dense::DenseLinalgScopeBody<'a> = (dyn core::ops::function::FnMut(&mut dyn symtn_dense::DenseExecutor, &mut dyn tenferro_tensor::backend::Engine) -> core::result::Result<(), symtn_dense::DenseError> + core::marker::Send + 'a)

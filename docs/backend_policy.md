@@ -722,6 +722,9 @@ extension store and fetched once per operation, before preparing all its
 movement decisions. Reference entry creation and completed online updates
 receive fresh process-wide generations, so a workspace cannot reuse widths
 from a different engine entry or an evicted entry's replacement.
+A matching entry of the machine profile (below) replaces the online
+measurement: a new entry takes the stored constants, calibrated, and no
+region measures them. Online measurement remains the fallback.
 Online measurement runs to completion: fixed sample counts, no deadline, and
 no row filled from another row. It measures, in order:
 
@@ -939,6 +942,27 @@ and both lie above a null floor of `ε·‖A‖_F`, whose columns are completed
 orthonormally), the singular values ranked descending and the Host gauge
 applied in the kernel, `u`, `vh` and the diagonal of `s` written in place,
 one status word per block; the other blocks keep tenferro's device SVD.
+Each payload's prices come from the device's machine-profile entry when one
+matches, else from the built-in A100 table.
+
+The machine profile is one text file of per-machine constants:
+`$SYMTN_MACHINE_PROFILE` (the value `off` disables it), else
+`$XDG_CONFIG_HOME/symtn/machine-profile`, else
+`~/.config/symtn/machine-profile`. It is parsed once per process and holds
+at most 64 entries, each a table's constants for one identity and model
+version: a GPU's name, compute capability, SM count, shared memory per SM
+and driver version (tenferro exposes no cuSOLVER version), or a host's
+kernel class, CPU brand (Linux with a cpuinfo `model name`, so not most ARM
+Linux systems), logical CPU count and thread budget; thread pinning is not
+part of it and only affects how well the widths are priced.
+Each engine resolves its entries once into its extension store. An entry
+that does not match or does not parse is ignored, never an error, since
+these tables change only speed and rounding;
+`symtn::expert::machine_profile_status` names each table's source and why
+an entry was ignored; it reports the movement table only for an engine the
+movement model prices (more than one thread, `Auto`, not broken). A
+small-factor entry's CTAs per SM must lie in 1..=8. Tests in this repository run with the profile off
+(`.cargo/config.toml`).
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only
 tenferro's own kernels) and loaded once per engine into tenferro's

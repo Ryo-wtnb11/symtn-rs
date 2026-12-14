@@ -76,6 +76,7 @@ pub use hermitian::{cuda_hermitian_regions, cuda_hermitian_regions_batched};
 pub use move_kernel::{cuda_move_launch, CudaMoveOperands, CudaMoveSecond, CudaMoveTable};
 #[cfg(any(test, feature = "testing"))]
 pub use small_factor::set_cuda_small_factor_costs;
+pub(crate) use small_factor::small_factor_profile_status;
 pub use small_factor::{
     cuda_small_eigh_launch, cuda_small_factor_costs, cuda_small_factor_device,
     cuda_small_factor_statuses, cuda_small_qr_launch, cuda_small_svd_launch, CudaSmallFactorTable,

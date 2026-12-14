@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use symtn_dense::cost::{single, CostModel, Grant, Place};
 use symtn_dense::lanes;
+use symtn_dense::machine_profile;
 use tenferro_cpu::threadteam::HostClass;
 
 mod calibrate;
@@ -15,11 +16,11 @@ mod cost_decisions;
 #[cfg(test)]
 mod tests;
 
-use calibrate::calibrate;
 #[cfg(test)]
 pub(super) use calibrate::install_test_constants;
 #[cfg(any(test, feature = "testing"))]
 pub use calibrate::settle_movement_calibration;
+use calibrate::{calibrate, row};
 
 const ONLINE_WORKING_SETS: [usize; 3] = [64 << 10, 1 << 20, 4 << 20];
 const BUFFER_ELEMENTS: usize = ONLINE_WORKING_SETS[2] / std::mem::size_of::<f64>();
@@ -75,6 +76,8 @@ struct Row {
     e: Curve<12>,
 }
 
+// A change to these rows, to `calibrate::ROW_WORKING_SETS` or to the fixtures
+// bumps `machine_profile::MOVEMENT_MODEL`, which invalidates stored entries.
 // AMD EPYC 9V45, 2026-11-25, CI run 45550821471 (reused owned f64 replay).
 // Rows come from that run's measured curves; its fit-acceptance flag was false.
 // These fallback seeds do not establish validated phase predictions.
@@ -182,6 +185,28 @@ impl MovementConstants {
             reserved_entries: 0,
             attempts: 0,
         }
+    }
+
+    /// A machine-profile entry in place of an online calibration: the
+    /// constants are calibrated, so no region measures them.
+    fn load(&mut self, entry: machine_profile::MovementEntry) {
+        for inner in 0..2 {
+            let row = row(
+                inner,
+                entry.a[inner],
+                entry.run[inner],
+                entry.element[inner],
+            );
+            self.rows[inner] = row;
+            self.rows[inner + 2] = row;
+        }
+        self.memory_knees = core::array::from_fn(|c| self.rows[c].e.memory_knee());
+        self.bandwidth = entry.bandwidth;
+        self.bandwidth_bytes = entry.bandwidth_bytes;
+        self.item_dispatch = entry.item_dispatch;
+        self.plan_dispatch = entry.plan_dispatch;
+        self.calibrated = true;
+        self.generation = next_generation();
     }
 
     fn row(&self, class: usize) -> Row {
@@ -457,15 +482,12 @@ fn region_with<R>(
     op: impl FnOnce(Entry<'_>) -> Result<R, OperationError>,
 ) -> Result<R, OperationError> {
     let modeled = tenferro_cpu::with_cpu_engine(engine, |cpu| {
-        (!cpu.is_broken()
-            && cpu.num_threads() > 1
-            && cpu.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto)
-            .then(|| {
-                (
-                    cpu.num_threads(),
-                    cpu.has_team().then(|| Place::engine(cpu)),
-                )
-            })
+        machine_profile::movement_modeled(cpu).then(|| {
+            (
+                cpu.num_threads(),
+                cpu.has_team().then(|| Place::engine(cpu)),
+            )
+        })
     })
     .flatten();
     let Some((budget, view)) = modeled else {
@@ -478,6 +500,11 @@ fn region_with<R>(
     if retained.is_none() {
         let mut candidate = Constants::reference(HostClass::detect());
         candidate.reserved_entries = budget + 1;
+        if let Some(entry) = machine_profile::with_profile(engine, |profile| {
+            machine_profile::movement_entry(profile, budget).1
+        }) {
+            candidate.load(entry);
+        }
         symtn_dense::engine_slot::checkin(engine, candidate, Constants::retained_bytes);
         retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     }

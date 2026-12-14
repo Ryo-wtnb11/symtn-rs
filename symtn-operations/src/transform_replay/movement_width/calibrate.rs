@@ -119,8 +119,7 @@ fn measure_row(
     let high = measure(16, 1)?;
     let mut one = [0.0; 3];
     let mut slope = [0.0; 3];
-    let working_sets = [ONLINE_WORKING_SETS, [1024, 8192, 65536]][inner];
-    for (i, w) in working_sets.into_iter().enumerate() {
+    for (i, w) in ROW_WORKING_SETS[inner].into_iter().enumerate() {
         let n = w / (2 * std::mem::size_of::<f64>());
         one[i] = measure(n, 1)?;
         let many_runs = (n / 2).min(128);
@@ -150,34 +149,38 @@ pub(super) fn fit_row(
     one: [f64; 3],
     slope: [f64; 3],
 ) -> Option<Row> {
-    let working_sets = [ONLINE_WORKING_SETS, [1024, 8192, 65536]][inner];
+    let working_sets = ROW_WORKING_SETS[inner];
     let finite = |value: f64| value.is_finite().then_some(value);
-    let run: [(usize, f64); 3] = core::array::from_fn(|i| {
-        (
-            working_sets[i],
-            finite(slope[i]).map_or(f64::NAN, |r| r.max(0.0)),
-        )
-    });
-    let a = finite(low - empty - (high - low) * (2.0 / 14.0) - run[0].1)?.max(0.0);
-    let element: [(usize, f64); 3] = core::array::from_fn(|i| {
-        let w = working_sets[i];
-        (w, (one[i] - empty - a - run[i].1) / (w / 16) as f64)
-    });
-    if !run.iter().all(|p| p.1.is_finite()) || !element.iter().all(|p| p.1.is_finite() && p.1 > 0.0)
-    {
+    let run: [f64; 3] = core::array::from_fn(|i| finite(slope[i]).map_or(f64::NAN, |r| r.max(0.0)));
+    let a = finite(low - empty - (high - low) * (2.0 / 14.0) - run[0])?.max(0.0);
+    let element: [f64; 3] =
+        core::array::from_fn(|i| (one[i] - empty - a - run[i]) / (working_sets[i] / 16) as f64);
+    if !run.iter().all(|r| r.is_finite()) || !element.iter().all(|e| e.is_finite() && *e > 0.0) {
         return None;
     }
-    Some(Row {
+    Some(row(inner, a, run, element))
+}
+
+/// The online working sets of each inner stride's row samples. Changing
+/// them bumps `machine_profile::MOVEMENT_MODEL`.
+const ROW_WORKING_SETS: [[usize; 3]; 2] = [ONLINE_WORKING_SETS, [1024, 8192, 65536]];
+
+/// The row of inner stride `inner` from its setup `a` and its per-run and
+/// per-element prices at [`ROW_WORKING_SETS`]; past them the reference
+/// curve's shape.
+pub(super) fn row(inner: usize, a: f64, run: [f64; 3], element: [f64; 3]) -> Row {
+    let at = |values: [f64; 3]| core::array::from_fn(|i| (ROW_WORKING_SETS[inner][i], values[i]));
+    Row {
         a,
         r: Curve {
             points: CI_ROWS[inner].r.points,
-            online: Some(run),
+            online: Some(at(run)),
         },
         e: Curve {
             points: CI_ROWS[inner].e.points,
-            online: Some(element),
+            online: Some(at(element)),
         },
-    })
+    }
 }
 
 /// The widths whose D_item is measured: the chooser's candidates below the

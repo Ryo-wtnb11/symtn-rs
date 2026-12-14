@@ -1058,7 +1058,10 @@ impl CudaSmallFactorCosts {
         }
         // heads[r][i]: Σ cta[i], cta[i - C], ... for the wave width C of r
         // CTAs per SM.
-        let mut heads: Vec<Option<Vec<f64>>> = vec![None; self.ctas_per_sm.max(1) + 1];
+        // `resident` is at most `ctas_per_sm` and at most `shared_per_sm`
+        // (a footprint is at least one byte).
+        let residents = self.ctas_per_sm.clamp(1, device.shared_per_sm.max(1));
+        let mut heads: Vec<Option<Vec<f64>>> = vec![None; residents + 1];
         let (mut best, mut kernel) = (suffix[0], 0);
         for g in 1..=fitting.len() {
             let resident = self.resident(device, fitting[g - 1].0);

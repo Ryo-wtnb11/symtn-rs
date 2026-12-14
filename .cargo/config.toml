@@ -1,0 +1,4 @@
+[env]
+# Tests, examples and benchmarks run in this repository never read the user's
+# machine profile; a value set in the environment still takes precedence.
+SYMTN_MACHINE_PROFILE = "off"
