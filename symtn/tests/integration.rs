@@ -88,6 +88,7 @@ mod exp_spectral_route;
 mod export_scan;
 mod facade_exports;
 mod hetero_elementwise_cuda;
+mod hetero_families_cuda;
 mod hetero_placement_cuda;
 mod into_coefficient_pairs;
 mod lazy_adjoint_contract_both_modes;

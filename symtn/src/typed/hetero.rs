@@ -11,8 +11,10 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`) exists; any other operation has no family trait impl
-//! for [`Mixed`], so calling it is a compile error, never a fallback.
+//! `inner`, `norm`) and `twist` exist, each body running on a part through
+//! its [`symtn_core::PartRegions`]; any other operation has no family trait
+//! impl for [`Mixed`], so calling it is a compile error, never a fallback.
+//! As on CUDA, they exist for the admission modes with device kernels.
 
 use smallvec::SmallVec;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
@@ -23,6 +25,7 @@ use super::*;
 
 mod elementwise;
 mod orchestrate;
+mod twist;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
 
@@ -217,6 +220,15 @@ impl Residency {
     /// The device of every block, in block order.
     pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
         self.region.iter().map(|&(device, _)| device)
+    }
+
+    /// Per block, its offset in the part on `device` (`None` for a block
+    /// elsewhere): the [`symtn_core::PartRegions`] of that part.
+    fn starts(&self, device: Device) -> Vec<Option<usize>> {
+        self.region
+            .iter()
+            .map(|&(d, offset)| (d == device).then_some(offset))
+            .collect()
     }
 
     /// The elements of the part on `device` (zero when no block lives there).

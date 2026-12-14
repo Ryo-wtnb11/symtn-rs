@@ -16,11 +16,12 @@
 use super::super::cuda_scalar::{
     cuda_axpby_read_into, cuda_combine_into, cuda_weighted_inner, CudaOrientedRead,
 };
+use super::super::cuda_storage::CudaAdmission;
 use super::super::linear_ops::{axpby_slice, host_combine};
 use super::*;
 
 /// The only phase of an elementwise kernel.
-const COMPUTE: u8 = 0;
+pub(super) const COMPUTE: u8 = 0;
 
 impl<R, D: CudaPayload> TypedStorage<R, D> for Mixed<D> {
     fn as_host(_: ExecToken, _: &TensorMap<R, D, Self>) -> Option<&TensorMap<R, D>> {
@@ -37,7 +38,7 @@ impl<R, D: CudaPayload> TypedStorage<R, D> for Mixed<D> {
 }
 
 /// The owned payload of an elementwise operand.
-fn owned<'t, R, D: CudaPayload>(
+pub(super) fn owned<'t, R, D: CudaPayload>(
     t: &'t TensorMap<R, D, Mixed<D>>,
     operation: &str,
 ) -> Result<&'t Mixed<D>, Error> {
@@ -57,7 +58,7 @@ fn owned<'t, R, D: CudaPayload>(
 /// Every operand's device parts belong to their ordinal's engine, and the
 /// CPU slot admits Host work when any operand has a Host part: the whole
 /// admission, before any staging or work.
-fn admit_operands<D: CudaPayload>(
+pub(super) fn admit_operands<D: CudaPayload>(
     engines: &mut Engines<'_>,
     operation: &'static str,
     operands: &[&Mixed<D>],
@@ -99,7 +100,7 @@ fn staged_to<D: CudaPayload>(
 
 /// The global index of the first block on `device`: the region a part's
 /// fault reports.
-fn first_block(residency: &Residency, device: Device) -> usize {
+pub(super) fn first_block(residency: &Residency, device: Device) -> usize {
     residency
         .region
         .iter()
@@ -139,13 +140,13 @@ fn parts<'a, D: CudaPayload>(
     clippy::large_enum_variant,
     reason = "one value per part per operation, moved once into the result"
 )]
-enum PartOut<D: CudaPayload> {
+pub(super) enum PartOut<D: CudaPayload> {
     Host(Vec<D>),
     Cuda(CudaStorage<D>),
 }
 
 /// The result payload on `residency` from every part's output.
-fn collect<D: CudaPayload>(
+pub(super) fn collect<D: CudaPayload>(
     residency: &Arc<Residency>,
     outputs: Vec<(Device, PartOut<D>)>,
 ) -> Mixed<D> {
@@ -164,7 +165,7 @@ fn collect<D: CudaPayload>(
 }
 
 impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
-    fn with_mixed(&self, mixed: Mixed<D>) -> Self {
+    pub(super) fn with_mixed(&self, mixed: Mixed<D>) -> Self {
         Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(self.logical_space().clone(), mixed)),
@@ -178,7 +179,7 @@ type WithOutput<'a, D> = (Operands<'a, D>, Option<CudaStorage<D>>);
 /// One zeroed output per device part of `x`, in part order, allocated on
 /// the calling thread before any staging or work, so an exhausted device
 /// refuses the call before any part works.
-fn allocate_outputs<D: CudaPayload>(
+pub(super) fn allocate_outputs<D: CudaPayload>(
     engines: &mut Engines<'_>,
     x: &Mixed<D>,
 ) -> Result<SmallVec<[CudaStorage<D>; 1]>, Error> {
@@ -255,7 +256,12 @@ fn combine_parts<D: CudaPayload>(
 /// device, the Host part on the calling thread and each device part on a
 /// scoped thread of its engine. The output keeps `x`'s residency; a second
 /// operand on another residency is staged to it first.
-impl<R, D: CudaPayload> ElementwiseExec<R, D> for Mixed<D> {
+impl<R, D> ElementwiseExec<R, D> for Mixed<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
+    D: CudaPayload,
+{
     fn zeros(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -444,7 +450,7 @@ where
 impl<R, D> ReduceExec<R, D> for Mixed<D>
 where
     R: TypedSectorAdmission,
-    R::Mode: TypedSpaceModeDispatch<R>,
+    R::Mode: CudaAdmission<R> + TypedSpaceModeDispatch<R>,
     D: CudaPayload,
 {
     fn dense_norm(

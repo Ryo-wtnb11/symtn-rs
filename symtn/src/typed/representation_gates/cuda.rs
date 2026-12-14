@@ -954,9 +954,11 @@ where
     )
     .unwrap()
     .unwrap_or_else(|| panic!("{what}: fixture is not the identity"));
-    let lowered = super::super::cuda_transform::cuda_twist_regions::<D, _>(
+    let factor = super::super::twist_flip::twist_block_factor(&theta, nout, &legs, inverse);
+    let lowered = super::super::cuda_transform::cuda_twist_regions::<D, _, _>(
         space.space(),
-        &super::super::twist_flip::twist_block_factor(&theta, nout, &legs, inverse),
+        symtn_core::AllRegions,
+        &|_, key| factor(key),
         "twist",
     )
     .unwrap();

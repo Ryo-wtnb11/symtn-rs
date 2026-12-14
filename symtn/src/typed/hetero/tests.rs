@@ -217,3 +217,93 @@ fn kernels_a_mixed_payload_lacks_are_refused() {
         Err(Error::UnsupportedOnDevice(_))
     ));
 }
+
+/// A fermionic fZ2 ⊠ U(1) tensor with several coupled sectors, whose twist
+/// is not the identity on every block.
+fn fermionic(
+    engine: &mut CpuEngine,
+) -> TensorMap<
+    symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>,
+    f64,
+> {
+    use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
+    let rule = Arc::new(
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+            FermionParityFusionRule::new(),
+            U1FusionRule,
+        )
+        .unwrap(),
+    );
+    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+    let v =
+        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    TensorMap::rand_with_seed(engine, &Runtime::new(), [&v, &w], [&v], 9).unwrap()
+}
+
+/// The twist body on two compacted parts (alternating blocks), reassembled,
+/// equals the body on the whole payload, bit for bit.
+#[test]
+fn the_twist_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    let cpu = &mut CpuEngine::serial();
+    let tensor = fermionic(cpu);
+    let space = tensor.logical_space().space();
+    let regions = sector_regions(space.structure(), space.nout()).unwrap();
+    assert!(regions.len() >= 3);
+    let data = tensor.dense_data().unwrap().to_vec();
+    let factor = |index: usize, _: &BlockKey| Some(index as f64 + 2.0);
+    let mut whole = data.clone();
+    super::super::block_layout::scale_blocks_impl(
+        space,
+        symtn_core::AllRegions,
+        &mut whole,
+        factor,
+    )
+    .unwrap();
+
+    let mut reassembled = vec![0.0; data.len()];
+    for part in 0..2 {
+        let mut starts = vec![None; regions.len()];
+        let mut buffer = Vec::new();
+        for (index, region) in regions.iter().enumerate().filter(|(i, _)| i % 2 == part) {
+            starts[index] = Some(buffer.len());
+            buffer.extend_from_slice(&data[region.range()]);
+        }
+        let subset = symtn_core::PartRegions::new(&regions, &starts, buffer.len()).unwrap();
+        super::super::block_layout::scale_blocks_impl(space, subset, &mut buffer, factor).unwrap();
+        for (index, region) in regions.iter().enumerate() {
+            if let Some(start) = starts[index] {
+                reassembled[region.range()]
+                    .copy_from_slice(&buffer[start..start + region.range().len()]);
+            }
+        }
+    }
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&reassembled), bits(&whole));
+}
+
+#[test]
+fn the_twist_of_a_host_part_equals_the_host_twist() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fermionic(cpu);
+    let expected = tensor
+        .twist(cpu, &[0, 1], crate::typed::Direction::Forward)
+        .unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let twisted = mixed
+        .twist(&mut hx, &[0, 1], crate::typed::Direction::Forward)
+        .unwrap();
+    assert_eq!(twisted.residency(), mixed.residency());
+    let back = twisted.place(cpu).unwrap();
+    let bits = |t: &TensorMap<_, f64>| {
+        t.dense_data()
+            .unwrap()
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(bits(&back), bits(&expected));
+    assert_ne!(bits(&expected), bits(&tensor));
+}
