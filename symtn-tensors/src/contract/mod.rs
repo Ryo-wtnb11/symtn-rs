@@ -54,6 +54,9 @@ mod route_cuda;
 mod route_host;
 #[doc(hidden)]
 pub use resolution::{CopyCRoute, CoreRoute, StorageContractResolution};
+mod restrict;
+#[doc(hidden)]
+pub use restrict::{ContractStages, CoreSites, Layout, PartRoute};
 #[cfg(test)]
 mod candidate_core_tests;
 mod scratch;

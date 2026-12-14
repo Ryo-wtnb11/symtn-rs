@@ -17,7 +17,8 @@
 //! ([`TreeTransformSubset::destination_scales`]), as in QSpace
 //! (`QSpace.hh:QSpace::Permute`), never part of a restriction.
 
-use symtn_core::{BlockSpec, CoupledSectorRegion, PartRegions};
+use smallvec::SmallVec;
+use symtn_core::{BlockSpec, CoupledSectorRegion, Device, PartRegions};
 
 use super::layout_table::RoleSide;
 use super::schedule::LayoutExtent;
@@ -165,6 +166,114 @@ fn part_structure(
         structure.rank(),
         blocks,
     )?)
+}
+
+/// Where each of `dst_count` destination regions of a mixed-residency
+/// result lives when it follows its data: on the device holding the most
+/// source elements feeding it. `contributions` yields `(destination region,
+/// source region, elements)`, a source block once per destination region it
+/// writes. Ties, and a region nothing feeds, go to the device of the
+/// lowest-index source region among the tied; with no source region at
+/// all, the Host. O(contributions + dst_count · devices).
+#[doc(hidden)]
+pub fn follow_data(
+    dst_count: usize,
+    src_devices: &[Device],
+    contributions: impl IntoIterator<Item = (usize, usize, usize)>,
+) -> Box<[Device]> {
+    // Per destination region, per device fed from: (device, elements,
+    // lowest source region).
+    let mut fed: Vec<SmallVec<[(Device, usize, usize); 2]>> = vec![SmallVec::new(); dst_count];
+    for (dst, src, elements) in contributions {
+        let device = src_devices[src];
+        let tally = &mut fed[dst];
+        match tally.iter_mut().find(|(d, _, _)| *d == device) {
+            Some(entry) => {
+                entry.1 += elements;
+                entry.2 = entry.2.min(src);
+            }
+            None => tally.push((device, elements, src)),
+        }
+    }
+    let fallback = src_devices.first().copied().unwrap_or(Device::Host);
+    fed.iter()
+        .map(|tally| {
+            tally
+                .iter()
+                .max_by_key(|&&(_, elements, src)| (elements, core::cmp::Reverse(src)))
+                .filter(|&&(_, elements, _)| elements > 0)
+                .map_or(fallback, |&(device, _, _)| device)
+        })
+        .collect()
+}
+
+impl<T: Copy> TreeTransformStructure<T> {
+    /// The residency of this transform's result when it follows its data
+    /// ([`follow_data`]): `dst_regions` and `src_regions` are the bound
+    /// structures' canonical coupled-sector regions, `src_devices` the
+    /// source's device per region. A Multi block's sources count once per
+    /// destination region its rows hit. O(E log R + R · D) for `E` layout
+    /// entries, `R` regions and `D` devices: each entry's region is a binary
+    /// search.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` when a non-empty block lies outside the regions.
+    #[doc(hidden)]
+    pub fn destination_devices(
+        &self,
+        dst_regions: &[CoupledSectorRegion],
+        src_regions: &[CoupledSectorRegion],
+        src_devices: &[Device],
+    ) -> Result<Box<[Device]>, OperationError> {
+        let entries = &self.core.layouts.entries;
+        let region = |regions: &[CoupledSectorRegion], entry: usize| {
+            let layout = &entries[entry];
+            match region_of(regions, layout.offset) {
+                Some(region) => Ok(Some(region)),
+                None if layout.element_count == 0 => Ok(None),
+                None => Err(outside_regions()),
+            }
+        };
+        let mut contributions = Vec::new();
+        let mut rows: SmallVec<[usize; 4]> = SmallVec::new();
+        for block in &self.core.blocks {
+            let (dst, src) = match *block {
+                TreeTransformBlock::Single {
+                    dst_layout,
+                    src_layout,
+                    ..
+                } => (dst_layout..dst_layout + 1, src_layout..src_layout + 1),
+                TreeTransformBlock::Multi {
+                    dst_layout_start,
+                    dst_count,
+                    src_layout_start,
+                    src_count,
+                    ..
+                } => (
+                    dst_layout_start..dst_layout_start + dst_count,
+                    src_layout_start..src_layout_start + src_count,
+                ),
+            };
+            rows.clear();
+            for entry in dst {
+                if let Some(r) = region(dst_regions, entry)? {
+                    if !rows.contains(&r) {
+                        rows.push(r);
+                    }
+                }
+            }
+            for entry in src.clone() {
+                let Some(s) = region(src_regions, entry)? else {
+                    continue;
+                };
+                for &r in &rows {
+                    contributions.push((r, s, entries[entry].element_count));
+                }
+            }
+        }
+        Ok(follow_data(dst_regions.len(), src_devices, contributions))
+    }
 }
 
 impl<T: Copy> TreeTransformStructure<T> {
@@ -509,5 +618,42 @@ enum SmallRows {
 fn coefficient_mismatch() -> OperationError {
     OperationError::InvalidArgument {
         message: "tree transform block names a coefficient its payload lacks",
+    }
+}
+
+#[cfg(test)]
+mod follow_data_tests {
+    use super::*;
+
+    const H: Device = Device::Host;
+    const G: Device = Device::Cuda(0);
+
+    /// Each destination region goes where most of its source elements
+    /// live; a tie goes to the lowest-index source region's device, and so
+    /// does a region nothing feeds.
+    #[test]
+    fn follow_data_rule() {
+        // Source regions 0..4 on [G, H, H, G].
+        let src = [G, H, H, G];
+        let devices = follow_data(
+            4,
+            &src,
+            [
+                // Region 0: 5 from G (region 0) beats 2 + 2 from H.
+                (0, 0, 5),
+                (0, 1, 2),
+                (0, 2, 2),
+                // Region 1: 3 from H (region 2) vs 3 from G (region 3):
+                // the lower source region, 2, is on H.
+                (1, 3, 3),
+                (1, 2, 3),
+                // Region 2: a tie between G (region 0) and H (region 1).
+                (2, 1, 4),
+                (2, 0, 4),
+                // Region 3: nothing feeds it.
+            ],
+        );
+        assert_eq!(&*devices, [G, H, G, G]);
+        assert_eq!(&*follow_data(1, &[], []), [H]);
     }
 }

@@ -131,7 +131,7 @@ fn regions_of(
 
 /// Each region's offset in `device`'s part (compacted in region order) and
 /// that part's length.
-fn part_starts(
+pub(crate) fn part_starts(
     regions: &[CoupledSectorRegion],
     devices: &[Device],
     device: Device,

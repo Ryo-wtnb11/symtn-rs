@@ -3,7 +3,7 @@
 //! Eager calls and member-batched replays of every route (Core, CopyC,
 //! DynamicTree) run one stage sequence over the Host's [`RouteView`]: admit,
 //! source transforms, core GEMMs, output transform. An eager call is one
-//! member. What differs between the two is a provider ([`CudaRouteStage`])
+//! member; a device part of a route replays eagerly only. What differs between the two is a provider ([`CudaRouteStage`])
 //! and only at the seams that are genuinely different:
 //!
 //! - admission and resources: eager replays through the runtime's tree
@@ -52,7 +52,7 @@ use symtn_operations::{
 };
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
-use super::resolution::StorageContractResolution;
+use super::resolution::{ContractRoute, StorageContractResolution, PART_IS_PLANNED_WHOLE};
 use super::route_host::{RouteView, SourceStage, Stage};
 use crate::{
     ContractDestinationInit, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
@@ -111,14 +111,14 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>;
 
-    /// Overwrite-moves one non-borrowed source into its stage-owned buffer,
-    /// the fermionic twist folded into the move.
+    /// Overwrite-moves one non-borrowed source into its stage-owned buffer
+    /// of `len` elements, the fermionic twist folded into the move.
     fn source(
         &mut self,
         ctx: &mut CudaDenseContext,
         side: Stage,
         source: &SourceStage<'_, C>,
-        core: &Arc<BlockStructure>,
+        len: usize,
         payload: &CudaStorage<D>,
     ) -> Result<(), OperationError>;
 
@@ -237,13 +237,12 @@ where
 /// The transform executor's view of one source stage.
 fn side<'a, D: CudaScalar, C>(
     source: &SourceStage<'a, C>,
-    core: &'a Arc<BlockStructure>,
     dst: &'a mut CudaStorage<D>,
     src: &'a CudaStorage<D>,
 ) -> CudaTransformSide<'a, D, C> {
     CudaTransformSide {
         structure: source.transform,
-        dst_structure: core,
+        dst_structure: source.structure,
         src_structure: source.payload_structure,
         dst,
         src,
@@ -263,12 +262,13 @@ where
     St: CudaRouteStage<D, C> + ?Sized,
     D: CudaScalar,
 {
-    for (side, source, core, payload) in [
-        (Stage::Lhs, &route.lhs_source, route.lhs_core, lhs),
-        (Stage::Rhs, &route.rhs_source, route.rhs_core, rhs),
+    let [_, lhs_len, rhs_len] = route.core_lens();
+    for (side, source, len, payload) in [
+        (Stage::Lhs, &route.lhs_source, lhs_len, lhs),
+        (Stage::Rhs, &route.rhs_source, rhs_len, rhs),
     ] {
         if let Some(source) = source {
-            stage.source(ctx, side, source, core, payload)?;
+            stage.source(ctx, side, source, len, payload)?;
         }
     }
     Ok(())
@@ -406,7 +406,7 @@ where
         ctx: &mut CudaDenseContext,
         side: Stage,
         source: &SourceStage<'_, C>,
-        core: &Arc<BlockStructure>,
+        len: usize,
         payload: &CudaStorage<D>,
     ) -> Result<(), OperationError> {
         let (bytes, buffers) = scratch_entry::<D>(&mut self.scratch.entries, ctx.identity())?;
@@ -419,11 +419,11 @@ where
                 })
             }
         };
-        let buffer = grow(ctx, slot, bytes, core.required_len()?)?;
+        let buffer = grow(ctx, slot, bytes, len)?;
         self.transforms.replay_with_destination_scales(
             ctx,
             source.transform,
-            core,
+            source.structure,
             source.payload_structure,
             buffer,
             payload,
@@ -452,13 +452,14 @@ where
             rhs: rhs_slot,
             ..
         } = buffers;
-        let lhs_buffer = grow(ctx, lhs_slot, bytes, route.lhs_core.required_len()?)?;
-        let rhs_buffer = grow(ctx, rhs_slot, bytes, route.rhs_core.required_len()?)?;
+        let [_, lhs_len, rhs_len] = route.core_lens();
+        let lhs_buffer = grow(ctx, lhs_slot, bytes, lhs_len)?;
+        let rhs_buffer = grow(ctx, rhs_slot, bytes, rhs_len)?;
         self.transforms.replay_pair_with_destination_scales(
             ctx,
             [
-                side(lhs_source, route.lhs_core, lhs_buffer, lhs),
-                side(rhs_source, route.rhs_core, rhs_buffer, rhs),
+                side(lhs_source, lhs_buffer, lhs),
+                side(rhs_source, rhs_buffer, rhs),
             ],
             D::ONE,
             CudaTreeTransformDestination::Overwrite,
@@ -492,7 +493,7 @@ where
                 } = buffers;
                 let dst = match (caller, route.output) {
                     (Some(caller), _) => caller,
-                    (None, Some((_, core))) => grow(ctx, dst_slot, bytes, core.required_len()?)?,
+                    (None, Some(_)) => grow(ctx, dst_slot, bytes, route.core_lens()[0])?,
                     (None, None) => {
                         return Err(OperationError::InvalidArgument {
                             message: "device contraction core destination is missing",
@@ -810,22 +811,22 @@ where
             .plan
             .validate_replay_structures(core_structure, left, right)?;
         let mut stages = [None, None, None];
-        for (side, source, core) in [
-            (Stage::Lhs, &route.lhs_source, route.lhs_core),
-            (Stage::Rhs, &route.rhs_source, route.rhs_core),
+        let [_, lhs_len, rhs_len] = route.core_lens();
+        for (side, source, operand_len) in [
+            (Stage::Lhs, &route.lhs_source, lhs_len),
+            (Stage::Rhs, &route.rhs_source, rhs_len),
         ] {
             let Some(source) = source else {
                 continue;
             };
-            let core_len = core.required_len()?;
             let source_len = source.payload_structure.required_len()?;
             stages[side as usize] = Some(CudaSingleMemberRegions::prepare_scaled(
                 source.transform,
-                core,
+                source.structure,
                 source.payload_structure,
-                core_len,
+                operand_len,
                 source_len,
-                stack_len(core_len, members)?,
+                stack_len(operand_len, members)?,
                 stack_len(source_len, members)?,
                 members,
                 source.scales,
@@ -875,8 +876,8 @@ where
                     .transpose()
             };
             workspace.buffers = [
-                zeros(route.lhs_source.is_some(), route.lhs_core.required_len()?)?,
-                zeros(route.rhs_source.is_some(), route.rhs_core.required_len()?)?,
+                zeros(route.lhs_source.is_some(), lhs_len)?,
+                zeros(route.rhs_source.is_some(), rhs_len)?,
                 zeros(route.output.is_some(), core_len)?,
             ];
             workspace.capacity = members;
@@ -887,7 +888,8 @@ where
         workspace.stages = stages;
         workspace.core_zeros = core_zeros;
         workspace.core_zero_len = core_zero_len;
-        workspace.lens = [core_len, left.required_len()?, right.required_len()?];
+        let [_, left_len, right_len] = route.plan.member_lens();
+        workspace.lens = [core_len, left_len, right_len];
         workspace.prepared = Some((Arc::clone(self.resolution), members));
         Ok(())
     }
@@ -996,7 +998,7 @@ where
         ctx: &mut CudaDenseContext,
         side: Stage,
         _: &SourceStage<'_, f64>,
-        _: &Arc<BlockStructure>,
+        _: usize,
         payload: &CudaStorage<D>,
     ) -> Result<(), OperationError> {
         let workspace = &mut *self.workspace;
@@ -1155,6 +1157,9 @@ pub fn execute_storage_contract_members_cuda<D>(
 where
     D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero + 'static,
 {
+    if matches!(resolution.route, ContractRoute::Part(_)) {
+        return Err(PART_IS_PLANNED_WHOLE);
+    }
     execute_route_cuda(
         &mut MemberCudaStage {
             workspace,

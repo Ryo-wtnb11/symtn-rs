@@ -235,11 +235,6 @@ where
             .len()
     }
 
-    /// The per-member payload lengths `[dst, lhs, rhs]` this plan replays.
-    pub(crate) fn member_lens(&self) -> [usize; 3] {
-        self.lens
-    }
-
     /// The preconditions of an unscaled identity-orientation direct replay:
     /// both operands untransformed and every job coefficient one.
     #[doc(hidden)]
@@ -492,6 +487,14 @@ pub fn direct_slice_mut<T>(
 }
 
 impl<C> FusionBlockContractPlan<C> {
+    /// The per-member payload lengths `[dst, lhs, rhs]` this plan replays:
+    /// its structures' for a whole plan, the part buffers' for a
+    /// restriction.
+    #[doc(hidden)]
+    pub fn member_lens(&self) -> [usize; 3] {
+        self.lens
+    }
+
     /// The `beta` the destination blocks no job writes are scaled by (see
     /// [`ContractDestinationInit`]), or `None` when `init` leaves them as
     /// they are: a zeroed destination, a unit `beta`, or no such block.

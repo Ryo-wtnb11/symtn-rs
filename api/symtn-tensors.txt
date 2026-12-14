@@ -140,6 +140,11 @@ impl<'a, R, D> symtn_tensors::BoundDynamicTensorRef<'a, R, D>
 pub fn symtn_tensors::BoundDynamicTensorRef<'a, R, D>::data(&self) -> &'a [D]
 pub fn symtn_tensors::BoundDynamicTensorRef<'a, R, D>::space(&self) -> &symtn_tensors::BoundDynamicFusionMapSpace<R>
 pub fn symtn_tensors::BoundDynamicTensorRef<'a, R, D>::try_new(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>, &'a [D]) -> core::result::Result<Self, symtn_operations::error::OperationError>
+pub struct symtn_tensors::ContractStages<'a, C>
+impl<C: symtn_operations::scalar::DenseBlockScalar> symtn_tensors::ContractStages<'_, C>
+pub fn symtn_tensors::ContractStages<'_, C>::core_sites(&self, &[symtn_core::storage::Device], &[symtn_core::storage::Device], core::option::Option<&[symtn_core::storage::Device]>) -> core::result::Result<symtn_tensors::CoreSites, symtn_operations::error::OperationError>
+pub fn symtn_tensors::ContractStages<'_, C>::output(&self) -> core::option::Option<(&symtn_operations::transform_structure::TreeTransformStructure<C>, symtn_tensors::Layout<'_>, bool)>
+pub fn symtn_tensors::ContractStages<'_, C>::restrict(&self, &symtn_tensors::CoreSites, &[symtn_core::storage::Device], &[symtn_core::storage::Device], symtn_core::storage::Device) -> core::result::Result<symtn_tensors::PartRoute<C>, symtn_operations::error::OperationError>
 pub struct symtn_tensors::CopyCRoute<C>
 impl<C> symtn_tensors::CopyCRoute<C>
 pub fn symtn_tensors::CopyCRoute<C>::temporary_len(&self) -> usize
@@ -149,6 +154,19 @@ impl<C: core::clone::Clone> core::clone::Clone for symtn_tensors::CopyCRoute<C>
 pub fn symtn_tensors::CopyCRoute<C>::clone(&self) -> symtn_tensors::CopyCRoute<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_tensors::CopyCRoute<C>
 pub fn symtn_tensors::CopyCRoute<C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_tensors::CoreSites
+pub symtn_tensors::CoreSites::destination: alloc::boxed::Box<[symtn_core::storage::Device]>
+pub symtn_tensors::CoreSites::lhs: alloc::boxed::Box<[symtn_core::storage::Device]>
+pub symtn_tensors::CoreSites::rhs: alloc::boxed::Box<[symtn_core::storage::Device]>
+impl core::clone::Clone for symtn_tensors::CoreSites
+pub fn symtn_tensors::CoreSites::clone(&self) -> symtn_tensors::CoreSites
+impl core::cmp::Eq for symtn_tensors::CoreSites
+pub fn symtn_tensors::CoreSites::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_tensors::CoreSites
+pub fn symtn_tensors::CoreSites::eq(&self, &symtn_tensors::CoreSites) -> bool
+impl core::fmt::Debug for symtn_tensors::CoreSites
+pub fn symtn_tensors::CoreSites::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_tensors::CoreSites
 pub struct symtn_tensors::DynamicFusionMapSpace
 impl symtn_tensors::DynamicFusionMapSpace
 pub fn symtn_tensors::DynamicFusionMapSpace::admission(&self) -> &symtn_core::fusion_space::admission::FusionSpaceAdmission
@@ -204,6 +222,12 @@ pub fn symtn_tensors::LazyAdjointSpace<R>::operand(&self) -> symtn_tensors::Fusi
 pub fn symtn_tensors::LazyAdjointSpace<R>::parent(&self) -> &symtn_tensors::BoundDynamicFusionMapSpace<R>
 impl<R> core::clone::Clone for symtn_tensors::LazyAdjointSpace<R>
 pub fn symtn_tensors::LazyAdjointSpace<R>::clone(&self) -> Self
+pub struct symtn_tensors::PartRoute<C>
+pub symtn_tensors::PartRoute::lhs: symtn_operations::transform_structure::restrict::SubsetSource
+pub symtn_tensors::PartRoute::resolution: symtn_tensors::StorageContractResolution<C>
+pub symtn_tensors::PartRoute::rhs: symtn_operations::transform_structure::restrict::SubsetSource
+impl<C: core::fmt::Debug> core::fmt::Debug for symtn_tensors::PartRoute<C>
+pub fn symtn_tensors::PartRoute<C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_tensors::PlanarContractOrders
 impl symtn_tensors::PlanarContractOrders
 pub fn symtn_tensors::PlanarContractOrders::validate((usize, usize), (usize, usize), &[usize], &[usize], &[usize], usize) -> core::result::Result<Self, symtn_operations::error::OperationError>
@@ -260,6 +284,8 @@ pub fn symtn_tensors::StorageContractResolution<C>::copy_c(&self) -> core::optio
 pub fn symtn_tensors::StorageContractResolution<C>::core_plan(&self) -> &symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_tensors::StorageContractResolution<C>::direct_core(&self) -> core::option::Option<(&alloc::sync::Arc<symtn_operations::fusion_replay::FusionBlockContractPlan<C>>, bool)>
 pub fn symtn_tensors::StorageContractResolution<C>::is_dynamic_tree(&self) -> bool
+impl<C: symtn_operations::scalar::DenseBlockScalar> symtn_tensors::StorageContractResolution<C>
+pub fn symtn_tensors::StorageContractResolution<C>::stages<'a>(&'a self, symtn_tensors::Layout<'a>, symtn_tensors::Layout<'a>, symtn_tensors::Layout<'a>) -> core::result::Result<symtn_tensors::ContractStages<'a, C>, symtn_operations::error::OperationError>
 impl<C: core::clone::Clone> core::clone::Clone for symtn_tensors::StorageContractResolution<C>
 pub fn symtn_tensors::StorageContractResolution<C>::clone(&self) -> symtn_tensors::StorageContractResolution<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_tensors::StorageContractResolution<C>
@@ -451,5 +477,6 @@ pub fn symtn_tensors::tensortrace_stage_checked_generic<'a, R>(&'a symtn_tensors
 pub fn symtn_tensors::tensortrace_stage_multiplicity_free<'a, R>(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_operations::axis::TensorTraceAxisSpec<'a>, usize) -> core::result::Result<symtn_tensors::tensortrace::TensorTraceStage<'a, R, symtn_tensors::BoundDynamicFusionMapSpace<R>>, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra
 pub fn symtn_tensors::tree_transform_subset<T>(&symtn_operations::transform_structure::TreeTransformStructure<T>, symtn_tensors::RegionDevices<'_>, symtn_tensors::RegionDevices<'_>, symtn_core::storage::Device) -> core::result::Result<alloc::sync::Arc<symtn_operations::transform_structure::restrict::TreeTransformSubset<T>>, symtn_operations::error::OperationError> where T: core::marker::Copy + core::marker::Send + core::marker::Sync + 'static
 pub fn symtn_tensors::try_compile_storage_contract_core_route<R>(&symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_tensors::FusionOperand<'_>, symtn_tensors::FusionOperand<'_>, symtn_operations::axis::TensorContractSpec<'_>) -> core::result::Result<symtn_tensors::CoreRoute<<R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar: symtn_operations::scalar::DenseBlockScalar
+pub type symtn_tensors::Layout<'a> = (&'a alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize)
 pub type symtn_tensors::SectorRunTable<'a> = core::option::Option<&'a [(symtn_sectors::SectorId, symtn_tensors::SelectedRuns)]>
 pub type symtn_tensors::SelectedRuns = smallvec::SmallVec<[core::ops::range::Range<usize>; 1]>

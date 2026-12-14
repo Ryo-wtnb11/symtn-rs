@@ -2,6 +2,7 @@ mod cache;
 mod operation;
 mod plan;
 
+pub(crate) use cache::part_starts;
 pub use cache::{tree_transform_subset, RegionDevices};
 
 pub use cache::{

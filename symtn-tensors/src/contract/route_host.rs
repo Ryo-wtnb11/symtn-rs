@@ -1,5 +1,5 @@
 //! The one Host executor of every contraction route — Core, CopyC and
-//! DynamicTree.
+//! DynamicTree, and one device's part of any of them (eager only).
 //!
 //! Eager and member replays run the same stage sequence: install the core
 //! slot, source transforms, core GEMMs, output transform. An eager call is a
@@ -43,7 +43,9 @@ use crate::{
 use super::backend::TensorContractWorkspace;
 use super::dynamic::{DynamicFusionTransformedSourceEntry, DynamicTreeExecutionArtifact};
 use super::fusion_block::{BackendRank2Gemm, FusionBlockContractWorkspace};
-use super::resolution::{ContractRoute, StorageContractResolution};
+use super::resolution::{
+    ContractRoute, PartSource, StorageContractResolution, PART_IS_PLANNED_WHOLE,
+};
 
 /// One tree-transform stage of a route; each owns its member workspace.
 #[derive(Clone, Copy, Debug)]
@@ -517,7 +519,11 @@ pub(super) fn prepare<D: crate::ZeroBytes>(buffer: &mut HostScratchBuffer<D>, le
 }
 
 fn member_len<D>(structure: &Arc<BlockStructure>, members: usize) -> Result<usize, OperationError> {
-    let len = structure.required_len()?;
+    stack_len::<D>(structure.required_len()?, members)
+}
+
+/// `members` stacked buffers of `len` elements each.
+fn stack_len<D>(len: usize, members: usize) -> Result<usize, OperationError> {
     let total = len
         .checked_mul(members)
         .ok_or(OperationError::ElementCountOverflow)?;
@@ -586,6 +592,9 @@ where
 /// caller's payload (TensorKit `blas_contract!`'s `copyA`/`copyB`).
 pub(super) struct SourceStage<'r, C> {
     pub(super) transform: &'r TreeTransformStructure<C>,
+    /// The structure the transform writes: the core operand's for a whole
+    /// route, its part's for a device part.
+    pub(super) structure: &'r Arc<BlockStructure>,
     pub(super) payload_structure: &'r Arc<BlockStructure>,
     pub(super) scales: &'r [(usize, C)],
 }
@@ -627,6 +636,7 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                 .filter(|_| !borrowed)
                 .map(|transform| SourceStage {
                     transform,
+                    structure: entry.space.structure(),
                     payload_structure: &entry.replay_structure,
                     scales,
                 })
@@ -676,9 +686,35 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                 copy.nout,
             ),
             ContractRoute::DynamicTree(artifact) => Self::dynamic_tree(artifact),
+            ContractRoute::Part(part) => {
+                let source = |source: &'r Option<PartSource<C>>| {
+                    source.as_ref().map(|source| {
+                        let transform = source.subset.transform();
+                        SourceStage {
+                            transform,
+                            structure: transform.dst_structure(),
+                            payload_structure: transform.src_structure(),
+                            scales: &source.scales,
+                        }
+                    })
+                };
+                Self {
+                    lhs_core: &part.lhs_core,
+                    rhs_core: &part.rhs_core,
+                    lhs_source: source(&part.lhs_source),
+                    rhs_source: source(&part.rhs_source),
+                    swapped: part.swapped,
+                    plan: &part.plan,
+                    output: None,
+                    output_nout: 0,
+                    output_alpha: false,
+                }
+            }
         }
     }
+}
 
+impl<C> RouteView<'_, C> {
     #[inline]
     pub(super) fn core_order<T>(&self, lhs: T, rhs: T) -> (T, T) {
         if self.swapped {
@@ -686,6 +722,15 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
         } else {
             (lhs, rhs)
         }
+    }
+
+    /// One member's buffer lengths `[core destination, lhs, rhs]` (caller
+    /// order), read from the plan: a device part's buffers are its parts,
+    /// not its identity structures.
+    pub(super) fn core_lens(&self) -> [usize; 3] {
+        let [dst, left, right] = self.plan.member_lens();
+        let (lhs, rhs) = self.core_order(left, right);
+        [dst, lhs, rhs]
     }
 }
 
@@ -751,9 +796,10 @@ where
         .output
         .map_or(dst_structure, |(_, structure)| structure);
     let plan = route.plan;
-    let lhs_core_len = member_len::<D>(lhs_core, members)?;
-    let rhs_core_len = member_len::<D>(rhs_core, members)?;
-    let core_dst_len = member_len::<D>(core_dst_structure, members)?;
+    let [core_dst_len, lhs_core_len, rhs_core_len] = route.core_lens();
+    let core_dst_len = stack_len::<D>(core_dst_len, members)?;
+    let lhs_core_len = stack_len::<D>(lhs_core_len, members)?;
+    let rhs_core_len = stack_len::<D>(rhs_core_len, members)?;
     let (core_alpha, output_alpha) = if route.output_alpha {
         (D::one(), alpha)
     } else {
@@ -784,38 +830,22 @@ where
             (None, _) => unreachable!("a matching B > 1 replay is stacked"),
         };
         let (left_structure, right_structure) = route.core_order(lhs_core, rhs_core);
+        // The stacked lengths above are the plan's own, so the structures
+        // are the remaining check.
         replay.plan().validate_replay_structures(
             core_dst_structure,
             left_structure,
             right_structure,
         )?;
-        let (left_len, right_len) = route.core_order(lhs_core_len, rhs_core_len);
-        if replay.member_lens().map(|len| len * members) != [core_dst_len, left_len, right_len] {
-            return Err(OperationError::InvalidArgument {
-                message: "member route core structure does not match its replay",
-            });
-        }
-        for (slot, source, core, core_len, data_len) in [
-            (
-                Stage::Lhs,
-                &route.lhs_source,
-                lhs_core,
-                lhs_core_len,
-                lhs_data.len(),
-            ),
-            (
-                Stage::Rhs,
-                &route.rhs_source,
-                rhs_core,
-                rhs_core_len,
-                rhs_data.len(),
-            ),
+        for (slot, source, core_len, data_len) in [
+            (Stage::Lhs, &route.lhs_source, lhs_core_len, lhs_data.len()),
+            (Stage::Rhs, &route.rhs_source, rhs_core_len, rhs_data.len()),
         ] {
             if let Some(source) = source {
                 stage.admit_members(
                     slot,
                     source.transform,
-                    core,
+                    source.structure,
                     source.payload_structure,
                     core_len,
                     data_len,
@@ -882,7 +912,7 @@ where
             stage,
             Stage::Lhs,
             source.transform,
-            lhs_core,
+            source.structure,
             source.payload_structure,
             &mut lhs_scratch.as_mut_slice()[..lhs_core_len],
             lhs_data,
@@ -896,7 +926,7 @@ where
             stage,
             Stage::Rhs,
             source.transform,
-            rhs_core,
+            source.structure,
             source.payload_structure,
             &mut rhs_scratch.as_mut_slice()[..rhs_core_len],
             rhs_data,
@@ -1290,7 +1320,12 @@ where
             resolution,
             lhs,
             rhs,
-        } => RouteView::of(&resolution.route, lhs, rhs),
+        } => {
+            if matches!(resolution.route, ContractRoute::Part(_)) {
+                return Err(PART_IS_PLANNED_WHOLE);
+            }
+            RouteView::of(&resolution.route, lhs, rhs)
+        }
         #[cfg(test)]
         MemberRoute::DynamicTree(artifact) => RouteView::dynamic_tree(artifact),
     };

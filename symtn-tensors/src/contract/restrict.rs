@@ -1,0 +1,484 @@
+//! A planned contraction route over operands whose coupled-sector regions
+//! live on several devices: its stages with every layout they are read at
+//! ([`ContractStages`]), the device of each coupled sector's GEMM
+//! ([`ContractStages::core_sites`]), and one device's share
+//! ([`ContractStages::restrict`]), a plain resolution the route executors
+//! replay unchanged.
+//!
+//! Reference: TensorKit `dc1e6b57` `src/tensors/tensoroperations.jl:
+//! blas_contract!` (`:410-457`) copies and twists the sources, then
+//! `linalg.jl:LinearAlgebra.mul!` (`:351-391`) runs one `mul!` per coupled
+//! sector; QSpace `dd2cc7e` `Source/QSpace.cc:QSpace::contract`
+//! (`:4141-4263`) permutes both operands and runs grouped GEMMs. Per
+//! coupled sector, a part replays that sector's reference steps on one
+//! device: the source rows feeding it, its one GEMM. Neither reference
+//! places one tensor's blocks on several devices, so the site rule has a
+//! relative, not a counterpart: both keep the larger operand in place and
+//! move the smaller (QSpace sorts the smaller to the larger's order,
+//! `:4186-4191`; TensorKit twists the copied, else the smaller, operand).
+//!
+//! Rust deviations: compacted part offsets, restrictions instead of a block
+//! dictionary, and the fermionic θ rebased per call
+//! ([`symtn_operations::TreeTransformSubset::destination_scales`]).
+
+use std::sync::Arc;
+
+use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
+use symtn_operations::fusion_replay::FusionBlockContractPlan;
+use symtn_operations::{SubsetSource, TreeTransformStructure};
+
+use super::resolution::{
+    ContractRoute, PartSource, RoutePart, StorageContractResolution, PART_IS_PLANNED_WHOLE,
+};
+use crate::tree_transform::part_starts;
+use crate::{tree_transform_subset, DenseBlockScalar, OperationError, RegionDevices};
+
+/// A structure at its codomain split.
+#[doc(hidden)]
+pub type Layout<'a> = (&'a Arc<BlockStructure>, usize);
+
+/// One operand of a route in the caller's order: the layout its core reads
+/// (a borrowed operand's is its payload's, or the parent's for a storage
+/// adjoint) and, when it is copied, its source transform from the stored
+/// payload's layout with the call's θ list.
+#[derive(Clone, Copy)]
+struct Operand<'a, C> {
+    core: Layout<'a>,
+    payload: Layout<'a>,
+    source: Option<Source<'a, C>>,
+}
+
+/// A copied operand's source transform and the call's θ list.
+type Source<'a, C> = (&'a TreeTransformStructure<C>, &'a [(usize, C)]);
+
+/// The stage sequence of one route with every layout it is read at: per
+/// operand an optional source transform, the core GEMM batch, and an
+/// optional output transform out of the core destination.
+#[doc(hidden)]
+pub struct ContractStages<'a, C> {
+    core_dst: Layout<'a>,
+    lhs: Operand<'a, C>,
+    rhs: Operand<'a, C>,
+    /// The core's left operand is the caller's rhs.
+    swapped: bool,
+    plan: &'a Arc<FusionBlockContractPlan<C>>,
+    /// The output transform and whether alpha rides it (CopyC).
+    output: Option<(&'a TreeTransformStructure<C>, bool)>,
+}
+
+/// Per canonical coupled-sector region, the device of the core destination
+/// and of each core operand (caller order). A copied operand's region lives
+/// where the job reading it runs; a borrowed one's where it is stored.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreSites {
+    pub destination: Box<[Device]>,
+    pub lhs: Box<[Device]>,
+    pub rhs: Box<[Device]>,
+}
+
+/// One device's share of a route: its sources and core as a resolution
+/// ([`ContractRoute::Part`]) and where each operand (caller order) is read
+/// on that device, over its stored payload's regions: the local part, or a
+/// view of the regions its jobs read.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct PartRoute<C> {
+    pub resolution: StorageContractResolution<C>,
+    pub lhs: SubsetSource,
+    pub rhs: SubsetSource,
+}
+
+fn regions(layout: Layout<'_>) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
+    layout
+        .0
+        .coupled_sector_regions(layout.1)?
+        .ok_or(OperationError::InvalidArgument {
+            message: "a partitioned contraction needs canonical coupled-sector layouts",
+        })
+}
+
+fn one_device_per_region(
+    devices: &[Device],
+    regions: &[CoupledSectorRegion],
+) -> Result<(), OperationError> {
+    if devices.len() == regions.len() {
+        Ok(())
+    } else {
+        Err(OperationError::InvalidArgument {
+            message: "a partitioned contraction needs one device per coupled-sector region",
+        })
+    }
+}
+
+impl<C: DenseBlockScalar> StorageContractResolution<C> {
+    /// The stage sequence of this route with every layout it is read at.
+    /// `dst` is the destination's layout; `lhs` and `rhs` are the stored
+    /// payloads' (a lazy adjoint's parent).
+    ///
+    /// # Errors
+    ///
+    /// `Internal` for a device part, which is already restricted.
+    #[doc(hidden)]
+    pub fn stages<'a>(
+        &'a self,
+        dst: Layout<'a>,
+        lhs: Layout<'a>,
+        rhs: Layout<'a>,
+    ) -> Result<ContractStages<'a, C>, OperationError> {
+        let borrowed = |payload: Layout<'a>| Operand {
+            core: payload,
+            payload,
+            source: None,
+        };
+        Ok(match &self.route {
+            ContractRoute::Core { plan, swapped } => ContractStages {
+                core_dst: dst,
+                lhs: borrowed(lhs),
+                rhs: borrowed(rhs),
+                swapped: *swapped,
+                plan,
+                output: None,
+            },
+            ContractRoute::CopyC(copy) => ContractStages {
+                core_dst: (&copy.temporary, copy.temporary_nout),
+                lhs: borrowed(lhs),
+                rhs: borrowed(rhs),
+                swapped: copy.swapped,
+                plan: &copy.core,
+                output: Some((&copy.transform, true)),
+            },
+            ContractRoute::DynamicTree(artifact) => {
+                let [lhs_scales, rhs_scales] = artifact.stage_scales();
+                let operand = |entry: &'a super::DynamicFusionTransformedSourceEntry<C>,
+                               borrowed: bool,
+                               payload: Layout<'a>,
+                               scales: &'a [(usize, C)]| {
+                    let space = &entry.space;
+                    Ok::<_, OperationError>(match borrowed {
+                        true if entry.core_is_storage_adjoint => Operand {
+                            core: (&entry.replay_structure, space.nin()),
+                            payload,
+                            source: None,
+                        },
+                        true => Operand {
+                            core: (space.structure(), space.nout()),
+                            payload,
+                            source: None,
+                        },
+                        false => Operand {
+                            core: (space.structure(), space.nout()),
+                            payload: (&entry.replay_structure, payload.1),
+                            source: Some((
+                                entry.transform_structure.as_ref().ok_or(
+                                    OperationError::Internal {
+                                        message: "a copied contraction source has no transform",
+                                    },
+                                )?,
+                                scales,
+                            )),
+                        },
+                    })
+                };
+                let core_dst = artifact.core_dst.as_ref();
+                ContractStages {
+                    core_dst: core_dst
+                        .map_or(dst, |entry| (entry.space.structure(), entry.space.nout())),
+                    lhs: operand(
+                        &artifact.lhs_transform,
+                        artifact.lhs_borrowed,
+                        lhs,
+                        lhs_scales,
+                    )?,
+                    rhs: operand(
+                        &artifact.rhs_transform,
+                        artifact.rhs_borrowed,
+                        rhs,
+                        rhs_scales,
+                    )?,
+                    swapped: artifact.core_order(false, true).0,
+                    plan: &artifact.block_plan,
+                    output: core_dst.map(|entry| (&entry.output_transform_structure, false)),
+                }
+            }
+            ContractRoute::Part(_) => return Err(PART_IS_PLANNED_WHOLE),
+        })
+    }
+}
+
+impl<C: DenseBlockScalar> ContractStages<'_, C> {
+    fn core_order<T>(&self, lhs: T, rhs: T) -> (T, T) {
+        if self.swapped {
+            (rhs, lhs)
+        } else {
+            (lhs, rhs)
+        }
+    }
+
+    /// The output transform, the core destination's layout it reads, and
+    /// whether alpha rides it (CopyC) rather than the core GEMMs.
+    #[doc(hidden)]
+    pub fn output(&self) -> Option<(&TreeTransformStructure<C>, Layout<'_>, bool)> {
+        self.output
+            .map(|(transform, alpha)| (transform, self.core_dst, alpha))
+    }
+
+    /// The device of every core-destination and core-operand region, given
+    /// the stored operands' per-region devices `lhs` and `rhs`.
+    ///
+    /// Each job runs where its larger operand region lies (elements; a tie
+    /// goes to `lhs`), a borrowed region where it is stored and a copied
+    /// one where most of its source elements are
+    /// ([`TreeTransformStructure::destination_devices`]). `destination`
+    /// forces every core-destination region's device instead: the
+    /// destination's own residency when the core writes it (no output
+    /// transform). A destination region no job writes lies on
+    /// `destination`, else on `lhs`'s first region's device (the Host for
+    /// none); a copied operand region no job reads stays where its sources
+    /// are. O(R + J log R + E) for `R` regions, `J` jobs and `E` transform
+    /// entries.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a non-canonical layout, a device list without
+    /// one entry per region, or forced sites on a route with an output
+    /// transform; the errors of [`FusionBlockContractPlan::job_regions`] and
+    /// [`TreeTransformStructure::destination_devices`].
+    #[doc(hidden)]
+    pub fn core_sites(
+        &self,
+        lhs: &[Device],
+        rhs: &[Device],
+        destination: Option<&[Device]>,
+    ) -> Result<CoreSites, OperationError> {
+        let dst_regions = regions(self.core_dst)?;
+        let lhs_regions = regions(self.lhs.core)?;
+        let rhs_regions = regions(self.rhs.core)?;
+        let candidates = |operand: &Operand<'_, C>,
+                          stored: &[Device],
+                          core: &[CoupledSectorRegion]|
+         -> Result<Box<[Device]>, OperationError> {
+            match operand.source {
+                None => {
+                    one_device_per_region(stored, core)?;
+                    Ok(stored.into())
+                }
+                Some((transform, _)) => {
+                    let payload = regions(operand.payload)?;
+                    one_device_per_region(stored, &payload)?;
+                    transform.destination_devices(core, &payload, stored)
+                }
+            }
+        };
+        // ponytail: `core_sites` and each device's `restrict` look every
+        // job's regions up again ((2D + 1)·J lookups for `D` devices, each
+        // O(1) on consecutive regions, O(log R) at worst). Upgrade if the
+        // mixed-contraction measurement shows it: compute `job_regions`
+        // once and carry it in `CoreSites` to `restrict`.
+        let lhs_candidates = candidates(&self.lhs, lhs, &lhs_regions)?;
+        let rhs_candidates = candidates(&self.rhs, rhs, &rhs_regions)?;
+        if let Some(destination) = destination {
+            if self.output.is_some() {
+                return Err(OperationError::InvalidArgument {
+                    message: "forced core sites need a core that writes the destination",
+                });
+            }
+            one_device_per_region(destination, &dst_regions)?;
+        }
+        let fallback = lhs.first().copied().unwrap_or(Device::Host);
+        let mut sites = CoreSites {
+            destination: destination.map_or_else(
+                || vec![fallback; dst_regions.len()].into_boxed_slice(),
+                Into::into,
+            ),
+            lhs: lhs_candidates.clone(),
+            rhs: rhs_candidates.clone(),
+        };
+        let (left, right) = self.core_order(&lhs_regions, &rhs_regions);
+        for job in self.plan.job_regions(&dst_regions, left, right)? {
+            let ((lhs_region, lhs_len), (rhs_region, rhs_len)) =
+                self.core_order((job.lhs, job.lhs_len), (job.rhs, job.rhs_len));
+            let lhs_site = lhs_region.map(|region| lhs_candidates[region]);
+            let rhs_site = rhs_region.map(|region| rhs_candidates[region]);
+            let site = match (destination, lhs_site, rhs_site) {
+                (Some(destination), _, _) => destination[job.dst],
+                (None, Some(lhs), Some(rhs)) => {
+                    if rhs_len > lhs_len {
+                        rhs
+                    } else {
+                        lhs
+                    }
+                }
+                (None, Some(site), None) | (None, None, Some(site)) => site,
+                (None, None, None) => fallback,
+            };
+            sites.destination[job.dst] = site;
+            for (operand, region, devices) in [
+                (&self.lhs, lhs_region, &mut sites.lhs),
+                (&self.rhs, rhs_region, &mut sites.rhs),
+            ] {
+                if let (Some(_), Some(region)) = (operand.source, region) {
+                    devices[region] = site;
+                }
+            }
+        }
+        Ok(sites)
+    }
+
+    /// The route's sources and core restricted to `device` under `sites`
+    /// ([`Self::core_sites`] of the same `lhs` and `rhs` stored devices),
+    /// and the buffer each operand is read from there.
+    ///
+    /// A copied operand's source transform is restricted to the regions its
+    /// jobs on `device` read ([`tree_transform_subset`], cached with its
+    /// parent) and the call's θ list rebased onto that part, whose layout is
+    /// the core plan's operand side. A borrowed operand is read in its local
+    /// part when that holds every region `device`'s jobs read, else in a
+    /// view of exactly those regions. The core plan is restricted to the
+    /// destination regions on `device`
+    /// ([`FusionBlockContractPlan::restrict`]). Nothing is staged or
+    /// replayed. O(R + J log R) plus the subsets' lookups.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a non-canonical layout or a device list without
+    /// one entry per region; the errors of [`tree_transform_subset`] and
+    /// [`FusionBlockContractPlan::restrict`].
+    #[doc(hidden)]
+    pub fn restrict(
+        &self,
+        sites: &CoreSites,
+        lhs: &[Device],
+        rhs: &[Device],
+        device: Device,
+    ) -> Result<PartRoute<C>, OperationError> {
+        let dst_regions = regions(self.core_dst)?;
+        let lhs_regions = regions(self.lhs.core)?;
+        let rhs_regions = regions(self.rhs.core)?;
+        one_device_per_region(&sites.destination, &dst_regions)?;
+        one_device_per_region(&sites.lhs, &lhs_regions)?;
+        one_device_per_region(&sites.rhs, &rhs_regions)?;
+        let (dst_starts, dst_len) = part_starts(&dst_regions, &sites.destination, device);
+
+        // The operand regions `device`'s jobs read, caller order.
+        let mut lhs_read = vec![false; lhs_regions.len()];
+        let mut rhs_read = vec![false; rhs_regions.len()];
+        let (left, right) = self.core_order(&lhs_regions, &rhs_regions);
+        for job in self.plan.job_regions(&dst_regions, left, right)? {
+            if dst_starts[job.dst].is_none() {
+                continue;
+            }
+            let (lhs_region, rhs_region) = self.core_order(job.lhs, job.rhs);
+            for (read, region) in [(&mut lhs_read, lhs_region), (&mut rhs_read, rhs_region)] {
+                if let Some(region) = region {
+                    read[region] = true;
+                }
+            }
+        }
+
+        let lhs_side = side(&self.lhs, &lhs_regions, &sites.lhs, lhs, &lhs_read, device)?;
+        let rhs_side = side(&self.rhs, &rhs_regions, &sites.rhs, rhs, &rhs_read, device)?;
+        let (left, right) = self.core_order(&lhs_side, &rhs_side);
+        let plan = self.plan.restrict(
+            (&dst_regions, &dst_starts, dst_len),
+            (left.regions, &left.starts, left.len),
+            (right.regions, &right.starts, right.len),
+        )?;
+        Ok(PartRoute {
+            resolution: StorageContractResolution::new(ContractRoute::Part(Box::new(RoutePart {
+                plan: Arc::new(plan),
+                swapped: self.swapped,
+                lhs_core: Arc::clone(self.lhs.core.0),
+                rhs_core: Arc::clone(self.rhs.core.0),
+                lhs_source: lhs_side.source,
+                rhs_source: rhs_side.source,
+            }))),
+            lhs: lhs_side.read,
+            rhs: rhs_side.read,
+        })
+    }
+}
+
+/// One operand's buffer on a device: the core plan's side over it, where
+/// it is read from, and its restricted source transform, if copied.
+struct Side<'r, C> {
+    regions: &'r [CoupledSectorRegion],
+    starts: Vec<Option<usize>>,
+    len: usize,
+    read: SubsetSource,
+    source: Option<PartSource<C>>,
+}
+
+/// One operand's buffer on `device` as the core plan's side, and its
+/// restricted source transform when it is copied.
+fn side<'r, C: DenseBlockScalar>(
+    operand: &Operand<'_, C>,
+    core: &'r [CoupledSectorRegion],
+    sites: &[Device],
+    stored: &[Device],
+    read: &[bool],
+    device: Device,
+) -> Result<Side<'r, C>, OperationError> {
+    if let Some((transform, scales)) = operand.source {
+        let subset = tree_transform_subset(
+            transform,
+            RegionDevices {
+                nout: operand.core.1,
+                devices: sites,
+            },
+            RegionDevices {
+                nout: operand.payload.1,
+                devices: stored,
+            },
+            device,
+        )?;
+        let mut rebased = Vec::new();
+        subset.destination_scales(scales, &mut rebased);
+        let (starts, len) = part_starts(core, sites, device);
+        return Ok(Side {
+            regions: core,
+            starts,
+            len,
+            read: subset.source().clone(),
+            source: Some(PartSource {
+                subset,
+                scales: rebased.into_boxed_slice(),
+            }),
+        });
+    }
+    one_device_per_region(stored, core)?;
+    let local = read
+        .iter()
+        .zip(stored)
+        .all(|(&read, &at)| !read || at == device);
+    if local {
+        let (starts, len) = part_starts(core, stored, device);
+        return Ok(Side {
+            regions: core,
+            starts,
+            len,
+            read: SubsetSource::Part,
+            source: None,
+        });
+    }
+    let mut starts = vec![None; core.len()];
+    let mut view = Vec::new();
+    let mut len = 0usize;
+    for (region, _) in read.iter().enumerate().filter(|(_, &read)| read) {
+        starts[region] = Some(len);
+        view.push((region, len));
+        len = len
+            .checked_add(core[region].range().len())
+            .ok_or(OperationError::ElementCountOverflow)?;
+    }
+    Ok(Side {
+        regions: core,
+        starts,
+        len,
+        read: SubsetSource::View {
+            regions: view.into_boxed_slice(),
+            len,
+        },
+        source: None,
+    })
+}
