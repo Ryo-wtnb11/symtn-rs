@@ -69,6 +69,10 @@ impl<R, D, S> TensorMap<R, D, S> {
     /// [`CpuEngine`] is downloaded by the CUDA runtime that owns its memory,
     /// into one dense Host buffer per payload.
     ///
+    /// Placing onto a CUDA device first checks that the bytes it allocates
+    /// there fit what the device has available, and otherwise returns
+    /// [`Error::DeviceMemory`] before any allocation or transfer.
+    ///
     /// Why the download needs no CUDA engine: a device payload keeps a
     /// handle to the runtime that allocated it, the owner of the memory. It
     /// never keeps an engine; every device operation still takes the engine

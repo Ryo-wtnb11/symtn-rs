@@ -69,6 +69,12 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
         let mut lease = crate::runtime::cuda_call(engine)?;
+        let body = tensor.storage_body();
+        let elements = match body.data.as_ref() {
+            TypedData::Dense(data) => data.len(),
+            TypedData::Diagonal(_) => body.space.space().required_len()?,
+        };
+        admit_device_bytes::<D>(&lease, elements)?;
         let cuda = &mut *lease;
         let upload = |body: &Arc<TypedTensorBody<R, D>>| {
             let storage = match body.data.as_ref() {
@@ -106,6 +112,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         stack: &StackedTensorMap<R, D>,
     ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
         let lease = crate::runtime::cuda_call(engine)?;
+        admit_device_bytes::<D>(&lease, stack.storage.len())?;
         let storage = CudaStorage::upload_members(
             &lease,
             stack.storage.clone(),
@@ -139,6 +146,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
         let mut lease = crate::runtime::cuda_call(engine)?;
         ensure_cuda_owns(&lease, "place", &[&stack.storage.0])?;
+        admit_device_bytes::<D>(&lease, stack.member_len * stack.members)?;
         // Why not an identity `gather_members`: it uploads its index table,
         // so staying put would cross the boundary. One device-to-device
         // copy of the `[member_len, members]` buffer moves nothing to or
@@ -209,6 +217,28 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for CudaStorage<D> {
         let storage = stack.storage.download_by_owner()?;
         Ok(stack.with_storage(storage, stack.members))
     }
+}
+
+/// Refuses a placement that allocates `elements` of `D` on the engine's
+/// device when they exceed what that device has available
+/// ([`Error::DeviceMemory`]), before anything is allocated or transferred.
+pub(super) fn admit_device_bytes<D>(
+    lease: &symtn_dense::CudaDenseContext<'_>,
+    elements: usize,
+) -> Result<(), Error> {
+    if elements == 0 {
+        return Ok(());
+    }
+    let needed = elements.saturating_mul(std::mem::size_of::<D>());
+    let available = lease.available_bytes();
+    if needed > available {
+        return Err(Error::DeviceMemory {
+            device: symtn_core::Device::Cuda(lease.device()),
+            needed,
+            available,
+        });
+    }
+    Ok(())
 }
 
 impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {

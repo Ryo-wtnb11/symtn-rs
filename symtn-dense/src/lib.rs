@@ -35,6 +35,10 @@ mod cuda_adapter;
 #[cfg(any(feature = "cuda", test))]
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 mod cuda_hermitian;
+// Pure host arithmetic, as `cuda_hermitian`.
+#[cfg(any(feature = "cuda", test))]
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+mod cuda_memory;
 // Layout metadata only: compiled (and tested) without the `cuda` feature so
 // CI, which merely `cargo check`s that feature, still executes these rules.
 mod cuda_move_table;

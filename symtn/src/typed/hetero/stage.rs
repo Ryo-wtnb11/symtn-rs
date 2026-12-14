@@ -224,6 +224,31 @@ impl Plan {
     pub(super) fn len(&self, index: usize) -> usize {
         self.len[index]
     }
+
+    /// Peak elements a placement by this plan holds on CUDA `ordinal` at
+    /// once: the gather packing the blocks that leave it (none when they are
+    /// its whole stored part of `stored` elements), released inside the
+    /// download before any upload; then the upload of the blocks arriving on
+    /// it beside the new `part` the part is assembled in, when it keeps a
+    /// stored block (else the upload is the part). A part shared with the
+    /// source is passed as `part = 0`.
+    pub(super) fn cuda_elements(&self, ordinal: usize, stored: usize, part: usize) -> usize {
+        let device = Device::Cuda(ordinal);
+        let gather = self
+            .leaving
+            .iter()
+            .find(|entry| entry.0 == ordinal)
+            .filter(|(_, runs, _)| runs.as_slice() != [(0, 0, stored)])
+            .map_or(0, |entry| entry.2);
+        let arriving = self
+            .arriving
+            .iter()
+            .find(|entry| entry.0 == ordinal)
+            .map_or(0, |entry| entry.1);
+        let keeps = (0..self.from.len())
+            .any(|index| self.from[index].0 == device && self.to[index] == device);
+        gather.max(arriving + if keeps { part } else { 0 })
+    }
 }
 
 /// The moved blocks of one staging: per CUDA ordinal blocks leave, their
@@ -529,6 +554,20 @@ mod tests {
             assert_eq!(pieces.len(), 1);
             assert_eq!(pieces[0].0, Piece::Resident);
         }
+    }
+
+    /// Stored `[H, G, G, G]`, read on `[G, G, H, G]`: device 0 gathers the
+    /// leaving block 2 (4 elements) out of its stored part of 1 + 4 + 2 = 7
+    /// and frees it, then holds the upload of block 0 (9) beside its new
+    /// part of blocks 0, 1 and 3 (9 + 1 + 2): a peak of max(4, 9 + 12).
+    #[test]
+    fn cuda_elements_sum() {
+        let from = [(H, 0), (G, 0), (G, 1), (G, 5)];
+        let plan = Plan::new(&from, lens(), Box::new([G, G, H, G]));
+        assert_eq!(plan.cuda_elements(0, 7, 9 + 1 + 2), 9 + (9 + 1 + 2));
+        // Every stored block leaving as the whole part: no gather, no part.
+        let plan = Plan::new(&from, lens(), Box::new([H, H, H, H]));
+        assert_eq!(plan.cuda_elements(0, 7, 0), 0);
     }
 
     #[test]

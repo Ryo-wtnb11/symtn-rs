@@ -108,6 +108,21 @@ sharing a part is, like a clone, a shared `axpby_into` destination while
 the source lives); placing a `Mixed` tensor for a
 `CpuEngine` or a `CudaEngine` gathers it into one storage again.
 
+`place` checks device capacity before it allocates or transfers anything.
+On each CUDA device it counts the peak bytes it will hold there at once:
+the new payload or part together with the upload of the blocks arriving
+on it, or the device gather of the blocks leaving it, which is released
+before any upload. A tensor already resident, or a `Mixed` part shared
+with the source, costs nothing; a resident stack is copied on its device,
+and that copy is counted. The count must fit in the device's total memory
+less a headroom of `max(512 MiB, total / 10)` less the bytes that engine's
+runtime already holds. Otherwise `place` returns `Error::DeviceMemory {
+device, needed, available }` naming the smallest failing ordinal. A `by`
+rule that overfills a device is this error, never a re-placement. Memory
+used by other processes is not seen, so an allocation can still fail
+mid-place; that failure is a `Backend` error, the parts already allocated
+are dropped, and the source is untouched.
+
 An operation on a `Mixed` tensor admits every part (ownership, the CPU slot,
 device outputs) before any part works, then runs the Host part on the
 calling thread and each device part on a scoped thread with its ordinal's
