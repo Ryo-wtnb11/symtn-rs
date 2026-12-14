@@ -336,6 +336,114 @@ fn an_axpby_into_destination_sharing_a_part_is_refused_untouched() {
     assert_eq!(mixed_bits(destination), before);
 }
 
+/// Each part's per-block products, summed in global block order, give the
+/// serial Host reduction over the whole payload bit for bit, whichever part
+/// holds each block: two parts holding alternating blocks.
+#[test]
+fn inner_partials_summed_in_block_order_equal_the_serial_host_reduction() {
+    use super::stage::{BlockRead, Piece, Read};
+    let cpu = &mut CpuEngine::serial();
+    let x = fermionic::<num_complex::Complex64>(cpu);
+    let y = x
+        .scale(cpu, num_complex::Complex64::new(0.3, -1.1))
+        .unwrap();
+    let space = x.logical_space().space();
+    let regions = sector_regions(space.structure(), space.nout()).unwrap();
+    assert!(regions.len() >= 3);
+    // Distinct weights per block, so a misattributed block changes the sum.
+    let weight = |sector| {
+        regions
+            .iter()
+            .position(|region| region.coupled() == sector)
+            .map_or(0.0, |index| 1.0 + index as f64 * 0.5)
+    };
+    let weights: Vec<f64> = regions
+        .iter()
+        .map(|region| weight(region.coupled()))
+        .collect();
+    let (a, b) = (x.dense_data().unwrap(), y.dense_data().unwrap());
+    let expected = super::super::numeric::coupled_region_inner::<_, _, Error>(
+        space.structure(),
+        space.nout(),
+        a,
+        b,
+        |sector| Ok(weight(sector)),
+    )
+    .unwrap();
+
+    let mut values = Vec::new();
+    for part in 0..2 {
+        let (mut lhs, mut rhs, mut blocks) = (Vec::new(), Vec::new(), Vec::new());
+        for (index, region) in regions.iter().enumerate().filter(|(i, _)| i % 2 == part) {
+            blocks.push(BlockRead {
+                block: index,
+                piece: 0,
+                from: lhs.len(),
+                at: lhs.len(),
+                len: region.range().len(),
+            });
+            lhs.extend_from_slice(&a[region.range()]);
+            rhs.extend_from_slice(&b[region.range()]);
+        }
+        let read = Read {
+            pieces: smallvec::smallvec![rhs.as_slice()],
+            kinds: smallvec::smallvec![Piece::Resident],
+            blocks,
+        };
+        values.extend(elementwise::host_block_inners(cpu, &lhs, &read, &weights).unwrap());
+    }
+    let total = elementwise::sum_in_block_order(values);
+    assert_eq!(
+        (total.re.to_bits(), total.im.to_bits()),
+        (expected.re.to_bits(), expected.im.to_bits())
+    );
+}
+
+/// `inner` of an all-Host Mixed payload under a non-Abelian rule (`dim(c)`
+/// weights, no whole-buffer shortcut) equals the serial Host `inner` bit
+/// for bit; on a team engine, a payload large enough to split across the
+/// team gives the Host value within rounding, the same bits on every call.
+#[test]
+fn inner_of_a_host_part_equals_the_host_inner() {
+    use crate::su2::{su2_irrep, su2_rule};
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let leg = |n| {
+        GradedSpace::try_new(
+            Arc::new(su2_rule()),
+            [(su2_irrep(0), n), (su2_irrep(1), n), (su2_irrep(2), n)],
+        )
+        .unwrap()
+    };
+    let small = leg(2);
+    let runtime = Runtime::new();
+    let x =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&small, &small], [&small], 3).unwrap();
+    let y =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&small, &small], [&small], 4).unwrap();
+    let on_host = |t: &TensorMap<_, f64>, hx: &mut HeteroEngine| {
+        t.place(&mut hx.by(|_| Device::Host)).unwrap()
+    };
+    let (mx, my) = (on_host(&x, &mut hx), on_host(&y, &mut hx));
+    assert_eq!(
+        mx.inner(&mut hx, &my).unwrap().to_bits(),
+        x.inner(cpu, &y).unwrap().to_bits()
+    );
+
+    let large = leg(24);
+    let x =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&large, &large], [&large], 5).unwrap();
+    let y =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&large, &large], [&large], 6).unwrap();
+    let pool = crate::typed::Pool::builder().threads(4).build().unwrap();
+    let mut team = HeteroEngine::new(CpuEngine::new(pool), []).unwrap();
+    let (mx, my) = (on_host(&x, &mut team), on_host(&y, &mut team));
+    let first = mx.inner(&mut team, &my).unwrap();
+    assert_eq!(mx.inner(&mut team, &my).unwrap().to_bits(), first.to_bits());
+    let expected = x.inner(cpu, &y).unwrap();
+    assert!((first - expected).abs() <= 1e-12 * expected.abs().max(1.0));
+}
+
 type FermionicRule =
     symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
 

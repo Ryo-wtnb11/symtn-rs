@@ -116,7 +116,11 @@ work beyond its allocation spawns nothing); the parts' CUDA transfer counters ar
 thread before it returns. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
-`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA); so
+`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA; each
+part computes its blocks' weighted products, the Host part split across the
+CPU slot's team as the Host reduction splits a payload, and the products
+are summed in global block order, the grouping of the serial Host `inner`,
+which an all-Host call on a one-thread engine equals bit for bit); so
 do `twist` and `materialize`, on site with no transfer between devices
 (a device part's `materialize` uploads only what the CUDA one uploads for its
 part, and allocates its output inside its own kernel, as the CUDA one does,

@@ -460,9 +460,11 @@ enum IntoPart<'a, D: CudaPayload> {
     Cuda(Read<'a, CudaStorage<D>>, &'a mut CudaStorage<D>),
 }
 
-/// `inner(x, y)` weighted by each block's `dim(c)`, conjugate-linear in `x`:
-/// each part's partial sum in the wide `f64` lane, `y` staged to `x`'s
-/// residency, summed in part order (Host first, then ascending ordinals).
+/// `inner(x, y)` weighted by each block's `dim(c)`, conjugate-linear in `x`,
+/// `y` staged to `x`'s residency: each part's weighted per-block products in
+/// the wide `f64` lane, summed from zero in global block order whatever part
+/// holds each block ([`sum_in_block_order`]), the grouping of the serial Host
+/// reduction over the whole payload.
 fn weighted_inner<R, D>(
     engines: &mut Engines<'_>,
     x: &TensorMap<R, D, Mixed<D>>,
@@ -490,26 +492,21 @@ where
         |label, operands: Operands<'_, D>, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
             match operands {
-                Operands::Host(x, Some(y)) => Ok(y.blocks.iter().fold(
-                    num_complex::Complex64::new(0.0, 0.0),
-                    |total, block| {
-                        let lhs = &x[block.at..block.at + block.len];
-                        let rhs = &y.pieces[block.piece][block.from..block.from + block.len];
-                        total
-                            + super::super::numeric::wide_conj_dot(lhs, rhs).widen_complex()
-                                * weights[block.block]
-                    },
-                )),
+                Operands::Host(x, Some(y)) => {
+                    host_block_inners(engine, x, &y, weights).map_err(fault)
+                }
                 Operands::Cuda(x, Some(y)) => {
                     let blocks: Vec<_> = y
                         .blocks
                         .iter()
                         .map(|b| (b.at, b.piece, b.from, b.len, weights[b.block]))
                         .collect();
-                    let mut total = num_complex::Complex64::new(0.0, 0.0);
-                    cuda_block_inners(engine, x, &y.pieces, &blocks, |_, value| total += value)
-                        .map_err(fault)?;
-                    Ok(total)
+                    let mut values = Vec::with_capacity(blocks.len());
+                    cuda_block_inners(engine, x, &y.pieces, &blocks, |index, value| {
+                        values.push((y.blocks[index].block, value));
+                    })
+                    .map_err(fault)?;
+                    Ok(values)
                 }
                 Operands::Host(_, None) | Operands::Cuda(_, None) => Err(fault(Error::Internal(
                     "inner part without its second operand",
@@ -517,15 +514,79 @@ where
             }
         },
     )?;
-    Ok(partials.into_iter().fold(
-        num_complex::Complex64::new(0.0, 0.0),
-        |total, (_, partial)| total + partial,
+    Ok(sum_in_block_order(
+        partials.into_iter().flat_map(|(_, values)| values),
     ))
 }
 
-/// The reductions on a Mixed payload: each part's weighted partial sum on
-/// its own device, combined on the Host in part order. Like the CUDA norm,
-/// only `p = 2` exists.
+/// The per-block values of every part, summed from zero in ascending
+/// global block order.
+///
+/// Why block order rather than part order: the sum then groups as the
+/// serial Host reduction over the whole payload does (block by block, in
+/// block order), whatever the residency, so moving a block between devices
+/// does not regroup the sum.
+pub(super) fn sum_in_block_order(
+    values: impl IntoIterator<Item = (usize, num_complex::Complex64)>,
+) -> num_complex::Complex64 {
+    let mut values: Vec<_> = values.into_iter().collect();
+    values.sort_by_key(|&(block, _)| block);
+    values.into_iter().fold(
+        num_complex::Complex64::new(0.0, 0.0),
+        |total, (_, value)| total + value,
+    )
+}
+
+/// Per block of a Host part, `weight * <x_b, y_b>` in the wide `f64` lane,
+/// in block order, `y` read from its pieces.
+///
+/// The part is split into the fixed chunks of the engine's team, as the
+/// Host reduction splits a whole payload (`numeric::chunked_region_sum`): a
+/// chunk sums each piece of a block it covers, and a block split across
+/// chunks adds its pieces in chunk order. On a serial engine each block is
+/// one piece, so its value is the serial Host reduction's term for it.
+pub(super) fn host_block_inners<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    x: &[D],
+    y: &Read<'_, [D]>,
+    weights: &[f64],
+) -> Result<Vec<(usize, num_complex::Complex64)>, Error> {
+    let blocks = &y.blocks;
+    let chunks = symtn_operations::host_pool::vector_region(engine, x.len(), |exec| {
+        symtn_operations::host_vector::reduce_chunks(x.len(), exec, |chunk| {
+            let first = blocks.partition_point(|block| block.at + block.len <= chunk.start);
+            let mut values: SmallVec<[(usize, num_complex::Complex64); 4]> = SmallVec::new();
+            for block in &blocks[first..] {
+                if block.at >= chunk.end {
+                    break;
+                }
+                let start = block.at.max(chunk.start);
+                let end = (block.at + block.len).min(chunk.end);
+                if start >= end {
+                    continue;
+                }
+                let from = block.from + (start - block.at);
+                let rhs = &y.pieces[block.piece][from..from + (end - start)];
+                let dot = super::super::numeric::wide_conj_dot(&x[start..end], rhs);
+                values.push((block.block, dot.widen_complex() * weights[block.block]));
+            }
+            values
+        })
+    })??;
+    let mut values: Vec<(usize, num_complex::Complex64)> = Vec::with_capacity(blocks.len());
+    for (block, value) in chunks.into_iter().flatten() {
+        match values.last_mut() {
+            Some(last) if last.0 == block => last.1 += value,
+            _ => values.push((block, value)),
+        }
+    }
+    Ok(values)
+}
+
+/// The reductions on a Mixed payload: each part's weighted per-block
+/// products on its own device (the Host part across the CPU slot's team),
+/// combined on the Host in global block order. Like the CUDA norm, only
+/// `p = 2` exists.
 impl<R, D> ReduceExec<R, D> for Mixed<D>
 where
     R: TypedSectorAdmission,
