@@ -96,6 +96,7 @@ pub use qr_lq::qr_compact_regions;
 pub(crate) use qr_lq::*;
 pub use source::{factor, ExecutorLease, FactorOp, FactorOutput, FactorSource};
 use source::{factor_from_source, no_adjoint};
+pub use svd::svd_compact_regions;
 
 /// The proof that a factorization hook is called from inside this crate.
 ///
@@ -163,9 +164,9 @@ pub use bound::BoundDynFactor;
 pub use compact_plan::CheckedGenericFactorPlanError;
 pub use dense_stage::in_linalg_scope;
 pub use eig::{
-    ascending_eigh_order, eig_full_dyn, eigh_sector_into, require_finite_eigh_input,
-    validate_hermitian_regions, EigFullDyn, EighFullDyn, EighScratch, HermitianTol,
-    EIGH_EIGENVALUE_CHECK,
+    ascending_eigh_order, eig_full_dyn, eigh_full_regions, eigh_sector_into,
+    require_finite_eigh_input, validate_hermitian_regions, EigFullDyn, EighFullDyn, EighScratch,
+    HermitianTol, EIGH_EIGENVALUE_CHECK,
 };
 pub use matricize::{
     coupled_sector_block_dimensions_generic_checked, validate_endomorphism_region_stacking,

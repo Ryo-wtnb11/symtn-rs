@@ -11,8 +11,8 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`), `twist`, `materialize` and `qr_compact` (on the
-//! current split) exist, each body running on a part through its
+//! `inner`, `norm`), `twist`, `materialize`, and `qr_compact`,
+//! `svd_compact` and `eigh_full` (on the current split) exist, each body running on a part through its
 //! [`symtn_core::PartRegions`]; any other operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
@@ -284,6 +284,8 @@ impl Eq for Residency {}
 ///     let _ = t.norm(hx, 2.0);
 ///     let _ = t.materialize(hx);
 ///     let _ = t.qr_compact(hx, &[0], &[1]);
+///     let _ = t.svd_compact(hx, &[0], &[1]);
+///     let _ = t.eigh_full(hx, &[0], &[1], symtn::typed::HermitianTol::DEFAULT);
 /// }
 /// ```
 ///

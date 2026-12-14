@@ -188,8 +188,9 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
     Ok(())
 }
 
-/// Writes per-sector spectra onto the diagonal of a zeroed coupled-layout
-/// `W <- W` device buffer, mirroring the host
+/// Writes per-sector spectra onto the diagonals of `regions` (aligned square
+/// diagonals of a `W <- W` layout, at their offsets in `data`, a whole payload
+/// or a part) of a zeroed device buffer, mirroring the host
 /// `symtn_matrixalgebra::diagonal_bond_data`: one upload of the `Σ n` values
 /// and one strided copy per block, so the zero off-diagonal never crosses
 /// the bus.
@@ -198,7 +199,7 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
 /// kernel) are passed over without a lookup.
 pub(crate) fn write_diagonal_values<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
-    structure: &BlockStructure,
+    regions: &[CoupledSectorRegion],
     data: &mut CudaStorage<D>,
     spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
     skip: &HashSet<SectorId>,
@@ -206,24 +207,24 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
     let mut cursor = super::fusion_tree::SpectrumCursor::default();
     let mut values = Vec::new();
     let mut runs = Vec::new();
-    for index in 0..structure.block_count() {
-        let block = structure.block(index)?;
-        let BlockKey::FusionTree(tree) = block.key() else {
-            continue;
-        };
-        let sector = tree.codomain_tree().coupled();
+    for region in regions {
+        let sector = region.coupled();
         if skip.contains(&sector) {
             continue;
         }
         let Some(entry) = cursor.find(spectra, sector) else {
             continue;
         };
-        let strides = block.strides();
-        let count = block.shape()[0].min(block.shape()[1]);
+        if !region.has_aligned_diagonal() {
+            return Err(internal_layout_error(
+                "a diagonal factor region has no aligned diagonal",
+            ));
+        }
+        let count = region.rows().min(region.cols());
         if count == 0 {
             continue;
         }
-        runs.push((values.len(), block.offset(), strides[0] + strides[1], count));
+        runs.push((values.len(), region.range().start, region.rows() + 1, count));
         values.extend(
             entry.values[..count]
                 .iter()

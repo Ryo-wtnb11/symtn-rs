@@ -1007,6 +1007,85 @@ where
     } else {
         None
     };
+    let (u_data, vh_data, singular_values) = svd_compact_regions_placed(
+        engine,
+        dense,
+        input.data(),
+        plan,
+        placement,
+        adjoint_regions.as_deref(),
+        [
+            left_space.space().required_len()?,
+            right_space.space().required_len()?,
+        ],
+    )?;
+    let u = BoundDynFactor::from_bound(
+        left_space,
+        u_data,
+        match placement {
+            FactorPlacement::AsComputed => space.nout(),
+            FactorPlacement::Adjoint => space.nin(),
+        },
+        1,
+    )?;
+    let vh = BoundDynFactor::from_bound(
+        right_space,
+        vh_data,
+        1,
+        match placement {
+            FactorPlacement::AsComputed => space.nin(),
+            FactorPlacement::Adjoint => space.nout(),
+        },
+    )?;
+    Ok((u, vh, singular_values))
+}
+
+/// The compute step of compact SVD on direct regions: every nonzero-rank
+/// route of `plan` from `data` into fresh `u` and `vh` buffers of
+/// [`CompactFactorPlan::left_len`] and [`CompactFactorPlan::right_len`],
+/// each factor written at its region, with the singular values per route.
+///
+/// The one Host body of a whole payload (the plan itself) and of a part of a
+/// mixed-residency payload ([`CompactFactorPlan::restrict`]); publishing is
+/// the caller's.
+#[allow(clippy::type_complexity)]
+pub fn svd_compact_regions<E, D>(
+    engine: &mut dyn Engine,
+    dense: &mut E,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum>), OperationError>
+where
+    E: DenseExecutor + ?Sized,
+    D: FactorScalar,
+{
+    svd_compact_regions_placed(
+        engine,
+        dense,
+        data,
+        plan,
+        FactorPlacement::AsComputed,
+        None,
+        [plan.left_len()?, plan.right_len()?],
+    )
+}
+
+/// [`svd_compact_regions`] as computed or as the adjoint problem's factors,
+/// landing in `adjoint_regions` (per route) for the latter.
+#[allow(clippy::type_complexity)]
+fn svd_compact_regions_placed<E, D>(
+    engine: &mut dyn Engine,
+    dense: &mut E,
+    data: &[D],
+    plan: &CompactFactorPlan,
+    placement: FactorPlacement,
+    adjoint_regions: Option<&[(std::ops::Range<usize>, std::ops::Range<usize>)]>,
+    [u_len, vh_len]: [usize; 2],
+) -> Result<(Vec<D>, Vec<D>, Vec<SectorSpectrum>), OperationError>
+where
+    E: DenseExecutor + ?Sized,
+    D: FactorScalar,
+{
     // A zero-rank route is not solved; its spectrum stays empty.
     let mut singular_values = plan
         .routes
@@ -1023,15 +1102,15 @@ where
         .iter()
         .map(|&position| {
             let region = &plan.source_regions[plan.routes[position].source_region];
-            (&input.data()[region.range()], region.rows(), region.cols())
+            (&data[region.range()], region.rows(), region.cols())
         })
         .collect::<Vec<_>>();
-    let mut u_data = zeroed_payload::<D>(left_space.space().required_len()?);
-    let mut vh_data = zeroed_payload::<D>(right_space.space().required_len()?);
+    let mut u_data = zeroed_payload::<D>(u_len);
+    let mut vh_data = zeroed_payload::<D>(vh_len);
 
     // Where each solved route's factors land: the final regions, as computed
     // or as the adjoint problem's factors in the adjoint's regions.
-    let (u_ranges, vh_ranges) = match &adjoint_regions {
+    let (u_ranges, vh_ranges) = match adjoint_regions {
         None => (
             solved
                 .iter()
@@ -1120,25 +1199,7 @@ where
             )
         })?;
     }
-    let u = BoundDynFactor::from_bound(
-        left_space,
-        u_data,
-        match placement {
-            FactorPlacement::AsComputed => space.nout(),
-            FactorPlacement::Adjoint => space.nin(),
-        },
-        1,
-    )?;
-    let vh = BoundDynFactor::from_bound(
-        right_space,
-        vh_data,
-        1,
-        match placement {
-            FactorPlacement::AsComputed => space.nin(),
-            FactorPlacement::Adjoint => space.nout(),
-        },
-    )?;
-    Ok((u, vh, singular_values))
+    Ok((u_data, vh_data, singular_values))
 }
 
 #[cfg(test)]

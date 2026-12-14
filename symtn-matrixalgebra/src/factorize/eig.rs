@@ -236,7 +236,33 @@ where
     validate_hermitian_regions(input.data(), &plan.source_regions, hermitian_tol)?;
 
     let v_space = input.space().rebind_validated(&plan.left_layout)?;
-    let v_len = plan.left_layout.required_len()?;
+    let (v_data, eigenvalues) = eigh_full_regions(engine, dense, input.data(), plan)?;
+    Ok(EighFullDyn {
+        v: BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?,
+        eigenvalues,
+    })
+}
+
+/// The compute step of the Hermitian eigendecomposition on direct regions,
+/// after the finite-input and Hermitian admissions: every nonzero-order
+/// sector of `plan` from `data` into a fresh `v` buffer of
+/// [`CompactFactorPlan::left_len`], each sector's eigenvectors at its
+/// region, with the ascending eigenvalues per route.
+///
+/// The one Host body of a whole payload (the plan itself) and of a part of a
+/// mixed-residency payload ([`CompactFactorPlan::restrict`]); publishing is
+/// the caller's.
+pub fn eigh_full_regions<E, D>(
+    engine: &mut dyn Engine,
+    dense: &mut E,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> Result<(Vec<D>, Vec<SectorSpectrum>), OperationError>
+where
+    E: DenseExecutor + ?Sized,
+    D: FactorScalar,
+{
+    let v_len = plan.left_len()?;
     let max_n = plan
         .source_regions
         .iter()
@@ -257,7 +283,6 @@ where
     // `exp_via_eigh_dyn_into`.
     let mut v_data = zeroed_payload::<D>(v_len);
 
-    let data = input.data();
     in_linalg_scope(engine, dense, |dense, engine| {
         let (solved, blocks): (Vec<_>, Vec<_>) = plan
             .routes
@@ -291,10 +316,7 @@ where
         )
     })?;
 
-    Ok(EighFullDyn {
-        v: BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?,
-        eigenvalues,
-    })
+    Ok((v_data, eigenvalues))
 }
 
 /// Forms the full eigenbasis of an owned compact diagonal directly, MAK
