@@ -114,3 +114,19 @@ fn a_shared_engine_runs_every_part_on_the_calling_thread() {
         [(Label::Local, (1, true)), (Label::Spawned, (2, true))]
     );
 }
+
+#[test]
+fn a_lone_part_runs_on_the_calling_thread() {
+    let caller = std::thread::current().id();
+    let (mut local, mut spawned) = (CpuEngine::serial(), CpuEngine::serial());
+    let results = run_stage(
+        StageEngines::Split {
+            local: (Label::Local, &mut local),
+            others: vec![(Label::Spawned, &mut spawned)],
+        },
+        vec![(Label::Spawned, 2)],
+        |_, input, _| Ok((input, std::thread::current().id() == caller)),
+    )
+    .unwrap();
+    assert_eq!(results, [(Label::Spawned, (2, true))]);
+}

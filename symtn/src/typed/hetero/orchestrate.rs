@@ -49,8 +49,9 @@ pub(crate) enum StageEngines<'e, L, E> {
 }
 
 /// Runs one stage: `body` for every part, concurrently when the engines are
-/// split (the local part on the calling thread, each other part on a scoped
-/// thread of its engine). Returns every part's result in label order, or the
+/// split and more than one part works (the local part on the calling thread,
+/// each other part on a scoped thread of its engine; a lone part on the
+/// calling thread). Callers pass only parts with work. Returns every part's result in label order, or the
 /// minimum `(phase, region)` fault across parts; never some results.
 ///
 /// The caller admits every part (ownership, capability, output allocation,
@@ -88,6 +89,24 @@ where
             let mut faults = SmallVec::<[Fault; 2]>::new();
             let mut local_part = None;
             let mut spawned = Vec::new();
+            // A lone part has nothing to overlap with: it runs on the calling
+            // thread, with its own engine, and counts there directly.
+            if let [(label, _)] = parts.as_slice() {
+                let label = *label;
+                let engine: &mut dyn Engine = if label == local_label {
+                    local_engine
+                } else {
+                    let (_, engine) = others
+                        .into_iter()
+                        .find(|(l, _)| *l == label)
+                        .ok_or_else(missing)?;
+                    engine
+                };
+                let (_, input) = parts.into_iter().next().ok_or_else(missing)?;
+                return body(label, input, engine)
+                    .map(|value| vec![(label, value)])
+                    .map_err(|fault| fault.error);
+            }
             for (label, input) in parts {
                 if label == local_label {
                     local_part = Some((label, input));

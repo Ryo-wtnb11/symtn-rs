@@ -7,7 +7,11 @@
 //! residency is first staged to it, block by block, on the calling thread
 //! (counted by the transfer statistics). A lazy-adjoint operand that
 //! reaches a kernel (one lazy operand of `axpby`, `axpby_into` or `inner`)
-//! is [`Error::UnsupportedOnDevice`]: its transposed blocks span parts.
+//! is [`Error::UnsupportedOnDevice`]. Its block `c` is the adjoint of its
+//! parent's block `c`, on the same device, so nothing crosses parts; but the
+//! oriented read (`cuda_adjoint_lowering`, and the Host oriented kernels)
+//! addresses the parent by its full canonical offsets, which no kernel
+//! rebases to part offsets yet.
 
 use super::super::cuda_scalar::{
     cuda_axpby_read_into, cuda_combine_into, cuda_weighted_inner, CudaOrientedRead,
@@ -43,7 +47,9 @@ fn owned<'t, R, D: CudaPayload>(
             TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
         },
         TypedTensorRepr::Adjoint(_) => Err(Error::UnsupportedOnDevice(format!(
-            "{operation} of a lazy adjoint on Mixed storage: its transposed blocks span parts"
+            "{operation} of a lazy adjoint on Mixed storage: the oriented read addresses \
+             full canonical offsets, not part offsets; materialize the operand on one \
+             device first"
         ))),
     }
 }
@@ -257,31 +263,20 @@ impl<R, D: CudaPayload> ElementwiseExec<R, D> for Mixed<D> {
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let x = owned(t, "zeros_like")?;
         admit_operands(engines, "zeros_like", &[x])?;
-        let outputs = allocate_outputs(engines, x)?;
-        let inputs = with_outputs(parts(x, None), outputs);
+        // No part has work beyond its allocation, so nothing is staged or
+        // spawned: device parts are the admitted outputs, and the Host part
+        // is first touched by the CPU slot's team, as a Host payload is.
+        let mut outputs: Vec<_> = allocate_outputs(engines, x)?
+            .into_iter()
+            .map(|storage| (Device::Cuda(storage.0.device()), PartOut::Cuda(storage)))
+            .collect();
         let residency = &x.residency;
-        let outputs = run_stage(
-            engines.stage(),
-            inputs,
-            |label, (_, output): WithOutput<'_, D>, engine| match label {
-                // First touched by the engine's team, as a Host payload is.
-                Device::Host => {
-                    let len = residency.part_len(label);
-                    super::super::placed_zeros(&mut Engines::single(engine), len, || {
-                        symtn_tensors::zeroed_payload(len)
-                    })
-                    .map(PartOut::Host)
-                    .map_err(|error| Fault::new(COMPUTE, first_block(residency, label), error))
-                }
-                Device::Cuda(_) => output.map(PartOut::Cuda).ok_or_else(|| {
-                    Fault::new(
-                        COMPUTE,
-                        first_block(residency, label),
-                        Error::Internal("unallocated part"),
-                    )
-                }),
-            },
-        )?;
+        let len = residency.part_len(Device::Host);
+        if len > 0 {
+            let host =
+                super::super::placed_zeros(engines, len, || symtn_tensors::zeroed_payload(len))?;
+            outputs.push((Device::Host, PartOut::Host(host)));
+        }
         Ok(t.with_mixed(collect(residency, outputs)))
     }
 

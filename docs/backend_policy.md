@@ -108,7 +108,8 @@ only the blocks whose device changes; placing a `Mixed` tensor for a
 An operation on a `Mixed` tensor admits every part (ownership, the CPU slot,
 device outputs) before any part works, then runs the Host part on the
 calling thread and each device part on a scoped thread with its ordinal's
-engine; the parts' CUDA transfer counters are merged into the caller's
+engine (a lone working part runs on the calling thread, and a part with no
+work beyond its allocation spawns nothing); the parts' CUDA transfer counters are merged into the caller's
 thread before it returns. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
@@ -117,7 +118,9 @@ owned result keeps the receiver's residency, an `axpby_into` destination
 keeps its own, and an operand on another residency is first staged to it,
 moving only the blocks on another device (counted transfers). A lazy-adjoint
 operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
-`inner`) is `UnsupportedOnDevice`. Every other operation has no `Mixed`
+`inner`) is `UnsupportedOnDevice`: its blocks live where its parent's do, but
+the oriented read addresses the parent by full canonical offsets, which no
+kernel rebases to part offsets yet. Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`), and automatic placement (`place(&mut hx)`)
 does not exist yet.

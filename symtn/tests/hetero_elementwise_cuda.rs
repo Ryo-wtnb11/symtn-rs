@@ -4,8 +4,8 @@
 //! - An operand on another residency is staged block by block: the transfer
 //!   bytes are those of the blocks that change device.
 //! - `axpby_into` keeps the destination's residency.
-//! - A device part's counters reach the caller's thread exactly as the same
-//!   work on one engine would count there.
+//! - A device part's counters reach the caller's thread from its scoped
+//!   thread exactly as they count when it runs on the calling thread.
 //! - A foreign part is refused before any transfer or write.
 //!
 //! Run with `cargo test -p symtn --no-default-features --features cuda,cpu-faer
@@ -171,26 +171,28 @@ fn axpby_into_keeps_the_destination_residency_and_stages_only_remote_blocks() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_device_part_counts_on_the_caller_as_on_one_engine() {
+fn a_spawned_device_part_counts_on_the_caller_as_on_the_calling_thread() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
     let x = fixture(cpu, &runtime, 5);
-    let on_device = x.place(hx.cuda_mut(0).unwrap()).unwrap();
+    // With a Host part, the device part runs on a scoped thread; alone, it
+    // runs on the calling thread. `scale` counts the same calls on one
+    // device part whatever its length: one zeroed output and one move.
+    let split = x.place(&mut hx.by(odd_on_device)).unwrap();
     let all_device = x.place(&mut hx.by(|_| Device::Cuda(0))).unwrap();
     // Warm both paths: the engine uploads its scalar templates once.
-    on_device.scale(hx.cuda_mut(0).unwrap(), 2.0).unwrap();
+    split.scale(&mut hx, 2.0).unwrap();
     all_device.scale(&mut hx, 2.0).unwrap();
 
     reset_cuda_transfer_stats();
-    on_device.scale(hx.cuda_mut(0).unwrap(), 2.0).unwrap();
-    let one_engine = cuda_transfer_stats();
-    reset_cuda_transfer_stats();
-    // The device part runs on a scoped thread; its counters reach this one.
     all_device.scale(&mut hx, 2.0).unwrap();
-    let orchestrated = cuda_transfer_stats();
-    assert_ne!(one_engine, Default::default());
-    assert_eq!(orchestrated, one_engine);
+    let calling_thread = cuda_transfer_stats();
+    reset_cuda_transfer_stats();
+    split.scale(&mut hx, 2.0).unwrap();
+    let spawned = cuda_transfer_stats();
+    assert_ne!(calling_thread, Default::default());
+    assert_eq!(spawned, calling_thread);
 }
 
 #[test]
