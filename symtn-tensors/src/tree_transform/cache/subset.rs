@@ -24,7 +24,7 @@ use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::TreeTransformSubset;
 
 use super::{completed_transformers, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
-use crate::{OperationError, TreeTransformStructure};
+use crate::{OperationError, TensorTraceFusionStructure, TraceSubset, TreeTransformStructure};
 
 /// One side of a tree transform over a mixed-residency payload: the split
 /// of its coupled sectors and the device of each canonical coupled-sector
@@ -36,9 +36,17 @@ pub struct RegionDevices<'a> {
     pub devices: &'a [Device],
 }
 
+/// What a restriction restricts.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum Restricted {
+    Transform,
+    Trace,
+}
+
 /// The owned key of one cached restriction.
 #[derive(Clone, Debug)]
 pub(crate) struct SubsetKey {
+    restricted: Restricted,
     core: Arc<()>,
     coefficient: TypeId,
     dst_nout: usize,
@@ -52,6 +60,7 @@ pub(crate) struct SubsetKey {
 /// reduce to it, so their hashes agree by construction.
 #[derive(Eq, Hash, PartialEq)]
 struct SubsetKeyParts<'a> {
+    restricted: Restricted,
     core: usize,
     coefficient: TypeId,
     dst_nout: usize,
@@ -64,6 +73,7 @@ struct SubsetKeyParts<'a> {
 impl SubsetKey {
     fn parts(&self) -> SubsetKeyParts<'_> {
         SubsetKeyParts {
+            restricted: self.restricted,
             core: Arc::as_ptr(&self.core) as usize,
             coefficient: self.coefficient,
             dst_nout: self.dst_nout,
@@ -178,11 +188,93 @@ pub fn tree_transform_subset<T>(
 where
     T: Copy + Send + Sync + 'static,
 {
+    cached_subset(
+        Restricted::Transform,
+        transform.identity_marker(),
+        TypeId::of::<T>(),
+        transform.is_cached(),
+        [transform.dst_structure(), transform.src_structure()],
+        dst,
+        src,
+        device,
+        |dst_regions, dst_starts, dst_len, src_regions, src_starts, src_len| {
+            let subset = transform.restrict(
+                dst_regions,
+                dst_starts,
+                dst_len,
+                src_regions,
+                src_starts,
+                src_len,
+            )?;
+            let bytes = subset.charged_bytes();
+            Ok((subset, bytes))
+        },
+    )
+}
+
+/// [`tree_transform_subset`] for a compiled trace
+/// ([`TensorTraceFusionStructure::restrict`]): the same key rules, under
+/// the trace core's identity.
+///
+/// # Errors
+///
+/// Those of [`tree_transform_subset`], and of
+/// [`TensorTraceFusionStructure::restrict`].
+#[doc(hidden)]
+pub fn trace_subset<C>(
+    trace: &TensorTraceFusionStructure<C>,
+    dst: RegionDevices<'_>,
+    src: RegionDevices<'_>,
+    device: Device,
+) -> Result<Arc<TraceSubset<C>>, OperationError>
+where
+    C: Clone + Send + Sync + 'static,
+{
+    cached_subset(
+        Restricted::Trace,
+        trace.identity_marker(),
+        TypeId::of::<C>(),
+        trace.is_cached(),
+        [trace.dst_structure(), trace.src_structure()],
+        dst,
+        src,
+        device,
+        |dst_regions, dst_starts, _, src_regions, src_starts, _| {
+            let subset = trace.restrict(dst_regions, dst_starts, src_regions, src_starts)?;
+            let bytes = subset.charged_bytes();
+            Ok((subset, bytes))
+        },
+    )
+}
+
+/// The cached restriction of the core `identity` (resident when
+/// `published`) built by `restrict` from both sides' region tables, under
+/// one key per (what is restricted, core, coefficient type, both sides'
+/// split and devices, device).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn cached_subset<V: Send + Sync + 'static>(
+    restricted: Restricted,
+    identity: &Arc<()>,
+    coefficient: TypeId,
+    published: bool,
+    [dst_structure, src_structure]: [&Arc<BlockStructure>; 2],
+    dst: RegionDevices<'_>,
+    src: RegionDevices<'_>,
+    device: Device,
+    restrict: impl FnOnce(
+        &[CoupledSectorRegion],
+        &[Option<usize>],
+        usize,
+        &[CoupledSectorRegion],
+        &[Option<usize>],
+        usize,
+    ) -> Result<(V, usize), OperationError>,
+) -> Result<Arc<V>, OperationError> {
     let epoch = symtn_core::core_reset_epoch();
-    let core = transform.identity_marker();
     let probe = SubsetProbe(SubsetKeyParts {
-        core: Arc::as_ptr(core) as usize,
-        coefficient: TypeId::of::<T>(),
+        restricted,
+        core: Arc::as_ptr(identity) as usize,
+        coefficient,
         dst_nout: dst.nout,
         dst: dst.devices,
         src_nout: src.nout,
@@ -192,27 +284,29 @@ where
     if let Some(entry) = completed_transformers().get(&probe) {
         return Ok(downcast(entry));
     }
-    let dst_regions = regions_of(transform.dst_structure(), dst)?;
-    let src_regions = regions_of(transform.src_structure(), src)?;
+    let dst_regions = regions_of(dst_structure, dst)?;
+    let src_regions = regions_of(src_structure, src)?;
     let (dst_starts, dst_len) = part_starts(&dst_regions, dst.devices, device);
     let (src_starts, src_len) = part_starts(&src_regions, src.devices, device);
-    let subset = Arc::new(transform.restrict(
+    let (subset, charge) = restrict(
         &dst_regions,
         &dst_starts,
         dst_len,
         &src_regions,
         &src_starts,
         src_len,
-    )?);
+    )?;
+    let subset = Arc::new(subset);
     // A refused or unpublished parent gets a new identity on every call, so
     // a subset keyed on it could never be hit and would only evict live
     // entries.
-    if !transform.is_cached() {
+    if !published {
         return Ok(subset);
     }
     let key = SubsetKey {
-        core: Arc::clone(core),
-        coefficient: TypeId::of::<T>(),
+        restricted,
+        core: Arc::clone(identity),
+        coefficient,
         dst_nout: dst.nout,
         dst: dst.devices.into(),
         src_nout: src.nout,
@@ -222,7 +316,7 @@ where
     let bytes = key
         .charged_bytes()
         .saturating_add(ENTRY_OVERHEAD_BYTES)
-        .saturating_add(subset.charged_bytes()) as u64;
+        .saturating_add(charge) as u64;
     let (resident, admitted) = completed_transformers().publish(
         &TransformCacheKey::Subset(key),
         Arc::clone(&subset) as Arc<super::ErasedEntry>,
@@ -232,10 +326,8 @@ where
     Ok(if admitted { downcast(resident) } else { subset })
 }
 
-fn downcast<T: Send + Sync + 'static>(
-    entry: Arc<super::ErasedEntry>,
-) -> Arc<TreeTransformSubset<T>> {
+fn downcast<V: Send + Sync + 'static>(entry: Arc<super::ErasedEntry>) -> Arc<V> {
     entry
-        .downcast::<TreeTransformSubset<T>>()
+        .downcast::<V>()
         .unwrap_or_else(|_| unreachable!("the subset key's TypeId fixes the entry type"))
 }

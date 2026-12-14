@@ -71,7 +71,7 @@ pub(crate) use coefficients::{
     SourceGroup, TraceTermReuse,
 };
 pub(crate) use subset::part_starts;
-pub use subset::{tree_transform_subset, RegionDevices};
+pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 
 fn oriented_source_projection<'a>(
     logical_keys: &'a [FusionTreePairKey],
@@ -580,15 +580,22 @@ where
     )
 }
 
-/// Publishes a staged compiled trace built since reset epoch `epoch`.
+/// Publishes a staged compiled trace built since reset epoch `epoch`;
+/// whether this entry is now the resident one (not refused, and not lost
+/// to a concurrent publication of the same key).
 pub(crate) fn publish_staged_trace(
     (key, entry, bytes): (CompletedTransformerKey, Arc<ErasedEntry>, u64),
     epoch: usize,
-) {
+) -> bool {
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CompiledTracePublication);
-    let _ =
-        completed_transformers().publish(&TransformCacheKey::Transformer(key), entry, bytes, epoch);
+    let (resident, admitted) = completed_transformers().publish(
+        &TransformCacheKey::Transformer(key),
+        Arc::clone(&entry),
+        bytes,
+        epoch,
+    );
+    admitted && Arc::ptr_eq(&resident, &entry)
 }
 
 /// One identity of a typed source or destination: its canonical HomSpace,

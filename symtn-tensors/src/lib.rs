@@ -122,7 +122,7 @@ pub use tensortrace::{
     tensortrace_fusion_structure_owned_host, tensortrace_into_checked_generic_with,
     tensortrace_into_multiplicity_free_with, tensortrace_multiplicity_free_with,
     tensortrace_stage_checked_generic, tensortrace_stage_multiplicity_free,
-    TensorTraceFusionStructure, TracePreflight,
+    TensorTraceFusionStructure, TracePreflight, TraceSubset,
 };
 #[cfg(test)]
 pub(crate) use tensortrace::{tensortrace_fusion_dyn_into, tensortrace_fusion_dyn_owned};
@@ -135,8 +135,8 @@ pub(crate) use tensortrace::{
 pub use tree_context::{StagedTreeTransform, StructureOutcome, TreeTransformExecutionContext};
 #[doc(hidden)]
 pub use tree_transform::{
-    admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, tree_transform_subset, RegionDevices,
-    TreeTransformOperationView,
+    admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, trace_subset, tree_transform_subset,
+    RegionDevices, TreeTransformOperationView,
 };
 pub use tree_transform::{
     build_all_codomain_tree_transform_group_plan, build_tree_pair_transform_group_plan,

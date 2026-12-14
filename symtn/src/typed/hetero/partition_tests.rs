@@ -705,3 +705,404 @@ fn inactive_destination_zeroed() {
     );
     assert_close(&parts, &expected);
 }
+
+/// A compiled trace, the split of its result, and the stored payload.
+struct TraceCase<D> {
+    trace: symtn_tensors::TensorTraceFusionStructure<f64>,
+    src_nout: usize,
+    dst_nout: usize,
+    source: Vec<D>,
+}
+
+/// Compiles `tensor` traced over `(lhs, rhs)` with `output` kept, the
+/// result split at `dst_nout`.
+fn compile_trace<R, D>(
+    tensor: &TensorMap<R, D>,
+    output: &[usize],
+    lhs: &[usize],
+    rhs: &[usize],
+    dst_nout: usize,
+) -> TraceCase<D>
+where
+    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
+    D: TensorScalar + ScalarOps,
+{
+    let space = &tensor.storage_body().space;
+    let axes = symtn_tensors::TensorTraceAxisSpec::new(output, lhs, rhs);
+    let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout).unwrap();
+    let (_, (trace, nout)) = symtn_tensors::tensortrace_multiplicity_free_with(
+        stage,
+        space,
+        axes,
+        |_| None::<D>,
+        |trace, _, nout| Ok::<_, OperationError>((trace.clone(), nout)),
+    )
+    .unwrap();
+    let (_, source) = tensor.fusion_operand_and_data();
+    TraceCase {
+        trace,
+        src_nout: space.space().nout(),
+        dst_nout: nout,
+        source: source.into_owned(),
+    }
+}
+
+/// `alpha · trace + beta · start` of the whole payload on the Host.
+fn whole_trace<D>(case: &TraceCase<D>, start: &[D], alpha: D, beta: D) -> Vec<D>
+where
+    D: TensorScalar + ScalarOps + symtn_tensors::ConjugateValue + RecouplingCoefficientAction<f64>,
+{
+    let mut out = start.to_vec();
+    symtn_tensors::tensortrace_fusion_structure_into_host(
+        symtn_operations::host_pool::Exec::serial(),
+        &case.trace,
+        &mut out,
+        case.trace.src_structure(),
+        &case.source,
+        alpha,
+        beta,
+    )
+    .unwrap();
+    out
+}
+
+/// Each group's trace restriction run into its compacted part (owned, and
+/// `_into` from `start`'s blocks), reassembled in canonical order.
+fn partitioned_trace<D>(
+    case: &TraceCase<D>,
+    start: &[D],
+    alpha: D,
+    beta: D,
+) -> (Vec<D>, Vec<D>, usize)
+where
+    D: TensorScalar
+        + ScalarOps
+        + Parts
+        + symtn_tensors::ConjugateValue
+        + RecouplingCoefficientAction<f64>,
+{
+    let dst_regions = regions(case.trace.dst_structure(), case.dst_nout);
+    let src_regions = regions(case.trace.src_structure(), case.src_nout);
+    let dst_devices = Destination::Halves.devices(dst_regions.len());
+    let src_devices = alternate(src_regions.len());
+    let dst = RegionDevices {
+        nout: case.dst_nout,
+        devices: &dst_devices,
+    };
+    let src = RegionDevices {
+        nout: case.src_nout,
+        devices: &src_devices,
+    };
+    let part_of = |data: &[D], regions: &[CoupledSectorRegion], devices: &[Device], device| {
+        regions
+            .iter()
+            .zip(devices)
+            .filter(|&(_, &d)| d == device)
+            .flat_map(|(region, _)| data[region.range()].iter().copied())
+            .collect::<Vec<D>>()
+    };
+    let len = case.trace.dst_structure().required_len().unwrap();
+    let (mut owned, mut into) = (vec![D::nan(); len], vec![D::nan(); len]);
+    let mut views = 0;
+    for device in GROUPS {
+        let (part_starts, part_len) = starts(&dst_regions, &dst_devices, device);
+        if part_len == 0 {
+            continue;
+        }
+        let subset = symtn_tensors::trace_subset(&case.trace, dst, src, device).unwrap();
+        let source = match subset.source() {
+            SubsetSource::Part => part_of(&case.source, &src_regions, &src_devices, device),
+            SubsetSource::View { regions, len } => {
+                views += 1;
+                let mut view = vec![D::nan(); *len];
+                for &(region, offset) in regions.iter() {
+                    let range = src_regions[region].range();
+                    view[offset..offset + range.len()].copy_from_slice(&case.source[range]);
+                }
+                view
+            }
+        };
+        let trace = subset.trace();
+        let exec = symtn_operations::host_pool::Exec::serial;
+        let part = symtn_tensors::tensortrace_fusion_structure_owned_host(
+            exec(),
+            trace,
+            case.dst_nout,
+            trace.src_structure(),
+            &source,
+            alpha,
+        )
+        .unwrap();
+        let mut part_into = part_of(start, &dst_regions, &dst_devices, device);
+        symtn_tensors::tensortrace_fusion_structure_into_host(
+            exec(),
+            trace,
+            &mut part_into,
+            trace.src_structure(),
+            &source,
+            alpha,
+            beta,
+        )
+        .unwrap();
+        for (region, at) in dst_regions.iter().zip(&part_starts) {
+            if let Some(at) = *at {
+                let n = region.range().len();
+                owned[region.range()].copy_from_slice(&part[at..at + n]);
+                into[region.range()].copy_from_slice(&part_into[at..at + n]);
+            }
+        }
+    }
+    (owned, into, views)
+}
+
+/// Every trace fixture: U(1) with a dual leg, SU(2) (coefficients other
+/// than 1), and fZ2 ⊠ U(1).
+fn trace_matrix<D>() -> Vec<TraceCase<D>>
+where
+    D: TensorScalar + ScalarOps,
+    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let (u1, _) = u1::<D>();
+    let (su2, _) = su2::<D>();
+    let (fermionic, _) = fermionic::<D>();
+    vec![
+        compile_trace(&u1, &[1], &[0], &[2], 1),
+        compile_trace(&su2, &[1, 3], &[0], &[2], 1),
+        compile_trace(&fermionic, &[1], &[0], &[2], 1),
+    ]
+}
+
+fn partitioned_trace_equals_whole<D>(alpha: D, beta: D)
+where
+    D: TensorScalar
+        + ScalarOps
+        + Parts
+        + symtn_tensors::ConjugateValue
+        + RecouplingCoefficientAction<f64>,
+    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let mut views = 0;
+    for case in trace_matrix::<D>() {
+        let len = case.trace.dst_structure().required_len().unwrap();
+        let start: Vec<D> = (0..len)
+            .map(|i| D::from_real(1.0 + i as f64 * 0.25))
+            .collect();
+        let (owned, into, case_views) = partitioned_trace(&case, &start, alpha, beta);
+        assert_close(
+            &owned,
+            &whole_trace(&case, &vec![D::zero(); len], alpha, D::zero()),
+        );
+        assert_close(&into, &whole_trace(&case, &start, alpha, beta));
+        views += case_views;
+    }
+    // The matrix reaches the combined source view.
+    assert!(views > 0);
+}
+
+/// A trace partitioned over two groups, owned and `_into`, equals the whole
+/// trace: U(1) dual leg, SU(2), fZ2 ⊠ U(1); real.
+#[test]
+fn partitioned_trace_real() {
+    partitioned_trace_equals_whole(0.75, 0.5);
+}
+
+/// The same matrix, complex.
+#[test]
+fn partitioned_trace_complex() {
+    partitioned_trace_equals_whole(Complex64::new(0.75, -0.5), Complex64::new(0.5, 0.25));
+}
+
+/// A trace restriction of a resident trace is cached: one entry per miss,
+/// charged at least its own bytes, the same `Arc` on a hit, and gone after
+/// a cache clear.
+#[test]
+fn trace_subset_cache_entry() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_ISOLATED_TRACE_SUBSET_CACHE_ENTRY",
+        "typed::hetero::partition_tests::trace_subset_cache_entry",
+    ) {
+        return;
+    }
+    let (tensor, _) = su2::<f64>();
+    // The second compile binds the resident core.
+    let _ = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    assert!(case.trace.is_cached());
+    let dst_devices =
+        Destination::Halves.devices(regions(case.trace.dst_structure(), case.dst_nout).len());
+    let src_devices = alternate(regions(case.trace.src_structure(), case.src_nout).len());
+    let lookup = || {
+        symtn_tensors::trace_subset(
+            &case.trace,
+            RegionDevices {
+                nout: case.dst_nout,
+                devices: &dst_devices,
+            },
+            RegionDevices {
+                nout: case.src_nout,
+                devices: &src_devices,
+            },
+            Device::Host,
+        )
+        .unwrap()
+    };
+    let before = crate::test_cache::completed();
+    let first = lookup();
+    let after = crate::test_cache::completed();
+    assert_eq!(after.entries(), before.entries() + 1);
+    assert!(after.charged_bytes() - before.charged_bytes() >= first.charged_bytes() as u64);
+    assert!(Arc::ptr_eq(&first, &lookup()));
+    crate::cache::clear();
+    assert!(!Arc::ptr_eq(&first, &lookup()));
+}
+
+/// SU(2) leg: spin 0 twice, spin 1 once.
+fn spin_leg() -> GradedSpace<Su2Rule> {
+    GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
+}
+
+/// `[V, V] ← [V]` repartitioned to `[V] ← [V, V]`, its result's coupled
+/// sector the first leg's. Source region J = 0 holds `(0,0→0 ← 0)` 8 and
+/// `(1,1→0 ← 0)` 2 elements; J = 1 holds `(0,1→1 ← 1)` 2, `(1,0→1 ← 1)` 2
+/// and `(1,1→1 ← 1)` 1. Destination region 0 reads 8 from J = 0 and 2 from
+/// J = 1; region 1 reads 2 from J = 0 and 2 + 1 from J = 1.
+#[test]
+fn transform_follows_data() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> =
+        TensorMap::rand_with_seed(&mut CpuEngine::serial(), &Runtime::new(), [&v, &v], [&v], 3)
+            .unwrap();
+    let case = stage(&tensor, 2, &TreeTransformOperation::permute([0], [2, 1]));
+    let dst = regions(case.transform.dst_structure(), case.dst_nout);
+    let src = regions(case.transform.src_structure(), case.src_nout);
+    assert_eq!((src.len(), dst.len()), (2, 2));
+    let devices = |src_devices: &[Device]| {
+        case.transform
+            .destination_devices(&dst, &src, src_devices)
+            .unwrap()
+            .to_vec()
+    };
+    // Region 0: 8 against 2; region 1: 2 against 3.
+    assert_eq!(devices(&[Device::Host, SECOND]), [Device::Host, SECOND]);
+    assert_eq!(devices(&[SECOND, Device::Host]), [SECOND, Device::Host]);
+}
+
+/// `[V, V] ← [V, V]` traced over `(0, 2)` to `[V] ← [V]`. Destination
+/// region 0 (`0 ← 0`) reads `((0,0)→0 ← (0,0)→0)`, 16 elements in J = 0,
+/// and `((1,0)→1 ← (1,0)→1)`, 4 in J = 1; region 1 (`1 ← 1`) reads
+/// `((0,1)→1 ← (0,1)→1)`, 4 in J = 1, and `((1,1)→J ← (1,1)→J)`, 1 in each
+/// J.
+#[test]
+fn trace_follows_data() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &v],
+        [&v, &v],
+        3,
+    )
+    .unwrap();
+    let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    let dst = regions(case.trace.dst_structure(), case.dst_nout);
+    let src = regions(case.trace.src_structure(), case.src_nout);
+    let devices = |src_devices: &[Device]| {
+        case.trace
+            .destination_devices(&dst, &src, src_devices)
+            .unwrap()
+            .to_vec()
+    };
+    // Region 0: 16 against 4; region 1: 1 + 1 against 5.
+    assert_eq!(
+        devices(&[SECOND, Device::Host, SECOND]),
+        [SECOND, Device::Host]
+    );
+    assert_eq!(
+        devices(&[Device::Host, SECOND, Device::Host]),
+        [Device::Host, SECOND]
+    );
+}
+
+/// A trace whose source blocks each write several destination blocks of
+/// one region (three-leg trees with an inner label) counts each source
+/// block once per region: the residency equals the rule applied to the
+/// distinct `(region, source block)` pairs, not to the terms.
+#[test]
+fn trace_counts_each_block_once() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &v, &v, &v],
+        [&v, &v, &v, &v],
+        5,
+    )
+    .unwrap();
+    let case = compile_trace(&tensor, &[1, 2, 3, 5, 6, 7], &[0], &[4], 3);
+    let dst = regions(case.trace.dst_structure(), case.dst_nout);
+    let src = regions(case.trace.src_structure(), case.src_nout);
+    let region_of = |structure: &BlockStructure, regions: &[CoupledSectorRegion], block| {
+        let offset = structure.block(block).unwrap().offset();
+        regions
+            .iter()
+            .position(|region| region.range().contains(&offset))
+    };
+    let mut pairs: Vec<(usize, usize)> = case
+        .trace
+        .terms()
+        .iter()
+        .filter_map(|term| {
+            region_of(case.trace.dst_structure(), &dst, term.dst_block())
+                .map(|region| (region, term.src_block()))
+        })
+        .collect();
+    let terms = pairs.len();
+    pairs.sort_unstable();
+    pairs.dedup();
+    // The fixture has repeated pairs.
+    assert!(pairs.len() < terms);
+    for src_devices in [alternate(src.len()), Destination::Halves.devices(src.len())] {
+        let mut tally = vec![[0usize; 2]; dst.len()];
+        let mut lowest = vec![[usize::MAX; 2]; dst.len()];
+        for &(region, block) in &pairs {
+            let Some(s) = region_of(case.trace.src_structure(), &src, block) else {
+                continue;
+            };
+            let slot = usize::from(src_devices[s] == SECOND);
+            tally[region][slot] += case
+                .trace
+                .src_structure()
+                .block(block)
+                .unwrap()
+                .element_count()
+                .unwrap();
+            lowest[region][slot] = lowest[region][slot].min(s);
+        }
+        let expected: Vec<Device> = (0..dst.len())
+            .map(|region| {
+                let [host, device] = tally[region];
+                let [host_lowest, device_lowest] = lowest[region];
+                if device > host || (device == host && device > 0 && device_lowest < host_lowest) {
+                    SECOND
+                } else if host == 0 && device == 0 {
+                    src_devices[0]
+                } else {
+                    Device::Host
+                }
+            })
+            .collect();
+        assert_eq!(
+            case.trace
+                .destination_devices(&dst, &src, &src_devices)
+                .unwrap()
+                .to_vec(),
+            expected
+        );
+    }
+}

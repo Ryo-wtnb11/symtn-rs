@@ -56,7 +56,7 @@ where
     R::Mode: CudaAdmission<R>,
     D: CudaPayload,
 {
-    fn replay_owned<C: Copy>(
+    fn replay_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
@@ -106,7 +106,7 @@ where
     /// The executor decides Stage A, the prepared-structure layout
     /// expressibility and Stage C before its first submission, so a rejected
     /// replay leaves the caller's destination byte-identical.
-    fn replay_into<C: Copy>(
+    fn replay_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
