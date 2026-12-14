@@ -4,6 +4,49 @@ pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
     Error::from(symtn_tensors::OperationError::Dense(err))
 }
 
+/// A device factorization body's error, with the source region it concerns
+/// (its index in the whole plan) when the body knows it: a block's own solve,
+/// a kernel job's status, a block's non-finite eigenvalues. A part of a
+/// mixed-residency payload ranks its solve fault by that region, so the
+/// minimum across parts is the region one device reports; a single-device
+/// caller takes the error alone.
+#[derive(Debug)]
+pub(crate) struct RegionError {
+    pub(crate) region: Option<usize>,
+    pub(crate) error: Error,
+}
+
+impl RegionError {
+    /// `error` at `region` of `plan` (a part's own index).
+    pub(crate) fn at(plan: &CompactFactorPlan, region: usize, error: impl Into<Error>) -> Self {
+        Self {
+            region: Some(plan.global_region(region)),
+            error: error.into(),
+        }
+    }
+}
+
+impl From<Error> for RegionError {
+    fn from(error: Error) -> Self {
+        Self {
+            region: None,
+            error,
+        }
+    }
+}
+
+impl From<OperationError> for RegionError {
+    fn from(error: OperationError) -> Self {
+        Error::from(error).into()
+    }
+}
+
+impl From<RegionError> for Error {
+    fn from(error: RegionError) -> Self {
+        error.error
+    }
+}
+
 /// Uploads a small host-built selector matrix (`rows x cols`, column-major,
 /// zero except `entries`) used by the assembly GEMMs.
 pub(crate) fn upload_selector<D: CudaPayload>(

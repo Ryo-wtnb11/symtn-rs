@@ -515,7 +515,7 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     plan: &CompactFactorPlan,
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
-) -> Result<(CudaStorage<D>, CudaStorage<D>), Error> {
+) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
     let diagonal_len = middle_len;
     let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
     let mut vector_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
@@ -560,10 +560,14 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
                         symtn_dense::STATUS_SWEEP_CAP,
                         index,
                     )
-                    .map_or(error, |region| {
-                        sweep_cap_error(
-                            symtn_dense::CudaSmallFactorOp::Eigh,
-                            plan.global_region(region),
+                    .map_or(RegionError::at(plan, index, error), |region| {
+                        RegionError::at(
+                            plan,
+                            region,
+                            sweep_cap_error(
+                                symtn_dense::CudaSmallFactorOp::Eigh,
+                                plan.global_region(region),
+                            ),
                         )
                     }))
                 }
@@ -578,9 +582,13 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
             symtn_dense::STATUS_SWEEP_CAP,
             plan.source_regions().len(),
         ) {
-            return Err(sweep_cap_error(
-                symtn_dense::CudaSmallFactorOp::Eigh,
-                plan.global_region(region),
+            return Err(RegionError::at(
+                plan,
+                region,
+                sweep_cap_error(
+                    symtn_dense::CudaSmallFactorOp::Eigh,
+                    plan.global_region(region),
+                ),
             ));
         }
         let nonfinite = || {
@@ -600,7 +608,7 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
                 // on finite eigenvalues is checked here, in sector order.
                 if first_status(&statuses, symtn_dense::STATUS_NONFINITE, index + 1) == Some(index)
                 {
-                    return Err(nonfinite().into());
+                    return Err(RegionError::at(plan, index, nonfinite()));
                 }
                 orders.push(Vec::new());
                 continue;
@@ -613,7 +621,7 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
                 })?
             };
             if values.iter().any(|value| !value.is_finite()) {
-                return Err(nonfinite().into());
+                return Err(RegionError::at(plan, index, nonfinite()));
             }
             let mut order = vec![0; n];
             let reorder = symtn_matrixalgebra::seam::ascending_eigh_order(&values, &mut order);
@@ -653,9 +661,9 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
     let mut selector_len = 0usize;
     for (route, _, _) in per_block() {
         if route.rank() > orders[route.source_region()].len() {
-            return Err(internal_layout_error(
-                "CUDA EIGH rank exceeds its eigenvector order",
-            ));
+            return Err(
+                internal_layout_error("CUDA EIGH rank exceeds its eigenvector order").into(),
+            );
         }
         selector_offsets.push(selector_len);
         selector_len += route.rank() * route.rank();
@@ -695,7 +703,8 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
         if !plan.left_preserves_trees(route) {
             return Err(internal_layout_error(
                 "a CUDA EIGH eigenvector region does not reproduce its source tree layout",
-            ));
+            )
+            .into());
         }
         let n = route.rank();
         match selector.as_ref() {
@@ -742,7 +751,7 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     plan: &CompactFactorPlan,
     middle_regions: &[CoupledSectorRegion],
     middle_len: usize,
-) -> Result<(CudaStorage<D>, CudaStorage<D>, CudaStorage<D>), Error> {
+) -> Result<(CudaStorage<D>, CudaStorage<D>, CudaStorage<D>), RegionError> {
     let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
     let mut left_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
     #[cfg(test)]
@@ -770,7 +779,7 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
         [&mut left_data, &mut right_data, &mut middle_data],
     )?;
     // A kernel job below `below` that reached its sweep cap.
-    let capped = |cuda: &CudaDenseContext, below: usize| -> Result<Option<Error>, Error> {
+    let capped = |cuda: &CudaDenseContext, below: usize| -> Result<Option<RegionError>, Error> {
         let Some(launch) = &launch else {
             return Ok(None);
         };
@@ -780,9 +789,13 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
             below,
         )
         .map(|region| {
-            sweep_cap_error(
-                symtn_dense::CudaSmallFactorOp::Svd,
-                plan.global_region(region),
+            RegionError::at(
+                plan,
+                region,
+                sweep_cap_error(
+                    symtn_dense::CudaSmallFactorOp::Svd,
+                    plan.global_region(region),
+                ),
             )
         }))
     };
@@ -816,12 +829,16 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
         // the call's error, as on the per-block route.
         let (mut u, spectrum, mut vh) = match solved {
             Ok(solved) => solved,
-            Err(error) => return Err(capped(cuda, route.source_region())?.unwrap_or(error)),
+            Err(error) => {
+                return Err(capped(cuda, route.source_region())?
+                    .unwrap_or_else(|| RegionError::at(plan, route.source_region(), error)))
+            }
         };
         if spectrum.len() != rank {
             return Err(internal_layout_error(
                 "compact SVD spectrum length does not match its source route",
-            ));
+            )
+            .into());
         }
         // The Host gauge: the first largest-|U| entry of each column
         // real and non-negative.
@@ -861,7 +878,7 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
     plan: &CompactFactorPlan,
-) -> Result<(CudaStorage<D>, CudaStorage<D>), Error> {
+) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
     let mut left_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
     #[cfg(test)]
     probe::hit(probe::Event::CudaQrZeroOutput);
@@ -890,7 +907,8 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
             source_region.range().start,
             source_region.rows(),
             source_region.cols(),
-        )?;
+        )
+        .map_err(|error| RegionError::at(plan, route.source_region(), error))?;
         let scratch = TypedCudaQrScratch::new(raw_left, raw_right);
         copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
         copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;

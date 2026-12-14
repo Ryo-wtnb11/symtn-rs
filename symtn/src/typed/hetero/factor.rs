@@ -16,8 +16,10 @@
 //! compact factor plan in the rule's own fusion mode (also for a checked
 //! Generic rule, as on CUDA), and every route aligned. A part's fault ranks
 //! by phase, in the single-device order (the finite-input scan, then for
-//! `eigh_full` the Hermitian check, then the solves), and then by the part's
-//! first block; the whole call returns every factor or none.
+//! `eigh_full` the Hermitian check, then the solves), and then by block: a
+//! device solve fault by the block it names, so the minimum is the block one
+//! device reports, and any other fault by the part's first block. The whole
+//! call returns every factor or none.
 //!
 //! Why a device part allocates its factors in its body, not at admission
 //! as the elementwise family does: the device body is the single-device one,
@@ -25,9 +27,9 @@
 //! be a second device body, and a factorization has no destination that a
 //! refusal must keep intact.
 //!
-//! Why a moved leg-role split is refused rather than permuted: [`Mixed`] has
-//! no transform family yet, so the factorizations run on the current split
-//! only.
+//! Why a valid moved leg-role split is refused rather than permuted:
+//! [`Mixed`] has no transform family yet, so the factorizations run on the
+//! current split only. Malformed leg roles get the permute's own error.
 
 use symtn_core::PartRegions;
 use symtn_matrixalgebra::seam::{
@@ -36,7 +38,7 @@ use symtn_matrixalgebra::seam::{
 use symtn_matrixalgebra::SectorSpectrum;
 
 use super::super::cuda_factor::{
-    executed_routes, require_aligned_route, validate_cuda_svd_middle_regions,
+    executed_routes, require_aligned_route, validate_cuda_svd_middle_regions, RegionError,
 };
 use super::super::cuda_ops::{
     cuda_eigh_full_regions, cuda_qr_compact_regions, cuda_require_hermitian,
@@ -301,6 +303,12 @@ pub(super) fn host_eigh_part<D: CudaPayload + FactorizationScalar>(
     Ok((d, v))
 }
 
+/// A device body's solve fault, ranked by the region it names, else by the
+/// part's first block `at`.
+fn solve(at: usize) -> impl Fn(RegionError) -> Fault {
+    move |error| Fault::new(SOLVE, error.region.unwrap_or(at), error.error)
+}
+
 /// As on CUDA, the factorizations exist for the admission modes with device
 /// kernels and the device factorization payloads: a family exists on Mixed
 /// only where it exists on both storages.
@@ -325,6 +333,9 @@ where
         if t.axes_are_identity(rows, cols) {
             return op(t, engines);
         }
+        // Malformed leg roles get the permute's own error, as on one device.
+        let axes: Vec<usize> = rows.iter().chain(cols).copied().collect();
+        super::super::block_layout::validate_axis_permutation(&axes, t.rank())?;
         Err(Error::UnsupportedOnDevice(
             "a factorization of Mixed storage on moved leg roles: Mixed has no permute; \
              factor the current split, or place the tensor on one device first"
@@ -370,7 +381,7 @@ where
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Qr)
                         .map_err(fault(FINITE))?;
                     let (q, r) =
-                        cuda_qr_compact_regions(&mut lease, source, plan).map_err(fault(SOLVE))?;
+                        cuda_qr_compact_regions(&mut lease, source, plan).map_err(solve(at))?;
                     Ok([PartOut::Cuda(q), PartOut::Cuda(r)])
                 }
             }
@@ -431,7 +442,7 @@ where
                         &part.middle,
                         part.middle_len,
                     )
-                    .map_err(fault(SOLVE))?;
+                    .map_err(solve(at))?;
                     Ok([PartOut::Cuda(u), PartOut::Cuda(s), PartOut::Cuda(vh)])
                 }
             }
@@ -497,7 +508,7 @@ where
                         &part.middle,
                         part.middle_len,
                     )
-                    .map_err(fault(SOLVE))?;
+                    .map_err(solve(at))?;
                     Ok([PartOut::Cuda(d), PartOut::Cuda(v)])
                 }
             }

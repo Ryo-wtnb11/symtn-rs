@@ -518,6 +518,8 @@ where
     let mut reassembled: Vec<Vec<D>> = whole.iter().map(|w| vec![D::zero(); w.len()]).collect();
     for device in [Device::Host, Device::Cuda(0)] {
         let part = super::factor::part_plan(&plan, device, &from, outputs).unwrap();
+        // A part's plan holds regions only.
+        assert!(part.left_space(tensor.logical_space()).is_err());
         let compacted: Vec<D> = regions
             .iter()
             .zip(&devices)
@@ -786,16 +788,57 @@ fn the_eigh_parts_rank_a_finite_input_fault_before_an_earlier_hermitian_fault() 
     assert_eq!(error, expected);
 }
 
-/// A moved leg-role split needs a permute, which Mixed does not have.
+/// A valid moved leg-role split needs a permute, which Mixed does not
+/// have; malformed leg roles are the permute's own error, as on the Host.
 #[test]
-fn a_mixed_factorization_on_moved_leg_roles_is_refused() {
+fn a_mixed_factorization_refuses_moved_leg_roles_after_validating_them() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let mixed = fermionic::<f64>(cpu)
-        .place(&mut hx.by(|_| Device::Host))
-        .unwrap();
+    let tensor = fermionic::<f64>(cpu);
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
     assert!(matches!(
         mixed.qr_compact(&mut hx, &[0], &[1, 2]),
         Err(Error::UnsupportedOnDevice(_))
     ));
+    let malformed = tensor.qr_compact(cpu, &[0, 0], &[2]).unwrap_err();
+    assert!(matches!(malformed, Error::Operation(_)));
+    assert_eq!(
+        mixed.qr_compact(&mut hx, &[0, 0], &[2]).unwrap_err(),
+        malformed
+    );
+}
+
+/// A checked Generic rule (SU(2), several fusion trees per coupled sector)
+/// factors on Mixed through the plan path, as on CUDA, and equals the Host
+/// factorization, which publishes through the checked matricization path.
+#[test]
+fn qr_of_a_checked_generic_host_part_equals_the_host_qr() {
+    use crate::su2::{su2_irrep, su2_rule};
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let v = GradedSpace::try_new(
+        Arc::new(su2_rule()),
+        [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
+    )
+    .unwrap();
+    let tensor =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
+    let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
+    for (factor, expected) in [(q, expected.q), (r, expected.r)] {
+        let back = factor.place(cpu).unwrap();
+        assert_eq!(
+            back.logical_space().space(),
+            expected.logical_space().space()
+        );
+        let bits = |t: &TensorMap<_, f64>| {
+            t.dense_data()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&back), bits(&expected));
+    }
 }

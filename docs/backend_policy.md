@@ -136,9 +136,11 @@ device part allocates its factors in its body, after its finite-input scan,
 as the CUDA body does. A part's fault ranks by phase (the finite-input scan, then for `eigh_full`
 the Hermitian check, then the solves: the single-device order, so a Host
 part's non-finite block outranks a device part's earlier non-Hermitian one) and
-then by the part's first block. They factor the current split only: moved
-leg roles need a permute, which `Mixed` does not have yet
-(`UnsupportedOnDevice`). A family body runs on one part
+then by block: a device solve fault by the block it names (so the minimum
+is the block one device reports), any other fault by the part's first
+block. They factor the current split only: valid moved leg roles need a
+permute, which `Mixed` does not have yet (`UnsupportedOnDevice`); malformed
+ones are the permute's own error. A family body runs on one part
 through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An

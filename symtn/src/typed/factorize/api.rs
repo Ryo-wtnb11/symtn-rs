@@ -395,7 +395,7 @@ where
     ///
     /// Transfers, exactly: the factors `u`, `s` and `vh` (`s` being
     /// `Σ_c k_c²` elements) are zeroed device allocations (a memset each, no
-    /// H2D). Device to host, no tensor payload: one real scalar, the
+    /// H2D). Device to host, no tensor payload: one payload scalar, the
     /// finite-input scan's sum over the payload (a host sync), and, when any
     /// block took the small-block kernel, its job table with the status
     /// words in one download; the singular values never cross to the host.

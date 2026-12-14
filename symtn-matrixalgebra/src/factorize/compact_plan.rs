@@ -60,6 +60,11 @@ pub struct CompactFactorPlan {
     pub(super) routes: Vec<CompactFactorRoute>,
     /// A part's plan ([`Self::restrict`]): per source region, its index in
     /// the whole plan, and the part's left and right factor lengths.
+    ///
+    /// A part's plan describes regions only: the layouts above stay the
+    /// whole plan's, so every method that reads them refuses a part
+    /// ([`Self::whole`]), and the crate's publish paths read them only on
+    /// plans they build themselves from their input.
     pub(super) part: Option<Box<PlanPart>>,
 }
 
@@ -131,6 +136,7 @@ impl CompactFactorPlan {
         left: S,
         right: S,
     ) -> Result<Self, OperationError> {
+        self.whole()?;
         let broken = || OperationError::Internal {
             message: "a part's factor regions do not follow its source regions by sector",
         };
@@ -213,12 +219,23 @@ impl CompactFactorPlan {
             .filter_map(|route| Some((route, route.left_region?, route.right_region?)))
     }
 
+    /// This plan, unless it is a part's: a part's plan holds the whole
+    /// plan's layouts, which do not describe its rebased regions.
+    fn whole(&self) -> Result<&Self, OperationError> {
+        match self.part {
+            None => Ok(self),
+            Some(_) => Err(OperationError::Internal {
+                message: "a part's compact factor plan has no factor layout",
+            }),
+        }
+    }
+
     /// The left factor space `codomain <- W`, bound to `input`'s provider.
     pub fn left_space<R>(
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
-        input.rebind_validated(&self.left_layout)
+        input.rebind_validated(&self.whole()?.left_layout)
     }
 
     /// The right factor space `W <- domain`, bound to `input`'s provider.
@@ -226,7 +243,7 @@ impl CompactFactorPlan {
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
-        input.rebind_validated(&self.right_layout)
+        input.rebind_validated(&self.whole()?.right_layout)
     }
 
     /// The spectrum factor space `W <- W` of the compact bond, by the one
@@ -238,7 +255,7 @@ impl CompactFactorPlan {
     where
         M: FactorMode<R>,
     {
-        leg_bond_space::<M, R>(input, compact_bond_leg(&self.source_regions))
+        leg_bond_space::<M, R>(input, compact_bond_leg(&self.whole()?.source_regions))
     }
 
     /// Whether `route`'s left factor region lists the source's codomain

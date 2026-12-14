@@ -143,7 +143,8 @@ macro_rules! assert_factor {
 /// Compact QR of a split payload factors each part on its own device: the
 /// factors equal the Host QR (the positive-diagonal gauge on both devices),
 /// block `c` of each lives with the input's block `c`, and on a warm engine
-/// the only transfer is the device part's finite-input scalar.
+/// the only transfer is the device part's finite-input sum, one payload
+/// scalar.
 macro_rules! split_qr {
     ($name:ident, $scalar:ty) => {
         #[test]
@@ -159,7 +160,8 @@ macro_rules! split_qr {
             reset_cuda_transfer_stats();
             let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
             let stats = cuda_transfer_stats();
-            assert_eq!(stats.d2h_bytes, std::mem::size_of::<f64>() as u64);
+            // The finite-input scan downloads its sum as one payload scalar.
+            assert_eq!(stats.d2h_bytes, std::mem::size_of::<$scalar>() as u64);
             assert_factor!($scalar, cpu, q, expected.q, devices);
             assert_factor!($scalar, cpu, r, expected.r, devices);
         }
