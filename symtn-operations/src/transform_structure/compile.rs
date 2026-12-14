@@ -341,29 +341,22 @@ impl<T: Copy> TreeTransformStructure<T> {
         if single_end != shared.singles.len() || matrix_end != shared.len {
             return Err(shared_payload_mismatch());
         }
+        let extents = super::schedule::raw_layout_extents(&layouts);
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
-            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &layouts, &recoupling_plan)?;
+            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
         let physical_overwrite_len = compile_physical_overwrite_coverage(
             &blocks,
             &inactive_dst_layouts,
-            &layouts,
+            layouts.entries(),
+            &extents,
             &recoupling_plan,
             dst_structure.block_count(),
             dst_structure.storage_tiling_proven(),
             dst_structure.required_len()?,
         )?;
-        // Every structural proof above read the raw table; the retained
+        // Every structural proof above read the raw extents; the retained
         // table keeps only the compiled roles replay executes.
-        let extents = (0..layouts.entry_count())
-            .map(
-                |index| match super::schedule::layout_index_range(&layouts, index) {
-                    // Movement estimates cannot reject otherwise valid metadata.
-                    Err(OperationError::ElementCountOverflow) => Ok(Some((isize::MIN, isize::MAX))),
-                    extent => extent,
-                },
-            )
-            .collect::<Result<Vec<_>, _>>()?;
         let layouts = layouts.finish(&blocks, &inactive_dst_layouts)?;
         super::ownership::compile_movement(&mut parallel_schedule, &blocks, &layouts, &extents)?;
 

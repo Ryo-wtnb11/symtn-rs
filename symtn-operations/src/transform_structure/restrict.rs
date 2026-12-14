@@ -1,0 +1,513 @@
+//! One device's share of a compiled tree transform over a payload whose
+//! coupled-sector regions are compacted into per-device parts.
+//!
+//! Reference: TensorKit `dc1e6b57`
+//! `ext/TensorKitGPUArraysExt.jl:device_transformer` (`:434-448`) derives
+//! its device transformer from the cached host one rather than from the
+//! fusion trees; a restriction is derived the same way, from the compiled
+//! core. Neither TensorKit nor QSpace `dd2cc7e` places the blocks of one
+//! tensor on several devices, so neither has a partition to follow: each
+//! kept block is the reference block (`(U, inds_dst, inds_src)` with `U`'s
+//! rows restricted), so per destination block the restricted replay is the
+//! reference replay of that block.
+//!
+//! Rust deviations: offsets are rebased per region onto compacted parts; a
+//! straddling Multi block keeps only its rows on the device, so each row is
+//! computed on exactly one device; the fermionic θ stays a per-call list
+//! ([`TreeTransformSubset::destination_scales`]), as in QSpace
+//! (`QSpace.hh:QSpace::Permute`), never part of a restriction.
+
+use symtn_core::{BlockSpec, CoupledSectorRegion, PartRegions};
+
+use super::layout_table::RoleSide;
+use super::schedule::LayoutExtent;
+use super::*;
+
+/// Where a [`TreeTransformSubset`] reads its source.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubsetSource {
+    /// Every contributing source region lives in the local part, so replay
+    /// reads that part in place, at its part offsets.
+    Part,
+    /// A view of `len` elements holding each contributing source region,
+    /// in region order, at `(region index, view offset)`; local regions are
+    /// copied in and remote ones staged in (D9 combined view).
+    View {
+        regions: Box<[(usize, usize)]>,
+        len: usize,
+    },
+}
+
+/// One device's share of a compiled tree transform: the blocks whose
+/// destination lives on that device, rows of a straddling Multi block
+/// included, compiled against that device's destination part and source
+/// buffer ([`Self::source`]).
+///
+/// [`Self::transform`] replays through the unchanged executors: its bound
+/// structures are the part's destination blocks and the source buffer's
+/// blocks, at their offsets in those buffers.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct TreeTransformSubset<T> {
+    transform: TreeTransformStructure<T>,
+    source: SubsetSource,
+    /// Per held destination region, ascending: `(canonical start, canonical
+    /// end, part start)`.
+    destination: Box<[(usize, usize, usize)]>,
+}
+
+impl<T> TreeTransformSubset<T> {
+    /// The restricted transform, bound to the part's destination and the
+    /// source buffer's structures.
+    pub fn transform(&self) -> &TreeTransformStructure<T> {
+        &self.transform
+    }
+
+    /// Where the replay reads its source.
+    pub fn source(&self) -> &SubsetSource {
+        &self.source
+    }
+
+    /// The call's `(destination block offset, θ)` list (canonical offsets,
+    /// strictly increasing) rebased onto this part: the entries inside a
+    /// held region, shifted by that region's rebase, which keeps them
+    /// strictly increasing. Replaces `out`'s contents. O(#θ + held regions).
+    pub fn destination_scales<C: Copy>(&self, scales: &[(usize, C)], out: &mut Vec<(usize, C)>) {
+        out.clear();
+        let mut regions = self.destination.iter().peekable();
+        for &(offset, theta) in scales {
+            while regions.next_if(|&&(_, end, _)| end <= offset).is_some() {}
+            if let Some(&&(start, _, part)) = regions.peek() {
+                if start <= offset {
+                    out.push((offset - start + part, theta));
+                }
+            }
+        }
+    }
+
+    /// Conservative retained-byte charge: the restricted core (its own
+    /// matrices, and a shared one in full), both bound structures and the
+    /// two region tables.
+    pub fn charged_bytes(&self) -> usize {
+        let view = match &self.source {
+            SubsetSource::Part => 0,
+            SubsetSource::View { regions, .. } => regions
+                .len()
+                .saturating_mul(2 * core::mem::size_of::<usize>()),
+        };
+        core::mem::size_of::<Self>()
+            .saturating_add(self.transform.charged_payload_bytes())
+            .saturating_add(self.transform.dst_structure().charged_retained_bytes())
+            .saturating_add(self.transform.src_structure().charged_retained_bytes())
+            .saturating_add(view)
+            .saturating_add(
+                self.destination
+                    .len()
+                    .saturating_mul(3 * core::mem::size_of::<usize>()),
+            )
+    }
+}
+
+/// The region of `regions` holding canonical `offset`: the last one starting
+/// at or before it, if `offset` lies inside it.
+fn region_of(regions: &[CoupledSectorRegion], offset: isize) -> Option<usize> {
+    let offset = usize::try_from(offset).ok()?;
+    let index = regions
+        .partition_point(|region| region.range().start <= offset)
+        .checked_sub(1)?;
+    regions[index].range().contains(&offset).then_some(index)
+}
+
+fn outside_regions() -> OperationError {
+    OperationError::InvalidArgument {
+        message: "tree transform block lies outside the coupled-sector regions",
+    }
+}
+
+/// `offset` (inside region `region`) moved to that region's `start`.
+fn rebase(
+    regions: &[CoupledSectorRegion],
+    region: usize,
+    start: usize,
+    offset: isize,
+) -> Result<isize, OperationError> {
+    offset_to_isize(start)?
+        .checked_add(offset)
+        .and_then(|offset| offset.checked_sub(offset_to_isize(regions[region].range().start).ok()?))
+        .ok_or(OperationError::ElementCountOverflow)
+}
+
+/// The blocks of `structure` inside the regions `starts` holds, at their
+/// rebased offsets, in block order.
+fn part_structure(
+    structure: &BlockStructure,
+    regions: &[CoupledSectorRegion],
+    starts: &[Option<usize>],
+) -> Result<BlockStructure, OperationError> {
+    let mut blocks = Vec::new();
+    for index in 0..structure.block_count() {
+        let block = structure.block(index)?;
+        let Some((region, start)) = region_of(regions, offset_to_isize(block.offset())?)
+            .and_then(|region| Some((region, starts[region]?)))
+        else {
+            continue;
+        };
+        let offset = start + (block.offset() - regions[region].range().start);
+        blocks.push(BlockSpec::with_key(
+            block.key().clone(),
+            block.shape().to_vec(),
+            block.strides().to_vec(),
+            offset,
+        )?);
+    }
+    Ok(BlockStructure::from_blocks_with_rank(
+        structure.rank(),
+        blocks,
+    )?)
+}
+
+impl<T: Copy> TreeTransformStructure<T> {
+    /// This transform restricted to one device of a mixed-residency payload.
+    ///
+    /// `dst_regions` and `src_regions` are the canonical coupled-sector
+    /// regions of the bound destination and source structures;
+    /// `dst_starts[r]` is destination region `r`'s offset in the device's
+    /// part of `dst_len` elements (`None` elsewhere), and `src_starts` /
+    /// `src_len` the same for the source part on the device.
+    ///
+    /// The restriction keeps every Single block whose destination region is
+    /// held, every Multi block with a held destination row (its coefficient
+    /// rows restricted to those, so each row is computed on one device; all
+    /// its sources kept), and every held inactive destination. Its source
+    /// is the local part when every contributing source region is held
+    /// there ([`SubsetSource::Part`]), else a view of exactly the
+    /// contributing regions in region order ([`SubsetSource::View`]).
+    ///
+    /// Copies the kept entries' compiled roles with rebased offsets and
+    /// recompiles the recoupling plan, schedule, overwrite coverage and
+    /// movement from them: O(kept entries · role rank + blocks + regions).
+    ///
+    /// # Errors
+    ///
+    /// `Core` for region tables [`PartRegions::new`] rejects, and
+    /// `InvalidArgument` when a non-empty block lies outside the regions.
+    #[doc(hidden)]
+    pub fn restrict(
+        &self,
+        dst_regions: &[CoupledSectorRegion],
+        dst_starts: &[Option<usize>],
+        dst_len: usize,
+        src_regions: &[CoupledSectorRegion],
+        src_starts: &[Option<usize>],
+        src_len: usize,
+    ) -> Result<TreeTransformSubset<T>, OperationError> {
+        PartRegions::new(dst_regions, dst_starts, dst_len)?;
+        PartRegions::new(src_regions, src_starts, src_len)?;
+        let core = &*self.core;
+        let entries = &core.layouts.entries;
+        // A block's region, or `None` for an empty block outside every
+        // region (it writes and reads nothing).
+        let entry_region = |regions: &[CoupledSectorRegion], entry: usize| {
+            let layout = &entries[entry];
+            match region_of(regions, layout.offset) {
+                Some(region) => Ok(Some(region)),
+                None if layout.element_count == 0 => Ok(None),
+                None => Err(outside_regions()),
+            }
+        };
+        let held = |entry: usize| -> Result<Option<(usize, usize)>, OperationError> {
+            Ok(entry_region(dst_regions, entry)?
+                .and_then(|region| Some((region, dst_starts[region]?))))
+        };
+
+        // Which blocks (and Multi rows) stay, and which source regions they
+        // read.
+        let mut contributing = vec![false; src_regions.len()];
+        let mut kept: Vec<(usize, SmallRows)> = Vec::new();
+        for (index, block) in core.blocks.iter().enumerate() {
+            let (rows, sources) = match *block {
+                TreeTransformBlock::Single {
+                    dst_layout,
+                    src_layout,
+                    ..
+                } => {
+                    if held(dst_layout)?.is_none() {
+                        continue;
+                    }
+                    (SmallRows::All, src_layout..src_layout + 1)
+                }
+                TreeTransformBlock::Multi {
+                    dst_layout_start,
+                    dst_count,
+                    src_layout_start,
+                    src_count,
+                    ..
+                } => {
+                    let mut rows = Vec::new();
+                    for row in 0..dst_count {
+                        if held(dst_layout_start + row)?.is_some() {
+                            rows.push(row);
+                        }
+                    }
+                    if rows.is_empty() {
+                        continue;
+                    }
+                    let rows = if rows.len() == dst_count {
+                        SmallRows::All
+                    } else {
+                        SmallRows::Some(rows)
+                    };
+                    (rows, src_layout_start..src_layout_start + src_count)
+                }
+            };
+            for entry in sources {
+                if let Some(region) = entry_region(src_regions, entry)? {
+                    contributing[region] = true;
+                }
+            }
+            kept.push((index, rows));
+        }
+
+        // The source buffer: the local part when it holds every
+        // contributing region, else the contributing regions compacted.
+        let local = contributing
+            .iter()
+            .zip(src_starts)
+            .all(|(&contributes, start)| !contributes || start.is_some());
+        let (source, view_starts) = if local {
+            (SubsetSource::Part, src_starts.to_vec())
+        } else {
+            let mut starts = vec![None; src_regions.len()];
+            let mut regions = Vec::new();
+            let mut len = 0usize;
+            for (region, _) in contributing.iter().enumerate().filter(|(_, &c)| c) {
+                starts[region] = Some(len);
+                regions.push((region, len));
+                len = len
+                    .checked_add(src_regions[region].range().len())
+                    .ok_or(OperationError::ElementCountOverflow)?;
+            }
+            (
+                SubsetSource::View {
+                    regions: regions.into_boxed_slice(),
+                    len,
+                },
+                starts,
+            )
+        };
+        let source_offset = |entry: usize| -> Result<isize, OperationError> {
+            match entry_region(src_regions, entry)? {
+                Some(region) => {
+                    let start = view_starts[region].ok_or(outside_regions())?;
+                    rebase(src_regions, region, start, entries[entry].offset)
+                }
+                None => Ok(0),
+            }
+        };
+        let destination_offset = |entry: usize| -> Result<isize, OperationError> {
+            match held(entry)? {
+                Some((region, start)) => rebase(dst_regions, region, start, entries[entry].offset),
+                None => Ok(0),
+            }
+        };
+
+        // The restricted blocks, layout table, extents and coefficients.
+        let singles_kept = kept
+            .iter()
+            .filter(|(index, _)| matches!(core.blocks[*index], TreeTransformBlock::Single { .. }))
+            .count();
+        let mut table = TreeTransformLayoutTable::default();
+        let mut extents: Vec<LayoutExtent> = Vec::new();
+        let mut blocks = Vec::with_capacity(kept.len());
+        let mut singles = Vec::with_capacity(singles_kept);
+        let mut matrices: Vec<Arc<[T]>> = Vec::new();
+        let mut matrix_end = singles_kept;
+        let layouts = &core.layouts;
+        for (index, rows) in &kept {
+            match core.blocks[*index] {
+                TreeTransformBlock::Single {
+                    dst_layout,
+                    src_layout,
+                    coefficient,
+                } => {
+                    let dst_offset = destination_offset(dst_layout)?;
+                    let src_offset = source_offset(src_layout)?;
+                    let new_dst = table.push_copy(layouts, dst_layout, dst_offset)?;
+                    let new_src = table.push_copy(layouts, src_layout, src_offset)?;
+                    extents.push(layouts.role_extent(
+                        dst_layout,
+                        dst_offset,
+                        entries[dst_layout].element_count,
+                        RoleSide::Destination,
+                    )?);
+                    extents.push(layouts.role_extent(
+                        dst_layout,
+                        src_offset,
+                        entries[src_layout].element_count,
+                        RoleSide::Source,
+                    )?);
+                    singles.push(
+                        *core
+                            .coefficients
+                            .singles
+                            .get(coefficient)
+                            .ok_or_else(coefficient_mismatch)?,
+                    );
+                    blocks.push(TreeTransformBlock::Single {
+                        dst_layout: new_dst,
+                        src_layout: new_src,
+                        coefficient: singles.len() - 1,
+                    });
+                }
+                TreeTransformBlock::Multi {
+                    dst_layout_start,
+                    dst_count,
+                    src_layout_start,
+                    src_count,
+                    element_count,
+                    matrix,
+                    ..
+                } => {
+                    let full = core
+                        .coefficients
+                        .matrices
+                        .get(matrix as usize)
+                        .ok_or_else(coefficient_mismatch)?;
+                    let row_list: Vec<usize> = match rows {
+                        SmallRows::All => (0..dst_count).collect(),
+                        SmallRows::Some(rows) => rows.clone(),
+                    };
+                    let restricted: Arc<[T]> = match rows {
+                        SmallRows::All => Arc::clone(full),
+                        SmallRows::Some(rows) => rows
+                            .iter()
+                            .flat_map(|&row| &full[row * src_count..(row + 1) * src_count])
+                            .copied()
+                            .collect(),
+                    };
+                    let new_dst_start = table.entries.len();
+                    for &row in &row_list {
+                        let entry = dst_layout_start + row;
+                        let offset = destination_offset(entry)?;
+                        table.push_copy(layouts, entry, offset)?;
+                        extents.push(layouts.role_extent(
+                            entry,
+                            offset,
+                            entries[entry].element_count,
+                            RoleSide::Destination,
+                        )?);
+                    }
+                    let new_src_start = table.entries.len();
+                    #[expect(
+                        clippy::needless_range_loop,
+                        reason = "the index is also the entry `push_copy` copies"
+                    )]
+                    for entry in src_layout_start..src_layout_start + src_count {
+                        let offset = source_offset(entry)?;
+                        table.push_copy(layouts, entry, offset)?;
+                        extents.push(layouts.role_extent(
+                            entry,
+                            offset,
+                            entries[entry].element_count,
+                            RoleSide::Source,
+                        )?);
+                    }
+                    let ordinal = u32::try_from(matrices.len())
+                        .map_err(|_| OperationError::ElementCountOverflow)?;
+                    blocks.push(TreeTransformBlock::Multi {
+                        dst_layout_start: new_dst_start,
+                        dst_count: row_list.len(),
+                        src_layout_start: new_src_start,
+                        src_count,
+                        coefficient_start: matrix_end,
+                        element_count,
+                        matrix: ordinal,
+                    });
+                    matrix_end = matrix_end
+                        .checked_add(restricted.len())
+                        .ok_or(OperationError::ElementCountOverflow)?;
+                    matrices.push(restricted);
+                }
+            }
+        }
+        let mut inactive_dst_layouts = Vec::new();
+        for &entry in &core.inactive_dst_layouts {
+            if held(entry)?.is_none() {
+                continue;
+            }
+            let offset = destination_offset(entry)?;
+            inactive_dst_layouts.push(table.push_copy(layouts, entry, offset)?);
+            extents.push(layouts.role_extent(
+                entry,
+                offset,
+                entries[entry].element_count,
+                RoleSide::Destination,
+            )?);
+        }
+        table.shrink_to_fit();
+        blocks.sort_by(|lhs, rhs| {
+            tree_transform_block_weight(rhs, &table.entries)
+                .cmp(&tree_transform_block_weight(lhs, &table.entries))
+        });
+
+        let dst_structure = part_structure(&self.dst_structure, dst_regions, dst_starts)?;
+        let src_structure = part_structure(&self.src_structure, src_regions, &view_starts)?;
+        let recoupling_plan = compile_recoupling_plan(&blocks)?;
+        let mut parallel_schedule =
+            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
+        let physical_overwrite_len = compile_physical_overwrite_coverage(
+            &blocks,
+            &inactive_dst_layouts,
+            &table.entries,
+            &extents,
+            &recoupling_plan,
+            dst_structure.block_count(),
+            dst_structure.storage_tiling_proven(),
+            dst_structure.required_len()?,
+        )?;
+        super::ownership::compile_movement(&mut parallel_schedule, &blocks, &table, &extents)?;
+
+        let destination = dst_regions
+            .iter()
+            .zip(dst_starts)
+            .filter_map(|(region, start)| {
+                Some((region.range().start, region.range().end, (*start)?))
+            })
+            .collect();
+        Ok(TreeTransformSubset {
+            transform: Self::from_replay_core(
+                Arc::new(TreeTransformReplay {
+                    rank: core.rank,
+                    storage_conjugate: core.storage_conjugate,
+                    identity: Arc::new(()),
+                    blocks,
+                    layouts: table,
+                    coefficients: Arc::new(TreeTransformCoefficients::from_parts(
+                        singles, matrices,
+                    )),
+                    inactive_dst_layouts,
+                    physical_overwrite_len,
+                    recoupling_plan,
+                    parallel_schedule,
+                }),
+                Arc::new(dst_structure),
+                Arc::new(src_structure),
+            ),
+            source,
+            destination,
+        })
+    }
+}
+
+/// The rows of a Multi block a restriction keeps.
+enum SmallRows {
+    All,
+    Some(Vec<usize>),
+}
+
+fn coefficient_mismatch() -> OperationError {
+    OperationError::InvalidArgument {
+        message: "tree transform block names a coefficient its payload lacks",
+    }
+}

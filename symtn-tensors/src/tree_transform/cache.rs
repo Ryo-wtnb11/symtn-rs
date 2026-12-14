@@ -65,10 +65,12 @@ use super::plan::{
 mod coefficients;
 #[cfg(test)]
 mod owner_tests;
+mod subset;
 pub(crate) use coefficients::{
     CheckedPendingCoefficients, CoefficientGroupReuse, GroupSlot, PendingCoefficientGroups,
     SourceGroup, TraceTermReuse,
 };
+pub use subset::{tree_transform_subset, RegionDevices};
 
 fn oriented_source_projection<'a>(
     logical_keys: &'a [FusionTreePairKey],
@@ -395,6 +397,40 @@ impl Hash for CompletedTransformerKey {
     }
 }
 
+/// What the completed-transformer cache keys: a completed transformer or a
+/// compiled trace, or one device's restriction of a resident replay core
+/// ([`subset::SubsetKey`]). Each variant hashes exactly as its own borrowed
+/// probes do; equality never crosses variants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TransformCacheKey {
+    Transformer(CompletedTransformerKey),
+    Subset(subset::SubsetKey),
+}
+
+impl Hash for TransformCacheKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Transformer(key) => key.hash(state),
+            Self::Subset(key) => key.hash(state),
+        }
+    }
+}
+
+/// Borrowed probe of an owned transformer or trace key.
+struct TransformerProbe<'a>(&'a CompletedTransformerKey);
+
+impl Hash for TransformerProbe<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl symtn_core::StructureCacheEquivalent<TransformCacheKey> for TransformerProbe<'_> {
+    fn equivalent(&self, key: &TransformCacheKey) -> bool {
+        matches!(key, TransformCacheKey::Transformer(key) if key == self.0)
+    }
+}
+
 /// Borrowed probe of an ordinary multiplicity-free tree-pair key.
 struct TreePairKeyRef<'a> {
     rule: &'a RuleIdentity,
@@ -428,9 +464,9 @@ impl Hash for TreePairKeyRef<'_> {
     }
 }
 
-impl symtn_core::StructureCacheEquivalent<CompletedTransformerKey> for TreePairKeyRef<'_> {
-    fn equivalent(&self, key: &CompletedTransformerKey) -> bool {
-        self.parts() == key.parts()
+impl symtn_core::StructureCacheEquivalent<TransformCacheKey> for TreePairKeyRef<'_> {
+    fn equivalent(&self, key: &TransformCacheKey) -> bool {
+        matches!(key, TransformCacheKey::Transformer(key) if self.parts() == key.parts())
     }
 }
 
@@ -521,9 +557,9 @@ impl Hash for TraceKeyRef<'_> {
     }
 }
 
-impl symtn_core::StructureCacheEquivalent<CompletedTransformerKey> for TraceKeyRef<'_> {
-    fn equivalent(&self, key: &CompletedTransformerKey) -> bool {
-        self.parts() == key.parts()
+impl symtn_core::StructureCacheEquivalent<TransformCacheKey> for TraceKeyRef<'_> {
+    fn equivalent(&self, key: &TransformCacheKey) -> bool {
+        matches!(key, TransformCacheKey::Transformer(key) if self.parts() == key.parts())
     }
 }
 
@@ -550,7 +586,8 @@ pub(crate) fn publish_staged_trace(
 ) {
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CompiledTracePublication);
-    let _ = completed_transformers().publish(&key, entry, bytes, epoch);
+    let _ =
+        completed_transformers().publish(&TransformCacheKey::Transformer(key), entry, bytes, epoch);
 }
 
 /// One identity of a typed source or destination: its canonical HomSpace,
@@ -591,7 +628,7 @@ impl<T> CompletedTransformerEntry<T> {
         dst: &Arc<BlockStructure>,
         src: &Arc<BlockStructure>,
     ) -> TreeTransformStructure<T> {
-        TreeTransformStructure::from_replay_core(
+        TreeTransformStructure::from_cached_core(
             Arc::clone(&self.core),
             Arc::clone(dst),
             Arc::clone(src),
@@ -622,8 +659,8 @@ impl ErasedStructureCacheControl for CompletedTransformerControl {
 
 /// The process-global completed-transformer cache, registered with
 /// `symtn-core`'s structure-cache registry on first use.
-fn completed_transformers() -> &'static StructureCache<CompletedTransformerKey, ErasedEntry> {
-    static CACHE: OnceLock<StructureCache<CompletedTransformerKey, ErasedEntry>> = OnceLock::new();
+fn completed_transformers() -> &'static StructureCache<TransformCacheKey, ErasedEntry> {
+    static CACHE: OnceLock<StructureCache<TransformCacheKey, ErasedEntry>> = OnceLock::new();
     CACHE.get_or_init(|| {
         // Refused only if another crate claimed the slot first. Then
         // `symtn::cache::clear` cannot reach this cache, so it admits
@@ -646,7 +683,7 @@ pub(crate) fn publishable<'a>(structures: impl IntoIterator<Item = &'a BlockStru
 fn lookup<T, Q>(key: &Q) -> Option<Arc<CompletedTransformerEntry<T>>>
 where
     T: 'static + Send + Sync,
-    Q: Hash + symtn_core::StructureCacheEquivalent<CompletedTransformerKey> + ?Sized,
+    Q: Hash + symtn_core::StructureCacheEquivalent<TransformCacheKey> + ?Sized,
 {
     let entry = completed_transformers().get(key)?;
     #[cfg(test)]
@@ -660,12 +697,13 @@ where
 }
 
 /// Offers `core` for `key`, built since `epoch`; returns the resident core
-/// (the earlier winner after a race) or `core` itself when it was refused.
+/// (the earlier winner after a race) and `true`, or `core` itself and
+/// `false` when it was refused.
 fn publish<T>(
-    key: &CompletedTransformerKey,
+    key: CompletedTransformerKey,
     core: Arc<TreeTransformReplay<T>>,
     epoch: usize,
-) -> Arc<TreeTransformReplay<T>>
+) -> (Arc<TreeTransformReplay<T>>, bool)
 where
     T: 'static + Send + Sync,
 {
@@ -685,15 +723,17 @@ where
         core: Arc::clone(&core),
         exact_layout: OnceLock::new(),
     });
-    let (resident, admitted) = completed_transformers().publish(key, entry, bytes, epoch);
+    let (resident, admitted) =
+        completed_transformers().publish(&TransformCacheKey::Transformer(key), entry, bytes, epoch);
 
     if !admitted {
-        return core;
+        return (core, false);
     }
-    resident
+    let core = resident
         .downcast::<CompletedTransformerEntry<T>>()
         .map(|entry| Arc::clone(&entry.core))
-        .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type"))
+        .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type"));
+    (core, true)
 }
 
 /// The completed transformer for `key`: a hit binds the cached core to
@@ -713,7 +753,7 @@ pub(crate) fn resolve<T, E>(
 where
     T: 'static + Send + Sync,
 {
-    if let Some(entry) = lookup::<T, _>(&key) {
+    if let Some(entry) = lookup::<T, _>(&TransformerProbe(&key)) {
         return Ok(entry.bind(dst, src));
     }
     #[cfg(test)]
@@ -722,8 +762,13 @@ where
     if !may_publish {
         return Ok(built);
     }
-    let core = publish(&key, Arc::clone(built.replay_core()), epoch);
-    Ok(TreeTransformStructure::from_replay_core(
+    let (core, resident) = publish(key, Arc::clone(built.replay_core()), epoch);
+    let bind = if resident {
+        TreeTransformStructure::from_cached_core
+    } else {
+        TreeTransformStructure::from_replay_core
+    };
+    Ok(bind(
         core,
         Arc::clone(built.dst_structure()),
         Arc::clone(built.src_structure()),
@@ -740,7 +785,7 @@ pub(crate) fn lookup_bound<T>(
 where
     T: 'static + Send + Sync,
 {
-    let found = lookup::<T, _>(key).map(|entry| entry.bind(dst, src));
+    let found = lookup::<T, _>(&TransformerProbe(key)).map(|entry| entry.bind(dst, src));
     #[cfg(test)]
     if found.is_none() {
         crate::probe::hit(crate::probe::Event::CompletedBuild);
@@ -750,7 +795,7 @@ where
 
 /// The publication half of [`resolve`], after the caller's commit.
 pub(crate) fn publish_committed<T>(
-    key: &CompletedTransformerKey,
+    key: CompletedTransformerKey,
     core: &Arc<TreeTransformReplay<T>>,
     epoch: usize,
 ) where

@@ -8,7 +8,7 @@ use super::*;
 pub(super) fn compile_parallel_schedule(
     blocks: &[TreeTransformBlock],
     inactive_dst_layouts: &[usize],
-    layouts: &RawLayoutTable,
+    extents: &[LayoutExtent],
     recoupling_plan: &TreeTransformRecouplingPlan,
 ) -> Result<TreeTransformParallelSchedule, OperationError> {
     let single_block_count = blocks
@@ -20,7 +20,7 @@ pub(super) fn compile_parallel_schedule(
         let TreeTransformBlock::Single { dst_layout, .. } = *block else {
             continue;
         };
-        let Some((dst_lo, dst_hi)) = layout_index_range(layouts, dst_layout)? else {
+        let Some((dst_lo, dst_hi)) = layout_index_range(extents[dst_layout])? else {
             continue;
         };
         ranges.push((dst_lo, dst_hi, checked_u32(block_index)?));
@@ -94,7 +94,7 @@ pub(super) fn compile_parallel_schedule(
         }
         for dst_index in 0..dst_count {
             let dst_layout = dst_layout_start + dst_index;
-            let Some((dst_lo, dst_hi)) = layout_index_range(layouts, dst_layout)? else {
+            let Some((dst_lo, dst_hi)) = layout_index_range(extents[dst_layout])? else {
                 continue;
             };
             let packed_offset = job
@@ -134,7 +134,7 @@ pub(super) fn compile_parallel_schedule(
     singles.extend(ranges.iter().map(|&(_, _, block)| block));
     let mut inactive = Vec::with_capacity(inactive_dst_layouts.len());
     for &layout in inactive_dst_layouts {
-        if let Some(span) = destination_span(layouts, layout) {
+        if let Some(span) = extents[layout] {
             inactive.push((span, checked_u32(layout)?));
         }
     }
@@ -182,11 +182,14 @@ pub(super) fn compile_movement(
     schedule: &mut TreeTransformParallelSchedule,
     blocks: &[TreeTransformBlock],
     layouts: &TreeTransformLayoutTable,
-    extents: &[Option<(isize, isize)>],
+    extents: &[LayoutExtent],
 ) -> Result<(), OperationError> {
     use crate::movement_counts::{Counts, Job, Summary, CLASSES};
     let extent = |buffer, layout: usize| {
-        let (lo, hi) = extents[layout].unwrap_or((0, -1));
+        // Movement estimates cannot reject otherwise valid metadata.
+        let (lo, hi) = layout_index_range(extents[layout])
+            .unwrap_or(Some((isize::MIN, isize::MAX)))
+            .unwrap_or((0, -1));
         (buffer, lo, hi)
     };
     let packed = |buffer, offset: usize, elements: usize| {
@@ -320,28 +323,6 @@ fn hull_runs<N: Copy + Ord>(ranges: impl IntoIterator<Item = (N, N)>) -> Vec<u32
     }
     starts.shrink_to_fit();
     starts
-}
-
-/// Destination metadata can span all of `usize` even when no payload exists.
-fn destination_span(layouts: &RawLayoutTable, layout_index: usize) -> Option<(i128, i128)> {
-    let layout = layouts.entry(layout_index);
-    if layout.element_count == 0 {
-        return None;
-    }
-    let (mut lo, mut hi) = (layout.offset as i128, layout.offset as i128);
-    for (&extent, &stride) in layouts
-        .shape(layout_index)
-        .iter()
-        .zip(layouts.strides(layout_index))
-    {
-        let span = (extent as i128 - 1) * stride as i128;
-        if span < 0 {
-            lo += span;
-        } else {
-            hi += span;
-        }
-    }
-    Some((lo, hi))
 }
 
 #[cfg(test)]

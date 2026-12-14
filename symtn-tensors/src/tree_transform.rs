@@ -2,6 +2,8 @@ mod cache;
 mod operation;
 mod plan;
 
+pub use cache::{tree_transform_subset, RegionDevices};
+
 pub use cache::{
     admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, TreeTransformOperationView,
 };

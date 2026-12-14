@@ -15,6 +15,7 @@ mod lowered_cold_contract_plan_allocations;
 mod lowered_final_single_pass_allocations;
 mod lowered_transaction_allocations;
 mod prepared_fusion_replay_allocations;
+mod transform_subset_cache;
 mod tree_transform_compile_allocations;
 mod warm_contract_compile_allocations;
 mod warm_trace_compile_allocations;

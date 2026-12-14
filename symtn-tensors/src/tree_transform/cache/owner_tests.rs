@@ -278,9 +278,10 @@ fn every_key_determinant_splits_entries() {
         value(&mut hasher);
         std::hash::Hasher::finish(&hasher)
     };
-    assert_eq!(hash(&|h| probe.hash(h)), hash(&|h| base().hash(h)));
-    assert!(probe.equivalent(&base()));
-    assert!(!probe.equivalent(&variants[7]));
+    let owned = |key: CompletedTransformerKey| super::TransformCacheKey::Transformer(key);
+    assert_eq!(hash(&|h| probe.hash(h)), hash(&|h| owned(base()).hash(h)));
+    assert!(probe.equivalent(&owned(base())));
+    assert!(!probe.equivalent(&owned(variants[7].clone())));
 }
 
 #[test]

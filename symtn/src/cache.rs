@@ -15,7 +15,10 @@
 //!   `treetransposer` / `treebraider`), and compiled fusion-aware traces,
 //!   so a warm trace is one lookup in every fusion style. TensorKit has no
 //!   trace counterpart: its `_trace_permute!` looks every fusion block up in
-//!   `fsbraid` on each call, and recomposes Unique traces per tree;
+//!   `fsbraid` on each call, and recomposes Unique traces per tree. The
+//!   same cache keeps each per-device restriction of a resident transformer
+//!   that a mixed-residency payload replays (one per transformer, residency
+//!   pair and device), charged and cleared with it;
 //! - composed fusion-tree transformation coefficients per source fusion-tree
 //!   group, [`StructureCacheKind::TreeTransformCoefficients`] (TensorKit
 //!   `fsbraid` / `fstranspose`). As TensorKit's `NoCache`, Unique fusion

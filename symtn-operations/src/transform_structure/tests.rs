@@ -211,9 +211,10 @@ fn layout_range_covers_negative_stride_rank_zero_and_zero_extent() {
     let mut scalar = RawLayoutTable::new(0);
     scalar.table.entries = vec![entry(7, 1)];
 
-    assert_eq!(layout_index_range(&layouts, 0).unwrap(), Some((1, 5)));
-    assert_eq!(layout_index_range(&scalar, 0).unwrap(), Some((7, 7)));
-    assert_eq!(layout_index_range(&layouts, 1).unwrap(), None);
+    let (layouts, scalar) = (raw_layout_extents(&layouts), raw_layout_extents(&scalar));
+    assert_eq!(layout_index_range(layouts[0]).unwrap(), Some((1, 5)));
+    assert_eq!(layout_index_range(scalar[0]).unwrap(), Some((7, 7)));
+    assert_eq!(layout_index_range(layouts[1]).unwrap(), None);
 }
 
 #[test]

@@ -178,37 +178,64 @@ impl TreeTransformRecouplingPlan {
     }
 }
 
-pub(super) fn layout_index_range(
-    layouts: &RawLayoutTable,
-    layout_index: usize,
-) -> Result<Option<(isize, isize)>, OperationError> {
-    let layout = layouts.entry(layout_index);
-    if layout.element_count == 0 {
-        return Ok(None);
+/// The inclusive index range `[lo, hi]` of every layout entry, `None` for an
+/// empty one: the only raw geometry the schedule, coverage and movement
+/// compilers read. It is invariant under axis order and under the fusing
+/// normalization (a fused axis spans what its parts span), so compile takes
+/// it from the raw table and a restriction from the compiled roles.
+/// `i128` holds every `offset + Σ (extent - 1) · stride` of `usize` extents
+/// and `isize` strides at the ranks in use; a sum past it saturates.
+pub(super) type LayoutExtent = Option<(i128, i128)>;
+
+/// The extent of `element_count` elements at `offset` along `(dims, strides)`.
+pub(super) fn layout_extent(
+    offset: isize,
+    element_count: usize,
+    dims: &[usize],
+    strides: &[isize],
+) -> LayoutExtent {
+    if element_count == 0 {
+        return None;
     }
-    let mut lo = layout.offset;
-    let mut hi = layout.offset;
-    for (&extent, &stride) in layouts
-        .shape(layout_index)
-        .iter()
-        .zip(layouts.strides(layout_index))
-    {
-        let extent = isize::try_from(extent.saturating_sub(1))
-            .map_err(|_| OperationError::ElementCountOverflow)?;
-        let span = extent
-            .checked_mul(stride)
-            .ok_or(OperationError::ElementCountOverflow)?;
+    let (mut lo, mut hi) = (offset as i128, offset as i128);
+    for (&extent, &stride) in dims.iter().zip(strides) {
+        let span = (extent as i128 - 1).saturating_mul(stride as i128);
         if span < 0 {
-            lo = lo
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
+            lo = lo.saturating_add(span);
         } else {
-            hi = hi
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
+            hi = hi.saturating_add(span);
         }
     }
-    Ok(Some((lo, hi)))
+    Some((lo, hi))
+}
+
+/// Every raw entry's extent, in entry order.
+pub(super) fn raw_layout_extents(layouts: &RawLayoutTable) -> Vec<LayoutExtent> {
+    (0..layouts.entry_count())
+        .map(|index| {
+            let entry = layouts.entry(index);
+            layout_extent(
+                entry.offset,
+                entry.element_count,
+                layouts.shape(index),
+                layouts.strides(index),
+            )
+        })
+        .collect()
+}
+
+/// `extent` in `isize`, or `ElementCountOverflow` when either end leaves it.
+pub(super) fn layout_index_range(
+    extent: LayoutExtent,
+) -> Result<Option<(isize, isize)>, OperationError> {
+    extent
+        .map(|(lo, hi)| {
+            isize::try_from(lo)
+                .ok()
+                .zip(isize::try_from(hi).ok())
+                .ok_or(OperationError::ElementCountOverflow)
+        })
+        .transpose()
 }
 
 pub(super) fn compile_recoupling_plan(
@@ -314,10 +341,15 @@ pub(super) fn tree_transform_block_weight(
 /// `Some(required_len)` when writing every active destination and every
 /// inactive zero writer once initializes `0..required_len` exactly; `None`
 /// for padding and other holes. O(B·rank) in destination block metadata.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the proof reads the blocks, both layout views, the plan and the destination's three facts"
+)]
 pub(super) fn compile_physical_overwrite_coverage(
     blocks: &[TreeTransformBlock],
     inactive_dst_layouts: &[usize],
-    layouts: &RawLayoutTable,
+    entries: &[TreeTransformLayout],
+    extents: &[LayoutExtent],
     recoupling_plan: &TreeTransformRecouplingPlan,
     destination_block_count: usize,
     destination_tiling_proven: bool,
@@ -371,13 +403,13 @@ pub(super) fn compile_physical_overwrite_coverage(
     // required_len proves exact cover from block metadata alone.
     let mut covered_len = 0usize;
     let mut record_layout = |layout_index: usize| -> Result<bool, OperationError> {
-        let Some((lo, hi)) = layout_index_range(layouts, layout_index)? else {
+        let Some((lo, hi)) = layout_index_range(extents[layout_index])? else {
             return Ok(true);
         };
         let in_bounds = lo >= 0 && usize::try_from(hi).is_ok_and(|hi| hi < required_len);
         if in_bounds {
             covered_len = covered_len
-                .checked_add(layouts.entry(layout_index).element_count)
+                .checked_add(entries[layout_index].element_count)
                 .ok_or(OperationError::ElementCountOverflow)?;
         }
         Ok(in_bounds)

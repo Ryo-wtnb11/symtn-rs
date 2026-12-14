@@ -219,6 +219,15 @@ impl core::marker::StructuralPartialEq for symtn_tensors::PlanarContractOrders
 pub struct symtn_tensors::PreparedCheckedGenericRoot<R>
 impl<R> symtn_tensors::PreparedCheckedGenericRoot<R>
 pub fn symtn_tensors::PreparedCheckedGenericRoot<R>::sector_structure(&self) -> &symtn_core::block_structure::sector_structure::SectorStructure
+pub struct symtn_tensors::RegionDevices<'a>
+pub symtn_tensors::RegionDevices::devices: &'a [symtn_core::storage::Device]
+pub symtn_tensors::RegionDevices::nout: usize
+impl<'a> core::clone::Clone for symtn_tensors::RegionDevices<'a>
+pub fn symtn_tensors::RegionDevices<'a>::clone(&self) -> symtn_tensors::RegionDevices<'a>
+impl<'a> core::clone::TrivialClone for symtn_tensors::RegionDevices<'a>
+impl<'a> core::fmt::Debug for symtn_tensors::RegionDevices<'a>
+pub fn symtn_tensors::RegionDevices<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for symtn_tensors::RegionDevices<'a>
 pub struct symtn_tensors::StagedContract<'a, R, St>
 impl<'a, P> symtn_tensors::StagedContract<'a, P, symtn_tensors::contract::checked_generic::CheckedContractStage<'a, P>> where P: symtn_sectors::algebra::CheckedGenericPivotal<Scalar = f64> + 'a
 pub fn symtn_tensors::StagedContract<'a, P, symtn_tensors::contract::checked_generic::CheckedContractStage<'a, P>>::checked_generic((symtn_tensors::FusionSource<'a, P>, usize), (symtn_tensors::FusionSource<'a, P>, usize), symtn_tensors::ContractRequest<'a>) -> core::result::Result<Self, symtn_tensors::CheckedGenericPlanError<<P as symtn_sectors::algebra::CheckedGenericFusion>::Error>>
@@ -440,6 +449,7 @@ pub fn symtn_tensors::tensortrace_into_multiplicity_free_with<R, D, X, E>(&symtn
 pub fn symtn_tensors::tensortrace_multiplicity_free_with<R, D, T, E>(symtn_tensors::tensortrace::TensorTraceStage<'_, R, symtn_tensors::BoundDynamicFusionMapSpace<R>>, &symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_operations::axis::TensorTraceAxisSpec<'_>, impl core::ops::function::FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>) -> core::option::Option<D>, impl core::ops::function::FnOnce(&symtn_tensors::TensorTraceFusionStructure<f64>, core::option::Option<D>, usize) -> core::result::Result<T, E>) -> core::result::Result<(symtn_tensors::BoundDynamicFusionMapSpace<R>, T), E> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra, E: core::convert::From<symtn_operations::error::OperationError>
 pub fn symtn_tensors::tensortrace_stage_checked_generic<'a, R>(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_operations::axis::TensorTraceAxisSpec<'a>, usize) -> core::result::Result<symtn_tensors::tensortrace::TensorTraceStage<'a, R, symtn_tensors::contract::dynamic_space::PreparedCheckedGenericDynamicSpace>, symtn_tensors::CheckedGenericPlanError<<R as symtn_sectors::algebra::CheckedGenericFusion>::Error>> where R: symtn_sectors::algebra::CheckedGenericPivotal<Scalar = f64>
 pub fn symtn_tensors::tensortrace_stage_multiplicity_free<'a, R>(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_operations::axis::TensorTraceAxisSpec<'a>, usize) -> core::result::Result<symtn_tensors::tensortrace::TensorTraceStage<'a, R, symtn_tensors::BoundDynamicFusionMapSpace<R>>, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_sectors::algebra::CheckedFusionAlgebra
+pub fn symtn_tensors::tree_transform_subset<T>(&symtn_operations::transform_structure::TreeTransformStructure<T>, symtn_tensors::RegionDevices<'_>, symtn_tensors::RegionDevices<'_>, symtn_core::storage::Device) -> core::result::Result<alloc::sync::Arc<symtn_operations::transform_structure::restrict::TreeTransformSubset<T>>, symtn_operations::error::OperationError> where T: core::marker::Copy + core::marker::Send + core::marker::Sync + 'static
 pub fn symtn_tensors::try_compile_storage_contract_core_route<R>(&symtn_tensors::BoundDynamicFusionMapSpace<R>, symtn_tensors::FusionOperand<'_>, symtn_tensors::FusionOperand<'_>, symtn_operations::axis::TensorContractSpec<'_>) -> core::result::Result<symtn_tensors::CoreRoute<<R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar>, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols, <R as symtn_sectors::algebra::MultiplicityFreeFusionSymbols>::Scalar: symtn_operations::scalar::DenseBlockScalar
 pub type symtn_tensors::SectorRunTable<'a> = core::option::Option<&'a [(symtn_sectors::SectorId, symtn_tensors::SelectedRuns)]>
 pub type symtn_tensors::SelectedRuns = smallvec::SmallVec<[core::ops::range::Range<usize>; 1]>

@@ -28,6 +28,8 @@ mod elementwise;
 mod factor;
 mod materialize;
 mod orchestrate;
+#[cfg(test)]
+mod partition_tests;
 mod stage;
 mod twist;
 pub(crate) use orchestrate::StageEngines;
