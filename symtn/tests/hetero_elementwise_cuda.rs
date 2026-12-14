@@ -151,17 +151,30 @@ fn axpby_into_keeps_the_destination_residency_and_stages_only_remote_blocks() {
     source
         .axpby_into(&mut hx, Dest::scaled(&mut destination, 2.0, 0.5))
         .unwrap();
-    let stats = cuda_transfer_stats();
-    // Even blocks move Host -> device, odd blocks device -> Host.
-    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, even_bytes));
-    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, odd_bytes));
+    let first = cuda_transfer_stats();
+    reset_cuda_transfer_stats();
+    source
+        .axpby_into(&mut hx, Dest::scaled(&mut destination, 2.0, 0.5))
+        .unwrap();
+    let warm = cuda_transfer_stats();
+    // Even blocks move Host -> device, odd blocks device -> Host, on every
+    // call. The first call on a fresh engine also uploads the one-element
+    // `1` its region moves read, which the engine keeps.
+    let one = std::mem::size_of::<f64>() as u64;
+    assert_eq!((first.h2d_calls, first.h2d_bytes), (2, even_bytes + one));
+    assert_eq!((warm.h2d_calls, warm.h2d_bytes), (1, even_bytes));
+    for stats in [first, warm] {
+        assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, odd_bytes));
+    }
     assert_eq!(
         destination.residency().devices().collect::<Vec<_>>(),
         [Device::Cuda(0), Device::Host, Device::Cuda(0), Device::Host]
     );
     let mut expected = y.scale(cpu, 1.0).unwrap();
-    x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
-        .unwrap();
+    for _ in 0..2 {
+        x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
+            .unwrap();
+    }
     assert_close(
         "axpby_into",
         gathered(&destination).dense_data().unwrap(),
