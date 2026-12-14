@@ -31,6 +31,11 @@ name = "cuda_contract_batch_timing"
 harness = false
 required-features = ["cuda"]
 
+# Host/GPU overlap of one op on `Mixed`; Host rows only without `cuda`.
+[[bench]]
+name = "hetero_overlap"
+harness = false
+
 [[example]]
 name = "cuda_transfer"
 required-features = ["cuda"]
