@@ -324,6 +324,93 @@ pub fn symtn_dense::machine_profile::small_factor_tables(&symtn_dense::machine_p
 pub fn symtn_dense::machine_profile::small_factor_value(&symtn_dense::cost::CudaSmallFactorCosts) -> alloc::string::String
 pub fn symtn_dense::machine_profile::with_profile<R>(&mut dyn tenferro_tensor::backend::Engine, impl core::ops::function::FnOnce(&symtn_dense::machine_profile::MachineProfile) -> R) -> R
 pub type symtn_dense::machine_profile::SmallFactorTables = [[(symtn_dense::machine_profile::MachineProfileStatus, core::option::Option<symtn_dense::cost::CudaSmallFactorCosts>); 4]; 3]
+pub mod symtn_dense::small_factor_fit
+pub enum symtn_dense::small_factor_fit::Verdict
+pub symtn_dense::small_factor_fit::Verdict::Failed
+pub symtn_dense::small_factor_fit::Verdict::KeptBuiltIn
+pub symtn_dense::small_factor_fit::Verdict::Written(symtn_dense::cost::CudaSmallFactorCosts)
+impl core::clone::Clone for symtn_dense::small_factor_fit::Verdict
+pub fn symtn_dense::small_factor_fit::Verdict::clone(&self) -> symtn_dense::small_factor_fit::Verdict
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::Verdict
+pub fn symtn_dense::small_factor_fit::Verdict::eq(&self, &symtn_dense::small_factor_fit::Verdict) -> bool
+impl core::fmt::Debug for symtn_dense::small_factor_fit::Verdict
+pub fn symtn_dense::small_factor_fit::Verdict::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::Verdict
+pub struct symtn_dense::small_factor_fit::Checks
+pub symtn_dense::small_factor_fit::Checks::failures: alloc::vec::Vec<alloc::string::String>
+pub symtn_dense::small_factor_fit::Checks::gate: symtn_dense::small_factor_fit::Gate
+pub symtn_dense::small_factor_fit::Checks::holdout: symtn_dense::small_factor_fit::Gate
+impl symtn_dense::small_factor_fit::Checks
+pub fn symtn_dense::small_factor_fit::Checks::worst(&self) -> f64
+impl core::clone::Clone for symtn_dense::small_factor_fit::Checks
+pub fn symtn_dense::small_factor_fit::Checks::clone(&self) -> symtn_dense::small_factor_fit::Checks
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::Checks
+pub fn symtn_dense::small_factor_fit::Checks::eq(&self, &symtn_dense::small_factor_fit::Checks) -> bool
+impl core::fmt::Debug for symtn_dense::small_factor_fit::Checks
+pub fn symtn_dense::small_factor_fit::Checks::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::Checks
+pub struct symtn_dense::small_factor_fit::Gate
+pub symtn_dense::small_factor_fit::Gate::over: alloc::vec::Vec<symtn_dense::small_factor_fit::Timed>
+pub symtn_dense::small_factor_fit::Gate::shapes: usize
+pub symtn_dense::small_factor_fit::Gate::slower: alloc::vec::Vec<symtn_dense::small_factor_fit::Timed>
+pub symtn_dense::small_factor_fit::Gate::worst: f64
+pub symtn_dense::small_factor_fit::Gate::worst_median: f64
+impl core::clone::Clone for symtn_dense::small_factor_fit::Gate
+pub fn symtn_dense::small_factor_fit::Gate::clone(&self) -> symtn_dense::small_factor_fit::Gate
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::Gate
+pub fn symtn_dense::small_factor_fit::Gate::eq(&self, &symtn_dense::small_factor_fit::Gate) -> bool
+impl core::default::Default for symtn_dense::small_factor_fit::Gate
+pub fn symtn_dense::small_factor_fit::Gate::default() -> symtn_dense::small_factor_fit::Gate
+impl core::fmt::Debug for symtn_dense::small_factor_fit::Gate
+pub fn symtn_dense::small_factor_fit::Gate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::Gate
+pub struct symtn_dense::small_factor_fit::Row
+pub symtn_dense::small_factor_fit::Row::class: alloc::string::String
+pub symtn_dense::small_factor_fit::Row::j: usize
+pub symtn_dense::small_factor_fit::Row::kernel: bool
+pub symtn_dense::small_factor_fit::Row::m: usize
+pub symtn_dense::small_factor_fit::Row::median_ns: f64
+pub symtn_dense::small_factor_fit::Row::min_ns: f64
+pub symtn_dense::small_factor_fit::Row::n: usize
+pub symtn_dense::small_factor_fit::Row::op: symtn_dense::CudaSmallFactorOp
+pub symtn_dense::small_factor_fit::Row::slot: usize
+pub symtn_dense::small_factor_fit::Row::sweeps: f64
+impl core::clone::Clone for symtn_dense::small_factor_fit::Row
+pub fn symtn_dense::small_factor_fit::Row::clone(&self) -> symtn_dense::small_factor_fit::Row
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::Row
+pub fn symtn_dense::small_factor_fit::Row::eq(&self, &symtn_dense::small_factor_fit::Row) -> bool
+impl core::fmt::Debug for symtn_dense::small_factor_fit::Row
+pub fn symtn_dense::small_factor_fit::Row::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::Row
+pub struct symtn_dense::small_factor_fit::SlotReport
+pub symtn_dense::small_factor_fit::SlotReport::built_in: symtn_dense::small_factor_fit::Checks
+pub symtn_dense::small_factor_fit::SlotReport::fitted: core::option::Option<(symtn_dense::cost::CudaSmallFactorCosts, symtn_dense::small_factor_fit::Checks)>
+pub symtn_dense::small_factor_fit::SlotReport::verdict: symtn_dense::small_factor_fit::Verdict
+impl core::clone::Clone for symtn_dense::small_factor_fit::SlotReport
+pub fn symtn_dense::small_factor_fit::SlotReport::clone(&self) -> symtn_dense::small_factor_fit::SlotReport
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::SlotReport
+pub fn symtn_dense::small_factor_fit::SlotReport::eq(&self, &symtn_dense::small_factor_fit::SlotReport) -> bool
+impl core::fmt::Debug for symtn_dense::small_factor_fit::SlotReport
+pub fn symtn_dense::small_factor_fit::SlotReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::SlotReport
+pub struct symtn_dense::small_factor_fit::Timed
+pub symtn_dense::small_factor_fit::Timed::class: alloc::string::String
+pub symtn_dense::small_factor_fit::Timed::j: usize
+pub symtn_dense::small_factor_fit::Timed::kernel_median_ns: f64
+pub symtn_dense::small_factor_fit::Timed::kernel_ns: f64
+pub symtn_dense::small_factor_fit::Timed::m: usize
+pub symtn_dense::small_factor_fit::Timed::n: usize
+pub symtn_dense::small_factor_fit::Timed::per_block_median_ns: f64
+pub symtn_dense::small_factor_fit::Timed::per_block_ns: f64
+impl core::clone::Clone for symtn_dense::small_factor_fit::Timed
+pub fn symtn_dense::small_factor_fit::Timed::clone(&self) -> symtn_dense::small_factor_fit::Timed
+impl core::cmp::PartialEq for symtn_dense::small_factor_fit::Timed
+pub fn symtn_dense::small_factor_fit::Timed::eq(&self, &symtn_dense::small_factor_fit::Timed) -> bool
+impl core::fmt::Debug for symtn_dense::small_factor_fit::Timed
+pub fn symtn_dense::small_factor_fit::Timed::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for symtn_dense::small_factor_fit::Timed
+pub fn symtn_dense::small_factor_fit::judge(symtn_dense::CudaSmallFactorOp, usize, &[symtn_dense::small_factor_fit::Row], &[symtn_dense::small_factor_fit::Row], symtn_dense::cost::CudaSmallFactorDevice) -> symtn_dense::small_factor_fit::SlotReport
+pub fn symtn_dense::small_factor_fit::near_crossover(symtn_dense::CudaSmallFactorOp, usize, &[symtn_dense::small_factor_fit::Row]) -> alloc::vec::Vec<[usize; 3]>
 pub enum symtn_dense::CudaGemmTableError
 pub symtn_dense::CudaGemmTableError::Overflow
 pub symtn_dense::CudaGemmTableError::TooLarge
