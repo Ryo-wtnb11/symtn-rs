@@ -13,7 +13,9 @@
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
 //! `inner`, `norm`), `twist`, `materialize`, and `qr_compact`,
 //! `svd_compact` and `eigh_full` (on the current split) exist, each body running on a part through its
-//! [`symtn_core::PartRegions`]; any other operation has
+//! [`symtn_core::PartRegions`]; the tree transforms (`permute`, `braid`,
+//! `transpose`, `repartition` and their `_into`) run each destination block
+//! on the device holding it; any other operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
@@ -31,11 +33,12 @@ mod orchestrate;
 #[cfg(test)]
 mod partition_tests;
 mod stage;
+mod transform;
 mod twist;
 use super::cuda_transfer::admit_device_bytes;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
-use stage::{copy_runs, push_run, Part, Piece, Plan, Source};
+use stage::{copy_runs, push_run, Part, Plan, Source};
 
 /// A CPU engine and CUDA engines, at most one per device ordinal, owned as
 /// one execution context.
@@ -272,8 +275,8 @@ impl Eq for Residency {}
 /// device's blocks into one buffer on that device. Built only by placing
 /// for [`HeteroEngine::by`].
 ///
-/// The elementwise family, `twist`, `materialize` and the factorizations
-/// with a device route run on it; an
+/// The elementwise family, `twist`, `materialize`, the factorizations
+/// with a device route and the tree transforms run on it; an
 /// operation outside them does not compile:
 ///
 /// ```
@@ -290,6 +293,10 @@ impl Eq for Residency {}
 ///     let _ = t.qr_compact(hx, &[0], &[1]);
 ///     let _ = t.svd_compact(hx, &[0], &[1]);
 ///     let _ = t.eigh_full(hx, &[0], &[1], symtn::typed::HermitianTol::DEFAULT);
+///     let _ = t.permute(hx, &[1], &[0]);
+///     let _ = t.braid(hx, &[1], &[0], &[0, 1]);
+///     let _ = t.transpose(hx, &[1], &[0]);
+///     let _ = t.repartition(hx, 0);
 /// }
 /// ```
 ///
@@ -297,8 +304,8 @@ impl Eq for Residency {}
 /// use symtn::sector::U1FusionRule;
 /// use symtn::typed::{HeteroEngine, Mixed, TensorMap};
 ///
-/// fn no_mixed_permute(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
-///     let _ = t.permute(hx, &[1], &[0]);
+/// fn no_mixed_compose(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
+///     let _ = t.compose(hx, t);
 /// }
 /// ```
 ///
@@ -450,35 +457,12 @@ fn assemble<D: CudaPayload>(
                 devices.push(Arc::clone(part));
             }
             (Device::Host, None) => {
-                let mut data = Vec::with_capacity(len);
-                let read = stage::host_read(&plan, source, &staged, at)?;
-                for (piece, from, _, n) in read.runs() {
-                    data.extend_from_slice(&read.pieces[piece][from..from + n]);
-                }
-                host = Arc::new(data);
+                host = Arc::new(stage::gather_host(&plan, source, &mut staged, at, len)?);
             }
             (Device::Cuda(ordinal), None) => {
-                let read = stage::cuda_read(&plan, source, &staged, ordinal, at)?;
-                let arrives_whole = read.kinds.as_slice() == [Piece::Upload]
-                    && matches!(read.runs().as_slice(), [(0, 0, 0, n)] if *n == len);
-                let part = if arrives_whole {
-                    drop(read);
-                    staged.take_upload(ordinal)?
-                } else {
-                    let engine = owning_engine::<D>(engines, ordinal, None)?;
-                    let mut lease = crate::runtime::cuda_call(engine)?;
-                    let mut part = CudaStorage::<D>::zeros(&mut lease, len)?;
-                    for (piece, buffer) in read.pieces.iter().enumerate() {
-                        let runs: Vec<_> = read
-                            .runs()
-                            .into_iter()
-                            .filter(|run| run.0 == piece)
-                            .map(|(_, from, at, n)| (from, at, n))
-                            .collect();
-                        copy_runs(&mut lease, buffer, &mut part, &runs)?;
-                    }
-                    part
-                };
+                let engine = owning_engine::<D>(engines, ordinal, None)?;
+                let part =
+                    stage::gather_cuda(engine, &plan, source, &mut staged, ordinal, at, len)?;
                 devices.push(Arc::new(part));
             }
         }

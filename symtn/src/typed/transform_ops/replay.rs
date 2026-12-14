@@ -59,7 +59,7 @@ where
     }
 }
 
-type OwnedReplay<D, C> = fn(
+pub(in crate::typed) type OwnedReplay<D, C> = fn(
     &mut dyn Engine,
     &mut crate::runtime::TensorExecutionContext,
     &symtn_tensors::TreeTransformStructure<C>,
@@ -70,7 +70,7 @@ type OwnedReplay<D, C> = fn(
     D,
 ) -> Result<Vec<D>, TransformExecError>;
 
-type IntoReplay<D, C> = fn(
+pub(in crate::typed) type IntoReplay<D, C> = fn(
     &mut dyn Engine,
     &mut crate::runtime::TensorExecutionContext,
     &symtn_tensors::TreeTransformStructure<C>,
@@ -153,8 +153,8 @@ where
 #[doc(hidden)]
 pub struct TreeReplay<'a, D, C> {
     pub(in crate::typed) lease: &'a mut crate::runtime::ContextLease,
-    owned: OwnedReplay<D, C>,
-    into: IntoReplay<D, C>,
+    pub(in crate::typed) owned: OwnedReplay<D, C>,
+    pub(in crate::typed) into: IntoReplay<D, C>,
     pub(in crate::typed) structure: &'a symtn_tensors::TreeTransformStructure<C>,
     pub(in crate::typed) destination: &'a Arc<BlockStructure>,
     pub(in crate::typed) source: &'a Arc<BlockStructure>,
@@ -285,7 +285,7 @@ pub enum TransformIntoSource<'s, D, S, C> {
 pub trait TransformExec<R, D>: TypedStorage<R, D> {
     /// `alpha · structure(t)` into a fresh payload of `replay`'s destination
     /// structure, for an owned `t` (Host densifies a compact diagonal).
-    fn replay_owned<C: Copy>(
+    fn replay_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
@@ -297,7 +297,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
 
     /// `destination = alpha · structure(source) + beta · destination` into a
     /// destination that passed every admission check.
-    fn replay_into<C: Copy>(
+    fn replay_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
@@ -311,7 +311,7 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
 }
 
 impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
-    fn replay_owned<C: Copy>(
+    fn replay_owned<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,
@@ -343,7 +343,7 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
         )
     }
 
-    fn replay_into<C: Copy>(
+    fn replay_into<C: Copy + Send + Sync + 'static>(
         engines: &mut Engines<'_>,
         _: ExecToken,
         replay: TreeReplay<'_, D, C>,

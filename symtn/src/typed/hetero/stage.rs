@@ -277,6 +277,15 @@ impl<D: CudaPayload> Staged<D> {
             .ok_or_else(|| internal_layout_error("an arriving block was uploaded"))
     }
 
+    /// The download of the blocks leaving `ordinal`, moved out.
+    fn take_download(&mut self, ordinal: usize) -> Result<Vec<D>, Error> {
+        self.downloads
+            .iter_mut()
+            .find(|(o, _)| *o == ordinal)
+            .map(|(_, data)| std::mem::take(data))
+            .ok_or_else(|| internal_layout_error("a leaving block was downloaded"))
+    }
+
     /// The upload of the blocks arriving on `ordinal`, moved out.
     pub(super) fn take_upload(&mut self, ordinal: usize) -> Result<CudaStorage<D>, Error> {
         self.uploads
@@ -491,6 +500,67 @@ pub(super) fn cuda_read<'a, 's: 'a, D: CudaPayload>(
         Piece::Upload => staged.upload(ordinal),
         Piece::Download(_) => Err(internal_layout_error("a device reads no download")),
     })
+}
+
+/// The Host part read by `at` (per stored block, its offset in the part
+/// of `len` elements) as one buffer: a download that is the whole part in
+/// order is moved out, otherwise every run is copied in.
+pub(super) fn gather_host<D: CudaPayload>(
+    plan: &Plan,
+    source: &Source<'_, D>,
+    staged: &mut Staged<D>,
+    at: &[Option<usize>],
+    len: usize,
+) -> Result<Vec<D>, Error> {
+    let read = host_read(plan, source, staged, at)?;
+    if let ([Piece::Download(ordinal)], [(0, 0, 0, n)]) =
+        (read.kinds.as_slice(), read.runs().as_slice())
+    {
+        let (ordinal, whole) = (*ordinal, *n == len && read.pieces[0].len() == len);
+        if whole {
+            drop(read);
+            return staged.take_download(ordinal);
+        }
+    }
+    let mut data = Vec::with_capacity(len);
+    for (piece, from, _, n) in read.runs() {
+        data.extend_from_slice(&read.pieces[piece][from..from + n]);
+    }
+    Ok(data)
+}
+
+/// The part on CUDA `ordinal` read by `at` as one buffer: an upload that
+/// is the whole part in order is moved out, otherwise a zeroed buffer of
+/// `len` takes every run by a device copy.
+pub(super) fn gather_cuda<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    plan: &Plan,
+    source: &Source<'_, D>,
+    staged: &mut Staged<D>,
+    ordinal: usize,
+    at: &[Option<usize>],
+    len: usize,
+) -> Result<CudaStorage<D>, Error> {
+    let read = cuda_read(plan, source, staged, ordinal, at)?;
+    let arrives_whole = read.kinds.as_slice() == [Piece::Upload]
+        && matches!(read.runs().as_slice(), [(0, 0, 0, n)] if *n == len)
+        && read.pieces[0].len() == len;
+    if arrives_whole {
+        drop(read);
+        return staged.take_upload(ordinal);
+    }
+    let mut lease = crate::runtime::cuda_call(engine)?;
+    let mut part = CudaStorage::<D>::zeros(&mut lease, len)?;
+    let runs = read.runs();
+    for (piece, buffer) in read.pieces.iter().enumerate() {
+        let piece_runs: Vec<_> = runs
+            .iter()
+            .filter(|run| run.0 == piece)
+            .map(|&(_, from, at, n)| (from, at, n))
+            .collect();
+        copy_runs(&mut lease, buffer, &mut part, &piece_runs)?;
+    }
+    Ok(part)
 }
 
 /// One device-to-device copy per run.

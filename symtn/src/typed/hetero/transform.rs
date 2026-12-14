@@ -1,0 +1,480 @@
+//! Tree transforms (`permute`, `braid`, `transpose`, `repartition` and their
+//! `_into`) on [`Mixed`] payloads: each destination block is computed on
+//! the device that holds it, by that device's restriction of the compiled
+//! transform ([`tree_transform_subset`]), reading one source buffer there.
+//!
+//! An owned result follows its data (the device holding the most source
+//! elements feeding each block,
+//! [`symtn_tensors::TreeTransformStructure::destination_devices`]); an
+//! `_into` destination keeps its residency. Each device's source buffer is
+//! its own part read in place when that part holds every contributing
+//! source block; otherwise a view of the contributing blocks, whose remote
+//! blocks are staged there (one download per source device, one upload per
+//! destination device; counted transfers) and whose local ones are copied
+//! in on the device. A view of remote blocks only is the staged buffer
+//! itself.
+//!
+//! Each device's prepared replay state is the CUDA executor's entry for the
+//! cached restriction, kept by the device's engine: a warm call uploads only
+//! its staging.
+
+use std::borrow::Cow;
+
+use symtn_operations::{CudaTreeTransformDestination, SubsetSource, TreeTransformSubset};
+use symtn_tensors::{tree_transform_subset, RegionDevices};
+
+use super::super::cuda_storage::CudaAdmission;
+use super::elementwise::{admit_operands, collect, first_block, owned, PartOut, COMPUTE};
+use super::stage::{gather_cuda, gather_host};
+use super::*;
+
+/// One part's source buffer on its device.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per part per operation, moved once into its thread"
+)]
+pub(super) enum SourceBuffer<'a, D: CudaPayload> {
+    Host(Cow<'a, [D]>),
+    Resident(&'a CudaStorage<D>),
+    Staged(CudaStorage<D>),
+}
+
+impl<'a, D: CudaPayload> SourceBuffer<'a, D> {
+    pub(super) fn host(&self) -> Result<&[D], Error> {
+        match self {
+            Self::Host(data) => Ok(data),
+            _ => Err(internal_layout_error("a Host part reads a Host buffer")),
+        }
+    }
+
+    pub(super) fn cuda(&self) -> Result<&CudaStorage<D>, Error> {
+        match self {
+            Self::Resident(storage) => Ok(storage),
+            Self::Staged(storage) => Ok(storage),
+            Self::Host(_) => Err(internal_layout_error("a device part reads a device buffer")),
+        }
+    }
+}
+
+/// The buffer a restriction on `device` reads from `source` (laid out as
+/// `regions`): the local part in place for [`SubsetSource::Part`], else the
+/// view of `regions` it lists, remote ones staged in.
+pub(super) fn source_buffer<'a, D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    source: &'a Mixed<D>,
+    regions: &[CoupledSectorRegion],
+    device: Device,
+    view: &SubsetSource,
+) -> Result<SourceBuffer<'a, D>, Error> {
+    let SubsetSource::View { regions: held, len } = view else {
+        return Ok(match device {
+            Device::Host => SourceBuffer::Host(Cow::Borrowed(source.host.as_slice())),
+            Device::Cuda(ordinal) => match source
+                .devices
+                .iter()
+                .find(|part| part.0.device() == ordinal)
+            {
+                Some(part) => SourceBuffer::Resident(part),
+                // Nothing contributes and nothing lives here: the replay
+                // reads no element.
+                None => {
+                    let mut lease = crate::runtime::cuda_call(engines.cuda(Some(ordinal)))?;
+                    SourceBuffer::Staged(CudaStorage::zeros(&mut lease, 0)?)
+                }
+            },
+        });
+    };
+    let from = Source::mixed(source);
+    let mut to: Box<[Device]> = from.region.iter().map(|&(d, _)| d).collect();
+    let mut at = vec![None; regions.len()];
+    for &(region, offset) in held.iter() {
+        to[region] = device;
+        at[region] = Some(offset);
+    }
+    let plan = Plan::new(
+        &from.region,
+        regions.iter().map(|region| region.range().len()).collect(),
+        to,
+    );
+    let mut staged = stage::stage(engines, &from, &plan)?;
+    Ok(match device {
+        Device::Host => SourceBuffer::Host(Cow::Owned(gather_host(
+            &plan,
+            &from,
+            &mut staged,
+            &at,
+            *len,
+        )?)),
+        Device::Cuda(ordinal) => SourceBuffer::Staged(gather_cuda(
+            engines.cuda(Some(ordinal)),
+            &plan,
+            &from,
+            &mut staged,
+            ordinal,
+            &at,
+            *len,
+        )?),
+    })
+}
+
+/// A residency's devices as a restriction key side.
+fn devices(residency: &Residency) -> Box<[Device]> {
+    residency.devices().collect()
+}
+
+/// One part of a transform: its restriction, its source buffer, and on a
+/// device the output it writes.
+struct TransformPart<'a, D: CudaPayload, C> {
+    subset: Arc<TreeTransformSubset<C>>,
+    source: SourceBuffer<'a, D>,
+    output: Output<'a, D>,
+}
+
+/// Where a part writes.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one value per part per operation, moved once into its thread"
+)]
+enum Output<'a, D: CudaPayload> {
+    /// A fresh Host part, returned.
+    HostOwned,
+    /// A fresh device part, allocated at admission.
+    CudaOwned(CudaStorage<D>),
+    /// An existing destination part.
+    Host(&'a mut Vec<D>),
+    Cuda(&'a mut CudaStorage<D>),
+}
+
+/// The Host part's lane replays, run with the staging's context.
+struct HostReplay<'l, D, C> {
+    lease: &'l mut crate::runtime::ContextLease,
+    owned: super::super::transform_ops::OwnedReplay<D, C>,
+    into: super::super::transform_ops::IntoReplay<D, C>,
+}
+
+/// A device, its restriction and its source buffer.
+type Restricted<'a, D, C> = (Device, Arc<TreeTransformSubset<C>>, SourceBuffer<'a, D>);
+
+/// The restriction of `structure` to every device in `targets`, and each
+/// one's source buffer, after every part was admitted.
+fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
+    engines: &mut Engines<'_>,
+    structure: &symtn_tensors::TreeTransformStructure<C>,
+    destination: &Residency,
+    source: &'a Mixed<D>,
+    targets: &[Device],
+) -> Result<Vec<Restricted<'a, D, C>>, Error> {
+    let dst_devices = devices(destination);
+    let src_devices = devices(&source.residency);
+    let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
+    let dst = RegionDevices {
+        nout: destination.nout,
+        devices: &dst_devices,
+    };
+    let src = RegionDevices {
+        nout: source.residency.nout,
+        devices: &src_devices,
+    };
+    // Every restriction is built before any staging, so a structural error
+    // moves nothing.
+    let restricted = targets
+        .iter()
+        .map(|&device| Ok((device, tree_transform_subset(structure, dst, src, device)?)))
+        .collect::<Result<Vec<_>, Error>>()?;
+    restricted
+        .into_iter()
+        .map(|(device, subset)| {
+            let buffer = source_buffer(engines, source, &src_regions, device, subset.source())?;
+            Ok((device, subset, buffer))
+        })
+        .collect()
+}
+
+/// The devices holding a part of `residency`, Host first.
+fn part_devices(residency: &Residency) -> Vec<Device> {
+    residency
+        .part_len
+        .iter()
+        .filter(|&&(_, len)| len > 0)
+        .map(|&(device, _)| device)
+        .collect()
+}
+
+/// Runs every part's restricted replay where it lives: `alpha · T(source)`
+/// into a fresh part (`beta = None`), or `alpha · T(source) + beta ·
+/// destination` into the destination's part.
+fn replay_parts<D, C>(
+    engines: &mut Engines<'_>,
+    host: HostReplay<'_, D, C>,
+    residency: &Residency,
+    parts: Vec<(Device, TransformPart<'_, D, C>)>,
+    alpha: D,
+    beta: Option<D>,
+) -> Result<Vec<(Device, PartOut<D>)>, Error>
+where
+    D: CudaPayload + RecouplingCoefficientAction<C>,
+    C: Copy + Send + Sync + 'static,
+{
+    let HostReplay { lease, owned, into } = host;
+    // The Host part alone takes the staging's context; it runs on the
+    // calling thread, the device parts on their engines' threads.
+    let lease = std::sync::Mutex::new(lease);
+    let nout = residency.nout;
+    let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
+        let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
+        let TransformPart {
+            subset,
+            source,
+            output,
+        } = part;
+        let transform = subset.transform();
+        let (dst, src) = (transform.dst_structure(), transform.src_structure());
+        match output {
+            Output::HostOwned | Output::Host(_) => {
+                let mut lease = lease
+                    .lock()
+                    .map_err(|_| fault(Error::Internal("the Host replay context is poisoned")))?;
+                let context = lease.context();
+                let source = source.host().map_err(fault)?;
+                match output {
+                    Output::Host(destination) => {
+                        into(
+                            engine,
+                            context,
+                            transform,
+                            dst,
+                            src,
+                            destination,
+                            source,
+                            alpha,
+                            beta.unwrap_or_else(D::zero),
+                        )
+                        .map_err(|error| fault(error.into()))?;
+                        Ok(None)
+                    }
+                    _ => owned(engine, context, transform, dst, src, nout, source, alpha)
+                        .map(|data| Some(PartOut::Host(data)))
+                        .map_err(|error| fault(error.into())),
+                }
+            }
+            Output::CudaOwned(mut destination) => {
+                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let (cuda, executor) = call.split();
+                executor
+                    .replay(
+                        cuda,
+                        transform,
+                        dst,
+                        src,
+                        &mut destination,
+                        source.cuda().map_err(fault)?,
+                        alpha,
+                        CudaTreeTransformDestination::Overwrite,
+                    )
+                    .map_err(|error| fault(error.into()))?;
+                Ok(Some(PartOut::Cuda(destination)))
+            }
+            Output::Cuda(destination) => {
+                let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
+                let (cuda, executor) = call.split();
+                executor
+                    .replay(
+                        cuda,
+                        transform,
+                        dst,
+                        src,
+                        destination,
+                        source.cuda().map_err(fault)?,
+                        alpha,
+                        CudaTreeTransformDestination::Axpby(beta.unwrap_or_else(D::zero)),
+                    )
+                    .map_err(|error| fault(error.into()))?;
+                Ok(None)
+            }
+        }
+    })?;
+    Ok(outputs
+        .into_iter()
+        .filter_map(|(label, output)| output.map(|output| (label, output)))
+        .collect())
+}
+
+/// Every part of `destination` as a write target, Host first.
+pub(super) fn destination_parts<D: CudaPayload>(
+    destination: &mut Mixed<D>,
+) -> Result<Vec<(Device, DestinationPart<'_, D>)>, Error> {
+    let mut parts = Vec::with_capacity(destination.devices.len() + 1);
+    if destination.residency.part_len(Device::Host) > 0 {
+        let host = Arc::get_mut(&mut destination.host)
+            .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
+        parts.push((Device::Host, DestinationPart::Host(host)));
+    }
+    for part in destination.devices.iter_mut() {
+        let part = Arc::get_mut(part)
+            .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
+        parts.push((Device::Cuda(part.0.device()), DestinationPart::Cuda(part)));
+    }
+    Ok(parts)
+}
+
+/// One part of an existing destination.
+pub(super) enum DestinationPart<'a, D: CudaPayload> {
+    Host(&'a mut Vec<D>),
+    Cuda(&'a mut CudaStorage<D>),
+}
+
+/// A device output for each device of `targets`, allocated on the calling
+/// thread before any staging, device first.
+pub(super) fn allocate_parts<D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    residency: &Residency,
+    targets: &[Device],
+) -> Result<Vec<Option<CudaStorage<D>>>, Error> {
+    targets
+        .iter()
+        .map(|&device| match device {
+            Device::Host => Ok(None),
+            Device::Cuda(ordinal) => {
+                let mut lease = crate::runtime::cuda_call(engines.cuda(Some(ordinal)))?;
+                Ok(Some(CudaStorage::zeros(
+                    &mut lease,
+                    residency.part_len(device),
+                )?))
+            }
+        })
+        .collect()
+}
+
+/// Every result device of an owned `Mixed` op holds an engine of the set:
+/// a result follows its data, so each device is one a source part lives
+/// on, admitted with that source.
+pub(super) fn owned_residency(
+    structure: Arc<BlockStructure>,
+    nout: usize,
+    devices: &[Device],
+) -> Result<Arc<Residency>, Error> {
+    let regions = sector_regions(&structure, nout)?;
+    Ok(Arc::new(Residency::new(structure, nout, &regions, devices)))
+}
+
+impl<R, D> TransformExec<R, D> for Mixed<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: CudaAdmission<R>,
+    D: CudaPayload,
+{
+    fn replay_owned<C: Copy + Send + Sync + 'static>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        replay: TreeReplay<'_, D, C>,
+        t: &TensorMap<R, D, Self>,
+        alpha: D,
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
+        let source = owned(t, "transform")?;
+        admit_operands(engines, "transform", &[source])?;
+        let TreeReplay {
+            lease,
+            owned: owned_replay,
+            into,
+            structure,
+            destination,
+            nout,
+            ..
+        } = replay;
+        let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
+        let dst_regions = sector_regions(destination, nout)?;
+        let devices = structure
+            .destination_devices(&dst_regions, &src_regions, &devices(&source.residency))
+            .map_err(Error::from)?;
+        let residency = owned_residency(Arc::clone(destination), nout, &devices)?;
+        let targets = part_devices(&residency);
+        let outputs = allocate_parts::<D>(engines, &residency, &targets)?;
+        let inputs = subsets(engines, structure, &residency, source, &targets)?;
+        let parts = inputs
+            .into_iter()
+            .zip(outputs)
+            .map(|((device, subset, source), output)| {
+                let output = match output {
+                    Some(storage) => Output::CudaOwned(storage),
+                    None => Output::HostOwned,
+                };
+                (
+                    device,
+                    TransformPart {
+                        subset,
+                        source,
+                        output,
+                    },
+                )
+            })
+            .collect();
+        let host = HostReplay {
+            lease,
+            owned: owned_replay,
+            into,
+        };
+        let outputs = replay_parts(engines, host, &residency, parts, alpha, None)?;
+        Ok(collect(&residency, outputs))
+    }
+
+    fn replay_into<C: Copy + Send + Sync + 'static>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        replay: TreeReplay<'_, D, C>,
+        source: TransformIntoSource<'_, D, Self, C>,
+        destination: &mut Self,
+        alpha: D,
+        beta: D,
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
+        let TransformIntoSource::Stored(source) = source else {
+            return Err(internal_layout_error("Mixed tensors hold no compact data").into());
+        };
+        // A re-placement shares its unchanged parts with its source, so the
+        // destination is written only when it alone holds every part.
+        if !destination.parts_unique() {
+            return Err(Error::DestinationShared.into());
+        }
+        admit_operands(engines, "transform_into", &[source, destination])?;
+        let TreeReplay {
+            lease,
+            owned: owned_replay,
+            into,
+            structure,
+            ..
+        } = replay;
+        let residency = Arc::clone(&destination.residency);
+        let targets = part_devices(&residency);
+        let inputs = subsets(engines, structure, &residency, source, &targets)?;
+        let parts = inputs
+            .into_iter()
+            .zip(destination_parts(destination)?)
+            .map(|((device, subset, source), (_, part))| {
+                let output = match part {
+                    DestinationPart::Host(data) => Output::Host(data),
+                    DestinationPart::Cuda(storage) => Output::Cuda(storage),
+                };
+                (
+                    device,
+                    TransformPart {
+                        subset,
+                        source,
+                        output,
+                    },
+                )
+            })
+            .collect();
+        let host = HostReplay {
+            lease,
+            owned: owned_replay,
+            into,
+        };
+        replay_parts(engines, host, &residency, parts, alpha, Some(beta))?;
+        Ok(())
+    }
+}
