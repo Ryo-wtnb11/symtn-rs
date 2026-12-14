@@ -502,21 +502,12 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                 .owned_body()
                 .expect("owned scale input")
                 .materialized_dense_data();
-            let data: &[D] = &data;
-            let scaled = vector_region(crate::typed::host_engine(engines), data.len(), |exec| {
-                if exec.is_serial() {
-                    Ok(if alpha.is_zero() {
-                        vec![D::zero() * alpha; data.len()]
-                    } else {
-                        data.iter().map(|&value| alpha * value).collect()
-                    })
-                } else if alpha.is_zero() {
-                    host_vector::fill_owned(data.len(), D::zero() * alpha, exec)
-                } else {
-                    host_vector::map_owned(data, move |value| alpha * value, exec)
-                }
-            })??;
-            return Ok(x.with_data(scaled));
+            return Ok(x.with_data(host_combine(
+                crate::typed::host_engine(engines),
+                &data,
+                alpha,
+                None,
+            )?));
         };
         if matches!(&x.repr, TypedTensorRepr::Adjoint(_))
             || matches!(&y.repr, TypedTensorRepr::Adjoint(_))
@@ -541,16 +532,12 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
             .owned_body()
             .expect("owned add input")
             .materialized_dense_data();
-        let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
-        let combine = move |x: D, y: D| scale_value(x, alpha) + scale_value(y, beta);
-        let sum = vector_region(crate::typed::host_engine(engines), lhs.len(), |exec| {
-            if exec.is_serial() {
-                Ok(lhs.iter().zip(rhs).map(|(&x, &y)| combine(x, y)).collect())
-            } else {
-                host_vector::zip_owned(lhs, rhs, combine, exec)
-            }
-        })??;
-        Ok(x.with_data(sum))
+        Ok(x.with_data(host_combine(
+            crate::typed::host_engine(engines),
+            &lhs,
+            alpha,
+            Some((&rhs, beta)),
+        )?))
     }
 
     fn axpby_into(
@@ -631,6 +618,40 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
     }
 }
 
+/// `alpha * lhs`, or `alpha * lhs + beta * rhs`, as a fresh Host buffer on
+/// the engine's team when the payload pays for it: the owned dense kernel
+/// of [`ElementwiseExec::combine`] on a Host payload or a Host part.
+pub(super) fn host_combine<D: TensorScalar>(
+    engine: &mut dyn Engine,
+    lhs: &[D],
+    alpha: D,
+    rhs: Option<(&[D], D)>,
+) -> Result<Vec<D>, Error> {
+    let Some((rhs, beta)) = rhs else {
+        return Ok(vector_region(engine, lhs.len(), |exec| {
+            if exec.is_serial() {
+                Ok(if alpha.is_zero() {
+                    vec![D::zero() * alpha; lhs.len()]
+                } else {
+                    lhs.iter().map(|&value| alpha * value).collect()
+                })
+            } else if alpha.is_zero() {
+                host_vector::fill_owned(lhs.len(), D::zero() * alpha, exec)
+            } else {
+                host_vector::map_owned(lhs, move |value| alpha * value, exec)
+            }
+        })??);
+    };
+    let combine = move |x: D, y: D| scale_value(x, alpha) + scale_value(y, beta);
+    Ok(vector_region(engine, lhs.len(), |exec| {
+        if exec.is_serial() {
+            Ok(lhs.iter().zip(rhs).map(|(&x, &y)| combine(x, y)).collect())
+        } else {
+            host_vector::zip_owned(lhs, rhs, combine, exec)
+        }
+    })??)
+}
+
 /// `dst[i] = scale_value(dst[i], beta) + scale_value(src[i], alpha)`, bit for
 /// bit, with the coefficient tests made once per call rather than per
 /// element. A zero `beta` never reads `dst` (a NaN there is discarded) and a
@@ -642,7 +663,7 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
 /// the compiler drop the multiplies that are exact. The arm takes a `beta`
 /// whose bits are the constant's, so `1 - 0i` stays on the general arm and
 /// keeps its zero signs.
-fn axpby_slice<D: TensorScalar>(
+pub(super) fn axpby_slice<D: TensorScalar>(
     dst: &mut [D],
     src: &[D],
     alpha: D,

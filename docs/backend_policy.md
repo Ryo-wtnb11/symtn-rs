@@ -103,10 +103,24 @@ wrong engine gives. `place(&mut hx.by(rule))` puts each coupled-sector block
 on the `Device` the rule returns, into `Mixed<D>` storage (one compact part
 per device; `TensorStorage::placement` reports `Placement::Mixed`), moving
 only the blocks whose device changes; placing a `Mixed` tensor for a
-`CpuEngine` or a `CudaEngine` gathers it into one storage again. No other
-operation takes a `Mixed` tensor yet (a compile-time boundary), stacks have
-no per-block residency (`UnsupportedOnDevice`), and automatic placement
-(`place(&mut hx)`) does not exist yet.
+`CpuEngine` or a `CudaEngine` gathers it into one storage again.
+
+An operation on a `Mixed` tensor admits every part (ownership, the CPU slot,
+device outputs) before any part works, then runs the Host part on the
+calling thread and each device part on a scoped thread with its ordinal's
+engine; the parts' CUDA transfer counters are merged into the caller's
+thread before it returns. A part's error is ranked by the operation's phase
+and then by block index, and an owned result is built only when every part
+succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
+`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA). An
+owned result keeps the receiver's residency, an `axpby_into` destination
+keeps its own, and an operand on another residency is first staged to it,
+moving only the blocks on another device (counted transfers). A lazy-adjoint
+operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
+`inner`) is `UnsupportedOnDevice`. Every other operation has no `Mixed`
+implementation (a compile-time boundary), stacks have no per-block
+residency (`UnsupportedOnDevice`), and automatic placement (`place(&mut hx)`)
+does not exist yet.
 
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,

@@ -287,11 +287,11 @@ fn dtype_mismatch<D: CudaScalar>(op: &'static str, tensor: &Tensor) -> DenseErro
         Err(err) => err,
     }
 }
-// Why thread-local rather than process-wide or per-context: every record site
-// runs on the thread that called into this module (the caller's CUDA engine is
-// borrowed on the caller's thread, and no worker or pool thread submits device
-// work), so a thread-local counter
-// attributes exactly the caller's work. A process-wide counter mixes in
+// Why thread-local rather than process-wide or per-context: device work is
+// submitted on the caller's thread, or on a scoped thread of the caller's
+// operation whose counter delta is merged into the caller's
+// (`merge_cuda_transfer_stats`) before the operation returns, so a
+// thread-local counter attributes exactly the caller's work. A process-wide counter mixes in
 // concurrent callers; a per-context counter would need the context at
 // sites such as `CudaDenseStorage::download` that do not have it.
 std::thread_local! {
@@ -400,6 +400,27 @@ pub struct CudaTransferStats {
 /// [`CudaTransferStats`].
 pub fn cuda_transfer_stats() -> CudaTransferStats {
     TRANSFER_STATS.with(Cell::get)
+}
+/// Adds `delta` to the calling thread's counters: an operation that submits
+/// device work on its own scoped threads merges each thread's counters into
+/// its caller's before it returns.
+#[doc(hidden)]
+pub fn merge_cuda_transfer_stats(delta: CudaTransferStats) {
+    record(|stats| {
+        stats.h2d_calls += delta.h2d_calls;
+        stats.h2d_bytes += delta.h2d_bytes;
+        stats.d2h_calls += delta.d2h_calls;
+        stats.d2h_bytes += delta.d2h_bytes;
+        stats.device_allocs += delta.device_allocs;
+        stats.gemm_calls += delta.gemm_calls;
+        stats.solver_calls += delta.solver_calls;
+        stats.copy_calls += delta.copy_calls;
+        stats.elementwise_calls += delta.elementwise_calls;
+        stats.gauge_ops += delta.gauge_ops;
+        stats.move_launches += delta.move_launches;
+        stats.grouped_gemm_launches += delta.grouped_gemm_launches;
+        stats.small_factor_launches += delta.small_factor_launches;
+    });
 }
 /// Zeroes the calling thread's CUDA boundary observation counters; other
 /// threads' counters are untouched. See [`CudaTransferStats`].
