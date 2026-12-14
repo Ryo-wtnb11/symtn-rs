@@ -76,6 +76,7 @@ fn write_copy(
     let mut index = 0;
     overwrite_owned_blocks_in(
         &tiled(),
+        symtn_core::AllRegions,
         allow_uninit,
         None,
         |_, writer: &mut Writer<'_>| {
@@ -98,6 +99,7 @@ fn write_add(allow_uninit: bool, alpha: Complex64, beta: Complex64) -> Vec<Compl
     let mut index = 0;
     overwrite_owned_blocks_in(
         &tiled(),
+        symtn_core::AllRegions,
         allow_uninit,
         None,
         |_, writer: &mut Writer<'_>| {
@@ -138,6 +140,7 @@ fn stacked_copies_equal_the_per_member_outputs_bitwise() {
         };
         overwrite_owned_blocks_in(
             &tiled(),
+            symtn_core::AllRegions,
             allow_uninit,
             Some(member_axis),
             |_, writer: &mut Writer<'_>| {
@@ -158,17 +161,23 @@ fn stacked_copies_equal_the_per_member_outputs_bitwise() {
         .flat_map(|member| {
             let source = member_source(member);
             let mut index = 0;
-            overwrite_owned_blocks_in(&tiled(), true, None, |_, writer: &mut Writer<'_>| {
-                let block = index;
-                index += 1;
-                writer.copy(
-                    |axis| Ok(source_stride(block, axis)),
-                    &source,
-                    2 + block,
-                    block % 2 == 1,
-                    one,
-                )
-            })
+            overwrite_owned_blocks_in(
+                &tiled(),
+                symtn_core::AllRegions,
+                true,
+                None,
+                |_, writer: &mut Writer<'_>| {
+                    let block = index;
+                    index += 1;
+                    writer.copy(
+                        |axis| Ok(source_stride(block, axis)),
+                        &source,
+                        2 + block,
+                        block % 2 == 1,
+                        one,
+                    )
+                },
+            )
             .unwrap()
         })
         .collect();
@@ -231,6 +240,11 @@ fn tiled_blocks_skip_the_fill_and_match_the_zero_fill_sequence_bitwise() {
 /// coupled sector, so blocks are strided sub-matrices that tile only
 /// jointly (the case the compact proof rejects).
 fn coupled() -> std::sync::Arc<BlockStructure> {
+    coupled_with(3)
+}
+
+/// [`coupled`] with degeneracy `top` for the charge-1 sector.
+fn coupled_with(top: usize) -> std::sync::Arc<BlockStructure> {
     use symtn_core::{
         FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
     };
@@ -239,7 +253,7 @@ fn coupled() -> std::sync::Arc<BlockStructure> {
             [
                 (SectorId::from(U1Irrep::new(-1).unwrap()), 2),
                 (SectorId::from(U1Irrep::new(0).unwrap()), 1),
-                (SectorId::from(U1Irrep::new(1).unwrap()), 3),
+                (SectorId::from(U1Irrep::new(1).unwrap()), top),
             ],
             false,
         )
@@ -272,6 +286,7 @@ fn coupled_sector_blocks_skip_the_fill_and_match_the_zero_fill_sequence_bitwise(
     let run = |allow_uninit: bool, alpha: Complex64, beta: Complex64, mode: u8| {
         overwrite_owned_blocks_in(
             &structure,
+            symtn_core::AllRegions,
             allow_uninit,
             None,
             |block, writer: &mut Writer<'_>| {
@@ -340,7 +355,7 @@ fn untiled_layouts_keep_the_zero_fill() {
         (structure(&[(&[2, 2, 1], &[1, 3, 1], 0)]), 5),
     ] {
         take_owned_block_prefills();
-        let data = overwrite_owned_blocks(&layout, |_, writer| {
+        let data = overwrite_owned_blocks(&layout, symtn_core::AllRegions, |_, writer| {
             writer.copy(|_| Ok(1), &source, 0, false, 1.0)
         })
         .unwrap();
@@ -355,31 +370,47 @@ fn untiled_layouts_keep_the_zero_fill() {
 #[test]
 fn every_block_is_written_exactly_once() {
     let source = values();
-    let unwritten = overwrite_owned_blocks(&tiled(), |block, writer: &mut Writer<'_>| {
-        if block.shape() == [3, 2, 2] {
-            return Ok(());
-        }
-        writer.zero()
-    });
+    let unwritten = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |block, writer: &mut Writer<'_>| {
+            if block.shape() == [3, 2, 2] {
+                return Ok(());
+            }
+            writer.zero()
+        },
+    );
     assert!(matches!(
         unwritten,
         Err(OperationError::InvalidArgument { message }) if message.contains("left unwritten")
     ));
-    let twice = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-        writer.zero()?;
-        writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
-    });
+    let twice = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.zero()?;
+            writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
+        },
+    );
     assert!(
         matches!(twice, Err(OperationError::InvalidArgument { message }) if message.contains("written twice"))
     );
     // A failed write leaves the block claimable, but an error returned
     // by the writer still aborts the output.
-    let failed = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-        writer.copy(|_| Ok(1), &source[..1], 0, false, Complex64::new(1.0, 0.0))
-    });
+    let failed = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.copy(|_| Ok(1), &source[..1], 0, false, Complex64::new(1.0, 0.0))
+        },
+    );
     assert!(failed.is_err());
-    let zeros =
-        overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| writer.zero()).unwrap();
+    let zeros = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| writer.zero(),
+    )
+    .unwrap();
     assert_eq!(bits(&zeros), bits(&[Complex64::new(0.0, 0.0); 23]));
 }
 
@@ -402,6 +433,7 @@ fn write_gather(
 ) -> Result<Vec<Complex64>, OperationError> {
     overwrite_owned_blocks_in(
         &gather_block(),
+        symtn_core::AllRegions,
         allow_uninit,
         member_axis,
         |_, writer: &mut Writer<'_>| {
@@ -452,15 +484,19 @@ fn copy_runs_gathers_the_selected_positions_in_order_bitwise() {
     let contiguous = 1..3;
     let single = [Some(core::slice::from_ref(&contiguous)), None, None];
     let block = structure(&[(&[2, 3, 1], &[1, 2, 6], 0)]);
-    let with_copy = overwrite_owned_blocks(&block, |_, writer: &mut Writer<'_>| {
-        writer.copy(
-            |axis| Ok([1, 4, 20][axis]),
-            &source,
-            2,
-            true,
-            Complex64::new(1.0, 0.0),
-        )
-    })
+    let with_copy = overwrite_owned_blocks(
+        &block,
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.copy(
+                |axis| Ok([1, 4, 20][axis]),
+                &source,
+                2,
+                true,
+                Complex64::new(1.0, 0.0),
+            )
+        },
+    )
     .unwrap();
     assert_eq!(
         bits(&write_gather(true, None, &source, &single).unwrap()),
@@ -550,13 +586,87 @@ fn panicking_block_writer_publishes_nothing() {
     let source = values();
     let result = std::panic::catch_unwind(|| {
         let mut index = 0;
-        let _ = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-            index += 1;
-            if index == 3 {
-                panic!("injected block writer panic");
-            }
-            writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
-        });
+        let _ = overwrite_owned_blocks(
+            &tiled(),
+            symtn_core::AllRegions,
+            |_, writer: &mut Writer<'_>| {
+                index += 1;
+                if index == 3 {
+                    panic!("injected block writer panic");
+                }
+                writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
+            },
+        );
     });
     assert!(result.is_err());
+}
+
+/// What: the no-prefill publish of a part relies only on the tiling proof
+/// over its subset. A part whose held blocks fill its buffer skips the fill
+/// and holds exactly its regions' values; a buffer longer than its held
+/// blocks, or a region table under which a held block leaves its region,
+/// falls back to the zero prefill.
+#[test]
+fn a_part_skips_the_fill_only_when_its_held_blocks_tile_it() {
+    let structure = coupled();
+    let regions = structure.coupled_sector_regions(2).unwrap().unwrap();
+    assert!(regions.len() >= 3);
+    let source = values()
+        .into_iter()
+        .cycle()
+        .take(structure.required_len().unwrap())
+        .collect::<Vec<_>>();
+    let mut starts = vec![None; regions.len()];
+    let mut expected = Vec::new();
+    for (index, region) in regions.iter().enumerate().step_by(2) {
+        starts[index] = Some(expected.len());
+        expected.extend_from_slice(&source[region.range()]);
+    }
+    let write = |subset: symtn_core::PartRegions<'_>| {
+        take_owned_block_prefills();
+        let data = overwrite_owned_blocks(&structure, subset, |block, writer: &mut Writer<'_>| {
+            let strides = block.strides();
+            writer.copy(
+                |axis| Ok(strides[axis]),
+                &source,
+                block.offset(),
+                false,
+                Complex64::new(1.0, 0.0),
+            )
+        });
+        (data, take_owned_block_prefills())
+    };
+
+    let held = expected.len();
+    let part = symtn_core::PartRegions::new(&regions, &starts, held).unwrap();
+    let (data, prefills) = write(part);
+    assert_eq!(prefills, 0);
+    assert_eq!(bits(&data.unwrap()), bits(&expected));
+
+    let gap = symtn_core::PartRegions::new(&regions, &starts, held + 1).unwrap();
+    let (data, prefills) = write(gap);
+    assert_eq!(prefills, held + 1);
+    let mut padded = expected.clone();
+    padded.push(Complex64::new(0.0, 0.0));
+    assert_eq!(bits(&data.unwrap()), bits(&padded));
+
+    // The region table of a structure with a smaller charge-1 degeneracy:
+    // it passes `PartRegions::new`, but its regions do not contain this
+    // structure's held blocks.
+    let foreign = coupled_with(2);
+    let foreign = foreign.coupled_sector_regions(2).unwrap().unwrap();
+    assert_eq!(foreign.len(), regions.len());
+    let mut foreign_starts = vec![None; foreign.len()];
+    let mut foreign_len = 0;
+    for (index, region) in foreign.iter().enumerate().step_by(2) {
+        foreign_starts[index] = Some(foreign_len);
+        foreign_len += region.range().len();
+    }
+    let outside = symtn_core::PartRegions::new(&foreign, &foreign_starts, foreign_len).unwrap();
+    assert!(
+        !subset_blocks_tile_storage(&structure, outside, structure.required_len().unwrap())
+            .unwrap()
+    );
+    let (_, prefills) = write(outside);
+    assert_eq!(prefills, foreign_len);
 }

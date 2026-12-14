@@ -181,6 +181,8 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         source.logical_space().space(),
         lazy.logical_space().space(),
         source.dense_data().unwrap(),
+        symtn_core::AllRegions,
+        symtn_core::AllRegions,
     )
     .unwrap();
     let lazy_device = lazy.place(cuda).unwrap();
@@ -1168,9 +1170,21 @@ where
     let parent_space = view.parent.space.space();
     let logical = view.logical_space().space();
     let map = view.adjoint.block_map();
-    let lowering = super::super::cuda_transfer::cuda_adjoint_lowering(&map, D::IS_COMPLEX).unwrap();
+    let lowering = super::super::cuda_transfer::cuda_adjoint_lowering(
+        &map,
+        D::IS_COMPLEX,
+        symtn_core::AllRegions,
+        symtn_core::AllRegions,
+    )
+    .unwrap();
     // The elementwise kernels read every dtype through the copies.
-    let regions = super::super::cuda_transfer::cuda_adjoint_lowering(&map, false).unwrap();
+    let regions = super::super::cuda_transfer::cuda_adjoint_lowering(
+        &map,
+        false,
+        symtn_core::AllRegions,
+        symtn_core::AllRegions,
+    )
+    .unwrap();
 
     let (nout, nin) = (parent_space.nout(), parent_space.nin());
     let parent_structure = parent_space.structure();
@@ -1255,8 +1269,14 @@ where
             }
         }
     }
-    let expected =
-        symtn_tensors::materialize_adjoint_data_dyn(parent_space, logical, parent).unwrap();
+    let expected = symtn_tensors::materialize_adjoint_data_dyn(
+        parent_space,
+        logical,
+        parent,
+        symtn_core::AllRegions,
+        symtn_core::AllRegions,
+    )
+    .unwrap();
     assert_eq!(output, expected);
     assert_eq!(output, lazy.materialize(cpu).unwrap().dense_data().unwrap());
 }

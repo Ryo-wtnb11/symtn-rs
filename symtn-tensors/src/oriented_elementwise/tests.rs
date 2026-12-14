@@ -253,8 +253,14 @@ fn checked_block_paths_make_one_layout_pass_and_one_walk_per_block() {
 
     let (logical, parent_space, _, parent) = adjoint_fixture();
     take_checked_block_passes();
-    let materialized =
-        crate::adjoint::materialize_adjoint_data_dyn(&parent_space, &logical, &parent).unwrap();
+    let materialized = crate::adjoint::materialize_adjoint_data_dyn(
+        &parent_space,
+        &logical,
+        &parent,
+        symtn_core::AllRegions,
+        symtn_core::AllRegions,
+    )
+    .unwrap();
     assert_eq!(take_checked_block_passes(), passes(1));
     assert_eq!(materialized.len(), 6);
     // Each owned output tiles its storage, so none is zero-filled

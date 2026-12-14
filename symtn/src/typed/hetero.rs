@@ -11,9 +11,10 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`) and `twist` exist, each body running on a part through
-//! its [`symtn_core::PartRegions`]; any other operation has no family trait
-//! impl for [`Mixed`], so calling it is a compile error, never a fallback.
+//! `inner`, `norm`), `twist` and `materialize` exist, each body running on
+//! a part through its [`symtn_core::PartRegions`]; any other operation has
+//! no family trait impl for [`Mixed`], so calling it is a compile error,
+//! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
 
 use smallvec::SmallVec;
@@ -24,33 +25,11 @@ use super::storage::sealed;
 use super::*;
 
 mod elementwise;
+mod materialize;
 mod orchestrate;
 mod twist;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
-
-/// The factorization a block is priced for by automatic placement.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-#[non_exhaustive]
-pub enum FactorKind {
-    /// `svd_compact`.
-    Svd,
-    /// `qr_compact`.
-    Qr,
-    /// `eigh_full`.
-    Eigh,
-}
-
-/// The work a [`HeteroEngine`]'s automatic placement prices each block for.
-///
-/// It is a pricing input only: it plays no part in executing an operation,
-/// and no operation reads it.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-#[non_exhaustive]
-pub enum Work {
-    /// Each block is factorized by this kind.
-    Factor(FactorKind),
-}
 
 /// A CPU engine and CUDA engines, at most one per device ordinal, owned as
 /// one execution context.
@@ -69,21 +48,16 @@ pub struct HeteroEngine {
     cuda: SmallVec<[CudaEngine; 1]>,
     /// `cuda[i]` runs ordinal `ordinals[i]`.
     ordinals: SmallVec<[usize; 1]>,
-    work: Work,
 }
 
 impl HeteroEngine {
-    /// Owns `cpu` and every engine of `cuda`; `work` is the pricing input of
-    /// automatic placement.
+    /// Owns `cpu` and every engine of `cuda`. An engine holds execution
+    /// resources only; it takes no description of the work it will run.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] when two CUDA engines run on one ordinal.
-    pub fn new(
-        cpu: CpuEngine,
-        cuda: impl IntoIterator<Item = CudaEngine>,
-        work: Work,
-    ) -> Result<Self, Error> {
+    pub fn new(cpu: CpuEngine, cuda: impl IntoIterator<Item = CudaEngine>) -> Result<Self, Error> {
         let mut engines: SmallVec<[CudaEngine; 1]> = cuda.into_iter().collect();
         let mut ordinals = SmallVec::<[usize; 1]>::with_capacity(engines.len());
         for engine in &mut engines {
@@ -99,7 +73,6 @@ impl HeteroEngine {
             cpu,
             cuda: engines,
             ordinals,
-            work,
         })
     }
 
@@ -114,10 +87,10 @@ impl HeteroEngine {
         Some(&mut self.cuda[slot])
     }
 
-    /// The owned engines and the pricing input, CUDA engines in the order
-    /// [`Self::new`] received them.
-    pub fn into_parts(self) -> (CpuEngine, Vec<CudaEngine>, Work) {
-        (self.cpu, self.cuda.into_vec(), self.work)
+    /// The owned engines, CUDA engines in the order [`Self::new`] received
+    /// them.
+    pub fn into_parts(self) -> (CpuEngine, Vec<CudaEngine>) {
+        (self.cpu, self.cuda.into_vec())
     }
 
     /// This context placing each coupled-sector block where `rule` says:
@@ -270,8 +243,8 @@ impl Eq for Residency {}
 /// device's blocks into one buffer on that device. Built only by placing
 /// for [`HeteroEngine::by`].
 ///
-/// The elementwise family runs on it; an operation outside it does not
-/// compile:
+/// The elementwise family, `twist` and `materialize` run on it; an
+/// operation outside them does not compile:
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
@@ -283,6 +256,7 @@ impl Eq for Residency {}
 ///     let _ = t.zeros_like(hx);
 ///     let _ = t.inner(hx, t);
 ///     let _ = t.norm(hx, 2.0);
+///     let _ = t.materialize(hx);
 /// }
 /// ```
 ///

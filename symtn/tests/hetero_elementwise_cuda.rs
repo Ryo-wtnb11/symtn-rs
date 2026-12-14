@@ -18,8 +18,7 @@ use std::sync::Arc;
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
-    BlockShape, CpuEngine, Dest, Error, FactorKind, GradedSpace, HeteroEngine, Mixed, Runtime,
-    TensorMap, Work,
+    BlockShape, CpuEngine, Dest, Error, GradedSpace, HeteroEngine, Mixed, Runtime, TensorMap,
 };
 
 use crate::common::cuda_engine;
@@ -28,12 +27,7 @@ type Host = TensorMap<U1FusionRule, f64>;
 type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
 fn hetero() -> HeteroEngine {
-    HeteroEngine::new(
-        CpuEngine::serial(),
-        [cuda_engine()],
-        Work::Factor(FactorKind::Svd),
-    )
-    .unwrap()
+    HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap()
 }
 
 fn fixture(cpu: &mut CpuEngine, runtime: &Runtime, seed: u64) -> Host {

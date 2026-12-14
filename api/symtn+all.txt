@@ -399,22 +399,6 @@ pub fn symtn::typed::Error::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 impl core::marker::StructuralPartialEq for symtn::typed::Error
 impl<E> core::convert::From<symtn::typed::Error> for symtn::typed::GenericTensorError<E>
 pub fn symtn::typed::GenericTensorError<E>::from(symtn::typed::Error) -> Self
-#[non_exhaustive] pub enum symtn::typed::FactorKind
-pub symtn::typed::FactorKind::Eigh
-pub symtn::typed::FactorKind::Qr
-pub symtn::typed::FactorKind::Svd
-impl core::clone::Clone for symtn::typed::FactorKind
-pub fn symtn::typed::FactorKind::clone(&self) -> symtn::typed::FactorKind
-impl core::clone::TrivialClone for symtn::typed::FactorKind
-impl core::cmp::Eq for symtn::typed::FactorKind
-impl core::cmp::PartialEq for symtn::typed::FactorKind
-pub fn symtn::typed::FactorKind::eq(&self, &symtn::typed::FactorKind) -> bool
-impl core::fmt::Debug for symtn::typed::FactorKind
-pub fn symtn::typed::FactorKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for symtn::typed::FactorKind
-pub fn symtn::typed::FactorKind::hash<__H: core::hash::Hasher>(&self, &mut __H)
-impl core::marker::Copy for symtn::typed::FactorKind
-impl core::marker::StructuralPartialEq for symtn::typed::FactorKind
 #[non_exhaustive] pub enum symtn::typed::GenericTensorError<E>
 pub symtn::typed::GenericTensorError::Facade(symtn::typed::Error)
 pub symtn::typed::GenericTensorError::Plan(symtn_tensors::tree_transform::plan::CheckedGenericPlanError<E>)
@@ -528,21 +512,6 @@ pub symtn::typed::TransformIntoSource::Bond
 pub symtn::typed::TransformIntoSource::Bond::dense_source: &'s dyn core::ops::function::Fn() -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError>
 pub symtn::typed::TransformIntoSource::Bond::read: &'s mut dyn core::ops::function::FnMut(&symtn_operations::transform_structure::TreeTransformStructure<C>, &symtn_core::block_structure::structure::BlockStructure, &mut [D]) -> core::result::Result<bool, symtn::typed::Error>
 pub symtn::typed::TransformIntoSource::Stored(&'s S)
-#[non_exhaustive] pub enum symtn::typed::Work
-pub symtn::typed::Work::Factor(symtn::typed::FactorKind)
-impl core::clone::Clone for symtn::typed::Work
-pub fn symtn::typed::Work::clone(&self) -> symtn::typed::Work
-impl core::clone::TrivialClone for symtn::typed::Work
-impl core::cmp::Eq for symtn::typed::Work
-pub fn symtn::typed::Work::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn::typed::Work
-pub fn symtn::typed::Work::eq(&self, &symtn::typed::Work) -> bool
-impl core::fmt::Debug for symtn::typed::Work
-pub fn symtn::typed::Work::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for symtn::typed::Work
-pub fn symtn::typed::Work::hash<__H: core::hash::Hasher>(&self, &mut __H)
-impl core::marker::Copy for symtn::typed::Work
-impl core::marker::StructuralPartialEq for symtn::typed::Work
 pub struct symtn::typed::BlockFusionTrees<S>
 impl<S> symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::codomain_innerlines(&self) -> &[S]
@@ -741,8 +710,8 @@ impl symtn::typed::HeteroEngine
 pub fn symtn::typed::HeteroEngine::by<F>(&mut self, F) -> symtn::typed::By<'_, F> where F: core::ops::function::Fn(symtn::typed::BlockShape) -> symtn_core::storage::Device
 pub fn symtn::typed::HeteroEngine::cpu_mut(&mut self) -> &mut tenferro_cpu::engine::CpuEngine
 pub fn symtn::typed::HeteroEngine::cuda_mut(&mut self, usize) -> core::option::Option<&mut tenferro_gpu::cuda::engine::CudaEngine>
-pub fn symtn::typed::HeteroEngine::into_parts(self) -> (tenferro_cpu::engine::CpuEngine, alloc::vec::Vec<tenferro_gpu::cuda::engine::CudaEngine>, symtn::typed::Work)
-pub fn symtn::typed::HeteroEngine::new(tenferro_cpu::engine::CpuEngine, impl core::iter::traits::collect::IntoIterator<Item = tenferro_gpu::cuda::engine::CudaEngine>, symtn::typed::Work) -> core::result::Result<Self, symtn::typed::Error>
+pub fn symtn::typed::HeteroEngine::into_parts(self) -> (tenferro_cpu::engine::CpuEngine, alloc::vec::Vec<tenferro_gpu::cuda::engine::CudaEngine>)
+pub fn symtn::typed::HeteroEngine::new(tenferro_cpu::engine::CpuEngine, impl core::iter::traits::collect::IntoIterator<Item = tenferro_gpu::cuda::engine::CudaEngine>) -> core::result::Result<Self, symtn::typed::Error>
 impl symtn::typed::ExecContext for symtn::typed::HeteroEngine
 pub fn symtn::typed::HeteroEngine::engines(&mut self) -> symtn::typed::Engines<'_>
 pub struct symtn::typed::LegSelection<R>
@@ -781,6 +750,8 @@ impl<R, D> symtn::typed::ElementwiseExec<R, D> for symtn::typed::Mixed<D> where 
 pub fn symtn::typed::Mixed<D>::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &mut symtn::typed::TensorMap<R, D, Self>, D, D) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::Mixed<D>::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, D, core::option::Option<(&symtn::typed::TensorMap<R, D, Self>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
 pub fn symtn::typed::Mixed<D>::zeros(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<R, D> symtn::typed::MaterializeExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
+pub fn symtn::typed::Mixed<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::ReduceExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R> + symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::CudaPayload
 pub fn symtn::typed::Mixed<D>::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
 pub fn symtn::typed::Mixed<D>::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
@@ -1146,6 +1117,8 @@ pub trait symtn::typed::MaterializeExec<R, D>: symtn::typed::TypedStorage<R, D>
 pub fn symtn::typed::MaterializeExec::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D: symtn::typed::TensorScalar> symtn::typed::MaterializeExec<R, D> for alloc::vec::Vec<D>
 pub fn alloc::vec::Vec<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
+impl<R, D> symtn::typed::MaterializeExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
+pub fn symtn::typed::Mixed<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::MaterializeExec<R, D> for symtn_operations::cuda::CudaStorage<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
 pub fn symtn_operations::cuda::CudaStorage<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 pub trait symtn::typed::PayloadConversion<To>: core::marker::Copy + symtn::typed::tensor_repr::typed_payload_conversion_private::Sealed<To>

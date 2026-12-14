@@ -17,7 +17,7 @@ use num_traits::{One, Zero};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 
-use symtn_core::{BlockRef, BlockStructure};
+use symtn_core::{AllRegions, BlockRef, BlockStructure, RegionSubset};
 
 use crate::owned_overwrite_buffer::initialize_owned;
 use crate::{CheckedBlockLayout, ConjugateValue, OperationError};
@@ -47,6 +47,9 @@ pub struct BlockOverwrite<'a, D> {
     storage: Storage<'a, D>,
     layout: &'a mut CheckedBlockLayout,
     block: BlockRef<'a>,
+    /// The block's offset in the buffer: its canonical offset, rebased to a
+    /// part of a mixed-residency payload by the writer's region subset.
+    offset: usize,
     member_axis: Option<MemberAxis>,
     written: bool,
 }
@@ -79,7 +82,7 @@ where
         let block = self.block;
         self.write_piece(
             &block_shape(block.shape(), self.member_axis),
-            block.offset(),
+            self.offset,
             source_stride,
             source,
             source_offset,
@@ -138,8 +141,9 @@ where
         let member_axis = self.member_axis;
         let strides = block.strides();
         let source_strides = &source_strides;
+        let offset = self.offset;
         for_each_run_piece(shape, runs, |piece, packed, sparse| {
-            let destination_offset = linear_offset(block.offset(), packed, strides)?;
+            let destination_offset = linear_offset(offset, packed, strides)?;
             let piece_source_offset = linear_offset(source_offset, sparse, source_strides)?;
             let mut piece_shape: SmallVec<[usize; 9]> = SmallVec::from_slice(piece);
             if let Some(member) = member_axis {
@@ -266,7 +270,7 @@ where
             let (first, second) = if swap { (r, l) } else { (l, r) };
             Ok((strides[axis], first, second))
         })?;
-        let dst_offset = checked_offset(self.block.offset())?;
+        let dst_offset = checked_offset(self.offset)?;
         let lhs_offset = checked_offset(lhs_offset)?;
         let rhs_offset = checked_offset(rhs_offset)?;
         let single = match (alpha.is_zero(), beta.is_zero()) {
@@ -347,7 +351,7 @@ where
                 self.layout.copy_uninit(
                     dst,
                     &[D::zero()],
-                    checked_offset(self.block.offset())?,
+                    checked_offset(self.offset)?,
                     0,
                     false,
                     D::one(),
@@ -504,6 +508,58 @@ fn blocks_tile_storage(structure: &BlockStructure, len: usize) -> Result<bool, O
     Ok(structure.storage_tiling_proven() || compact_blocks_tile_storage(structure, len)?)
 }
 
+/// [`blocks_tile_storage`] for the buffer of `subset`: whether the blocks it
+/// holds, at their rebased offsets, partition `0..subset.len(len)`.
+///
+/// For [`AllRegions`] that is the whole-structure proof. For a part, the
+/// whole structure must tile `0..len` (so the blocks are pairwise disjoint);
+/// each held, nonempty block's reachable envelope (its first and last
+/// element, strides being non-negative) must lie in its own region, which
+/// the part shifts by one constant, so held blocks stay disjoint within a
+/// region and regions are disjoint in the part (`PartRegions::new`); and the
+/// held blocks' element counts must sum to the part's length, so the
+/// disjoint images cover it. O(blocks x rank), without allocation.
+fn subset_blocks_tile_storage<S: RegionSubset>(
+    structure: &BlockStructure,
+    subset: S,
+    len: usize,
+) -> Result<bool, OperationError> {
+    if !blocks_tile_storage(structure, len)? {
+        return Ok(false);
+    }
+    if S::ALL {
+        return Ok(true);
+    }
+    let mut held = 0usize;
+    for index in 0..structure.block_count() {
+        let block = structure.block(index)?;
+        let count = block.element_count()?;
+        if count == 0 {
+            continue;
+        }
+        let Some(first) = subset.locate_block(block.key(), block.offset()) else {
+            continue;
+        };
+        let last = block
+            .shape()
+            .iter()
+            .zip(block.strides())
+            .try_fold(block.offset(), |last, (&extent, &stride)| {
+                (extent - 1)
+                    .checked_mul(stride)
+                    .and_then(|step| last.checked_add(step))
+            })
+            .ok_or(OperationError::ElementCountOverflow)?;
+        if subset.locate_block(block.key(), last) != Some(first + (last - block.offset())) {
+            return Ok(false);
+        }
+        held = held
+            .checked_add(count)
+            .ok_or(OperationError::ElementCountOverflow)?;
+    }
+    Ok(held == subset.len(len))
+}
+
 fn compact_blocks_tile_storage(
     structure: &BlockStructure,
     len: usize,
@@ -545,19 +601,25 @@ fn is_compact(shape: &[usize], strides: &[usize]) -> bool {
     true
 }
 
-/// Allocates `destination`'s payload and writes every block once through
-/// `write_block`, in block order. Each call must complete exactly one
-/// [`BlockOverwrite`] write or return an error; a block left unwritten is an
-/// error, and on any error or panic no partially written buffer escapes.
+/// Allocates the payload of the blocks of `destination` that `subset` holds
+/// (all of them for [`AllRegions`], one part's for a
+/// [`symtn_core::PartRegions`], `subset.len(required_len)` elements) and
+/// writes each held block once through `write_block`, in block order, at its
+/// offset in that buffer; a block the subset does not hold is skipped.
+/// `write_block` sees the block with its canonical geometry. Each call must
+/// complete exactly one [`BlockOverwrite`] write or return an error; a block
+/// left unwritten is an error, and on any error or panic no partially
+/// written buffer escapes.
 #[doc(hidden)]
-pub fn overwrite_owned_blocks<D>(
+pub fn overwrite_owned_blocks<D, S: RegionSubset>(
     destination: &BlockStructure,
+    subset: S,
     write_block: impl FnMut(BlockRef<'_>, &mut BlockOverwrite<'_, D>) -> Result<(), OperationError>,
 ) -> Result<Vec<D>, OperationError>
 where
     D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
 {
-    overwrite_owned_blocks_in(destination, true, None, write_block)
+    overwrite_owned_blocks_in(destination, subset, true, None, write_block)
 }
 
 /// [`overwrite_owned_blocks`] for `members` outputs of one structure stacked
@@ -586,11 +648,18 @@ where
         destination_stride: destination.required_len()?,
         source_stride: source_member_stride,
     };
-    overwrite_owned_blocks_in(destination, true, Some(member_axis), write_block)
+    overwrite_owned_blocks_in(
+        destination,
+        AllRegions,
+        true,
+        Some(member_axis),
+        write_block,
+    )
 }
 
-fn overwrite_owned_blocks_in<D>(
+fn overwrite_owned_blocks_in<D, S: RegionSubset>(
     destination: &BlockStructure,
+    subset: S,
     allow_uninit: bool,
     member_axis: Option<MemberAxis>,
     mut write_block: impl FnMut(BlockRef<'_>, &mut BlockOverwrite<'_, D>) -> Result<(), OperationError>,
@@ -598,7 +667,8 @@ fn overwrite_owned_blocks_in<D>(
 where
     D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
 {
-    let member_len = destination.required_len()?;
+    let canonical_len = destination.required_len()?;
+    let member_len = subset.len(canonical_len);
     let len = match member_axis {
         Some(member) => member_len
             .checked_mul(member.members)
@@ -609,6 +679,9 @@ where
     let mut write_all = |mut storage: Storage<'_, D>| -> Result<(), OperationError> {
         for index in 0..destination.block_count() {
             let block = destination.block(index)?;
+            let Some(offset) = subset.locate_block(block.key(), block.offset()) else {
+                continue;
+            };
             let mut writer = BlockOverwrite {
                 storage: match &mut storage {
                     Storage::Uninit(dst) => Storage::Uninit(dst),
@@ -616,6 +689,7 @@ where
                 },
                 layout: &mut layout,
                 block,
+                offset,
                 member_axis,
                 written: false,
             };
@@ -628,7 +702,12 @@ where
         }
         Ok(())
     };
-    if allow_uninit && blocks_tile_storage(destination, member_len)? {
+    // SAFETY (of the uninitialized publish): `initialize_owned` publishes
+    // the buffer once every held block reported a complete write of its own
+    // layout at its rebased offset, so the held blocks' rebased images must
+    // partition the buffer; `subset_blocks_tile_storage` proves exactly that,
+    // for a part as for the whole payload.
+    if allow_uninit && subset_blocks_tile_storage(destination, subset, canonical_len)? {
         return initialize_owned(len, |dst| write_all(Storage::Uninit(dst)));
     }
     #[cfg(any(test, feature = "testing"))]

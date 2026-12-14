@@ -13,7 +13,7 @@ use std::sync::Arc;
 #[cfg(test)]
 use symtn_core::FusionRule;
 use symtn_core::{
-    BlockKey, BlockStructure, CheckedGenericFusion, CoreError, FusionTreeHomSpace,
+    AllRegions, BlockKey, BlockStructure, CheckedGenericFusion, CoreError, FusionTreeHomSpace,
     FusionTreePairKey, MultiplicityFreeRigidSymbols,
 };
 
@@ -224,7 +224,7 @@ where
     // out-of-scope path from the cached lazy `adjoint_space_dyn`,
     // and routing it here keeps the replay-cache-key bound off matrix algebra.
     let adjoint_space = build_adjoint_target_space_with_primer(rule, space.homspace(), primer)?;
-    let result = materialize_adjoint_data_dyn(space, &adjoint_space, data)?;
+    let result = materialize_adjoint_data_dyn(space, &adjoint_space, data, AllRegions, AllRegions)?;
     Ok((adjoint_space, result))
 }
 
@@ -326,28 +326,39 @@ impl AdjointBlockSource<'_> {
 ///
 /// This contains no provider work: callers must derive and admit
 /// `adjoint_space` transactionally before publishing a lazy view.
+///
+/// `data` holds the regions `parent` names of `space`, and the output the
+/// regions `adjoint` names of `adjoint_space` ([`AllRegions`] for a whole
+/// payload; one part of a mixed-residency payload otherwise). Adjoint block
+/// `c` reads parent block `c`, so both subsets name the same coupled
+/// sectors; a held adjoint block whose parent block `parent` does not hold
+/// is a broken invariant, [`OperationError::Internal`].
 #[doc(hidden)]
-pub fn materialize_adjoint_data_dyn<D>(
+pub fn materialize_adjoint_data_dyn<D, P, A>(
     space: &DynamicFusionMapSpace,
     adjoint_space: &DynamicFusionMapSpace,
     data: &[D],
+    parent: P,
+    adjoint: A,
 ) -> Result<Vec<D>, OperationError>
 where
     D: AdjointScalar,
+    P: symtn_core::RegionSubset,
+    A: symtn_core::RegionSubset,
 {
-    validate_adjoint_data_extent(space.required_len(), data.len())?;
+    validate_adjoint_data_extent(space.required_len().map(|len| parent.len(len)), data.len())?;
     let map = AdjointBlockMap::new(space, adjoint_space);
-    overwrite_owned_blocks(adjoint_space.structure(), |block, writer| {
+    overwrite_owned_blocks(adjoint_space.structure(), adjoint, |block, writer| {
         let Some(source) = map.source(block)? else {
             return writer.zero();
         };
-        writer.copy(
-            |axis| source.stride(axis),
-            data,
-            source.offset(),
-            true,
-            D::one(),
-        )
+        let offset =
+            parent
+                .locate_block(block.key(), source.offset())
+                .ok_or(OperationError::Internal {
+                    message: "the parent part does not hold a held adjoint block's parent block",
+                })?;
+        writer.copy(|axis| source.stride(axis), data, offset, true, D::one())
     })
 }
 
@@ -512,7 +523,7 @@ where
     space.validate_rule(rule)?;
     validate_adjoint_data_extent(space.required_len(), data.len())?;
     let adjoint_space = adjoint_space_dyn_generic(rule, space)?;
-    let result = materialize_adjoint_data_dyn(space, &adjoint_space, data)?;
+    let result = materialize_adjoint_data_dyn(space, &adjoint_space, data, AllRegions, AllRegions)?;
     Ok((adjoint_space, result))
 }
 
