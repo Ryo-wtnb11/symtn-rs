@@ -276,6 +276,7 @@ where
                     D::IS_COMPLEX,
                     symtn_core::AllRegions,
                     symtn_core::AllRegions,
+                    0,
                 )
             })
             .transpose()?;
@@ -306,7 +307,7 @@ pub(super) fn cuda_materialize<D: CudaPayload>(
                 source.gather_elements(cuda, &table)?.conj(cuda)?
             } else {
                 let mut output = source.gather_members(cuda, len, 1, &[0])?;
-                for (source_region, destination_region) in &copies {
+                for (_, source_region, destination_region) in &copies {
                     symtn_dense::cuda_copy_strided_into::<D>(
                         cuda,
                         &source.0,
@@ -333,7 +334,9 @@ pub(super) fn cuda_materialize<D: CudaPayload>(
 /// copies at every dtype and conjugate in the strided read itself.
 pub(super) struct CudaAdjointLowering {
     /// (parent region, output region) per block, without `table`.
-    pub(super) copies: Vec<(symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
+    /// Each tagged with the caller's `buffer` index, the buffer it reads
+    /// in a multi-buffer read.
+    pub(super) copies: Vec<(usize, symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
     /// The parent element of each output element, with `table`.
     pub(super) table: Vec<usize>,
 }
@@ -343,6 +346,7 @@ pub(super) fn cuda_adjoint_lowering<P, A>(
     table: bool,
     parent: P,
     adjoint: A,
+    buffer: usize,
 ) -> Result<CudaAdjointLowering, Error>
 where
     P: symtn_core::RegionSubset,
@@ -398,6 +402,7 @@ where
             ));
         } else {
             copies.push((
+                buffer,
                 region(shape.to_vec(), source_strides, source_offset)?,
                 destination,
             ));

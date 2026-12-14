@@ -235,11 +235,13 @@ fn a_changed_residency_moves_only_the_blocks_that_change_device() {
     assert_eq!(bits(&replaced.place(cpu).unwrap()), bits(&tensor));
 }
 
-/// From [device 0, Host, device 1] to [device 0, device 1, Host]: device 0
-/// keeps block 0 at offset 0, so its part is shared with the source, and
-/// only blocks 1 and 2 move: one upload of block 1 (which is device 1's
-/// whole new part) and one download of block 2 (device 1's whole old part).
-/// Nothing is copied on a device, and the upload is the only allocation.
+/// From [device 0, Host, device 1, Host] to [device 0, device 1, Host,
+/// Host]: device 0 keeps block 0 at offset 0, so its part is shared with the
+/// source, block 3 stays on the Host, and only blocks 1 and 2 move: one
+/// upload of block 1 (which is device 1's whole new part) and one download
+/// of block 2 (device 1's whole old part). Nothing is copied on a device,
+/// and the upload is the only allocation. That the shared part is the
+/// source's own buffer is asserted by the GPU-free unit test of `assemble`.
 #[test]
 #[ignore = "needs two CUDA devices"]
 fn a_re_placement_shares_a_part_whose_blocks_and_offsets_are_unchanged() {

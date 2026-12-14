@@ -585,14 +585,11 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
             false,
             symtn_core::AllRegions,
             symtn_core::AllRegions,
+            0,
         )?;
         Ok(CudaOrientedRead {
             sources: smallvec::smallvec![source],
-            moves: lowering
-                .copies
-                .into_iter()
-                .map(|(from, to)| (0, from, to))
-                .collect(),
+            moves: lowering.copies,
             conj: true,
         })
     }

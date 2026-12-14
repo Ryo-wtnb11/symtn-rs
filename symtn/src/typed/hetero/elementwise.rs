@@ -800,13 +800,12 @@ fn oriented_cuda_read<'r, R, D: CudaPayload>(
             }
         }
         let adjoint = PartRegions::new(to_regions, &held, to.part_len(device))?;
-        let lowering = cuda_adjoint_lowering(&map, false, parent, adjoint)?;
-        moves.extend(
-            lowering
-                .copies
-                .into_iter()
-                .map(|(from, to)| (piece, from, to)),
-        );
+        let lowering = cuda_adjoint_lowering(&map, false, parent, adjoint, piece)?;
+        if moves.is_empty() {
+            moves = lowering.copies;
+        } else {
+            moves.extend(lowering.copies);
+        }
     }
     Ok(CudaOrientedRead {
         sources,

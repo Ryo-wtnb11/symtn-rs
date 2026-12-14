@@ -311,6 +311,45 @@ fn a_re_placement_reuses_exactly_the_parts_whose_blocks_and_offsets_are_unchange
     assert!(!unchanged(&from, &to, g0));
 }
 
+/// Assembling a Mixed payload on a residency that keeps a part's blocks
+/// and offsets shares that part's buffer with the source; the same blocks
+/// placed from a whole payload are copied into a new buffer.
+#[test]
+fn assembling_an_unchanged_part_shares_the_source_buffer() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fixture(cpu);
+    let mx = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let TypedData::Dense(stored) = mx.storage_body().data.as_ref() else {
+        unreachable!()
+    };
+    let space = mx.logical_space().space();
+    let regions = sector_regions(space.structure(), space.nout()).unwrap();
+    let target = Arc::new(Residency::new(
+        Arc::clone(space.structure()),
+        space.nout(),
+        &regions,
+        &vec![Device::Host; regions.len()],
+    ));
+    let shared = assemble(
+        &mut hx.engines(),
+        &Source::mixed(stored),
+        &regions,
+        Arc::clone(&target),
+    )
+    .unwrap();
+    assert!(Arc::ptr_eq(&shared.host, &stored.host));
+    let copied = assemble(
+        &mut hx.engines(),
+        &Source::whole(Device::Host, Part::Host(stored.host.as_slice()), &regions),
+        &regions,
+        target,
+    )
+    .unwrap();
+    assert!(!Arc::ptr_eq(&copied.host, &stored.host));
+    assert_eq!(copied.host.as_slice(), stored.host.as_slice());
+}
+
 /// A destination that shares a part with another payload (as a
 /// re-placement shares its unchanged parts with its source) is refused as
 /// shared, and is left as it was.
@@ -340,6 +379,10 @@ fn an_axpby_into_destination_sharing_a_part_is_refused_untouched() {
 /// Each part's per-block products, summed in global block order, give the
 /// serial Host reduction over the whole payload bit for bit, whichever part
 /// holds each block: two parts holding alternating blocks.
+///
+/// Negative control (run once): summing the same products in part order
+/// instead (`sum_in_block_order` without its sort) fails this assertion in
+/// the last bit of the imaginary part.
 #[test]
 fn inner_partials_summed_in_block_order_equal_the_serial_host_reduction() {
     use super::stage::{BlockRead, Piece, Read};

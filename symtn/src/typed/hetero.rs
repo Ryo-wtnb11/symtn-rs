@@ -398,14 +398,12 @@ fn assemble<D: CudaPayload>(
         // this device, so the plan moved nothing for it.
         let unchanged = source
             .mixed
-            .filter(|mixed| mixed.residency.starts(device) == at)
-            .map(|mixed| &mixed.residency);
+            .filter(|mixed| mixed.residency.starts(device) == at);
         match (device, unchanged) {
-            (Device::Host, Some(_)) => {
-                host = Arc::clone(&source.mixed.expect("an unchanged part has a source").host);
+            (Device::Host, Some(mixed)) => {
+                host = Arc::clone(&mixed.host);
             }
-            (Device::Cuda(ordinal), Some(_)) => {
-                let mixed = source.mixed.expect("an unchanged part has a source");
+            (Device::Cuda(ordinal), Some(mixed)) => {
                 let part = mixed
                     .devices
                     .iter()
