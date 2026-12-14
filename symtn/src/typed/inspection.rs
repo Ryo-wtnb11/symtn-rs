@@ -50,8 +50,7 @@ where
     /// The result is a fresh allocation on the same device, never sharing
     /// storage with `self`, and equal to the Host result: finite values,
     /// infinities and signed zeros bit for bit. A NaN stays NaN, but its
-    /// payload and sign bits may be canonicalized (by the real strided copy,
-    /// and by Tenferro's `conj`, which is a float negate).
+    /// payload and sign bits may be canonicalized.
     ///
     /// Every step moves bits rather than computing them, because a device
     /// copy that scales by a complex `1` does not: `cuda_region_axpby`'s
@@ -60,21 +59,17 @@ where
     /// block map is the Host one; the device only lowers it.
     /// - Owned: one Tenferro gather of the whole allocation, which allocates
     ///   the output.
-    /// - Real lazy adjoint: the same gather of the parent as the output
-    ///   allocation, then one strided copy per block (the transpose; a real
-    ///   `1` scale is exact).
-    /// - Complex lazy adjoint: one element gather of the parent through an
-    ///   `O(required_len)` coordinate table that encodes the transpose, then
-    ///   one elementwise conjugation of the whole buffer.
+    /// - Lazy adjoint, real or complex: one launch of symtn's move kernel
+    ///   over the parent, one unit-coefficient item per block (the
+    ///   transpose), each conjugating its read for a complex payload, into a
+    ///   fresh output.
     ///
-    /// Nothing is downloaded. Owned and real adjoint: one payload-sized
-    /// device allocation and one 8-byte index upload; the adjoint adds one
-    /// copy per block. Complex adjoint: a host coordinate table of
-    /// `required_len` entries, built in one pass and uploaded
-    /// (`8 * rank(buffer) * required_len` bytes, with a buffer rank of 1 or
-    /// 2), and a second payload-sized allocation for the conjugation, live
-    /// together with the gathered buffer. The transfer counters also charge
-    /// each index upload as a device allocation.
+    /// Nothing is downloaded. Owned: one payload-sized device allocation and
+    /// one 8-byte index upload. Lazy adjoint: one payload-sized device
+    /// allocation and one upload of the move table, whose size depends on
+    /// the block structure (`O(blocks × rank)` words), not on the element
+    /// count. The transfer counters also charge each upload as a device
+    /// allocation.
     ///
     /// # Errors
     ///

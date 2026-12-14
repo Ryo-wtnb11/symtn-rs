@@ -78,10 +78,8 @@ pub type symtn_operations::axis::AxisVec = smallvec::SmallVec<[usize; 8]>
 pub mod symtn_operations::cuda
 pub struct symtn_operations::cuda::CudaStorage<D: symtn_dense::cuda_adapter::CudaScalar>(pub symtn_dense::cuda_adapter::storage::CudaDenseStorage, _)
 impl<D: symtn_dense::cuda_adapter::CudaScalar> symtn_operations::cuda::CudaStorage<D>
-pub fn symtn_operations::cuda::CudaStorage<D>::conj(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::download(&self, &symtn_dense::cuda_adapter::context::CudaDenseContext<'_>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::download_by_owner(&self) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError>
-pub fn symtn_operations::cuda::CudaStorage<D>::gather_elements(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &[usize]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::gather_member_elements(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, usize, usize, alloc::vec::Vec<i64>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::gather_members(&self, &mut symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, usize, usize, &[usize]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::cuda::CudaStorage<D>::upload(&symtn_dense::cuda_adapter::context::CudaDenseContext<'_>, &[D]) -> core::result::Result<Self, symtn_operations::OperationError>

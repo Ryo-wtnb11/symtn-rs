@@ -232,7 +232,7 @@ where
 /// layout, the parent block it conjugate-transposes, or none for a block that
 /// reads as zero. Every storage materializes a lazy adjoint from this one map
 /// and owns only its lowering (Host: the `overwrite_owned_blocks` writer;
-/// CUDA: strided copies or an element table).
+/// CUDA: strided copies, or one move-kernel launch for materialize).
 ///
 /// Borrowed and lookup-only, so building it allocates nothing. It does no
 /// provider work: a lazy adjoint's map comes from
