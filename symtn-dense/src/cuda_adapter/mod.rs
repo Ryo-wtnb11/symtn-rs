@@ -29,6 +29,7 @@ use crate::cuda_region::{
 };
 use crate::tensor::dense_dtype_from_tenferro;
 
+mod block_dot;
 mod context;
 mod elementwise;
 mod factor_gauge;
@@ -48,12 +49,12 @@ mod tests;
 // Re-exports so `crate::cuda_adapter::Item` (what `lib.rs`'s `pub use
 // cuda_adapter::{...}` and every other in-crate caller names) still resolves
 // once the item's *definition* moves into one of the child files above.
+pub use block_dot::{cuda_block_dots, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
     cuda_conj, cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_elements,
     cuda_gather_member_elements, cuda_gather_members, cuda_region_axpby, cuda_region_scale,
-    cuda_region_trace_accumulate, cuda_region_zero, cuda_widen, CudaRegionBeta,
-    CudaRegionCoefficient,
+    cuda_region_trace_accumulate, cuda_region_zero, CudaRegionBeta, CudaRegionCoefficient,
 };
 pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{
@@ -335,7 +336,8 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///   of, i.e. uploads, zeroed allocations ([`CudaDenseStorage::zeros`]) and
 ///   tenferro-produced tensors wrapped as [`CudaDenseStorage`] (factorization
 ///   factors), and the job table and per-tile results of
-///   [`cuda_hermitian_regions`]. Tenferro's own solver workspaces allocate
+///   [`cuda_hermitian_regions`], and those of [`cuda_block_dots`] on its first
+///   call with a block list (an engine's [`CudaBlockDotTables`] keeps them). Tenferro's own solver workspaces allocate
 ///   on device but are not visible as buffers here and are therefore not
 ///   counted.
 ///   Nor are the solvers' device spectra ([`CudaSpectrum`]) or the

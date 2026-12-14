@@ -18,15 +18,9 @@ pub(crate) enum Event {
     AdjointMaterialization,
     /// A compact diagonal payload was densified for one operation.
     DiagonalMaterialization,
-    /// A device reduction downloaded its partials.
+    /// A device reduction downloaded its per-block values.
     #[cfg(feature = "cuda")]
     CudaReductionDownload,
-    /// Device-side partial elements of those downloads.
-    #[cfg(feature = "cuda")]
-    CudaReductionDevicePartials,
-    /// Host-side partial elements those downloads returned.
-    #[cfg(feature = "cuda")]
-    CudaReductionHostPartials,
     /// A device arithmetic output was allocated zeroed on the device.
     #[cfg(feature = "cuda")]
     CudaZeroOutput,

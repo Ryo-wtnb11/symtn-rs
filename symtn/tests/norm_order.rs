@@ -335,3 +335,52 @@ fn compact_host_reductions_match_the_device_frobenius_arm() {
         );
     }
 }
+
+/// A warm device `inner` runs no GEMM and uploads nothing (the engine keeps
+/// the block table), and its downloads and device allocations do not grow
+/// with the coupled-sector count, for unit (U(1)) and non-unit (SU(2))
+/// weights.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn device_inner_flat_in_sectors() {
+    use symtn::expert::cuda_transfer_stats;
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let rt = Runtime::new();
+    macro_rules! deltas {
+        ($leg:expr) => {{
+            let leg = $leg;
+            let host: TensorMap<_, f64> =
+                TensorMap::from_subblock_fn(engine, &rt, [&leg], [&leg], |_, i| real_fill(i))
+                    .unwrap();
+            let device = host.place(cuda).unwrap();
+            device.inner(cuda, &device).unwrap();
+            let before = cuda_transfer_stats();
+            device.inner(cuda, &device).unwrap();
+            let after = cuda_transfer_stats();
+            assert_eq!(after.gemm_calls, before.gemm_calls);
+            assert_eq!(after.h2d_calls, before.h2d_calls);
+            (
+                after.d2h_calls - before.d2h_calls,
+                after.device_allocs - before.device_allocs,
+            )
+        }};
+    }
+    let u1 = |sectors: i32| {
+        GradedSpace::try_new(
+            Arc::new(U1FusionRule),
+            (0..sectors).map(|q| (U1Irrep::new(q).unwrap(), 2)),
+        )
+        .unwrap()
+    };
+    let su2 = |sectors: usize| {
+        GradedSpace::try_new(
+            Arc::new(crate::su2::su2_rule()),
+            (0..sectors).map(|twice| (su2_irrep(twice), 2)),
+        )
+        .unwrap()
+    };
+    assert_eq!(deltas!(u1(2)), deltas!(u1(32)));
+    assert_eq!(deltas!(su2(2)), deltas!(su2(32)));
+}

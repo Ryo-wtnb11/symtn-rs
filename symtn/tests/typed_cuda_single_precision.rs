@@ -801,17 +801,13 @@ fn device_inner_matches_the_host_where_single_precision_products_overflow() {
     assert_inner_survives_overflowing_products::<_, Complex64>(engine, cuda, &runtime, &su2, 4.0);
 }
 
-/// What the widening costs, warm: a single-precision reduction runs the same
-/// device schedule as its double-precision twin plus exactly one device
-/// allocation per distinct widened operand: one for `norm` and
-/// `inner(a, a)`, two for `inner(a, b)`. Transferred bytes are *equal*, not
-/// halved, because the per-sector partials are downloaded in the wide lane.
-/// The double-precision schedule itself is pinned by hand: one partials
-/// upload, one download, one GEMM per nonempty coupled sector (three for
-/// `u1_leg`).
+/// Widening costs nothing, warm: a single-precision reduction widens each
+/// element inside the block-dot kernel, so it runs exactly the device
+/// schedule of its double-precision twin, transferred bytes included (the
+/// per-tile sums are `f64` either way).
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn a_warm_single_precision_reduction_costs_one_extra_device_allocation_per_operand() {
+fn single_precision_reduction_costs_as_double() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     type Stats = (u64, u64, u64, u64, u64, u64);
@@ -876,29 +872,13 @@ fn a_warm_single_precision_reduction_costs_one_extra_device_allocation_per_opera
             "c32 against c64",
         ),
     ] {
-        for ((single, double), (op, widened)) in single.into_iter().zip(double).zip([
-            ("norm", 1),
-            ("inner(a, a)", 1),
-            ("inner(a, b)", 2),
-        ]) {
-            eprintln!("{what} {op}: single {single:?} double {double:?}");
-            assert_eq!(
-                (double.0, double.2, double.4, double.5),
-                (0, 1, 1, 3),
-                "{what} {op}: double-precision (h2d_calls, d2h_calls, device_allocs, gemm_calls)"
-            );
-            assert_eq!(
-                single,
-                (
-                    double.0,
-                    double.1,
-                    double.2,
-                    double.3,
-                    double.4 + widened,
-                    double.5
-                ),
-                "{what} {op}: single precision adds exactly the widened allocations"
-            );
+        for ((single, double), op) in
+            single
+                .into_iter()
+                .zip(double)
+                .zip(["norm", "inner(a, a)", "inner(a, b)"])
+        {
+            assert_eq!(single, double, "{what} {op}");
         }
     }
 }

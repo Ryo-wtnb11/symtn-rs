@@ -11,15 +11,10 @@ fn arithmetic(recording: &probe::Recording) -> (usize, usize) {
     )
 }
 
-/// `(downloads, device partials, host partials)` of the device reductions
-/// in `recording`.
+/// Downloads of the device reductions in `recording`.
 #[cfg(feature = "cuda")]
-fn reduction(recording: &probe::Recording) -> (usize, usize, usize) {
-    (
-        recording.get(Event::CudaReductionDownload),
-        recording.get(Event::CudaReductionDevicePartials),
-        recording.get(Event::CudaReductionHostPartials),
-    )
+fn reduction(recording: &probe::Recording) -> usize {
+    recording.get(Event::CudaReductionDownload)
 }
 
 #[cfg(feature = "cuda")]
@@ -195,15 +190,8 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         (lazy_device.norm(cuda, 2.0).unwrap() - expected_norm).abs()
             <= 1e-12 * (1.0 + expected_norm)
     );
-    let observed = reduction(&recording);
-    let sector_count = sector_regions(
-        source.logical_space().space().structure(),
-        source.logical_space().space().nout(),
-    )
-    .unwrap()
-    .len();
-    assert_eq!(observed, (1, sector_count.max(1), sector_count.max(1)));
-    assert!(source.dense_data().unwrap().len() > sector_count.max(1));
+    // One download of per-block values for every coupled sector at once.
+    assert_eq!(reduction(&recording), 1);
 
     // `$arithmetic` is `(zeroed outputs, kernels)`. The thread's transfer
     // counters pin that, when a kernel runs, the call's one-element `1`
@@ -250,30 +238,30 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     // then one strided read per stored block of each nonzero-coefficient
     // operand, an owned operand being one packed block.
     let owned_reads = 1;
-    observed_arithmetic!(source_device.scale(cuda, -2.0), (1, owned_reads), (0, 0, 0)).unwrap();
+    observed_arithmetic!(source_device.scale(cuda, -2.0), (1, owned_reads), 0).unwrap();
     observed_arithmetic!(
         source_device.axpby(cuda, 2.0, &source_device, -3.0),
         (1, 2 * owned_reads),
-        (0, 0, 0)
+        0
     )
     .unwrap();
     observed_arithmetic!(
         source_device.axpby(cuda, 0.0, &source_device, -3.0),
         (1, owned_reads),
-        (0, 0, 0)
+        0
     )
     .unwrap();
-    observed_arithmetic!(source_device.zeros_like(cuda), (1, 0), (0, 0, 0)).unwrap();
+    observed_arithmetic!(source_device.zeros_like(cuda), (1, 0), 0).unwrap();
 
     let lazy_scale =
-        observed_arithmetic!(lazy_device.scale(cuda, -2.0), (1, owned_reads), (0, 0, 0)).unwrap();
+        observed_arithmetic!(lazy_device.scale(cuda, -2.0), (1, owned_reads), 0).unwrap();
     let lazy_add = observed_arithmetic!(
         lazy_device.axpby(cuda, 2.0, &lazy_device, -3.0),
         (1, 2 * owned_reads),
-        (0, 0, 0)
+        0
     )
     .unwrap();
-    let lazy_zero = observed_arithmetic!(lazy_device.zeros_like(cuda), (1, 0), (0, 0, 0)).unwrap();
+    let lazy_zero = observed_arithmetic!(lazy_device.zeros_like(cuda), (1, 0), 0).unwrap();
     for result in [&lazy_scale, &lazy_add, &lazy_zero] {
         assert!(matches!(result.repr, TypedTensorRepr::Adjoint(_)));
     }
@@ -287,7 +275,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
     let mixed = observed_arithmetic!(
         lazy_device.axpby(cuda, 2.0, &source_device, -3.0),
         (1, blocks + owned_reads),
-        (0, 0, 0)
+        0
     )
     .unwrap();
     assert!(matches!(mixed.repr, TypedTensorRepr::Owned(_)));
@@ -339,7 +327,7 @@ fn typed_cuda_compact_and_lazy_roundtrips_keep_source_caches_cold() {
         lazy_device.norm(cpu, 2.0),
         Err(error) if error_chain(&error).contains("CUDA engine")
     ));
-    assert_eq!(reduction(&recording), (0, 0, 0));
+    assert_eq!(reduction(&recording), 0);
     let recording = probe::record();
     assert!(matches!(
         lazy_device.zeros_like(cpu),
@@ -394,7 +382,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
         })
         .unwrap();
 
-    fn observe<T>(run: impl FnOnce() -> T) -> ((usize, usize), (usize, usize, usize)) {
+    fn observe<T>(run: impl FnOnce() -> T) -> ((usize, usize), usize) {
         let recording = probe::record();
         drop(run());
         (arithmetic(&recording), reduction(&recording))
@@ -431,7 +419,7 @@ fn typed_cuda_complex_payload_costs_the_same_device_calls_as_f64() {
     // the replay seam, which has no arithmetic/reduction hooks: both
     // dtypes must leave those counters untouched rather than falling back
     // to the axpby or reduction paths.
-    let untouched = ((0, 0), (0, 0, 0));
+    let untouched = ((0, 0), 0);
     assert_eq!(
         observe(|| real_device
             .contract(

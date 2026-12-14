@@ -14,8 +14,8 @@ use std::marker::PhantomData;
 use symtn_core::{Placement, TensorStorage};
 use symtn_dense::{
     cuda_conj, cuda_gather_elements, cuda_gather_member_elements, cuda_gather_members,
-    cuda_gemm_region_with_ops_into, cuda_matmul_region_into, cuda_widen, CudaDenseContext,
-    CudaDenseStorage, CudaScalar, MatrixOp,
+    cuda_gemm_region_with_ops_into, cuda_matmul_region_into, CudaDenseContext, CudaDenseStorage,
+    CudaScalar, MatrixOp,
 };
 
 use crate::fusion_replay::StorageGemm;
@@ -94,17 +94,6 @@ impl<D: CudaScalar> CudaStorage<D> {
     #[doc(hidden)]
     pub fn download_by_owner(&self) -> Result<Vec<D>, OperationError> {
         self.0.download_by_owner().map_err(OperationError::Dense)
-    }
-
-    /// This buffer widened to the double-precision lane `W` on the device;
-    /// see [`cuda_widen`].
-    pub fn widened<W: CudaScalar>(
-        &self,
-        ctx: &mut CudaDenseContext,
-    ) -> Result<CudaStorage<W>, OperationError> {
-        cuda_widen::<W>(ctx, &self.0)
-            .map(|storage| CudaStorage(storage, PhantomData))
-            .map_err(OperationError::Dense)
     }
 
     /// Elements `elements` of this buffer, by linear position, as a new flat

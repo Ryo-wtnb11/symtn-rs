@@ -2,8 +2,8 @@ use super::*;
 
 /// Structure-derived device state the caller's CUDA engine keeps between
 /// eager calls: the prepared transform structures (their uploaded coefficient
-/// vectors and move tables), the contraction plans' core GEMM tables and the
-/// scalar operand templates.
+/// vectors and move tables), the contraction plans' core GEMM tables, the
+/// `inner`/`norm` block-dot tables and the scalar operand templates.
 ///
 /// It is kept apart from [`CudaEngineScratch`] so each is admitted against the
 /// engine's extension-store limits on its own: an oversized scratch is dropped
@@ -12,6 +12,7 @@ use super::*;
 struct CudaEngineCache {
     tree_transform: symtn_operations::CudaTreeTransformExecutor,
     core_gemms: symtn_operations::CudaCoreGemmTables,
+    block_dots: symtn_dense::CudaBlockDotTables,
     operands: symtn_dense::CudaScalarOperands,
 }
 
@@ -22,6 +23,8 @@ impl CudaEngineCache {
             .saturating_add(self.tree_transform.prepared_host_bytes())
             .saturating_add(self.core_gemms.device_bytes())
             .saturating_add(self.core_gemms.host_bytes())
+            .saturating_add(self.block_dots.device_bytes())
+            .saturating_add(self.block_dots.host_bytes())
             .saturating_add(self.operands.device_bytes())
     }
 }
@@ -89,6 +92,16 @@ impl<'e> CudaCall<'e> {
             &mut self.scratch.contract,
             &mut self.cache.core_gemms,
         )
+    }
+
+    /// Borrows the dense context and the block-dot tables at once.
+    pub(crate) fn split_block_dots(
+        &mut self,
+    ) -> (
+        &mut symtn_dense::CudaDenseContext<'e>,
+        &mut symtn_dense::CudaBlockDotTables,
+    ) {
+        (&mut self.dense, &mut self.cache.block_dots)
     }
 
     /// Borrows the dense context and the tree-transform executor at once,

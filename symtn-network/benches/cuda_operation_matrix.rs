@@ -553,8 +553,9 @@ mod device {
              public API, and a successful tenferro submission does not synchronize, so a \
              timed region measures submission unless the operation itself downloads. The \
              completion barrier after each timed call is norm() on one fixture input, which \
-             submits one GEMM per coupled block and downloads the per-block partials; only its \
-             downloads are recorded, in the barrier_* columns, and none of its traffic is \
+             launches one block-dot kernel and downloads the per-tile sums, and uploads a \
+             block table only on its first call per block structure; only its downloads are \
+             recorded, in the barrier_* columns, and none of its traffic is \
              included in the phase columns"
         );
         // The tenferro backend library initialization (cuTENSOR,
