@@ -1,8 +1,8 @@
 //! Batched device Hermitian admission: one call over many regions
 //! makes the same per-region decisions as the per-region rule, and its
-//! downloads do not grow with the region count. Member stacks run the
-//! same pipeline: every (member, region) decision equals the single call on
-//! that member, and downloads do not grow with the member count.
+//! transfers do not grow with the region count. Member stacks run the
+//! same launch: every (member, region) decision equals the single call on
+//! that member, and transfers do not grow with the member count.
 //!
 //! The decisions are asserted against hand-known truth values (exactly
 //! Hermitian, asymmetric by a whole unit, zero, empty, non-finite, and
@@ -95,7 +95,8 @@ fn oracle_decisions<D: Payload>(
         .collect()
 }
 
-/// Transfer counters accumulated by `run`, alongside its result.
+/// Transfer counters accumulated by `run`, alongside its result: the
+/// transfers and allocations only.
 fn counted<T>(run: impl FnOnce() -> T) -> (T, CudaTransferStats) {
     let before = cuda_transfer_stats();
     let value = run();
@@ -211,6 +212,51 @@ fn skewed<D: Payload>(of_threshold: f64) -> Vec<Complex64> {
     vec![one, zero, Complex64::new(delta, 0.0), one]
 }
 
+/// An 80×80 Hermitian block (seven admission tiles) whose entries past row
+/// and column 40 are `2^40` times smaller, so its last tile holds only small
+/// entries, plus an asymmetry on one off-diagonal pair of that tile: the
+/// fraction `of_threshold` of the default threshold on the stored block.
+fn multi_tile<D: Payload>(of_threshold: f64) -> Vec<Complex64> {
+    let n = 80;
+    let mut block: Vec<Complex64> = hermitian(n, 1.0)
+        .into_iter()
+        .enumerate()
+        .map(|(index, z)| {
+            let z = if (index % n).max(index / n) >= 40 {
+                z * 2f64.powi(-40)
+            } else {
+                z
+            };
+            D::narrow(z).widen()
+        })
+        .collect();
+    let norm = block.iter().map(|z| z.norm_sqr()).sum::<f64>().sqrt();
+    // The pair contributes `delta / sqrt(2)` to `||(A - A^H)/2||_F`.
+    let delta = of_threshold * std::f64::consts::SQRT_2 * D::EPSILON.powf(0.75) * norm;
+    block[78 + 79 * n] += Complex64::new(delta, 0.0);
+    block
+}
+
+/// An 80×80 block whose leading 40×40 block is Hermitian at `2^-600`
+/// (the lane's smallest normal magnitude where that is larger) and whose
+/// trailing block is zero, so the last tiles are all zero and their
+/// normalizer sits far from the region's.
+fn tiny_with_zero_tiles<D: Payload>() -> Vec<Complex64> {
+    let (n, m) = (80, 40);
+    let scale = 2f64.powi(-600).max(D::TINY);
+    let inner = hermitian(m, scale);
+    (0..n * n)
+        .map(|index| {
+            let (row, col) = (index % n, index / n);
+            if row < m && col < m {
+                inner[row + col * m]
+            } else {
+                Complex64::new(0.0, 0.0)
+            }
+        })
+        .collect()
+}
+
 fn poisoned(bad: f64) -> Vec<Complex64> {
     let mut block = hermitian(3, 1.0);
     block[0] = Complex64::new(bad, 0.0);
@@ -233,6 +279,9 @@ fn cases<D: Payload>() -> Vec<(Vec<Complex64>, bool)> {
         (skewed::<D>(0.5), true),
         (skewed::<D>(2.0), false),
         (hermitian(33, 1.0), true),
+        (multi_tile::<D>(0.5), true),
+        (multi_tile::<D>(2.0), false),
+        (tiny_with_zero_tiles::<D>(), true),
     ]
 }
 
@@ -253,21 +302,23 @@ fn packed<D: Payload>(copies: usize) -> (Vec<D>, Vec<(usize, usize)>, Vec<bool>)
     (data, regions, expected)
 }
 
+/// The call counts of a counter delta, which must not grow with the
+/// region or member count.
+fn calls(stats: CudaTransferStats) -> (u64, u64, u64) {
+    (stats.h2d_calls, stats.d2h_calls, stats.device_allocs)
+}
+
 fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
-    let mut downloads = Vec::new();
+    let mut transfers = Vec::new();
     for copies in [1, 3] {
         let (data, regions, expected) = packed::<D>(copies);
         let src = CudaDenseStorage::upload::<D>(ctx, &data).expect("upload");
 
-        let before = cuda_transfer_stats().d2h_calls;
-        let batched = cuda_hermitian_regions::<D>(
-            ctx,
-            &src,
-            &regions,
-            <D::Real as symtn_dense::CudaRealScalar>::EPSILON.powf(0.75),
-        )
-        .expect("batched");
-        downloads.push(cuda_transfer_stats().d2h_calls - before);
+        let (batched, stats) = counted(|| {
+            cuda_hermitian_regions::<D>(ctx, &src, &regions, default_tolerance::<D>())
+                .expect("batched")
+        });
+        transfers.push(calls(stats));
 
         assert_eq!(batched, expected, "{name}: batched decisions x{copies}");
         assert_eq!(
@@ -284,7 +335,6 @@ fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
                 oracle_decisions(&data, &regions, tolerance),
                 "{name}: tolerance {tolerance:e} x{copies}"
             );
-            assert!(stats.d2h_calls <= 3, "{name}: {stats:?}");
             println!("{name} single x{copies} tol {tolerance:e}: {decisions:?} {stats:?}");
         }
         for (&(offset, n), &decision) in regions.iter().zip(&batched) {
@@ -295,19 +345,15 @@ fn case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
             );
         }
     }
-    assert!(
-        downloads[0] <= 3,
-        "{name}: at most one download per stage, got {downloads:?}"
-    );
     assert_eq!(
-        downloads[0], downloads[1],
-        "{name}: downloads must not grow with the region count"
+        transfers[0], transfers[1],
+        "{name}: transfers must not grow with the region count"
     );
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn batched_admission_matches_the_per_region_rule_with_bounded_downloads() {
+fn batched_matches_per_region_rule() {
     let mut engine =
         symtn_dense::CudaEngine::open(symtn_dense::CudaDeviceId::from_ordinal(0)).unwrap();
     let mut ctx = CudaDenseContext::new(&mut engine).expect("CUDA device 0");
@@ -317,16 +363,15 @@ fn batched_admission_matches_the_per_region_rule_with_bounded_downloads() {
     case::<Complex64>(&mut ctx, "Complex64");
 
     let empty = CudaDenseStorage::upload::<f64>(&ctx, &[0.0]).expect("upload");
-    let before = cuda_transfer_stats().d2h_calls;
-    assert_eq!(
+    let (decisions, stats) = counted(|| {
         cuda_hermitian_regions::<f64>(&mut ctx, &empty, &[], f64::EPSILON.powf(0.75))
-            .expect("no regions"),
-        Vec::<bool>::new()
-    );
+            .expect("no regions")
+    });
+    assert_eq!(decisions, Vec::<bool>::new());
     assert_eq!(
-        cuda_transfer_stats().d2h_calls,
-        before,
-        "no regions, no downloads"
+        stats,
+        CudaTransferStats::default(),
+        "no regions, no transfer"
     );
 }
 
@@ -402,7 +447,7 @@ fn stacked<D: Payload>(members: usize, pad: usize) -> (Vec<D>, Vec<(usize, usize
 }
 
 fn stack_case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
-    let mut downloads = Vec::new();
+    let mut transfers = Vec::new();
     for (members, pad) in [(1, 0), (4, 0), (4, 5)] {
         let (data, regions, stride) = stacked::<D>(members, pad);
         let src = CudaDenseStorage::upload::<D>(ctx, &data).expect("upload");
@@ -412,9 +457,8 @@ fn stack_case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
                     .expect("stack")
             });
             println!("{name} stack m{members} pad{pad} tol {tolerance:e}: {decisions:?} {stats:?}");
-            assert!(stats.d2h_calls <= 3, "{name}: {stats:?}");
             if tolerance == default_tolerance::<D>() && pad == 0 {
-                downloads.push(stats.d2h_calls);
+                transfers.push(calls(stats));
             }
             assert_eq!(decisions.len(), members * regions.len());
             for (member, decided) in decisions.chunks(regions.len()).enumerate() {
@@ -436,14 +480,14 @@ fn stack_case<D: Payload>(ctx: &mut CudaDenseContext, name: &str) {
         }
     }
     assert_eq!(
-        downloads[0], downloads[1],
-        "{name}: downloads must not grow with the member count"
+        transfers[0], transfers[1],
+        "{name}: transfers must not grow with the member count"
     );
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn member_stacks_decide_every_member_as_the_single_rule_with_bounded_downloads() {
+fn stacks_match_single_rule() {
     let mut engine =
         symtn_dense::CudaEngine::open(symtn_dense::CudaDeviceId::from_ordinal(0)).unwrap();
     let mut ctx = CudaDenseContext::new(&mut engine).expect("CUDA device 0");

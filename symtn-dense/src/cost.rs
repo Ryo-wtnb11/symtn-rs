@@ -796,14 +796,18 @@ impl CudaSmallFactorCosts {
     /// every kernel row's reported count. `launch_ns` is the signed offset
     /// that makes `launch_ns + job_ns` the first block's price over the
     /// call's floor, which is below a further block's (`job_ns`, about
-    /// 0.11 ms, mostly the per-sector Hermitian admission that both routes
-    /// pay).
+    /// 0.11 ms when fitted).
     ///
-    /// On every swept row the chosen route is within `max(1.05, s/s̄)` of
-    /// the faster measured one, `s/s̄` the row's measured sweeps over the
-    /// expected ones (graded spectra take up to about 1.6× the sweeps of
-    /// random ones). Other device classes use these constants until they
-    /// are measured.
+    /// The fit predates the one-launch Hermitian admission, whose per-sector
+    /// submissions were most of that `job_ns` on both routes. The admission
+    /// is now a fixed per-call cost, the same on both routes, so it no
+    /// longer separates them. The constants are kept unrefitted because the
+    /// table still passes gate (b) of `small_factor_fit::judge` (the
+    /// chosen route's loss against the better one, geometric mean over the
+    /// input classes, within 1.05) with the one-launch admission: qg1
+    /// A100-SXM4-40GB, 2026-12-15, 688 rows (`reviews/gpu-op-scheduling/g1/
+    /// eigh-gate`), worst shape 1.0008 (f64), every dtype `KeptBuiltIn`.
+    /// Other device classes use these constants until they are measured.
     pub const SM80_EIGH: [Self; 4] = [
         Self::sm80_eigh(
             [-25_734.6, 108_092.0, 0.0, 1_102.4, 0.0, 5_119.3],

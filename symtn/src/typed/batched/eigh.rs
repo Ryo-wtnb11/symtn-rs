@@ -32,7 +32,7 @@ pub struct EighStackOutput<'a, R: SectorCodec, D, S = Vec<D>> {
 /// each sector's eigenvector placement and `d` diagonal) once here from the
 /// structure alone, since `eigh_full` keeps every eigenpair:
 ///
-/// - **CUDA**: each call admits the whole batch (at most three downloads),
+/// - **CUDA**: each call admits the whole batch (one launch, one download),
 ///   solves each coupled sector of all members with one batched solver
 ///   call, downloads every spectrum
 ///   once, orders each member ascending on the host as eager does (an O(n)
@@ -421,7 +421,7 @@ where
     ///
     /// # CUDA
     ///
-    /// Per call, independent of `B`: at most three admission downloads and
+    /// Per call, independent of `B`: one admission upload and download and
     /// one spectra download; one Tenferro solver call per coupled sector
     /// (each reads its solver status, a host barrier, inside the backend).
     /// That call is one cuSOLVER `XsyevBatched` launch only on cuSOLVER
@@ -431,8 +431,9 @@ where
     /// aligned coupled sector (per codomain tree otherwise); one strided copy
     /// per coupled sector onto `d`'s diagonals. Host to device, per call:
     /// the `B · Σ n` sorted eigenvalues (the only payload of `d` that
-    /// changes), one `[B · n, 2]` index table per coupled sector and at most
-    /// two `[B]` normalizer vectors per coupled sector.
+    /// changes), one `[B · n, 2]` index table per coupled sector and the
+    /// admission's job table (`5 + 3J` words, `J` the non-empty (member,
+    /// coupled sector) pairs).
     ///
     /// `d` and `v` are reused across calls at the same `B`. A new `B`, or a
     /// call after [`EighFullWorkspace::take_output`], allocates both with one

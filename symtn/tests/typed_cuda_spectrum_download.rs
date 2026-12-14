@@ -115,19 +115,16 @@ fn device_diagonal_factors_transfer_only_what_the_host_decides_on() {
         let d = d.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
         let eigenvalues = 3 * charges;
         // The eigenvalues must reach the host; the rest of the download is
-        // the O(1)-per-sector Hermiticity verdicts.
+        // the Hermiticity admission's O(1)-per-sector tile statistics.
         assert!(eigh.d2h_bytes >= bytes(eigenvalues), "{charges}: {eigh:?}");
         // Exactly the documented uploads: the sorted eigenvalues in one
-        // upload for `d`, whose zero off-diagonal never crosses, and one
-        // rank-0 Hermiticity
-        // normalizer per sector entering stage 2 (every sector: its maximum
-        // is nonzero and finite). `host + host†` is exactly symmetric, so
-        // stage 2 decides every sector and no stage-3 normalizer is
-        // uploaded; cuSOLVER's order is already the published ascending one,
+        // upload for `d`, whose zero off-diagonal never crosses, and the
+        // Hermiticity admission's job table (`5 + 3J` words, one job per
+        // sector); cuSOLVER's order is already the published ascending one,
         // so no selector is uploaded either.
         assert_eq!(
             (eigh.h2d_calls, eigh.h2d_bytes),
-            (1 + charges as u64, bytes(eigenvalues + charges)),
+            (2, bytes(eigenvalues + 5 + 3 * charges)),
             "{charges}: {eigh:?}"
         );
         // One gauge launch per route.

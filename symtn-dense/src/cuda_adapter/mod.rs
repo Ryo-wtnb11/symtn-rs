@@ -24,9 +24,6 @@ use tenferro_tensor::{
 };
 
 use super::{DenseBackend, DenseDType, DenseError, MatrixOp};
-use crate::cuda_hermitian::{
-    input_stage, residual_stage, scaled_hermitian_residual_accepts, StageOutcome,
-};
 use crate::cuda_region::{
     validate_destination_layout, validate_gather_rows, validate_region, CudaRegion,
 };
@@ -337,10 +334,10 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 /// - `device_allocs`: device buffers this module creates or takes ownership
 ///   of, i.e. uploads, zeroed allocations ([`CudaDenseStorage::zeros`]) and
 ///   tenferro-produced tensors wrapped as [`CudaDenseStorage`] (factorization
-///   factors). Tenferro's own solver
-///   workspaces and the intermediate tensors of `cuda_hermitian_regions`
-///   (`abs`, `div`, `sub`, the reductions) allocate on device but are not
-///   visible as buffers here and are therefore not counted.
+///   factors), and the job table and per-tile results of
+///   [`cuda_hermitian_regions`]. Tenferro's own solver workspaces allocate
+///   on device but are not visible as buffers here and are therefore not
+///   counted.
 ///   Nor are the solvers' device spectra ([`CudaSpectrum`]) or the
 ///   `concatenate` output that [`cuda_download_spectra`] gathers them into.
 /// - `gemm_calls`: successful cuBLAS GEMM submissions of the region GEMMs (one per
