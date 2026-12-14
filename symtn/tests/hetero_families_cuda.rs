@@ -20,14 +20,23 @@ use crate::common::cuda_engine;
 
 type Rule = symtn::sector::ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
+/// The fixture at payload scalar `$scalar` (a macro: the constructor's
+/// bounds name crate-private dispatch traits).
+macro_rules! fermionic {
+    ($cpu:expr, $scalar:ty) => {{
+        let rule = Arc::new(Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
+        let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+        let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+        let v = GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)])
+            .unwrap();
+        let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+        TensorMap::<Rule, $scalar>::rand_with_seed($cpu, &Runtime::new(), [&v, &w], [&v], 9)
+            .unwrap()
+    }};
+}
+
 fn fermionic(cpu: &mut CpuEngine) -> TensorMap<Rule, f64> {
-    let rule = Arc::new(Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
-    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
-    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
-    TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &w], [&v], 9).unwrap()
+    fermionic!(cpu, f64)
 }
 
 fn alternating(block: BlockShape) -> Device {
@@ -61,29 +70,52 @@ fn the_twist_of_a_split_payload_equals_the_host_twist_and_moves_nothing() {
 
 /// Materializing a split lazy adjoint transposes each part on its own
 /// device: the values equal the Host materialize, block `c` stays with the
-/// parent's block `c`, and the only upload is the 8-byte index of the one
-/// device part's payload-sized gather (a real payload); nothing downloads.
-#[test]
-#[ignore = "needs CUDA"]
-fn materializing_a_split_adjoint_equals_the_host_materialize_on_site() {
-    let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
-    let tensor = fermionic(cpu);
-    let expected = tensor.adjoint(cpu).unwrap().materialize(cpu).unwrap();
-    let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
-    let adjoint = mixed.adjoint(&mut hx).unwrap();
-    // The engine uploads the one-element `1` its region moves read on its
-    // first one, and keeps it; that is not data movement.
-    adjoint.materialize(&mut hx).unwrap();
-    reset_cuda_transfer_stats();
-    let materialized = adjoint.materialize(&mut hx).unwrap();
-    let stats = cuda_transfer_stats();
-    assert_eq!((stats.h2d_bytes, stats.d2h_bytes), (8, 0));
-    assert_eq!(
-        materialized.residency().devices().collect::<Vec<_>>(),
-        mixed.residency().devices().collect::<Vec<_>>()
-    );
-    let back = materialized.place(cpu).unwrap();
-    // A real transpose: exact on both devices.
-    assert_eq!(back.dense_data().unwrap(), expected.dense_data().unwrap());
+/// parent's block `c`, and nothing downloads. The uploads are the device
+/// part's own: for a real payload the 8-byte index of its payload-sized
+/// gather; for a complex one its element table, one 8-byte coordinate per
+/// element of the flat part, before the conjugation.
+macro_rules! split_adjoint_materialize {
+    ($name:ident, $scalar:ty, $uploads:expr) => {
+        #[test]
+        #[ignore = "needs CUDA"]
+        fn $name() {
+            let cpu = &mut CpuEngine::serial();
+            let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+            let tensor = fermionic!(cpu, $scalar);
+            let expected = tensor.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+            let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
+            let adjoint = mixed.adjoint(&mut hx).unwrap();
+            // The engine uploads the one-element `1` its region moves read on
+            // its first one, and keeps it; that is not data movement.
+            adjoint.materialize(&mut hx).unwrap();
+            reset_cuda_transfer_stats();
+            let materialized = adjoint.materialize(&mut hx).unwrap();
+            let stats = cuda_transfer_stats();
+            let part_len = materialized.residency().part_len(Device::Cuda(0));
+            let uploads: fn(usize) -> usize = $uploads;
+            assert_eq!(
+                (stats.h2d_bytes, stats.d2h_bytes),
+                (uploads(part_len) as u64, 0)
+            );
+            assert_eq!(
+                materialized.residency().devices().collect::<Vec<_>>(),
+                mixed.residency().devices().collect::<Vec<_>>()
+            );
+            let back = materialized.place(cpu).unwrap();
+            // A transpose, and a conjugation for complex: exact on both
+            // devices.
+            assert_eq!(back.dense_data().unwrap(), expected.dense_data().unwrap());
+        }
+    };
 }
+
+split_adjoint_materialize!(
+    materializing_a_split_real_adjoint_equals_the_host_materialize_on_site,
+    f64,
+    |_| 8
+);
+split_adjoint_materialize!(
+    materializing_a_split_complex_adjoint_equals_the_host_materialize_on_site,
+    num_complex::Complex64,
+    |part_len| 8 * part_len
+);

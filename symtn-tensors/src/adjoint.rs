@@ -332,7 +332,7 @@ impl AdjointBlockSource<'_> {
 /// payload; one part of a mixed-residency payload otherwise). Adjoint block
 /// `c` reads parent block `c`, so both subsets name the same coupled
 /// sectors; a held adjoint block whose parent block `parent` does not hold
-/// is [`OperationError::StructureMismatch`].
+/// is a broken invariant, [`OperationError::Internal`].
 #[doc(hidden)]
 pub fn materialize_adjoint_data_dyn<D, P, A>(
     space: &DynamicFusionMapSpace,
@@ -352,11 +352,12 @@ where
         let Some(source) = map.source(block)? else {
             return writer.zero();
         };
-        let offset = parent.locate_block(block.key(), source.offset()).ok_or(
-            OperationError::StructureMismatch {
-                tensor: "adjoint parent part",
-            },
-        )?;
+        let offset =
+            parent
+                .locate_block(block.key(), source.offset())
+                .ok_or(OperationError::Internal {
+                    message: "the parent part does not hold a held adjoint block's parent block",
+                })?;
         writer.copy(|axis| source.stride(axis), data, offset, true, D::one())
     })
 }

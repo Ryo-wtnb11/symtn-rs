@@ -218,14 +218,17 @@ fn kernels_a_mixed_payload_lacks_are_refused() {
     ));
 }
 
+type FermionicRule =
+    symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
+
 /// A fermionic fZ2 ⊠ U(1) tensor with several coupled sectors, whose twist
 /// is not the identity on every block.
-fn fermionic(
-    engine: &mut CpuEngine,
-) -> TensorMap<
-    symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>,
-    f64,
-> {
+fn fermionic<D>(engine: &mut CpuEngine) -> TensorMap<FermionicRule, D>
+where
+    D: TensorScalar,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
     use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
@@ -247,7 +250,7 @@ fn fermionic(
 #[test]
 fn the_twist_body_on_two_part_subsets_reassembles_the_whole_payload() {
     let cpu = &mut CpuEngine::serial();
-    let tensor = fermionic(cpu);
+    let tensor = fermionic::<f64>(cpu);
     let space = tensor.logical_space().space();
     let regions = sector_regions(space.structure(), space.nout()).unwrap();
     assert!(regions.len() >= 3);
@@ -287,7 +290,7 @@ fn the_twist_body_on_two_part_subsets_reassembles_the_whole_payload() {
 fn the_twist_of_a_host_part_equals_the_host_twist() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let tensor = fermionic(cpu);
+    let tensor = fermionic::<f64>(cpu);
     let expected = tensor
         .twist(cpu, &[0, 1], crate::typed::Direction::Forward)
         .unwrap();
@@ -311,10 +314,21 @@ fn the_twist_of_a_host_part_equals_the_host_twist() {
 /// The adjoint materialize body on two compacted parts (alternating
 /// sectors of parent and adjoint alike), reassembled, equals the body on the
 /// whole payload, bit for bit.
+/// Real and complex: a complex payload also conjugates.
 #[test]
 fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    adjoint_body_reassembles::<f64>();
+    adjoint_body_reassembles::<num_complex::Complex64>();
+}
+
+fn adjoint_body_reassembles<D>()
+where
+    D: TensorScalar + Bits,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D> + TypedAdjointSpace<FermionicRule>,
+{
     let cpu = &mut CpuEngine::serial();
-    let tensor = fermionic(cpu);
+    let tensor = fermionic::<D>(cpu);
     let adjoint = tensor.adjoint(cpu).unwrap();
     let parent_space = tensor.logical_space().space();
     let adjoint_space = adjoint.logical_space().space();
@@ -328,7 +342,7 @@ fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
             .unwrap();
 
     // Compacts the regions of `part` (alternating by index) of `payload`.
-    let compact = |regions: &[CoupledSectorRegion], payload: &[f64], part: usize| {
+    let compact = |regions: &[CoupledSectorRegion], payload: &[D], part: usize| {
         let mut starts = vec![None; regions.len()];
         let mut buffer = Vec::new();
         for (index, region) in regions.iter().enumerate().filter(|(i, _)| i % 2 == part) {
@@ -337,7 +351,7 @@ fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
         }
         (starts, buffer)
     };
-    let mut reassembled = vec![0.0; whole.len()];
+    let mut reassembled = vec![D::zero(); whole.len()];
     for part in 0..2 {
         let (parent_starts, buffer) = compact(&parent_regions, &data, part);
         let (adjoint_starts, _) = compact(&adjoint_regions, &whole, part);
@@ -360,15 +374,32 @@ fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
             }
         }
     }
-    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let bits = |v: &[D]| v.iter().map(Bits::bits).collect::<Vec<_>>();
     assert_eq!(bits(&reassembled), bits(&whole));
+}
+
+/// A payload scalar's bits, for bitwise comparisons across scalar types.
+trait Bits {
+    fn bits(&self) -> (u64, u64);
+}
+
+impl Bits for f64 {
+    fn bits(&self) -> (u64, u64) {
+        (self.to_bits(), 0)
+    }
+}
+
+impl Bits for num_complex::Complex64 {
+    fn bits(&self) -> (u64, u64) {
+        (self.re.to_bits(), self.im.to_bits())
+    }
 }
 
 #[test]
 fn materialize_of_a_host_part_equals_the_host_materialize() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
-    let tensor = fermionic(cpu);
+    let tensor = fermionic::<f64>(cpu);
     let bits = |t: &TensorMap<_, f64>| {
         t.dense_data()
             .unwrap()
