@@ -746,7 +746,7 @@ impl CudaSmallFactorCosts {
         ..Self::FREE
     };
     /// Both routes free: the base of the forced routes.
-    const FREE: Self = Self {
+    pub(crate) const FREE: Self = Self {
         launch_ns: 0.0,
         job_ns: 0.0,
         step_ns: 0.0,
@@ -951,12 +951,12 @@ impl CudaSmallFactorCosts {
 
     /// CTAs of `footprint` bytes one SM of `device` runs at once: at least 1,
     /// at most `ctas_per_sm`.
-    fn resident(&self, device: CudaSmallFactorDevice, footprint: usize) -> usize {
+    pub(crate) fn resident(&self, device: CudaSmallFactorDevice, footprint: usize) -> usize {
         (device.shared_per_sm / footprint.max(1)).clamp(1, self.ctas_per_sm.max(1))
     }
 
     /// The modelled time of one CTA on an `m×n` block.
-    fn cta_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
+    pub(crate) fn cta_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
         match op {
             crate::CudaSmallFactorOp::Qr => {
                 let k = m.min(n);
@@ -1003,7 +1003,7 @@ impl CudaSmallFactorCosts {
     }
 
     /// The modelled time of an `m×n` block on the per-block path.
-    fn per_block_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
+    pub(crate) fn per_block_ns(&self, op: crate::CudaSmallFactorOp, m: usize, n: usize) -> f64 {
         match op {
             crate::CudaSmallFactorOp::Qr => {
                 // geqrf of m×n, then ungqr of the m×k Q from k reflectors.
