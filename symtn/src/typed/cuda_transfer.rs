@@ -268,44 +268,65 @@ where
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error> {
-        let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
         let required_len = t.logical_space().space().required_len()?;
         let adjoint = map
-            .map(|map| cuda_adjoint_lowering(map, D::IS_COMPLEX))
+            .map(|map| {
+                cuda_adjoint_lowering(
+                    map,
+                    D::IS_COMPLEX,
+                    symtn_core::AllRegions,
+                    symtn_core::AllRegions,
+                )
+            })
             .transpose()?;
 
         let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "materialize", &[&source.0])?;
-        let output = match adjoint {
-            None => source.gather_members(cuda, required_len, 1, &[0])?,
-            Some(CudaAdjointLowering { copies, table }) => {
-                if D::IS_COMPLEX {
-                    source.gather_elements(cuda, &table)?.conj(cuda)?
-                } else {
-                    let mut output = source.gather_members(cuda, required_len, 1, &[0])?;
-                    for (source_region, destination_region) in &copies {
-                        symtn_dense::cuda_copy_strided_into::<D>(
-                            cuda,
-                            &source.0,
-                            source_region,
-                            &mut output.0,
-                            destination_region,
-                        )
-                        .map_err(dense_err)?;
-                    }
-                    output
-                }
-            }
-        };
+        let output = cuda_materialize(cuda, source, required_len, adjoint)?;
         drop(lease);
         Ok(output)
     }
 }
 
+/// The device materialize body on a whole payload or one part of
+/// `len` elements: a copy of `source`, or with `adjoint` its lowered
+/// transpose (conjugated for a complex payload).
+pub(super) fn cuda_materialize<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    source: &CudaStorage<D>,
+    len: usize,
+    adjoint: Option<CudaAdjointLowering>,
+) -> Result<CudaStorage<D>, Error> {
+    let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
+    Ok(match adjoint {
+        None => source.gather_members(cuda, len, 1, &[0])?,
+        Some(CudaAdjointLowering { copies, table }) => {
+            if D::IS_COMPLEX {
+                source.gather_elements(cuda, &table)?.conj(cuda)?
+            } else {
+                let mut output = source.gather_members(cuda, len, 1, &[0])?;
+                for (source_region, destination_region) in &copies {
+                    symtn_dense::cuda_copy_strided_into::<D>(
+                        cuda,
+                        &source.0,
+                        source_region,
+                        &mut output.0,
+                        destination_region,
+                    )
+                    .map_err(dense_err)?;
+                }
+                output
+            }
+        }
+    })
+}
+
 /// The device lowering of an [`symtn_tensors::AdjointBlockMap`], on the Host
 /// before the lease: the strided copies, or with `table` the element table,
-/// that transpose the parent (the caller conjugates). Every adjoint block has
+/// that transpose the parent (the caller conjugates), for the adjoint blocks
+/// `adjoint` holds, read from the parent buffer `parent` describes (both
+/// [`symtn_core::AllRegions`] for whole payloads). Every adjoint block has
 /// a parent block: an admitted adjoint layout is the canonical adjoint of its
 /// parent, which holds every swapped tree pair. `materialize` takes the table for a complex
 /// payload (one gather and one `conj`); the elementwise kernels take the
@@ -317,21 +338,29 @@ pub(super) struct CudaAdjointLowering {
     pub(super) table: Vec<usize>,
 }
 
-pub(super) fn cuda_adjoint_lowering(
+pub(super) fn cuda_adjoint_lowering<P, A>(
     map: &symtn_tensors::AdjointBlockMap<'_>,
     table: bool,
-) -> Result<CudaAdjointLowering, Error> {
+    parent: P,
+    adjoint: A,
+) -> Result<CudaAdjointLowering, Error>
+where
+    P: symtn_core::RegionSubset,
+    A: symtn_core::RegionSubset,
+{
     let region = |dims: Vec<usize>, strides: Vec<usize>, offset: usize| {
         symtn_dense::CudaRegion::new(dims, strides, offset)
             .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))
     };
     let space = map.adjoint_space();
-    let required_len = space.required_len()?;
-    if map.parent_space().required_len()? != required_len {
+    let canonical_len = space.required_len()?;
+    if map.parent_space().required_len()? != canonical_len {
         return Err(internal_layout_error(
             "an adjoint layout has its parent's payload length",
         ));
     }
+    // The output buffer: the whole payload, or the part `adjoint` holds.
+    let required_len = adjoint.len(canonical_len);
     let structure = space.structure();
     let mut copies = Vec::new();
     // Per block: (shape, destination strides and offset, source strides and
@@ -340,12 +369,21 @@ pub(super) fn cuda_adjoint_lowering(
     let mut covered = 0usize;
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
+        let Some(offset) = adjoint.locate_block(block.key(), block.offset()) else {
+            continue;
+        };
         let shape = block.shape();
         covered += shape.iter().product::<usize>();
-        let destination = region(shape.to_vec(), block.strides().to_vec(), block.offset())?;
+        let destination = region(shape.to_vec(), block.strides().to_vec(), offset)?;
         let Some(source) = map.source(block)? else {
             return Err(internal_layout_error(
                 "an adjoint block has no parent block",
+            ));
+        };
+        // Adjoint block `c` reads parent block `c`: the same coupled sector.
+        let Some(source_offset) = parent.locate_block(block.key(), source.offset()) else {
+            return Err(internal_layout_error(
+                "the parent part does not hold a held adjoint block's parent block",
             ));
         };
         let source_strides = (0..shape.len())
@@ -355,12 +393,12 @@ pub(super) fn cuda_adjoint_lowering(
             walks.push((
                 shape,
                 block.strides(),
-                block.offset(),
-                (source_strides, source.offset()),
+                offset,
+                (source_strides, source_offset),
             ));
         } else {
             copies.push((
-                region(shape.to_vec(), source_strides, source.offset())?,
+                region(shape.to_vec(), source_strides, source_offset)?,
                 destination,
             ));
         }

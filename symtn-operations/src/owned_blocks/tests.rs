@@ -76,6 +76,7 @@ fn write_copy(
     let mut index = 0;
     overwrite_owned_blocks_in(
         &tiled(),
+        symtn_core::AllRegions,
         allow_uninit,
         None,
         |_, writer: &mut Writer<'_>| {
@@ -98,6 +99,7 @@ fn write_add(allow_uninit: bool, alpha: Complex64, beta: Complex64) -> Vec<Compl
     let mut index = 0;
     overwrite_owned_blocks_in(
         &tiled(),
+        symtn_core::AllRegions,
         allow_uninit,
         None,
         |_, writer: &mut Writer<'_>| {
@@ -138,6 +140,7 @@ fn stacked_copies_equal_the_per_member_outputs_bitwise() {
         };
         overwrite_owned_blocks_in(
             &tiled(),
+            symtn_core::AllRegions,
             allow_uninit,
             Some(member_axis),
             |_, writer: &mut Writer<'_>| {
@@ -158,17 +161,23 @@ fn stacked_copies_equal_the_per_member_outputs_bitwise() {
         .flat_map(|member| {
             let source = member_source(member);
             let mut index = 0;
-            overwrite_owned_blocks_in(&tiled(), true, None, |_, writer: &mut Writer<'_>| {
-                let block = index;
-                index += 1;
-                writer.copy(
-                    |axis| Ok(source_stride(block, axis)),
-                    &source,
-                    2 + block,
-                    block % 2 == 1,
-                    one,
-                )
-            })
+            overwrite_owned_blocks_in(
+                &tiled(),
+                symtn_core::AllRegions,
+                true,
+                None,
+                |_, writer: &mut Writer<'_>| {
+                    let block = index;
+                    index += 1;
+                    writer.copy(
+                        |axis| Ok(source_stride(block, axis)),
+                        &source,
+                        2 + block,
+                        block % 2 == 1,
+                        one,
+                    )
+                },
+            )
             .unwrap()
         })
         .collect();
@@ -272,6 +281,7 @@ fn coupled_sector_blocks_skip_the_fill_and_match_the_zero_fill_sequence_bitwise(
     let run = |allow_uninit: bool, alpha: Complex64, beta: Complex64, mode: u8| {
         overwrite_owned_blocks_in(
             &structure,
+            symtn_core::AllRegions,
             allow_uninit,
             None,
             |block, writer: &mut Writer<'_>| {
@@ -340,7 +350,7 @@ fn untiled_layouts_keep_the_zero_fill() {
         (structure(&[(&[2, 2, 1], &[1, 3, 1], 0)]), 5),
     ] {
         take_owned_block_prefills();
-        let data = overwrite_owned_blocks(&layout, |_, writer| {
+        let data = overwrite_owned_blocks(&layout, symtn_core::AllRegions, |_, writer| {
             writer.copy(|_| Ok(1), &source, 0, false, 1.0)
         })
         .unwrap();
@@ -355,31 +365,47 @@ fn untiled_layouts_keep_the_zero_fill() {
 #[test]
 fn every_block_is_written_exactly_once() {
     let source = values();
-    let unwritten = overwrite_owned_blocks(&tiled(), |block, writer: &mut Writer<'_>| {
-        if block.shape() == [3, 2, 2] {
-            return Ok(());
-        }
-        writer.zero()
-    });
+    let unwritten = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |block, writer: &mut Writer<'_>| {
+            if block.shape() == [3, 2, 2] {
+                return Ok(());
+            }
+            writer.zero()
+        },
+    );
     assert!(matches!(
         unwritten,
         Err(OperationError::InvalidArgument { message }) if message.contains("left unwritten")
     ));
-    let twice = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-        writer.zero()?;
-        writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
-    });
+    let twice = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.zero()?;
+            writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
+        },
+    );
     assert!(
         matches!(twice, Err(OperationError::InvalidArgument { message }) if message.contains("written twice"))
     );
     // A failed write leaves the block claimable, but an error returned
     // by the writer still aborts the output.
-    let failed = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-        writer.copy(|_| Ok(1), &source[..1], 0, false, Complex64::new(1.0, 0.0))
-    });
+    let failed = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.copy(|_| Ok(1), &source[..1], 0, false, Complex64::new(1.0, 0.0))
+        },
+    );
     assert!(failed.is_err());
-    let zeros =
-        overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| writer.zero()).unwrap();
+    let zeros = overwrite_owned_blocks(
+        &tiled(),
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| writer.zero(),
+    )
+    .unwrap();
     assert_eq!(bits(&zeros), bits(&[Complex64::new(0.0, 0.0); 23]));
 }
 
@@ -402,6 +428,7 @@ fn write_gather(
 ) -> Result<Vec<Complex64>, OperationError> {
     overwrite_owned_blocks_in(
         &gather_block(),
+        symtn_core::AllRegions,
         allow_uninit,
         member_axis,
         |_, writer: &mut Writer<'_>| {
@@ -452,15 +479,19 @@ fn copy_runs_gathers_the_selected_positions_in_order_bitwise() {
     let contiguous = 1..3;
     let single = [Some(core::slice::from_ref(&contiguous)), None, None];
     let block = structure(&[(&[2, 3, 1], &[1, 2, 6], 0)]);
-    let with_copy = overwrite_owned_blocks(&block, |_, writer: &mut Writer<'_>| {
-        writer.copy(
-            |axis| Ok([1, 4, 20][axis]),
-            &source,
-            2,
-            true,
-            Complex64::new(1.0, 0.0),
-        )
-    })
+    let with_copy = overwrite_owned_blocks(
+        &block,
+        symtn_core::AllRegions,
+        |_, writer: &mut Writer<'_>| {
+            writer.copy(
+                |axis| Ok([1, 4, 20][axis]),
+                &source,
+                2,
+                true,
+                Complex64::new(1.0, 0.0),
+            )
+        },
+    )
     .unwrap();
     assert_eq!(
         bits(&write_gather(true, None, &source, &single).unwrap()),
@@ -550,13 +581,17 @@ fn panicking_block_writer_publishes_nothing() {
     let source = values();
     let result = std::panic::catch_unwind(|| {
         let mut index = 0;
-        let _ = overwrite_owned_blocks(&tiled(), |_, writer: &mut Writer<'_>| {
-            index += 1;
-            if index == 3 {
-                panic!("injected block writer panic");
-            }
-            writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
-        });
+        let _ = overwrite_owned_blocks(
+            &tiled(),
+            symtn_core::AllRegions,
+            |_, writer: &mut Writer<'_>| {
+                index += 1;
+                if index == 3 {
+                    panic!("injected block writer panic");
+                }
+                writer.copy(|_| Ok(1), &source, 0, false, Complex64::new(1.0, 0.0))
+            },
+        );
     });
     assert!(result.is_err());
 }

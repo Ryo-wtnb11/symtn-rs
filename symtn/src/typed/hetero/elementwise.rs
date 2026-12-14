@@ -9,9 +9,9 @@
 //! reaches a kernel (one lazy operand of `axpby`, `axpby_into` or `inner`)
 //! is [`Error::UnsupportedOnDevice`]. Its block `c` is the adjoint of its
 //! parent's block `c`, on the same device, so nothing crosses parts; but the
-//! oriented read (`cuda_adjoint_lowering`, and the Host oriented kernels)
-//! addresses the parent by its full canonical offsets, which no kernel
-//! rebases to part offsets yet.
+//! oriented read (the elementwise device kernels' `cuda_adjoint_lowering`
+//! copies, and the Host oriented kernels) is not given a part's subset yet,
+//! so it would address the parent by its full canonical offsets.
 
 use super::super::cuda_scalar::{
     cuda_axpby_read_into, cuda_combine_into, cuda_weighted_inner, CudaOrientedRead,
@@ -49,8 +49,7 @@ pub(super) fn owned<'t, R, D: CudaPayload>(
         },
         TypedTensorRepr::Adjoint(_) => Err(Error::UnsupportedOnDevice(format!(
             "{operation} of a lazy adjoint on Mixed storage: the oriented read addresses \
-             full canonical offsets, not part offsets; materialize the operand on one \
-             device first"
+             full canonical offsets, not part offsets; materialize the operand first"
         ))),
     }
 }

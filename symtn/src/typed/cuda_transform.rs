@@ -247,10 +247,7 @@ where
     let mut blocks = Vec::with_capacity(structure.block_count());
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
-        let Some(offset) = subset.locate_sector(
-            || super::block_layout::block_coupled(block.key()),
-            block.offset(),
-        ) else {
+        let Some(offset) = subset.locate_block(block.key(), block.offset()) else {
             continue;
         };
         let region =

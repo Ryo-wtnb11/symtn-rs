@@ -114,7 +114,13 @@ thread before it returns. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
 `axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA); so
-does `twist`, on site with no transfer. A family body runs on one part
+do `twist` and `materialize`, on site with no transfer between devices
+(a device part's `materialize` uploads only what the CUDA one uploads for its
+part, and allocates its output inside its own kernel, as the CUDA one does,
+rather than at admission; it has no destination a refusal must leave
+intact). `materialize` of a lazy adjoint keeps block `c` where the parent's
+block `c` lives: the output residency is the parent's, mapped by coupled
+sector. A family body runs on one part
 through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An
@@ -123,8 +129,9 @@ keeps its own, and an operand on another residency is first staged to it,
 moving only the blocks on another device (counted transfers). A lazy-adjoint
 operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
 `inner`) is `UnsupportedOnDevice`: its blocks live where its parent's do, but
-the oriented read addresses the parent by full canonical offsets, which no
-kernel rebases to part offsets yet. Every other operation has no `Mixed`
+the elementwise kernels' oriented read addresses the parent by full
+canonical offsets and does not take a part's subset yet (`materialize` the
+lazy operand first). Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`), and automatic placement (`place(&mut hx)`)
 does not exist yet.

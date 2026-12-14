@@ -307,3 +307,83 @@ fn the_twist_of_a_host_part_equals_the_host_twist() {
     assert_eq!(bits(&back), bits(&expected));
     assert_ne!(bits(&expected), bits(&tensor));
 }
+
+/// The adjoint materialize body on two compacted parts (alternating
+/// sectors of parent and adjoint alike), reassembled, equals the body on the
+/// whole payload, bit for bit.
+#[test]
+fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    let cpu = &mut CpuEngine::serial();
+    let tensor = fermionic(cpu);
+    let adjoint = tensor.adjoint(cpu).unwrap();
+    let parent_space = tensor.logical_space().space();
+    let adjoint_space = adjoint.logical_space().space();
+    let parent_regions = sector_regions(parent_space.structure(), parent_space.nout()).unwrap();
+    let adjoint_regions = sector_regions(adjoint_space.structure(), adjoint_space.nout()).unwrap();
+    assert!(parent_regions.len() >= 3);
+    let data = tensor.dense_data().unwrap().to_vec();
+    let all = symtn_core::AllRegions;
+    let whole =
+        symtn_tensors::materialize_adjoint_data_dyn(parent_space, adjoint_space, &data, all, all)
+            .unwrap();
+
+    // Compacts the regions of `part` (alternating by index) of `payload`.
+    let compact = |regions: &[CoupledSectorRegion], payload: &[f64], part: usize| {
+        let mut starts = vec![None; regions.len()];
+        let mut buffer = Vec::new();
+        for (index, region) in regions.iter().enumerate().filter(|(i, _)| i % 2 == part) {
+            starts[index] = Some(buffer.len());
+            buffer.extend_from_slice(&payload[region.range()]);
+        }
+        (starts, buffer)
+    };
+    let mut reassembled = vec![0.0; whole.len()];
+    for part in 0..2 {
+        let (parent_starts, buffer) = compact(&parent_regions, &data, part);
+        let (adjoint_starts, _) = compact(&adjoint_regions, &whole, part);
+        let parent =
+            symtn_core::PartRegions::new(&parent_regions, &parent_starts, buffer.len()).unwrap();
+        let adjoint =
+            symtn_core::PartRegions::new(&adjoint_regions, &adjoint_starts, buffer.len()).unwrap();
+        let output = symtn_tensors::materialize_adjoint_data_dyn(
+            parent_space,
+            adjoint_space,
+            &buffer,
+            parent,
+            adjoint,
+        )
+        .unwrap();
+        for (index, region) in adjoint_regions.iter().enumerate() {
+            if let Some(start) = adjoint_starts[index] {
+                reassembled[region.range()]
+                    .copy_from_slice(&output[start..start + region.range().len()]);
+            }
+        }
+    }
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&reassembled), bits(&whole));
+}
+
+#[test]
+fn materialize_of_a_host_part_equals_the_host_materialize() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fermionic(cpu);
+    let bits = |t: &TensorMap<_, f64>| {
+        t.dense_data()
+            .unwrap()
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    };
+    for source in [tensor.clone(), tensor.adjoint(cpu).unwrap()] {
+        let expected = source.materialize(cpu).unwrap();
+        let mixed = source.place(&mut hx.by(|_| Device::Host)).unwrap();
+        let materialized = mixed.materialize(&mut hx).unwrap();
+        assert_eq!(
+            materialized.residency().devices().collect::<Vec<_>>(),
+            mixed.residency().devices().collect::<Vec<_>>()
+        );
+        assert_eq!(bits(&materialized.place(cpu).unwrap()), bits(&expected));
+    }
+}

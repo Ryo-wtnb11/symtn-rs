@@ -64,3 +64,37 @@ fn the_twist_of_a_split_payload_equals_the_host_twist_and_moves_nothing() {
     // A twist is a ±1 scaling per block: exact on both devices.
     assert_eq!(back.dense_data().unwrap(), expected.dense_data().unwrap());
 }
+
+/// Materializing a split lazy adjoint transposes each part on its own
+/// device: the values equal the Host materialize, block `c` stays with the
+/// parent's block `c`, and the only upload is the 8-byte index of the one
+/// device part's payload-sized gather (a real payload); nothing downloads.
+#[test]
+#[ignore = "needs CUDA"]
+fn materializing_a_split_adjoint_equals_the_host_materialize_on_site() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = HeteroEngine::new(
+        CpuEngine::serial(),
+        [cuda_engine()],
+        Work::Factor(FactorKind::Svd),
+    )
+    .unwrap();
+    let tensor = fermionic(cpu);
+    let expected = tensor.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
+    let adjoint = mixed.adjoint(&mut hx).unwrap();
+    // The engine uploads the one-element `1` its region moves read on its
+    // first one, and keeps it; that is not data movement.
+    adjoint.materialize(&mut hx).unwrap();
+    reset_cuda_transfer_stats();
+    let materialized = adjoint.materialize(&mut hx).unwrap();
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_bytes, stats.d2h_bytes), (8, 0));
+    assert_eq!(
+        materialized.residency().devices().collect::<Vec<_>>(),
+        mixed.residency().devices().collect::<Vec<_>>()
+    );
+    let back = materialized.place(cpu).unwrap();
+    // A real transpose: exact on both devices.
+    assert_eq!(back.dense_data().unwrap(), expected.dense_data().unwrap());
+}

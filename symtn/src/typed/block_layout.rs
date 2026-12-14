@@ -789,8 +789,7 @@ where
     let structure = space.structure();
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
-        let Some(offset) = subset.locate_sector(|| block_coupled(block.key()), block.offset())
-        else {
+        let Some(offset) = subset.locate_block(block.key(), block.offset()) else {
             continue;
         };
         let Some(factor) = factor_of(index, block.key()) else {
@@ -805,14 +804,6 @@ where
 /// for an identity, which leaves the block's bits untouched.
 pub(crate) fn non_identity<D, C: TwistCoefficient<D>>(factor: C) -> Option<D> {
     (factor != C::one()).then(|| factor.as_data())
-}
-
-/// The coupled sector of a fusion-tree block key.
-pub(crate) fn block_coupled(key: &BlockKey) -> Option<SectorId> {
-    match key {
-        BlockKey::FusionTree(key) => Some(key.coupled()),
-        _ => None,
-    }
 }
 
 pub(super) fn scale_strided_block<D: ScalarOps>(

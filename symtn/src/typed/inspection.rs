@@ -163,6 +163,8 @@ impl<R, D: TensorScalar> MaterializeExec<R, D> for Vec<D> {
             map.parent_space(),
             map.adjoint_space(),
             source,
+            symtn_core::AllRegions,
+            symtn_core::AllRegions,
         )?)
     }
 }

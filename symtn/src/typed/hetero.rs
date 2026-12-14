@@ -11,9 +11,10 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`) and `twist` exist, each body running on a part through
-//! its [`symtn_core::PartRegions`]; any other operation has no family trait
-//! impl for [`Mixed`], so calling it is a compile error, never a fallback.
+//! `inner`, `norm`), `twist` and `materialize` exist, each body running on
+//! a part through its [`symtn_core::PartRegions`]; any other operation has
+//! no family trait impl for [`Mixed`], so calling it is a compile error,
+//! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
 
 use smallvec::SmallVec;
@@ -24,6 +25,7 @@ use super::storage::sealed;
 use super::*;
 
 mod elementwise;
+mod materialize;
 mod orchestrate;
 mod twist;
 pub(crate) use orchestrate::StageEngines;
@@ -270,8 +272,8 @@ impl Eq for Residency {}
 /// device's blocks into one buffer on that device. Built only by placing
 /// for [`HeteroEngine::by`].
 ///
-/// The elementwise family runs on it; an operation outside it does not
-/// compile:
+/// The elementwise family, `twist` and `materialize` run on it; an
+/// operation outside them does not compile:
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
@@ -283,6 +285,7 @@ impl Eq for Residency {}
 ///     let _ = t.zeros_like(hx);
 ///     let _ = t.inner(hx, t);
 ///     let _ = t.norm(hx, 2.0);
+///     let _ = t.materialize(hx);
 /// }
 /// ```
 ///

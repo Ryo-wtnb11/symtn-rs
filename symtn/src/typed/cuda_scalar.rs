@@ -517,8 +517,12 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
                 "{operation} requires dense CUDA storage"
             )));
         };
-        let lowering =
-            super::cuda_transfer::cuda_adjoint_lowering(&view.adjoint.block_map(), false)?;
+        let lowering = super::cuda_transfer::cuda_adjoint_lowering(
+            &view.adjoint.block_map(),
+            false,
+            symtn_core::AllRegions,
+            symtn_core::AllRegions,
+        )?;
         Ok(CudaOrientedRead {
             source,
             moves: lowering.copies,

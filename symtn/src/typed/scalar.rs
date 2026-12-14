@@ -573,6 +573,8 @@ where
                     view.parent.space.space(),
                     view.logical_space().space(),
                     view.parent_data(),
+                    symtn_core::AllRegions,
+                    symtn_core::AllRegions,
                 )?;
                 std::borrow::Cow::Borrowed(adjoint.as_slice())
             }

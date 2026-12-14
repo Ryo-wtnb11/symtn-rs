@@ -15,17 +15,17 @@ use super::*;
 /// checks, so no other implementation exists.
 #[doc(hidden)]
 pub trait RegionSubset: sealed::Sealed + Copy + Send + Sync {
-    /// Where canonical element `offset` of the region with coupled sector
-    /// `coupled()` lives in the buffer, or `None` when the buffer does not
-    /// hold that region (or the block has no coupled sector). `coupled` is
-    /// evaluated only by a subset that needs it.
-    fn locate_sector(
-        &self,
-        coupled: impl FnOnce() -> Option<SectorId>,
-        offset: usize,
-    ) -> Option<usize>;
+    /// Whether this is [`AllRegions`]: a body may then skip the work that
+    /// only a part needs, at compile time.
+    const ALL: bool;
 
-    /// [`Self::locate_sector`] by the region's index in the layout's
+    /// Where canonical element `offset`, inside the region of block `key`'s
+    /// coupled sector, lives in the buffer; `None` when the buffer does not
+    /// hold that region, `offset` lies outside it, or the key has no coupled
+    /// sector. [`AllRegions`] ignores `key`.
+    fn locate_block(&self, key: &BlockKey, offset: usize) -> Option<usize>;
+
+    /// [`Self::locate_block`] by the region's index in the layout's
     /// coupled-sector regions.
     fn locate_region(&self, region: usize, offset: usize) -> Option<usize>;
 
@@ -45,8 +45,10 @@ mod sealed {
 pub struct AllRegions;
 
 impl RegionSubset for AllRegions {
+    const ALL: bool = true;
+
     #[inline]
-    fn locate_sector(&self, _: impl FnOnce() -> Option<SectorId>, offset: usize) -> Option<usize> {
+    fn locate_block(&self, _: &BlockKey, offset: usize) -> Option<usize> {
         Some(offset)
     }
 
@@ -77,7 +79,7 @@ impl<'a> PartRegions<'a> {
     ///
     /// # Errors
     ///
-    /// One pass over the regions checks what [`RegionSubset::locate_sector`]'s
+    /// One pass over the regions checks what [`RegionSubset::locate_block`]'s
     /// binary search and the bodies' unchecked writes rely on:
     /// - [`CoreError::OutOfBounds`] unless `starts` has one entry per region
     ///   and every held region fits in `len`;
@@ -124,22 +126,25 @@ impl<'a> PartRegions<'a> {
 }
 
 impl RegionSubset for PartRegions<'_> {
-    fn locate_sector(
-        &self,
-        coupled: impl FnOnce() -> Option<SectorId>,
-        offset: usize,
-    ) -> Option<usize> {
+    const ALL: bool = false;
+
+    fn locate_block(&self, key: &BlockKey, offset: usize) -> Option<usize> {
+        let BlockKey::FusionTree(key) = key else {
+            return None;
+        };
         let region = self
             .regions
-            .binary_search_by_key(&coupled()?, CoupledSectorRegion::coupled)
+            .binary_search_by_key(&key.coupled(), CoupledSectorRegion::coupled)
             .ok()?;
         self.locate_region(region, offset)
     }
 
     fn locate_region(&self, region: usize, offset: usize) -> Option<usize> {
         let start = (*self.starts.get(region)?)?;
-        let canonical = self.regions[region].range().start;
-        Some(start + offset.checked_sub(canonical)?)
+        let range = self.regions[region].range();
+        (range.start..range.end)
+            .contains(&offset)
+            .then(|| start + (offset - range.start))
     }
 
     fn len(&self, _: usize) -> usize {

@@ -2,7 +2,7 @@ use core::ops::{Add, Mul, Range};
 
 use num_traits::{One, Zero};
 use smallvec::SmallVec;
-use symtn_core::{BlockKey, BlockRef, BlockStructure, FusionTreePairKey, SectorId};
+use symtn_core::{AllRegions, BlockKey, BlockRef, BlockStructure, FusionTreePairKey, SectorId};
 use symtn_operations::{
     bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece,
     overwrite_owned_blocks, overwrite_owned_member_blocks, AxisRuns, BlockOverwrite,
@@ -179,7 +179,7 @@ where
             tensor: "oriented degeneracy restriction storage",
         });
     }
-    overwrite_owned_blocks(destination, |destination_block, writer| {
+    overwrite_owned_blocks(destination, AllRegions, |destination_block, writer| {
         restrict_block(destination_block, writer, source, source_data, logical_runs)
     })
 }
@@ -531,7 +531,7 @@ where
     }
     validate_oriented_fusion_layout(destination, lhs)?;
     validate_oriented_fusion_layout(destination, rhs)?;
-    overwrite_owned_blocks(destination, |destination_block, writer| {
+    overwrite_owned_blocks(destination, AllRegions, |destination_block, writer| {
         let BlockKey::FusionTree(logical_key) = destination_block.key() else {
             return Err(OperationError::StructureMismatch {
                 tensor: "oriented elementwise destination",
