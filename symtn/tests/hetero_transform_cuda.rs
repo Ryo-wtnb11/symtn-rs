@@ -32,12 +32,13 @@ fn leg() -> GradedSpace<U1FusionRule> {
     .unwrap()
 }
 
-/// U(1) `V ← V`: blocks (sectors -1, 0, 1) of 4, 9 and 4 elements.
+/// U(1) `V ← V`. Blocks run in sector-id order, which is zigzag (0, -1,
+/// 1): sectors 0, -1 and 1, of 9, 4 and 4 elements.
 fn matrix(cpu: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
     TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg()], [&leg()], 5).unwrap()
 }
 
-/// Blocks on `[H, G, H]`.
+/// Blocks on `[H, G, H]`: sector -1 on the device.
 fn alternating(block: BlockShape) -> Device {
     if block.index % 2 == 1 {
         G
@@ -67,11 +68,12 @@ fn assert_close(actual: &TensorMap<U1FusionRule, f64>, expected: &TensorMap<U1Fu
     );
 }
 
-/// The transpose of `V ← V` maps each block to one block (sector `c` to
-/// `-c`, 4 ↔ 4 and 9 ↔ 9 elements), so the result follows its data to
-/// `[H, G, H]` and moves nothing; the first call after a cache clear also
-/// uploads the device restriction's prepared replay, the second uploads
-/// nothing.
+/// The transpose of `V ← V` maps the block of sector `c` to the block of
+/// sector `-c`. In block order (0, -1, 1) the result's blocks read the
+/// source's sectors 0 (Host), 1 (Host) and -1 (device), so it follows its
+/// data to `[H, H, G]` and moves nothing. The first call after a cache clear
+/// also uploads the device restriction's prepared replay; the second
+/// uploads nothing.
 #[test]
 #[ignore = "needs CUDA"]
 fn owned_permute_follows_its_data() {
@@ -89,15 +91,17 @@ fn owned_permute_follows_its_data() {
     assert_eq!(warm, (0, 0));
     assert!(cold > 0);
     let result = result.unwrap();
-    assert_eq!(result.residency().devices().collect::<Vec<_>>(), [H, G, H]);
+    assert_eq!(result.residency().devices().collect::<Vec<_>>(), [H, H, G]);
     assert_close(&result.place(cpu).unwrap(), &expected);
 }
 
-/// `permute_into` a destination on `[G, H, H]` keeps that residency. Its
-/// block 0 reads a 4-element Host block (one upload of 32 bytes, which is
-/// the device's whole view), its block 1 the 9-element device block (one
-/// download of 72 bytes, the whole device part); the Host view mixes that
-/// download with a local block. A warm call moves exactly those bytes.
+/// `permute_into` a destination on `[G, H, H]` keeps that residency.
+/// Destination sector 0 (device) reads source sector 0, 9 elements on the
+/// Host: one upload of 72 bytes, which is the device's whole view.
+/// Destination sector 1 (Host) reads source sector -1, 4 elements on the
+/// device: one download of 32 bytes, the whole device part. The Host view
+/// mixes that download with source sector 1, which is local. A warm call
+/// moves exactly those bytes.
 #[test]
 #[ignore = "needs CUDA"]
 fn permute_into_keeps_the_destination_residency() {
@@ -135,7 +139,7 @@ fn permute_into_keeps_the_destination_residency() {
             )
             .unwrap();
     });
-    assert_eq!(warm, (4 * F64, 9 * F64));
+    assert_eq!(warm, (9 * F64, 4 * F64));
     assert_eq!(
         destination.residency().devices().collect::<Vec<_>>(),
         [G, H, H]

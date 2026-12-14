@@ -961,3 +961,148 @@ fn trace_subset_cache_entry() {
     crate::cache::clear();
     assert!(!Arc::ptr_eq(&first, &lookup()));
 }
+
+/// SU(2) leg: spin 0 twice, spin 1 once.
+fn spin_leg() -> GradedSpace<Su2Rule> {
+    GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
+}
+
+/// `[V, V] ← [V]` repartitioned to `[V] ← [V, V]`, its result's coupled
+/// sector the first leg's. Source region J = 0 holds `(0,0→0 ← 0)` 8 and
+/// `(1,1→0 ← 0)` 2 elements; J = 1 holds `(0,1→1 ← 1)` 2, `(1,0→1 ← 1)` 2
+/// and `(1,1→1 ← 1)` 1. Destination region 0 reads 8 from J = 0 and 2 from
+/// J = 1; region 1 reads 2 from J = 0 and 2 + 1 from J = 1.
+#[test]
+fn transform_follows_data() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> =
+        TensorMap::rand_with_seed(&mut CpuEngine::serial(), &Runtime::new(), [&v, &v], [&v], 3)
+            .unwrap();
+    let case = stage(&tensor, 2, &TreeTransformOperation::permute([0], [2, 1]));
+    let dst = regions(case.transform.dst_structure(), case.dst_nout);
+    let src = regions(case.transform.src_structure(), case.src_nout);
+    assert_eq!((src.len(), dst.len()), (2, 2));
+    let devices = |src_devices: &[Device]| {
+        case.transform
+            .destination_devices(&dst, &src, src_devices)
+            .unwrap()
+            .to_vec()
+    };
+    // Region 0: 8 against 2; region 1: 2 against 3.
+    assert_eq!(devices(&[Device::Host, SECOND]), [Device::Host, SECOND]);
+    assert_eq!(devices(&[SECOND, Device::Host]), [SECOND, Device::Host]);
+}
+
+/// `[V, V] ← [V, V]` traced over `(0, 2)` to `[V] ← [V]`. Destination
+/// region 0 (`0 ← 0`) reads `((0,0)→0 ← (0,0)→0)`, 16 elements in J = 0,
+/// and `((1,0)→1 ← (1,0)→1)`, 4 in J = 1; region 1 (`1 ← 1`) reads
+/// `((0,1)→1 ← (0,1)→1)`, 4 in J = 1, and `((1,1)→J ← (1,1)→J)`, 1 in each
+/// J.
+#[test]
+fn trace_follows_data() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &v],
+        [&v, &v],
+        3,
+    )
+    .unwrap();
+    let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    let dst = regions(case.trace.dst_structure(), case.dst_nout);
+    let src = regions(case.trace.src_structure(), case.src_nout);
+    let devices = |src_devices: &[Device]| {
+        case.trace
+            .destination_devices(&dst, &src, src_devices)
+            .unwrap()
+            .to_vec()
+    };
+    // Region 0: 16 against 4; region 1: 1 + 1 against 5.
+    assert_eq!(
+        devices(&[SECOND, Device::Host, SECOND]),
+        [SECOND, Device::Host]
+    );
+    assert_eq!(
+        devices(&[Device::Host, SECOND, Device::Host]),
+        [Device::Host, SECOND]
+    );
+}
+
+/// A trace whose source blocks each write several destination blocks of
+/// one region (three-leg trees with an inner label) counts each source
+/// block once per region: the residency equals the rule applied to the
+/// distinct `(region, source block)` pairs, not to the terms.
+#[test]
+fn trace_counts_each_block_once() {
+    let v = spin_leg();
+    let tensor: TensorMap<Su2Rule, f64> = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &v, &v, &v],
+        [&v, &v, &v, &v],
+        5,
+    )
+    .unwrap();
+    let case = compile_trace(&tensor, &[1, 2, 3, 5, 6, 7], &[0], &[4], 3);
+    let dst = regions(case.trace.dst_structure(), case.dst_nout);
+    let src = regions(case.trace.src_structure(), case.src_nout);
+    let region_of = |structure: &BlockStructure, regions: &[CoupledSectorRegion], block| {
+        let offset = structure.block(block).unwrap().offset();
+        regions
+            .iter()
+            .position(|region| region.range().contains(&offset))
+    };
+    let mut pairs: Vec<(usize, usize)> = case
+        .trace
+        .terms()
+        .iter()
+        .filter_map(|term| {
+            region_of(case.trace.dst_structure(), &dst, term.dst_block())
+                .map(|region| (region, term.src_block()))
+        })
+        .collect();
+    let terms = pairs.len();
+    pairs.sort_unstable();
+    pairs.dedup();
+    // The fixture has repeated pairs.
+    assert!(pairs.len() < terms);
+    for src_devices in [alternate(src.len()), Destination::Halves.devices(src.len())] {
+        let mut tally = vec![[0usize; 2]; dst.len()];
+        let mut lowest = vec![[usize::MAX; 2]; dst.len()];
+        for &(region, block) in &pairs {
+            let Some(s) = region_of(case.trace.src_structure(), &src, block) else {
+                continue;
+            };
+            let slot = usize::from(src_devices[s] == SECOND);
+            tally[region][slot] += case
+                .trace
+                .src_structure()
+                .block(block)
+                .unwrap()
+                .element_count()
+                .unwrap();
+            lowest[region][slot] = lowest[region][slot].min(s);
+        }
+        let expected: Vec<Device> = (0..dst.len())
+            .map(|region| {
+                let [host, device] = tally[region];
+                let [host_lowest, device_lowest] = lowest[region];
+                if device > host || (device == host && device > 0 && device_lowest < host_lowest) {
+                    SECOND
+                } else if host == 0 && device == 0 {
+                    src_devices[0]
+                } else {
+                    Device::Host
+                }
+            })
+            .collect();
+        assert_eq!(
+            case.trace
+                .destination_devices(&dst, &src, &src_devices)
+                .unwrap()
+                .to_vec(),
+            expected
+        );
+    }
+}

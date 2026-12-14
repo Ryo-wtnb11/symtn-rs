@@ -27,9 +27,10 @@
 //! be a second device body, and a factorization has no destination that a
 //! refusal must keep intact.
 //!
-//! Why a valid moved leg-role split is refused rather than permuted:
-//! [`Mixed`] has no transform family yet, so the factorizations run on the
-//! current split only. Malformed leg roles get the permute's own error.
+//! Why a valid moved leg-role split is refused rather than permuted inside:
+//! a permute on [`Mixed`] moves blocks between devices by its own residency
+//! rule, which a factorization must not hide, so the caller permutes to the
+//! split first. Malformed leg roles get the permute's own error.
 
 use symtn_core::PartRegions;
 use symtn_matrixalgebra::seam::{
@@ -337,8 +338,8 @@ where
         let axes: Vec<usize> = rows.iter().chain(cols).copied().collect();
         super::super::block_layout::validate_axis_permutation(&axes, t.rank())?;
         Err(Error::UnsupportedOnDevice(
-            "a factorization of Mixed storage on moved leg roles: Mixed has no permute; \
-             factor the current split, or place the tensor on one device first"
+            "a factorization of Mixed storage on moved leg roles: permute to the split \
+             first, then factor the current split"
                 .into(),
         )
         .into())

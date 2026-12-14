@@ -80,8 +80,8 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
     }
 
     /// The residency of this trace's result when it follows its data
-    /// ([`follow_data`]): each term's source block counted for its
-    /// destination region. O(terms · log regions + regions · devices).
+    /// ([`follow_data`]): each source block counted once per destination
+    /// region its terms write. O(terms · log terms + regions · devices).
     ///
     /// # Errors
     ///
@@ -93,15 +93,22 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
         src_regions: &[CoupledSectorRegion],
         src_devices: &[Device],
     ) -> Result<Box<[Device]>, OperationError> {
-        let mut contributions = Vec::with_capacity(self.core.terms.len());
+        // A source block counts once per destination region it feeds, however
+        // many of its terms write there.
+        let mut pairs = Vec::with_capacity(self.core.terms.len());
         for term in &self.core.terms {
-            let (Some(dst), Some(src)) = (
-                block_region(&self.dst_structure, dst_regions, term.dst_block)?,
-                block_region(&self.src_structure, src_regions, term.src_block)?,
-            ) else {
+            if let Some(dst) = block_region(&self.dst_structure, dst_regions, term.dst_block)? {
+                pairs.push((dst, term.src_block));
+            }
+        }
+        pairs.sort_unstable();
+        pairs.dedup();
+        let mut contributions = Vec::with_capacity(pairs.len());
+        for (dst, block) in pairs {
+            let Some(src) = block_region(&self.src_structure, src_regions, block)? else {
                 continue;
             };
-            let elements = self.src_structure.block(term.src_block)?.element_count()?;
+            let elements = self.src_structure.block(block)?.element_count()?;
             contributions.push((dst, src, elements));
         }
         Ok(follow_data(dst_regions.len(), src_devices, contributions))

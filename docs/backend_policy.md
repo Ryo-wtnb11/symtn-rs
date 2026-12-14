@@ -160,9 +160,9 @@ the Hermitian check, then the solves: the single-device order, so a Host
 part's non-finite block outranks a device part's earlier non-Hermitian one) and
 then by block: a device solve fault by the block it names (so the minimum
 is the block one device reports), any other fault by the part's first
-block. They factor the current split only: valid moved leg roles need a
-permute, which `Mixed` does not have yet (`UnsupportedOnDevice`); malformed
-ones are the permute's own error. A family body runs on one part
+block. They factor the current split only: valid moved leg roles are
+`UnsupportedOnDevice` (permute to the split first, so the permute's
+staging is explicit); malformed ones are the permute's own error. A family body runs on one part
 through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An
@@ -179,7 +179,21 @@ in the logical orientation (the Host oriented kernels on the part's
 `PartRegions`, the CUDA adjoint lowering rebased per buffer); a lazy `x`
 keeps its parent's residency by sector. `inner` of a lazy adjoint is
 `UnsupportedOnDevice`, as on CUDA, whose `inner` has no lazy-adjoint
-kernel (`materialize` the operand first). Every other operation has no `Mixed`
+kernel (`materialize` the operand first). The tree transforms (`permute`,
+`braid`, `transpose`, `repartition` and their `_into`) and `trace_pairs`
+(and `trace_pairs_into`) run each destination block on the device that
+holds it, through that device's restriction of the compiled transform or
+trace (cached with the completed transformers, so a warm call uploads no
+prepared replay). An owned result follows its data: each block lives where
+the most source elements feeding it live (ties, and a block nothing feeds,
+go to the lowest-index source block's device); an `_into` destination keeps
+its residency. Each device reads one source buffer: its own part in place
+when that part holds every contributing block, else a view of the
+contributing blocks, whose remote blocks are staged to it (one download per
+source device, one upload per destination device, counted) and copied in on
+the device beside the local ones; a view of remote blocks only is the
+staged buffer itself. A lazy-adjoint source is read through its parent.
+Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`). There is no automatic placement: a
 `HeteroEngine` holds execution resources only and takes no description of

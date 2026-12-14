@@ -513,17 +513,19 @@ pub(super) fn gather_host<D: CudaPayload>(
     len: usize,
 ) -> Result<Vec<D>, Error> {
     let read = host_read(plan, source, staged, at)?;
-    if let ([Piece::Download(ordinal)], [(0, 0, 0, n)]) =
-        (read.kinds.as_slice(), read.runs().as_slice())
-    {
-        let (ordinal, whole) = (*ordinal, *n == len && read.pieces[0].len() == len);
-        if whole {
-            drop(read);
-            return staged.take_download(ordinal);
+    let runs = read.runs();
+    // The runs reference one download that they cover whole and in order,
+    // whatever else is resident on the Host.
+    if let [(piece, 0, 0, n)] = runs.as_slice() {
+        if let Piece::Download(ordinal) = read.kinds[*piece] {
+            if *n == len && read.pieces[*piece].len() == len {
+                drop(read);
+                return staged.take_download(ordinal);
+            }
         }
     }
     let mut data = Vec::with_capacity(len);
-    for (piece, from, _, n) in read.runs() {
+    for (piece, from, _, n) in runs {
         data.extend_from_slice(&read.pieces[piece][from..from + n]);
     }
     Ok(data)
@@ -542,16 +544,17 @@ pub(super) fn gather_cuda<D: CudaPayload>(
     len: usize,
 ) -> Result<CudaStorage<D>, Error> {
     let read = cuda_read(plan, source, staged, ordinal, at)?;
-    let arrives_whole = read.kinds.as_slice() == [Piece::Upload]
-        && matches!(read.runs().as_slice(), [(0, 0, 0, n)] if *n == len)
-        && read.pieces[0].len() == len;
+    let runs = read.runs();
+    // The runs reference the upload alone, cover it whole and in order,
+    // whatever else is resident on the device.
+    let arrives_whole = matches!(runs.as_slice(), [(piece, 0, 0, n)]
+        if read.kinds[*piece] == Piece::Upload && *n == len && read.pieces[*piece].len() == len);
     if arrives_whole {
         drop(read);
         return staged.take_upload(ordinal);
     }
     let mut lease = crate::runtime::cuda_call(engine)?;
     let mut part = CudaStorage::<D>::zeros(&mut lease, len)?;
-    let runs = read.runs();
     for (piece, buffer) in read.pieces.iter().enumerate() {
         let piece_runs: Vec<_> = runs
             .iter()
@@ -651,6 +654,21 @@ mod tests {
         let pieces = plan.pieces(g1);
         assert_eq!(pieces.len(), 1);
         assert_eq!(pieces[0].0, Piece::Upload);
+    }
+
+    /// A device view of one staged Host block reads only the upload, whole
+    /// and in order, even though another source block stays resident on
+    /// the device: the view is the upload itself.
+    #[test]
+    fn a_staged_view_reads_only_its_upload() {
+        let from = [(H, 0), (G, 0), (H, 4)];
+        let plan = Plan::new(&from, Box::new([4, 9, 4]), Box::new([H, G, G]));
+        assert_eq!(plan.moved(), (0, 4));
+        let buffer = [0.0f64; 9];
+        let at = [None, None, Some(0)];
+        let view: Read<'_, [f64]> = read(&plan, G, &at, |_| Ok(&buffer[..])).unwrap();
+        assert_eq!(view.kinds.as_slice(), [Piece::Resident, Piece::Upload]);
+        assert_eq!(view.runs(), [(1, 0, 0, 4)]);
     }
 
     /// The runs a part reads merge adjacent blocks of one piece only.

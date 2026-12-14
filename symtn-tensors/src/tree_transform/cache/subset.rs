@@ -228,7 +228,7 @@ pub fn trace_subset<C>(
     device: Device,
 ) -> Result<Arc<TraceSubset<C>>, OperationError>
 where
-    C: Clone + std::fmt::Debug + Send + Sync + 'static,
+    C: Clone + Send + Sync + 'static,
 {
     cached_subset(
         Restricted::Trace,

@@ -12,7 +12,8 @@
 //! blocks are staged there (one download per source device, one upload per
 //! destination device; counted transfers) and whose local ones are copied
 //! in on the device. A view of remote blocks only is the staged buffer
-//! itself.
+//! itself. Each device stages its own view, so with more than one GPU a
+//! source block feeding two other devices is downloaded once for each.
 //!
 //! Each device's prepared replay state is the CUDA executor's entry for the
 //! cached restriction, kept by the device's engine: a warm call uploads only
