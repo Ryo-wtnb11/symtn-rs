@@ -120,7 +120,22 @@ part, and allocates its output inside its own kernel, as the CUDA one does,
 rather than at admission; it has no destination a refusal must leave
 intact). `materialize` of a lazy adjoint keeps block `c` where the parent's
 block `c` lives: the output residency is the parent's, mapped by coupled
-sector. A family body runs on one part
+sector. The factorizations with a device route exist too
+(`qr_compact`; `svd_compact` and `eigh_full` are `UnsupportedOnDevice` until their part bodies land), each part factoring its own coupled sectors on its own
+device through the one Host and the one CUDA body, run on that part's
+compact factor plan (`CompactFactorPlan::restrict`: its source regions and
+each route's factor regions rebased to the part offsets, its factor lengths
+the part's), so the small-block kernel routing of a device part sees only
+that part's blocks. Each factor's block `c` lives where the input's block
+`c` does (the input residency mapped by coupled sector, rebuilt per call in
+O(#regions)), and nothing moves between devices. Admission is the device
+admission, for every part before any works (also the plan in the rule's
+fusion mode and aligned routes for a checked Generic rule, as on CUDA); a
+device part allocates its factors in its body, after its finite-input scan,
+as the CUDA body does. A part's fault ranks by phase (the finite-input scan before the solves) and
+then by the part's first block. They factor the current split only: moved
+leg roles need a permute, which `Mixed` does not have yet
+(`UnsupportedOnDevice`). A family body runs on one part
 through that part's `RegionSubset` (`PartRegions`: the regions it holds and
 their offsets in the compacted buffer); a single-device payload passes the
 zero-sized `AllRegions`, so its body is the code it was. An

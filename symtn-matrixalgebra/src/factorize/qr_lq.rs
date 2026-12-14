@@ -1014,32 +1014,53 @@ where
     debug_assert_eq!(plan.source_layout, input.space().validated_layout());
     let left_space = input.space().rebind_validated(&plan.left_layout)?;
     let right_space = input.space().rebind_validated(&plan.right_layout)?;
-    let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len()?);
-    let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len()?);
+    let (left_data, right_data) = qr_compact_regions(engine, dense, input.data(), plan)?;
+    let left = BoundDynFactor::from_bound(left_space, left_data, space.nout(), 1)?;
+    let right = BoundDynFactor::from_bound(right_space, right_data, 1, space.nin())?;
+    Ok((left, right))
+}
 
-    let routes = plan
-        .routes
-        .iter()
-        .filter(|route| route.rank != 0)
-        .collect::<Vec<_>>();
+/// The compute step of compact QR on direct regions: every nonzero-rank
+/// route of `plan` from `data`, in one batched dense call, into fresh `q`
+/// and `r` buffers of [`CompactFactorPlan::left_len`] and
+/// [`CompactFactorPlan::right_len`], each factor written at its region.
+///
+/// The one Host body of a whole payload (the plan itself) and of a part of a
+/// mixed-residency payload ([`CompactFactorPlan::restrict`]); publishing the
+/// buffers on their spaces is the caller's.
+pub fn qr_compact_regions<E, D>(
+    engine: &mut dyn Engine,
+    dense: &mut E,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> Result<(Vec<D>, Vec<D>), OperationError>
+where
+    E: DenseExecutor + ?Sized,
+    D: FactorScalar,
+{
+    let mut left_data = zeroed_payload::<D>(plan.left_len()?);
+    let mut right_data = zeroed_payload::<D>(plan.right_len()?);
+    let routes = plan.executed_routes().collect::<Vec<_>>();
     let blocks = routes
         .iter()
-        .map(|route| {
+        .map(|(route, _, _)| {
             let source = &plan.source_regions[route.source_region];
-            (&input.data()[source.range()], source.rows(), source.cols())
+            let block = data
+                .get(source.range())
+                .ok_or(OperationError::ElementCountMismatch {
+                    expected: source.range().end,
+                    actual: data.len(),
+                })?;
+            Ok((block, source.rows(), source.cols()))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, OperationError>>()?;
     let left_ranges = routes
         .iter()
-        .map(|route| {
-            plan.left_regions[route.left_region.expect("nonzero route has left region")].range()
-        })
+        .map(|&(_, left, _)| plan.left_regions[left].range())
         .collect::<Vec<_>>();
     let right_ranges = routes
         .iter()
-        .map(|route| {
-            plan.right_regions[route.right_region.expect("nonzero route has right region")].range()
-        })
+        .map(|&(_, _, right)| plan.right_regions[right].range())
         .collect::<Vec<_>>();
     compact_qr_into_batch(
         engine,
@@ -1048,10 +1069,7 @@ where
         split_ranges(&mut left_data, &left_ranges)?,
         split_ranges(&mut right_data, &right_ranges)?,
     )?;
-
-    let left = BoundDynFactor::from_bound(left_space, left_data, space.nout(), 1)?;
-    let right = BoundDynFactor::from_bound(right_space, right_data, 1, space.nin())?;
-    Ok((left, right))
+    Ok((left_data, right_data))
 }
 
 #[cfg(test)]

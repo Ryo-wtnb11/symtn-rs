@@ -418,3 +418,151 @@ fn materialize_of_a_host_part_equals_the_host_materialize() {
         assert_eq!(bits(&materialized.place(cpu).unwrap()), bits(&expected));
     }
 }
+
+/// One Host factorization body on the regions of `plan` in `data`: its
+/// factor buffers in plan order (left, then right).
+type FactorBody<D> = fn(&mut CpuEngine, &Runtime, &[D], &CompactFactorPlan) -> Vec<Vec<D>>;
+
+fn qr_body<D: FactorizationScalar>(
+    cpu: &mut CpuEngine,
+    runtime: &Runtime,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> Vec<Vec<D>> {
+    use symtn_matrixalgebra::seam::ExecutorLease;
+    let (q, r) = super::super::factorize::RuntimeDense(runtime)
+        .run(|dense| symtn_matrixalgebra::seam::qr_compact_regions(cpu, dense, data, plan))
+        .unwrap();
+    vec![q, r]
+}
+
+/// A factorization's Host body on two compacted parts (alternating input
+/// blocks), each on its part of the plan with its factors on the sector map,
+/// reassembled, equals the body on the whole payload, bit for bit.
+fn factor_body_reassembles<D>(body: FactorBody<D>)
+where
+    D: CudaPayload + FactorizationScalar + Bits,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let tensor = fermionic::<D>(cpu);
+    let space = tensor.logical_space();
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
+        <FermionicRule as TypedSectorAdmission>::Mode,
+        FermionicRule,
+    >(space)
+    .unwrap();
+    let regions = plan.source_regions();
+    assert!(regions.len() >= 3);
+    let data = tensor.dense_data().unwrap();
+    let whole = body(cpu, &runtime, data, &plan);
+
+    let devices: Vec<Device> = (0..regions.len())
+        .map(|index| [Device::Host, Device::Cuda(0)][index % 2])
+        .collect();
+    let space = space.space();
+    let from = Residency::new(
+        Arc::clone(space.structure()),
+        space.nout(),
+        regions,
+        &devices,
+    );
+    let factor = |layout: BoundDynamicFusionMapSpace<FermionicRule>,
+                  factor_regions: &[CoupledSectorRegion]| {
+        let layout = layout.space();
+        from.by_sector(
+            regions,
+            Arc::clone(layout.structure()),
+            layout.nout(),
+            factor_regions,
+        )
+        .unwrap()
+    };
+    let left = factor(
+        plan.left_space(tensor.logical_space()).unwrap(),
+        plan.left_regions(),
+    );
+    let right = factor(
+        plan.right_space(tensor.logical_space()).unwrap(),
+        plan.right_regions(),
+    );
+    let outputs: [(&Residency, &[CoupledSectorRegion]); 2] =
+        [(&left, plan.left_regions()), (&right, plan.right_regions())];
+    let mut reassembled: Vec<Vec<D>> = whole.iter().map(|w| vec![D::zero(); w.len()]).collect();
+    for device in [Device::Host, Device::Cuda(0)] {
+        let part = super::factor::part_plan(&plan, device, &from, outputs).unwrap();
+        let compacted: Vec<D> = regions
+            .iter()
+            .zip(&devices)
+            .filter(|(_, d)| **d == device)
+            .flat_map(|(region, _)| data[region.range()].iter().copied())
+            .collect();
+        let factors = body(cpu, &runtime, &compacted, &part);
+        for ((output, (residency, factor_regions)), whole) in
+            factors.iter().zip(outputs).zip(&mut reassembled)
+        {
+            assert_eq!(output.len(), residency.part_len(device));
+            for (index, region) in factor_regions.iter().enumerate() {
+                if let Some(start) = residency.starts(device)[index] {
+                    whole[region.range()]
+                        .copy_from_slice(&output[start..start + region.range().len()]);
+                }
+            }
+        }
+    }
+    let bits = |v: &[D]| v.iter().map(Bits::bits).collect::<Vec<_>>();
+    for (reassembled, whole) in reassembled.iter().zip(&whole) {
+        assert_eq!(bits(reassembled), bits(whole));
+    }
+}
+
+#[test]
+fn the_qr_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    factor_body_reassembles::<f64>(qr_body);
+    factor_body_reassembles::<num_complex::Complex64>(qr_body);
+}
+
+/// A factorization of an all-Host Mixed payload equals the Host
+/// factorization bit for bit, and each factor's block `c` lives with the
+/// input's block `c`.
+#[test]
+fn qr_of_a_host_part_equals_the_host_qr() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fermionic::<f64>(cpu);
+    let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
+    for (factor, expected) in [(q, expected.q), (r, expected.r)] {
+        assert!(factor.residency().devices().all(|d| d == Device::Host));
+        let back = factor.place(cpu).unwrap();
+        assert_eq!(
+            back.logical_space().space(),
+            expected.logical_space().space()
+        );
+        let bits = |t: &TensorMap<_, f64>| {
+            t.dense_data()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&back), bits(&expected));
+    }
+}
+
+/// A moved leg-role split needs a permute, which Mixed does not have.
+#[test]
+fn a_mixed_factorization_on_moved_leg_roles_is_refused() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let mixed = fermionic::<f64>(cpu)
+        .place(&mut hx.by(|_| Device::Host))
+        .unwrap();
+    assert!(matches!(
+        mixed.qr_compact(&mut hx, &[0], &[1, 2]),
+        Err(Error::UnsupportedOnDevice(_))
+    ));
+}

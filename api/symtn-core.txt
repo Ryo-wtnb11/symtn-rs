@@ -703,6 +703,7 @@ pub fn symtn_core::CoupledSectorRegion::has_aligned_diagonal(&self) -> bool
 pub fn symtn_core::CoupledSectorRegion::range(&self) -> core::ops::range::Range<usize>
 pub fn symtn_core::CoupledSectorRegion::row_trees(&self) -> &[symtn_core::CoupledTreeExtent]
 pub fn symtn_core::CoupledSectorRegion::rows(&self) -> usize
+pub fn symtn_core::CoupledSectorRegion::with_start(&self, usize) -> Self
 impl core::clone::Clone for symtn_core::CoupledSectorRegion
 pub fn symtn_core::CoupledSectorRegion::clone(&self) -> symtn_core::CoupledSectorRegion
 impl core::cmp::Eq for symtn_core::CoupledSectorRegion

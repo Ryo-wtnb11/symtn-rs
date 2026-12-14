@@ -11,8 +11,9 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`), `twist` and `materialize` exist, each body running on
-//! a part through its [`symtn_core::PartRegions`]; any other operation has
+//! `inner`, `norm`), `twist`, `materialize` and `qr_compact` (on the
+//! current split) exist, each body running on a part through its
+//! [`symtn_core::PartRegions`]; any other operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
@@ -25,6 +26,7 @@ use super::storage::sealed;
 use super::*;
 
 mod elementwise;
+mod factor;
 mod materialize;
 mod orchestrate;
 mod twist;
@@ -204,6 +206,29 @@ impl Residency {
         }
     }
 
+    /// The residency of another layout over the same coupled sectors (a
+    /// factor's, an adjoint's) whose block `c` lives where this one's block
+    /// `c` does: `regions` are that layout's, `from` this one's. Rebuilt per
+    /// call in O(#regions).
+    fn by_sector(
+        &self,
+        from: &[CoupledSectorRegion],
+        structure: Arc<BlockStructure>,
+        nout: usize,
+        regions: &[CoupledSectorRegion],
+    ) -> Result<Self, Error> {
+        let devices = regions
+            .iter()
+            .map(|region| {
+                let index = from
+                    .binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled)
+                    .map_err(|_| internal_layout_error("a mapped block has a source sector"))?;
+                Ok(self.region[index].0)
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        Ok(Self::new(structure, nout, regions, &devices))
+    }
+
     /// The device of every block, in block order.
     pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
         self.region.iter().map(|&(device, _)| device)
@@ -243,7 +268,8 @@ impl Eq for Residency {}
 /// device's blocks into one buffer on that device. Built only by placing
 /// for [`HeteroEngine::by`].
 ///
-/// The elementwise family, `twist` and `materialize` run on it; an
+/// The elementwise family, `twist`, `materialize` and the factorizations
+/// with a device route run on it; an
 /// operation outside them does not compile:
 ///
 /// ```
@@ -257,6 +283,7 @@ impl Eq for Residency {}
 ///     let _ = t.inner(hx, t);
 ///     let _ = t.norm(hx, 2.0);
 ///     let _ = t.materialize(hx);
+///     let _ = t.qr_compact(hx, &[0], &[1]);
 /// }
 /// ```
 ///

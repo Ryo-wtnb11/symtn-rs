@@ -3,7 +3,7 @@ use super::*;
 
 /// A factor-plan failure of the rule's fusion mode, as the facade reports it
 /// on the Host.
-fn plan_error<R>(
+pub(super) fn plan_error<R>(
     error: <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::Error,
 ) -> FacadeError<R>
 where
@@ -26,7 +26,7 @@ where
 /// is classified as the Host classifies the same failure, so both placements
 /// report one variant. Engine and placement refusals are device-only and never
 /// pass through here; they stay facade errors, as for every device operation.
-fn device_error<R>(error: Error) -> FacadeError<R>
+pub(super) fn device_error<R>(error: Error) -> FacadeError<R>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
@@ -766,9 +766,6 @@ where
         left_space: BoundDynamicFusionMapSpace<R>,
         right_space: BoundDynamicFusionMapSpace<R>,
     ) -> Result<Qr<Self>, Error> {
-        let left_len = left_space.space().required_len()?;
-        let right_len = right_space.space().required_len()?;
-
         let (left_data, right_data) = {
             let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
@@ -777,44 +774,7 @@ where
                 &source.0,
                 symtn_matrixalgebra::seam::FactorFamily::Qr,
             )?;
-            let mut left_data = CudaStorage::zeros(cuda, left_len)?;
-            #[cfg(test)]
-            probe::hit(probe::Event::CudaQrZeroOutput);
-            let mut right_data = CudaStorage::zeros(cuda, right_len)?;
-            #[cfg(test)]
-            probe::hit(probe::Event::CudaQrZeroOutput);
-            let routes: Vec<_> = executed_routes(plan).collect();
-            for &(route, _, _) in &routes {
-                require_aligned_route(plan, route)?;
-            }
-            // The small blocks in one launch first, then every other block
-            // by its own cuSOLVER QR.
-            let kernel = small_qr_routes::<D>(
-                cuda,
-                plan,
-                &routes,
-                &source.0,
-                &mut left_data,
-                &mut right_data,
-            )?;
-            for (&(route, left, right), _) in
-                routes.iter().zip(&kernel).filter(|(_, kernel)| !**kernel)
-            {
-                let source_region = &plan.source_regions()[route.source_region()];
-                let left_region = &plan.left_regions()[left];
-                let right_region = &plan.right_regions()[right];
-                let (raw_left, raw_right) = cuda_qr_region::<D>(
-                    cuda,
-                    &source.0,
-                    source_region.range().start,
-                    source_region.rows(),
-                    source_region.cols(),
-                )?;
-                let scratch = TypedCudaQrScratch::new(raw_left, raw_right);
-                copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
-                copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;
-            }
-            (left_data, right_data)
+            cuda_qr_compact_regions(cuda, source, plan)?
         };
 
         Ok(Qr {
@@ -830,12 +790,76 @@ where
     }
 }
 
+/// The device compute step of compact QR, after the finite-input check:
+/// every nonzero-rank route of `plan` from `source` into fresh zeroed `q`
+/// and `r` buffers of the plan's factor lengths, the small blocks in one
+/// kernel launch first and every other block by its own cuSOLVER QR.
+///
+/// The one device body of a whole payload (the plan itself) and of a part
+/// of a mixed-residency payload ([`CompactFactorPlan::restrict`]); the
+/// small-factor rule then sees only that part's blocks.
+pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
+    cuda: &mut CudaDenseContext,
+    source: &CudaStorage<D>,
+    plan: &CompactFactorPlan,
+) -> Result<(CudaStorage<D>, CudaStorage<D>), Error> {
+    let mut left_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
+    #[cfg(test)]
+    probe::hit(probe::Event::CudaQrZeroOutput);
+    let mut right_data = CudaStorage::zeros(cuda, plan.right_len()?)?;
+    #[cfg(test)]
+    probe::hit(probe::Event::CudaQrZeroOutput);
+    let routes: Vec<_> = executed_routes(plan).collect();
+    for &(route, _, _) in &routes {
+        require_aligned_route(plan, route)?;
+    }
+    let kernel = small_qr_routes::<D>(
+        cuda,
+        plan,
+        &routes,
+        &source.0,
+        &mut left_data,
+        &mut right_data,
+    )?;
+    for (&(route, left, right), _) in routes.iter().zip(&kernel).filter(|(_, kernel)| !**kernel) {
+        let source_region = &plan.source_regions()[route.source_region()];
+        let left_region = &plan.left_regions()[left];
+        let right_region = &plan.right_regions()[right];
+        let (raw_left, raw_right) = cuda_qr_region::<D>(
+            cuda,
+            &source.0,
+            source_region.range().start,
+            source_region.rows(),
+            source_region.cols(),
+        )?;
+        let scratch = TypedCudaQrScratch::new(raw_left, raw_right);
+        copy_whole_factor(cuda, &mut left_data, left_region, &scratch.left)?;
+        copy_whole_factor(cuda, &mut right_data, right_region, &scratch.right)?;
+    }
+    Ok((left_data, right_data))
+}
+
 impl<R, D> FactorExec<R, D> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + CudaAdmission<R>,
     D: CudaFactorizationPayload,
 {
+    fn with_factor_view<T>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
+    ) -> Result<T, FacadeError<R>>
+    where
+        D: TensorScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>,
+    {
+        t.with_leg_roles(engines, rows, cols, op)
+    }
+
     fn qr_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,

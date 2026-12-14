@@ -285,7 +285,7 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::qr_compact(engines, EXEC, t)
         })
     }
@@ -417,7 +417,7 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::svd_compact(engines, EXEC, t)
         })
     }
@@ -559,7 +559,7 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::eigh_full(engines, EXEC, t, hermitian_tol)
         })
     }

@@ -92,6 +92,7 @@ use publish_checked::*;
 pub(crate) use publish_mf::*;
 #[cfg(not(test))]
 use publish_mf::*;
+pub use qr_lq::qr_compact_regions;
 pub(crate) use qr_lq::*;
 pub use source::{factor, ExecutorLease, FactorOp, FactorOutput, FactorSource};
 use source::{factor_from_source, no_adjoint};
@@ -181,8 +182,9 @@ pub(crate) use polar::{
     left_polar, left_polar_dyn, left_polar_dyn_checked_generic, right_polar, right_polar_dyn,
     right_polar_dyn_checked_generic,
 };
+pub use scalar::require_finite_factor_input;
 pub use scalar::{nonfinite_factor_input, FactorFamily};
-pub(crate) use scalar::{require_finite_factor_input, DenseIo, DENSE_IO};
+pub(crate) use scalar::{DenseIo, DENSE_IO};
 pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
 pub use svd::{
     axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data,
