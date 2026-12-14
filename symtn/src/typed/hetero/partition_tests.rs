@@ -25,20 +25,28 @@ const GROUPS: [Device; 2] = [Device::Host, SECOND];
 
 type FermionicRule = symtn_sectors::ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
-/// A payload scalar as `(re, im)`.
+/// A payload scalar as `(re, im)`, and the NaN every output buffer starts
+/// as, so an element no replay writes cannot pass as a written zero.
 trait Parts: Copy {
     fn parts(self) -> (f64, f64);
+    fn nan() -> Self;
 }
 
 impl Parts for f64 {
     fn parts(self) -> (f64, f64) {
         (self, 0.0)
     }
+    fn nan() -> Self {
+        f64::NAN
+    }
 }
 
 impl Parts for Complex64 {
     fn parts(self) -> (f64, f64) {
         (self.re, self.im)
+    }
+    fn nan() -> Self {
+        Complex64::new(f64::NAN, f64::NAN)
     }
 }
 
@@ -180,11 +188,11 @@ where
 /// The unpartitioned Host replay.
 fn whole<D>(case: &Case<D>, alpha: D, theta: &[(usize, f64)]) -> Vec<D>
 where
-    D: TensorScalar + ScalarOps + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + ScalarOps + Parts + symtn_tensors::DenseRecouplingScalar,
     D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
 {
     let len = case.transform.dst_structure().required_len().unwrap();
-    let mut out = vec![D::zero(); len];
+    let mut out = vec![D::nan(); len];
     replay(
         &mut CpuEngine::serial(),
         &case.transform,
@@ -215,7 +223,7 @@ fn partitioned<D>(
     theta: &[(usize, f64)],
 ) -> (Vec<D>, Vec<Arc<TreeTransformSubset<f64>>>)
 where
-    D: TensorScalar + ScalarOps + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + ScalarOps + Parts + symtn_tensors::DenseRecouplingScalar,
     D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
 {
     let dst_regions = regions(case.transform.dst_structure(), case.dst_nout);
@@ -258,7 +266,7 @@ where
         let source = match subset.source() {
             SubsetSource::Part => std::borrow::Cow::Borrowed(&src_parts[slot][..]),
             SubsetSource::View { regions, len } => {
-                let mut view = vec![D::zero(); *len];
+                let mut view = vec![D::nan(); *len];
                 for &(region, offset) in regions.iter() {
                     let owner = group(region);
                     let (owner_starts, _) = starts(&src_regions, &src_devices, GROUPS[owner]);
@@ -293,7 +301,7 @@ where
         },
         inputs,
         |_, group: Group<'_, D>, engine| {
-            let mut out = vec![D::zero(); group.len];
+            let mut out = vec![D::nan(); group.len];
             replay(
                 engine,
                 group.subset.transform(),
@@ -307,7 +315,7 @@ where
         },
     )
     .unwrap();
-    let mut out = vec![D::zero(); case.transform.dst_structure().required_len().unwrap()];
+    let mut out = vec![D::nan(); case.transform.dst_structure().required_len().unwrap()];
     for (device, part) in parts {
         let (part_starts, _) = starts(&dst_regions, &dst_devices, device);
         for (region, start) in dst_regions.iter().zip(part_starts) {
@@ -621,4 +629,79 @@ fn theta_list(structure: &BlockStructure) -> Vec<(usize, f64)> {
         .enumerate()
         .map(|(k, offset)| (offset, -(k as f64) - 1.0))
         .collect()
+}
+
+/// `2 · id` on the U(1) fixture's layout with no spec for its last
+/// non-empty block, which is therefore an inactive destination: replayed
+/// partitioned, every block equals twice its source and that block is
+/// zero (by hand), though every output buffer starts as NaN.
+#[test]
+fn inactive_destination_zeroed() {
+    let (tensor, _) = u1::<f64>();
+    let space = tensor.logical_space().space();
+    let structure = Arc::clone(space.structure());
+    let nonempty = |index: usize| {
+        let block = structure.block(index).unwrap();
+        (block.shape().iter().product::<usize>() > 0).then_some(block.offset())
+    };
+    let inactive = (0..structure.block_count())
+        .filter_map(|index| nonempty(index).map(|offset| (offset, index)))
+        .max()
+        .unwrap()
+        .1;
+    let specs: Vec<_> = (0..structure.block_count())
+        .filter(|&index| index != inactive)
+        .map(|index| symtn_operations::TreeTransformBlockSpec::single(index, index, 2.0))
+        .collect();
+    let transform = TreeTransformStructure::compile_indexed_shared_structures(
+        Arc::clone(&structure),
+        Arc::clone(&structure),
+        &specs,
+        false,
+    )
+    .unwrap();
+    let source = tensor.dense_data().unwrap().to_vec();
+    let mut expected: Vec<f64> = source.iter().map(|x| 2.0 * x).collect();
+    let block = structure.block(inactive).unwrap();
+    let mut index = vec![0usize; block.shape().len()];
+    loop {
+        let offset = block.offset()
+            + index
+                .iter()
+                .zip(block.strides())
+                .map(|(i, s)| i * s)
+                .sum::<usize>();
+        expected[offset] = 0.0;
+        let Some(axis) = (0..index.len()).find(|&axis| index[axis] + 1 < block.shape()[axis])
+        else {
+            break;
+        };
+        index[axis] += 1;
+        index[..axis].fill(0);
+    }
+    let case = Case {
+        transform,
+        src_nout: space.nout(),
+        dst_nout: space.nout(),
+        source,
+    };
+    let (parts, subsets) = partitioned(&case, Destination::Halves, 1.0, &[]);
+    // One restriction holds the inactive destination.
+    let inactive_entries = |subset: &TreeTransformSubset<f64>| {
+        let layouts = subset.transform().layout_diagnostics();
+        (0..layouts.len())
+            .filter(|&entry| {
+                layouts.entry(entry).unwrap().role
+                    == symtn_operations::TreeTransformLayoutRole::InactiveDestination
+            })
+            .count()
+    };
+    assert_eq!(
+        subsets
+            .iter()
+            .map(|subset| inactive_entries(subset))
+            .sum::<usize>(),
+        1
+    );
+    assert_close(&parts, &expected);
 }

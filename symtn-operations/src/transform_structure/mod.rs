@@ -68,6 +68,10 @@ pub struct TreeTransformStructure<T> {
     core: Arc<TreeTransformReplay<T>>,
     dst_structure: Arc<BlockStructure>,
     src_structure: Arc<BlockStructure>,
+    /// Whether the core was resident in the completed-transformer cache
+    /// when this handle was bound: data derived from the core is cached
+    /// only then, since a refused core gets a new identity on every call.
+    cached: bool,
 }
 
 /// The structure-free compiled payload of a [`TreeTransformStructure`]:
@@ -185,7 +189,31 @@ impl<T> TreeTransformStructure<T> {
             core,
             dst_structure,
             src_structure,
+            cached: false,
         }
+    }
+
+    /// [`Self::from_replay_core`] for a core resident in the
+    /// completed-transformer cache.
+    #[doc(hidden)]
+    #[inline]
+    pub fn from_cached_core(
+        core: Arc<TreeTransformReplay<T>>,
+        dst_structure: Arc<BlockStructure>,
+        src_structure: Arc<BlockStructure>,
+    ) -> Self {
+        Self {
+            cached: true,
+            ..Self::from_replay_core(core, dst_structure, src_structure)
+        }
+    }
+
+    /// Whether the core was resident in the completed-transformer cache
+    /// when this handle was bound.
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_cached(&self) -> bool {
+        self.cached
     }
 
     /// Destination structure this handle is bound to.

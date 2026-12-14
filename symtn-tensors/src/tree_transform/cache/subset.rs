@@ -23,7 +23,7 @@ use std::sync::Arc;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::TreeTransformSubset;
 
-use super::{completed_transformers, publishable, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
+use super::{completed_transformers, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
 use crate::{OperationError, TreeTransformStructure};
 
 /// One side of a tree transform over a mixed-residency payload: the split
@@ -156,8 +156,8 @@ fn part_starts(
 /// from the completed-transformer cache: a warm call is one lookup that
 /// allocates nothing.
 ///
-/// A miss restricts and publishes the result when both bound structures
-/// are canonical, charged as the subset's
+/// A miss restricts and publishes the result when the parent core is
+/// resident in the cache ([`TreeTransformStructure::is_cached`]), charged as the subset's
 /// [`TreeTransformSubset::charged_bytes`] plus its key; a build that
 /// straddles a cache reset, or one heavier than the cache admits, is
 /// returned unpublished.
@@ -204,10 +204,10 @@ where
         &src_starts,
         src_len,
     )?);
-    if !publishable([
-        transform.dst_structure().as_ref(),
-        transform.src_structure().as_ref(),
-    ]) {
+    // A refused or unpublished parent gets a new identity on every call, so
+    // a subset keyed on it could never be hit and would only evict live
+    // entries.
+    if !transform.is_cached() {
         return Ok(subset);
     }
     let key = SubsetKey {

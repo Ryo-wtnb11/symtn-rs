@@ -628,7 +628,7 @@ impl<T> CompletedTransformerEntry<T> {
         dst: &Arc<BlockStructure>,
         src: &Arc<BlockStructure>,
     ) -> TreeTransformStructure<T> {
-        TreeTransformStructure::from_replay_core(
+        TreeTransformStructure::from_cached_core(
             Arc::clone(&self.core),
             Arc::clone(dst),
             Arc::clone(src),
@@ -697,12 +697,13 @@ where
 }
 
 /// Offers `core` for `key`, built since `epoch`; returns the resident core
-/// (the earlier winner after a race) or `core` itself when it was refused.
+/// (the earlier winner after a race) and `true`, or `core` itself and
+/// `false` when it was refused.
 fn publish<T>(
     key: CompletedTransformerKey,
     core: Arc<TreeTransformReplay<T>>,
     epoch: usize,
-) -> Arc<TreeTransformReplay<T>>
+) -> (Arc<TreeTransformReplay<T>>, bool)
 where
     T: 'static + Send + Sync,
 {
@@ -726,12 +727,13 @@ where
         completed_transformers().publish(&TransformCacheKey::Transformer(key), entry, bytes, epoch);
 
     if !admitted {
-        return core;
+        return (core, false);
     }
-    resident
+    let core = resident
         .downcast::<CompletedTransformerEntry<T>>()
         .map(|entry| Arc::clone(&entry.core))
-        .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type"))
+        .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type"));
+    (core, true)
 }
 
 /// The completed transformer for `key`: a hit binds the cached core to
@@ -760,8 +762,13 @@ where
     if !may_publish {
         return Ok(built);
     }
-    let core = publish(key, Arc::clone(built.replay_core()), epoch);
-    Ok(TreeTransformStructure::from_replay_core(
+    let (core, resident) = publish(key, Arc::clone(built.replay_core()), epoch);
+    let bind = if resident {
+        TreeTransformStructure::from_cached_core
+    } else {
+        TreeTransformStructure::from_replay_core
+    };
+    Ok(bind(
         core,
         Arc::clone(built.dst_structure()),
         Arc::clone(built.src_structure()),
