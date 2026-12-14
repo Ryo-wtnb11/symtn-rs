@@ -5,6 +5,8 @@
 //!   bytes are those of the blocks that change device, and a block that
 //!   stays on its device is read in place, with no copy or allocation.
 //! - `axpby_into` keeps the destination's residency.
+//! - A lazy-adjoint operand is read through its parent's parts, its parent's
+//!   blocks staged by coupled sector.
 //! - A device part's counters reach the caller's thread from its scoped
 //!   thread exactly as they count when it runs on the calling thread.
 //! - A foreign part is refused before any transfer or write.
@@ -324,4 +326,87 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
     assert_eq!(stats.d2h_calls, 2);
     let want = y.inner(cpu, &x).unwrap();
     assert!((inner - want).abs() <= 1e-12 * want.abs().max(1.0));
+}
+
+/// One lazy-adjoint operand of `axpby` (either side) and of `axpby_into` on
+/// split payloads equals the Host operation. The lazy `y` (its parent on
+/// the even-on-device residency) is staged to `x`'s odd-on-device one: each
+/// warm call uploads the parent's odd blocks and downloads its even ones,
+/// and nothing else.
+#[test]
+#[ignore = "needs CUDA"]
+fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let mut hx = hetero();
+    let (x, y) = (fixture(cpu, &runtime, 10), fixture(cpu, &runtime, 11));
+    let (even_bytes, odd_bytes) = even_odd_bytes(&y);
+    let mx = x.place(&mut hx.by(odd_on_device)).unwrap();
+    let my = y.place(&mut hx.by(even_on_device)).unwrap();
+    let (lazy_x, lazy_mx) = (x.adjoint(cpu).unwrap(), mx.adjoint(&mut hx).unwrap());
+    let (lazy_y, lazy_my) = (y.adjoint(cpu).unwrap(), my.adjoint(&mut hx).unwrap());
+
+    mx.axpby(&mut hx, 2.0, &lazy_my, -1.5).unwrap();
+    reset_cuda_transfer_stats();
+    let sum = mx.axpby(&mut hx, 2.0, &lazy_my, -1.5).unwrap();
+    let stats = cuda_transfer_stats();
+    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, odd_bytes));
+    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, even_bytes));
+    assert_eq!(sum.residency(), mx.residency());
+    assert_close(
+        "axpby with a lazy y",
+        gathered(&sum).dense_data().unwrap(),
+        x.axpby(cpu, 2.0, &lazy_y, -1.5)
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+    );
+
+    // Block `c` of the result lives with block `c` of the lazy `x`'s parent.
+    let sum = lazy_mx.axpby(&mut hx, 2.0, &my, -1.5).unwrap();
+    assert!(sum.residency().devices().eq(mx.residency().devices()));
+    assert_close(
+        "axpby with a lazy x",
+        gathered(&sum).dense_data().unwrap(),
+        lazy_x
+            .axpby(cpu, 2.0, &y, -1.5)
+            .unwrap()
+            .materialize(cpu)
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+    );
+
+    // A residency without a Host part reads the lazy operand on the device
+    // alone.
+    let device_only = x.place(&mut hx.by(|_| Device::Cuda(0))).unwrap();
+    let lazy_device_only = device_only.adjoint(&mut hx).unwrap();
+    assert_close(
+        "axpby of a device-only payload and its lazy adjoint",
+        gathered(
+            &device_only
+                .axpby(&mut hx, 2.0, &lazy_device_only, -1.5)
+                .unwrap(),
+        )
+        .dense_data()
+        .unwrap(),
+        x.axpby(cpu, 2.0, &lazy_x, -1.5)
+            .unwrap()
+            .dense_data()
+            .unwrap(),
+    );
+
+    let mut destination = my.scale(&mut hx, 1.0).unwrap();
+    lazy_mx
+        .axpby_into(&mut hx, Dest::scaled(&mut destination, 2.0, 0.5))
+        .unwrap();
+    let mut expected = y.scale(cpu, 1.0).unwrap();
+    lazy_x
+        .axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
+        .unwrap();
+    assert_close(
+        "axpby_into with a lazy x",
+        gathered(&destination).dense_data().unwrap(),
+        expected.dense_data().unwrap(),
+    );
 }

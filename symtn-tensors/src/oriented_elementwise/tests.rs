@@ -227,10 +227,11 @@ fn checked_block_paths_make_one_layout_pass_and_one_walk_per_block() {
     take_owned_block_prefills();
     let output = oriented_fusion_add_owned(
         &destination,
+        symtn_core::AllRegions,
         FusionOperand::direct(&operand),
-        &data,
+        &[(&data[..], symtn_core::AllRegions)],
         FusionOperand::direct(&operand),
-        &data,
+        &[(&data[..], symtn_core::AllRegions)],
         2.0,
         0.5,
     )
@@ -304,10 +305,11 @@ fn oriented_add_and_inner_read_the_adjoint_parent_in_both_orders() {
     ] {
         let output = oriented_fusion_add_owned(
             logical.structure(),
+            symtn_core::AllRegions,
             lhs,
-            lhs_data,
+            &[(lhs_data, symtn_core::AllRegions)],
             rhs,
-            rhs_data,
+            &[(rhs_data, symtn_core::AllRegions)],
             lhs_factor,
             rhs_factor,
         )
@@ -361,10 +363,11 @@ fn oriented_add_and_inner_read_the_adjoint_parent_in_both_orders() {
     let inactive = vec![Complex64::new(f64::NAN, f64::NAN); parent.len()];
     let output = oriented_fusion_add_owned(
         logical.structure(),
+        symtn_core::AllRegions,
         direct_operand,
-        &direct,
+        &[(&direct[..], symtn_core::AllRegions)],
         adjoint_operand,
-        &inactive,
+        &[(&inactive[..], symtn_core::AllRegions)],
         Complex64::one(),
         Complex64::zero(),
     )
@@ -373,10 +376,14 @@ fn oriented_add_and_inner_read_the_adjoint_parent_in_both_orders() {
 
     let output = oriented_fusion_add_owned(
         logical.structure(),
+        symtn_core::AllRegions,
         direct_operand,
-        &vec![Complex64::new(f64::NAN, f64::NAN); direct.len()],
+        &[(
+            &vec![Complex64::new(f64::NAN, f64::NAN); direct.len()][..],
+            symtn_core::AllRegions,
+        )],
         adjoint_operand,
-        &parent,
+        &[(&parent[..], symtn_core::AllRegions)],
         Complex64::zero(),
         Complex64::one(),
     )
@@ -392,10 +399,14 @@ fn oriented_add_and_inner_read_the_adjoint_parent_in_both_orders() {
 
     let output = oriented_fusion_add_owned(
         logical.structure(),
+        symtn_core::AllRegions,
         direct_operand,
-        &vec![Complex64::new(f64::NAN, f64::NAN); direct.len()],
+        &[(
+            &vec![Complex64::new(f64::NAN, f64::NAN); direct.len()][..],
+            symtn_core::AllRegions,
+        )],
         adjoint_operand,
-        &inactive,
+        &[(&inactive[..], symtn_core::AllRegions)],
         Complex64::zero(),
         Complex64::zero(),
     )

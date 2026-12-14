@@ -340,6 +340,8 @@ pub(super) struct Read<'a, B: ?Sized> {
     pub(super) pieces: SmallVec<[&'a B; 2]>,
     /// Per piece: which buffer it is.
     pub(super) kinds: SmallVec<[Piece; 2]>,
+    /// Per piece, per stored block: its offset there.
+    pub(super) starts: SmallVec<[Box<[Option<usize>]>; 2]>,
     /// `(stored block, piece, offset in piece, offset in the part, len)`.
     pub(super) blocks: Vec<BlockRead>,
 }
@@ -425,6 +427,7 @@ fn read<'a, B: ?Sized>(
     Ok(Read {
         pieces,
         kinds,
+        starts,
         blocks,
     })
 }
@@ -548,6 +551,7 @@ mod tests {
         let read: Read<'_, [f64]> = Read {
             pieces: smallvec::smallvec![&data[..], &data[..]],
             kinds: smallvec::smallvec![Piece::Resident, Piece::Upload],
+            starts: SmallVec::new(),
             blocks: vec![
                 BlockRead {
                     block: 0,

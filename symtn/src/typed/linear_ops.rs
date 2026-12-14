@@ -415,10 +415,11 @@ fn lazy_plus_spectrum<R, D: TensorScalar>(
     let (operand, dense) = lazy.fusion_operand_and_data();
     let mut data = symtn_tensors::oriented_fusion_add_owned(
         lazy.logical_space().space().structure(),
+        symtn_core::AllRegions,
         operand,
-        &dense,
+        &[(&dense[..], symtn_core::AllRegions)],
         operand,
-        &dense,
+        &[(&dense[..], symtn_core::AllRegions)],
         factor,
         D::from_real(0.0),
     )?;
@@ -516,10 +517,11 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
             let (rhs, rhs_data) = y.fusion_operand_and_data();
             return Ok(x.with_data(symtn_tensors::oriented_fusion_add_owned(
                 x.logical_space().space().structure(),
+                symtn_core::AllRegions,
                 lhs,
-                &lhs_data,
+                &[(&lhs_data[..], symtn_core::AllRegions)],
                 rhs,
-                &rhs_data,
+                &[(&rhs_data[..], symtn_core::AllRegions)],
                 alpha,
                 beta,
             )?));
@@ -589,9 +591,10 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Vec<D> {
                     symtn_tensors::oriented_fusion_axpby_into(
                         exec,
                         x.logical_space().space().structure(),
+                        symtn_core::AllRegions,
                         destination_data,
                         operand,
-                        &source,
+                        &[(&source[..], symtn_core::AllRegions)],
                         alpha,
                         beta,
                     )

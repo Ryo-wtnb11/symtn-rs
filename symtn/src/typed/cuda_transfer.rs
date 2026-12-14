@@ -403,7 +403,12 @@ where
             ));
         }
     }
-    if covered != required_len {
+    // Every held block is written once, so the blocks must tile exactly the
+    // held regions: all of `required_len` for a whole payload or a part, a
+    // part's subset of its regions (with gaps) when the read is split
+    // across buffers.
+    // The element table fills a whole output buffer, so it takes no gaps.
+    if covered != adjoint.held_len(canonical_len) || (table && covered != required_len) {
         return Err(internal_layout_error(
             "adjoint blocks do not tile the payload",
         ));

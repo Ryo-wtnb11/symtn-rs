@@ -205,10 +205,10 @@ fn kernels_a_mixed_payload_lacks_are_refused() {
     let mut hx = hx();
     let x = fixture(cpu);
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
-    // One lazy-adjoint operand reaches the kernel; its blocks span parts.
+    // As on CUDA, `inner` has no lazy-adjoint kernel.
     let square = mx.adjoint(&mut hx).unwrap();
     assert!(matches!(
-        mx.axpby(&mut hx, 1.0, &square, 1.0),
+        mx.inner(&mut hx, &square),
         Err(Error::UnsupportedOnDevice(_))
     ));
     // Only `p = 2` exists, as on CUDA.
@@ -249,6 +249,7 @@ fn a_host_part_reading_staged_blocks_equals_reading_its_operand_whole() {
     let read = Read {
         pieces: smallvec::smallvec![resident.as_slice(), staged.as_slice()],
         kinds: smallvec::smallvec![Piece::Resident, Piece::Download(0)],
+        starts: SmallVec::new(),
         blocks: vec![
             block(0, 0, 0),
             block(1, 1, 0),
@@ -388,6 +389,7 @@ fn inner_partials_summed_in_block_order_equal_the_serial_host_reduction() {
         let read = Read {
             pieces: smallvec::smallvec![rhs.as_slice()],
             kinds: smallvec::smallvec![Piece::Resident],
+            starts: SmallVec::new(),
             blocks,
         };
         values.extend(elementwise::host_block_inners(cpu, &lhs, &read, &weights).unwrap());
@@ -789,6 +791,227 @@ fn the_svd_body_on_two_part_subsets_reassembles_the_whole_payload() {
     let cpu = &mut CpuEngine::serial();
     factor_body_reassembles(&fermionic::<f64>(cpu), svd_body);
     factor_body_reassembles(&fermionic::<num_complex::Complex64>(cpu), svd_body);
+}
+
+/// A fermionic endomorphism `V ⊗ W ← V ⊗ W`, so it and its adjoint share a
+/// space.
+fn fermionic_square<D>(
+    engine: &mut CpuEngine,
+    runtime: &Runtime,
+    seed: u64,
+) -> TensorMap<FermionicRule, D>
+where
+    D: TensorScalar,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
+    let rule = Arc::new(
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+            FermionParityFusionRule::new(),
+            U1FusionRule,
+        )
+        .unwrap(),
+    );
+    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+    let v =
+        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    TensorMap::rand_with_seed(engine, runtime, [&v, &w], [&v, &w], seed).unwrap()
+}
+
+/// One lazy-adjoint operand of `axpby` (either side) and of `axpby_into`
+/// on an all-Host Mixed payload equals the Host operation bit for bit, real
+/// and complex.
+#[test]
+fn a_lazy_adjoint_operand_on_a_host_part_equals_the_host_operation() {
+    lazy_operand_matches_host::<f64>();
+    lazy_operand_matches_host::<num_complex::Complex64>();
+}
+
+fn lazy_operand_matches_host<D>()
+where
+    D: CudaPayload + TensorScalar + Bits,
+    <FermionicRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<FermionicRule, D>
+        + TypedAdjointSpace<FermionicRule>
+        + crate::typed::cuda_storage::CudaAdmission<FermionicRule>,
+{
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let mut hx = hx();
+    let (a, b) = (
+        fermionic_square::<D>(cpu, &runtime, 21),
+        fermionic_square::<D>(cpu, &runtime, 22),
+    );
+    let (ma, mb) = (
+        a.place(&mut hx.by(|_| Device::Host)).unwrap(),
+        b.place(&mut hx.by(|_| Device::Host)).unwrap(),
+    );
+    let (alpha, beta) = (D::from_real(2.0), D::from_real(-0.75));
+    let bits = |t: &TensorMap<FermionicRule, D>| {
+        t.materialize(&mut CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
+            .iter()
+            .map(Bits::bits)
+            .collect::<Vec<_>>()
+    };
+    let back =
+        |t: TensorMap<FermionicRule, D, Mixed<D>>| t.place(&mut CpuEngine::serial()).unwrap();
+
+    let (lazy_b, lazy_mb) = (b.adjoint(cpu).unwrap(), mb.adjoint(&mut hx).unwrap());
+    let expected = a.axpby(cpu, alpha, &lazy_b, beta).unwrap();
+    let sum = ma.axpby(&mut hx, alpha, &lazy_mb, beta).unwrap();
+    assert_eq!(sum.residency(), ma.residency());
+    assert_eq!(bits(&back(sum)), bits(&expected));
+
+    let (lazy_a, lazy_ma) = (a.adjoint(cpu).unwrap(), ma.adjoint(&mut hx).unwrap());
+    let expected = lazy_a.axpby(cpu, alpha, &b, beta).unwrap();
+    let sum = lazy_ma.axpby(&mut hx, alpha, &mb, beta).unwrap();
+    assert_eq!(bits(&back(sum)), bits(&expected));
+
+    let mut expected = b.scale(cpu, D::from_real(1.0)).unwrap();
+    lazy_a
+        .axpby_into(cpu, Dest::scaled(&mut expected, alpha, beta))
+        .unwrap();
+    let mut destination = mb.scale(&mut hx, D::from_real(1.0)).unwrap();
+    lazy_ma
+        .axpby_into(&mut hx, Dest::scaled(&mut destination, alpha, beta))
+        .unwrap();
+    assert_eq!(bits(&back(destination)), bits(&expected));
+}
+
+/// The oriented Host kernels on two parts (alternating blocks), each
+/// reading the lazy adjoint's parent blocks from two buffers (the even
+/// parent blocks in one, the odd in another), reassembled, equal the
+/// kernels on the whole payload bit for bit.
+#[test]
+fn the_oriented_kernels_on_part_pieces_reassemble_the_whole_payload() {
+    use symtn_core::{AllRegions, PartRegions};
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let (a, b) = (
+        fermionic_square::<num_complex::Complex64>(cpu, &runtime, 23),
+        fermionic_square::<num_complex::Complex64>(cpu, &runtime, 24),
+    );
+    let lazy = b.adjoint(cpu).unwrap();
+    let TypedTensorRepr::Adjoint(view) = &lazy.repr else {
+        unreachable!()
+    };
+    let logical = a.logical_space().space();
+    let parent = view.adjoint.parent().space();
+    let logical_regions = sector_regions(logical.structure(), logical.nout()).unwrap();
+    let parent_regions = sector_regions(parent.structure(), parent.nout()).unwrap();
+    assert!(logical_regions.len() >= 3);
+    let (x, y) = (a.dense_data().unwrap(), view.parent_data());
+    let (alpha, beta) = (
+        num_complex::Complex64::new(2.0, 0.5),
+        num_complex::Complex64::new(-0.75, 1.0),
+    );
+    let direct = symtn_tensors::FusionOperand::direct(logical);
+    let adjoint = view.adjoint.operand();
+    let whole = symtn_tensors::oriented_fusion_add_owned(
+        logical.structure(),
+        AllRegions,
+        direct,
+        &[(x, AllRegions)],
+        adjoint,
+        &[(y, AllRegions)],
+        alpha,
+        beta,
+    )
+    .unwrap();
+    let mut whole_into = x.to_vec();
+    symtn_tensors::oriented_fusion_axpby_into(
+        symtn_operations::host_pool::Exec::serial(),
+        logical.structure(),
+        AllRegions,
+        &mut whole_into,
+        adjoint,
+        &[(y, AllRegions)],
+        alpha,
+        beta,
+    )
+    .unwrap();
+
+    // Compacts the regions `keep` selects of `data`.
+    let compact = |regions: &[CoupledSectorRegion],
+                   data: &[num_complex::Complex64],
+                   keep: &dyn Fn(usize) -> bool| {
+        let mut starts = vec![None; regions.len()];
+        let mut buffer = Vec::new();
+        for (index, region) in regions.iter().enumerate().filter(|(i, _)| keep(*i)) {
+            starts[index] = Some(buffer.len());
+            buffer.extend_from_slice(&data[region.range()]);
+        }
+        (starts, buffer)
+    };
+    let (mut sum, mut into) = (
+        vec![num_complex::Complex64::new(0.0, 0.0); whole.len()],
+        vec![num_complex::Complex64::new(0.0, 0.0); whole.len()],
+    );
+    for part in 0..2 {
+        let held = |index: usize| index % 2 == part;
+        let (out_starts, x_part) = compact(&logical_regions, x, &held);
+        let out = PartRegions::new(&logical_regions, &out_starts, x_part.len()).unwrap();
+        // The parent blocks of this part, split by parity of their own
+        // index into two buffers; each buffer holds only this part's ones.
+        let sector_held = |index: usize| {
+            let coupled = parent_regions[index].coupled();
+            let logical = logical_regions
+                .binary_search_by_key(&coupled, CoupledSectorRegion::coupled)
+                .unwrap();
+            held(logical)
+        };
+        let pieces: Vec<_> = (0..2)
+            .map(|parity| compact(&parent_regions, y, &|i| sector_held(i) && i % 2 == parity))
+            .collect();
+        let y_pieces: Vec<_> = pieces
+            .iter()
+            .map(|(starts, buffer)| {
+                (
+                    buffer.as_slice(),
+                    PartRegions::new(&parent_regions, starts, buffer.len()).unwrap(),
+                )
+            })
+            .collect();
+        let x_pieces = [(x_part.as_slice(), out)];
+        let part_sum = symtn_tensors::oriented_fusion_add_owned(
+            logical.structure(),
+            out,
+            direct,
+            &x_pieces,
+            adjoint,
+            &y_pieces,
+            alpha,
+            beta,
+        )
+        .unwrap();
+        let mut part_into = x_part.clone();
+        symtn_tensors::oriented_fusion_axpby_into(
+            symtn_operations::host_pool::Exec::serial(),
+            logical.structure(),
+            out,
+            &mut part_into,
+            adjoint,
+            &y_pieces,
+            alpha,
+            beta,
+        )
+        .unwrap();
+        for (index, region) in logical_regions.iter().enumerate() {
+            if let Some(start) = out_starts[index] {
+                let n = region.range().len();
+                sum[region.range()].copy_from_slice(&part_sum[start..start + n]);
+                into[region.range()].copy_from_slice(&part_into[start..start + n]);
+            }
+        }
+    }
+    let bits = |v: &[num_complex::Complex64]| v.iter().map(Bits::bits).collect::<Vec<_>>();
+    assert_eq!(bits(&sum), bits(&whole));
+    assert_eq!(bits(&into), bits(&whole_into));
 }
 
 /// A Hermitian fermionic endomorphism `a + a†` with several coupled sectors.

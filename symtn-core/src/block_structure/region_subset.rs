@@ -31,6 +31,11 @@ pub trait RegionSubset: sealed::Sealed + Copy + Send + Sync {
 
     /// The buffer's length, given the canonical layout's.
     fn len(&self, canonical_len: usize) -> usize;
+
+    /// The elements of the regions the subset holds, given the canonical
+    /// layout's length: [`Self::len`] for a compact buffer, less when the
+    /// buffer has gaps (a subset of a part's regions at the part's offsets).
+    fn held_len(&self, canonical_len: usize) -> usize;
 }
 
 mod sealed {
@@ -61,6 +66,11 @@ impl RegionSubset for AllRegions {
     fn len(&self, canonical_len: usize) -> usize {
         canonical_len
     }
+
+    #[inline]
+    fn held_len(&self, canonical_len: usize) -> usize {
+        canonical_len
+    }
 }
 
 /// Some regions of a canonical layout, each at its own start in a compacted
@@ -71,6 +81,7 @@ pub struct PartRegions<'a> {
     regions: &'a [CoupledSectorRegion],
     starts: &'a [Option<usize>],
     len: usize,
+    held: usize,
 }
 
 impl<'a> PartRegions<'a> {
@@ -97,6 +108,7 @@ impl<'a> PartRegions<'a> {
             return Err(CoreError::OutOfBounds);
         }
         let mut previous: Option<(usize, usize)> = None;
+        let mut held = 0;
         for (index, (region, start)) in regions.iter().zip(starts).enumerate() {
             if index > 0 && regions[index - 1].coupled() >= region.coupled() {
                 return Err(CoreError::UnsortedCoupledRegions { region: index });
@@ -116,11 +128,13 @@ impl<'a> PartRegions<'a> {
                 }
             }
             previous = Some((index, end));
+            held += region.range().len();
         }
         Ok(Self {
             regions,
             starts,
             len,
+            held,
         })
     }
 }
@@ -149,5 +163,9 @@ impl RegionSubset for PartRegions<'_> {
 
     fn len(&self, _: usize) -> usize {
         self.len
+    }
+
+    fn held_len(&self, _: usize) -> usize {
+        self.held
     }
 }

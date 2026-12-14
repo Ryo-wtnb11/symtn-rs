@@ -2,7 +2,9 @@ use core::ops::{Add, Mul, Range};
 
 use num_traits::{One, Zero};
 use smallvec::SmallVec;
-use symtn_core::{AllRegions, BlockKey, BlockRef, BlockStructure, FusionTreePairKey, SectorId};
+use symtn_core::{
+    AllRegions, BlockKey, BlockRef, BlockStructure, FusionTreePairKey, RegionSubset, SectorId,
+};
 use symtn_operations::{
     bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece,
     overwrite_owned_blocks, overwrite_owned_member_blocks, AxisRuns, BlockOverwrite,
@@ -499,15 +501,59 @@ where
     Ok(())
 }
 
-/// `alpha * op(lhs) + beta * op(rhs)` per logical block of `destination`,
-/// from owned or lazy-adjoint operands, into a newly allocated payload.
+/// Every piece of an operand's stored payload holds exactly its subset's
+/// length of the stored layout.
+///
+/// An operand's stored payload is held in pieces `&[(&[D], S)]`: each
+/// buffer holds the stored regions its subset holds, at the subset's
+/// offsets. A whole payload is one piece with [`AllRegions`]; a part of a
+/// mixed-residency payload may read some of its blocks from its own buffer
+/// and others from a buffer staged to it.
+fn check_pieces<D, S: RegionSubset>(
+    operand: FusionOperand<'_>,
+    pieces: &[(&[D], S)],
+    tensor: &'static str,
+) -> Result<(), OperationError> {
+    let required = operand.storage_space().required_len()?;
+    if pieces
+        .iter()
+        .any(|(data, subset)| data.len() != subset.len(required))
+    {
+        return Err(OperationError::StructureMismatch { tensor });
+    }
+    Ok(())
+}
+
+/// The piece holding the stored block `block` and the block's offset there.
+fn locate_piece<'a, D, S: RegionSubset>(
+    pieces: &'a [(&'a [D], S)],
+    block: BlockRef<'_>,
+    tensor: &'static str,
+) -> Result<(&'a [D], usize), OperationError> {
+    pieces
+        .iter()
+        .find_map(|(data, subset)| {
+            subset
+                .locate_block(block.key(), block.offset())
+                .map(|offset| (*data, offset))
+        })
+        .ok_or(OperationError::StructureMismatch { tensor })
+}
+
+/// `alpha * op(lhs) + beta * op(rhs)` per logical block of `destination`
+/// that `out` holds, from owned or lazy-adjoint operands, into a newly
+/// allocated payload laid out as `out` (the whole payload for
+/// [`AllRegions`], one part of it for a [`symtn_core::PartRegions`]). Each
+/// operand's stored blocks are read from its pieces, one `(buffer, subset)` each.
 #[doc(hidden)]
-pub fn oriented_fusion_add_owned<D>(
+#[allow(clippy::too_many_arguments)]
+pub fn oriented_fusion_add_owned<D, O, L, R>(
     destination: &BlockStructure,
+    out: O,
     lhs: FusionOperand<'_>,
-    lhs_data: &[D],
+    lhs_data: &[(&[D], L)],
     rhs: FusionOperand<'_>,
-    rhs_data: &[D],
+    rhs_data: &[(&[D], R)],
     alpha: D,
     beta: D,
 ) -> Result<Vec<D>, OperationError>
@@ -521,17 +567,15 @@ where
         + ConjugateValue
         + Send
         + Sync,
+    O: RegionSubset,
+    L: RegionSubset,
+    R: RegionSubset,
 {
-    if lhs_data.len() != lhs.storage_space().required_len()?
-        || rhs_data.len() != rhs.storage_space().required_len()?
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "oriented elementwise storage",
-        });
-    }
+    check_pieces(lhs, lhs_data, "oriented elementwise storage")?;
+    check_pieces(rhs, rhs_data, "oriented elementwise storage")?;
     validate_oriented_fusion_layout(destination, lhs)?;
     validate_oriented_fusion_layout(destination, rhs)?;
-    overwrite_owned_blocks(destination, AllRegions, |destination_block, writer| {
+    overwrite_owned_blocks(destination, out, |destination_block, writer| {
         let BlockKey::FusionTree(logical_key) = destination_block.key() else {
             return Err(OperationError::StructureMismatch {
                 tensor: "oriented elementwise destination",
@@ -545,6 +589,10 @@ where
             .storage_space()
             .structure()
             .block(rhs.storage_block_index(logical_key)?)?;
+        let (lhs_piece, lhs_offset) =
+            locate_piece(lhs_data, lhs_block, "oriented elementwise operand piece")?;
+        let (rhs_piece, rhs_offset) =
+            locate_piece(rhs_data, rhs_block, "oriented elementwise operand piece")?;
         writer.add(
             |axis| {
                 Ok((
@@ -552,17 +600,20 @@ where
                     rhs_block.strides()[rhs.storage_axis(axis)?],
                 ))
             },
-            (lhs_data, lhs_block.offset(), lhs.storage_conjugate()),
-            (rhs_data, rhs_block.offset(), rhs.storage_conjugate()),
+            (lhs_piece, lhs_offset, lhs.storage_conjugate()),
+            (rhs_piece, rhs_offset, rhs.storage_conjugate()),
             alpha,
             beta,
         )
     })
 }
 
-/// `destination = alpha * op(source) + beta * destination` per logical block,
-/// in place, for an owned or lazy-adjoint `source` on the destination's own
-/// logical space: BLAS `axpby` / VectorInterface `add!(y, x, α, β)`.
+/// `destination = alpha * op(source) + beta * destination` per logical block
+/// that `out` holds, in place, for an owned or lazy-adjoint `source` on the
+/// destination's own logical space: BLAS `axpby` / VectorInterface
+/// `add!(y, x, α, β)`. `destination_data` is laid out as `out` (the whole
+/// payload for [`AllRegions`], one part for a [`symtn_core::PartRegions`]);
+/// the source's stored blocks are read from its pieces, one `(buffer, subset)` each.
 ///
 /// Every block is validated before the first element is written. Each block
 /// is one strided pass carrying both coefficients, so `beta` is applied once
@@ -570,12 +621,14 @@ where
 /// `alpha` does not read the source: VectorInterface's `scale(x, 0) =
 /// zero(x)`, the destination becoming `beta * destination`.
 #[doc(hidden)]
-pub fn oriented_fusion_axpby_into<D>(
+#[allow(clippy::too_many_arguments)]
+pub fn oriented_fusion_axpby_into<D, O, S>(
     mut exec: symtn_operations::host_pool::Exec<'_>,
     destination: &BlockStructure,
+    out: O,
     destination_data: &mut [D],
     source: FusionOperand<'_>,
-    source_data: &[D],
+    source_data: &[(&[D], S)],
     alpha: D,
     beta: D,
 ) -> Result<(), OperationError>
@@ -589,14 +642,15 @@ where
         + ConjugateValue
         + Send
         + Sync,
+    O: RegionSubset,
+    S: RegionSubset,
 {
-    if destination_data.len() != destination.required_len()?
-        || source_data.len() != source.storage_space().required_len()?
-    {
+    if destination_data.len() != out.len(destination.required_len()?) {
         return Err(OperationError::StructureMismatch {
             tensor: "oriented axpby storage",
         });
     }
+    check_pieces(source, source_data, "oriented axpby storage")?;
     validate_oriented_fusion_layout(destination, source)?;
     let mut blocks = Vec::with_capacity(destination.block_count());
     for index in 0..destination.block_count() {
@@ -606,10 +660,17 @@ where
                 tensor: "oriented axpby destination",
             });
         };
+        let Some(destination_offset) =
+            out.locate_block(destination_block.key(), destination_block.offset())
+        else {
+            continue;
+        };
         let storage_block = source
             .storage_space()
             .structure()
             .block(source.storage_block_index(logical_key)?)?;
+        let (piece, source_offset) =
+            locate_piece(source_data, storage_block, "oriented axpby source piece")?;
         let signed = |stride: usize| {
             isize::try_from(stride).map_err(|_| OperationError::StrideOverflow { value: stride })
         };
@@ -622,8 +683,8 @@ where
             .map(|axis| signed(storage_block.strides()[source.storage_axis(axis)?]))
             .collect::<Result<Vec<_>, _>>()?;
         validate_logical_block_shape(source, destination_block.shape(), storage_block.shape())?;
-        let destination_offset = checked_offset(destination_block.offset())?;
-        let source_offset = checked_offset(storage_block.offset())?;
+        let destination_offset = checked_offset(destination_offset)?;
+        let source_offset = checked_offset(source_offset)?;
         preflight_scatter_bounds(
             destination_data.len(),
             destination_block.shape(),
@@ -631,21 +692,24 @@ where
             destination_offset,
         )?;
         preflight_scatter_bounds(
-            source_data.len(),
+            piece.len(),
             destination_block.shape(),
             &source_strides,
             source_offset,
         )?;
-        blocks.push(ScatterBlock {
-            shape: destination_block.shape().to_vec(),
-            destination_strides,
-            source_strides,
-            destination_offset,
-            source_offset,
-        });
+        blocks.push((
+            piece,
+            ScatterBlock {
+                shape: destination_block.shape().to_vec(),
+                destination_strides,
+                source_strides,
+                destination_offset,
+                source_offset,
+            },
+        ));
     }
     let mut kernels = StridedHostKernelAdapter::default();
-    for block in &blocks {
+    for (piece, block) in &blocks {
         if alpha.is_zero() {
             symtn_operations::scale_raw_strided_kernel_trusted(
                 destination_data,
@@ -659,7 +723,7 @@ where
         kernels.tensoradd_strided_checked(
             exec.reborrow(),
             destination_data,
-            source_data,
+            piece,
             &block.shape,
             &block.destination_strides,
             &block.source_strides,

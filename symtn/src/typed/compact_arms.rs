@@ -409,10 +409,11 @@ where
             return Ok(std::borrow::Cow::Owned(
                 symtn_tensors::oriented_fusion_add_owned(
                     self.logical_space().space().structure(),
+                    symtn_core::AllRegions,
                     operand,
-                    &source,
+                    &[(&source[..], symtn_core::AllRegions)],
                     operand,
-                    &source,
+                    &[(&source[..], symtn_core::AllRegions)],
                     D::from_real(1.0),
                     D::from_real(0.0),
                 )?,

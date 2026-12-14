@@ -156,12 +156,15 @@ keeps its own, and an operand on another residency is first staged to it:
 the blocks that change device move (one download per device they leave,
 one upload per device they arrive on, counted transfers), and every block
 that stays on its device is read in place, so a staging transfers and
-allocates only the remote blocks' bytes. A lazy-adjoint
-operand that reaches a kernel (one lazy operand of `axpby`, `axpby_into` or
-`inner`) is `UnsupportedOnDevice`: its blocks live where its parent's do, but
-the elementwise kernels' oriented read addresses the parent by full
-canonical offsets and does not take a part's subset yet (`materialize` the
-lazy operand first). Every other operation has no `Mixed`
+allocates only the remote blocks' bytes. One lazy-adjoint operand of
+`axpby` or `axpby_into` is read through its parent's parts: block `c` of
+the adjoint is the adjoint of the parent's block `c`, so the parent's block
+`c` is staged to where the target's block `c` lives and each part reads it
+in the logical orientation (the Host oriented kernels on the part's
+`PartRegions`, the CUDA adjoint lowering rebased per buffer); a lazy `x`
+keeps its parent's residency by sector. `inner` of a lazy adjoint is
+`UnsupportedOnDevice`, as on CUDA, whose `inner` has no lazy-adjoint
+kernel (`materialize` the operand first). Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`). There is no automatic placement: a
 `HeteroEngine` holds execution resources only and takes no description of
