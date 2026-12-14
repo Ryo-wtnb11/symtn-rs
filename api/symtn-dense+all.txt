@@ -1052,6 +1052,7 @@ pub fn symtn_dense::cuda_widen<W: symtn_dense::CudaScalar>(&mut symtn_dense::Cud
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::grouped_coefficient([u64; 2], u32) -> core::option::Option<u64>
+pub fn symtn_dense::merge_cuda_transfer_stats(symtn_dense::CudaTransferStats)
 pub fn symtn_dense::reset_cuda_transfer_stats()
 pub fn symtn_dense::set_cuda_small_factor_costs(&mut dyn tenferro_tensor::backend::Engine, core::option::Option<symtn_dense::cost::CudaSmallFactorCosts>)
 pub fn symtn_dense::strided_batch_runs(&[symtn_dense::DenseGemmBatchJob]) -> alloc::vec::Vec<usize>

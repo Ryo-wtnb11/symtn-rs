@@ -287,11 +287,11 @@ fn dtype_mismatch<D: CudaScalar>(op: &'static str, tensor: &Tensor) -> DenseErro
         Err(err) => err,
     }
 }
-// Why thread-local rather than process-wide or per-context: every record site
-// runs on the thread that called into this module (the caller's CUDA engine is
-// borrowed on the caller's thread, and no worker or pool thread submits device
-// work), so a thread-local counter
-// attributes exactly the caller's work. A process-wide counter mixes in
+// Why thread-local rather than process-wide or per-context: device work is
+// submitted on the caller's thread, or on a scoped thread of the caller's
+// operation whose counter delta is merged into the caller's
+// (`merge_cuda_transfer_stats`) before the operation returns, so a
+// thread-local counter attributes exactly the caller's work. A process-wide counter mixes in
 // concurrent callers; a per-context counter would need the context at
 // sites such as `CudaDenseStorage::download` that do not have it.
 std::thread_local! {
@@ -377,9 +377,12 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 ///
 /// The counters are per thread: they count the work this module performs on
 /// the thread that reads them, and never work submitted by another thread. A
-/// device operation runs on its caller's thread, so a delta taken around a
-/// call attributes exactly that call's work even while other threads use the
-/// same or another device. To total several threads, read on each thread.
+/// device operation runs on its caller's thread, or on scoped threads of the
+/// caller's operation (one per device part of a mixed-residency tensor) whose
+/// counters it merges into the caller's before it returns, so a delta taken
+/// around a call attributes exactly that call's work even while other
+/// threads use the same or another device. To total several independent
+/// threads, read on each thread.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CudaTransferStats {
     pub h2d_calls: u64,
@@ -400,6 +403,43 @@ pub struct CudaTransferStats {
 /// [`CudaTransferStats`].
 pub fn cuda_transfer_stats() -> CudaTransferStats {
     TRANSFER_STATS.with(Cell::get)
+}
+/// Adds `delta` to the calling thread's counters: an operation that submits
+/// device work on its own scoped threads merges each thread's counters into
+/// its caller's before it returns.
+#[doc(hidden)]
+pub fn merge_cuda_transfer_stats(delta: CudaTransferStats) {
+    // Exhaustive, so a new counter cannot be left out of the merge.
+    let CudaTransferStats {
+        h2d_calls,
+        h2d_bytes,
+        d2h_calls,
+        d2h_bytes,
+        device_allocs,
+        gemm_calls,
+        solver_calls,
+        copy_calls,
+        elementwise_calls,
+        gauge_ops,
+        move_launches,
+        grouped_gemm_launches,
+        small_factor_launches,
+    } = delta;
+    record(|stats| {
+        stats.h2d_calls += h2d_calls;
+        stats.h2d_bytes += h2d_bytes;
+        stats.d2h_calls += d2h_calls;
+        stats.d2h_bytes += d2h_bytes;
+        stats.device_allocs += device_allocs;
+        stats.gemm_calls += gemm_calls;
+        stats.solver_calls += solver_calls;
+        stats.copy_calls += copy_calls;
+        stats.elementwise_calls += elementwise_calls;
+        stats.gauge_ops += gauge_ops;
+        stats.move_launches += move_launches;
+        stats.grouped_gemm_launches += grouped_gemm_launches;
+        stats.small_factor_launches += small_factor_launches;
+    });
 }
 /// Zeroes the calling thread's CUDA boundary observation counters; other
 /// threads' counters are untouched. See [`CudaTransferStats`].

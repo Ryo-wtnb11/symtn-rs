@@ -94,6 +94,32 @@ impl<'a> Engines<'a> {
     }
 }
 
+#[cfg(feature = "cuda")]
+impl Engines<'_> {
+    /// The set's engines for one orchestrated stage: every part in turn on
+    /// one shared engine, or the Host part on the CPU slot and each device
+    /// part on its own ordinal's engine.
+    pub(crate) fn stage(
+        &mut self,
+    ) -> super::hetero::StageEngines<'_, symtn_core::Device, symtn_dense::CudaEngine> {
+        match &mut self.slots {
+            Slots::Single(engine) => super::hetero::StageEngines::Shared(&mut **engine),
+            Slots::Hetero {
+                cpu,
+                cuda,
+                ordinals,
+            } => super::hetero::StageEngines::Split {
+                local: (symtn_core::Device::Host, &mut **cpu),
+                others: ordinals
+                    .iter()
+                    .zip(cuda.iter_mut())
+                    .map(|(&ordinal, engine)| (symtn_core::Device::Cuda(ordinal), engine))
+                    .collect(),
+            },
+        }
+    }
+}
+
 /// The CUDA slot for `ordinal`: its own when the set holds one, else the
 /// first (whose engine the ownership check then refuses).
 #[cfg(feature = "cuda")]

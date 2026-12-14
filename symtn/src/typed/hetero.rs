@@ -4,9 +4,15 @@
 //! Placement is the only entry that decides where a block lives:
 //! [`HeteroEngine::by`] places each block by an explicit rule into [`Mixed`]
 //! storage, and placing a [`Mixed`] tensor for a [`CpuEngine`] or a
-//! [`CudaEngine`] gathers it into one storage again. Operations on [`Mixed`]
-//! tensors do not exist yet: no family execution trait is implemented for
-//! it, so calling one is a compile error, never a fallback.
+//! [`CudaEngine`] gathers it into one storage again.
+//!
+//! An operation on [`Mixed`] tensors runs each part where it lives, through
+//! one orchestrator: every part is admitted before any works, the Host part
+//! runs on the calling thread and each device part on a scoped thread of its
+//! engine, and a part's CUDA transfer counters reach the caller's thread.
+//! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
+//! `inner`, `norm`) exists; any other operation has no family trait impl
+//! for [`Mixed`], so calling it is a compile error, never a fallback.
 
 use smallvec::SmallVec;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
@@ -14,6 +20,11 @@ use symtn_dense::{cuda_copy_strided_into, CudaRegion};
 
 use super::storage::sealed;
 use super::*;
+
+mod elementwise;
+mod orchestrate;
+pub(crate) use orchestrate::StageEngines;
+use orchestrate::{run_stage, Fault};
 
 /// The factorization a block is priced for by automatic placement.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -232,14 +243,28 @@ impl Eq for Residency {}
 /// device's blocks into one buffer on that device. Built only by placing
 /// for [`HeteroEngine::by`].
 ///
-/// No operation exists on it yet, so using one does not compile:
+/// The elementwise family runs on it; an operation outside it does not
+/// compile:
+///
+/// ```
+/// use symtn::sector::U1FusionRule;
+/// use symtn::typed::{HeteroEngine, Mixed, TensorMap};
+///
+/// fn mixed_elementwise(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
+///     let _ = t.scale(hx, 2.0);
+///     let _ = t.axpby(hx, 2.0, t, -1.0);
+///     let _ = t.zeros_like(hx);
+///     let _ = t.inner(hx, t);
+///     let _ = t.norm(hx, 2.0);
+/// }
+/// ```
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
 /// use symtn::typed::{HeteroEngine, Mixed, TensorMap};
 ///
-/// fn no_mixed_ops(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
-///     let _ = t.scale(hx, 2.0);
+/// fn no_mixed_permute(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
+///     let _ = t.permute(hx, &[1], &[0]);
 /// }
 /// ```
 ///
@@ -364,7 +389,7 @@ fn copy_runs<D: CudaPayload>(
 /// Host buffer: the part itself when the runs take all of it in order, else
 /// one device gather first. One download either way.
 fn download_runs<D: CudaPayload>(
-    engine: &mut CudaEngine,
+    engine: &mut dyn Engine,
     src: &CudaStorage<D>,
     runs: &[(usize, usize, usize)],
     len: usize,
@@ -379,15 +404,16 @@ fn download_runs<D: CudaPayload>(
     Ok(packed.download_by_owner()?)
 }
 
-/// The CUDA engine of `ordinal` in `hx`, which must own `storage` when given.
-fn owning_engine<'h, D: CudaPayload>(
-    hx: &'h mut HeteroEngine,
+/// The engine of `ordinal` in the set, which must own `storage` when
+/// given: an ordinal without its own engine is refused by that check.
+fn owning_engine<'e, D: CudaPayload>(
+    engines: &'e mut Engines<'_>,
     ordinal: usize,
     storage: Option<&CudaStorage<D>>,
-) -> Result<&'h mut CudaEngine, Error> {
-    let engine = hx.cuda_mut(ordinal).ok_or(Error::PlacementMismatch)?;
+) -> Result<&'e mut dyn Engine, Error> {
+    let engine = engines.cuda(Some(ordinal));
     if let Some(storage) = storage {
-        let lease = crate::runtime::cuda_call(engine)?;
+        let lease = crate::runtime::cuda_call(&mut *engine)?;
         ensure_cuda_owns(&lease, "place", &[&storage.0])?;
     }
     Ok(engine)
@@ -398,16 +424,18 @@ fn owning_engine<'h, D: CudaPayload>(
 /// per source device that blocks leave, one upload per destination device
 /// that blocks arrive on, and device copies for blocks that stay.
 fn assemble<D: CudaPayload>(
-    hx: &mut HeteroEngine,
+    engines: &mut Engines<'_>,
     source: &Source<'_, D>,
     regions: &[CoupledSectorRegion],
-    target: Residency,
+    target: Arc<Residency>,
 ) -> Result<Mixed<D>, Error> {
     // Admission, before any transfer: every source device part belongs to
-    // its engine in `hx` (the rule's ordinals were checked with the rule).
+    // its engine in the set (the target's ordinals were checked by the
+    // caller: a rule's against the HeteroEngine, a staging target's as an
+    // admitted operand's).
     for &(device, part) in &source.parts {
         if let (Device::Cuda(ordinal), Part::Cuda(storage)) = (device, part) {
-            owning_engine(hx, ordinal, Some(storage))?;
+            owning_engine(engines, ordinal, Some(storage))?;
         }
     }
 
@@ -431,7 +459,7 @@ fn assemble<D: CudaPayload>(
             }
         }
         if len > 0 {
-            let engine = owning_engine::<D>(hx, ordinal, None)?;
+            let engine = owning_engine::<D>(engines, ordinal, None)?;
             let data = download_runs(engine, storage, &runs, len)?;
             leaving.push((device, offsets, data));
         }
@@ -482,7 +510,7 @@ fn assemble<D: CudaPayload>(
                         arriving.extend_from_slice(host_copy(index, region));
                     }
                 }
-                let engine = owning_engine::<D>(hx, ordinal, None)?;
+                let engine = owning_engine::<D>(engines, ordinal, None)?;
                 let mut lease = crate::runtime::cuda_call(engine)?;
                 let part = if staying_runs.is_empty() {
                     // Every block arrives: the packed buffer is the part.
@@ -506,7 +534,7 @@ fn assemble<D: CudaPayload>(
     Ok(Mixed {
         host,
         devices,
-        residency: Arc::new(target),
+        residency: target,
     })
 }
 
@@ -620,7 +648,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Ve
                 }
             };
             let source = Source::whole(Device::Host, Part::Host(data), &regions);
-            assemble(by.hx, &source, &regions, target)
+            assemble(&mut by.hx.engines(), &source, &regions, Arc::new(target))
         })
     }
 
@@ -648,7 +676,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Cu
             let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
             let device = Device::Cuda(storage.0.device());
             let source = Source::whole(device, Part::Cuda(storage), &regions);
-            assemble(by.hx, &source, &regions, target)
+            assemble(&mut by.hx.engines(), &source, &regions, Arc::new(target))
         })
     }
 
@@ -676,12 +704,17 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
         let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
         if *mixed.residency == target {
             for storage in &mixed.devices {
-                owning_engine(by.hx, storage.0.device(), Some(storage))?;
+                owning_engine(&mut by.hx.engines(), storage.0.device(), Some(storage))?;
             }
             return Ok(tensor.clone());
         }
         map_payloads(tensor, |_| {
-            assemble(by.hx, &Source::mixed(mixed), &regions, target)
+            assemble(
+                &mut by.hx.engines(),
+                &Source::mixed(mixed),
+                &regions,
+                Arc::new(target),
+            )
         })
     }
 

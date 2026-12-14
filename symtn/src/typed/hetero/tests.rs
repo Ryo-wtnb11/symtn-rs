@@ -146,3 +146,74 @@ fn a_rule_sees_each_block_as_blocks_reports_it_also_through_a_lazy_adjoint() {
         assert_eq!(seen.into_inner(), expected);
     }
 }
+
+/// The values of a Mixed tensor, gathered on the Host.
+fn mixed_bits(tensor: TensorMap<U1FusionRule, f64, Mixed<f64>>) -> Vec<u64> {
+    let cpu = &mut CpuEngine::serial();
+    let host = tensor.place(cpu).unwrap();
+    bits(cpu, &host)
+}
+
+/// The elementwise family on an all-Host Mixed payload equals the Host
+/// operation: bit for bit for the maps, within a few ulps for the
+/// reductions, whose per-block sums the Host reduction groups differently.
+#[test]
+fn the_elementwise_family_on_a_host_part_equals_the_host_operation() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let x = fixture(cpu);
+    let transposed = x.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    let y = x.axpby(cpu, -0.5, &transposed, 0.25).unwrap();
+    let on_host = |t: &TensorMap<U1FusionRule, f64>, hx: &mut HeteroEngine| {
+        t.place(&mut hx.by(|_| Device::Host)).unwrap()
+    };
+    let (mx, my) = (on_host(&x, &mut hx), on_host(&y, &mut hx));
+
+    let expected = x.scale(cpu, 3.0).unwrap();
+    assert_eq!(
+        mixed_bits(mx.scale(&mut hx, 3.0).unwrap()),
+        bits(cpu, &expected)
+    );
+    let expected = x.axpby(cpu, 2.0, &y, -1.5).unwrap();
+    assert_eq!(
+        mixed_bits(mx.axpby(&mut hx, 2.0, &my, -1.5).unwrap()),
+        bits(cpu, &expected)
+    );
+    let expected = x.zeros_like(cpu).unwrap();
+    assert_eq!(
+        mixed_bits(mx.zeros_like(&mut hx).unwrap()),
+        bits(cpu, &expected)
+    );
+
+    // Fresh, unshared destinations: `scale(1)` copies exactly.
+    let mut destination = on_host(&y, &mut hx);
+    mx.axpby_into(&mut hx, Dest::scaled(&mut destination, 2.0, 0.5))
+        .unwrap();
+    let mut expected = y.scale(cpu, 1.0).unwrap();
+    x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
+        .unwrap();
+    assert_eq!(mixed_bits(destination), bits(cpu, &expected));
+
+    let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0), "{a} vs {b}");
+    close(mx.inner(&mut hx, &my).unwrap(), x.inner(cpu, &y).unwrap());
+    close(mx.norm(&mut hx, 2.0).unwrap(), x.norm(cpu, 2.0).unwrap());
+}
+
+#[test]
+fn kernels_a_mixed_payload_lacks_are_refused() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let x = fixture(cpu);
+    let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
+    // One lazy-adjoint operand reaches the kernel; its blocks span parts.
+    let square = mx.adjoint(&mut hx).unwrap();
+    assert!(matches!(
+        mx.axpby(&mut hx, 1.0, &square, 1.0),
+        Err(Error::UnsupportedOnDevice(_))
+    ));
+    // Only `p = 2` exists, as on CUDA.
+    assert!(matches!(
+        mx.norm(&mut hx, 1.0),
+        Err(Error::UnsupportedOnDevice(_))
+    ));
+}

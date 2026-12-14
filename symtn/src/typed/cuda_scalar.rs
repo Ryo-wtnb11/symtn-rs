@@ -105,121 +105,174 @@ where
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
     ) -> Result<num_complex::Complex64, FacadeError<R>> {
-        match D::DTYPE {
-            symtn_dense::DenseDType::F32 => {
-                self.weighted_inner_widened_cuda::<f64>(engines, lhs, rhs)
-            }
-            symtn_dense::DenseDType::C32 => {
-                self.weighted_inner_widened_cuda::<num_complex::Complex64>(engines, lhs, rhs)
-            }
-            _ => Ok(self
-                .weighted_inner_cuda_wide(engines, lhs, rhs)?
-                .widen_complex()),
-        }
-    }
-
-    /// [`Self::weighted_inner_cuda`] for a single-precision payload: both
-    /// operands widened to the double-precision lane `E` on the device, one
-    /// cast when they are the same buffer.
-    ///
-    /// Why widen rather than rescale by `norm(Inf)`: the reference
-    /// only needs *some* overflow-safe sum — LinearAlgebra's `generic_norm2`
-    /// accumulates a `Float32` sum in `Float64` and rescales by `normInf`
-    /// only when `length * maxabs^2` leaves the payload range — and the Host
-    /// already meets it by accumulating every square in `f64`, where an `f32`
-    /// payload can neither overflow nor underflow. Widening reproduces that
-    /// Host arithmetic exactly in one extra device pass; a scaled norm would
-    /// need a max-abs pass, a host round trip for the scale and a scaled copy
-    /// before the same reduction, and would still round each square in `f32`.
-    ///
-    /// The selected reference dispatches are narrower. Julia routes a strided
-    /// `BlasFloat` array of `length >= NRM2_CUTOFF` to `BLAS.nrm2`
-    /// (`LinearAlgebra/src/dense.jl:107`), a scaled sum in the payload
-    /// precision. TensorKit 0.17.1 `norm` (`src/tensors/linalg.jl:277`) takes
-    /// `norm(t.data)` for `UniqueFusion` and otherwise `_norm` (`:261`), which
-    /// adds `dim(c) * norm(b)^2` in `float(real(scalartype))` — `Float32` for
-    /// a `Float32` tensor — so it returns `Inf` once one weighted block square
-    /// exceeds `f32::MAX` (the "big" SU(2) fixture of
-    /// `typed_cuda_single_precision`). The Host and this device norm
-    /// accumulate every square and the cross-sector combine in `f64`, which is
-    /// strictly wider than that dispatch. For `inner` a rescale is not even
-    /// available: a cancelling sum has no scale that keeps every product in
-    /// range and the result accurate.
-    fn weighted_inner_widened_cuda<E: CudaPayload>(
-        &self,
-        engines: &mut Engines<'_>,
-        lhs: &CudaStorage<D>,
-        rhs: &CudaStorage<D>,
-    ) -> Result<num_complex::Complex64, FacadeError<R>> {
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
-        ensure_cuda_owns(&lease, "inner", &[&lhs.0, &rhs.0])?;
-        let wide_lhs = lhs.widened::<E>(&mut lease)?;
-        let wide_rhs = if std::ptr::eq(lhs, rhs) {
-            None
-        } else {
-            Some(rhs.widened::<E>(&mut lease)?)
-        };
-        drop(lease);
-        let wide_rhs = wide_rhs.as_ref().unwrap_or(&wide_lhs);
-        Ok(self
-            .weighted_inner_cuda_wide(engines, &wide_lhs, wide_rhs)?
-            .widen_complex())
-    }
-
-    /// [`Self::weighted_inner_cuda`] over operands already in the lane `E`: the
-    /// cross-sector total in `E`'s wide accumulator.
-    fn weighted_inner_cuda_wide<E: CudaPayload>(
-        &self,
-        engines: &mut Engines<'_>,
-        lhs: &CudaStorage<E>,
-        rhs: &CudaStorage<E>,
-    ) -> Result<<E as symtn_tensors::WideScalar>::Wide, FacadeError<R>> {
         let space = self.logical_space().space();
-        let regions = sector_regions(space.structure(), space.nout())?;
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, lhs))?;
-        let cuda = &mut *lease;
-        ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
-        let mut partials = CudaStorage::zeros(cuda, regions.len().max(1))?;
-        {
-            let mut gemm = CudaStorageGemm::new(cuda);
-            for (index, region) in regions.iter().enumerate() {
-                let len = region.rows() * region.cols();
-                if len == 0 {
-                    continue;
-                }
-                gemm.matmul_range_with_ops_scaled_into(
-                    &mut partials,
-                    index,
-                    lhs,
-                    region.range().start,
-                    rhs,
-                    region.range().start,
-                    1,
-                    len,
-                    1,
-                    symtn_dense::MatrixOp::Adjoint,
-                    symtn_dense::MatrixOp::Identity,
-                    E::from_real(1.0),
-                )?;
-            }
-        }
-        let values = download_cuda_reduction_partials(&partials, cuda)?;
-        drop(lease);
-
-        regions.iter().zip(values).try_fold(
-            <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(0.0),
-            |total, (region, value)| {
-                let dim = <R::Mode as TypedSpaceModeDispatch<R>>::dim(
-                    EXEC,
-                    self.logical_space().provider(),
-                    region.coupled(),
-                )?;
-                Ok(total
-                    + value.widen()
-                        * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(dim))
-            },
-        )
+        let provider = self.logical_space().provider();
+        let blocks = sector_regions(space.structure(), space.nout())?
+            .iter()
+            .map(|region| {
+                let dim =
+                    <R::Mode as TypedSpaceModeDispatch<R>>::dim(EXEC, provider, region.coupled())?;
+                Ok((region.range().start, region.rows() * region.cols(), dim))
+            })
+            .collect::<Result<Vec<_>, FacadeError<R>>>()?;
+        Ok(cuda_weighted_inner(
+            crate::typed::cuda_engine(engines, lhs),
+            lhs,
+            rhs,
+            &blocks,
+        )?)
     }
+}
+
+/// `sum_b weight_b * <lhs_b, rhs_b>` over the `(offset, len, weight)`
+/// blocks of two buffers on one engine, **conjugate-linear in `lhs`** like
+/// the Host `coupled_region_inner`, returned in the wide `f64` lane.
+///
+/// The conjugation is the GEMM operand flag `MatrixOp::Adjoint`: the left
+/// row-vector view of a block has extent 1 along its first axis, so the
+/// adjoint strides `[len, 1]` address exactly the same elements as the
+/// identity strides `[1, 1]`, and the orientation only sets `lhs_conj`. For
+/// `D = f64` that flag is a no-op.
+///
+/// The device returns one scalar per block; the weights are applied on the
+/// Host.
+///
+/// # Accumulation contract
+///
+/// Like the Host `coupled_region_inner`, which widens every entry, the sum
+/// accumulates in `f64` within *and* across blocks at every payload dtype,
+/// so an `f32`/`Complex32` result is finite wherever the Host's is, for
+/// `norm` and `inner` alike.
+///
+/// * **Within one block** the sum runs on the device inside the backend
+///   GEMM, in the dtype of its operands. Tenferro offers no widening dot or
+///   reduction: `dot_general` dispatches on the one dtype shared by both
+///   operands and the destination (tenferro-gpu `src/cuda/structural.rs`
+///   `dot_general_read_into_accum`), and `DotGeneralAccumulation` carries no
+///   compute type; `vdot_read` folds the elementwise product with the same
+///   reduce kernel, which runs in the payload dtype (`src/cuda/structural.rs`
+///   `reduce_axes`). A single-precision payload is therefore widened on the
+///   device first ([`CudaStorage::widened`], Tenferro's `cast`; exact, since
+///   every `f32` is an `f64`) and reduced in `f64`. That costs one device
+///   allocation of twice the payload bytes and one elementwise pass per
+///   *distinct* operand buffer — one for `norm` or `inner(a, a)`, two for
+///   `inner(a, b)` — and no host transfer. `f64`/`Complex64` payloads take
+///   the reduction directly and pay nothing extra.
+/// * **Across blocks** the weighting and the final sum run on the host in
+///   `WideScalar::Wide`, the accumulator the Host reductions use.
+///
+/// Why not TensorKit's accumulation: TensorKit 0.17.1 `dot`
+/// (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in the payload
+/// type, a `Float32` BLAS `sdot` per block, so it saturates exactly where a
+/// payload-dtype device sum would. symtn's Host semantics are strictly
+/// wider, and the device must agree with its own Host.
+pub(super) fn cuda_weighted_inner<D: CudaPayload>(
+    engine: &mut dyn Engine,
+    lhs: &CudaStorage<D>,
+    rhs: &CudaStorage<D>,
+    blocks: &[(usize, usize, f64)],
+) -> Result<num_complex::Complex64, Error> {
+    match D::DTYPE {
+        symtn_dense::DenseDType::F32 => {
+            cuda_weighted_inner_widened::<D, f64>(engine, lhs, rhs, blocks)
+        }
+        symtn_dense::DenseDType::C32 => {
+            cuda_weighted_inner_widened::<D, num_complex::Complex64>(engine, lhs, rhs, blocks)
+        }
+        _ => Ok(cuda_weighted_inner_wide(engine, lhs, rhs, blocks)?.widen_complex()),
+    }
+}
+
+/// [`cuda_weighted_inner`] for a single-precision payload: both operands
+/// widened to the double-precision lane `E` on the device, one cast when
+/// they are the same buffer.
+///
+/// Why widen rather than rescale by `norm(Inf)`: the reference only needs
+/// *some* overflow-safe sum — LinearAlgebra's `generic_norm2` accumulates a
+/// `Float32` sum in `Float64` and rescales by `normInf` only when
+/// `length * maxabs^2` leaves the payload range — and the Host already meets
+/// it by accumulating every square in `f64`, where an `f32` payload can
+/// neither overflow nor underflow. Widening reproduces that Host arithmetic
+/// exactly in one extra device pass; a scaled norm would need a max-abs
+/// pass, a host round trip for the scale and a scaled copy before the same
+/// reduction, and would still round each square in `f32`.
+///
+/// The selected reference dispatches are narrower. Julia routes a strided
+/// `BlasFloat` array of `length >= NRM2_CUTOFF` to `BLAS.nrm2`
+/// (`LinearAlgebra/src/dense.jl:107`), a scaled sum in the payload
+/// precision. TensorKit 0.17.1 `norm` (`src/tensors/linalg.jl:277`) takes
+/// `norm(t.data)` for `UniqueFusion` and otherwise `_norm` (`:261`), which
+/// adds `dim(c) * norm(b)^2` in `float(real(scalartype))` — `Float32` for a
+/// `Float32` tensor — so it returns `Inf` once one weighted block square
+/// exceeds `f32::MAX` (the "big" SU(2) fixture of
+/// `typed_cuda_single_precision`). The Host and this device norm accumulate
+/// every square and the cross-block combine in `f64`, which is strictly
+/// wider than that dispatch. For `inner` a rescale is not even available: a
+/// cancelling sum has no scale that keeps every product in range and the
+/// result accurate.
+fn cuda_weighted_inner_widened<D: CudaPayload, E: CudaPayload>(
+    engine: &mut dyn Engine,
+    lhs: &CudaStorage<D>,
+    rhs: &CudaStorage<D>,
+    blocks: &[(usize, usize, f64)],
+) -> Result<num_complex::Complex64, Error> {
+    let mut lease = crate::runtime::cuda_call(&mut *engine)?;
+    ensure_cuda_owns(&lease, "inner", &[&lhs.0, &rhs.0])?;
+    let wide_lhs = lhs.widened::<E>(&mut lease)?;
+    let wide_rhs = if std::ptr::eq(lhs, rhs) {
+        None
+    } else {
+        Some(rhs.widened::<E>(&mut lease)?)
+    };
+    drop(lease);
+    let wide_rhs = wide_rhs.as_ref().unwrap_or(&wide_lhs);
+    Ok(cuda_weighted_inner_wide(engine, &wide_lhs, wide_rhs, blocks)?.widen_complex())
+}
+
+/// [`cuda_weighted_inner`] over operands already in the lane `E`: the
+/// cross-block total in `E`'s wide accumulator.
+fn cuda_weighted_inner_wide<E: CudaPayload>(
+    engine: &mut dyn Engine,
+    lhs: &CudaStorage<E>,
+    rhs: &CudaStorage<E>,
+    blocks: &[(usize, usize, f64)],
+) -> Result<<E as symtn_tensors::WideScalar>::Wide, Error> {
+    let mut lease = crate::runtime::cuda_call(engine)?;
+    let cuda = &mut *lease;
+    ensure_cuda_owns(cuda, "inner", &[&lhs.0, &rhs.0])?;
+    let mut partials = CudaStorage::zeros(cuda, blocks.len().max(1))?;
+    {
+        let mut gemm = CudaStorageGemm::new(cuda);
+        for (index, &(offset, len, _)) in blocks.iter().enumerate() {
+            if len == 0 {
+                continue;
+            }
+            gemm.matmul_range_with_ops_scaled_into(
+                &mut partials,
+                index,
+                lhs,
+                offset,
+                rhs,
+                offset,
+                1,
+                len,
+                1,
+                symtn_dense::MatrixOp::Adjoint,
+                symtn_dense::MatrixOp::Identity,
+                E::from_real(1.0),
+            )?;
+        }
+    }
+    let values = download_cuda_reduction_partials(&partials, cuda)?;
+    drop(lease);
+    Ok(blocks.iter().zip(values).fold(
+        <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(0.0),
+        |total, (&(_, _, weight), value)| {
+            total
+                + value.widen()
+                    * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(weight)
+        },
+    ))
 }
 
 impl<R, D> ReduceExec<R, D> for CudaStorage<D>
@@ -297,7 +350,6 @@ where
             .chain(y)
             .map(|(t, coefficient)| Ok((t.cuda_oriented_read(operation)?, coefficient)))
             .collect::<Result<Vec<_>, Error>>()?;
-        let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
         let mut lease =
             crate::runtime::cuda_call(crate::typed::cuda_engine(engines, reads[0].0.source))?;
         let cuda = &mut *lease;
@@ -309,28 +361,7 @@ where
         let mut output = CudaStorage::zeros(cuda, required_len)?;
         #[cfg(test)]
         probe::hit(probe::Event::CudaZeroOutput);
-        let mut mode = symtn_dense::CudaRegionBeta::Overwrite;
-        for (read, coefficient) in reads.iter().filter(|(_, c)| !c.is_zero()) {
-            for (source_region, output_region) in &read.moves {
-                symtn_dense::cuda_region_axpby::<D>(
-                    cuda,
-                    &read.source.0,
-                    source_region,
-                    read.conj,
-                    *coefficient,
-                    symtn_dense::CudaRegionCoefficient::One,
-                    mode,
-                    &mut output.0,
-                    output_region,
-                )
-                .map_err(dense_err)?;
-                #[cfg(test)]
-                if !source_region.is_empty() {
-                    probe::hit(probe::Event::CudaArithmeticKernel);
-                }
-            }
-            mode = symtn_dense::CudaRegionBeta::Accumulate;
-        }
+        cuda_combine_into(cuda, &reads, &mut output)?;
         drop(lease);
         Ok(x.with_owned_cuda_storage(output))
     }
@@ -364,53 +395,108 @@ where
         let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "axpby_into", &[&source.0, &destination_data.0])?;
-        let len = TensorStorage::len(source);
-        if len == 0 {
-            return Ok(());
-        }
-        let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
-        if alpha.is_zero() {
-            let region = symtn_dense::CudaRegion::packed(&[len], 0).map_err(dense_err)?;
-            return symtn_dense::cuda_region_scale::<D>(
-                cuda,
-                &mut destination_data.0,
-                &region,
-                beta,
-            )
-            .map_err(dense_err);
-        }
-        let beta = if beta.is_zero() {
-            symtn_dense::CudaRegionBeta::Overwrite
-        } else if beta == D::from_real(1.0) {
-            symtn_dense::CudaRegionBeta::Accumulate
-        } else {
-            symtn_dense::CudaRegionBeta::Scale(beta)
-        };
-        for (source_region, destination_region) in &read.moves {
+        cuda_axpby_read_into(cuda, &read, destination_data, alpha, beta)
+    }
+}
+
+/// `output = sum_i coefficient_i * read_i` into a zeroed `output`, the first
+/// nonzero-coefficient read overwriting and the rest accumulating: the
+/// kernel of [`ElementwiseExec::combine`] on a CUDA payload or a CUDA part.
+pub(super) fn cuda_combine_into<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    reads: &[(CudaOrientedRead<'_, D>, D)],
+    output: &mut CudaStorage<D>,
+) -> Result<(), Error> {
+    let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
+    let mut mode = symtn_dense::CudaRegionBeta::Overwrite;
+    for (read, coefficient) in reads.iter().filter(|(_, c)| !c.is_zero()) {
+        for (source_region, output_region) in &read.moves {
             symtn_dense::cuda_region_axpby::<D>(
                 cuda,
-                &source.0,
+                &read.source.0,
                 source_region,
                 read.conj,
-                alpha,
+                *coefficient,
                 symtn_dense::CudaRegionCoefficient::One,
-                beta,
-                &mut destination_data.0,
-                destination_region,
+                mode,
+                &mut output.0,
+                output_region,
             )
             .map_err(dense_err)?;
+            #[cfg(test)]
+            if !source_region.is_empty() {
+                probe::hit(probe::Event::CudaArithmeticKernel);
+            }
         }
-        Ok(())
+        mode = symtn_dense::CudaRegionBeta::Accumulate;
     }
+    Ok(())
+}
+
+/// `destination = alpha * read + beta * destination`: the kernel of
+/// [`ElementwiseExec::axpby_into`] on a CUDA payload or a CUDA part.
+pub(super) fn cuda_axpby_read_into<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    read: &CudaOrientedRead<'_, D>,
+    destination_data: &mut CudaStorage<D>,
+    alpha: D,
+    beta: D,
+) -> Result<(), Error> {
+    let source = read.source;
+    let len = TensorStorage::len(source);
+    if len == 0 {
+        return Ok(());
+    }
+    let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
+    if alpha.is_zero() {
+        let region = symtn_dense::CudaRegion::packed(&[len], 0).map_err(dense_err)?;
+        return symtn_dense::cuda_region_scale::<D>(cuda, &mut destination_data.0, &region, beta)
+            .map_err(dense_err);
+    }
+    let beta = if beta.is_zero() {
+        symtn_dense::CudaRegionBeta::Overwrite
+    } else if beta == D::from_real(1.0) {
+        symtn_dense::CudaRegionBeta::Accumulate
+    } else {
+        symtn_dense::CudaRegionBeta::Scale(beta)
+    };
+    for (source_region, destination_region) in &read.moves {
+        symtn_dense::cuda_region_axpby::<D>(
+            cuda,
+            &source.0,
+            source_region,
+            read.conj,
+            alpha,
+            symtn_dense::CudaRegionCoefficient::One,
+            beta,
+            &mut destination_data.0,
+            destination_region,
+        )
+        .map_err(dense_err)?;
+    }
+    Ok(())
 }
 
 /// A dense CUDA operand read in its logical orientation: its stored
 /// payload and the (stored region, logical region) moves that cover its
 /// logical layout, read conjugated when `conj`.
-struct CudaOrientedRead<'a, D: CudaPayload> {
+pub(super) struct CudaOrientedRead<'a, D: CudaPayload> {
     source: &'a CudaStorage<D>,
     moves: Vec<(symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
     conj: bool,
+}
+
+impl<'a, D: CudaPayload> CudaOrientedRead<'a, D> {
+    /// An owned packed payload: one move over the whole buffer.
+    pub(super) fn packed(source: &'a CudaStorage<D>) -> Result<Self, Error> {
+        let region = symtn_dense::CudaRegion::packed(&[TensorStorage::len(source)], 0)
+            .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
+        Ok(Self {
+            source,
+            moves: vec![(region.clone(), region)],
+            conj: false,
+        })
+    }
 }
 
 impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
@@ -423,16 +509,8 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
         &self,
         operation: &'static str,
     ) -> Result<CudaOrientedRead<'_, D>, Error> {
-        let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
         let TypedTensorRepr::Adjoint(view) = &self.repr else {
-            let source = self.direct_cuda_storage(operation)?;
-            let region = symtn_dense::CudaRegion::packed(&[TensorStorage::len(source)], 0)
-                .map_err(dense_err)?;
-            return Ok(CudaOrientedRead {
-                source,
-                moves: vec![(region.clone(), region)],
-                conj: false,
-            });
+            return CudaOrientedRead::packed(self.direct_cuda_storage(operation)?);
         };
         let TypedData::Dense(source) = view.parent.data.as_ref() else {
             return Err(Error::UnsupportedOnDevice(format!(
