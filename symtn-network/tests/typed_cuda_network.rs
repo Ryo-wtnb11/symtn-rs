@@ -2970,12 +2970,7 @@ fn hetero_operands(
 }
 
 fn hetero_engine(cuda: Vec<symtn::typed::CudaEngine>) -> symtn::typed::HeteroEngine {
-    symtn::typed::HeteroEngine::new(
-        symtn::typed::CpuEngine::serial(),
-        cuda,
-        symtn::typed::Work::Factor(symtn::typed::FactorKind::Svd),
-    )
-    .unwrap()
+    symtn::typed::HeteroEngine::new(symtn::typed::CpuEngine::serial(), cuda).unwrap()
 }
 
 #[test]

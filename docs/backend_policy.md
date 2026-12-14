@@ -133,8 +133,10 @@ the elementwise kernels' oriented read addresses the parent by full
 canonical offsets and does not take a part's subset yet (`materialize` the
 lazy operand first). Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
-residency (`UnsupportedOnDevice`), and automatic placement (`place(&mut hx)`)
-does not exist yet.
+residency (`UnsupportedOnDevice`). There is no automatic placement: a
+`HeteroEngine` holds execution resources only and takes no description of
+the work it will run, so every placement is an explicit rule
+(`hx.by(rule)`).
 
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,

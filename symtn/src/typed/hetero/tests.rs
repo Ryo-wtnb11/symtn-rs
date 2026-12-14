@@ -2,7 +2,7 @@ use super::*;
 use crate::sector::{U1FusionRule, U1Irrep};
 
 fn hx() -> HeteroEngine {
-    HeteroEngine::new(CpuEngine::serial(), [], Work::Factor(FactorKind::Svd)).unwrap()
+    HeteroEngine::new(CpuEngine::serial(), []).unwrap()
 }
 
 /// Three coupled sectors of distinct sizes: 9, 1 and 4 elements in block

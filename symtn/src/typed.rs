@@ -502,7 +502,7 @@ pub(crate) use cuda_storage::cuda_engine;
 #[cfg(feature = "cuda")]
 mod hetero;
 #[cfg(feature = "cuda")]
-pub use hetero::{BlockShape, By, FactorKind, HeteroEngine, Mixed, Residency, Work};
+pub use hetero::{BlockShape, By, HeteroEngine, Mixed, Residency};
 mod transform_ops;
 mod twist_flip;
 use transform_ops::{

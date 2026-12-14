@@ -13,8 +13,7 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::{
-    BlockShape, CpuEngine, Direction, FactorKind, GradedSpace, HeteroEngine, Runtime, TensorMap,
-    Work,
+    BlockShape, CpuEngine, Direction, GradedSpace, HeteroEngine, Runtime, TensorMap,
 };
 
 use crate::common::cuda_engine;
@@ -43,12 +42,7 @@ fn alternating(block: BlockShape) -> Device {
 #[ignore = "needs CUDA"]
 fn the_twist_of_a_split_payload_equals_the_host_twist_and_moves_nothing() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(
-        CpuEngine::serial(),
-        [cuda_engine()],
-        Work::Factor(FactorKind::Svd),
-    )
-    .unwrap();
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
     let tensor = fermionic(cpu);
     let expected = tensor.twist(cpu, &[0, 1], Direction::Forward).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
@@ -73,12 +67,7 @@ fn the_twist_of_a_split_payload_equals_the_host_twist_and_moves_nothing() {
 #[ignore = "needs CUDA"]
 fn materializing_a_split_adjoint_equals_the_host_materialize_on_site() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(
-        CpuEngine::serial(),
-        [cuda_engine()],
-        Work::Factor(FactorKind::Svd),
-    )
-    .unwrap();
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
     let tensor = fermionic(cpu);
     let expected = tensor.adjoint(cpu).unwrap().materialize(cpu).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();

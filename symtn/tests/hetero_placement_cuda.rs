@@ -21,8 +21,7 @@ use std::sync::Arc;
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
-    BlockShape, CpuEngine, CudaStorage, Error, FactorKind, GradedSpace, HeteroEngine, Runtime,
-    TensorMap, Work,
+    BlockShape, CpuEngine, CudaStorage, Error, GradedSpace, HeteroEngine, Runtime, TensorMap,
 };
 
 use crate::common::cuda_engine;
@@ -30,7 +29,7 @@ use crate::common::cuda_engine;
 type Host = TensorMap<U1FusionRule, f64>;
 
 fn hetero(cuda: Vec<symtn::typed::CudaEngine>) -> HeteroEngine {
-    HeteroEngine::new(CpuEngine::serial(), cuda, Work::Factor(FactorKind::Qr)).unwrap()
+    HeteroEngine::new(CpuEngine::serial(), cuda).unwrap()
 }
 
 fn fixture(cpu: &mut CpuEngine) -> Host {
@@ -192,11 +191,7 @@ fn a_missing_cuda_slot_is_refused_after_structural_checks_as_a_cpu_engine_is() {
 #[ignore = "needs CUDA"]
 fn two_engines_on_one_ordinal_are_refused() {
     assert!(matches!(
-        HeteroEngine::new(
-            CpuEngine::serial(),
-            [cuda_engine(), cuda_engine()],
-            Work::Factor(FactorKind::Eigh),
-        ),
+        HeteroEngine::new(CpuEngine::serial(), [cuda_engine(), cuda_engine()]),
         Err(Error::InvalidArgument(_))
     ));
 }
