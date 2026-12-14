@@ -111,7 +111,7 @@ impl<T> TreeTransformSubset<T> {
 
 /// The region of `regions` holding canonical `offset`: the last one starting
 /// at or before it, if `offset` lies inside it.
-fn region_of(regions: &[CoupledSectorRegion], offset: isize) -> Option<usize> {
+pub(crate) fn region_of(regions: &[CoupledSectorRegion], offset: isize) -> Option<usize> {
     let offset = usize::try_from(offset).ok()?;
     let index = regions
         .partition_point(|region| region.range().start <= offset)

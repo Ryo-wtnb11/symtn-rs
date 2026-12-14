@@ -22,12 +22,9 @@ pub(super) fn validate_storage_range(
 }
 
 pub(super) fn validate_storage_len(
-    structure: &BlockStructure,
+    expected: usize,
     actual_len: usize,
 ) -> Result<(), OperationError> {
-    let expected = structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
     if actual_len != expected {
         return Err(OperationError::ElementCountMismatch {
             expected,
@@ -156,22 +153,10 @@ where
 }
 
 pub(super) fn validate_direct_plan_layouts<C>(
-    dst_structure: &BlockStructure,
-    lhs_structure: &BlockStructure,
-    rhs_structure: &BlockStructure,
+    [dst_len, lhs_len, rhs_len]: [usize; 3],
     inactive_dst_scale_blocks: &[FusionScaleBlockLayout],
     jobs: &[(Rank2GemmBatchJob, C)],
 ) -> Result<(), OperationError> {
-    let dst_len = dst_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-    let lhs_len = lhs_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-    let rhs_len = rhs_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-
     let mut previous_job_offset = None;
     for (job, _) in jobs {
         validate_storage_range(lhs_len, job.lhs_offset, job.rows, job.contracted)?;

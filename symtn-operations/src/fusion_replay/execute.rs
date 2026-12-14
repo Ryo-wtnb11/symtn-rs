@@ -235,19 +235,9 @@ where
             .len()
     }
 
-    /// The per-member payload lengths `[dst, lhs, rhs]` this plan's
-    /// structures require.
-    pub(crate) fn member_lens(&self) -> Result<[usize; 3], OperationError> {
-        let len = |structure: &BlockStructure| {
-            structure
-                .required_len()
-                .map_err(OperationError::from_core_preserving_context)
-        };
-        Ok([
-            len(&self.dst_structure)?,
-            len(&self.lhs_structure)?,
-            len(&self.rhs_structure)?,
-        ])
+    /// The per-member payload lengths `[dst, lhs, rhs]` this plan replays.
+    pub(crate) fn member_lens(&self) -> [usize; 3] {
+        self.lens
     }
 
     /// The preconditions of an unscaled identity-orientation direct replay:
@@ -475,9 +465,9 @@ where
         rhs_len: usize,
     ) -> Result<(), OperationError> {
         self.validate_replay_structures(dst_structure, lhs_structure, rhs_structure)?;
-        validate_storage_len(dst_structure, dst_len)?;
-        validate_storage_len(lhs_structure, lhs_len)?;
-        validate_storage_len(rhs_structure, rhs_len)
+        validate_storage_len(self.lens[0], dst_len)?;
+        validate_storage_len(self.lens[1], lhs_len)?;
+        validate_storage_len(self.lens[2], rhs_len)
     }
 }
 
