@@ -34,6 +34,19 @@ pub(super) fn in_session<R>(
         .map_err(|error| cuda_error(op, error))
 }
 
+/// The installed driver's CUDA version (`cuDriverGetVersion`; 12040 for
+/// 12.4). Needs no current context.
+#[allow(unsafe_code)]
+pub(super) fn driver_version(op: &'static str) -> TfResult<i32> {
+    let mut version = 0;
+    // SAFETY: writes one `c_int` through a valid pointer.
+    let status = unsafe { sys::cuDriverGetVersion(&mut version) };
+    if status != sys::CUresult::CUDA_SUCCESS {
+        return Err(runtime_error(op, format!("cuDriverGetVersion: {status:?}")));
+    }
+    Ok(version)
+}
+
 /// The current context's device. Runs inside the raw scope, where t4a has
 /// made the runtime's context current.
 #[allow(unsafe_code)]

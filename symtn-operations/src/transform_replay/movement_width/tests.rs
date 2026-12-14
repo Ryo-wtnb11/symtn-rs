@@ -1609,3 +1609,90 @@ fn serial_engine_keeps_no_calibration_entry() {
     .unwrap();
     assert_eq!(symtn_dense::engine_slot::retained_bytes(&mut engine), 0);
 }
+
+/// A profile holding `budget`'s movement entry: setup 9 ns on both rows,
+/// `D_item` and `D_plan` of 250 ns at every width.
+fn profile_with_movement(budget: usize) -> machine_profile::MachineProfile {
+    let constants = machine_profile::MovementEntry {
+        a: [9.0, 9.0],
+        run: [[1.0; 3]; 2],
+        element: [[0.1; 3]; 2],
+        bandwidth: vec![4.0; budget + 1],
+        bandwidth_bytes: 8_388_608.0,
+        item_dispatch: vec![250.0; budget + 1],
+        plan_dispatch: vec![250.0; budget + 1],
+    };
+    let mut entry = machine_profile::Entry {
+        table: machine_profile::MOVEMENT_TABLE.to_string(),
+        model: machine_profile::MOVEMENT_MODEL,
+        key: machine_profile::cpu_key(budget)
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect(),
+        values: Vec::new(),
+    };
+    entry.values = constants.values();
+    let mut profile = machine_profile::MachineProfile::default();
+    profile.insert(entry);
+    profile
+}
+
+/// A matching profile entry replaces the online calibration: the engine
+/// reads its constants and never measures.
+#[test]
+fn profile_entry_skips_calibration() {
+    let mut engine =
+        tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
+    machine_profile::set_machine_profile(&mut engine, Some(profile_with_movement(2)));
+    region_with(
+        &mut engine,
+        |_, _| panic!("a matched entry is not measured"),
+        |entry| {
+            entry.enter(true, |_, constants| {
+                let constants = constants.unwrap();
+                assert!(constants.calibrated);
+                assert_eq!(constants.rows[0].a, 9.0);
+                assert_eq!(constants.item_cost(2), 250.0);
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
+}
+
+/// Precedence: an entry of another budget leaves the engine to calibrate
+/// online, and constants already held by the engine outrank a matching
+/// entry.
+#[test]
+fn profile_precedence() {
+    let mut engine =
+        tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
+    machine_profile::set_machine_profile(&mut engine, Some(profile_with_movement(3)));
+    let calls = Cell::new(0);
+    region_with(
+        &mut engine,
+        |_, _| {
+            calls.set(calls.get() + 1);
+            true
+        },
+        |entry| entry.enter(true, |_, _| Ok(())),
+    )
+    .unwrap();
+    assert_eq!(calls.get(), 1);
+
+    let mut engine =
+        tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
+    install_test_constants(&mut engine, Some(5.0));
+    machine_profile::set_machine_profile(&mut engine, Some(profile_with_movement(2)));
+    region_with(
+        &mut engine,
+        |_, _| panic!("installed constants are not measured"),
+        |entry| {
+            entry.enter(true, |_, constants| {
+                assert_eq!(constants.unwrap().item_cost(2), 5.0);
+                Ok(())
+            })
+        },
+    )
+    .unwrap();
+}

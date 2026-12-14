@@ -380,3 +380,40 @@ fn operands_shorter_than_the_table_are_refused_before_the_launch() {
     ));
     assert_eq!(cuda_transfer_stats().small_factor_launches, before);
 }
+
+/// The device's machine-profile entry replaces the built-in prices of the
+/// payload it holds; the others keep the built-in ones.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn profile_entry_prices_split() {
+    let mut engine = engine();
+    let fitted = CudaSmallFactorCosts {
+        launch_ns: 1.5,
+        ctas_per_sm: 7,
+        ..CudaSmallFactorCosts::SM80_SVD[1]
+    };
+    let key = device_key(&mut CudaDenseContext::new(&mut engine).unwrap()).unwrap();
+    let mut profile = machine_profile::MachineProfile::default();
+    profile.insert(machine_profile::Entry {
+        table: machine_profile::SMALL_FACTOR_TABLES[2].to_string(),
+        model: machine_profile::SMALL_FACTOR_MODELS[2],
+        key: key
+            .into_iter()
+            .map(|(name, value)| (name.to_string(), value))
+            .collect(),
+        values: vec![(
+            "f64".to_string(),
+            machine_profile::small_factor_value(&fitted),
+        )],
+    });
+    machine_profile::set_machine_profile(&mut engine, Some(profile));
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    assert_eq!(
+        cuda_small_factor_costs::<f64>(&mut ctx, CudaSmallFactorOp::Svd),
+        fitted
+    );
+    assert_eq!(
+        cuda_small_factor_costs::<f32>(&mut ctx, CudaSmallFactorOp::Svd),
+        CudaSmallFactorCosts::SM80_SVD[0]
+    );
+}

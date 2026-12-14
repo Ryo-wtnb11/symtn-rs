@@ -24,6 +24,7 @@ use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
     CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
 };
+use crate::machine_profile::{self, MachineProfileStatus, SmallFactorProfile};
 
 const OP: &str = "cuda_small_qr";
 
@@ -130,9 +131,13 @@ pub fn cuda_small_factor_device(
     })
 }
 
-/// The split constants for `op` at payload `D` on the context's device: the
-/// sm_80 entry, which other device classes use too until measured, or what
-/// `set_cuda_small_factor_costs` set on the engine.
+/// The split constants for `op` at payload `D` on the context's device, in
+/// order: what `set_cuda_small_factor_costs` set on the engine, the
+/// device's machine-profile entry ([`crate::machine_profile`]), or the sm_80
+/// entry, which other device classes use too until calibrated. The entry is
+/// resolved at the engine's first call (device attribute reads, no
+/// transfer) and kept in its extension store; when the device's identity
+/// cannot be read, the sm_80 entry is used.
 pub fn cuda_small_factor_costs<D: CudaScalar>(
     ctx: &mut CudaDenseContext,
     op: CudaSmallFactorOp,
@@ -141,9 +146,73 @@ pub fn cuda_small_factor_costs<D: CudaScalar>(
     if let Some(costs) = costs_override(ctx.engine_mut()) {
         return costs;
     }
-    #[cfg(not(any(test, feature = "testing")))]
-    let _ = &ctx;
-    CudaSmallFactorCosts::sm80_for(op, D::OPERAND_SLOT)
+    let slot = D::OPERAND_SLOT;
+    profile_tables(ctx, |tables| tables[machine_profile::op_index(op)][slot].1)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| CudaSmallFactorCosts::sm80_for(op, slot))
+}
+
+/// Runs `f` on the engine's resolved small-factor tables, resolving them
+/// first when the engine holds none.
+fn profile_tables<R>(
+    ctx: &mut CudaDenseContext,
+    f: impl FnOnce(&machine_profile::SmallFactorTables) -> R,
+) -> Result<R, DenseError> {
+    let profile = match crate::engine_slot::checkout::<SmallFactorProfile>(ctx.engine_mut()) {
+        Some(kept) => kept,
+        None => {
+            let key = device_key(ctx)?;
+            SmallFactorProfile(machine_profile::with_profile(ctx.engine_mut(), |profile| {
+                machine_profile::small_factor_tables(profile, &key)
+            }))
+        }
+    };
+    let result = f(&profile.0);
+    crate::engine_slot::checkin(
+        ctx.engine_mut(),
+        profile,
+        SmallFactorProfile::retained_bytes,
+    );
+    Ok(result)
+}
+
+/// The context's device identity ([`machine_profile::gpu_key`]).
+fn device_key(ctx: &mut CudaDenseContext) -> Result<Vec<(&'static str, String)>, DenseError> {
+    let device = cuda_small_factor_device(ctx)?;
+    let info = ctx.runtime.device_info();
+    let capability = info.compute_capability();
+    let name = info.name().to_string();
+    let driver = raw_session::driver_version(OP).map_err(|error| cuda_error(OP, error))?;
+    Ok(machine_profile::gpu_key(
+        &name,
+        (capability.major, capability.minor),
+        device.sms,
+        device.shared_per_sm,
+        driver,
+    ))
+}
+
+/// The small-factor rows of [`machine_profile::machine_profile_status`];
+/// `None` when `engine` is not a CUDA engine.
+pub(crate) fn small_factor_profile_status(
+    engine: &mut dyn Engine,
+) -> Option<Vec<(String, MachineProfileStatus)>> {
+    let mut ctx = CudaDenseContext::new(engine).ok()?;
+    let tables = profile_tables(&mut ctx, Clone::clone);
+    let mut rows = Vec::with_capacity(12);
+    for (op, table) in machine_profile::SMALL_FACTOR_TABLES.into_iter().enumerate() {
+        for (slot, dtype) in machine_profile::DTYPES.into_iter().enumerate() {
+            let status = match &tables {
+                Ok(tables) => tables[op][slot].0.clone(),
+                Err(error) => MachineProfileStatus::Ignored {
+                    reason: format!("the device's identity cannot be read: {error}"),
+                },
+            };
+            rows.push((format!("{table} {dtype}"), status));
+        }
+    }
+    Some(rows)
 }
 
 /// Constants an engine uses in place of the sm_80 entries.

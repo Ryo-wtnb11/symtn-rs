@@ -18,6 +18,18 @@ pub use symtn_core::{
 /// Per-thread CUDA boundary counters.
 #[cfg(feature = "cuda")]
 pub use symtn_dense::{cuda_transfer_stats, reset_cuda_transfer_stats, CudaTransferStats};
+/// Where each per-machine cost table an engine reads comes from: a matching
+/// entry of the machine profile, the built-in table, or the online
+/// measurement, and why a profile entry was ignored.
+///
+/// The machine profile is the text file at `$SYMTN_MACHINE_PROFILE` (the
+/// value `off` disables it), else `$XDG_CONFIG_HOME/symtn/machine-profile`,
+/// else `~/.config/symtn/machine-profile`, read once per process. An entry
+/// applies only to the device, host and thread budget it was measured on,
+/// at the current model version; any other is ignored, never an error, as
+/// these tables change only speed and rounding, never which values are
+/// computed.
+pub use symtn_dense::{machine_profile_status, MachineProfileStatus};
 /// The device context `CudaStorage` uploads and downloads through, and the
 /// device buffer inside a `CudaStorage`.
 #[cfg(feature = "cuda")]
