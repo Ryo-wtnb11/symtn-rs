@@ -65,6 +65,8 @@ pub use contract::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, ValidatedDynamicFusionLayout,
 };
 #[doc(hidden)]
+pub use contract::{ContractStages, CoreSites, Layout, PartRoute};
+#[doc(hidden)]
 pub use contract::{CopyCRoute, CoreRoute, PreparedCheckedGenericRoot};
 #[doc(hidden)]
 pub use contract::{FusionSource, LazyAdjointSpace};

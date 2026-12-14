@@ -120,7 +120,10 @@ pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::inactive_des
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::try_from_canonical_coupled_regions_with_ops_and_alpha_generic(&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, impl core::ops::function::FnMut(symtn_sectors::SectorId) -> core::result::Result<C, symtn_operations::OperationError>) -> core::result::Result<core::option::Option<Self>, symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::try_from_canonical_coupled_regions_with_ops_generic(&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> core::result::Result<core::option::Option<Self>, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C> where C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::job_regions(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion]) -> core::result::Result<alloc::vec::Vec<symtn_operations::fusion_replay::JobRegions>, symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::restrict(&self, (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize)) -> core::result::Result<Self, symtn_operations::OperationError>
+impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::member_lens(&self) -> [usize; 3]
 impl<C: core::clone::Clone> core::clone::Clone for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::clone(&self) -> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
@@ -174,6 +177,23 @@ impl<C: core::clone::Clone> core::clone::Clone for symtn_operations::fusion_repl
 pub fn symtn_operations::fusion_replay::FusionSubblockMatrixLayout<C>::clone(&self) -> symtn_operations::fusion_replay::FusionSubblockMatrixLayout<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::FusionSubblockMatrixLayout<C>
 pub fn symtn_operations::fusion_replay::FusionSubblockMatrixLayout<C>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_operations::fusion_replay::JobRegions
+pub symtn_operations::fusion_replay::JobRegions::dst: usize
+pub symtn_operations::fusion_replay::JobRegions::lhs: core::option::Option<usize>
+pub symtn_operations::fusion_replay::JobRegions::lhs_len: usize
+pub symtn_operations::fusion_replay::JobRegions::rhs: core::option::Option<usize>
+pub symtn_operations::fusion_replay::JobRegions::rhs_len: usize
+impl core::clone::Clone for symtn_operations::fusion_replay::JobRegions
+pub fn symtn_operations::fusion_replay::JobRegions::clone(&self) -> symtn_operations::fusion_replay::JobRegions
+impl core::clone::TrivialClone for symtn_operations::fusion_replay::JobRegions
+impl core::cmp::Eq for symtn_operations::fusion_replay::JobRegions
+pub fn symtn_operations::fusion_replay::JobRegions::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn_operations::fusion_replay::JobRegions
+pub fn symtn_operations::fusion_replay::JobRegions::eq(&self, &symtn_operations::fusion_replay::JobRegions) -> bool
+impl core::fmt::Debug for symtn_operations::fusion_replay::JobRegions
+pub fn symtn_operations::fusion_replay::JobRegions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_operations::fusion_replay::JobRegions
+impl core::marker::StructuralPartialEq for symtn_operations::fusion_replay::JobRegions
 pub trait symtn_operations::fusion_replay::Rank2Gemm<D>
 pub fn symtn_operations::fusion_replay::Rank2Gemm::matmul_rank2_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [D], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], &[usize], [symtn_dense::executor::MatrixOp; 2], D, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::Rank2Gemm::matmul_rank2_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [(usize, &'a mut [core::mem::maybe_uninit::MaybeUninit<D>])], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], [symtn_dense::executor::MatrixOp; 2], D, &mut dyn core::ops::function::FnMut(usize, &'a mut [D])) -> core::result::Result<(), symtn_operations::OperationError> where D: core::marker::Copy + num_traits::identities::Zero
@@ -621,6 +641,8 @@ pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structu
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures_with_storage_conjugation(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
+pub fn symtn_operations::TreeTransformStructure<T>::destination_devices(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::storage::Device]) -> core::result::Result<alloc::boxed::Box<[symtn_core::storage::Device]>, symtn_operations::OperationError>
+impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::restrict(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[core::option::Option<usize>], usize, &[symtn_core::block_structure::content::CoupledSectorRegion], &[core::option::Option<usize>], usize) -> core::result::Result<symtn_operations::TreeTransformSubset<T>, symtn_operations::OperationError>
 impl<T> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::charged_payload_bytes(&self) -> usize
@@ -644,6 +666,7 @@ pub fn symtn_operations::TreeTransformSubset<T>::source(&self) -> &symtn_operati
 pub fn symtn_operations::TreeTransformSubset<T>::transform(&self) -> &symtn_operations::TreeTransformStructure<T>
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::TreeTransformSubset<T>
 pub fn symtn_operations::TreeTransformSubset<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn symtn_operations::transform_structure::follow_data(usize, &[symtn_core::storage::Device], impl core::iter::traits::collect::IntoIterator<Item = (usize, usize, usize)>) -> alloc::boxed::Box<[symtn_core::storage::Device]>
 pub fn symtn_operations::transform_structure::validate_destination_layouts_injective(&symtn_core::block_structure::structure::BlockStructure, &'static str) -> core::result::Result<(), symtn_operations::OperationError>
 pub enum symtn_operations::BraidingOp
 pub symtn_operations::BraidingOp::Contraction
@@ -965,7 +988,10 @@ pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::inactive_des
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::try_from_canonical_coupled_regions_with_ops_and_alpha_generic(&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, impl core::ops::function::FnMut(symtn_sectors::SectorId) -> core::result::Result<C, symtn_operations::OperationError>) -> core::result::Result<core::option::Option<Self>, symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::try_from_canonical_coupled_regions_with_ops_generic(&alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> core::result::Result<core::option::Option<Self>, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C> where C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::job_regions(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion]) -> core::result::Result<alloc::vec::Vec<symtn_operations::fusion_replay::JobRegions>, symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::restrict(&self, (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize), (&'_ [symtn_core::block_structure::content::CoupledSectorRegion], &'_ [core::option::Option<usize>], usize)) -> core::result::Result<Self, symtn_operations::OperationError>
+impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
+pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::member_lens(&self) -> [usize; 3]
 impl<C: core::clone::Clone> core::clone::Clone for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::clone(&self) -> symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::FusionBlockContractPlan<C>
@@ -1343,6 +1369,8 @@ pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structu
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures_with_storage_conjugation(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
+pub fn symtn_operations::TreeTransformStructure<T>::destination_devices(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::block_structure::content::CoupledSectorRegion], &[symtn_core::storage::Device]) -> core::result::Result<alloc::boxed::Box<[symtn_core::storage::Device]>, symtn_operations::OperationError>
+impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::restrict(&self, &[symtn_core::block_structure::content::CoupledSectorRegion], &[core::option::Option<usize>], usize, &[symtn_core::block_structure::content::CoupledSectorRegion], &[core::option::Option<usize>], usize) -> core::result::Result<symtn_operations::TreeTransformSubset<T>, symtn_operations::OperationError>
 impl<T> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::charged_payload_bytes(&self) -> usize
@@ -1545,6 +1573,7 @@ pub fn symtn_operations::admit_tree_transform_members_overwrite_raw<D, C>(&mut s
 pub fn symtn_operations::axpby_raw_strided_kernel_trusted<T>(threadteam::exec::Exec<'_>, &mut [T], &[T], &[usize], &[isize], &[isize], isize, isize, T, T) -> core::result::Result<(), symtn_operations::OperationError> where T: core::marker::Copy + core::ops::arith::Add<T, Output = T> + core::ops::arith::Mul<T, Output = T> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync
 pub fn symtn_operations::bilinear_raw_strided_kernel_mapped<T, L, R>(&[T], &[T], &[usize], L, R, isize, isize, bool, bool) -> core::result::Result<<T as symtn_operations::WideScalar>::Wide, symtn_operations::OperationError> where T: symtn_operations::WideScalar, L: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>, R: core::marker::Copy + core::ops::function::Fn(usize) -> core::result::Result<isize, symtn_operations::OperationError>
 pub fn symtn_operations::check_axis_runs(&[usize], &[symtn_operations::AxisRuns<'_>]) -> core::result::Result<(), symtn_operations::OperationError>
+pub fn symtn_operations::follow_data(usize, &[symtn_core::storage::Device], impl core::iter::traits::collect::IntoIterator<Item = (usize, usize, usize)>) -> alloc::boxed::Box<[symtn_core::storage::Device]>
 pub fn symtn_operations::for_each_run_piece<E>(&[usize], &[symtn_operations::AxisRuns<'_>], impl core::ops::function::FnMut(&[usize], &[usize], &[usize]) -> core::result::Result<(), E>) -> core::result::Result<(), E>
 pub fn symtn_operations::fusion_scale_block_layouts_excluding(&symtn_core::block_structure::structure::BlockStructure, &std::collections::hash::set::HashSet<usize>) -> core::result::Result<alloc::vec::Vec<symtn_operations::fusion_replay::FusionScaleBlockLayout>, symtn_operations::OperationError>
 pub fn symtn_operations::overwrite_owned_blocks<D, S: symtn_core::block_structure::region_subset::RegionSubset>(&symtn_core::block_structure::structure::BlockStructure, S, impl core::ops::function::FnMut(symtn_core::block_structure::content::BlockRef<'_>, &mut symtn_operations::BlockOverwrite<'_, D>) -> core::result::Result<(), symtn_operations::OperationError>) -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::OperationError> where D: core::marker::Copy + core::ops::arith::Add<D, Output = D> + core::ops::arith::Mul<D, Output = D> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue

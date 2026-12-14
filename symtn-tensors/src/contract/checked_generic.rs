@@ -224,16 +224,15 @@ impl CheckedContractTxn {
 
     /// Publishes after the fallible destination commit (`destination`:
     /// its preview and committed structures): commits only the staged
-    /// intermediates `resolution` replays over, in staging order, then
-    /// flushes coefficients and transformers keyed by committed ids, then
-    /// the committed source permutes' destination memos. A stage
-    /// the planner declined is dropped unpublished.
+    /// intermediates in `used` (the replayed route's derived structures), in
+    /// staging order, then flushes coefficients and transformers keyed by
+    /// committed ids, then the committed source permutes' destination memos.
+    /// A stage the planner declined is dropped unpublished.
     pub(crate) fn commit(
         self,
         destination: (Arc<BlockStructure>, Arc<BlockStructure>),
-        resolution: &StorageContractResolution<f64>,
+        used: &[&Arc<BlockStructure>],
     ) {
-        let used = resolution.derived_structures();
         let mut committed: smallvec::SmallVec<[_; 4]> = smallvec::smallvec![destination];
         let mut memos: smallvec::SmallVec<[_; 2]> = smallvec::SmallVec::new();
         for (prepared, preview, memo) in self.staged {
@@ -408,13 +407,14 @@ where
         txn: CheckedContractTxn,
         resolution: &StorageContractResolution<f64>,
     ) -> Result<BoundDynamicFusionMapSpace<P>, CheckedGenericPlanError<P::Error>> {
+        let used = resolution.derived_structures()?;
         let destination = lhs.commit_final_homspace_generic_bound_checked(destination)?;
         txn.commit(
             (
                 Arc::clone(preview.structure()),
                 Arc::clone(destination.space().structure()),
             ),
-            resolution,
+            &used,
         );
         Ok(destination)
     }

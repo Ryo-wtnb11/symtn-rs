@@ -18,7 +18,7 @@ use crate::mode::PlanningAlgebra;
 use crate::{DenseBlockScalar, OperationError};
 use symtn_operations::axis::{OutputAxisOrder, TensorContractSpec};
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
-use symtn_operations::TreeTransformStructure;
+use symtn_operations::{TreeTransformStructure, TreeTransformSubset};
 
 use super::context::PlanTarget;
 use super::dynamic_space::{DynamicFusionMapSpace, FusionOperand};
@@ -53,6 +53,7 @@ impl<C: DenseBlockScalar> ContractRoute<C> {
             Self::Core { plan, .. } => plan,
             Self::DynamicTree(artifact) => artifact.block_plan(),
             Self::CopyC(copy) => &copy.core,
+            Self::Part(part) => &part.plan,
         }
     }
 }
@@ -78,7 +79,41 @@ pub(crate) enum ContractRoute<C> {
     /// a zero-copy core into a temporary in its own default output, then one
     /// tree transform into the destination.
     CopyC(CopyCRoute<C>),
+    /// One device's share of a planned route
+    /// ([`ContractStages::restrict`](super::ContractStages::restrict)): its
+    /// restricted source transforms and core, and no output stage.
+    Part(Box<RoutePart<C>>),
 }
+
+/// The stages of a [`ContractRoute::Part`]. The core structures identify
+/// the parent plan's operands; the restricted plan reads its part buffers'
+/// lengths, not theirs.
+#[derive(Clone, Debug)]
+pub(crate) struct RoutePart<C> {
+    pub(crate) plan: Arc<FusionBlockContractPlan<C>>,
+    /// Whether the core's left operand is the caller's rhs.
+    pub(crate) swapped: bool,
+    /// The structures the parent core reads for the caller's lhs and rhs.
+    pub(crate) lhs_core: Arc<BlockStructure>,
+    pub(crate) rhs_core: Arc<BlockStructure>,
+    /// `None`: the core reads the operand buffer in place.
+    pub(crate) lhs_source: Option<PartSource<C>>,
+    pub(crate) rhs_source: Option<PartSource<C>>,
+}
+
+/// A copied operand's source transform restricted to one device, and the
+/// call's θ list rebased onto its destination part.
+#[derive(Clone, Debug)]
+pub(crate) struct PartSource<C> {
+    pub(crate) subset: Arc<TreeTransformSubset<C>>,
+    pub(crate) scales: Box<[(usize, C)]>,
+}
+
+/// A device part of a route replays eagerly only: commits, member replays
+/// and their admissions take the whole route it was restricted from.
+pub(crate) const PART_IS_PLANNED_WHOLE: OperationError = OperationError::Internal {
+    message: "a device part of a contraction route has no commit or member replay",
+};
 
 /// Which TensorKit operation a planned contraction is, decided before route
 /// planning: the axes alone cannot tell them apart, because a fermionic
@@ -136,6 +171,8 @@ pub struct CopyCRoute<C> {
     pub(crate) swapped: bool,
     pub(crate) temporary: Arc<BlockStructure>,
     pub(crate) temporary_len: usize,
+    /// The temporary's codomain rank.
+    pub(crate) temporary_nout: usize,
     /// Permutes the temporary into the destination's order and split.
     pub(crate) transform: TreeTransformStructure<C>,
     /// The destination's codomain rank.
@@ -192,6 +229,10 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
         match &self.route {
             ContractRoute::Core { .. } | ContractRoute::CopyC(_) => false,
             ContractRoute::DynamicTree(artifact) => artifact.requires_source_twist(),
+            ContractRoute::Part(part) => [&part.lhs_source, &part.rhs_source]
+                .into_iter()
+                .flatten()
+                .any(|source| !source.scales.is_empty()),
         }
     }
 
@@ -202,6 +243,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
     pub(crate) fn direct_destination_inactive_blocks(&self) -> Option<usize> {
         match &self.route {
             ContractRoute::Core { plan, .. } => Some(plan.inactive_destination_regions().len()),
+            ContractRoute::Part(part) => Some(part.plan.inactive_destination_regions().len()),
             ContractRoute::DynamicTree(artifact) => artifact.direct_destination_inactive_blocks(),
             ContractRoute::CopyC(_) => None,
         }
@@ -231,7 +273,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
         match &self.route {
             ContractRoute::Core { plan, swapped } => Some((plan, *swapped)),
             ContractRoute::CopyC(copy) => Some((&copy.core, copy.swapped)),
-            ContractRoute::DynamicTree(_) => None,
+            ContractRoute::DynamicTree(_) | ContractRoute::Part(_) => None,
         }
     }
 
@@ -240,15 +282,25 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
     pub fn copy_c(&self) -> Option<&CopyCRoute<C>> {
         match &self.route {
             ContractRoute::CopyC(copy) => Some(copy),
-            ContractRoute::Core { .. } | ContractRoute::DynamicTree(_) => None,
+            ContractRoute::Core { .. } | ContractRoute::DynamicTree(_) | ContractRoute::Part(_) => {
+                None
+            }
         }
     }
 
     /// The derived intermediates this route replays over: a `CopyC`
     /// temporary, or a `DynamicTree`'s core sources and core destination.
-    pub(crate) fn derived_structures(&self) -> smallvec::SmallVec<[&Arc<BlockStructure>; 3]> {
-        match &self.route {
+    ///
+    /// # Errors
+    ///
+    /// `Internal` for a device part, which is never committed: its parent
+    /// route was.
+    pub(crate) fn derived_structures(
+        &self,
+    ) -> Result<smallvec::SmallVec<[&Arc<BlockStructure>; 3]>, OperationError> {
+        Ok(match &self.route {
             ContractRoute::Core { .. } => smallvec::SmallVec::new(),
+            ContractRoute::Part(_) => return Err(PART_IS_PLANNED_WHOLE),
             ContractRoute::CopyC(copy) => smallvec::smallvec![&copy.temporary],
             ContractRoute::DynamicTree(artifact) => {
                 let mut structures = smallvec::smallvec![
@@ -260,7 +312,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
                 }
                 structures
             }
-        }
+        })
     }
 
     #[cfg(test)]
@@ -289,6 +341,7 @@ impl StorageContractResolution<f64> {
                 CudaSingleMemberRegions::admit(&copy.transform)?;
                 self.admit_cuda_inactive_regions()
             }
+            ContractRoute::Part(_) => Err(PART_IS_PLANNED_WHOLE),
             ContractRoute::DynamicTree(artifact) => {
                 self.admit_cuda_inactive_regions()?;
                 artifact.block_plan.require_identity_direct_replay()?;

@@ -72,25 +72,93 @@ impl<'a> Cursor<'a> {
         Ok(at)
     }
 
-    /// An operand range's start in its side's buffer; an empty range is
-    /// never read and rebases to 0.
-    fn rebase(
-        &mut self,
-        side: Side<'_>,
-        offset: usize,
-        len: usize,
-    ) -> Result<usize, OperationError> {
+    /// The region of an operand range; an empty range is never read and
+    /// has none.
+    fn operand(&mut self, offset: usize, len: usize) -> Result<Option<usize>, OperationError> {
         if len == 0 {
-            return Ok(0);
+            return Ok(None);
         }
-        side.1[self.whole(offset, len)?].ok_or(FOREIGN_OPERAND)
+        self.whole(offset, len).map(Some)
     }
+}
+
+/// The coupled-sector regions one core job writes and reads, and the
+/// element counts of its two operand ranges.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JobRegions {
+    /// The destination region.
+    pub dst: usize,
+    /// The left operand's region, `None` for an empty range (never read).
+    pub lhs: Option<usize>,
+    /// The right operand's region, `None` for an empty range.
+    pub rhs: Option<usize>,
+    /// Elements of the left operand range.
+    pub lhs_len: usize,
+    /// Elements of the right operand range.
+    pub rhs_len: usize,
 }
 
 impl<C> FusionBlockContractPlan<C>
 where
     C: Copy + PartialEq + One,
 {
+    /// Per job that writes elements, in plan order, the regions of `dst`,
+    /// `lhs` and `rhs` (the canonical coupled-sector regions of the
+    /// structures the plan reads, in its operand order) it writes and reads.
+    /// O(J log R) at worst for `J` jobs and `R` regions per side, O(1) per
+    /// job that lands on its side's next region.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when a non-empty job range is not a whole region of its
+    /// side.
+    #[doc(hidden)]
+    pub fn job_regions(
+        &self,
+        dst: &[CoupledSectorRegion],
+        lhs: &[CoupledSectorRegion],
+        rhs: &[CoupledSectorRegion],
+    ) -> Result<Vec<JobRegions>, OperationError> {
+        let mut regions = Vec::with_capacity(self.direct_batch.len());
+        self.each_job_region(dst, lhs, rhs, |_, _, job| {
+            regions.push(job);
+            Ok(())
+        })?;
+        Ok(regions)
+    }
+
+    /// The one region lookup of [`Self::job_regions`] and
+    /// [`Self::restrict`]: `visit` sees each job that writes elements, its
+    /// coefficient and its regions.
+    fn each_job_region(
+        &self,
+        dst: &[CoupledSectorRegion],
+        lhs: &[CoupledSectorRegion],
+        rhs: &[CoupledSectorRegion],
+        mut visit: impl FnMut(&Rank2GemmBatchJob, C, JobRegions) -> Result<(), OperationError>,
+    ) -> Result<(), OperationError> {
+        let (mut dst_cursor, mut lhs_cursor, mut rhs_cursor) =
+            (Cursor::new(dst), Cursor::new(lhs), Cursor::new(rhs));
+        for (job, &alpha) in self.direct_batch.iter().zip(&self.direct_batch_alpha) {
+            let dst_len = direct_matrix_len(job.rows, job.cols)?;
+            if dst_len == 0 {
+                continue;
+            }
+            let lhs_len = direct_matrix_len(job.rows, job.contracted)?;
+            let rhs_len = direct_matrix_len(job.contracted, job.cols)?;
+            let regions = JobRegions {
+                dst: dst_cursor.whole(job.dst_offset, dst_len)?,
+                lhs: lhs_cursor.operand(job.lhs_offset, lhs_len)?,
+                rhs: rhs_cursor.operand(job.rhs_offset, rhs_len)?,
+                lhs_len,
+                rhs_len,
+            };
+            visit(job, alpha, regions)?;
+        }
+        Ok(())
+    }
+
     /// This plan restricted to one device of mixed-residency payloads.
     ///
     /// `dst`, `lhs` and `rhs` are `(canonical regions, start of each in the
@@ -129,32 +197,27 @@ where
         for (regions, starts, len) in [dst, lhs, rhs] {
             PartRegions::new(regions, starts, len)?;
         }
-        let (mut dst_cursor, mut lhs_cursor, mut rhs_cursor) =
-            (Cursor::new(dst.0), Cursor::new(lhs.0), Cursor::new(rhs.0));
         let mut written = vec![false; dst.0.len()];
         let mut kept = Vec::new();
-        for (job, &alpha) in self.direct_batch.iter().zip(&self.direct_batch_alpha) {
-            let dst_len = direct_matrix_len(job.rows, job.cols)?;
-            if dst_len == 0 {
-                continue;
-            }
-            let region = dst_cursor.whole(job.dst_offset, dst_len)?;
-            let Some(dst_offset) = dst.1[region] else {
-                continue;
+        let start = |side: Side<'_>, region: Option<usize>| {
+            region.map_or(Ok(0), |region| side.1[region].ok_or(FOREIGN_OPERAND))
+        };
+        self.each_job_region(dst.0, lhs.0, rhs.0, |job, alpha, regions| {
+            let Some(dst_offset) = dst.1[regions.dst] else {
+                return Ok(());
             };
-            written[region] = true;
-            let lhs_len = direct_matrix_len(job.rows, job.contracted)?;
-            let rhs_len = direct_matrix_len(job.contracted, job.cols)?;
+            written[regions.dst] = true;
             kept.push((
                 Rank2GemmBatchJob {
                     dst_offset,
-                    lhs_offset: lhs_cursor.rebase(lhs, job.lhs_offset, lhs_len)?,
-                    rhs_offset: rhs_cursor.rebase(rhs, job.rhs_offset, rhs_len)?,
+                    lhs_offset: start(lhs, regions.lhs)?,
+                    rhs_offset: start(rhs, regions.rhs)?,
                     ..*job
                 },
                 alpha,
             ));
-        }
+            Ok(())
+        })?;
         if !kept.is_sorted_by_key(|(job, _)| job.dst_offset) {
             kept.sort_unstable_by_key(|(job, _)| job.dst_offset);
         }

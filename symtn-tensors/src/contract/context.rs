@@ -221,7 +221,9 @@ where
         self.last_top_level_resolution_orientation = match &resolution.route {
             ContractRoute::DynamicTree(artifact) => Some(artifact.orientation()),
             ContractRoute::Core { swapped: true, .. } => Some(FusionContractOrientation::RhsLhs),
-            ContractRoute::Core { swapped: false, .. } | ContractRoute::CopyC(_) => None,
+            ContractRoute::Core { swapped: false, .. }
+            | ContractRoute::CopyC(_)
+            | ContractRoute::Part(_) => None,
         };
     }
 
@@ -1702,6 +1704,7 @@ where
             core: Arc::clone(core),
             swapped: core_swapped ^ swapped,
             temporary_len: temporary.required_len().map_err(OperationError::from)?,
+            temporary_nout: temporary.nout(),
             temporary: temporary_structure,
             transform,
             nout: target.space.nout(),

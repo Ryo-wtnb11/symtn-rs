@@ -1,31 +1,33 @@
-//! A planned contraction route replayed over a Host + Host group: per group
-//! the source transforms restricted to its core-operand part (their θ list
-//! rebased), the core plan restricted to its parts, then the output
-//! transform restricted to its destination part. Reassembled, the result
-//! equals the unpartitioned contraction, whose values the existing suites
-//! check against dense expansion and TensorKit's `blas_contract!` steps.
+//! A planned contraction route replayed over a Host + Host group through
+//! the production restriction: [`StorageContractResolution::stages`], the
+//! core site of each coupled sector ([`ContractStages::core_sites`]) and
+//! each group's share ([`ContractStages::restrict`]), replayed by the
+//! unchanged Host route executor; an output transform is then restricted
+//! to the groups and replayed. Reassembled, the result equals the
+//! unpartitioned contraction, whose values the existing suites check
+//! against dense expansion and TensorKit's `blas_contract!` steps.
 //!
 //! The second group carries the label `Device::Cuda(0)` but runs on a CPU
 //! engine: every restriction is structural, so the label only names a
-//! part. A caller's operand lives in alternating regions; the core site of
-//! each coupled sector alternates, or the first half sits on the Host and
-//! the rest on the second group, so source and output transforms read through views where the
-//! residencies differ.
+//! part. The operands live in alternating regions, or the first half on
+//! the Host and the rest on the second group, so sources, borrowed
+//! operands and the output read through views where residencies differ.
 
 use super::*;
 use crate::contract::backend::TensorContractWorkspace;
-use crate::contract::dynamic::DynamicFusionTransformedSourceEntry;
 use crate::contract::fusion_block::BackendRank2Gemm;
 use crate::contract::resolution::ContractRoute;
-use crate::contract::StorageContractResolution;
+use crate::contract::{CoreSites, Layout, StorageContractResolution};
 use crate::{tree_transform_subset, RegionDevices, TreeTransformStructure};
-use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
+use symtn_core::{CoupledSectorRegion, Device};
 use symtn_operations::{
-    FusionBlockContractPlan, FusionBlockContractWorkspace, SubsetSource, TreeTransformBackend,
-    TreeTransformWorkspace,
+    ContractDestinationInit, FusionBlockContractPlan, FusionBlockContractWorkspace, SubsetSource,
+    TreeTransformBackend, TreeTransformWorkspace,
 };
 
 const GROUPS: [Device; 2] = [Device::Host, Device::Cuda(0)];
+const HOST: Device = Device::Host;
+const GPU: Device = Device::Cuda(0);
 
 /// Exactly representable payload in `{-2, ..., 2}`.
 fn data(len: usize, salt: usize) -> Vec<f64> {
@@ -34,8 +36,8 @@ fn data(len: usize, salt: usize) -> Vec<f64> {
         .collect()
 }
 
-fn regions(structure: &BlockStructure, nout: usize) -> Arc<[CoupledSectorRegion]> {
-    structure.coupled_sector_regions(nout).unwrap().unwrap()
+fn regions(layout: Layout<'_>) -> Arc<[CoupledSectorRegion]> {
+    layout.0.coupled_sector_regions(layout.1).unwrap().unwrap()
 }
 
 /// Each region's start in `device`'s part (compacted in region order) and
@@ -87,22 +89,42 @@ fn scatter(
     }
 }
 
-fn alternate(count: usize) -> Vec<Device> {
-    (0..count).map(|region| GROUPS[region % 2]).collect()
+/// The buffer `source` names on `device`, built from the whole payload.
+fn read(
+    source: &SubsetSource,
+    (layout, whole): (Layout<'_>, &[f64]),
+    devices: &[Device],
+    device: Device,
+) -> Vec<f64> {
+    let regions = regions(layout);
+    match source {
+        SubsetSource::Part => {
+            let (starts, len) = starts(&regions, devices, device);
+            gather(whole, &regions, &starts, len)
+        }
+        SubsetSource::View { regions: view, len } => {
+            let mut buffer = vec![f64::NAN; *len];
+            for &(region, offset) in view.iter() {
+                let range = regions[region].range();
+                buffer[offset..offset + range.len()].copy_from_slice(&whole[range]);
+            }
+            buffer
+        }
+    }
 }
 
-/// The core site of each core-destination region.
+/// Where a stored operand's regions live.
 #[derive(Clone, Copy, Debug)]
-enum Sites {
+enum Residency {
     Alternate,
     /// The first half on the Host, the rest on the second group.
     Halves,
 }
 
-impl Sites {
+impl Residency {
     fn devices(self, count: usize) -> Vec<Device> {
         match self {
-            Self::Alternate => alternate(count),
+            Self::Alternate => (0..count).map(|region| GROUPS[region % 2]).collect(),
             Self::Halves => (0..count)
                 .map(|region| GROUPS[usize::from(region >= count / 2)])
                 .collect(),
@@ -110,50 +132,16 @@ impl Sites {
     }
 }
 
-/// A structure at its codomain split.
-type Layout<'a> = (&'a Arc<BlockStructure>, usize);
-
-/// A source transform, the payload layout it reads and its θ list.
-type Source<'a> = (
-    &'a TreeTransformStructure<f64>,
-    Layout<'a>,
-    &'a [(usize, f64)],
-);
-
-/// One core operand: the layout the core reads, the caller's payload, and
-/// the source transform copying the payload into that layout (with its θ
-/// list and the payload's layout), if any.
-struct Operand<'a> {
-    core: Layout<'a>,
-    payload: &'a [f64],
-    source: Option<Source<'a>>,
-}
-
-/// A route's stages with every split they are read at; operands in the
-/// core plan's order.
-struct Stages<'a> {
-    core_dst: Layout<'a>,
-    left: Operand<'a>,
-    right: Operand<'a>,
-    plan: &'a FusionBlockContractPlan<f64>,
-    /// The output transform and the caller's destination layout.
-    output: Option<(&'a TreeTransformStructure<f64>, Layout<'a>)>,
-}
-
 /// `transform` restricted to `device` and replayed into a zeroed part,
-/// reading the source part in place or a view gathered from `src_whole`;
-/// `theta` is rebased onto the part.
-fn transform_part(
+/// reading the source part in place or a view gathered from `src_whole`.
+fn output_part(
     engine: &mut dyn Engine,
     transform: &TreeTransformStructure<f64>,
     (dst, dst_devices): (Layout<'_>, &[Device]),
     (src, src_devices, src_whole): (Layout<'_>, &[Device], &[f64]),
     device: Device,
-    theta: &[(usize, f64)],
-) -> (Vec<Option<usize>>, usize, Vec<f64>) {
-    let dst_regions = regions(dst.0, dst.1);
-    let src_regions = regions(src.0, src.1);
-    let (dst_starts, len) = starts(&dst_regions, dst_devices, device);
+) -> (Vec<Option<usize>>, Vec<f64>) {
+    let (dst_starts, len) = starts(&regions(dst), dst_devices, device);
     let subset = tree_transform_subset(
         transform,
         RegionDevices {
@@ -167,22 +155,7 @@ fn transform_part(
         device,
     )
     .unwrap();
-    let source = match subset.source() {
-        SubsetSource::Part => {
-            let (src_starts, src_len) = starts(&src_regions, src_devices, device);
-            gather(src_whole, &src_regions, &src_starts, src_len)
-        }
-        SubsetSource::View { regions, len } => {
-            let mut view = vec![f64::NAN; *len];
-            for &(region, offset) in regions.iter() {
-                let range = src_regions[region].range();
-                view[offset..offset + range.len()].copy_from_slice(&src_whole[range]);
-            }
-            view
-        }
-    };
-    let mut rebased = Vec::new();
-    subset.destination_scales(theta, &mut rebased);
+    let source = read(subset.source(), (src, src_whole), src_devices, device);
     let mut part = vec![0.0; len];
     DenseTreeTransformOperations::default_executor()
         .tree_transform_structure_overwrite_into_raw(
@@ -194,214 +167,83 @@ fn transform_part(
             &mut part,
             &source,
             1.0,
-            &rebased,
+            &[],
         )
         .unwrap();
-    (dst_starts, len, part)
+    (dst_starts, part)
 }
 
-/// The route over both groups, reassembled in canonical order.
-fn partitioned(stages: &Stages<'_>, sites: Sites) -> Vec<f64> {
+/// `resolution` over both groups with the stored operands at `residency`,
+/// reassembled in canonical order. Each part's core destination starts as
+/// NaN: `beta = 0` never reads it.
+fn partitioned(
+    resolution: &StorageContractResolution<f64>,
+    dst: Layout<'_>,
+    lhs: (Layout<'_>, &[f64]),
+    rhs: (Layout<'_>, &[f64]),
+    residency: (Residency, Residency),
+) -> Vec<f64> {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let core_regions = regions(stages.core_dst.0, stages.core_dst.1);
-    let core_devices = sites.devices(core_regions.len());
-    // An operand region follows the core site of its coupled sector; one
-    // no destination sector has is never read.
-    let by_site = |regions: &[CoupledSectorRegion]| -> Vec<Device> {
-        regions
-            .iter()
-            .map(|region| {
-                core_regions
-                    .iter()
-                    .position(|core| core.coupled() == region.coupled())
-                    .map_or(Device::Host, |index| core_devices[index])
-            })
-            .collect()
-    };
-    let mut core_out = vec![f64::NAN; stages.core_dst.0.required_len().unwrap()];
+    let stages = resolution.stages(dst, lhs.0, rhs.0).unwrap();
+    let lhs_devices = residency.0.devices(regions(lhs.0).len());
+    let rhs_devices = residency.1.devices(regions(rhs.0).len());
+    let sites = stages.core_sites(&lhs_devices, &rhs_devices, None).unwrap();
+    let core = stages.output().map_or(dst, |(_, core, _)| core);
+    let core_regions = regions(core);
+    let mut core_out = vec![f64::NAN; core.0.required_len().unwrap()];
     for device in GROUPS {
-        let mut side = |operand: &Operand<'_>| {
-            let core = regions(operand.core.0, operand.core.1);
-            let (starts, len, buffer) = match operand.source {
-                Some((transform, payload, theta)) => transform_part(
-                    engine,
-                    transform,
-                    (operand.core, &by_site(&core)),
-                    (
-                        payload,
-                        &alternate(regions(payload.0, payload.1).len()),
-                        operand.payload,
-                    ),
-                    device,
-                    theta,
-                ),
-                // A borrowed operand is read from one buffer holding every
-                // region; the regions this group does not read stay unread.
-                None => (
-                    core.iter()
-                        .map(|region| Some(region.range().start))
-                        .collect(),
-                    operand.payload.len(),
-                    operand.payload.to_vec(),
-                ),
-            };
-            (core, starts, len, buffer)
-        };
-        let (left_regions, left_starts, left_len, left) = side(&stages.left);
-        let (right_regions, right_starts, right_len, right) = side(&stages.right);
-        let (dst_starts, dst_len) = starts(&core_regions, &core_devices, device);
         let part = stages
-            .plan
-            .restrict(
-                (&core_regions, &dst_starts, dst_len),
-                (&left_regions, &left_starts, left_len),
-                (&right_regions, &right_starts, right_len),
+            .restrict(&sites, &lhs_devices, &rhs_devices, device)
+            .unwrap();
+        let left = read(&part.lhs, lhs, &lhs_devices, device);
+        let right = read(&part.rhs, rhs, &rhs_devices, device);
+        let (dst_starts, dst_len) = starts(&core_regions, &sites.destination, device);
+        let mut out = vec![f64::NAN; dst_len];
+        Context::<f64>::default()
+            .execute_contract_resolution_host(
+                engine,
+                &part.resolution,
+                (core.0, &mut out),
+                (lhs.0 .0, &left),
+                (rhs.0 .0, &right),
+                1.0,
+                ContractDestinationInit::Axpby(0.0),
             )
             .unwrap();
-        let mut out = vec![0.0; dst_len];
-        part.execute_raw_zeroed(
-            engine,
-            &mut crate::StridedHostKernelAdapter::default(),
-            &mut BackendRank2Gemm::<_, _, f64>::new(
-                &mut DenseTreeTransformOperations::default(),
-                &mut TensorContractWorkspace::default(),
-            ),
-            &mut FusionBlockContractWorkspace::default(),
-            stages.core_dst.0,
-            &mut out,
-            stages.left.core.0,
-            &left,
-            stages.right.core.0,
-            &right,
-            1.0,
-        )
-        .unwrap();
         scatter(&mut core_out, &out, &core_regions, &dst_starts);
     }
-    let Some((transform, dst)) = stages.output else {
+    let Some((transform, _, _)) = stages.output() else {
         return core_out;
     };
-    let dst_regions = regions(dst.0, dst.1);
-    let dst_devices = alternate(dst_regions.len());
+    let dst_regions = regions(dst);
+    let dst_devices = transform
+        .destination_devices(&dst_regions, &core_regions, &sites.destination)
+        .unwrap();
     let mut out = vec![f64::NAN; dst.0.required_len().unwrap()];
     for device in GROUPS {
-        let (starts, _, part) = transform_part(
+        let (starts, part) = output_part(
             engine,
             transform,
             (dst, &dst_devices),
-            (stages.core_dst, &core_devices, &core_out),
+            (core, &sites.destination, &core_out),
             device,
-            &[],
         );
         scatter(&mut out, &part, &dst_regions, &starts);
     }
     out
 }
 
-/// The stages of `resolution`. `lhs` and `rhs` are the stored payloads at
-/// their own splits (a lazy adjoint's parent); `temporary_nout` is the
-/// CopyC temporary's split.
-fn stages<'a>(
-    resolution: &'a StorageContractResolution<f64>,
-    dst: Layout<'a>,
-    lhs: (Layout<'a>, &'a [f64]),
-    rhs: (Layout<'a>, &'a [f64]),
-    temporary_nout: usize,
-) -> Stages<'a> {
-    let borrowed = |(core, payload): (Layout<'a>, &'a [f64])| Operand {
-        core,
-        payload,
-        source: None,
-    };
-    let order = |swapped: bool| {
-        if swapped {
-            (borrowed(rhs), borrowed(lhs))
-        } else {
-            (borrowed(lhs), borrowed(rhs))
-        }
-    };
-    match &resolution.route {
-        ContractRoute::Core { plan, swapped } => {
-            let (left, right) = order(*swapped);
-            Stages {
-                core_dst: dst,
-                left,
-                right,
-                plan,
-                output: None,
-            }
-        }
-        ContractRoute::CopyC(copy) => {
-            let (left, right) = order(copy.swapped);
-            Stages {
-                core_dst: (&copy.temporary, temporary_nout),
-                left,
-                right,
-                plan: &copy.core,
-                output: Some((&copy.transform, dst)),
-            }
-        }
-        ContractRoute::DynamicTree(artifact) => {
-            let [lhs_scales, rhs_scales] = artifact.stage_scales();
-            let operand = |entry: &'a DynamicFusionTransformedSourceEntry<f64>,
-                           borrowed: bool,
-                           (payload, data): (Layout<'a>, &'a [f64]),
-                           theta| {
-                let space = &entry.space;
-                match borrowed {
-                    true if entry.core_is_storage_adjoint => Operand {
-                        core: (&entry.replay_structure, space.nin()),
-                        payload: data,
-                        source: None,
-                    },
-                    true => Operand {
-                        core: (space.structure(), space.nout()),
-                        payload: data,
-                        source: None,
-                    },
-                    false => Operand {
-                        core: (space.structure(), space.nout()),
-                        payload: data,
-                        source: Some((
-                            entry.transform_structure.as_ref().unwrap(),
-                            (&entry.replay_structure, payload.1),
-                            theta,
-                        )),
-                    },
-                }
-            };
-            let (left, right) = artifact.core_order(
-                operand(
-                    &artifact.lhs_transform,
-                    artifact.lhs_borrowed,
-                    lhs,
-                    lhs_scales,
-                ),
-                operand(
-                    &artifact.rhs_transform,
-                    artifact.rhs_borrowed,
-                    rhs,
-                    rhs_scales,
-                ),
-            );
-            let core_dst = artifact.core_dst.as_ref();
-            Stages {
-                core_dst: core_dst
-                    .map_or(dst, |entry| (entry.space.structure(), entry.space.nout())),
-                left,
-                right,
-                plan: &artifact.block_plan,
-                output: core_dst.map(|entry| (&entry.output_transform_structure, dst)),
-            }
-        }
-    }
-}
+const RESIDENCIES: [(Residency, Residency); 2] = [
+    (Residency::Alternate, Residency::Alternate),
+    (Residency::Halves, Residency::Alternate),
+];
 
 fn kind(resolution: &StorageContractResolution<f64>) -> RouteKind {
     match resolution.route {
         ContractRoute::Core { .. } => RouteKind::Core,
         ContractRoute::CopyC(_) => RouteKind::CopyC,
         ContractRoute::DynamicTree(_) => RouteKind::DynamicTree,
+        ContractRoute::Part(_) => unreachable!("the planner returns whole routes"),
     }
 }
 
@@ -430,7 +272,7 @@ fn direct<R>(space: &BoundDynamicFusionMapSpace<R>) -> Side<'_, R> {
 }
 
 /// Plans `lhs·rhs` with the planner the eager entry runs, checks it takes `route`, and
-/// checks the partitioned replay at both site patterns against the
+/// checks the partitioned replay at both residency patterns against the
 /// unpartitioned eager contraction. Returns the resolution.
 fn check<R>(
     name: &str,
@@ -483,24 +325,17 @@ where
         whole.iter().any(|&value| value != 0.0),
         "{name}: empty fixture"
     );
-    // The CopyC temporary is the core's own default output: its codomain
-    // is the first core operand's open legs, equal on both sides here.
-    let open = lhs.space().rank() - lhs_axes.len();
-    if route == RouteKind::CopyC {
-        assert_eq!(open, rhs.space().rank() - rhs_axes.len(), "{name}");
-    }
-    let stages = stages(
-        &resolution,
-        layout(&dst),
-        (layout(lhs_stored), &lhs_data),
-        (layout(rhs_stored), &rhs_data),
-        open,
-    );
-    for sites in [Sites::Alternate, Sites::Halves] {
+    for residency in RESIDENCIES {
         assert_close(
-            &partitioned(&stages, sites),
+            &partitioned(
+                &resolution,
+                layout(&dst),
+                (layout(lhs_stored), &lhs_data),
+                (layout(rhs_stored), &rhs_data),
+                residency,
+            ),
             &whole,
-            &format!("{name}, {sites:?}"),
+            &format!("{name}, {residency:?}"),
         );
     }
     resolution
@@ -520,8 +355,8 @@ fn assert_close(found: &[f64], want: &[f64], what: &str) {
 /// with `N(1, 1, 1) = 2`, whose sector-1 matrix stacks both vertex labels.
 /// The plan comes from the checked lane's core builders, in its order: the
 /// canonical coupled-region builder, and the general checked builder only
-/// when that declines. The oracle is its unpartitioned replay. One site
-/// pattern: with two sectors, alternating and halves are one partition.
+/// when that declines. The oracle is its unpartitioned replay. One
+/// residency: with two sectors, alternating and halves are one partition.
 fn multiplicity_core() {
     let rule = crate::tests::GenericMultiplicityRule;
     let homspace = FusionTreeHomSpace::from_sector_ids([(1, 2), (1, 1)], [(1, 2), (1, 1)]);
@@ -565,20 +400,19 @@ fn multiplicity_core() {
     )
     .unwrap();
     assert!(whole.iter().any(|&value| value != 0.0));
-    let operand = |payload| Operand {
-        core: (structure, 2),
-        payload,
-        source: None,
-    };
-    let stages = Stages {
-        core_dst: (structure, 2),
-        left: operand(&lhs),
-        right: operand(&rhs),
-        plan: &plan,
-        output: None,
-    };
+    let resolution = StorageContractResolution::new(ContractRoute::Core {
+        plan: Arc::new(plan),
+        swapped: false,
+    });
+    let layout = (structure, 2);
     assert_close(
-        &partitioned(&stages, Sites::Alternate),
+        &partitioned(
+            &resolution,
+            layout,
+            (layout, &lhs),
+            (layout, &rhs),
+            RESIDENCIES[0],
+        ),
         &whole,
         "multiplicity",
     );
@@ -586,9 +420,10 @@ fn multiplicity_core() {
 
 /// Core (U(1) with a dual contracted leg, swapped, and a borrowed SU(2)
 /// storage adjoint), CopyC (U(1), SU(2)) and DynamicTree (U(1) with source
-/// and output transforms, a dual leg, SU(2)) routes, plus a multiplicity
-/// core: partitioned at alternating and split core sites, each equals the
-/// unpartitioned contraction.
+/// and output transforms, a dual leg, SU(2), and an SU(2) lazy adjoint both
+/// borrowed as its parent's storage adjoint and copied) routes, plus a
+/// multiplicity core: partitioned with operands at alternating and split
+/// residencies, each equals the unpartitioned contraction.
 #[test]
 fn partitioned_routes() {
     let u1 = Arc::new(U1FusionRule);
@@ -673,6 +508,43 @@ fn partitioned_routes() {
         axes,
     );
 
+    // A lazy adjoint through DynamicTree, read as its parent's storage
+    // adjoint (borrowed) and copied through its oriented source transform.
+    let su2_three = space(&su2, vec![su2_leg(), su2_leg()], vec![su2_leg()]);
+    for (name, rhs, axes, borrowed) in [
+        (
+            "SU2 lazy DynamicTree borrowed",
+            &su2_square,
+            ([2, 3], [1, 0], &[0, 1, 2, 3][..]),
+            true,
+        ),
+        (
+            "SU2 lazy DynamicTree copied",
+            &su2_three,
+            ([1, 3], [2, 0], &[0, 1, 2][..]),
+            false,
+        ),
+    ] {
+        let resolution = check(
+            name,
+            RouteKind::DynamicTree,
+            (&p_adjoint, &su2_square, true),
+            direct(rhs),
+            (&axes.0, &axes.1, axes.2),
+        );
+        let ContractRoute::DynamicTree(artifact) = &resolution.route else {
+            unreachable!("checked above");
+        };
+        assert_eq!(
+            (
+                artifact.lhs_borrowed,
+                artifact.lhs_transform.core_is_storage_adjoint
+            ),
+            (borrowed, borrowed),
+            "{name}"
+        );
+    }
+
     multiplicity_core();
 }
 
@@ -740,4 +612,193 @@ fn twisted_core() {
     let (plan, _) = resolution.direct_core().unwrap();
     plan.require_identity_signed_direct_replay().unwrap();
     assert!(plan.require_identity_direct_replay().is_err());
+}
+
+/// A U(1) leg with `degeneracies[q]` states of charge `q`.
+fn charge_leg(degeneracies: [usize; 4]) -> SectorLeg {
+    SectorLeg::new(
+        (0..4).filter(|&q| degeneracies[q] > 0).map(|q| {
+            (
+                SectorId::from(U1Irrep::new(q as i32).unwrap()),
+                degeneracies[q],
+            )
+        }),
+        false,
+    )
+}
+
+/// `L: rows ← contracted` and `R: contracted ← cols`, one coupled matrix
+/// per charge. Per sector `(|L_c|, |R_c|)`: (2, 4), (6, 3), (3, 3); sector
+/// 3 has no contracted states, so its destination is inactive.
+fn sector_fixture() -> [BoundDynamicFusionMapSpace<U1FusionRule>; 2] {
+    let (rows, contracted, cols) = ([1, 2, 3, 2], [2, 3, 1, 0], [2, 1, 3, 3]);
+    let u1 = Arc::new(U1FusionRule);
+    [
+        space(&u1, vec![charge_leg(rows)], vec![charge_leg(contracted)]),
+        space(&u1, vec![charge_leg(contracted)], vec![charge_leg(cols)]),
+    ]
+}
+
+/// `first·second` contracting `first`'s axis 1 (or 0 when `swapped`) with
+/// the other's, planned into the `rows ← cols` destination.
+fn plan_sector_fixture(
+    first: &BoundDynamicFusionMapSpace<U1FusionRule>,
+    second: &BoundDynamicFusionMapSpace<U1FusionRule>,
+    swapped: bool,
+) -> (
+    StorageContractResolution<f64>,
+    BoundDynamicFusionMapSpace<U1FusionRule>,
+) {
+    let (lhs_axes, rhs_axes, output) = if swapped {
+        ([0], [1], [1, 0])
+    } else {
+        ([1], [0], [0, 1])
+    };
+    let dst = BoundDynamicFusionMapSpace::contracted_multiplicity_free_partitioned(
+        first,
+        second,
+        &lhs_axes,
+        &rhs_axes,
+        OutputAxisOrder::from_axes(&output),
+        1,
+    )
+    .unwrap();
+    let resolution = Context::<f64>::default()
+        .plan_contract(
+            &mut symtn_dense::CpuEngine::serial(),
+            &dst,
+            FusionOperand::direct(first.space()),
+            FusionOperand::direct(second.space()),
+            &lhs_axes,
+            &rhs_axes,
+            &output,
+        )
+        .unwrap();
+    assert_eq!(kind(&resolution), RouteKind::Core);
+    assert_eq!(resolution.is_swapped_core(), swapped);
+    (resolution, dst)
+}
+
+/// Each sector's GEMM runs where its larger operand lives, a tie on the
+/// caller's lhs (also when the plan's left operand is the caller's rhs);
+/// the inactive sector 3 on the lhs's first region's device; forced sites
+/// replace the rule. Borrowed operands keep their residency.
+#[test]
+fn core_site_rule() {
+    let [l, r] = sector_fixture();
+    let (l_at, r_at) = ([GPU, GPU, HOST], [HOST, HOST, GPU]);
+    for (swapped, (lhs, lhs_at), (rhs, rhs_at), want) in [
+        (false, (&l, l_at), (&r, r_at), [HOST, GPU, HOST, GPU]),
+        (true, (&r, r_at), (&l, l_at), [HOST, GPU, GPU, HOST]),
+    ] {
+        let (resolution, dst) = plan_sector_fixture(lhs, rhs, swapped);
+        let stages = resolution
+            .stages(layout(&dst), layout(lhs), layout(rhs))
+            .unwrap();
+        assert_eq!(
+            stages.core_sites(&lhs_at, &rhs_at, None).unwrap(),
+            CoreSites {
+                destination: want.into(),
+                lhs: lhs_at.into(),
+                rhs: rhs_at.into(),
+            },
+            "swapped: {swapped}"
+        );
+    }
+    let (resolution, dst) = plan_sector_fixture(&l, &r, false);
+    let stages = resolution
+        .stages(layout(&dst), layout(&l), layout(&r))
+        .unwrap();
+    let forced = [GPU, HOST, GPU, HOST];
+    assert_eq!(
+        stages
+            .core_sites(&l_at, &r_at, Some(&forced))
+            .unwrap()
+            .destination[..],
+        forced
+    );
+}
+
+/// With both borrowed operands of every sector apart, the elements read
+/// from another device's regions are `Σ_c min(|L_c|, |R_c|)` =
+/// 2 + 3 + 3: each sector stages only its smaller operand.
+#[test]
+fn borrowed_stages_min() {
+    let [l, r] = sector_fixture();
+    let (l_at, r_at) = ([GPU, GPU, HOST], [HOST, HOST, GPU]);
+    let (resolution, dst) = plan_sector_fixture(&l, &r, false);
+    let stages = resolution
+        .stages(layout(&dst), layout(&l), layout(&r))
+        .unwrap();
+    let sites = stages.core_sites(&l_at, &r_at, None).unwrap();
+    let mut staged = 0;
+    for device in GROUPS {
+        let part = stages.restrict(&sites, &l_at, &r_at, device).unwrap();
+        for (source, stored, at) in [(&part.lhs, &l, &l_at), (&part.rhs, &r, &r_at)] {
+            if let SubsetSource::View { regions: view, .. } = source {
+                let regions = regions(layout(stored));
+                staged += view
+                    .iter()
+                    .filter(|&&(region, _)| at[region] != device)
+                    .map(|&(region, _)| regions[region].range().len())
+                    .sum::<usize>();
+            }
+        }
+    }
+    assert_eq!(staged, 8);
+}
+
+/// A copied operand's core region is written on the device of the GEMM
+/// reading it, the destination region of its coupled sector, also where
+/// its sources live elsewhere.
+#[test]
+fn copied_at_site() {
+    let case = u1_case();
+    let resolution = Context::<f64>::default()
+        .plan_contract(
+            &mut symtn_dense::CpuEngine::serial(),
+            &case.dst(),
+            FusionOperand::direct(case.lhs.space()),
+            FusionOperand::direct(case.rhs.space()),
+            &case.lhs_axes,
+            &case.rhs_axes,
+            &case.output_axes,
+        )
+        .unwrap();
+    let ContractRoute::DynamicTree(artifact) = &resolution.route else {
+        panic!("a DynamicTree fixture");
+    };
+    let dst = case.dst();
+    let stages = resolution
+        .stages(layout(&dst), layout(&case.lhs), layout(&case.rhs))
+        .unwrap();
+    // Operands wholly apart, so every sector's smaller copied region moves.
+    let lhs_at = vec![HOST; regions(layout(&case.lhs)).len()];
+    let rhs_at = vec![GPU; regions(layout(&case.rhs)).len()];
+    let sites = stages.core_sites(&lhs_at, &rhs_at, None).unwrap();
+    let core = stages.output().map_or(layout(&dst), |(_, core, _)| core);
+    let core_regions = regions(core);
+    let mut checked = 0;
+    for (entry, borrowed, at) in [
+        (&artifact.lhs_transform, artifact.lhs_borrowed, &sites.lhs),
+        (&artifact.rhs_transform, artifact.rhs_borrowed, &sites.rhs),
+    ] {
+        if borrowed {
+            continue;
+        }
+        let operand = regions((entry.space.structure(), entry.space.nout()));
+        for (region, device) in operand.iter().zip(at.iter()) {
+            let Some(index) = core_regions
+                .iter()
+                .position(|core| core.coupled() == region.coupled() && !core.range().is_empty())
+            else {
+                continue;
+            };
+            if !region.range().is_empty() {
+                assert_eq!(*device, sites.destination[index]);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "a copied operand region read by a GEMM");
 }

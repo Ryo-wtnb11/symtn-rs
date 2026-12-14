@@ -34,6 +34,7 @@ mod owned;
 mod owned_tests;
 mod plan;
 mod restrict;
+pub use restrict::JobRegions;
 #[cfg(test)]
 mod restrict_tests;
 #[cfg(test)]

@@ -1267,7 +1267,7 @@ fn a_declined_staged_space_is_not_published() {
             Arc::clone(preview.structure()),
             Arc::clone(preview.structure()),
         ),
-        &resolution,
+        &resolution.derived_structures().unwrap(),
     );
     // The temporary only. The declined space is dropped, and the output
     // transformer stays unpublished: its destination (this test's
