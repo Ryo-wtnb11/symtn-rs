@@ -2976,3 +2976,6 @@ fn small_output_takes_copy_c_without_copying_an_operand() {
 
 #[path = "route_host_tests.rs"]
 mod route_host_tests;
+
+#[path = "partition_tests.rs"]
+mod partition_tests;

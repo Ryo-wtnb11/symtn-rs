@@ -68,7 +68,6 @@ pub(super) fn direct_calls<C: Copy + PartialEq>(
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct FreshLayout {
-    len: usize,
     parts: Vec<FreshPart>,
     calls: Vec<FreshCall>,
     segments: usize,
@@ -180,7 +179,6 @@ impl FreshLayout {
         }
         calls.retain(|call| call.len != 0);
         Ok(Self {
-            len,
             parts,
             calls,
             segments: slot,
@@ -220,9 +218,7 @@ where
         G: Rank2Gemm<D>,
         D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     {
-        let len = dst_structure
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?;
+        let len = self.lens[0];
         self.validate_replay_inputs(
             dst_structure,
             len,
@@ -231,12 +227,6 @@ where
             rhs_structure,
             rhs_data.len(),
         )?;
-        if len != self.fresh.len {
-            return Err(OperationError::ElementCountMismatch {
-                expected: self.fresh.len,
-                actual: len,
-            });
-        }
         // Why not rely on the GEMMs to admit the engine: an all-inactive or
         // empty output, or a zero alpha, runs none, yet the caller's engine
         // must still be refused before anything is written, as initialized

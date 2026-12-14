@@ -199,7 +199,7 @@ where
                 message: "storage-direct plan has misaligned GEMM coefficients",
             });
         }
-        let member_lens = plan.member_lens()?;
+        let member_lens = plan.member_lens();
         let [dst_len, lhs_len, rhs_len] = member_lens;
         let shift = |offset: usize, len: usize, member: usize| {
             member

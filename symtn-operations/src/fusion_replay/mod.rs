@@ -33,6 +33,9 @@ mod owned;
 #[cfg(test)]
 mod owned_tests;
 mod plan;
+mod restrict;
+#[cfg(test)]
+mod restrict_tests;
 #[cfg(test)]
 mod tests;
 mod validate;
@@ -110,6 +113,12 @@ pub struct FusionBlockContractPlan<C = f64> {
     dst_structure: Arc<BlockStructure>,
     lhs_structure: Arc<BlockStructure>,
     rhs_structure: Arc<BlockStructure>,
+    // `[dst, lhs, rhs]` buffer lengths a replay reads and writes: the
+    // structures' `required_len` for a whole plan, the part buffers' for a
+    // restriction. Why not part structures: the structures serve replay
+    // only as identity, and a per-call restriction would pay O(blocks)
+    // keys and allocations per side to synthesize them.
+    lens: [usize; 3],
     inactive_dst_scale_blocks: Vec<FusionScaleBlockLayout>,
     direct_batch: Vec<Rank2GemmBatchJob>,
     direct_batch_alpha: Vec<C>,

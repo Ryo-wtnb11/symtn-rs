@@ -103,12 +103,50 @@ where
             &self.direct_batch_alpha,
             &self.direct_batch_runs,
         )?;
-        let len = self
-            .dst_structure
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?;
-        self.fresh = super::owned::FreshLayout::build(len, &self.direct_batch, &self.direct_calls)?;
+        self.fresh =
+            super::owned::FreshLayout::build(self.lens[0], &self.direct_batch, &self.direct_calls)?;
         Ok(self)
+    }
+
+    /// The tail every direct-job plan shares, the canonical builder's and a
+    /// restriction's: proves the jobs (ascending by destination) and the
+    /// inactive ranges tile `[0, lens[0])` once and fit the operand
+    /// lengths, then derives the runs, coefficient batches and calls.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn assemble_direct(
+        dst_structure: Arc<BlockStructure>,
+        lhs_structure: Arc<BlockStructure>,
+        rhs_structure: Arc<BlockStructure>,
+        lens: [usize; 3],
+        inactive_dst_scale_blocks: Vec<FusionScaleBlockLayout>,
+        direct_batch: Vec<(Rank2GemmBatchJob, C)>,
+        lhs_op: MatrixOp,
+        rhs_op: MatrixOp,
+    ) -> Result<Self, OperationError> {
+        validate_direct_plan_layouts(lens, &inactive_dst_scale_blocks, &direct_batch)?;
+        let (direct_batch, direct_batch_alpha, direct_batch_runs) =
+            if direct_batch.iter().all(|&(_, alpha)| alpha == C::one()) {
+                let (jobs, alphas): (Vec<_>, Vec<_>) = direct_batch.into_iter().unzip();
+                let runs = strided_batch_runs(&jobs);
+                (jobs, alphas, runs)
+            } else {
+                group_scaled_direct_batch(&direct_batch)
+            };
+        Self {
+            dst_structure,
+            lhs_structure,
+            rhs_structure,
+            lens,
+            inactive_dst_scale_blocks,
+            direct_batch,
+            direct_batch_alpha,
+            direct_batch_runs,
+            direct_calls: Vec::new(),
+            fresh: Default::default(),
+            lhs_op,
+            rhs_op,
+        }
+        .with_derived_calls()
     }
 
     /// The operand ops `[lhs, rhs]` every job reads with.
@@ -169,10 +207,12 @@ where
         let direct_batch = compile_group_execution(&groups)?;
         let direct_batch_alpha = vec![C::one(); direct_batch.len()];
         let direct_batch_runs = strided_batch_runs(&direct_batch);
+        let lens = structure_lens([&dst_structure, &lhs_structure, &rhs_structure])?;
         Self {
             dst_structure,
             lhs_structure,
             rhs_structure,
+            lens,
             inactive_dst_scale_blocks,
             direct_batch,
             direct_batch_alpha,
@@ -338,35 +378,16 @@ where
                 alpha_for_coupled(rhs.coupled())?,
             ));
         }
-        validate_direct_plan_layouts(
-            dst_structure,
-            lhs_storage_structure,
-            rhs_storage_structure,
-            &inactive_dst_scale_blocks,
-            &direct_batch,
-        )?;
-        let (direct_batch, direct_batch_alpha, direct_batch_runs) =
-            if direct_batch.iter().all(|&(_, alpha)| alpha == C::one()) {
-                let (jobs, alphas): (Vec<_>, Vec<_>) = direct_batch.into_iter().unzip();
-                let runs = strided_batch_runs(&jobs);
-                (jobs, alphas, runs)
-            } else {
-                group_scaled_direct_batch(&direct_batch)
-            };
-        Self {
-            dst_structure: Arc::clone(dst_structure),
-            lhs_structure: Arc::clone(lhs_storage_structure),
-            rhs_structure: Arc::clone(rhs_storage_structure),
+        Self::assemble_direct(
+            Arc::clone(dst_structure),
+            Arc::clone(lhs_storage_structure),
+            Arc::clone(rhs_storage_structure),
+            structure_lens([dst_structure, lhs_storage_structure, rhs_storage_structure])?,
             inactive_dst_scale_blocks,
             direct_batch,
-            direct_batch_alpha,
-            direct_batch_runs,
-            direct_calls: Vec::new(),
-            fresh: Default::default(),
             lhs_op,
             rhs_op,
-        }
-        .with_derived_calls()
+        )
         .map(Some)
     }
 }
@@ -427,6 +448,16 @@ pub fn fusion_scale_block_layouts_excluding(
         });
     }
     Ok(layouts)
+}
+
+/// `[dst, lhs, rhs]` structures' `required_len`.
+fn structure_lens(structures: [&Arc<BlockStructure>; 3]) -> Result<[usize; 3], OperationError> {
+    let [dst, lhs, rhs] = structures.map(|structure| {
+        structure
+            .required_len()
+            .map_err(OperationError::from_core_preserving_context)
+    });
+    Ok([dst?, lhs?, rhs?])
 }
 
 fn sorted_coupled_regions(
@@ -496,7 +527,7 @@ impl<'a> OrientedCoupledRegion<'a> {
     }
 }
 
-fn contiguous_scale_layout(
+pub(super) fn contiguous_scale_layout(
     range: std::ops::Range<usize>,
 ) -> Result<FusionScaleBlockLayout, OperationError> {
     Ok(FusionScaleBlockLayout {
