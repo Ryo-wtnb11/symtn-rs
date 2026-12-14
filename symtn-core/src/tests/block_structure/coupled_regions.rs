@@ -339,3 +339,43 @@ fn coupled_sector_regions_reject_noncanonical_and_incomplete_grids() {
     .unwrap();
     assert_eq!(incomplete.coupled_sector_regions(2).unwrap(), None);
 }
+
+#[test]
+fn part_regions_reject_overlapping_or_unsorted_regions() {
+    // What: a part's region table must be compacted in region order and
+    // sorted by coupled sector, which the trusted bodies and lookups assume.
+    let rule = ZNFusionRule::new(2).unwrap();
+    // Degeneracies unlike the other fixtures': structures are interned, and
+    // this test fills the region cache another test observes cold.
+    let leg = || SectorLeg::new([(z2_even(), 3), (z2_odd(), 3)], false);
+    let homspace = FusionTreeHomSpace::new(
+        FusionProductSpace::new([leg(), leg()]),
+        FusionProductSpace::new([leg(), leg()]),
+    );
+    let keys = homspace.fusion_tree_keys(&rule);
+    let structure = homspace
+        .coupled_subblock_structure(&rule, 2, vec![vec![3; 4]; keys.len()])
+        .unwrap();
+    let regions = structure.coupled_sector_regions(2).unwrap().unwrap();
+    let (first, second) = (regions[0].range().len(), regions[1].range().len());
+    let len = first + second;
+
+    assert!(PartRegions::new(&regions, &[Some(0), Some(first)], len).is_ok());
+    assert_eq!(
+        PartRegions::new(&regions, &[Some(0), Some(first - 1)], len).unwrap_err(),
+        CoreError::OverlappingBlockStorage {
+            first_block: 0,
+            second_block: 1,
+            offset: first - 1,
+        }
+    );
+    assert!(matches!(
+        PartRegions::new(&regions, &[Some(second), Some(0)], len),
+        Err(CoreError::OverlappingBlockStorage { .. })
+    ));
+    let reversed = [regions[1].clone(), regions[0].clone()];
+    assert_eq!(
+        PartRegions::new(&reversed, &[Some(0), None], len).unwrap_err(),
+        CoreError::UnsortedCoupledRegions { region: 1 }
+    );
+}

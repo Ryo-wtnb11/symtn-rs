@@ -182,6 +182,10 @@ pub struct Residency {
     region: Box<[(Device, usize)]>,
     /// Per part with at least one block, ascending by device: its length.
     part_len: SmallVec<[(Device, usize); 2]>,
+    /// Aligned with `part_len`: per block, its offset in that part (`None`
+    /// for a block elsewhere), the starts of the part's
+    /// [`symtn_core::PartRegions`].
+    part_starts: SmallVec<[Box<[Option<usize>]>; 2]>,
 }
 
 impl Residency {
@@ -208,12 +212,22 @@ impl Residency {
                 part_len[slot].1 += len;
                 (device, offset)
             })
+            .collect::<Box<[_]>>();
+        let part_starts = part_len
+            .iter()
+            .map(|&(device, _)| {
+                region
+                    .iter()
+                    .map(|&(d, offset)| (d == device).then_some(offset))
+                    .collect()
+            })
             .collect();
         Self {
             structure,
             nout,
             region,
             part_len,
+            part_starts,
         }
     }
 
@@ -223,12 +237,13 @@ impl Residency {
     }
 
     /// Per block, its offset in the part on `device` (`None` for a block
-    /// elsewhere): the [`symtn_core::PartRegions`] of that part.
-    fn starts(&self, device: Device) -> Vec<Option<usize>> {
-        self.region
+    /// elsewhere): the starts of that part's [`symtn_core::PartRegions`].
+    /// Empty when no block lives on `device`.
+    fn starts(&self, device: Device) -> &[Option<usize>] {
+        self.part_len
             .iter()
-            .map(|&(d, offset)| (d == device).then_some(offset))
-            .collect()
+            .position(|&(d, _)| d == device)
+            .map_or(&[], |slot| &self.part_starts[slot])
     }
 
     /// The elements of the part on `device` (zero when no block lives there).

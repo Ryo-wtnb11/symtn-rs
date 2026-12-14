@@ -280,6 +280,8 @@ pub symtn_core::CoreError::StructureRankMismatch
 pub symtn_core::CoreError::StructureRankMismatch::actual: usize
 pub symtn_core::CoreError::StructureRankMismatch::expected: usize
 pub symtn_core::CoreError::UnitLayoutCorrespondence
+pub symtn_core::CoreError::UnsortedCoupledRegions
+pub symtn_core::CoreError::UnsortedCoupledRegions::region: usize
 pub symtn_core::CoreError::UnsupportedBraidingStyle
 pub symtn_core::CoreError::UnsupportedBraidingStyle::actual: symtn_sectors::BraidingStyleKind
 pub symtn_core::CoreError::UnsupportedBraidingStyle::expected: &'static str
@@ -1392,7 +1394,7 @@ pub trait symtn_core::HostWritableStorage<T>: symtn_core::HostReadableStorage<T>
 pub fn symtn_core::HostWritableStorage::as_mut_slice(&mut self) -> &mut [T]
 impl<T> symtn_core::HostWritableStorage<T> for alloc::vec::Vec<T>
 pub fn alloc::vec::Vec<T>::as_mut_slice(&mut self) -> &mut [T]
-pub trait symtn_core::RegionSubset: core::marker::Copy + core::marker::Send + core::marker::Sync
+pub trait symtn_core::RegionSubset: symtn_core::block_structure::region_subset::sealed::Sealed + core::marker::Copy + core::marker::Send + core::marker::Sync
 pub fn symtn_core::RegionSubset::len(&self, usize) -> usize
 pub fn symtn_core::RegionSubset::locate_region(&self, usize, usize) -> core::option::Option<usize>
 pub fn symtn_core::RegionSubset::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>

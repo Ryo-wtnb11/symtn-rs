@@ -771,7 +771,6 @@ pub(super) fn fill_block_elements<D: ScalarOps>(
     Ok(())
 }
 
-/// Scales every fusion-tree block by its categorical factor.
 /// Scales every block of `space` that `subset` holds in `data` by
 /// `factor_of(block index, key)`, leaving a block whose factor is `None`
 /// (an identity) untouched: the Host twist and flip body, on a whole payload

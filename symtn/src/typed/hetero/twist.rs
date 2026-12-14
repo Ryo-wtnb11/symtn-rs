@@ -47,31 +47,31 @@ where
         let space = t.logical_space().space();
         let residency = &x.residency;
         let regions = sector_regions(space.structure(), space.nout())?;
-        // The coefficients are evaluated here, on the calling thread: the
-        // factor function is not shared with the parts' threads.
+        // Each coefficient is evaluated once, here on the calling thread: the
+        // factor function is not shared with the parts' threads, which get
+        // plain values.
         let structure = space.structure();
-        let host_factors = (0..structure.block_count())
-            .map(|index| Ok(non_identity(factor_of(structure.block(index)?.key()))))
-            .collect::<Result<Vec<Option<D>>, Error>>()?;
+        let factors = (0..structure.block_count())
+            .map(|index| Ok(factor_of(structure.block(index)?.key())))
+            .collect::<Result<Vec<C>, Error>>()?;
         let mut outputs = allocate_outputs(engines, x)?.into_iter();
         let mut inputs = Vec::with_capacity(x.devices.len() + 1);
+        let mut host_factors = Vec::new();
         if residency.part_len(Device::Host) > 0 {
+            host_factors = factors.iter().map(|&factor| non_identity(factor)).collect();
             inputs.push((Device::Host, TwistPart::Host(&x.host)));
         }
-        let mut starts = vec![(Device::Host, residency.starts(Device::Host))];
         for source in &x.devices {
             let device = Device::Cuda(source.0.device());
-            let device_starts = residency.starts(device);
-            let part = PartRegions::new(&regions, &device_starts, source.len())?;
+            let part = PartRegions::new(&regions, residency.starts(device), source.len())?;
             let blocks =
-                cuda_twist_regions::<D, C, _>(space, part, &|_, key| factor_of(key), operation)?;
+                cuda_twist_regions::<D, C, _>(space, part, &|index, _| factors[index], operation)?;
             let output = outputs
                 .next()
                 .ok_or(Error::Internal("one output per device part"))?;
             inputs.push((device, TwistPart::Cuda(source, blocks, output)));
-            starts.push((device, device_starts));
         }
-        let host_starts = &starts[0].1;
+        let host_starts = residency.starts(Device::Host);
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
             match part {
