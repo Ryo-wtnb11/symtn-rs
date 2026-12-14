@@ -58,6 +58,21 @@ pub struct CompactFactorPlan {
     pub(super) left_regions: Arc<[CoupledSectorRegion]>,
     pub(super) right_regions: Arc<[CoupledSectorRegion]>,
     pub(super) routes: Vec<CompactFactorRoute>,
+    /// A part's plan ([`Self::restrict`]): per source region, its index in
+    /// the whole plan, and the part's left and right factor lengths.
+    ///
+    /// A part's plan describes regions only: the layouts above stay the
+    /// whole plan's, so every method that reads them refuses a part
+    /// ([`Self::whole`]), and the crate's publish paths read them only on
+    /// plans they build themselves from their input.
+    pub(super) part: Option<Box<PlanPart>>,
+}
+
+#[derive(Debug)]
+pub(super) struct PlanPart {
+    global: Vec<usize>,
+    left_len: usize,
+    right_len: usize,
 }
 
 impl CompactFactorPlan {
@@ -73,6 +88,124 @@ impl CompactFactorPlan {
         &self.right_regions
     }
 
+    /// The index in the whole plan of source region `region`: itself, unless
+    /// this is a part's plan ([`Self::restrict`]).
+    pub fn global_region(&self, region: usize) -> usize {
+        self.part
+            .as_ref()
+            .and_then(|part| part.global.get(region).copied())
+            .unwrap_or(region)
+    }
+
+    /// The length of the left factor buffer: the left layout's, or a part's.
+    pub fn left_len(&self) -> Result<usize, OperationError> {
+        match &self.part {
+            Some(part) => Ok(part.left_len),
+            None => Ok(self.left_layout.required_len()?),
+        }
+    }
+
+    /// The length of the right factor buffer: the right layout's, or a
+    /// part's.
+    pub fn right_len(&self) -> Result<usize, OperationError> {
+        match &self.part {
+            Some(part) => Ok(part.right_len),
+            None => Ok(self.right_layout.required_len()?),
+        }
+    }
+
+    /// This plan restricted to the source regions `source` holds, every
+    /// region rebased to its start in its part: the source regions to
+    /// `source`'s starts, each route's factor regions to `left`'s and
+    /// `right`'s. A body that runs this plan on a part's buffers runs the
+    /// whole plan's work on exactly those regions, and its output lengths are
+    /// the subsets' ([`Self::left_len`]).
+    ///
+    /// Only a part of a mixed-residency payload needs it; a whole payload
+    /// runs the plan itself. O(#regions), with one copy of each held
+    /// region's tree table.
+    ///
+    /// # Errors
+    ///
+    /// [`OperationError::Internal`] unless a source region is held exactly
+    /// when its factor regions are, and the factor subsets hold nothing
+    /// else: the three subsets must come from one sector map.
+    pub fn restrict<S: symtn_core::RegionSubset>(
+        &self,
+        source: S,
+        left: S,
+        right: S,
+    ) -> Result<Self, OperationError> {
+        self.whole()?;
+        let broken = || OperationError::Internal {
+            message: "a part's factor regions do not follow its source regions by sector",
+        };
+        let start = |subset: &S, regions: &[CoupledSectorRegion], index: usize| {
+            subset.locate_region(index, regions[index].range().start)
+        };
+        let mut part = PlanPart {
+            global: Vec::new(),
+            left_len: left.len(self.left_layout.required_len()?),
+            right_len: right.len(self.right_layout.required_len()?),
+        };
+        let (mut sources, mut lefts, mut rights, mut routes) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for route in &self.routes {
+            let held = start(&source, &self.source_regions, route.source_region);
+            let factor = |subset: &S, regions: &[CoupledSectorRegion], index: Option<usize>| {
+                index.map(|index| (index, start(subset, regions, index)))
+            };
+            let left_at = factor(&left, &self.left_regions, route.left_region);
+            let right_at = factor(&right, &self.right_regions, route.right_region);
+            let Some(held) = held else {
+                if matches!(left_at, Some((_, Some(_)))) || matches!(right_at, Some((_, Some(_)))) {
+                    return Err(broken());
+                }
+                continue;
+            };
+            let place = |at: Option<(usize, Option<usize>)>,
+                         regions: &[CoupledSectorRegion],
+                         out: &mut Vec<CoupledSectorRegion>| {
+                at.map(|(index, at)| {
+                    let at = at.ok_or_else(broken)?;
+                    out.push(regions[index].with_start(at));
+                    Ok::<_, OperationError>(out.len() - 1)
+                })
+                .transpose()
+            };
+            let left_region = place(left_at, &self.left_regions, &mut lefts)?;
+            let right_region = place(right_at, &self.right_regions, &mut rights)?;
+            sources.push(self.source_regions[route.source_region].with_start(held));
+            part.global.push(route.source_region);
+            routes.push(CompactFactorRoute {
+                source_region: sources.len() - 1,
+                left_region,
+                right_region,
+                ..*route
+            });
+        }
+        let held = |subset: &S, regions: &[CoupledSectorRegion]| {
+            (0..regions.len())
+                .filter(|&index| start(subset, regions, index).is_some())
+                .count()
+        };
+        if held(&left, &self.left_regions) != lefts.len()
+            || held(&right, &self.right_regions) != rights.len()
+        {
+            return Err(broken());
+        }
+        Ok(Self {
+            source_layout: self.source_layout.clone(),
+            source_regions: sources.into(),
+            left_layout: self.left_layout.clone(),
+            right_layout: self.right_layout.clone(),
+            left_regions: lefts.into(),
+            right_regions: rights.into(),
+            routes,
+            part: Some(Box::new(part)),
+        })
+    }
+
     /// One route per source region, in source order.
     pub fn routes(&self) -> &[CompactFactorRoute] {
         &self.routes
@@ -86,12 +219,23 @@ impl CompactFactorPlan {
             .filter_map(|route| Some((route, route.left_region?, route.right_region?)))
     }
 
+    /// This plan, unless it is a part's: a part's plan holds the whole
+    /// plan's layouts, which do not describe its rebased regions.
+    fn whole(&self) -> Result<&Self, OperationError> {
+        match self.part {
+            None => Ok(self),
+            Some(_) => Err(OperationError::Internal {
+                message: "a part's compact factor plan has no factor layout",
+            }),
+        }
+    }
+
     /// The left factor space `codomain <- W`, bound to `input`'s provider.
     pub fn left_space<R>(
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
-        input.rebind_validated(&self.left_layout)
+        input.rebind_validated(&self.whole()?.left_layout)
     }
 
     /// The right factor space `W <- domain`, bound to `input`'s provider.
@@ -99,7 +243,7 @@ impl CompactFactorPlan {
         &self,
         input: &BoundDynamicFusionMapSpace<R>,
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
-        input.rebind_validated(&self.right_layout)
+        input.rebind_validated(&self.whole()?.right_layout)
     }
 
     /// The spectrum factor space `W <- W` of the compact bond, by the one
@@ -111,7 +255,7 @@ impl CompactFactorPlan {
     where
         M: FactorMode<R>,
     {
-        leg_bond_space::<M, R>(input, compact_bond_leg(&self.source_regions))
+        leg_bond_space::<M, R>(input, compact_bond_leg(&self.whole()?.source_regions))
     }
 
     /// Whether `route`'s left factor region lists the source's codomain
@@ -278,6 +422,7 @@ where
         left_regions,
         right_regions,
         routes,
+        part: None,
     })
 }
 

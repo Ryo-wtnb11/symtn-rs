@@ -74,21 +74,12 @@ where
         let adjoint_space = map.adjoint_space();
         let parent_regions = sector_regions(parent_space.structure(), parent_space.nout())?;
         let adjoint_regions = sector_regions(adjoint_space.structure(), adjoint_space.nout())?;
-        let devices = adjoint_regions
-            .iter()
-            .map(|region| {
-                let parent = parent_regions
-                    .binary_search_by_key(&region.coupled(), CoupledSectorRegion::coupled)
-                    .map_err(|_| internal_layout_error("an adjoint sector has a parent sector"))?;
-                Ok(from.region[parent].0)
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        let to = Arc::new(Residency::new(
+        let to = Arc::new(from.by_sector(
+            &parent_regions,
             Arc::clone(adjoint_space.structure()),
             adjoint_space.nout(),
             &adjoint_regions,
-            &devices,
-        ));
+        )?);
         let parts = |device: Device, len: usize| {
             Ok::<_, Error>((
                 PartRegions::new(&parent_regions, from.starts(device), len)?,

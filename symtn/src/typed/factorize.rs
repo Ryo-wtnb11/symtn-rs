@@ -13,7 +13,7 @@ use mode::{AdjointRule, FactorOp};
 /// only for the dense stage, after preflight, materialization and payload
 /// binding, so a compact diagonal or an earlier error never builds an
 /// executor.
-struct RuntimeDense<'a>(&'a Runtime);
+pub(crate) struct RuntimeDense<'a>(pub(crate) &'a Runtime);
 
 impl symtn_matrixalgebra::seam::ExecutorLease for RuntimeDense<'_> {
     type Executor = dyn symtn_dense::DenseExecutor + Send;
@@ -496,11 +496,28 @@ where
 /// whatever representation it holds; a representation the storage cannot
 /// factor is its `UnsupportedOnDevice`, raised before any output exists.
 #[doc(hidden)]
-pub trait FactorExec<R, D>: TransformExec<R, D>
+pub trait FactorExec<R, D>: TypedStorage<R, D>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R>,
 {
+    /// `op` of the matrix view `t.permute(rows, cols)`: `t` itself when the
+    /// leg roles keep the current split, else one permute first.
+    ///
+    /// A storage factors only through it, so the factorizations need no
+    /// transform family: a storage without one refuses a moved split here.
+    fn with_factor_view<T>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
+    ) -> Result<T, FacadeError<R>>
+    where
+        D: TensorScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>;
+
     /// Compact QR of `t`'s current split.
     fn qr_compact(
         engines: &mut Engines<'_>,
@@ -544,6 +561,21 @@ where
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
 {
+    fn with_factor_view<T>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+        op: impl FnOnce(&TensorMap<R, D>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
+    ) -> Result<T, FacadeError<R>>
+    where
+        D: TensorScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>,
+    {
+        t.with_leg_roles(engines, rows, cols, op)
+    }
+
     fn qr_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,

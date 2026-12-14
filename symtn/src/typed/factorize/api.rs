@@ -285,7 +285,7 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Qr<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::qr_compact(engines, EXEC, t)
         })
     }
@@ -395,7 +395,7 @@ where
     ///
     /// Transfers, exactly: the factors `u`, `s` and `vh` (`s` being
     /// `Σ_c k_c²` elements) are zeroed device allocations (a memset each, no
-    /// H2D). Device to host, no tensor payload: one real scalar, the
+    /// H2D). Device to host, no tensor payload: one payload scalar, the
     /// finite-input scan's sum over the payload (a host sync), and, when any
     /// block took the small-block kernel, its job table with the status
     /// words in one download; the singular values never cross to the host.
@@ -417,7 +417,7 @@ where
         rows: &[usize],
         cols: &[usize],
     ) -> Result<Svd<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::svd_compact(engines, EXEC, t)
         })
     }
@@ -559,7 +559,7 @@ where
         cols: &[usize],
         hermitian_tol: HermitianTol,
     ) -> Result<Eigh<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
+        S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::eigh_full(engines, EXEC, t, hermitian_tol)
         })
     }

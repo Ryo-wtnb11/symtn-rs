@@ -92,9 +92,11 @@ use publish_checked::*;
 pub(crate) use publish_mf::*;
 #[cfg(not(test))]
 use publish_mf::*;
+pub use qr_lq::qr_compact_regions;
 pub(crate) use qr_lq::*;
 pub use source::{factor, ExecutorLease, FactorOp, FactorOutput, FactorSource};
 use source::{factor_from_source, no_adjoint};
+pub use svd::svd_compact_regions;
 
 /// The proof that a factorization hook is called from inside this crate.
 ///
@@ -162,9 +164,9 @@ pub use bound::BoundDynFactor;
 pub use compact_plan::CheckedGenericFactorPlanError;
 pub use dense_stage::in_linalg_scope;
 pub use eig::{
-    ascending_eigh_order, eig_full_dyn, eigh_sector_into, require_finite_eigh_input,
-    validate_hermitian_regions, EigFullDyn, EighFullDyn, EighScratch, HermitianTol,
-    EIGH_EIGENVALUE_CHECK,
+    ascending_eigh_order, eig_full_dyn, eigh_full_regions, eigh_sector_into,
+    require_finite_eigh_input, validate_hermitian_regions, EigFullDyn, EighFullDyn, EighScratch,
+    HermitianTol, EIGH_EIGENVALUE_CHECK,
 };
 pub use matricize::{
     coupled_sector_block_dimensions_generic_checked, validate_endomorphism_region_stacking,
@@ -181,8 +183,9 @@ pub(crate) use polar::{
     left_polar, left_polar_dyn, left_polar_dyn_checked_generic, right_polar, right_polar_dyn,
     right_polar_dyn_checked_generic,
 };
+pub use scalar::require_finite_factor_input;
 pub use scalar::{nonfinite_factor_input, FactorFamily};
-pub(crate) use scalar::{require_finite_factor_input, DenseIo, DENSE_IO};
+pub(crate) use scalar::{DenseIo, DENSE_IO};
 pub use scalar::{FactorScalar, SectorSpectrum, SpectrumMagnitude};
 pub use svd::{
     axpby_axis_by_spectrum_into, decide_bond_truncation, diagonal_bond_data,

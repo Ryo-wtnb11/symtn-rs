@@ -404,7 +404,7 @@ pub(crate) use cuda_factor::{
 use cuda_factor::{
     download_cuda_reduction_partials, executed_routes, first_status, require_aligned_route,
     small_eigh_routes, small_qr_routes, small_svd_routes, sweep_cap_error,
-    validate_cuda_svd_middle_regions, TypedCudaQrScratch, TypedCudaSvdScratch,
+    validate_cuda_svd_middle_regions, RegionError, TypedCudaQrScratch, TypedCudaSvdScratch,
 };
 #[cfg(feature = "cuda")]
 use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, CompactFactorRoute};

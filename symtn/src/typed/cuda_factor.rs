@@ -4,6 +4,49 @@ pub(crate) fn dense_err(err: symtn_dense::DenseError) -> Error {
     Error::from(symtn_tensors::OperationError::Dense(err))
 }
 
+/// A device factorization body's error, with the source region it concerns
+/// (its index in the whole plan) when the body knows it: a block's own solve,
+/// a kernel job's status, a block's non-finite eigenvalues. A part of a
+/// mixed-residency payload ranks its solve fault by that region, so the
+/// minimum across parts is the region one device reports; a single-device
+/// caller takes the error alone.
+#[derive(Debug)]
+pub(crate) struct RegionError {
+    pub(crate) region: Option<usize>,
+    pub(crate) error: Error,
+}
+
+impl RegionError {
+    /// `error` at `region` of `plan` (a part's own index).
+    pub(crate) fn at(plan: &CompactFactorPlan, region: usize, error: impl Into<Error>) -> Self {
+        Self {
+            region: Some(plan.global_region(region)),
+            error: error.into(),
+        }
+    }
+}
+
+impl From<Error> for RegionError {
+    fn from(error: Error) -> Self {
+        Self {
+            region: None,
+            error,
+        }
+    }
+}
+
+impl From<OperationError> for RegionError {
+    fn from(error: OperationError) -> Self {
+        Error::from(error).into()
+    }
+}
+
+impl From<RegionError> for Error {
+    fn from(error: RegionError) -> Self {
+        error.error
+    }
+}
+
 /// Uploads a small host-built selector matrix (`rows x cols`, column-major,
 /// zero except `entries`) used by the assembly GEMMs.
 pub(crate) fn upload_selector<D: CudaPayload>(
@@ -188,8 +231,9 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
     Ok(())
 }
 
-/// Writes per-sector spectra onto the diagonal of a zeroed coupled-layout
-/// `W <- W` device buffer, mirroring the host
+/// Writes per-sector spectra onto the diagonals of `regions` (aligned square
+/// diagonals of a `W <- W` layout, at their offsets in `data`, a whole payload
+/// or a part) of a zeroed device buffer, mirroring the host
 /// `symtn_matrixalgebra::diagonal_bond_data`: one upload of the `Σ n` values
 /// and one strided copy per block, so the zero off-diagonal never crosses
 /// the bus.
@@ -198,7 +242,7 @@ pub(crate) fn copy_whole_factor<D: CudaPayload>(
 /// kernel) are passed over without a lookup.
 pub(crate) fn write_diagonal_values<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
-    structure: &BlockStructure,
+    regions: &[CoupledSectorRegion],
     data: &mut CudaStorage<D>,
     spectra: &[symtn_matrixalgebra::SectorSpectrum<f64>],
     skip: &HashSet<SectorId>,
@@ -206,24 +250,24 @@ pub(crate) fn write_diagonal_values<D: CudaPayload>(
     let mut cursor = super::fusion_tree::SpectrumCursor::default();
     let mut values = Vec::new();
     let mut runs = Vec::new();
-    for index in 0..structure.block_count() {
-        let block = structure.block(index)?;
-        let BlockKey::FusionTree(tree) = block.key() else {
-            continue;
-        };
-        let sector = tree.codomain_tree().coupled();
+    for region in regions {
+        let sector = region.coupled();
         if skip.contains(&sector) {
             continue;
         }
         let Some(entry) = cursor.find(spectra, sector) else {
             continue;
         };
-        let strides = block.strides();
-        let count = block.shape()[0].min(block.shape()[1]);
+        if !region.has_aligned_diagonal() {
+            return Err(internal_layout_error(
+                "a diagonal factor region has no aligned diagonal",
+            ));
+        }
+        let count = region.rows().min(region.cols());
         if count == 0 {
             continue;
         }
-        runs.push((values.len(), block.offset(), strides[0] + strides[1], count));
+        runs.push((values.len(), region.range().start, region.rows() + 1, count));
         values.extend(
             entry.values[..count]
                 .iter()

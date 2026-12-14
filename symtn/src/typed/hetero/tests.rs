@@ -418,3 +418,427 @@ fn materialize_of_a_host_part_equals_the_host_materialize() {
         assert_eq!(bits(&materialized.place(cpu).unwrap()), bits(&expected));
     }
 }
+
+/// One Host factorization body on the regions of `plan` in `data`: its
+/// factor buffers in plan order (left, then right, as far as it has them)
+/// and its spectra per route.
+type FactorBody<D> =
+    fn(&mut CpuEngine, &Runtime, &[D], &CompactFactorPlan) -> (Vec<Vec<D>>, Vec<SectorSpectrum>);
+
+use symtn_matrixalgebra::seam::{ExecutorLease, FactorFamily};
+use symtn_matrixalgebra::SectorSpectrum;
+
+fn qr_body<D: FactorizationScalar>(
+    cpu: &mut CpuEngine,
+    runtime: &Runtime,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+    let (q, r) = super::super::factorize::RuntimeDense(runtime)
+        .run(|dense| symtn_matrixalgebra::seam::qr_compact_regions(cpu, dense, data, plan))
+        .unwrap();
+    (vec![q, r], Vec::new())
+}
+
+fn svd_body<D: FactorizationScalar>(
+    cpu: &mut CpuEngine,
+    runtime: &Runtime,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+    let (u, vh, spectra) = super::super::factorize::RuntimeDense(runtime)
+        .run(|dense| symtn_matrixalgebra::seam::svd_compact_regions(cpu, dense, data, plan))
+        .unwrap();
+    (vec![u, vh], spectra)
+}
+
+fn eigh_body<D: FactorizationScalar>(
+    cpu: &mut CpuEngine,
+    runtime: &Runtime,
+    data: &[D],
+    plan: &CompactFactorPlan,
+) -> (Vec<Vec<D>>, Vec<SectorSpectrum>) {
+    let (v, spectra) = super::super::factorize::RuntimeDense(runtime)
+        .run(|dense| symtn_matrixalgebra::seam::eigh_full_regions(cpu, dense, data, plan))
+        .unwrap();
+    (vec![v], spectra)
+}
+
+/// A factorization's Host body on two compacted parts (alternating input
+/// blocks), each on its part of the plan with its factors on the sector map,
+/// reassembled, equals the body on the whole payload, bit for bit.
+fn factor_body_reassembles<D>(tensor: &TensorMap<FermionicRule, D>, body: FactorBody<D>)
+where
+    D: CudaPayload + FactorizationScalar + Bits,
+{
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let space = tensor.logical_space();
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
+        <FermionicRule as TypedSectorAdmission>::Mode,
+        FermionicRule,
+    >(space)
+    .unwrap();
+    let regions = plan.source_regions();
+    assert!(regions.len() >= 3);
+    let data = tensor.dense_data().unwrap();
+    let (whole, whole_spectra) = body(cpu, &runtime, data, &plan);
+
+    let devices: Vec<Device> = (0..regions.len())
+        .map(|index| [Device::Host, Device::Cuda(0)][index % 2])
+        .collect();
+    let space = space.space();
+    let from = Residency::new(
+        Arc::clone(space.structure()),
+        space.nout(),
+        regions,
+        &devices,
+    );
+    let factor = |layout: BoundDynamicFusionMapSpace<FermionicRule>,
+                  factor_regions: &[CoupledSectorRegion]| {
+        let layout = layout.space();
+        from.by_sector(
+            regions,
+            Arc::clone(layout.structure()),
+            layout.nout(),
+            factor_regions,
+        )
+        .unwrap()
+    };
+    let left = factor(
+        plan.left_space(tensor.logical_space()).unwrap(),
+        plan.left_regions(),
+    );
+    let right = factor(
+        plan.right_space(tensor.logical_space()).unwrap(),
+        plan.right_regions(),
+    );
+    let outputs: [(&Residency, &[CoupledSectorRegion]); 2] =
+        [(&left, plan.left_regions()), (&right, plan.right_regions())];
+    let mut reassembled: Vec<Vec<D>> = whole.iter().map(|w| vec![D::zero(); w.len()]).collect();
+    for device in [Device::Host, Device::Cuda(0)] {
+        let part = super::factor::part_plan(&plan, device, &from, outputs).unwrap();
+        // A part's plan holds regions only.
+        assert!(part.left_space(tensor.logical_space()).is_err());
+        let compacted: Vec<D> = regions
+            .iter()
+            .zip(&devices)
+            .filter(|(_, d)| **d == device)
+            .flat_map(|(region, _)| data[region.range()].iter().copied())
+            .collect();
+        let (factors, spectra) = body(cpu, &runtime, &compacted, &part);
+        for (local, entry) in spectra.iter().enumerate() {
+            let whole = &whole_spectra[part.global_region(local)];
+            assert_eq!(entry.sector, whole.sector);
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&entry.values), bits(&whole.values));
+        }
+        for ((output, (residency, factor_regions)), whole) in
+            factors.iter().zip(outputs).zip(&mut reassembled)
+        {
+            assert_eq!(output.len(), residency.part_len(device));
+            for (index, region) in factor_regions.iter().enumerate() {
+                if let Some(start) = residency.starts(device)[index] {
+                    whole[region.range()]
+                        .copy_from_slice(&output[start..start + region.range().len()]);
+                }
+            }
+        }
+    }
+    let bits = |v: &[D]| v.iter().map(Bits::bits).collect::<Vec<_>>();
+    for (reassembled, whole) in reassembled.iter().zip(&whole) {
+        assert_eq!(bits(reassembled), bits(whole));
+    }
+}
+
+#[test]
+fn the_qr_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    let cpu = &mut CpuEngine::serial();
+    factor_body_reassembles(&fermionic::<f64>(cpu), qr_body);
+    factor_body_reassembles(&fermionic::<num_complex::Complex64>(cpu), qr_body);
+}
+
+#[test]
+fn the_svd_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    let cpu = &mut CpuEngine::serial();
+    factor_body_reassembles(&fermionic::<f64>(cpu), svd_body);
+    factor_body_reassembles(&fermionic::<num_complex::Complex64>(cpu), svd_body);
+}
+
+/// A Hermitian fermionic endomorphism `a + a†` with several coupled sectors.
+macro_rules! hermitian {
+    ($cpu:expr, $scalar:ty) => {{
+        use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
+        let rule = Arc::new(
+            symtn_sectors::ProductFusionRule::<_, _>::try_new(
+                FermionParityFusionRule::new(),
+                U1FusionRule,
+            )
+            .unwrap(),
+        );
+        let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+        let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+        let v = GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)])
+            .unwrap();
+        let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+        let a = TensorMap::<FermionicRule, $scalar>::rand_with_seed(
+            $cpu,
+            &Runtime::new(),
+            [&v, &w],
+            [&v, &w],
+            5,
+        )
+        .unwrap();
+        let adjoint = a.adjoint($cpu).unwrap().materialize($cpu).unwrap();
+        let one = <$scalar>::from(1.0);
+        a.axpby($cpu, one, &adjoint, one).unwrap()
+    }};
+}
+
+#[test]
+fn the_eigh_body_on_two_part_subsets_reassembles_the_whole_payload() {
+    let cpu = &mut CpuEngine::serial();
+    factor_body_reassembles(&hermitian!(cpu, f64), eigh_body);
+    factor_body_reassembles(&hermitian!(cpu, num_complex::Complex64), eigh_body);
+}
+
+/// A factorization of an all-Host Mixed payload equals the Host
+/// factorization bit for bit, and each factor's block `c` lives with the
+/// input's block `c`.
+#[test]
+fn qr_of_a_host_part_equals_the_host_qr() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fermionic::<f64>(cpu);
+    let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
+    for (factor, expected) in [(q, expected.q), (r, expected.r)] {
+        assert!(factor.residency().devices().all(|d| d == Device::Host));
+        let back = factor.place(cpu).unwrap();
+        assert_eq!(
+            back.logical_space().space(),
+            expected.logical_space().space()
+        );
+        let bits = |t: &TensorMap<_, f64>| {
+            t.dense_data()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&back), bits(&expected));
+    }
+}
+
+/// Compact SVD and EIGH of an all-Host Mixed payload equal the Host
+/// factorizations: `u`, `vh` and `v` bit for bit, and the bond factor holds
+/// the Host spectrum on its diagonal, dense, as on CUDA.
+#[test]
+fn svd_and_eigh_of_a_host_part_equal_the_host_factorizations() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let bits = |t: &TensorMap<FermionicRule, f64>| {
+        t.materialize(&mut CpuEngine::serial())
+            .unwrap()
+            .dense_data()
+            .unwrap()
+            .iter()
+            .map(|x| x.to_bits())
+            .collect::<Vec<_>>()
+    };
+    let on_host = |t: TensorMap<FermionicRule, f64, Mixed<f64>>| {
+        assert!(t.residency().devices().all(|d| d == Device::Host));
+        t.place(&mut CpuEngine::serial()).unwrap()
+    };
+
+    let tensor = fermionic::<f64>(cpu);
+    let expected = tensor.svd_compact(cpu, &[0, 1], &[2]).unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Svd { u, s, vh } = mixed.svd_compact(&mut hx, &[0, 1], &[2]).unwrap();
+    assert_eq!(bits(&on_host(u)), bits(&expected.u));
+    assert_eq!(bits(&on_host(s)), bits(&expected.s));
+    assert_eq!(bits(&on_host(vh)), bits(&expected.vh));
+
+    let tensor = hermitian!(cpu, f64);
+    let expected = tensor
+        .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Eigh { d, v } = mixed
+        .eigh_full(&mut hx, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
+        .unwrap();
+    assert_eq!(bits(&on_host(d)), bits(&expected.d));
+    assert_eq!(bits(&on_host(v)), bits(&expected.v));
+}
+
+/// Six U(1) sectors of an endomorphism, every block 2 x 2: Hermitian except
+/// block 2, and with a NaN in block 5.
+fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, Vec<f64>) {
+    let leg = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        (-2..4).map(|q| (U1Irrep::new(q).unwrap(), 2)),
+    )
+    .unwrap();
+    let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &Runtime::new(), [&leg], [&leg], 3)
+        .unwrap();
+    let transposed = a.adjoint(cpu).unwrap().materialize(cpu).unwrap();
+    let h = a.axpby(cpu, 1.0, &transposed, 1.0).unwrap();
+    let space = h.logical_space().space();
+    let regions = sector_regions(space.structure(), space.nout()).unwrap();
+    assert_eq!(regions.len(), 6);
+    let mut data = h.dense_data().unwrap().to_vec();
+    data[regions[2].range().start + 1] += 1.0;
+    data[regions[5].range().start] = f64::NAN;
+    (h, data)
+}
+
+/// The parts of an EIGH rank their faults as the single-device op orders
+/// its checks: one part failing the Hermitian check at block 2 and the
+/// other the finite-input scan at block 5 give the finite-input error, the
+/// error of the whole payload. Two Host engines stand in for the Host and
+/// the device part: a part's fault comes from its own Host body on its own
+/// blocks.
+#[test]
+fn the_eigh_parts_rank_a_finite_input_fault_before_an_earlier_hermitian_fault() {
+    let cpu = &mut CpuEngine::serial();
+    let runtime = Runtime::new();
+    let (h, data) = eigh_ranking_payload(cpu);
+    let expected: Error =
+        symtn_matrixalgebra::seam::require_finite_factor_input(&data, FactorFamily::Eigh)
+            .unwrap_err()
+            .into();
+    let space = h.logical_space();
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<
+        <U1FusionRule as TypedSectorAdmission>::Mode,
+        U1FusionRule,
+    >(space)
+    .unwrap();
+    let regions = plan.source_regions();
+    let stand_in = Device::Cuda(0);
+    // The stand-in holds the lower blocks, so a ranking by block alone
+    // would pick its Hermitian fault.
+    let devices = [
+        stand_in,
+        stand_in,
+        stand_in,
+        Device::Host,
+        Device::Host,
+        Device::Host,
+    ];
+    let structure = |space: &BoundDynamicFusionMapSpace<U1FusionRule>| {
+        (Arc::clone(space.space().structure()), space.space().nout())
+    };
+    let (input_structure, nout) = structure(space);
+    let from = Residency::new(input_structure, nout, regions, &devices);
+    let mapped = |space: &BoundDynamicFusionMapSpace<U1FusionRule>,
+                  factor_regions: &[CoupledSectorRegion]| {
+        let (structure, nout) = structure(space);
+        from.by_sector(regions, structure, nout, factor_regions)
+            .unwrap()
+    };
+    let left = mapped(&plan.left_space(space).unwrap(), plan.left_regions());
+    let right = mapped(&plan.right_space(space).unwrap(), plan.right_regions());
+    let bond_space = plan
+        .bond_space::<<U1FusionRule as TypedSectorAdmission>::Mode, U1FusionRule>(space)
+        .unwrap();
+    let bond_regions = sector_regions(bond_space.space().structure(), 1).unwrap();
+    let bond = mapped(&bond_space, &bond_regions);
+    let parts = [Device::Host, stand_in]
+        .into_iter()
+        .map(|device| {
+            let part = super::factor::part_plan(
+                &plan,
+                device,
+                &from,
+                [(&left, plan.left_regions()), (&right, plan.right_regions())],
+            )
+            .unwrap();
+            let compacted: Vec<f64> = regions
+                .iter()
+                .zip(&devices)
+                .filter(|(_, d)| **d == device)
+                .flat_map(|(region, _)| data[region.range()].iter().copied())
+                .collect();
+            let middle = super::factor::rebased(&bond, &bond_regions, device);
+            (device, (compacted, part, middle, bond.part_len(device)))
+        })
+        .collect();
+    let (mut local, mut spawned) = (CpuEngine::serial(), CpuEngine::serial());
+    let error = run_stage(
+        StageEngines::Split {
+            local: (Device::Host, &mut local),
+            others: vec![(stand_in, &mut spawned)],
+        },
+        parts,
+        |label, (data, plan, middle, middle_len), engine| {
+            super::factor::host_eigh_part(
+                engine,
+                &runtime,
+                &data,
+                &plan,
+                &middle,
+                middle_len,
+                HermitianTol::DEFAULT,
+                elementwise::first_block(&from, label),
+            )
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, expected);
+}
+
+/// A valid moved leg-role split needs a permute, which Mixed does not
+/// have; malformed leg roles are the permute's own error, as on the Host.
+#[test]
+fn a_mixed_factorization_refuses_moved_leg_roles_after_validating_them() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let tensor = fermionic::<f64>(cpu);
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    assert!(matches!(
+        mixed.qr_compact(&mut hx, &[0], &[1, 2]),
+        Err(Error::UnsupportedOnDevice(_))
+    ));
+    let malformed = tensor.qr_compact(cpu, &[0, 0], &[2]).unwrap_err();
+    assert!(matches!(malformed, Error::Operation(_)));
+    assert_eq!(
+        mixed.qr_compact(&mut hx, &[0, 0], &[2]).unwrap_err(),
+        malformed
+    );
+}
+
+/// A checked Generic rule (SU(2), several fusion trees per coupled sector)
+/// factors on Mixed through the plan path, as on CUDA, and equals the Host
+/// factorization, which publishes through the checked matricization path.
+#[test]
+fn qr_of_a_checked_generic_host_part_equals_the_host_qr() {
+    use crate::su2::{su2_irrep, su2_rule};
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let v = GradedSpace::try_new(
+        Arc::new(su2_rule()),
+        [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
+    )
+    .unwrap();
+    let tensor =
+        TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
+    let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
+    let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
+    for (factor, expected) in [(q, expected.q), (r, expected.r)] {
+        let back = factor.place(cpu).unwrap();
+        assert_eq!(
+            back.logical_space().space(),
+            expected.logical_space().space()
+        );
+        let bits = |t: &TensorMap<_, f64>| {
+            t.dense_data()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&back), bits(&expected));
+    }
+}

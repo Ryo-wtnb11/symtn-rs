@@ -233,7 +233,7 @@ pub enum FactorFamily {
 /// Why `re * 0 + im * 0 == 0` rather than two `is_finite` calls: it is zero
 /// exactly when both components are finite (a non-finite factor gives NaN),
 /// and it needs one compare per complex element instead of two.
-pub(crate) fn require_finite_factor_input<D: FactorScalar>(
+pub fn require_finite_factor_input<D: FactorScalar>(
     values: &[D],
     family: FactorFamily,
 ) -> Result<(), OperationError> {

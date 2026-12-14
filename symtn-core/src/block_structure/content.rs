@@ -114,6 +114,17 @@ impl CoupledSectorRegion {
     pub fn has_aligned_diagonal(&self) -> bool {
         self.aligned_diagonal
     }
+
+    /// This region starting at element `start` of another buffer: the same
+    /// sector matrix in a compacted part of a mixed-residency payload. The
+    /// trees keep their offsets, which are relative to the region.
+    #[doc(hidden)]
+    pub fn with_start(&self, start: usize) -> Self {
+        Self {
+            range: start..start + self.range.len(),
+            ..self.clone()
+        }
+    }
 }
 
 pub(super) type CoupledRegionResult = Result<Option<Arc<[CoupledSectorRegion]>>, CoreError>;
