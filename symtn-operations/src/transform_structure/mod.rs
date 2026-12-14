@@ -16,12 +16,14 @@ mod coefficients;
 mod compile;
 mod layout_table;
 mod ownership;
+mod restrict;
 mod schedule;
 
 pub(crate) use self::coefficients::*;
 pub use self::compile::*;
 pub use self::layout_table::*;
 use self::ownership::*;
+pub use self::restrict::*;
 pub use self::schedule::*;
 
 /// Replay-ready tree-transform descriptor: a cheap shared handle. Clone
@@ -343,8 +345,9 @@ impl<T: Copy> TreeTransformStructure<T> {
     }
 
     /// The core's identity: shared by every handle bound to one core.
+    #[doc(hidden)]
     #[inline]
-    pub(crate) fn identity_marker(&self) -> &Arc<()> {
+    pub fn identity_marker(&self) -> &Arc<()> {
         &self.core.identity
     }
 

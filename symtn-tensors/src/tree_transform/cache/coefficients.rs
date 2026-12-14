@@ -343,7 +343,7 @@ impl CheckedPendingCoefficients {
                     src: src.content_id(),
                     ..key
                 };
-                publish_committed(&key, built.replay_core(), self.epoch);
+                publish_committed(key, built.replay_core(), self.epoch);
             }
         }
     }

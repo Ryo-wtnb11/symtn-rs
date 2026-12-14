@@ -186,6 +186,113 @@ impl TreeTransformLayoutTable {
         }
     }
 
+    /// The compiled normalized geometry of `entry_index`'s role: `(dims,
+    /// destination strides, source strides)`, the last `None` for a
+    /// one-sided (inactive) role; `None` for an entry without a role (a
+    /// Single block's source).
+    fn role_slices(&self, entry_index: usize) -> Option<RoleSlices<'_>> {
+        let range = self.slot_range(entry_index)?;
+        let src = (range.end <= self.fused_src_strides.len())
+            .then(|| &self.fused_src_strides[range.clone()]);
+        Some((
+            &self.fused_dims[range.clone()],
+            &self.fused_dst_strides[range],
+            src,
+        ))
+    }
+
+    /// The extent of entry `entry_index` at `offset`, read from its compiled
+    /// role: `block_side` is the role side that addresses the entry's own
+    /// block (the destination of a Single, scatter or inactive role, the
+    /// source of a pack). A Single block's source entry has no role; pass
+    /// its destination twin as `role_entry` with `block_side = Source`.
+    pub(super) fn role_extent(
+        &self,
+        role_entry: usize,
+        offset: isize,
+        element_count: usize,
+        block_side: RoleSide,
+    ) -> Result<super::schedule::LayoutExtent, OperationError> {
+        let (dims, dst, src) = self.role_slices(role_entry).ok_or_else(missing_role)?;
+        let strides = match block_side {
+            RoleSide::Destination => dst,
+            RoleSide::Source => src.ok_or_else(missing_role)?,
+        };
+        Ok(super::schedule::layout_extent(
+            offset,
+            element_count,
+            dims,
+            strides,
+        ))
+    }
+
+    /// Appends a copy of `from`'s entry `index` at `offset`, with its
+    /// compiled role and plan, and returns the new entry's index. Every
+    /// two-sided role must be copied before the first one-sided one, as
+    /// [`RawLayoutTable::finish`] lays them out.
+    pub(super) fn push_copy(
+        &mut self,
+        from: &Self,
+        index: usize,
+        offset: isize,
+    ) -> Result<usize, OperationError> {
+        let source = from.entries.get(index).ok_or_else(missing_role)?;
+        let mut role = RoleSlot::default();
+        if let Some((dims, dst, src)) = from.role_slices(index) {
+            if src.is_some() && self.fused_src_strides.len() != self.fused_dims.len() {
+                return Err(OperationError::InvalidArgument {
+                    message:
+                        "tree transform restriction copied a two-sided role after a one-sided one",
+                });
+            }
+            let start = u32::try_from(self.fused_dims.len())
+                .map_err(|_| OperationError::ElementCountOverflow)?;
+            self.fused_dims.extend_from_slice(dims);
+            self.fused_dst_strides.extend_from_slice(dst);
+            match src {
+                Some(src) => self.fused_src_strides.extend_from_slice(src),
+                None => {
+                    if self.zero_src_strides.len() < dims.len() {
+                        self.zero_src_strides.resize(dims.len(), 0);
+                    }
+                }
+            }
+            self.max_fused_rank = self.max_fused_rank.max(dims.len());
+            let mut plan = 0;
+            if let Some(compiled) = (source.role.plan as usize)
+                .checked_sub(1)
+                .and_then(|plan| from.plans.get(plan))
+            {
+                self.plans.push(compiled.clone());
+                plan = u32::try_from(self.plans.len())
+                    .map_err(|_| OperationError::ElementCountOverflow)?;
+                self.max_planned_elements = self.max_planned_elements.max(dims.iter().product());
+            }
+            role = RoleSlot {
+                start,
+                rank: source.role.rank,
+                plan,
+            };
+        }
+        self.entries.push(TreeTransformLayout {
+            role,
+            offset,
+            element_count: source.element_count,
+        });
+        Ok(self.entries.len() - 1)
+    }
+
+    /// Releases the spare capacity of every vector: a retaining cache
+    /// charges capacity.
+    pub(super) fn shrink_to_fit(&mut self) {
+        self.entries.shrink_to_fit();
+        self.fused_dims.shrink_to_fit();
+        self.fused_dst_strides.shrink_to_fit();
+        self.fused_src_strides.shrink_to_fit();
+        self.zero_src_strides.shrink_to_fit();
+        self.plans.shrink_to_fit();
+    }
+
     pub(super) fn diagnostics(
         &self,
         blocks: &[TreeTransformBlock],
@@ -283,6 +390,16 @@ impl TreeTransformLayoutTable {
             partner_strides,
         }
     }
+}
+
+/// A role's `(dims, destination strides, source strides)`.
+type RoleSlices<'a> = (&'a [usize], &'a [isize], Option<&'a [isize]>);
+
+/// Which side of a compiled role addresses an entry's own block.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum RoleSide {
+    Destination,
+    Source,
 }
 
 fn missing_role() -> OperationError {

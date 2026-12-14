@@ -1,0 +1,624 @@
+//! A tree transform partitioned over a Host + Host group: each group's
+//! restriction replayed into its own compacted part (through a combined
+//! source view where its sources mix) and reassembled equals the
+//! unpartitioned Host replay.
+//!
+//! The second group carries the label `Device::Cuda(0)` but runs on a CPU
+//! engine: the restriction is structural, so the label only names a part.
+
+use num_complex::Complex64;
+use symtn_operations::{
+    DenseTreeTransformOperations, SubsetSource, TreeTransformBackend, TreeTransformSubset,
+    TreeTransformWorkspace,
+};
+use symtn_tensors::{
+    tree_transform_subset, RegionDevices, TreeTransformOperation, TreeTransformStructure,
+};
+
+use super::*;
+use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
+use crate::sector::{U1FusionRule, U1Irrep};
+use crate::su2::{su2_irrep, su2_rule, Su2Rule};
+
+const SECOND: Device = Device::Cuda(0);
+const GROUPS: [Device; 2] = [Device::Host, SECOND];
+
+type FermionicRule = symtn_sectors::ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+
+/// A payload scalar as `(re, im)`.
+trait Parts: Copy {
+    fn parts(self) -> (f64, f64);
+}
+
+impl Parts for f64 {
+    fn parts(self) -> (f64, f64) {
+        (self, 0.0)
+    }
+}
+
+impl Parts for Complex64 {
+    fn parts(self) -> (f64, f64) {
+        (self.re, self.im)
+    }
+}
+
+/// A staged transform and the stored payload it reads.
+struct Case<D> {
+    transform: TreeTransformStructure<f64>,
+    src_nout: usize,
+    dst_nout: usize,
+    source: Vec<D>,
+}
+
+/// Stages `operation` of `tensor` (whose stored payload is split at
+/// `src_nout`: a lazy adjoint's parent's split) on the multiplicity-free
+/// lane.
+fn stage<R, D>(
+    tensor: &TensorMap<R, D>,
+    src_nout: usize,
+    operation: &TreeTransformOperation,
+) -> Case<D>
+where
+    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>
+        + symtn_tensors::TreeTransformRuleCacheKey<Key = symtn_core::RuleIdentity>,
+    D: TensorScalar + ScalarOps,
+{
+    let engine = &mut CpuEngine::serial();
+    let (_, source) = tensor.fusion_operand_and_data();
+    let mut lease = crate::runtime::ContextLease::new();
+    let staged = lease
+        .context()
+        .multiplicity_free_lane::<D>()
+        .unwrap()
+        .tree_context_mut()
+        .stage_tree_transform_multiplicity_free_in(
+            engine,
+            tensor.fusion_source(),
+            source.len(),
+            operation,
+        )
+        .unwrap();
+    Case {
+        transform: staged.structure().clone(),
+        src_nout,
+        dst_nout: staged.nout(),
+        source: source.into_owned(),
+    }
+}
+
+fn regions(structure: &BlockStructure, nout: usize) -> Arc<[CoupledSectorRegion]> {
+    structure.coupled_sector_regions(nout).unwrap().unwrap()
+}
+
+/// Source devices alternate by region from the Host.
+fn alternate(count: usize) -> Vec<Device> {
+    (0..count)
+        .map(|region| {
+            if region % 2 == 0 {
+                Device::Host
+            } else {
+                SECOND
+            }
+        })
+        .collect()
+}
+
+/// The destination residency of a fixture.
+#[derive(Clone, Copy)]
+enum Destination {
+    /// The source's pattern: equal residency for a sector-preserving
+    /// transform.
+    LikeSource,
+    /// The first half of the regions on the second group, the rest on the
+    /// Host: unlike the source's alternation, so blocks cross groups and
+    /// the rows of a Multi block land on both.
+    Halves,
+}
+
+impl Destination {
+    fn devices(self, count: usize) -> Vec<Device> {
+        match self {
+            Self::LikeSource => alternate(count),
+            Self::Halves => (0..count)
+                .map(|region| {
+                    if region < count / 2 {
+                        SECOND
+                    } else {
+                        Device::Host
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Each region's start in `device`'s part, and that part's length.
+fn starts(
+    regions: &[CoupledSectorRegion],
+    devices: &[Device],
+    device: Device,
+) -> (Vec<Option<usize>>, usize) {
+    let mut len = 0;
+    let starts = regions
+        .iter()
+        .zip(devices)
+        .map(|(region, &d)| {
+            (d == device).then(|| {
+                len += region.range().len();
+                len - region.range().len()
+            })
+        })
+        .collect();
+    (starts, len)
+}
+
+fn replay<D>(
+    engine: &mut dyn Engine,
+    transform: &TreeTransformStructure<f64>,
+    destination: &mut [D],
+    source: &[D],
+    alpha: D,
+    theta: &[(usize, f64)],
+) -> Result<(), OperationError>
+where
+    D: TensorScalar + ScalarOps + symtn_tensors::DenseRecouplingScalar,
+    D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
+{
+    DenseTreeTransformOperations::default_executor().tree_transform_structure_overwrite_into_raw(
+        engine,
+        &mut TreeTransformWorkspace::default(),
+        transform,
+        transform.dst_structure(),
+        transform.src_structure(),
+        destination,
+        source,
+        alpha,
+        theta,
+    )
+}
+
+/// The unpartitioned Host replay.
+fn whole<D>(case: &Case<D>, alpha: D, theta: &[(usize, f64)]) -> Vec<D>
+where
+    D: TensorScalar + ScalarOps + symtn_tensors::DenseRecouplingScalar,
+    D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
+{
+    let len = case.transform.dst_structure().required_len().unwrap();
+    let mut out = vec![D::zero(); len];
+    replay(
+        &mut CpuEngine::serial(),
+        &case.transform,
+        &mut out,
+        &case.source,
+        alpha,
+        theta,
+    )
+    .unwrap();
+    out
+}
+
+/// The group's restriction, its source buffer (its own part in place, or
+/// the view gathered from both parts) and its rebased θ list.
+struct Group<'a, D: Clone> {
+    subset: Arc<TreeTransformSubset<f64>>,
+    source: std::borrow::Cow<'a, [D]>,
+    theta: Vec<(usize, f64)>,
+    len: usize,
+}
+
+/// The partitioned replay, reassembled in canonical order, and each group's
+/// restriction.
+fn partitioned<D>(
+    case: &Case<D>,
+    destination: Destination,
+    alpha: D,
+    theta: &[(usize, f64)],
+) -> (Vec<D>, Vec<Arc<TreeTransformSubset<f64>>>)
+where
+    D: TensorScalar + ScalarOps + symtn_tensors::DenseRecouplingScalar,
+    D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
+{
+    let dst_regions = regions(case.transform.dst_structure(), case.dst_nout);
+    let src_regions = regions(case.transform.src_structure(), case.src_nout);
+    let dst_devices = destination.devices(dst_regions.len());
+    let src_devices = alternate(src_regions.len());
+    let dst = RegionDevices {
+        nout: case.dst_nout,
+        devices: &dst_devices,
+    };
+    let src = RegionDevices {
+        nout: case.src_nout,
+        devices: &src_devices,
+    };
+    // The source parts, compacted per group as a placement lays them out.
+    let src_parts: Vec<Vec<D>> = GROUPS
+        .iter()
+        .map(|&device| {
+            src_regions
+                .iter()
+                .zip(&src_devices)
+                .filter(|&(_, &d)| d == device)
+                .flat_map(|(region, _)| case.source[region.range()].iter().copied())
+                .collect()
+        })
+        .collect();
+    let group = |index: usize| {
+        GROUPS
+            .iter()
+            .position(|&d| d == src_devices[index])
+            .unwrap()
+    };
+    let mut inputs = Vec::new();
+    for (slot, &device) in GROUPS.iter().enumerate() {
+        let (_, len) = starts(&dst_regions, &dst_devices, device);
+        if len == 0 {
+            continue;
+        }
+        let subset = tree_transform_subset(&case.transform, dst, src, device).unwrap();
+        let source = match subset.source() {
+            SubsetSource::Part => std::borrow::Cow::Borrowed(&src_parts[slot][..]),
+            SubsetSource::View { regions, len } => {
+                let mut view = vec![D::zero(); *len];
+                for &(region, offset) in regions.iter() {
+                    let owner = group(region);
+                    let (owner_starts, _) = starts(&src_regions, &src_devices, GROUPS[owner]);
+                    let start = owner_starts[region].unwrap();
+                    let n = src_regions[region].range().len();
+                    view[offset..offset + n].copy_from_slice(&src_parts[owner][start..start + n]);
+                }
+                std::borrow::Cow::Owned(view)
+            }
+        };
+        let mut rebased = Vec::new();
+        subset.destination_scales(theta, &mut rebased);
+        inputs.push((
+            device,
+            Group {
+                subset,
+                source,
+                theta: rebased,
+                len,
+            },
+        ));
+    }
+    let subsets = inputs
+        .iter()
+        .map(|(_, group)| Arc::clone(&group.subset))
+        .collect();
+    let (mut local, mut spawned) = (CpuEngine::serial(), CpuEngine::serial());
+    let parts = run_stage(
+        StageEngines::Split {
+            local: (Device::Host, &mut local),
+            others: vec![(SECOND, &mut spawned)],
+        },
+        inputs,
+        |_, group: Group<'_, D>, engine| {
+            let mut out = vec![D::zero(); group.len];
+            replay(
+                engine,
+                group.subset.transform(),
+                &mut out,
+                &group.source,
+                alpha,
+                &group.theta,
+            )
+            .map_err(|error| Fault::new(0, 0, error))?;
+            Ok(out)
+        },
+    )
+    .unwrap();
+    let mut out = vec![D::zero(); case.transform.dst_structure().required_len().unwrap()];
+    for (device, part) in parts {
+        let (part_starts, _) = starts(&dst_regions, &dst_devices, device);
+        for (region, start) in dst_regions.iter().zip(part_starts) {
+            if let Some(start) = start {
+                out[region.range()].copy_from_slice(&part[start..start + region.range().len()]);
+            }
+        }
+    }
+    (out, subsets)
+}
+
+fn assert_close<D: Parts>(actual: &[D], expected: &[D]) {
+    assert_eq!(actual.len(), expected.len());
+    for (&a, &e) in actual.iter().zip(expected) {
+        let ((ar, ai), (er, ei)) = (a.parts(), e.parts());
+        let scale = er.abs().max(ei.abs()).max(1.0);
+        assert!(
+            (ar - er).abs() <= 1e-12 * scale && (ai - ei).abs() <= 1e-12 * scale,
+            "{ar}+{ai}i vs {er}+{ei}i"
+        );
+    }
+}
+
+fn u1_leg(sectors: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
+    GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        sectors
+            .iter()
+            .map(|&(charge, dim)| (U1Irrep::new(charge).unwrap(), dim)),
+    )
+    .unwrap()
+}
+
+/// U(1) `[v, w̄] ← [v]` (one dual leg), repartitioned: Single blocks only.
+fn u1<D: TensorScalar + ScalarOps>() -> (TensorMap<U1FusionRule, D>, TreeTransformOperation)
+where
+    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+{
+    let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
+    let w = u1_leg(&[(0, 1), (1, 2), (2, 1)]).dual().unwrap();
+    let tensor = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &w],
+        [&v],
+        31,
+    )
+    .unwrap();
+    (tensor, TreeTransformOperation::permute([2, 0], [1]))
+}
+
+fn su2_leg() -> GradedSpace<Su2Rule> {
+    GradedSpace::try_new(
+        Arc::new(su2_rule()),
+        [(su2_irrep(0), 2), (su2_irrep(1), 2), (su2_irrep(2), 1)],
+    )
+    .unwrap()
+}
+
+/// SU(2) `[V, V] ← [V, V]`, repartitioned: Multi blocks whose destination
+/// rows have several coupled sectors, so they straddle the groups.
+fn su2<D: TensorScalar + ScalarOps>() -> (TensorMap<Su2Rule, D>, TreeTransformOperation)
+where
+    <Su2Rule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<Su2Rule, D>,
+{
+    let v = su2_leg();
+    let tensor = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &v],
+        [&v, &v],
+        37,
+    )
+    .unwrap();
+    (tensor, TreeTransformOperation::permute([2, 0], [3, 1]))
+}
+
+/// fZ2 ⊠ U(1) `[v, w] ← [v]`, repartitioned to `[v] ← [v, w]`.
+fn fermionic<D: TensorScalar + ScalarOps>() -> (TensorMap<FermionicRule, D>, TreeTransformOperation)
+where
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let rule = Arc::new(
+        symtn_sectors::ProductFusionRule::<_, _>::try_new(
+            FermionParityFusionRule::new(),
+            U1FusionRule,
+        )
+        .unwrap(),
+    );
+    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+    let v = GradedSpace::try_new(
+        Arc::clone(&rule),
+        [(even(0), 2), (odd(1), 2), (odd(-1), 1), (even(2), 1)],
+    )
+    .unwrap();
+    let w = GradedSpace::try_new(
+        rule,
+        [(even(0), 1), (odd(1), 3), (even(1), 2), (odd(-2), 1)],
+    )
+    .unwrap();
+    let tensor = TensorMap::rand_with_seed(
+        &mut CpuEngine::serial(),
+        &Runtime::new(),
+        [&v, &w],
+        [&v],
+        41,
+    )
+    .unwrap();
+    (tensor, TreeTransformOperation::permute([0], [2, 1]))
+}
+
+/// Every fixture of the matrix, staged: U(1) with a dual leg, SU(2) owned
+/// and as a lazy-adjoint source, and fZ2 ⊠ U(1).
+fn matrix<D>() -> Vec<Case<D>>
+where
+    D: TensorScalar + ScalarOps,
+    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <Su2Rule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<Su2Rule, D> + TypedAdjointSpace<Su2Rule>,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let (u1, u1_op) = u1::<D>();
+    let (su2, su2_op) = su2::<D>();
+    let adjoint = su2.adjoint(&mut CpuEngine::serial()).unwrap();
+    let (fermionic, fermionic_op) = fermionic::<D>();
+    vec![
+        stage(&u1, 2, &u1_op),
+        stage(&su2, 2, &su2_op),
+        stage(&adjoint, 2, &su2_op),
+        stage(&fermionic, 2, &fermionic_op),
+    ]
+}
+
+fn partitioned_equals_whole<D>(alpha: D)
+where
+    D: TensorScalar + ScalarOps + Parts + symtn_tensors::DenseRecouplingScalar,
+    D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
+    <U1FusionRule as TypedSectorAdmission>::Mode: TypedTensorConstructionDispatch<U1FusionRule, D>,
+    <Su2Rule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<Su2Rule, D> + TypedAdjointSpace<Su2Rule>,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let mut views = 0;
+    for case in matrix::<D>() {
+        let (parts, subsets) = partitioned(&case, Destination::Halves, alpha, &[]);
+        assert_close(&parts, &whole(&case, alpha, &[]));
+        views += subsets
+            .iter()
+            .filter(|subset| matches!(subset.source(), SubsetSource::View { .. }))
+            .count();
+    }
+    // The matrix reaches the combined source view.
+    assert!(views > 0);
+}
+
+/// U(1) with a dual leg, SU(2) owned and lazy-adjoint, fZ2 ⊠ U(1); real.
+#[test]
+fn partitioned_replay_real() {
+    partitioned_equals_whole(0.75);
+}
+
+/// The same matrix, complex.
+#[test]
+fn partitioned_replay_complex() {
+    partitioned_equals_whole(Complex64::new(0.75, -0.5));
+}
+
+/// Over both groups, every Single block and every Multi destination row of
+/// the SU(2) repartition is kept exactly once, and some Multi block is split
+/// between the groups (so the fixture exercises restricted rows).
+#[test]
+fn each_row_once() {
+    let (tensor, operation) = su2::<f64>();
+    let case = stage(&tensor, 2, &operation);
+    let rows = |transform: &TreeTransformStructure<f64>| {
+        transform
+            .blocks()
+            .iter()
+            .map(|block| match *block {
+                symtn_operations::TreeTransformBlock::Single { .. } => (1, 0),
+                symtn_operations::TreeTransformBlock::Multi { dst_count, .. } => (0, dst_count),
+            })
+            .fold((0, 0), |(s, m), (bs, bm)| (s + bs, m + bm))
+    };
+    let (_, subsets) = partitioned(&case, Destination::Halves, 1.0, &[]);
+    let kept = subsets
+        .iter()
+        .map(|subset| rows(subset.transform()))
+        .fold((0, 0), |(s, m), (bs, bm)| (s + bs, m + bm));
+    assert_eq!(kept, rows(&case.transform));
+    let multis = |transform: &TreeTransformStructure<f64>| {
+        transform
+            .blocks()
+            .iter()
+            .filter(|block| matches!(block, symtn_operations::TreeTransformBlock::Multi { .. }))
+            .count()
+    };
+    let kept_multis: usize = subsets
+        .iter()
+        .map(|subset| multis(subset.transform()))
+        .sum();
+    assert!(kept_multis > multis(&case.transform));
+}
+
+/// A θ list on every non-empty destination block of the fZ2 ⊠ U(1)
+/// repartition, rebased per group: values equal the unpartitioned replay
+/// with the whole list.
+#[test]
+fn fermionic_theta_rebased() {
+    let (tensor, operation) = fermionic::<f64>();
+    let case = stage(&tensor, 2, &operation);
+    let theta = theta_list(case.transform.dst_structure());
+    assert!(theta.len() >= 2);
+    let expected = whole(&case, 1.0, &theta);
+    assert!(expected != whole(&case, 1.0, &[]));
+    let (parts, _) = partitioned(&case, Destination::Halves, 1.0, &theta);
+    assert_close(&parts, &expected);
+}
+
+/// After a θ-scaled replay, a plain replay with the same core and
+/// residencies reads the same cached restriction and applies no θ.
+#[test]
+fn theta_never_cached() {
+    // Alone in a child process: a sibling test's cache clear would split
+    // the two lookups.
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_ISOLATED_THETA_NEVER_CACHED",
+        "typed::hetero::partition_tests::theta_never_cached",
+    ) {
+        return;
+    }
+    let (tensor, operation) = fermionic::<f64>();
+    let case = stage(&tensor, 2, &operation);
+    let theta = theta_list(case.transform.dst_structure());
+    let (_, scaled) = partitioned(&case, Destination::Halves, 1.0, &theta);
+    let (plain, subsets) = partitioned(&case, Destination::Halves, 1.0, &[]);
+    assert!(scaled.iter().zip(&subsets).all(|(a, b)| Arc::ptr_eq(a, b)));
+    assert_close(&plain, &whole(&case, 1.0, &[]));
+}
+
+/// A permute that keeps every leg on its side maps each coupled sector to
+/// itself: every group reads its own source part in place (no staging, no
+/// view copy).
+#[test]
+fn same_side_reads_in_place() {
+    let (tensor, _) = su2::<f64>();
+    let case = stage(&tensor, 2, &TreeTransformOperation::permute([1, 0], [3, 2]));
+    let (parts, subsets) = partitioned(&case, Destination::LikeSource, 1.0, &[]);
+    assert!(subsets
+        .iter()
+        .all(|subset| *subset.source() == SubsetSource::Part));
+    assert_close(&parts, &whole(&case, 1.0, &[]));
+}
+
+/// A restriction is one entry of the completed-transformer cache: a miss
+/// adds one entry charged at least the restriction's own bytes, a repeat
+/// lookup returns that entry, and a cache clear drops it.
+#[test]
+fn subset_cache_entry() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_ISOLATED_SUBSET_CACHE_ENTRY",
+        "typed::hetero::partition_tests::subset_cache_entry",
+    ) {
+        return;
+    }
+    let (tensor, operation) = su2::<f64>();
+    let case = stage(&tensor, 2, &operation);
+    let dst_devices =
+        Destination::Halves.devices(regions(case.transform.dst_structure(), case.dst_nout).len());
+    let src_devices = alternate(regions(case.transform.src_structure(), case.src_nout).len());
+    let lookup = || {
+        tree_transform_subset(
+            &case.transform,
+            RegionDevices {
+                nout: case.dst_nout,
+                devices: &dst_devices,
+            },
+            RegionDevices {
+                nout: case.src_nout,
+                devices: &src_devices,
+            },
+            Device::Host,
+        )
+        .unwrap()
+    };
+    let before = crate::test_cache::completed();
+    let first = lookup();
+    let after = crate::test_cache::completed();
+    assert_eq!(after.entries(), before.entries() + 1);
+    assert!(after.charged_bytes() - before.charged_bytes() >= first.charged_bytes() as u64);
+    assert!(Arc::ptr_eq(&first, &lookup()));
+    crate::cache::clear();
+    assert!(!Arc::ptr_eq(&first, &lookup()));
+}
+
+/// A distinct `θ` on every non-empty destination block, by offset:
+/// `-1, -2, …`, so a block scaled by another block's θ is visible.
+fn theta_list(structure: &BlockStructure) -> Vec<(usize, f64)> {
+    let mut offsets: Vec<usize> = (0..structure.block_count())
+        .map(|index| structure.block(index).unwrap())
+        .filter(|block| block.shape().iter().product::<usize>() > 0)
+        .map(|block| block.offset())
+        .collect();
+    offsets.sort_unstable();
+    offsets
+        .into_iter()
+        .enumerate()
+        .map(|(k, offset)| (offset, -(k as f64) - 1.0))
+        .collect()
+}

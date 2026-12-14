@@ -81,6 +81,22 @@ impl<T: Copy> TreeTransformCoefficients<T> {
 }
 
 impl<T> TreeTransformCoefficients<T> {
+    /// A payload of its own (no group provenance): `singles`, then
+    /// `matrices` in ordinal order.
+    pub(super) fn from_parts(singles: Vec<T>, matrices: Vec<Arc<[T]>>) -> Self {
+        let len = matrices.iter().fold(singles.len(), |len, matrix| {
+            len.saturating_add(matrix.len())
+        });
+        Self {
+            singles,
+            matrices,
+            len,
+            #[cfg(feature = "cuda")]
+            identity: Arc::new(()),
+            sources: Vec::new(),
+        }
+    }
+
     /// Records the cached groups this payload was built from, in order.
     pub(crate) fn built_from(mut self, groups: &[Arc<TreeTransformSpecGroup<T>>]) -> Self {
         self.sources = groups.iter().map(|group| group.id()).collect();

@@ -1,0 +1,241 @@
+//! Per-device restrictions of resident replay cores
+//! ([`TreeTransformSubset`]), kept in the completed-transformer cache as
+//! data derived from its transformers: one entry per (core, source and
+//! destination residency, device), charged to that cache's byte budget and
+//! cleared, bounded and reported with it.
+//!
+//! Reference: TensorKit `dc1e6b57` caches its device transformers apart
+//! from, and derived from, the host ones
+//! (`ext/TensorKitGPUArraysExt.jl:device_treetransposer`, `:391-404`); no
+//! reference partitions one tensor's blocks over devices.
+//!
+//! The key is complete without any structure: the core identity fixes both
+//! structures' contents (so their regions per split), and each region's
+//! offset in its part follows from the devices by compaction in region
+//! order. The identity is held strongly, so its address cannot be reused
+//! while the key lives; the subset itself retains nothing of its parent. θ
+//! is never keyed or stored: it is rebased per call.
+
+use std::any::TypeId;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
+use symtn_operations::TreeTransformSubset;
+
+use super::{completed_transformers, publishable, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
+use crate::{OperationError, TreeTransformStructure};
+
+/// One side of a tree transform over a mixed-residency payload: the split
+/// of its coupled sectors and the device of each canonical coupled-sector
+/// region, in region order.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct RegionDevices<'a> {
+    pub nout: usize,
+    pub devices: &'a [Device],
+}
+
+/// The owned key of one cached restriction.
+#[derive(Clone, Debug)]
+pub(crate) struct SubsetKey {
+    core: Arc<()>,
+    coefficient: TypeId,
+    dst_nout: usize,
+    dst: Box<[Device]>,
+    src_nout: usize,
+    src: Box<[Device]>,
+    device: Device,
+}
+
+/// What equality and hashing read, borrowed: the owned key and the probe
+/// reduce to it, so their hashes agree by construction.
+#[derive(Eq, Hash, PartialEq)]
+struct SubsetKeyParts<'a> {
+    core: usize,
+    coefficient: TypeId,
+    dst_nout: usize,
+    dst: &'a [Device],
+    src_nout: usize,
+    src: &'a [Device],
+    device: Device,
+}
+
+impl SubsetKey {
+    fn parts(&self) -> SubsetKeyParts<'_> {
+        SubsetKeyParts {
+            core: Arc::as_ptr(&self.core) as usize,
+            coefficient: self.coefficient,
+            dst_nout: self.dst_nout,
+            dst: &self.dst,
+            src_nout: self.src_nout,
+            src: &self.src,
+            device: self.device,
+        }
+    }
+
+    fn charged_bytes(&self) -> usize {
+        core::mem::size_of::<Self>().saturating_add(
+            (self.dst.len() + self.src.len()).saturating_mul(core::mem::size_of::<Device>()),
+        )
+    }
+}
+
+impl PartialEq for SubsetKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for SubsetKey {}
+
+impl Hash for SubsetKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.parts().hash(state);
+    }
+}
+
+struct SubsetProbe<'a>(SubsetKeyParts<'a>);
+
+impl Hash for SubsetProbe<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl symtn_core::StructureCacheEquivalent<TransformCacheKey> for SubsetProbe<'_> {
+    fn equivalent(&self, key: &TransformCacheKey) -> bool {
+        matches!(key, TransformCacheKey::Subset(key) if key.parts() == self.0)
+    }
+}
+
+/// The canonical regions of `structure` split at `side.nout`, checked
+/// against the side's device list.
+fn regions_of(
+    structure: &BlockStructure,
+    side: RegionDevices<'_>,
+) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
+    let regions =
+        structure
+            .coupled_sector_regions(side.nout)?
+            .ok_or(OperationError::InvalidArgument {
+                message: "a partitioned tree transform needs canonical coupled-sector layouts",
+            })?;
+    if regions.len() != side.devices.len() {
+        return Err(OperationError::InvalidArgument {
+            message: "a partitioned tree transform needs one device per coupled-sector region",
+        });
+    }
+    Ok(regions)
+}
+
+/// Each region's offset in `device`'s part (compacted in region order) and
+/// that part's length.
+fn part_starts(
+    regions: &[CoupledSectorRegion],
+    devices: &[Device],
+    device: Device,
+) -> (Vec<Option<usize>>, usize) {
+    let mut len = 0;
+    let starts = regions
+        .iter()
+        .zip(devices)
+        .map(|(region, &d)| {
+            (d == device).then(|| {
+                let start = len;
+                len += region.range().len();
+                start
+            })
+        })
+        .collect();
+    (starts, len)
+}
+
+/// `transform` restricted to `device` ([`TreeTransformStructure::restrict`])
+/// for a destination and a source laid out as `dst` and `src` describe,
+/// from the completed-transformer cache: a warm call is one lookup that
+/// allocates nothing.
+///
+/// A miss restricts and publishes the result when both bound structures
+/// are canonical, charged as the subset's
+/// [`TreeTransformSubset::charged_bytes`] plus its key; a build that
+/// straddles a cache reset, or one heavier than the cache admits, is
+/// returned unpublished.
+///
+/// # Errors
+///
+/// `InvalidArgument` when a bound structure is not a canonical
+/// coupled-sector layout at its side's split or a device list does not
+/// have one entry per region; the errors of
+/// [`TreeTransformStructure::restrict`].
+#[doc(hidden)]
+pub fn tree_transform_subset<T>(
+    transform: &TreeTransformStructure<T>,
+    dst: RegionDevices<'_>,
+    src: RegionDevices<'_>,
+    device: Device,
+) -> Result<Arc<TreeTransformSubset<T>>, OperationError>
+where
+    T: Copy + Send + Sync + 'static,
+{
+    let epoch = symtn_core::core_reset_epoch();
+    let core = transform.identity_marker();
+    let probe = SubsetProbe(SubsetKeyParts {
+        core: Arc::as_ptr(core) as usize,
+        coefficient: TypeId::of::<T>(),
+        dst_nout: dst.nout,
+        dst: dst.devices,
+        src_nout: src.nout,
+        src: src.devices,
+        device,
+    });
+    if let Some(entry) = completed_transformers().get(&probe) {
+        return Ok(downcast(entry));
+    }
+    let dst_regions = regions_of(transform.dst_structure(), dst)?;
+    let src_regions = regions_of(transform.src_structure(), src)?;
+    let (dst_starts, dst_len) = part_starts(&dst_regions, dst.devices, device);
+    let (src_starts, src_len) = part_starts(&src_regions, src.devices, device);
+    let subset = Arc::new(transform.restrict(
+        &dst_regions,
+        &dst_starts,
+        dst_len,
+        &src_regions,
+        &src_starts,
+        src_len,
+    )?);
+    if !publishable([
+        transform.dst_structure().as_ref(),
+        transform.src_structure().as_ref(),
+    ]) {
+        return Ok(subset);
+    }
+    let key = SubsetKey {
+        core: Arc::clone(core),
+        coefficient: TypeId::of::<T>(),
+        dst_nout: dst.nout,
+        dst: dst.devices.into(),
+        src_nout: src.nout,
+        src: src.devices.into(),
+        device,
+    };
+    let bytes = key
+        .charged_bytes()
+        .saturating_add(ENTRY_OVERHEAD_BYTES)
+        .saturating_add(subset.charged_bytes()) as u64;
+    let (resident, admitted) = completed_transformers().publish(
+        &TransformCacheKey::Subset(key),
+        Arc::clone(&subset) as Arc<super::ErasedEntry>,
+        bytes,
+        epoch,
+    );
+    Ok(if admitted { downcast(resident) } else { subset })
+}
+
+fn downcast<T: Send + Sync + 'static>(
+    entry: Arc<super::ErasedEntry>,
+) -> Arc<TreeTransformSubset<T>> {
+    entry
+        .downcast::<TreeTransformSubset<T>>()
+        .unwrap_or_else(|_| unreachable!("the subset key's TypeId fixes the entry type"))
+}
