@@ -113,7 +113,11 @@ work beyond its allocation spawns nothing); the parts' CUDA transfer counters ar
 thread before it returns. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
-`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA). An
+`axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA); so
+does `twist`, on site with no transfer. A family body runs on one part
+through that part's `RegionSubset` (`PartRegions`: the regions it holds and
+their offsets in the compacted buffer); a single-device payload passes the
+zero-sized `AllRegions`, so its body is the code it was. An
 owned result keeps the receiver's residency, an `axpby_into` destination
 keeps its own, and an operand on another residency is first staged to it,
 moving only the blocks on another device (counted transfers). A lazy-adjoint

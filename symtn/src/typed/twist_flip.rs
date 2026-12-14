@@ -224,7 +224,12 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
             .materialized_dense_data()
             .as_ref()
             .to_vec();
-        scale_blocks_impl(space.space(), &mut data, factor_of)?;
+        scale_blocks_impl(
+            space.space(),
+            symtn_core::AllRegions,
+            &mut data,
+            |_, key| super::block_layout::non_identity(factor_of(key)),
+        )?;
         Ok(t.published(space.clone(), data))
     }
 }
@@ -379,14 +384,19 @@ where
                 .materialized_dense_data()
                 .as_ref()
                 .to_vec();
-            scale_blocks_impl(space.space(), &mut data, &|key| match key {
-                BlockKey::FusionTree(key) => {
-                    flip_block_factor(&values, key, nout, occurrences, inverse)
-                }
-                _ => {
-                    <<R::Mode as TypedTensorFlipDispatch<R, D>>::Coeff as CategoricalScalar>::one()
-                }
-            })?;
+            scale_blocks_impl(
+                space.space(),
+                symtn_core::AllRegions,
+                &mut data,
+                |_, key| {
+                    super::block_layout::non_identity(match key {
+                        BlockKey::FusionTree(key) => {
+                            flip_block_factor(&values, key, nout, occurrences, inverse)
+                        }
+                        _ => <<R::Mode as TypedTensorFlipDispatch<R, D>>::Coeff as CategoricalScalar>::one(),
+                    })
+                },
+            )?;
             data
         };
         Ok(self.published(space, data))

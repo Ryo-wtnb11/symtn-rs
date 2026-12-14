@@ -771,28 +771,48 @@ pub(super) fn fill_block_elements<D: ScalarOps>(
     Ok(())
 }
 
-/// Scales every fusion-tree block by its categorical factor.
-pub(crate) fn scale_blocks_impl<D: ScalarOps, C: TwistCoefficient<D>>(
+/// Scales every block of `space` that `subset` holds in `data` by
+/// `factor_of(block index, key)`, leaving a block whose factor is `None`
+/// (an identity) untouched: the Host twist and flip body, on a whole payload
+/// ([`AllRegions`](symtn_core::AllRegions)) or on one part of a
+/// mixed-residency payload.
+pub(crate) fn scale_blocks_impl<D, S>(
     space: &DynamicFusionMapSpace,
+    subset: S,
     data: &mut [D],
-    factor_of: &dyn Fn(&BlockKey) -> C,
-) -> Result<(), Error> {
+    factor_of: impl Fn(usize, &BlockKey) -> Option<D>,
+) -> Result<(), Error>
+where
+    D: ScalarOps,
+    S: symtn_core::RegionSubset,
+{
     let structure = space.structure();
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
-        let factor = factor_of(block.key());
-        if factor == C::one() {
+        let Some(offset) = subset.locate_sector(|| block_coupled(block.key()), block.offset())
+        else {
             continue;
-        }
-        scale_strided_block(
-            data,
-            block.shape(),
-            block.strides(),
-            block.offset(),
-            factor.as_data(),
-        )?;
+        };
+        let Some(factor) = factor_of(index, block.key()) else {
+            continue;
+        };
+        scale_strided_block(data, block.shape(), block.strides(), offset, factor)?;
     }
     Ok(())
+}
+
+/// A twist or flip coefficient as [`scale_blocks_impl`] applies it: `None`
+/// for an identity, which leaves the block's bits untouched.
+pub(crate) fn non_identity<D, C: TwistCoefficient<D>>(factor: C) -> Option<D> {
+    (factor != C::one()).then(|| factor.as_data())
+}
+
+/// The coupled sector of a fusion-tree block key.
+pub(crate) fn block_coupled(key: &BlockKey) -> Option<SectorId> {
+    match key {
+        BlockKey::FusionTree(key) => Some(key.coupled()),
+        _ => None,
+    }
 }
 
 pub(super) fn scale_strided_block<D: ScalarOps>(

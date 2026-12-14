@@ -144,6 +144,11 @@ pub enum CoreError {
         value: usize,
     },
     OutOfBounds,
+    /// A coupled-sector region table does not ascend strictly by coupled
+    /// sector at `region`.
+    UnsortedCoupledRegions {
+        region: usize,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -310,6 +315,10 @@ impl fmt::Display for CoreError {
                 write!(f, "block stride {value} overflows addressable layout")
             }
             Self::OutOfBounds => write!(f, "block view accesses outside the buffer"),
+            Self::UnsortedCoupledRegions { region } => write!(
+                f,
+                "coupled-sector regions do not ascend by coupled sector at region {region}"
+            ),
         }
     }
 }

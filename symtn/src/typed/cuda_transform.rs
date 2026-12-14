@@ -173,14 +173,38 @@ where
         let src = t.direct_cuda_storage(operation)?;
         let space = t.logical_space().clone();
         let required_len = space.space().required_len()?;
-        let blocks = cuda_twist_regions::<D, C>(space.space(), factor_of, operation)?;
+        let blocks = cuda_twist_regions::<D, C, _>(
+            space.space(),
+            symtn_core::AllRegions,
+            &|_, key| factor_of(key),
+            operation,
+        )?;
 
         let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, operation, &[&src.0])?;
         TensorMap::<R, D, Self>::validate_cuda_owned_len(required_len, src.len())?;
         let mut dst = CudaStorage::zeros(cuda, required_len)?;
-        for (region, factor) in &blocks {
+        cuda_scale_regions_into(cuda, src, &blocks, &mut dst)?;
+        drop(lease);
+        Ok(TensorMap {
+            runtime: t.runtime.clone(),
+            repr: owned_repr(TypedTensorBody::dense(space, dst)),
+        })
+    }
+}
+
+/// `dst` region by region: each `(region, factor)` of `src` scaled into the
+/// same region of a zeroed `dst`; the device twist body on a whole payload or
+/// one part.
+pub(super) fn cuda_scale_regions_into<D: CudaPayload>(
+    cuda: &mut CudaDenseContext,
+    src: &CudaStorage<D>,
+    blocks: &[(symtn_dense::CudaRegion, D)],
+    dst: &mut CudaStorage<D>,
+) -> Result<(), Error> {
+    {
+        for (region, factor) in blocks {
             // A ribbon twist is never zero, so the factor rides the descriptor
             // scale: no coefficient buffer, and CUDA still has to read the
             // source rather than skipping it as it may for a zero alpha. That
@@ -200,35 +224,40 @@ where
             )
             .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
         }
-        drop(lease);
-        Ok(TensorMap {
-            runtime: t.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(space, dst)),
-        })
     }
+    Ok(())
 }
 
 /// The device lowering of a twist, on the Host before the lease: one region
 /// per block with that block's factor as the descriptor scale. A block whose
 /// factor is 1 still has to be moved — the output starts as zeros, where the
 /// Host started from a copy of the source. No provider is queried here.
-pub(super) fn cuda_twist_regions<D: CudaPayload, C: TwistCoefficient<D>>(
+pub(super) fn cuda_twist_regions<D, C, S>(
     space: &DynamicFusionMapSpace,
-    factor_of: &dyn Fn(&BlockKey) -> C,
+    subset: S,
+    factor_of: &dyn Fn(usize, &BlockKey) -> C,
     operation: &'static str,
-) -> Result<Vec<(symtn_dense::CudaRegion, D)>, Error> {
+) -> Result<Vec<(symtn_dense::CudaRegion, D)>, Error>
+where
+    D: CudaPayload,
+    C: TwistCoefficient<D>,
+    S: symtn_core::RegionSubset,
+{
     let structure = space.structure();
-    (0..structure.block_count())
-        .map(|index| {
-            let block = structure.block(index)?;
-            let region = symtn_dense::CudaRegion::new(
-                block.shape().to_vec(),
-                block.strides().to_vec(),
-                block.offset(),
-            )
-            .and_then(|region| region.validate_as_destination(operation).map(|()| region))
-            .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
-            Ok((region, factor_of(block.key()).as_data()))
-        })
-        .collect()
+    let mut blocks = Vec::with_capacity(structure.block_count());
+    for index in 0..structure.block_count() {
+        let block = structure.block(index)?;
+        let Some(offset) = subset.locate_sector(
+            || super::block_layout::block_coupled(block.key()),
+            block.offset(),
+        ) else {
+            continue;
+        };
+        let region =
+            symtn_dense::CudaRegion::new(block.shape().to_vec(), block.strides().to_vec(), offset)
+                .and_then(|region| region.validate_as_destination(operation).map(|()| region))
+                .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
+        blocks.push((region, factor_of(index, block.key()).as_data()));
+    }
+    Ok(blocks)
 }

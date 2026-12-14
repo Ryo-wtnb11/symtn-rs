@@ -280,6 +280,8 @@ pub symtn_core::CoreError::StructureRankMismatch
 pub symtn_core::CoreError::StructureRankMismatch::actual: usize
 pub symtn_core::CoreError::StructureRankMismatch::expected: usize
 pub symtn_core::CoreError::UnitLayoutCorrespondence
+pub symtn_core::CoreError::UnsortedCoupledRegions
+pub symtn_core::CoreError::UnsortedCoupledRegions::region: usize
 pub symtn_core::CoreError::UnsupportedBraidingStyle
 pub symtn_core::CoreError::UnsupportedBraidingStyle::actual: symtn_sectors::BraidingStyleKind
 pub symtn_core::CoreError::UnsupportedBraidingStyle::expected: &'static str
@@ -465,6 +467,19 @@ impl core::fmt::Debug for symtn_core::UnitLegInsertion
 pub fn symtn_core::UnitLegInsertion::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_core::UnitLegInsertion
 impl core::marker::StructuralPartialEq for symtn_core::UnitLegInsertion
+pub struct symtn_core::AllRegions
+impl core::clone::Clone for symtn_core::AllRegions
+pub fn symtn_core::AllRegions::clone(&self) -> symtn_core::AllRegions
+impl core::clone::TrivialClone for symtn_core::AllRegions
+impl core::default::Default for symtn_core::AllRegions
+pub fn symtn_core::AllRegions::default() -> symtn_core::AllRegions
+impl core::fmt::Debug for symtn_core::AllRegions
+pub fn symtn_core::AllRegions::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn_core::AllRegions
+impl symtn_core::RegionSubset for symtn_core::AllRegions
+pub fn symtn_core::AllRegions::len(&self, usize) -> usize
+pub fn symtn_core::AllRegions::locate_region(&self, usize, usize) -> core::option::Option<usize>
+pub fn symtn_core::AllRegions::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>
 pub struct symtn_core::BlockLayout<'a>
 impl<'a> symtn_core::BlockLayout<'a>
 pub fn symtn_core::BlockLayout<'a>::is_empty(self) -> bool
@@ -1177,6 +1192,19 @@ impl<'a> core::clone::Clone for symtn_core::OrientedFusionTreeHomSpace<'a>
 pub fn symtn_core::OrientedFusionTreeHomSpace<'a>::clone(&self) -> symtn_core::OrientedFusionTreeHomSpace<'a>
 impl<'a> core::clone::TrivialClone for symtn_core::OrientedFusionTreeHomSpace<'a>
 impl<'a> core::marker::Copy for symtn_core::OrientedFusionTreeHomSpace<'a>
+pub struct symtn_core::PartRegions<'a>
+impl<'a> symtn_core::PartRegions<'a>
+pub fn symtn_core::PartRegions<'a>::new(&'a [symtn_core::CoupledSectorRegion], &'a [core::option::Option<usize>], usize) -> core::result::Result<Self, symtn_core::CoreError>
+impl symtn_core::RegionSubset for symtn_core::PartRegions<'_>
+pub fn symtn_core::PartRegions<'_>::len(&self, usize) -> usize
+pub fn symtn_core::PartRegions<'_>::locate_region(&self, usize, usize) -> core::option::Option<usize>
+pub fn symtn_core::PartRegions<'_>::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>
+impl<'a> core::clone::Clone for symtn_core::PartRegions<'a>
+pub fn symtn_core::PartRegions<'a>::clone(&self) -> symtn_core::PartRegions<'a>
+impl<'a> core::clone::TrivialClone for symtn_core::PartRegions<'a>
+impl<'a> core::fmt::Debug for symtn_core::PartRegions<'a>
+pub fn symtn_core::PartRegions<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for symtn_core::PartRegions<'a>
 pub struct symtn_core::PermutedMemoTicket
 impl symtn_core::PermutedMemoTicket
 pub fn symtn_core::PermutedMemoTicket::publish(self, &symtn_core::FusionTreeHomSpace, &symtn_core::BlockStructure)
@@ -1366,6 +1394,18 @@ pub trait symtn_core::HostWritableStorage<T>: symtn_core::HostReadableStorage<T>
 pub fn symtn_core::HostWritableStorage::as_mut_slice(&mut self) -> &mut [T]
 impl<T> symtn_core::HostWritableStorage<T> for alloc::vec::Vec<T>
 pub fn alloc::vec::Vec<T>::as_mut_slice(&mut self) -> &mut [T]
+pub trait symtn_core::RegionSubset: symtn_core::block_structure::region_subset::sealed::Sealed + core::marker::Copy + core::marker::Send + core::marker::Sync
+pub fn symtn_core::RegionSubset::len(&self, usize) -> usize
+pub fn symtn_core::RegionSubset::locate_region(&self, usize, usize) -> core::option::Option<usize>
+pub fn symtn_core::RegionSubset::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>
+impl symtn_core::RegionSubset for symtn_core::AllRegions
+pub fn symtn_core::AllRegions::len(&self, usize) -> usize
+pub fn symtn_core::AllRegions::locate_region(&self, usize, usize) -> core::option::Option<usize>
+pub fn symtn_core::AllRegions::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>
+impl symtn_core::RegionSubset for symtn_core::PartRegions<'_>
+pub fn symtn_core::PartRegions<'_>::len(&self, usize) -> usize
+pub fn symtn_core::PartRegions<'_>::locate_region(&self, usize, usize) -> core::option::Option<usize>
+pub fn symtn_core::PartRegions<'_>::locate_sector(&self, impl core::ops::function::FnOnce() -> core::option::Option<symtn_sectors::SectorId>, usize) -> core::option::Option<usize>
 pub trait symtn_core::SimilarStorage<T>: symtn_core::TensorStorage<T>
 pub type symtn_core::SimilarStorage::Similar: symtn_core::TensorStorage<T>
 pub fn symtn_core::SimilarStorage::similar_filled(&self, usize, T) -> Self::Similar where T: core::clone::Clone

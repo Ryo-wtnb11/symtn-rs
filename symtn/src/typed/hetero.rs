@@ -11,8 +11,10 @@
 //! runs on the calling thread and each device part on a scoped thread of its
 //! engine, and a part's CUDA transfer counters reach the caller's thread.
 //! The elementwise family (`scale`, `axpby`, `axpby_into`, `zeros_like`,
-//! `inner`, `norm`) exists; any other operation has no family trait impl
-//! for [`Mixed`], so calling it is a compile error, never a fallback.
+//! `inner`, `norm`) and `twist` exist, each body running on a part through
+//! its [`symtn_core::PartRegions`]; any other operation has no family trait
+//! impl for [`Mixed`], so calling it is a compile error, never a fallback.
+//! As on CUDA, they exist for the admission modes with device kernels.
 
 use smallvec::SmallVec;
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
@@ -23,6 +25,7 @@ use super::*;
 
 mod elementwise;
 mod orchestrate;
+mod twist;
 pub(crate) use orchestrate::StageEngines;
 use orchestrate::{run_stage, Fault};
 
@@ -179,6 +182,10 @@ pub struct Residency {
     region: Box<[(Device, usize)]>,
     /// Per part with at least one block, ascending by device: its length.
     part_len: SmallVec<[(Device, usize); 2]>,
+    /// Aligned with `part_len`: per block, its offset in that part (`None`
+    /// for a block elsewhere), the starts of the part's
+    /// [`symtn_core::PartRegions`].
+    part_starts: SmallVec<[Box<[Option<usize>]>; 2]>,
 }
 
 impl Residency {
@@ -205,18 +212,38 @@ impl Residency {
                 part_len[slot].1 += len;
                 (device, offset)
             })
+            .collect::<Box<[_]>>();
+        let part_starts = part_len
+            .iter()
+            .map(|&(device, _)| {
+                region
+                    .iter()
+                    .map(|&(d, offset)| (d == device).then_some(offset))
+                    .collect()
+            })
             .collect();
         Self {
             structure,
             nout,
             region,
             part_len,
+            part_starts,
         }
     }
 
     /// The device of every block, in block order.
     pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
         self.region.iter().map(|&(device, _)| device)
+    }
+
+    /// Per block, its offset in the part on `device` (`None` for a block
+    /// elsewhere): the starts of that part's [`symtn_core::PartRegions`].
+    /// Empty when no block lives on `device`.
+    fn starts(&self, device: Device) -> &[Option<usize>] {
+        self.part_len
+            .iter()
+            .position(|&(d, _)| d == device)
+            .map_or(&[], |slot| &self.part_starts[slot])
     }
 
     /// The elements of the part on `device` (zero when no block lives there).
