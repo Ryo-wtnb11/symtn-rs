@@ -15,9 +15,11 @@ pub use symtn::expert::DenseError
 pub use symtn::expert::Device
 pub use symtn::expert::HostReadableStorage
 pub use symtn::expert::MachineProfileStatus
+pub use symtn::expert::MachineProfileTable
 pub use symtn::expert::Placement
 pub use symtn::expert::SectorLeg
 pub use symtn::expert::SectorLegConstructionError
+pub use symtn::expert::SmallFactorOp
 pub use symtn::expert::TensorStorage
 pub use symtn::expert::TreeTransformOperation
 pub use symtn::expert::TreeTransformOperationKind

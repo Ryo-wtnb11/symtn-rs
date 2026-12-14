@@ -238,7 +238,7 @@ fn movement_status() {
         set_machine_profile(&mut engine, Some(profile));
         assert_eq!(
             machine_profile_status(&mut engine),
-            vec![(MOVEMENT_TABLE.to_string(), expected)]
+            vec![(MachineProfileTable::Movement, expected)]
         );
     }
     set_machine_profile(&mut engine, Some(movement_profile("p", 3, &movement(3))));
@@ -247,4 +247,35 @@ fn movement_status() {
         matches!(&status[0].1, MachineProfileStatus::Ignored { reason } if reason.contains("`budget` is `3` there")),
         "{status:?}"
     );
+}
+
+/// A table's `Display` form is the profile file's vocabulary.
+#[test]
+fn table_display_is_file_name() {
+    assert_eq!(MachineProfileTable::Movement.to_string(), MOVEMENT_TABLE);
+    let svd = MachineProfileTable::SmallFactor {
+        op: SmallFactorOp::Svd,
+        dtype: DenseDType::C32,
+    };
+    assert_eq!(svd.to_string(), "small-factor-svd c32");
+}
+
+/// An entry whose CTAs per SM lie outside the fitted range is ignored
+/// with the reason, so the route rule never sizes by it.
+#[test]
+fn out_of_range_ctas_ignored() {
+    for ctas in [0, MAX_CTAS_PER_SM + 1, usize::MAX] {
+        let costs = CudaSmallFactorCosts {
+            ctas_per_sm: ctas,
+            ..fitted()
+        };
+        let mut profile = MachineProfile::default();
+        profile.insert(svd_entry(SMALL_FACTOR_MODELS[2], &a100(), &costs));
+        let (status, costs) = &small_factor_tables(&profile, &a100())[2][1];
+        assert_eq!(costs, &None);
+        assert!(
+            matches!(status, MachineProfileStatus::Ignored { reason } if reason.contains("CTAs per SM")),
+            "{status:?}"
+        );
+    }
 }

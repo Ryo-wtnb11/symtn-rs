@@ -76,6 +76,8 @@ struct Row {
     e: Curve<12>,
 }
 
+// A change to these rows, to `calibrate::ROW_WORKING_SETS` or to the fixtures
+// bumps `machine_profile::MOVEMENT_MODEL`, which invalidates stored entries.
 // AMD EPYC 9V45, 2026-11-25, CI run 45550821471 (reused owned f64 replay).
 // Rows come from that run's measured curves; its fit-acceptance flag was false.
 // These fallback seeds do not establish validated phase predictions.
@@ -480,15 +482,12 @@ fn region_with<R>(
     op: impl FnOnce(Entry<'_>) -> Result<R, OperationError>,
 ) -> Result<R, OperationError> {
     let modeled = tenferro_cpu::with_cpu_engine(engine, |cpu| {
-        (!cpu.is_broken()
-            && cpu.num_threads() > 1
-            && cpu.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto)
-            .then(|| {
-                (
-                    cpu.num_threads(),
-                    cpu.has_team().then(|| Place::engine(cpu)),
-                )
-            })
+        machine_profile::movement_modeled(cpu).then(|| {
+            (
+                cpu.num_threads(),
+                cpu.has_team().then(|| Place::engine(cpu)),
+            )
+        })
     })
     .flatten();
     let Some((budget, view)) = modeled else {

@@ -24,7 +24,9 @@ use crate::cost::{CudaSmallFactorCosts, CudaSmallFactorDevice};
 use crate::cuda_small_factor_table::{
     CudaSmallFactorBounds, CudaSmallFactorOp, CudaSmallFactorTableHost,
 };
-use crate::machine_profile::{self, MachineProfileStatus, SmallFactorProfile};
+use crate::machine_profile::{
+    self, MachineProfileStatus, MachineProfileTable, SmallFactorOp, SmallFactorProfile,
+};
 
 const OP: &str = "cuda_small_qr";
 
@@ -197,19 +199,22 @@ fn device_key(ctx: &mut CudaDenseContext) -> Result<Vec<(&'static str, String)>,
 /// `None` when `engine` is not a CUDA engine.
 pub(crate) fn small_factor_profile_status(
     engine: &mut dyn Engine,
-) -> Option<Vec<(String, MachineProfileStatus)>> {
+) -> Option<Vec<(MachineProfileTable, MachineProfileStatus)>> {
     let mut ctx = CudaDenseContext::new(engine).ok()?;
     let tables = profile_tables(&mut ctx, Clone::clone);
     let mut rows = Vec::with_capacity(12);
-    for (op, table) in machine_profile::SMALL_FACTOR_TABLES.into_iter().enumerate() {
-        for (slot, dtype) in machine_profile::DTYPES.into_iter().enumerate() {
+    for (index, op) in [SmallFactorOp::Qr, SmallFactorOp::Eigh, SmallFactorOp::Svd]
+        .into_iter()
+        .enumerate()
+    {
+        for (slot, dtype) in machine_profile::SLOT_DTYPES.into_iter().enumerate() {
             let status = match &tables {
-                Ok(tables) => tables[op][slot].0.clone(),
+                Ok(tables) => tables[index][slot].0.clone(),
                 Err(error) => MachineProfileStatus::Ignored {
                     reason: format!("the device's identity cannot be read: {error}"),
                 },
             };
-            rows.push((format!("{table} {dtype}"), status));
+            rows.push((MachineProfileTable::SmallFactor { op, dtype }, status));
         }
     }
     Some(rows)

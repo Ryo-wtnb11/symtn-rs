@@ -952,12 +952,16 @@ The machine profile is one text file of per-machine constants:
 at most 64 entries, each a table's constants for one identity and model
 version: a GPU's name, compute capability, SM count, shared memory per SM
 and driver version (tenferro exposes no cuSOLVER version), or a host's
-kernel class, CPU brand (Linux only), logical CPU count and thread budget.
+kernel class, CPU brand (Linux with a cpuinfo `model name`, so not most ARM
+Linux systems), logical CPU count and thread budget; thread pinning is not
+part of it and only affects how well the widths are priced.
 Each engine resolves its entries once into its extension store. An entry
 that does not match or does not parse is ignored, never an error, since
 these tables change only speed and rounding;
 `symtn::expert::machine_profile_status` names each table's source and why
-an entry was ignored. Tests in this repository run with the profile off
+an entry was ignored; it reports the movement table only for an engine the
+movement model prices (more than one thread, `Auto`, not broken). A
+small-factor entry's CTAs per SM must lie in 1..=8. Tests in this repository run with the profile off
 (`.cargo/config.toml`).
 Each kernel is CUDA C++ compiled with NVRTC once per process and device
 architecture (about 0.8 s on an A100; tenferro's artifact cache serves only

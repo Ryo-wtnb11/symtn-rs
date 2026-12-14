@@ -29,7 +29,9 @@ pub use symtn_dense::{cuda_transfer_stats, reset_cuda_transfer_stats, CudaTransf
 /// at the current model version; any other is ignored, never an error, as
 /// these tables change only speed and rounding, never which values are
 /// computed.
-pub use symtn_dense::{machine_profile_status, MachineProfileStatus};
+pub use symtn_dense::{
+    machine_profile_status, MachineProfileStatus, MachineProfileTable, SmallFactorOp,
+};
 /// The device context `CudaStorage` uploads and downloads through, and the
 /// device buffer inside a `CudaStorage`.
 #[cfg(feature = "cuda")]

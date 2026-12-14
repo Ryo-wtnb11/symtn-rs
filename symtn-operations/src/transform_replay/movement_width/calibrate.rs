@@ -161,7 +161,8 @@ pub(super) fn fit_row(
     Some(row(inner, a, run, element))
 }
 
-/// The online working sets of each inner stride's row samples.
+/// The online working sets of each inner stride's row samples. Changing
+/// them bumps `machine_profile::MOVEMENT_MODEL`.
 const ROW_WORKING_SETS: [[usize; 3]; 2] = [ONLINE_WORKING_SETS, [1024, 8192, 65536]];
 
 /// The row of inner stride `inner` from its setup `a` and its per-run and

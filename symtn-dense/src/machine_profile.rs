@@ -29,6 +29,8 @@ use std::sync::OnceLock;
 
 use tenferro_tensor::Engine;
 
+use crate::DenseDType;
+
 /// The environment variable that names the profile file; the value `off`
 /// disables loading.
 pub const PROFILE_VAR: &str = "SYMTN_MACHINE_PROFILE";
@@ -50,6 +52,52 @@ pub const SMALL_FACTOR_MODELS: [u32; 3] = [1, 1, 1];
 
 /// The value field of each payload slot (`CudaScalar::OPERAND_SLOT`).
 pub const DTYPES: [&str; 4] = ["f32", "f64", "c32", "c64"];
+
+/// The payload of each slot ([`DTYPES`]).
+pub const SLOT_DTYPES: [DenseDType; 4] = [
+    DenseDType::F32,
+    DenseDType::F64,
+    DenseDType::C32,
+    DenseDType::C64,
+];
+
+/// A factorization with its own small-factor price table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SmallFactorOp {
+    Qr,
+    Eigh,
+    Svd,
+}
+
+/// One per-machine table an engine reads. Its `Display` form is the
+/// profile file's vocabulary: `movement`, or the `table` name and the
+/// payload's `value` field (`small-factor-svd f64`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MachineProfileTable {
+    /// The CPU movement model of a team engine.
+    Movement,
+    /// A GPU small-factor price table, for one payload dtype (`F32`, `F64`,
+    /// `C32` or `C64`).
+    SmallFactor {
+        op: SmallFactorOp,
+        dtype: DenseDType,
+    },
+}
+
+impl std::fmt::Display for MachineProfileTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Movement => f.write_str(MOVEMENT_TABLE),
+            Self::SmallFactor { op, dtype } => {
+                let slot = SLOT_DTYPES.iter().position(|&known| known == dtype);
+                let dtype = slot.map_or("?", |slot| DTYPES[slot]);
+                write!(f, "{} {dtype}", SMALL_FACTOR_TABLES[op as usize])
+            }
+        }
+    }
+}
 
 /// Where one table's constants come from on an engine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -392,21 +440,26 @@ pub fn set_machine_profile(engine: &mut dyn Engine, profile: Option<MachineProfi
     }
 }
 
-/// Where each machine-profile table `engine` reads comes from, by table
-/// name: `movement` on a CPU engine of more than one thread, and
-/// `small-factor-{qr,eigh,svd} {f32,f64,c32,c64}` on a CUDA engine. Empty on
-/// any other engine.
+/// Where each machine-profile table `engine` reads comes from: the
+/// movement table on a CPU engine the movement model prices (a working
+/// engine of more than one thread under the `Auto` batch policy), and the twelve
+/// small-factor tables (QR, EIGH, SVD in f32, f64, c32, c64) on a CUDA
+/// engine. Empty on any other engine.
 ///
 /// Resolves what the engine has not resolved yet (on a CUDA engine it reads
 /// the device's identity), and measures nothing.
-pub fn machine_profile_status(engine: &mut dyn Engine) -> Vec<(String, MachineProfileStatus)> {
+pub fn machine_profile_status(
+    engine: &mut dyn Engine,
+) -> Vec<(MachineProfileTable, MachineProfileStatus)> {
     #[cfg(feature = "tenferro")]
-    if let Some(threads) = tenferro_cpu::with_cpu_engine(engine, |cpu| cpu.num_threads()) {
-        if threads <= 1 {
+    if let Some(modeled) = tenferro_cpu::with_cpu_engine(engine, |cpu| {
+        movement_modeled(cpu).then(|| cpu.num_threads())
+    }) {
+        let Some(threads) = modeled else {
             return Vec::new();
-        }
+        };
         let status = with_profile(engine, |profile| movement_entry(profile, threads).0);
-        return vec![(MOVEMENT_TABLE.to_string(), status)];
+        return vec![(MachineProfileTable::Movement, status)];
     }
     #[cfg(feature = "cuda")]
     if let Some(rows) = crate::cuda_adapter::small_factor_profile_status(engine) {
@@ -527,6 +580,19 @@ mod tables {
         })
     }
 
+    /// The most CTAs per SM an entry may price: the calibration fits
+    /// 1..=8, and the route rule allocates per resident count.
+    pub const MAX_CTAS_PER_SM: usize = 8;
+
+    /// Whether the movement model prices `cpu`'s regions: a working engine
+    /// of more than one thread under the `Auto` batch policy. Only such an
+    /// engine reads the movement table.
+    pub fn movement_modeled(cpu: &tenferro_cpu::CpuEngine) -> bool {
+        !cpu.is_broken()
+            && cpu.num_threads() > 1
+            && cpu.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto
+    }
+
     /// The value of one payload's small-factor constants: the 13 fields in
     /// declaration order.
     pub fn small_factor_value(costs: &CudaSmallFactorCosts) -> String {
@@ -555,8 +621,10 @@ mod tables {
             return Err("a price is not finite".to_string());
         }
         let ctas = values[5];
-        if ctas < 1.0 || ctas.fract() != 0.0 {
-            return Err(format!("{ctas} CTAs per SM"));
+        if !(1.0..=MAX_CTAS_PER_SM as f64).contains(&ctas) || ctas.fract() != 0.0 {
+            return Err(format!(
+                "{ctas} CTAs per SM, not an integer in 1..={MAX_CTAS_PER_SM}"
+            ));
         }
         let [launch_ns, job_ns, step_ns, task_ns, chunk_ns, _, block_ns, column_ns, flop_ns, sweeps, sweeps_per_doubling, tail_ns, rect_column_ns] =
             values;
@@ -578,9 +646,12 @@ mod tables {
     }
 
     /// The host's identity at a thread budget: its kernel class, its CPU
-    /// brand (Linux `/proc/cpuinfo` `model name`; absent elsewhere, where
-    /// reading it needs a platform call symtn does not link), its logical
-    /// CPU count and the budget.
+    /// brand (Linux `/proc/cpuinfo` `model name`; absent on Linux systems
+    /// whose cpuinfo has no such line, as on most ARM ones, and elsewhere,
+    /// where reading it needs a platform call symtn does not link), its
+    /// logical CPU count and the budget. Thread pinning is not part of it:
+    /// an entry measured under another pin strategy only prices widths less
+    /// well.
     pub fn cpu_key(budget: usize) -> Vec<(&'static str, String)> {
         static HOST: OnceLock<(Option<String>, usize)> = OnceLock::new();
         let (brand, cpus) = HOST.get_or_init(|| {

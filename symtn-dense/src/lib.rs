@@ -107,7 +107,9 @@ pub use factor_dest::{FactorDest, FactorFailure, FactorGauge, FactorPlacement};
 pub use factor_gauge::gauge_eigenvectors;
 #[doc(hidden)]
 pub use fresh::DenseFreshSegments;
-pub use machine_profile::{machine_profile_status, MachineProfileStatus};
+pub use machine_profile::{
+    machine_profile_status, MachineProfileStatus, MachineProfileTable, SmallFactorOp,
+};
 pub use scalar::DenseScalar;
 pub use tensor::DenseTensor;
 pub use view::{DenseRead, DenseView, DenseViewMut, DenseWrite};

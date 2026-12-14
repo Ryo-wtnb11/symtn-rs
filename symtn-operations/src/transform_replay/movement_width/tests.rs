@@ -1660,11 +1660,10 @@ fn profile_entry_skips_calibration() {
     .unwrap();
 }
 
-/// Precedence: an entry of another budget leaves the engine to calibrate
-/// online, and constants already held by the engine outrank a matching
-/// entry.
+/// An entry of another budget does not match: the engine calibrates
+/// online.
 #[test]
-fn profile_precedence() {
+fn other_budget_calibrates_online() {
     let mut engine =
         tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
     machine_profile::set_machine_profile(&mut engine, Some(profile_with_movement(3)));
@@ -1679,7 +1678,11 @@ fn profile_precedence() {
     )
     .unwrap();
     assert_eq!(calls.get(), 1);
+}
 
+/// Constants the engine already holds outrank a matching entry.
+#[test]
+fn held_constants_outrank_profile() {
     let mut engine =
         tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
     install_test_constants(&mut engine, Some(5.0));
