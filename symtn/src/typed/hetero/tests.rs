@@ -42,7 +42,8 @@ fn host_round_trip_exact() {
         assert!(mixed
             .residency()
             .devices()
-            .all(|device| device == Device::Host));
+            .iter()
+            .all(|&device| device == Device::Host));
         let back = mixed.place(cpu).unwrap();
         assert_eq!(bits(cpu, &back), bits(cpu, &source));
     }
@@ -691,8 +692,8 @@ fn host_part_materialize() {
         let mixed = source.place(&mut hx.by(|_| Device::Host)).unwrap();
         let materialized = mixed.materialize(&mut hx).unwrap();
         assert_eq!(
-            materialized.residency().devices().collect::<Vec<_>>(),
-            mixed.residency().devices().collect::<Vec<_>>()
+            materialized.residency().devices(),
+            mixed.residency().devices()
         );
         assert_eq!(bits(&materialized.place(cpu).unwrap()), bits(&expected));
     }
@@ -1090,7 +1091,11 @@ fn host_part_qr() {
     let mixed = tensor.place(&mut hx.by(|_| Device::Host)).unwrap();
     let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
     for (factor, expected) in [(q, expected.q), (r, expected.r)] {
-        assert!(factor.residency().devices().all(|d| d == Device::Host));
+        assert!(factor
+            .residency()
+            .devices()
+            .iter()
+            .all(|&d| d == Device::Host));
         let back = factor.place(cpu).unwrap();
         assert_eq!(
             back.logical_space().space(),
@@ -1124,7 +1129,7 @@ fn host_part_svd_eigh() {
             .collect::<Vec<_>>()
     };
     let on_host = |t: TensorMap<FermionicRule, f64, Mixed<f64>>| {
-        assert!(t.residency().devices().all(|d| d == Device::Host));
+        assert!(t.residency().devices().iter().all(|&d| d == Device::Host));
         t.place(&mut CpuEngine::serial()).unwrap()
     };
 
@@ -1363,7 +1368,7 @@ fn transforms_of_a_host_part() {
     let x = rank3(cpu);
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
     let all_host = |t: &TensorMap<U1FusionRule, f64, Mixed<f64>>| {
-        assert!(t.residency().devices().all(|d| d == Device::Host));
+        assert!(t.residency().devices().iter().all(|&d| d == Device::Host));
     };
     let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
                  host: TensorMap<U1FusionRule, f64>| {
@@ -1432,7 +1437,11 @@ fn trace_of_a_host_part() {
     let mx = x.place(&mut hx.by(|_| Device::Host)).unwrap();
     let check = |mixed: TensorMap<U1FusionRule, f64, Mixed<f64>>,
                  host: TensorMap<U1FusionRule, f64>| {
-        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        assert!(mixed
+            .residency()
+            .devices()
+            .iter()
+            .all(|&d| d == Device::Host));
         let cpu = &mut CpuEngine::serial();
         assert_eq!(mixed_bits(mixed), bits(cpu, &host));
     };
@@ -1478,7 +1487,7 @@ macro_rules! same_on_host_part {
         );
         let host = a.compose($cpu, b).unwrap();
         let mixed = ma.compose(&mut $hx, &mb).unwrap();
-        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
     }};
     ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, $into:ident)?) => {{
@@ -1489,7 +1498,7 @@ macro_rules! same_on_host_part {
         );
         let host = a.contract($cpu, b, spec).unwrap();
         let mixed = ma.contract(&mut $hx, &mb, spec).unwrap();
-        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
         $(
             let _ = stringify!($into);
@@ -1505,7 +1514,7 @@ macro_rules! same_on_host_part {
                 Dest::scaled(&mut destination, 2.0.into(), 0.5.into()),
             )
             .unwrap();
-            assert!(destination.residency().devices().all(|d| d == Device::Host));
+            assert!(destination.residency().devices().iter().all(|&d| d == Device::Host));
             assert_same(&destination.place($cpu).unwrap(), &expected);
         )?
     }};
@@ -1632,6 +1641,8 @@ fn one_checkout_per_stage() {
     let k = mx
         .residency()
         .devices()
+        .iter()
+        .copied()
         .filter(|&device| device != Device::Host)
         .collect::<std::collections::BTreeSet<_>>()
         .len();

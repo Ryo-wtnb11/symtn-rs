@@ -170,9 +170,8 @@ pub struct Residency {
     nout: usize,
     /// Per block: its device and its offset in that device's part.
     region: Box<[(Device, usize)]>,
-    /// Per block, its device: `region`'s devices, kept as one slice so
-    /// restriction keys and the core-site and follow-the-data rules borrow
-    /// it.
+    /// Per block, its device: `region`'s devices as one slice, which
+    /// [`Residency::devices`] lends.
     devices: Box<[Device]>,
     /// Per part with at least one block, ascending by device: its length.
     part_len: SmallVec<[(Device, usize); 2]>,
@@ -263,12 +262,7 @@ impl Residency {
     }
 
     /// The device of every block, in block order.
-    pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
-        self.region.iter().map(|&(device, _)| device)
-    }
-
-    /// The device of every block, in block order, as a slice.
-    pub(crate) fn device_list(&self) -> &[Device] {
+    pub fn devices(&self) -> &[Device] {
         &self.devices
     }
 
@@ -503,7 +497,7 @@ fn assemble<D: CudaPayload>(
     let plan = Plan::new(
         &source.region,
         regions.iter().map(|region| region.range().len()).collect(),
-        target.devices().collect(),
+        target.devices().into(),
     );
     // Same blocks at the same offsets: no block arrives on or leaves this
     // device, so the plan moves nothing for it and the part is shared.

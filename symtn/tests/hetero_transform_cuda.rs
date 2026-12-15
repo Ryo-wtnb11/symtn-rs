@@ -48,7 +48,7 @@ fn owned_permute_follows_its_data() {
     assert_eq!(warm, (0, 0));
     assert!(cold > 0);
     let result = result.unwrap();
-    assert_eq!(result.residency().devices().collect::<Vec<_>>(), [H, H, G]);
+    assert_eq!(result.residency().devices(), [H, H, G]);
     assert_tensors_close!(cpu, result.place(cpu).unwrap(), &expected);
 }
 
@@ -98,10 +98,7 @@ fn permute_into_keeps_residency() {
     });
     let bytes = block_bytes(&tensor);
     assert_eq!(warm, (bytes[0], bytes[1]));
-    assert_eq!(
-        destination.residency().devices().collect::<Vec<_>>(),
-        [G, H, H]
-    );
+    assert_eq!(destination.residency().devices(), [G, H, H]);
     assert_tensors_close!(cpu, destination.place(cpu).unwrap(), &expected);
 }
 
@@ -186,7 +183,7 @@ fn trace_into_device() {
             .unwrap();
     });
     assert_eq!(warm, (source_bytes, 0));
-    assert!(destination.residency().devices().all(|d| d == G));
+    assert!(destination.residency().devices().iter().all(|&d| d == G));
     assert_tensors_close!(cpu, destination.place(cpu).unwrap(), &expected);
 }
 

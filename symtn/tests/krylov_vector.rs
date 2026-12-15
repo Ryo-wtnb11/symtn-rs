@@ -1008,12 +1008,12 @@ fn device_davidson_equals_the_host_solve() {
         x0.place(&mut hx.by(odd)).unwrap(),
     );
     let (theta, x, ws, ws_av) = davidson!(&mut hx, mh, mx0);
-    let at_x0: Vec<_> = mx0.residency().devices().collect();
+    let at_x0 = mx0.residency().devices().to_vec();
     for v in std::iter::once(&x)
         .chain(ws.basis().vectors())
         .chain(ws_av.basis().vectors())
     {
-        assert_eq!(v.residency().devices().collect::<Vec<_>>(), at_x0);
+        assert_eq!(v.residency().devices(), at_x0);
     }
     let gathered = x.place(cpu).unwrap();
     agrees(cpu, "split", theta, gathered);

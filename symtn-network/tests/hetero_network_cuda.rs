@@ -77,7 +77,7 @@ fn planned(operands: [&Split; 3]) -> PlannedNetwork {
 }
 
 fn devices(tensor: &Split) -> Vec<Device> {
-    tensor.residency().devices().collect()
+    tensor.residency().devices().to_vec()
 }
 
 /// Floating terms reaching one entry of the chain `M N P`: a product over

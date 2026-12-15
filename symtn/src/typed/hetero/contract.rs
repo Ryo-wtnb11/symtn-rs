@@ -296,12 +296,12 @@ fn placement<C>(
 where
     C: symtn_tensors::DenseBlockScalar,
 {
-    let (lhs_at, rhs_at) = (lhs.device_list(), rhs.device_list());
+    let (lhs_at, rhs_at) = (lhs.devices(), rhs.devices());
     let output = stages.output();
     // A core that writes the caller's destination runs where its blocks
     // live, so the destination never moves.
     let forced = into
-        .map(|residency| residency.device_list())
+        .map(|residency| residency.devices())
         .filter(|_| output.is_none());
     let sites = stages.core_sites(lhs_at, rhs_at, forced)?;
     let core = output.map_or(dst, |(_, core, _)| core);

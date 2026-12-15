@@ -71,7 +71,9 @@ fn staging_parts(source: &Split, destination: &Split) -> (u64, u64, u64) {
     let crossing: Vec<(Device, Device)> = source
         .residency()
         .devices()
-        .zip(destination.residency().devices())
+        .iter()
+        .copied()
+        .zip(destination.residency().devices().iter().copied())
         .filter(|(from, to)| from != to)
         .collect();
     let uploads = device_parts(crossing.iter().map(|&(_, to)| to));
@@ -161,7 +163,7 @@ fn axpby_into_keeps_residency() {
     // call. The first call on a fresh engine also uploads, on each device,
     // the one-element `1` its region moves read, which the engine keeps.
     let (uploads, downloads, _) = staging_parts(&source, &destination);
-    let devices = device_parts(destination.residency().devices());
+    let devices = device_parts(destination.residency().devices().iter().copied());
     let one = std::mem::size_of::<f64>() as u64;
     assert_eq!(
         (first.h2d_calls, first.h2d_bytes),
@@ -171,10 +173,7 @@ fn axpby_into_keeps_residency() {
     for stats in [first, warm] {
         assert_eq!((stats.d2h_calls, stats.d2h_bytes), (downloads, odd_bytes));
     }
-    assert_eq!(
-        destination.residency().devices().collect::<Vec<_>>(),
-        [G, H, G, H]
-    );
+    assert_eq!(destination.residency().devices(), [G, H, G, H]);
     let mut expected = y.scale(cpu, 1.0).unwrap();
     for _ in 0..2 {
         x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
@@ -298,7 +297,7 @@ fn stages_remote_blocks_only() {
     let sum = receiver.axpby(&mut hx, 2.0, &source, -1.5).unwrap();
     let stats = cuda_transfer_stats();
     assert_eq!(staged(stats), remote);
-    let receiver_parts = device_parts(receiver.residency().devices());
+    let receiver_parts = device_parts(receiver.residency().devices().iter().copied());
     assert_eq!(stats.device_allocs, uploads + gathers + receiver_parts);
     assert_eq!(sum.residency(), receiver.residency());
     assert_slices_close(
@@ -363,7 +362,7 @@ fn split_lazy_operand() {
 
     // Block `c` of the result lives with block `c` of the lazy `x`'s parent.
     let sum = lazy_mx.axpby(&mut hx, 2.0, &my, -1.5).unwrap();
-    assert!(sum.residency().devices().eq(mx.residency().devices()));
+    assert_eq!(sum.residency().devices(), mx.residency().devices());
     assert_slices_close(
         "axpby with a lazy x",
         gathered(&sum).dense_data().unwrap(),

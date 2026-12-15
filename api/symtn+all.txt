@@ -813,7 +813,7 @@ impl<D: core::fmt::Debug> core::fmt::Debug for symtn::typed::PhysicalDense<D>
 pub fn symtn::typed::PhysicalDense<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn::typed::Residency
 impl symtn::typed::Residency
-pub fn symtn::typed::Residency::devices(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = symtn_core::storage::Device> + '_
+pub fn symtn::typed::Residency::devices(&self) -> &[symtn_core::storage::Device]
 pub fn symtn::typed::Residency::part_len(&self, symtn_core::storage::Device) -> usize
 impl core::cmp::Eq for symtn::typed::Residency
 impl core::cmp::PartialEq for symtn::typed::Residency

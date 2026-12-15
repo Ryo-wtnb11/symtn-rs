@@ -184,7 +184,7 @@ pub(super) type Restricted<'a, D, S> = (Device, Arc<S>, SourceBuffer<'a, D>);
 pub(super) fn region_devices(residency: &Residency) -> RegionDevices<'_> {
     RegionDevices {
         nout: residency.nout,
-        devices: residency.device_list(),
+        devices: residency.devices(),
     }
 }
 
@@ -443,11 +443,7 @@ where
         let dst_regions = sector_regions(destination, nout)?;
         let table = tree_transform_contributions(structure, nout, source.residency.nout)
             .map_err(Error::from)?;
-        let devices = follow_data(
-            dst_regions.len(),
-            source.residency.device_list(),
-            table.iter(),
-        );
+        let devices = follow_data(dst_regions.len(), source.residency.devices(), table.iter());
         let residency = Arc::new(Residency::new(
             Arc::clone(destination),
             nout,
