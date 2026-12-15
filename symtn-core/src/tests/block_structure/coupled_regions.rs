@@ -379,3 +379,31 @@ fn part_regions_reject_overlapping_or_unsorted_regions() {
         CoreError::UnsortedCoupledRegions { region: 1 }
     );
 }
+
+#[test]
+fn part_starts_compact_in_region_order() {
+    // What: a region starts at the sum of the earlier regions on its device.
+    let leg = |dual| SectorLeg::new([(u1(0), 1), (u1(1), 2), (u1(2), 3)], dual);
+    let structure = FusionTreeHomSpace::new(
+        FusionProductSpace::new([leg(false)]),
+        FusionProductSpace::new([leg(false)]),
+    )
+    .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
+    .unwrap();
+    let regions = structure.coupled_sector_regions(1).unwrap().unwrap();
+    // Regions of 1, 4 and 9 elements.
+    let devices = [Device::Host, Device::Cuda(0), Device::Host];
+
+    assert_eq!(
+        part_starts(&regions, &devices, Device::Host),
+        (vec![Some(0), None, Some(1)], 10)
+    );
+    assert_eq!(
+        part_starts(&regions, &devices, Device::Cuda(0)),
+        (vec![None, Some(0), None], 4)
+    );
+    assert_eq!(
+        part_starts(&regions, &devices, Device::Cuda(1)),
+        (vec![None; 3], 0)
+    );
+}

@@ -141,26 +141,6 @@ impl Destination {
     }
 }
 
-/// Each region's start in `device`'s part, and that part's length.
-fn starts(
-    regions: &[CoupledSectorRegion],
-    devices: &[Device],
-    device: Device,
-) -> (Vec<Option<usize>>, usize) {
-    let mut len = 0;
-    let starts = regions
-        .iter()
-        .zip(devices)
-        .map(|(region, &d)| {
-            (d == device).then(|| {
-                len += region.range().len();
-                len - region.range().len()
-            })
-        })
-        .collect();
-    (starts, len)
-}
-
 fn replay<D>(
     engine: &mut dyn Engine,
     transform: &TreeTransformStructure<f64>,
@@ -259,7 +239,7 @@ where
     };
     let mut inputs = Vec::new();
     for (slot, &device) in GROUPS.iter().enumerate() {
-        let (_, len) = starts(&dst_regions, &dst_devices, device);
+        let (_, len) = symtn_core::part_starts(&dst_regions, &dst_devices, device);
         if len == 0 {
             continue;
         }
@@ -270,7 +250,8 @@ where
                 let mut view = vec![D::nan(); *len];
                 for &(region, offset) in regions.iter() {
                     let owner = group(region);
-                    let (owner_starts, _) = starts(&src_regions, &src_devices, GROUPS[owner]);
+                    let (owner_starts, _) =
+                        symtn_core::part_starts(&src_regions, &src_devices, GROUPS[owner]);
                     let start = owner_starts[region].unwrap();
                     let n = src_regions[region].range().len();
                     view[offset..offset + n].copy_from_slice(&src_parts[owner][start..start + n]);
@@ -318,7 +299,7 @@ where
     .unwrap();
     let mut out = vec![D::nan(); case.transform.dst_structure().required_len().unwrap()];
     for (device, part) in parts {
-        let (part_starts, _) = starts(&dst_regions, &dst_devices, device);
+        let (part_starts, _) = symtn_core::part_starts(&dst_regions, &dst_devices, device);
         for (region, start) in dst_regions.iter().zip(part_starts) {
             if let Some(start) = start {
                 out[region.range()].copy_from_slice(&part[start..start + region.range().len()]);
@@ -806,7 +787,7 @@ where
     let (mut owned, mut into) = (vec![D::nan(); len], vec![D::nan(); len]);
     let mut views = 0;
     for device in GROUPS {
-        let (part_starts, part_len) = starts(&dst_regions, &dst_devices, device);
+        let (part_starts, part_len) = symtn_core::part_starts(&dst_regions, &dst_devices, device);
         if part_len == 0 {
             continue;
         }

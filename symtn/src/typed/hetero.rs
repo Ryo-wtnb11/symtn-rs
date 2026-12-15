@@ -189,37 +189,33 @@ impl Residency {
         regions: &[CoupledSectorRegion],
         devices: &[Device],
     ) -> Self {
+        let devices = &devices[..regions.len().min(devices.len())];
         let mut part_len: SmallVec<[(Device, usize); 2]> = SmallVec::new();
-        let region = regions
-            .iter()
-            .zip(devices)
-            .map(|(region, &device)| {
-                let len = region.range().len();
-                let slot = match part_len.binary_search_by_key(&device, |&(d, _)| d) {
-                    Ok(slot) => slot,
-                    Err(slot) => {
-                        part_len.insert(slot, (device, 0));
-                        slot
-                    }
-                };
-                let offset = part_len[slot].1;
-                part_len[slot].1 += len;
-                (device, offset)
-            })
-            .collect::<Box<[_]>>();
-        let part_starts = part_len
-            .iter()
-            .map(|&(device, _)| {
-                region
-                    .iter()
-                    .map(|&(d, offset)| (d == device).then_some(offset))
-                    .collect()
+        for &device in devices {
+            if let Err(slot) = part_len.binary_search_by_key(&device, |&(d, _)| d) {
+                part_len.insert(slot, (device, 0));
+            }
+        }
+        let part_starts: SmallVec<[Box<[Option<usize>]>; 2]> = part_len
+            .iter_mut()
+            .map(|(device, len)| {
+                let (starts, part) = symtn_core::part_starts(regions, devices, *device);
+                *len = part;
+                starts.into_boxed_slice()
             })
             .collect();
+        let mut region: Box<[(Device, usize)]> = devices.iter().map(|&d| (d, 0)).collect();
+        for starts in &part_starts {
+            for (block, &start) in region.iter_mut().zip(starts.iter()) {
+                if let Some(start) = start {
+                    block.1 = start;
+                }
+            }
+        }
         Self {
             structure,
             nout,
-            devices: devices[..region.len()].into(),
+            devices: devices.into(),
             region,
             part_len,
             part_starts,

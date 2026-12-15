@@ -11,8 +11,9 @@
 //!
 //! The key is complete without any structure: the core identity fixes both
 //! structures' contents (so their regions per split), and each region's
-//! offset in its part follows from the devices by compaction in region
-//! order. The identity is held strongly, so its address cannot be reused
+//! offset in its part follows from the devices by
+//! [`symtn_core::part_starts`], the rule every mixed-residency payload is
+//! laid out by. The identity is held strongly, so its address cannot be reused
 //! while the key lives; the subset itself retains nothing of its parent. θ
 //! is never keyed or stored: it is rebased per call.
 
@@ -20,7 +21,7 @@ use std::any::TypeId;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
+use symtn_core::{part_starts, BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::TreeTransformSubset;
 
 use super::{completed_transformers, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
@@ -137,28 +138,6 @@ fn regions_of(
         });
     }
     Ok(regions)
-}
-
-/// Each region's offset in `device`'s part (compacted in region order) and
-/// that part's length.
-pub(crate) fn part_starts(
-    regions: &[CoupledSectorRegion],
-    devices: &[Device],
-    device: Device,
-) -> (Vec<Option<usize>>, usize) {
-    let mut len = 0;
-    let starts = regions
-        .iter()
-        .zip(devices)
-        .map(|(region, &d)| {
-            (d == device).then(|| {
-                let start = len;
-                len += region.range().len();
-                start
-            })
-        })
-        .collect();
-    (starts, len)
 }
 
 /// `transform` restricted to `device` ([`TreeTransformStructure::restrict`])

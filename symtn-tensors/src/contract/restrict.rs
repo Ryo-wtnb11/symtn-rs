@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
+use symtn_core::{part_starts, BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::fusion_replay::{FusionBlockContractPlan, JobRegions};
 use symtn_operations::{follow_data, SubsetSource, TreeTransformStructure, TreeTransformSubset};
 
@@ -31,7 +31,6 @@ use super::resolution::{
     ContractRoute, PartOutput, PartSource, RoutePart, StorageContractResolution,
     PART_IS_PLANNED_WHOLE,
 };
-use crate::tree_transform::part_starts;
 use crate::{
     tree_transform_contributions, tree_transform_subset, DenseBlockScalar, OperationError,
     RegionDevices,

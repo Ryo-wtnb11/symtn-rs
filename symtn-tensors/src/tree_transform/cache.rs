@@ -72,7 +72,6 @@ pub(crate) use coefficients::{
     SourceGroup, TraceTermReuse,
 };
 pub use contributions::tree_transform_contributions;
-pub(crate) use subset::part_starts;
 pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 
 fn oriented_source_projection<'a>(
