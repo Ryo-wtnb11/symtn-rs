@@ -8,11 +8,12 @@
 
 use num_complex::Complex64;
 use symtn_operations::{
-    DenseTreeTransformOperations, SubsetSource, TreeTransformBackend, TreeTransformSubset,
-    TreeTransformWorkspace,
+    follow_data, DenseTreeTransformOperations, SubsetSource, TreeTransformBackend,
+    TreeTransformSubset, TreeTransformWorkspace,
 };
 use symtn_tensors::{
-    tree_transform_subset, RegionDevices, TreeTransformOperation, TreeTransformStructure,
+    tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformOperation,
+    TreeTransformStructure,
 };
 
 use super::*;
@@ -982,12 +983,10 @@ fn transform_follows_data() {
     let dst = regions(case.transform.dst_structure(), case.dst_nout);
     let src = regions(case.transform.src_structure(), case.src_nout);
     assert_eq!((src.len(), dst.len()), (2, 2));
-    let devices = |src_devices: &[Device]| {
-        case.transform
-            .destination_devices(&dst, &src, src_devices)
-            .unwrap()
-            .to_vec()
-    };
+    let table =
+        tree_transform_contributions(&case.transform, case.dst_nout, case.src_nout).unwrap();
+    let devices =
+        |src_devices: &[Device]| follow_data(dst.len(), src_devices, table.iter()).to_vec();
     // Region 0: 8 against 2; region 1: 2 against 3.
     assert_eq!(devices(&[Device::Host, SECOND]), [Device::Host, SECOND]);
     assert_eq!(devices(&[SECOND, Device::Host]), [SECOND, Device::Host]);
