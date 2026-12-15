@@ -304,11 +304,13 @@ pub fn follow_data(
 }
 
 /// The source elements feeding each destination coupled-sector region of a
-/// tree transform, per source region: one `(destination region, source
-/// region, elements)` per contributing pair, sorted by `(destination,
-/// source)`, a Multi block's sources counted once per destination region its
-/// rows hit ([`TreeTransformStructure::region_contributions`]). Independent
-/// of where the regions live, so one table serves every residency.
+/// tree transform or a compiled trace, per source region: one `(destination
+/// region, source region, elements)` per contributing pair, sorted by
+/// `(destination, source)`, a Multi block's sources counted once per
+/// destination region its rows hit
+/// ([`TreeTransformStructure::region_contributions`]), a trace's source
+/// block once per destination region its terms write. Independent of where
+/// the regions live, so one table serves every residency.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegionContributions {
@@ -321,6 +323,34 @@ impl RegionContributions {
         self.pairs
             .iter()
             .map(|&(dst, src, elements)| (dst as usize, src as usize, elements))
+    }
+
+    /// The table of unsorted `(destination region, source region,
+    /// elements)` contributions: sorted by `(destination, source)` with
+    /// equal pairs summed. O(P log P) for `P` contributions.
+    ///
+    /// # Errors
+    ///
+    /// `ElementCountOverflow` when a summed pair's elements overflow
+    /// `usize`.
+    #[doc(hidden)]
+    pub fn from_unsorted(mut pairs: Vec<(u32, u32, usize)>) -> Result<Self, OperationError> {
+        pairs.sort_unstable_by_key(|&(dst, src, _)| (dst, src));
+        let mut summed: Vec<(u32, u32, usize)> = Vec::with_capacity(pairs.len());
+        for (dst, src, elements) in pairs {
+            match summed.last_mut() {
+                Some(last) if (last.0, last.1) == (dst, src) => {
+                    last.2 = last
+                        .2
+                        .checked_add(elements)
+                        .ok_or(OperationError::ElementCountOverflow)?;
+                }
+                _ => summed.push((dst, src, elements)),
+            }
+        }
+        Ok(Self {
+            pairs: summed.into_boxed_slice(),
+        })
     }
 
     /// Retained bytes: this value and its pair table.
@@ -397,22 +427,7 @@ impl<T: Copy> TreeTransformStructure<T> {
                 }
             }
         }
-        pairs.sort_unstable_by_key(|&(dst, src, _)| (dst, src));
-        let mut summed: Vec<(u32, u32, usize)> = Vec::with_capacity(pairs.len());
-        for (dst, src, elements) in pairs {
-            match summed.last_mut() {
-                Some(last) if (last.0, last.1) == (dst, src) => {
-                    last.2 = last
-                        .2
-                        .checked_add(elements)
-                        .ok_or(OperationError::ElementCountOverflow)?;
-                }
-                _ => summed.push((dst, src, elements)),
-            }
-        }
-        Ok(RegionContributions {
-            pairs: summed.into_boxed_slice(),
-        })
+        RegionContributions::from_unsorted(pairs)
     }
 }
 

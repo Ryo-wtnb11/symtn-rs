@@ -71,7 +71,7 @@ pub(crate) use coefficients::{
     CheckedPendingCoefficients, CoefficientGroupReuse, GroupSlot, PendingCoefficientGroups,
     SourceGroup, TraceTermReuse,
 };
-pub use contributions::tree_transform_contributions;
+pub use contributions::{trace_contributions, tree_transform_contributions};
 pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 
 fn oriented_source_projection<'a>(

@@ -546,6 +546,7 @@ impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayout
 pub struct symtn_operations::transform_structure::RegionContributions
 impl symtn_operations::RegionContributions
 pub fn symtn_operations::RegionContributions::charged_bytes(&self) -> usize
+pub fn symtn_operations::RegionContributions::from_unsorted(alloc::vec::Vec<(u32, u32, usize)>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::RegionContributions::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (usize, usize, usize)> + '_
 impl core::clone::Clone for symtn_operations::RegionContributions
 pub fn symtn_operations::RegionContributions::clone(&self) -> symtn_operations::RegionContributions
@@ -1099,6 +1100,7 @@ impl<'a, C: core::marker::Copy> core::marker::Copy for symtn_operations::OwnedTr
 pub struct symtn_operations::RegionContributions
 impl symtn_operations::RegionContributions
 pub fn symtn_operations::RegionContributions::charged_bytes(&self) -> usize
+pub fn symtn_operations::RegionContributions::from_unsorted(alloc::vec::Vec<(u32, u32, usize)>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::RegionContributions::iter(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = (usize, usize, usize)> + '_
 impl core::clone::Clone for symtn_operations::RegionContributions
 pub fn symtn_operations::RegionContributions::clone(&self) -> symtn_operations::RegionContributions
