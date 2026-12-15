@@ -128,7 +128,12 @@ device outputs) before any part works, then runs the Host part on the
 calling thread and each device part on a scoped thread with its ordinal's
 engine (a lone working part runs on the calling thread, and a part with no
 work beyond its allocation spawns nothing); the parts' CUDA transfer counters are merged into the caller's
-thread before it returns. A part's error is ranked by the operation's phase
+thread before it returns. The CUDA engine's kept device state (transform
+executor, contraction scratch, scalar templates) is checked out once per
+device part per stage, on the thread that runs the part: once for an
+operation with one stage, twice for a contraction whose output transform
+runs as a second stage. Admission, output allocation and staging use the
+engine's context alone and check nothing out. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
 succeeds. The elementwise family exists on `Mixed`: `scale`, `axpby`,
 `axpby_into`, `zeros_like`, `inner` and `norm` (`p = 2`, as on CUDA; each

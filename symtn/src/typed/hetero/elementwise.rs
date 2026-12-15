@@ -73,8 +73,8 @@ pub(super) fn admit_operands<D: CudaPayload>(
 ) -> Result<(), Error> {
     for mixed in operands {
         for storage in &mixed.devices {
-            let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, storage))?;
-            ensure_cuda_owns(&lease, operation, &[&storage.0])?;
+            let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
+            ensure_cuda_owns(&cuda, operation, &[&storage.0])?;
         }
     }
     if operands
@@ -255,8 +255,9 @@ pub(super) fn allocate_outputs<D: CudaPayload>(
     x.devices
         .iter()
         .map(|storage| {
-            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, storage))?;
-            Ok(CudaStorage::zeros(&mut lease, storage.len())?)
+            let mut cuda =
+                crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
+            Ok(CudaStorage::zeros(&mut cuda, storage.len())?)
         })
         .collect()
 }
