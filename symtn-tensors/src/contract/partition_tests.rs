@@ -23,7 +23,7 @@ use crate::contract::{ContractStages, CoreSites, Layout, PartRoute, StorageContr
 use crate::{
     tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformStructure,
 };
-use symtn_core::{CoupledSectorRegion, Device};
+use symtn_core::{part_starts, CoupledSectorRegion, Device};
 use symtn_operations::{
     follow_data, ContractDestinationInit, FusionBlockContractPlan, FusionBlockContractWorkspace,
     SubsetSource, TreeTransformBackend, TreeTransformWorkspace,
@@ -42,27 +42,6 @@ fn data(len: usize, salt: usize) -> Vec<f64> {
 
 fn regions(layout: Layout<'_>) -> Arc<[CoupledSectorRegion]> {
     layout.0.coupled_sector_regions(layout.1).unwrap().unwrap()
-}
-
-/// Each region's start in `device`'s part (compacted in region order) and
-/// the part's length.
-fn starts(
-    regions: &[CoupledSectorRegion],
-    devices: &[Device],
-    device: Device,
-) -> (Vec<Option<usize>>, usize) {
-    let mut len = 0;
-    let starts = regions
-        .iter()
-        .zip(devices)
-        .map(|(region, &d)| {
-            (d == device).then(|| {
-                len += region.range().len();
-                len - region.range().len()
-            })
-        })
-        .collect();
-    (starts, len)
 }
 
 fn gather(
@@ -103,7 +82,7 @@ fn read(
     let regions = regions(layout);
     match source {
         SubsetSource::Part => {
-            let (starts, len) = starts(&regions, devices, device);
+            let (starts, len) = part_starts(&regions, devices, device);
             gather(whole, &regions, &starts, len)
         }
         SubsetSource::View { regions: view, len } => {
@@ -145,7 +124,7 @@ fn output_part(
     (src, src_devices, src_whole): (Layout<'_>, &[Device], &[f64]),
     device: Device,
 ) -> (Vec<Option<usize>>, Vec<f64>) {
-    let (dst_starts, len) = starts(&regions(dst), dst_devices, device);
+    let (dst_starts, len) = part_starts(&regions(dst), dst_devices, device);
     let subset = tree_transform_subset(
         transform,
         RegionDevices {
@@ -201,7 +180,7 @@ fn partitioned(
             .unwrap();
         let left = read(&part.lhs, lhs, &lhs_devices, device);
         let right = read(&part.rhs, rhs, &rhs_devices, device);
-        let (dst_starts, dst_len) = starts(&core_regions, &sites.destination, device);
+        let (dst_starts, dst_len) = part_starts(&core_regions, &sites.destination, device);
         let mut out = vec![f64::NAN; dst_len];
         Context::<f64>::default()
             .execute_contract_resolution_host(
@@ -301,7 +280,7 @@ fn folded(
             .unwrap();
         let left = read(&part.lhs, lhs, &lhs_devices, device);
         let right = read(&part.rhs, rhs, &rhs_devices, device);
-        let (starts, len) = starts(&dst_regions, &dst_devices, device);
+        let (starts, len) = part_starts(&dst_regions, &dst_devices, device);
         let mut buffer = gather(start, &dst_regions, &starts, len);
         Context::<f64>::default()
             .execute_contract_resolution_host(
@@ -1121,8 +1100,8 @@ fn buffers(
                    site: &[Device],
                    stored: &[Device],
                    read: &SubsetSource| match (copied, read) {
-        (true, _) => starts(regions, site, device),
-        (false, SubsetSource::Part) => starts(regions, stored, device),
+        (true, _) => part_starts(regions, site, device),
+        (false, SubsetSource::Part) => part_starts(regions, stored, device),
         (false, SubsetSource::View { regions: view, len }) => {
             let mut starts = vec![None; regions.len()];
             for &(region, offset) in view.iter() {
@@ -1150,7 +1129,7 @@ fn buffers(
     } else {
         (lhs, rhs)
     };
-    [starts(dst, &sites.destination, device), left, right]
+    [part_starts(dst, &sites.destination, device), left, right]
 }
 
 /// The sharing rule: each buffer is the whole payload of the plan's side,

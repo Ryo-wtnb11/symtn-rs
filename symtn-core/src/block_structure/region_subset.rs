@@ -139,6 +139,30 @@ impl<'a> PartRegions<'a> {
     }
 }
 
+/// The starts of `device`'s part ([`PartRegions::new`]) and its length:
+/// region `i` (on `devices[i]`) starts at the sum of the earlier regions on
+/// the same device, so every part is compacted in region order.
+#[doc(hidden)]
+pub fn part_starts(
+    regions: &[CoupledSectorRegion],
+    devices: &[Device],
+    device: Device,
+) -> (Vec<Option<usize>>, usize) {
+    let mut len = 0;
+    let starts = regions
+        .iter()
+        .zip(devices)
+        .map(|(region, &d)| {
+            (d == device).then(|| {
+                let start = len;
+                len += region.range().len();
+                start
+            })
+        })
+        .collect();
+    (starts, len)
+}
+
 impl RegionSubset for PartRegions<'_> {
     const ALL: bool = false;
 
