@@ -209,7 +209,7 @@ where
         tensors: &[&TensorMap<R, D, Self>],
         contracts: bool,
     ) -> Result<(), FacadeError<R>> {
-        __network::mixed_engine_devices(engines, tensors)?;
+        __network::admit_mixed_tensors(engines, tensors)?;
         device_preflight(tensors, contracts)
     }
 

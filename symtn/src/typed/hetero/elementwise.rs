@@ -72,16 +72,27 @@ pub(super) fn admit_operands<D: CudaPayload>(
     operands: &[&Mixed<D>],
 ) -> Result<(), Error> {
     for mixed in operands {
-        for storage in &mixed.devices {
-            let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
-            ensure_cuda_owns(&cuda, operation, &[&storage.0])?;
-        }
+        admit_device_parts(engines, operation, mixed.devices.iter().map(|part| &**part))?;
     }
     if operands
         .iter()
         .any(|mixed| mixed.residency.part_len(Device::Host) > 0)
     {
         admit_host_engine(engines)?;
+    }
+    Ok(())
+}
+
+/// Every one of `parts` belongs to its ordinal's engine in the set; an
+/// ordinal without its own engine is refused by that check.
+pub(super) fn admit_device_parts<'p, D: CudaPayload + 'p>(
+    engines: &mut Engines<'_>,
+    operation: &'static str,
+    parts: impl IntoIterator<Item = &'p CudaStorage<D>>,
+) -> Result<(), Error> {
+    for storage in parts {
+        let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
+        ensure_cuda_owns(&cuda, operation, &[&storage.0])?;
     }
     Ok(())
 }

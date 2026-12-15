@@ -58,7 +58,7 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
 /// needs its CPU engine): the [`cuda_engine_device`] check for [`Mixed`]
 /// payloads. Opens no device work.
 #[cfg(feature = "cuda")]
-pub fn mixed_engine_devices<R, D: CudaPayload>(
+pub fn admit_mixed_tensors<R, D: CudaPayload>(
     cx: &mut (impl ExecContext + ?Sized),
     tensors: &[&TensorMap<R, D, Mixed<D>>],
 ) -> Result<(), Error> {

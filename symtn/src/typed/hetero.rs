@@ -78,7 +78,7 @@ impl HeteroEngine {
         let mut engines: SmallVec<[CudaEngine; 1]> = cuda.into_iter().collect();
         let mut ordinals = SmallVec::<[usize; 1]>::with_capacity(engines.len());
         for engine in &mut engines {
-            let ordinal = crate::runtime::cuda_call(engine)?.device();
+            let ordinal = crate::runtime::cuda_context(engine)?.device();
             if ordinals.contains(&ordinal) {
                 return Err(Error::InvalidArgument(format!(
                     "HeteroEngine::new: two CUDA engines run on ordinal {ordinal}"
@@ -444,21 +444,6 @@ impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
     }
 }
 
-/// The engine of `ordinal` in the set, which must own `storage` when
-/// given: an ordinal without its own engine is refused by that check.
-fn owning_engine<'e, D: CudaPayload>(
-    engines: &'e mut Engines<'_>,
-    ordinal: usize,
-    storage: Option<&CudaStorage<D>>,
-) -> Result<&'e mut dyn Engine, Error> {
-    let engine = engines.cuda(Some(ordinal));
-    if let Some(storage) = storage {
-        let lease = crate::runtime::cuda_call(&mut *engine)?;
-        ensure_cuda_owns(&lease, "place", &[&storage.0])?;
-    }
-    Ok(engine)
-}
-
 /// Places `source` (laid out as `regions`) so block `i` lands on
 /// `target`'s device for it, moving only the blocks whose device changes
 /// ([`stage::stage`]): one download per source device that blocks leave and
@@ -476,11 +461,14 @@ fn assemble<D: CudaPayload>(
     // Admission, before any transfer: every source device part belongs to
     // its engine in the set (the target's ordinals were checked by the
     // caller against the HeteroEngine).
-    for &(device, part) in &source.parts {
-        if let (Device::Cuda(ordinal), Part::Cuda(storage)) = (device, part) {
-            owning_engine(engines, ordinal, Some(storage))?;
-        }
-    }
+    elementwise::admit_device_parts(
+        engines,
+        "place",
+        source.parts.iter().filter_map(|&(_, part)| match part {
+            Part::Cuda(storage) => Some(storage),
+            Part::Host(_) => None,
+        }),
+    )?;
     let plan = Plan::new(
         &source.region,
         regions.iter().map(|region| region.range().len()).collect(),
@@ -521,9 +509,8 @@ fn assemble<D: CudaPayload>(
             target.part_len(device)
         };
         let elements = plan.cuda_elements(ordinal, stored, part);
-        let engine = owning_engine::<D>(engines, ordinal, None)?;
-        let lease = crate::runtime::cuda_call(engine)?;
-        admit_device_bytes::<D>(&lease, elements)?;
+        let cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+        admit_device_bytes::<D>(&cuda, elements)?;
     }
 
     let mut staged = stage::stage(engines, source, &plan)?;
@@ -548,7 +535,7 @@ fn assemble<D: CudaPayload>(
                 host = Arc::new(stage::gather_host(&plan, source, &mut staged, at, len)?);
             }
             (Device::Cuda(ordinal), None) => {
-                let engine = owning_engine::<D>(engines, ordinal, None)?;
+                let engine = engines.cuda(Some(ordinal));
                 let part =
                     stage::gather_cuda(engine, &plan, source, &mut staged, ordinal, at, len)?;
                 devices.push(Arc::new(part));
@@ -734,9 +721,11 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
         };
         let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
         if *mixed.residency == target {
-            for storage in &mixed.devices {
-                owning_engine(&mut by.hx.engines(), storage.0.device(), Some(storage))?;
-            }
+            elementwise::admit_device_parts(
+                &mut by.hx.engines(),
+                "place",
+                mixed.devices.iter().map(|part| &**part),
+            )?;
             return Ok(tensor.clone());
         }
         map_payloads(tensor, |_| {
@@ -810,14 +799,14 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let mut cuda = crate::runtime::cuda_context(engine)?;
         map_payloads(tensor, |body| {
             let TypedData::Dense(mixed) = body.data.as_ref() else {
                 unreachable!("Mixed storage is dense only")
             };
             let device_parts: Vec<_> = mixed.devices.iter().map(|storage| &storage.0).collect();
-            ensure_cuda_owns(&lease, "place", &device_parts)?;
-            admit_device_bytes::<D>(&lease, TensorStorage::len(mixed) + mixed.host.len())?;
+            ensure_cuda_owns(&cuda, "place", &device_parts)?;
+            admit_device_bytes::<D>(&cuda, TensorStorage::len(mixed) + mixed.host.len())?;
             let residency = &mixed.residency;
             let regions = sector_regions(&residency.structure, residency.nout)?;
             let (mut host_runs, mut device_runs) = (Vec::new(), Vec::new());
@@ -828,14 +817,14 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
                     Device::Cuda(_) => push_run(&mut device_runs, offset, range.start, range.len()),
                 }
             }
-            let mut data = CudaStorage::<D>::zeros(&mut lease, TensorStorage::len(mixed))?;
+            let mut data = CudaStorage::<D>::zeros(&mut cuda, TensorStorage::len(mixed))?;
             if !mixed.host.is_empty() {
-                let staged = CudaStorage::upload(&lease, &mixed.host)?;
-                copy_runs(&mut lease, &staged, &mut data, &host_runs)?;
+                let staged = CudaStorage::upload(&cuda, &mixed.host)?;
+                copy_runs(&mut cuda, &staged, &mut data, &host_runs)?;
             }
             // Every device part is this engine's, so there is at most one.
             if let Some(part) = mixed.devices.first() {
-                copy_runs(&mut lease, part, &mut data, &device_runs)?;
+                copy_runs(&mut cuda, part, &mut data, &device_runs)?;
             }
             Ok(data)
         })
