@@ -27,7 +27,7 @@ use symtn::typed::{
 
 use crate::common::cuda_engine;
 use crate::fixtures::{alternating, assert_tensors_close, at, block_bytes, hetero, moved, G, H};
-use crate::legs::{fz2_u1_legs, u1_leg};
+use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
 
 /// `lhs[1]` with `rhs[0]`: the composition, as a contraction.
 const COMPOSE: ContractSpec<'static> = ContractSpec {
@@ -40,9 +40,7 @@ const COMPOSE: ContractSpec<'static> = ContractSpec {
 /// `(M, N)` of the module doc, on one runtime.
 fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {
     let runtime = Runtime::new();
-    let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
-    let w = u1_leg(&[(-1, 4), (0, 1), (1, 1)]);
-    let u = u1_leg(&[(-1, 1), (0, 5), (1, 3)]);
+    let [v, w, u, _] = zigzag_u1_legs();
     [
         TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap(),
         TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
@@ -240,7 +238,9 @@ fn copied_operand_sites() {
 
 /// Routes that copy an operand, on operands held whole on the device, move
 /// nothing from their second call: the source and output transforms'
-/// device state stays resident on the engine.
+/// device state stays resident on the engine. One row per kind of state: a
+/// tree source transform, a CopyC output transform, and a twisted tree
+/// (source and output transforms with their twist table).
 #[test]
 #[ignore = "needs CUDA"]
 fn copied_transforms_resident() {
@@ -274,7 +274,6 @@ fn copied_transforms_resident() {
     let nt = n.transpose(cpu, &[1], &[0]).unwrap();
     warm_moves_nothing!(m, nt, spec(&[1], &[1], &[0], &[1]));
     warm_moves_nothing!(x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]));
-    warm_moves_nothing!(xa, x, spec(&[1], &[0], &[0, 2], &[3, 1]));
     let (fv, fw) = fz2_u1_legs();
     let f: TensorMap<_, f64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
@@ -282,11 +281,13 @@ fn copied_transforms_resident() {
     warm_moves_nothing!(f, fa, TWISTED);
 }
 
-/// Every route and the semantic matrix on alternating blocks, owned and
-/// `_into`: the values equal the Host's. U(1) with a dual leg (core, copied
-/// source, output transform), a lazy-adjoint operand, SU(2), a twisted
-/// fZ2 ⊠ U(1) contraction, complex, and an SU(3) composition with outer
-/// multiplicity.
+/// On alternating blocks, owned and `_into` (a destination on the device,
+/// so an output transform runs as a second stage), the values equal the
+/// Host's. One row per device path the CI matrix
+/// (`hetero/tests.rs::contractions_of_a_host_part`) cannot reach: a CopyC
+/// route, a Core GEMM reading a lazy adjoint, a DynamicTree with
+/// non-abelian recoupling (SU(2)), the twisted fZ2 ⊠ U(1) tree in real and
+/// complex kernels, and an SU(3) composition with outer multiplicity.
 #[test]
 #[ignore = "needs CUDA"]
 fn split_matches_host() {
@@ -335,10 +336,7 @@ fn split_matches_host() {
     let runtime = Runtime::new();
     let x = rank3(cpu, &runtime);
     let xa = x.adjoint(cpu).unwrap();
-    check!(x, xa, spec(&[2], &[0], &[0, 1], &[2, 3]));
     check!(x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]));
-    check!(x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]));
-    check!(xa, x, spec(&[1], &[0], &[0, 2], &[3, 1]));
     let mx = x.place(&mut hx.by(alternating)).unwrap();
     let mxa = mx.adjoint(&mut hx).unwrap();
     assert_tensors_close!(

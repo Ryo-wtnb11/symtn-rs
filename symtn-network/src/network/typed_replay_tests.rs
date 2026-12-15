@@ -2642,22 +2642,11 @@ mod mixed_host {
 
     type Host = TensorMap<U1FusionRule, f64>;
 
-    fn u1(pairs: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
-        GradedSpace::try_new(
-            Arc::new(U1FusionRule),
-            pairs.map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
-        )
-        .unwrap()
-    }
-
     /// `Q: W ← V`, `N: W ← U`, `P: U ← X` with three U(1) sectors of
     /// distinct sizes.
     fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
         let runtime = Runtime::new();
-        let v = u1([(-1, 2), (0, 3), (1, 2)]);
-        let w = u1([(-1, 4), (0, 1), (1, 1)]);
-        let u = u1([(-1, 1), (0, 5), (1, 3)]);
-        let x = u1([(-1, 2), (0, 1), (1, 3)]);
+        let [v, w, u, x] = crate::legs::zigzag_u1_legs();
         [
             TensorMap::rand_with_seed(cpu, &runtime, [&w], [&v], 5).unwrap(),
             TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),

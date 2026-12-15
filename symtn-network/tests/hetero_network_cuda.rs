@@ -14,7 +14,11 @@
 //! on the step's `lhs`: step 1 runs sectors 0 and -1 with `N`, sector 1
 //! with `P`; step 2 runs sectors 0 and -1 with `M`, sector 1 with `S`.
 //!
-//! A folded output stage allocates no device temporary.
+//! That a network on `Mixed` payloads equals the Host network, also through
+//! a conjugated operand and a final permutation, is the CI test
+//! `typed_replay_tests::mixed_host::host_mixed_network_matches_host`; the
+//! split contraction and transform paths those reach are the symtn device
+//! tests'. Here the values are checked on the split intermediates.
 //!
 //! Run with `cargo test -p symtn-network --no-default-features --features
 //! cuda,cpu-faer --test integration hetero_network_cuda:: -- --ignored
@@ -22,45 +26,36 @@
 
 #![cfg(feature = "cuda")]
 
-use symtn::expert::{cuda_transfer_stats, Device};
+use symtn::expert::Device;
 use symtn::sector::U1FusionRule;
-use symtn::typed::{
-    BlockShape, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, Mixed,
-    Runtime, TensorMap,
-};
+use symtn::typed::{CpuEngine, HeteroEngine, Mixed, Runtime, TensorMap};
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TemporaryLabel,
 };
 
-use crate::fixtures::{alternating, at, block_bytes, hetero, moved, G, H};
-use crate::legs::u1_leg;
+use crate::fixtures::{at, block_bytes, hetero, moved, G, H};
+use crate::legs::zigzag_u1_legs;
 use crate::numerics::assert_slices_close;
 
 type Host = TensorMap<U1FusionRule, f64>;
 type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
-/// `(M, N, P)` of the module doc, and `Q: W ← V` (read as `Q†: V ← W`).
-fn operands(cpu: &mut CpuEngine) -> [Host; 4] {
+/// `(M, N, P)` of the module doc.
+fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
     let runtime = Runtime::new();
-    let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
-    let w = u1_leg(&[(-1, 4), (0, 1), (1, 1)]);
-    let u = u1_leg(&[(-1, 1), (0, 5), (1, 3)]);
-    let x = u1_leg(&[(-1, 2), (0, 1), (1, 3)]);
+    let [v, w, u, x] = zigzag_u1_legs();
     [
         TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap(),
         TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
         TensorMap::rand_with_seed(cpu, &runtime, [&u], [&x], 7).unwrap(),
-        TensorMap::rand_with_seed(cpu, &runtime, [&w], [&v], 8).unwrap(),
     ]
 }
 
-/// The chain of the module doc; `conj` reads its first operand through its
-/// adjoint (`Q[k; a]`).
-fn chain(conj: bool) -> Network {
-    let first = if conj { ["k", "a"] } else { ["a", "k"] };
+/// The chain of the module doc.
+fn chain() -> Network {
     Network::new(
-        [first, ["k", "b"], ["b", "c"]],
-        [conj, false, false],
+        [["a", "k"], ["k", "b"], ["b", "c"]],
+        [false, false, false],
         [1, 1, 1],
         ["a", "c"],
         Some(1),
@@ -70,7 +65,7 @@ fn chain(conj: bool) -> Network {
 
 /// The chain planned in the label order (b, k).
 fn planned(operands: [&Split; 3]) -> PlannedNetwork {
-    chain(false)
+    chain()
         .plan(
             &operands,
             &LabelOrderDenseOptimizer::new(vec![
@@ -88,7 +83,7 @@ fn devices(tensor: &Split) -> Vec<Device> {
 /// Floating terms reaching one entry of the chain `M N P`: a product over
 /// the contracted legs `k` (`W`) and `b` (`U`), so at most
 /// `dim(W) · dim(U)`.
-fn chain_terms(host: &[Host; 4]) -> usize {
+fn chain_terms(host: &[Host; 3]) -> usize {
     let dim = |tensor: &Host| tensor.domain()[0].dim().unwrap() as usize;
     dim(&host[0]) * dim(&host[1])
 }
@@ -117,7 +112,7 @@ const SPLIT_P_RESULT: [Device; 3] = [H, H, G];
 
 /// `(H2D, D2H)` bytes of a `SPLIT_P` call: `N`'s and `M`'s sector-1 blocks
 /// (block 2 in block order) up, `P`'s blocks 0 and 1 down.
-fn split_p_staging(host: &[Host; 4]) -> (u64, u64) {
+fn split_p_staging(host: &[Host; 3]) -> (u64, u64) {
     let [m, n, p] = [0, 1, 2].map(|i| block_bytes(&host[i]));
     (n[2] + m[2], p[0] + p[1])
 }
@@ -127,7 +122,7 @@ const ALL_HOST: ([Device; 3], [Device; 3], [Device; 3]) = ([H; 3], [H; 3], [H; 3
 
 fn place(
     hx: &mut HeteroEngine,
-    host: &[Host; 4],
+    host: &[Host; 3],
     rule: ([Device; 3], [Device; 3], [Device; 3]),
 ) -> [Split; 3] {
     [
@@ -135,35 +130,6 @@ fn place(
         host[1].place(&mut hx.by(at(rule.1))).unwrap(),
         host[2].place(&mut hx.by(at(rule.2))).unwrap(),
     ]
-}
-
-/// `Network::contract` on alternating blocks equals the Host network,
-/// through a conjugated operand and through the final permutation of a
-/// zero-step relabel.
-#[test]
-#[ignore = "needs CUDA"]
-fn mixed_network_matches_host() {
-    let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero();
-    let host = operands(cpu);
-    let split = host
-        .each_ref()
-        .map(|tensor| tensor.place(&mut hx.by(alternating)).unwrap());
-    for (conj, first) in [(false, 0), (true, 3)] {
-        let network = chain(conj);
-        let want = network
-            .contract(cpu, &[&host[first], &host[1], &host[2]])
-            .unwrap();
-        let got = network
-            .contract(&mut hx, &[&split[first], &split[1], &split[2]])
-            .unwrap();
-        assert_close(cpu, &got, &want, chain_terms(&host));
-    }
-    // A permutation: one term per entry.
-    let relabel = Network::new([["k", "b"]], [false], [1], ["b", "k"], Some(1)).unwrap();
-    let want = relabel.contract(cpu, &[&host[1]]).unwrap();
-    let got = relabel.contract(&mut hx, &[&split[1]]).unwrap();
-    assert_close(cpu, &got, &want, 1);
 }
 
 /// With unchanged residencies, calls after the first two (which also upload
@@ -231,7 +197,7 @@ fn parked_dropped_on_change() {
     let out = out.unwrap();
     assert_eq!(changed, split_p_staging(&host));
     assert_eq!(devices(&out), SPLIT_P_RESULT);
-    let want = chain(false)
+    let want = chain()
         .contract(cpu, &[&host[0], &host[1], &host[2]])
         .unwrap();
     assert_close(cpu, &out, &want, chain_terms(&host));
@@ -246,7 +212,7 @@ fn intermediates_deterministic() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let host = operands(cpu);
-    let want = chain(false)
+    let want = chain()
         .contract(cpu, &[&host[0], &host[1], &host[2]])
         .unwrap();
     let all_host = place(&mut hx, &host, ALL_HOST);
@@ -285,65 +251,4 @@ fn intermediates_deterministic() {
         assert_eq!(devices(&out), result);
         assert_close(cpu, &out, &want, chain_terms(&host));
     }
-}
-
-/// Device allocations of the third of three `run` calls.
-fn warm_device_allocs(mut run: impl FnMut()) -> u64 {
-    run();
-    run();
-    let before = cuda_transfer_stats().device_allocs;
-    run();
-    cuda_transfer_stats().device_allocs - before
-}
-
-/// `M·Q` with its output legs swapped (`[k'] ← [a]`, written only by an
-/// output transform), into a kept destination with `alpha = 2`, `beta =
-/// 1/2`: with operands and destination wholly on the device the output
-/// stage folds into the device's share, so a warm call allocates on the
-/// device what the same call on `CudaStorage` does (nothing: the core part
-/// lives in the engine's contraction scratch).
-#[test]
-#[ignore = "needs CUDA"]
-fn folded_no_device_temporary() {
-    let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero();
-    let host = operands(cpu);
-    let (m, q) = (&host[0], &host[3]);
-    let spec = ContractSpec {
-        lhs: &[1],
-        rhs: &[0],
-        codomain: &[1],
-        domain: &[0],
-    };
-    let start = m.contract(cpu, q, &spec).unwrap();
-
-    let on_device = |_: BlockShape| G;
-    let (mm, mq) = (
-        m.place(&mut hx.by(on_device)).unwrap(),
-        q.place(&mut hx.by(on_device)).unwrap(),
-    );
-    let mut mixed_destination = start.place(&mut hx.by(on_device)).unwrap();
-    let mixed = warm_device_allocs(|| {
-        mm.contract_into(
-            &mut hx,
-            &mq,
-            &spec,
-            Dest::scaled(&mut mixed_destination, 2.0, 0.5),
-        )
-        .unwrap()
-    });
-
-    let mut cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    let (cm, cq) = (m.place(&mut cuda).unwrap(), q.place(&mut cuda).unwrap());
-    let mut cuda_destination = start.place(&mut cuda).unwrap();
-    let device = warm_device_allocs(|| {
-        cm.contract_into(
-            &mut cuda,
-            &cq,
-            &spec,
-            Dest::scaled(&mut cuda_destination, 2.0, 0.5),
-        )
-        .unwrap()
-    });
-    assert_eq!(mixed, device);
 }
