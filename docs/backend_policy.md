@@ -138,7 +138,8 @@ are summed in global block order, the grouping of the serial Host `inner`,
 which an all-Host call on a one-thread engine equals bit for bit); so
 do `twist` and `materialize`, on site with no transfer between devices
 (a device part's `materialize` uploads only what the CUDA one uploads for its
-part, and allocates its output inside its own kernel, as the CUDA one does,
+part, an 8-byte gather index for a copy and the move table of its blocks for
+a lazy adjoint, and allocates its output inside its own body, as the CUDA one does,
 rather than at admission; it has no destination a refusal must leave
 intact). `materialize` of a lazy adjoint keeps block `c` where the parent's
 block `c` lives: the output residency is the parent's, mapped by coupled

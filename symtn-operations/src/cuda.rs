@@ -13,9 +13,8 @@ use std::marker::PhantomData;
 
 use symtn_core::{Placement, TensorStorage};
 use symtn_dense::{
-    cuda_conj, cuda_gather_elements, cuda_gather_member_elements, cuda_gather_members,
-    cuda_gemm_region_with_ops_into, cuda_matmul_region_into, CudaDenseContext, CudaDenseStorage,
-    CudaScalar, MatrixOp,
+    cuda_gather_member_elements, cuda_gather_members, cuda_gemm_region_with_ops_into,
+    cuda_matmul_region_into, CudaDenseContext, CudaDenseStorage, CudaScalar, MatrixOp,
 };
 
 use crate::fusion_replay::StorageGemm;
@@ -94,28 +93,6 @@ impl<D: CudaScalar> CudaStorage<D> {
     #[doc(hidden)]
     pub fn download_by_owner(&self) -> Result<Vec<D>, OperationError> {
         self.0.download_by_owner().map_err(OperationError::Dense)
-    }
-
-    /// Elements `elements` of this buffer, by linear position, as a new flat
-    /// buffer; see [`cuda_gather_elements`].
-    #[doc(hidden)]
-    pub fn gather_elements(
-        &self,
-        ctx: &mut CudaDenseContext,
-        elements: &[usize],
-    ) -> Result<Self, OperationError> {
-        cuda_gather_elements::<D>(ctx, &self.0, elements)
-            .map(|storage| Self(storage, PhantomData))
-            .map_err(OperationError::Dense)
-    }
-
-    /// The elementwise conjugate of this buffer in a new buffer; see
-    /// [`cuda_conj`].
-    #[doc(hidden)]
-    pub fn conj(&self, ctx: &mut CudaDenseContext) -> Result<Self, OperationError> {
-        cuda_conj::<D>(ctx, &self.0)
-            .map(|storage| Self(storage, PhantomData))
-            .map_err(OperationError::Dense)
     }
 
     /// Members `selection` of a stack of `members` members of `member_len`

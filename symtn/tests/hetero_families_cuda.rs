@@ -71,12 +71,11 @@ fn the_twist_of_a_split_payload_equals_the_host_twist_and_moves_nothing() {
 
 /// Materializing a split lazy adjoint transposes each part on its own
 /// device: the values equal the Host materialize, block `c` stays with the
-/// parent's block `c`, and nothing downloads. The uploads are the device
-/// part's own: for a real payload the 8-byte index of its payload-sized
-/// gather; for a complex one its element table, one 8-byte coordinate per
-/// element of the flat part, before the conjugation.
+/// parent's block `c`, and nothing downloads. The device part uploads only
+/// its move table and transposes all its blocks in one move-kernel launch,
+/// real and complex alike.
 macro_rules! split_adjoint_materialize {
-    ($name:ident, $scalar:ty, $uploads:expr) => {
+    ($name:ident, $scalar:ty) => {
         #[test]
         #[ignore = "needs CUDA"]
         fn $name() {
@@ -92,11 +91,9 @@ macro_rules! split_adjoint_materialize {
             reset_cuda_transfer_stats();
             let materialized = adjoint.materialize(&mut hx).unwrap();
             let stats = cuda_transfer_stats();
-            let part_len = materialized.residency().part_len(Device::Cuda(0));
-            let uploads: fn(usize) -> usize = $uploads;
             assert_eq!(
-                (stats.h2d_bytes, stats.d2h_bytes),
-                (uploads(part_len) as u64, 0)
+                (stats.h2d_calls, stats.move_launches, stats.d2h_calls),
+                (1, 1, 0)
             );
             assert_eq!(
                 materialized.residency().devices().collect::<Vec<_>>(),
@@ -110,16 +107,8 @@ macro_rules! split_adjoint_materialize {
     };
 }
 
-split_adjoint_materialize!(
-    materializing_a_split_real_adjoint_equals_the_host_materialize_on_site,
-    f64,
-    |_| 8
-);
-split_adjoint_materialize!(
-    materializing_a_split_complex_adjoint_equals_the_host_materialize_on_site,
-    num_complex::Complex64,
-    |part_len| 8 * part_len
-);
+split_adjoint_materialize!(split_real_adjoint_materialize, f64);
+split_adjoint_materialize!(split_complex_adjoint_materialize, num_complex::Complex64);
 
 /// `factor`, placed back on the Host, equals `expected` within the payload's
 /// tolerance, on the same space; its blocks live where the input's blocks of

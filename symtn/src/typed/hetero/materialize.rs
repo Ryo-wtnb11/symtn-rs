@@ -10,15 +10,17 @@
 //!
 //! Why a device part allocates its output in its kernel, not at admission
 //! as the other families do: the device body is the single-device one (a
-//! payload-sized gather, or for a complex adjoint an element-table gather
-//! and a conjugation), whose primitives allocate their outputs. A
+//! payload-sized gather, or for an adjoint a zero-filled output and one
+//! move-kernel launch), which allocates its output. A
 //! preallocated variant would be a second device body. A refusal still
 //! returns no output, and materialize has no destination to keep intact.
 
 use symtn_core::PartRegions;
 
 use super::super::cuda_storage::CudaAdmission;
-use super::super::cuda_transfer::{cuda_adjoint_lowering, cuda_materialize, CudaAdjointLowering};
+use super::super::cuda_transfer::{
+    cuda_adjoint_lowering, cuda_materialize, ensure_adjoint_blocks_disjoint, CudaAdjointLowering,
+};
 use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
 use super::*;
 
@@ -70,6 +72,7 @@ where
             return Ok(collect(from, outputs));
         };
 
+        ensure_adjoint_blocks_disjoint(map)?;
         let parent_space = map.parent_space();
         let adjoint_space = map.adjoint_space();
         let parent_regions = sector_regions(parent_space.structure(), parent_space.nout())?;
@@ -89,7 +92,7 @@ where
         for storage in &source.devices {
             let device = Device::Cuda(storage.0.device());
             let (parent, adjoint) = parts(device, storage.len())?;
-            let lowering = cuda_adjoint_lowering(map, D::IS_COMPLEX, parent, adjoint, 0)?;
+            let lowering = cuda_adjoint_lowering(map, parent, adjoint, 0)?;
             inputs.push((device, MaterializePart::Cuda(storage, Some(lowering))));
         }
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {

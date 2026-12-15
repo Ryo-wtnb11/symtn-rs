@@ -1132,12 +1132,13 @@ fn typed_cuda_twist_lowering_is_the_host_theta_authority() {
 }
 
 /// The device lowering of the one [`symtn_tensors::AdjointBlockMap`]
-/// (`cuda_adjoint_lowering`) against hand-computed copies and tables, without
-/// a device. Per block of the adjoint layout the parent block is looked up by
-/// hand (the pair with its trees swapped) and its strides are permuted by
-/// hand (adjoint axis `a` is parent axis `nout + a` for `a < nin`, else
-/// `a - nin`). Applying the lowering to the parent on the Host must equal
-/// the Host materialization.
+/// (`cuda_adjoint_lowering`) and the move items `materialize` builds from it,
+/// against hand-computed ones, without a device. Per block of the adjoint
+/// layout the parent block is looked up by hand (the pair with its trees
+/// swapped) and its strides are permuted by hand (adjoint axis `a` is parent
+/// axis `nout + a` for `a < nin`, else `a - nin`). Applying the items to the
+/// parent on the Host, as the move kernel does, must equal the Host
+/// materialization.
 #[cfg(feature = "cuda")]
 fn assert_cuda_adjoint_lowering_matches_hand<R, D>(t: &TensorMap<R, D>)
 where
@@ -1160,26 +1161,20 @@ where
     let map = view.adjoint.block_map();
     let lowering = super::super::cuda_transfer::cuda_adjoint_lowering(
         &map,
-        D::IS_COMPLEX,
         symtn_core::AllRegions,
         symtn_core::AllRegions,
         0,
     )
     .unwrap();
-    // The elementwise kernels read every dtype through the copies.
-    let regions = super::super::cuda_transfer::cuda_adjoint_lowering(
-        &map,
-        false,
-        symtn_core::AllRegions,
-        symtn_core::AllRegions,
-        0,
-    )
-    .unwrap();
+    let len = logical.required_len().unwrap();
+    let items =
+        super::super::cuda_transfer::adjoint_move_items(&lowering.copies, len, D::IS_COMPLEX)
+            .unwrap();
+    let table = super::super::cuda_transfer::adjoint_move_table(&items).unwrap();
 
     let (nout, nin) = (parent_space.nout(), parent_space.nin());
     let parent_structure = parent_space.structure();
     let structure = logical.structure();
-    let len = logical.required_len().unwrap();
     let elements = |shape: &[usize], strides: &[usize], offset: usize| {
         let mut offsets = vec![offset];
         for (&extent, &stride) in shape.iter().zip(strides) {
@@ -1191,7 +1186,6 @@ where
         offsets
     };
     let mut copies = Vec::new();
-    let mut table = vec![0usize; len];
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
         let destination = (
@@ -1212,51 +1206,40 @@ where
         let strides: Vec<usize> = (0..block.shape().len())
             .map(|axis| parent.strides()[if axis < nin { nout + axis } else { axis - nin }])
             .collect();
-        let dst = elements(block.shape(), block.strides(), block.offset());
-        let src = elements(block.shape(), &strides, parent.offset());
-        for (dst, src) in dst.into_iter().zip(src) {
-            table[dst] = src;
-        }
         copies.push((
             (block.shape().to_vec(), strides, parent.offset()),
             destination,
         ));
     }
-    let geometry = |region: &symtn_dense::CudaRegion| {
-        (
-            region.dims().to_vec(),
-            region.strides().to_vec(),
-            region.offset(),
-        )
-    };
-    if D::IS_COMPLEX {
-        assert!(lowering.copies.is_empty(), "complex lowers to a table");
-        assert_eq!(lowering.table, table, "element table");
-    } else {
-        assert!(lowering.table.is_empty(), "real lowers to copies");
-    }
-    assert!(regions.table.is_empty(), "copies only");
-    let lowered: Vec<_> = regions
-        .copies
+    let lowered: Vec<_> = items
         .iter()
-        .map(|(_, source, destination)| (geometry(source), geometry(destination)))
+        .map(|item| {
+            assert_eq!(item.kind, symtn_dense::CudaMoveKind::Move);
+            assert_eq!(item.coefficient, None, "unit coefficient");
+            assert_eq!(item.theta_bits, None);
+            assert_eq!(item.conjugate, D::IS_COMPLEX, "conjugated iff complex");
+            (
+                (item.dims.clone(), item.src_strides.clone(), item.src_offset),
+                (item.dims.clone(), item.dst_strides.clone(), item.dst_offset),
+            )
+        })
         .collect();
-    assert_eq!(lowered, copies, "strided copies");
+    assert_eq!(lowered, copies, "one move per block");
+    assert_eq!(table.bounds().source, len, "reads within the parent");
+    assert_eq!(table.bounds().destination, len, "writes within the output");
 
-    // The lowering, run on the Host, is the Host materialization.
+    // The items, run on the Host, are the Host materialization.
     let parent = t.dense_data().unwrap();
-    let mut output = parent.to_vec();
-    if D::IS_COMPLEX {
-        for (dst, &src) in table.iter().enumerate() {
-            output[dst] = parent[src].conj();
-        }
-    } else {
-        for ((shape, source_strides, source_offset), (_, strides, offset)) in &copies {
-            let dst = elements(shape, strides, *offset);
-            let src = elements(shape, source_strides, *source_offset);
-            for (dst, src) in dst.into_iter().zip(src) {
-                output[dst] = parent[src];
-            }
+    let mut output = vec![D::from_real(0.0); len];
+    for item in &items {
+        let dst = elements(&item.dims, &item.dst_strides, item.dst_offset);
+        let src = elements(&item.dims, &item.src_strides, item.src_offset);
+        for (dst, src) in dst.into_iter().zip(src) {
+            output[dst] = if item.conjugate {
+                parent[src].conj()
+            } else {
+                parent[src]
+            };
         }
     }
     let expected = symtn_tensors::materialize_adjoint_data_dyn(
@@ -1273,7 +1256,7 @@ where
 
 #[cfg(feature = "cuda")]
 #[test]
-fn typed_cuda_materialize_lowers_the_host_adjoint_block_map() {
+fn adjoint_move_items_match_hand() {
     let cpu = &mut crate::typed::CpuEngine::serial();
     fn fill<S>(_: &crate::typed::BlockFusionTrees<S>, ix: &[usize]) -> f64 {
         ix.iter().enumerate().fold(0.37, |value, (axis, &i)| {

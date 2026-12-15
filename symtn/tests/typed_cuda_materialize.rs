@@ -2,8 +2,8 @@
 //!
 //! The Host `materialize` is checked against independent oracles in
 //! `typed_materialize.rs`. Here the device result must equal it bit for bit
-//! (each entry is `1 * [conj] x`), allocate exactly one device payload with no
-//! download, and own that payload: the device `*_into`, which
+//! (each entry is `[conj] x`, moved without arithmetic), allocate exactly one
+//! device payload with no download, and own that payload: the device `*_into`, which
 //! rejects a destination aliasing its source, accepts it, and the input is
 //! unchanged.
 //!
@@ -85,7 +85,7 @@ fn bits<D: Bits>(data: &[D]) -> Vec<[Option<u64>; 2]> {
 
 /// Device `materialize` of `host.place()` and of its lazy adjoint against
 /// the Host results: bit-equal, one fresh payload, no payload upload, no
-/// download.
+/// download, and for the adjoint one move-kernel launch for all blocks.
 fn check<R, D>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
@@ -111,52 +111,53 @@ fn check<R, D>(
             == NetworkReuseClass::LazyAdjoint
     );
 
-    let len = host.dense_data().unwrap().len() as u64;
     // A chained input: an owned device copy (a `[len, 1]` gather output, not
     // the flat upload) and its lazy adjoint.
     let rechained = device.materialize(cuda).unwrap().adjoint(cuda).unwrap();
-    // (input, Host expected, device allocations, upload bytes). The counters
-    // charge every upload as an allocation too. Owned and real adjoint: the
-    // payload plus the gather's 8-byte member index. Complex adjoint: the
-    // gathered payload, its coordinate table (`8 * rank * len` bytes for a
-    // buffer of rank 1 or 2) and the conjugated payload.
-    let (adjoint_allocs, flat_bytes, chained_bytes) = if D::IS_COMPLEX {
-        (3, 8 * len, 16 * len)
-    } else {
-        (2, 8, 8)
-    };
-    for (input, expected, allocs, bytes, case) in [
-        (&device, host.materialize(engine).unwrap(), 2, 8, "owned"),
+    for (input, expected, adjoint, case) in [
+        (&device, host.materialize(engine).unwrap(), false, "owned"),
         (
             &lazy,
             host_lazy.materialize(engine).unwrap(),
-            adjoint_allocs,
-            flat_bytes,
+            true,
             "adjoint",
         ),
         (
             &rechained,
             host_lazy.materialize(engine).unwrap(),
-            adjoint_allocs,
-            chained_bytes,
+            true,
             "chained adjoint",
         ),
     ] {
         let before = cuda_transfer_stats();
         let owned = input.materialize(cuda).unwrap();
         let after = cuda_transfer_stats();
+        // One output payload plus one upload, which the counters also charge
+        // as an allocation: the owned copy's 8-byte gather index, or the
+        // adjoint's move table. No download.
         assert_eq!(
             after.device_allocs - before.device_allocs,
-            allocs,
+            2,
             "{what} {case}"
         );
-        // The gather's index table is the only upload.
         assert_eq!(after.h2d_calls - before.h2d_calls, 1, "{what} {case}");
-        assert_eq!(after.h2d_bytes - before.h2d_bytes, bytes, "{what} {case}");
-        assert_eq!(
-            after.d2h_calls, before.d2h_calls,
-            "{what} {case}: no download"
-        );
+        assert_eq!(after.d2h_calls, before.d2h_calls, "{what} {case}");
+        if adjoint {
+            // Every block in one move-kernel launch, and no other kernel.
+            assert_eq!(
+                after.move_launches - before.move_launches,
+                1,
+                "{what} {case}"
+            );
+            assert_eq!(after.copy_calls, before.copy_calls, "{what} {case}");
+            assert_eq!(
+                after.elementwise_calls, before.elementwise_calls,
+                "{what} {case}"
+            );
+            assert_eq!(after.gemm_calls, before.gemm_calls, "{what} {case}");
+        } else {
+            assert_eq!(after.h2d_bytes - before.h2d_bytes, 8, "{what} {case}");
+        }
 
         assert!(
             symtn::typed::__network::network_reuse_class(&owned, false)
@@ -392,4 +393,82 @@ fn device_materialize_matches_host_with_one_fresh_payload() {
         .unwrap()
         .iter()
         .any(|v| v.re.is_nan() && v.im == 2.0));
+}
+
+/// Bytes the device `materialize` of `host`'s lazy adjoint uploads, after
+/// [`check`] has compared its bits with the Host.
+fn adjoint_upload<D>(
+    engine: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    host: &TensorMap<U1FusionRule, D>,
+    what: &str,
+) -> u64
+where
+    D: Bits + symtn::typed::CudaPayload,
+    <U1FusionRule as symtn::sector::TypedSectorAdmission>::Mode:
+        symtn::typed::TypedTensorConstructionDispatch<U1FusionRule, D>
+            + symtn::typed::TypedTensorTransformDispatch<U1FusionRule, D>,
+{
+    check(engine, cuda, host, what);
+    let lazy = host.place(cuda).unwrap().adjoint(cuda).unwrap();
+    let before = cuda_transfer_stats();
+    lazy.materialize(cuda).unwrap();
+    cuda_transfer_stats().h2d_bytes - before.h2d_bytes
+}
+
+/// The adjoint's one upload is its move table, which depends on the block
+/// structure and not on the element count: two `[V] ← [V*, V]` tensors with
+/// the same sectors and degeneracies 32–34 against 64–70 upload the same
+/// bytes, real and complex. Every axis of every block spans a whole
+/// 32-element tile side, so each rank-3 block takes the move kernel's
+/// transposed tile (one segment per block) and matches the Host bit for bit
+/// there, conjugation included.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn adjoint_upload_independent_of_size() {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let runtime = Runtime::new();
+    let leg = |dims: [usize; 3]| {
+        GradedSpace::try_new(
+            Arc::new(U1FusionRule),
+            [
+                (U1Irrep::new(-1).unwrap(), dims[0]),
+                (U1Irrep::new(0).unwrap(), dims[1]),
+                (U1Irrep::new(1).unwrap(), dims[2]),
+            ],
+        )
+        .unwrap()
+    };
+    let (small, large) = (leg([32, 33, 34]), leg([64, 65, 70]));
+    let real = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
+        TensorMap::<_, f64>::rand_with_seed(
+            engine,
+            &runtime,
+            [leg],
+            [&leg.dual().unwrap(), leg],
+            1547,
+        )
+        .unwrap()
+    };
+    let complex = |leg: &GradedSpace<U1FusionRule>, engine: &mut symtn::typed::CpuEngine| {
+        TensorMap::<_, Complex64>::rand_with_seed(
+            engine,
+            &runtime,
+            [leg],
+            [&leg.dual().unwrap(), leg],
+            1548,
+        )
+        .unwrap()
+    };
+    let (a, b) = (real(&small, engine), real(&large, engine));
+    assert_eq!(
+        adjoint_upload(engine, cuda, &a, "U1/f64 small"),
+        adjoint_upload(engine, cuda, &b, "U1/f64 large"),
+    );
+    let (a, b) = (complex(&small, engine), complex(&large, engine));
+    assert_eq!(
+        adjoint_upload(engine, cuda, &a, "U1/c64 small"),
+        adjoint_upload(engine, cuda, &b, "U1/c64 large"),
+    );
 }

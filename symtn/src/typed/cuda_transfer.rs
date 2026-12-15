@@ -301,13 +301,8 @@ where
         let required_len = t.logical_space().space().required_len()?;
         let adjoint = map
             .map(|map| {
-                cuda_adjoint_lowering(
-                    map,
-                    D::IS_COMPLEX,
-                    symtn_core::AllRegions,
-                    symtn_core::AllRegions,
-                    0,
-                )
+                ensure_adjoint_blocks_disjoint(map)?;
+                cuda_adjoint_lowering(map, symtn_core::AllRegions, symtn_core::AllRegions, 0)
             })
             .transpose()?;
 
@@ -322,7 +317,8 @@ where
 
 /// The device materialize body on a whole payload or one part of
 /// `len` elements: a copy of `source`, or with `adjoint` its lowered
-/// transpose (conjugated for a complex payload).
+/// transpose (conjugated for a complex payload) in one launch of the move
+/// kernel, whose table holds one item per block.
 pub(super) fn cuda_materialize<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
@@ -330,50 +326,136 @@ pub(super) fn cuda_materialize<D: CudaPayload>(
     adjoint: Option<CudaAdjointLowering>,
 ) -> Result<CudaStorage<D>, Error> {
     let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
-    Ok(match adjoint {
-        None => source.gather_members(cuda, len, 1, &[0])?,
-        Some(CudaAdjointLowering { copies, table }) => {
-            if D::IS_COMPLEX {
-                source.gather_elements(cuda, &table)?.conj(cuda)?
-            } else {
-                let mut output = source.gather_members(cuda, len, 1, &[0])?;
-                for (_, source_region, destination_region) in &copies {
-                    symtn_dense::cuda_copy_strided_into::<D>(
-                        cuda,
-                        &source.0,
-                        source_region,
-                        &mut output.0,
-                        destination_region,
-                    )
-                    .map_err(dense_err)?;
-                }
-                output
-            }
+    let Some(CudaAdjointLowering { copies }) = adjoint else {
+        return Ok(source.gather_members(cuda, len, 1, &[0])?);
+    };
+    // Every check runs before the first device call.
+    let items = adjoint_move_items(&copies, len, D::IS_COMPLEX)?;
+    let host = adjoint_move_table(&items)?;
+    // Zero-filled only because the backend allocates no uninitialized
+    // device buffer; the launch overwrites every element.
+    let mut output = CudaStorage::<D>::zeros(cuda, len)?;
+    let Some(table) = symtn_dense::CudaMoveTable::upload(cuda, &host).map_err(dense_err)? else {
+        return Ok(output);
+    };
+    // `CudaMoveTableHost::build`'s obligation, that distinct items write
+    // disjoint elements: the items' destinations are the blocks of the
+    // adjoint layout, which the caller admitted through
+    // [`ensure_adjoint_blocks_disjoint`], i.e.
+    // `symtn_core::validate_block_storage_injective` (the check that raises
+    // `CoreError::OverlappingBlockStorage`); a part's held regions are
+    // rebased without overlap by `symtn_core::PartRegions::new`, which
+    // raises the same error. Source and destination are distinct
+    // allocations, since the output is fresh.
+    symtn_dense::cuda_move_launch::<D>(
+        cuda,
+        &table,
+        0,
+        symtn_dense::CudaMoveOperands {
+            source: &source.0,
+            destination: &mut output.0,
+            workspace: None,
+            coefficients: None,
+            second: None,
+        },
+        D::ONE,
+        symtn_dense::CudaRegionBeta::Overwrite,
+    )
+    .map_err(dense_err)?;
+    Ok(output)
+}
+
+/// The adjoint blocks are the destinations of one move launch, whose items
+/// must write disjoint elements (`CudaMoveTableHost::build`); a reader of
+/// the copies owes no such proof. O(1) for a canonical layout, which records
+/// its tiling proof when built.
+pub(super) fn ensure_adjoint_blocks_disjoint(
+    map: &symtn_tensors::AdjointBlockMap<'_>,
+) -> Result<(), Error> {
+    Ok(symtn_core::validate_block_storage_injective(
+        map.adjoint_space().structure(),
+    )?)
+}
+
+/// One unit-coefficient move per lowered block, conjugating the read for a
+/// complex payload. A unit move under `alpha = 1` and overwrite stores the
+/// source bits, and the kernel's conjugate negates the imaginary part, so
+/// the result is the Host's bit for bit (no multiplication by a complex
+/// `1`, which would turn an infinite part into NaN and lose `-0`).
+///
+/// The blocks must tile the `len`-element output, since nothing else
+/// writes it.
+pub(super) fn adjoint_move_items(
+    copies: &[(usize, symtn_dense::CudaRegion, symtn_dense::CudaRegion)],
+    len: usize,
+    conjugate: bool,
+) -> Result<Vec<symtn_dense::CudaMoveItem>, Error> {
+    let covered: usize = copies
+        .iter()
+        .map(|(_, _, destination)| destination.dims().iter().product::<usize>())
+        .sum();
+    if covered != len {
+        return Err(internal_layout_error(
+            "adjoint blocks do not tile the payload",
+        ));
+    }
+    Ok(copies
+        .iter()
+        .map(|(_, source, destination)| symtn_dense::CudaMoveItem {
+            kind: symtn_dense::CudaMoveKind::Move,
+            dims: destination.dims().to_vec(),
+            dst_strides: destination.strides().to_vec(),
+            src_strides: source.strides().to_vec(),
+            dst_offset: destination.offset(),
+            src_offset: source.offset(),
+            coefficient: None,
+            theta_bits: None,
+            conjugate,
+            sources: None,
+        })
+        .collect())
+}
+
+/// The move table of `items`. An adjoint whose rank or block count the
+/// encoding cannot hold is a device capability boundary; the other
+/// rejections mean the lowering broke a layout invariant.
+pub(super) fn adjoint_move_table(
+    items: &[symtn_dense::CudaMoveItem],
+) -> Result<symtn_dense::CudaMoveTableHost, Error> {
+    use symtn_dense::CudaMoveTableError;
+    symtn_dense::CudaMoveTableHost::build([items, &[]], &[]).map_err(|error| match error {
+        CudaMoveTableError::TooLarge => Error::UnsupportedOnDevice(
+            "materialize: the adjoint exceeds the move table's rank or count limits".to_string(),
+        ),
+        CudaMoveTableError::Overflow => {
+            Error::from(symtn_tensors::OperationError::ElementCountOverflow)
+        }
+        CudaMoveTableError::NotInjective
+        | CudaMoveTableError::OverlappingDestinations
+        | CudaMoveTableError::Malformed => {
+            internal_layout_error("an adjoint block is not an injective strided move")
         }
     })
 }
 
 /// The device lowering of an [`symtn_tensors::AdjointBlockMap`], on the Host
-/// before the lease: the strided copies, or with `table` the element table,
-/// that transpose the parent (the caller conjugates), for the adjoint blocks
-/// `adjoint` holds, read from the parent buffer `parent` describes (both
-/// [`symtn_core::AllRegions`] for whole payloads). Every adjoint block has
-/// a parent block: an admitted adjoint layout is the canonical adjoint of its
-/// parent, which holds every swapped tree pair. `materialize` takes the table for a complex
-/// payload (one gather and one `conj`); the elementwise kernels take the
-/// copies at every dtype and conjugate in the strided read itself.
+/// before the lease: the strided copies that transpose the parent (the
+/// caller conjugates), for the adjoint blocks `adjoint` holds, read from the
+/// parent buffer `parent` describes (both [`symtn_core::AllRegions`] for
+/// whole payloads). Every adjoint block has a parent block: an admitted
+/// adjoint layout is the canonical adjoint of its parent, which holds every
+/// swapped tree pair. `materialize` turns the copies into one move-kernel
+/// launch ([`adjoint_move_items`]); the elementwise kernels conjugate in the
+/// strided read itself.
 pub(super) struct CudaAdjointLowering {
-    /// (parent region, output region) per block, without `table`.
+    /// (parent region, output region) per block.
     /// Each tagged with the caller's `buffer` index, the buffer it reads
     /// in a multi-buffer read.
     pub(super) copies: Vec<(usize, symtn_dense::CudaRegion, symtn_dense::CudaRegion)>,
-    /// The parent element of each output element, with `table`.
-    pub(super) table: Vec<usize>,
 }
 
 pub(super) fn cuda_adjoint_lowering<P, A>(
     map: &symtn_tensors::AdjointBlockMap<'_>,
-    table: bool,
     parent: P,
     adjoint: A,
     buffer: usize,
@@ -393,13 +475,8 @@ where
             "an adjoint layout has its parent's payload length",
         ));
     }
-    // The output buffer: the whole payload, or the part `adjoint` holds.
-    let required_len = adjoint.len(canonical_len);
     let structure = space.structure();
     let mut copies = Vec::new();
-    // Per block: (shape, destination strides and offset, source strides and
-    // offset).
-    let mut walks = Vec::new();
     let mut covered = 0usize;
     for index in 0..structure.block_count() {
         let block = structure.block(index)?;
@@ -423,87 +500,19 @@ where
         let source_strides = (0..shape.len())
             .map(|axis| source.stride(axis))
             .collect::<Result<Vec<_>, _>>()?;
-        if table {
-            walks.push((
-                shape,
-                block.strides(),
-                offset,
-                (source_strides, source_offset),
-            ));
-        } else {
-            copies.push((
-                buffer,
-                region(shape.to_vec(), source_strides, source_offset)?,
-                destination,
-            ));
-        }
+        copies.push((
+            buffer,
+            region(shape.to_vec(), source_strides, source_offset)?,
+            destination,
+        ));
     }
     // Every held block is written once, so the blocks must tile exactly the
-    // held regions: all of `required_len` for a whole payload or a part, a
-    // part's subset of its regions (with gaps) when the read is split
-    // across buffers.
-    // The element table fills a whole output buffer, so it takes no gaps.
-    if covered != adjoint.held_len(canonical_len) || (table && covered != required_len) {
+    // held regions: all of a whole payload or a part, a part's subset of its
+    // regions (with gaps) when the read is split across buffers.
+    if covered != adjoint.held_len(canonical_len) {
         return Err(internal_layout_error(
             "adjoint blocks do not tile the payload",
         ));
     }
-    // The table maps each output element to its parent element. A canonical
-    // layout lays blocks out compactly in block order, so the walk visits
-    // output positions 0, 1, 2, ... and each entry is pushed once; any other
-    // order falls back to an indexed fill.
-    let mut elements = Vec::with_capacity(if table { required_len } else { 0 });
-    let mut sequential = true;
-    for (shape, strides, offset, source) in &walks {
-        for_each_block_element(shape, strides, *offset, source, |dst, src| {
-            sequential &= dst == elements.len();
-            elements.push(src);
-        });
-    }
-    if !sequential {
-        // ponytail: non-canonical output layouts only; zero-filled then
-        // overwritten, as tiling was checked above.
-        elements = vec![0; required_len];
-        for (shape, strides, offset, source) in &walks {
-            for_each_block_element(shape, strides, *offset, source, |dst, src| {
-                elements[dst] = src;
-            });
-        }
-    }
-    Ok(CudaAdjointLowering {
-        copies,
-        table: elements,
-    })
-}
-
-/// Calls `visit(destination, source)` for every element of one block, first
-/// axis fastest.
-fn for_each_block_element(
-    shape: &[usize],
-    strides: &[usize],
-    offset: usize,
-    (source_strides, source_offset): &(Vec<usize>, usize),
-    mut visit: impl FnMut(usize, usize),
-) {
-    let mut position = vec![0usize; shape.len()];
-    let at = |position: &[usize], strides: &[usize], base: usize| {
-        base + position
-            .iter()
-            .zip(strides)
-            .map(|(i, stride)| i * stride)
-            .sum::<usize>()
-    };
-    for _ in 0..shape.iter().product::<usize>() {
-        visit(
-            at(&position, strides, offset),
-            at(&position, source_strides, *source_offset),
-        );
-        for (axis, extent) in shape.iter().enumerate() {
-            position[axis] += 1;
-            if position[axis] < *extent {
-                break;
-            }
-            position[axis] = 0;
-        }
-    }
+    Ok(CudaAdjointLowering { copies })
 }
