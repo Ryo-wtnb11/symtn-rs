@@ -203,9 +203,9 @@ pub type symtn_operations::cuda::CudaStorage<D>::BlockResidency = ()
 pub fn symtn_operations::cuda::CudaStorage<D>::block_residency(&self)
 pub fn symtn_operations::cuda::CudaStorage<D>::block_residency_bytes(&()) -> usize
 pub fn symtn_operations::cuda::CudaStorage<D>::network_retained_bytes(&self) -> usize
+pub fn symtn::typed::__network::admit_mixed_tensors<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>]) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::__network::cuda_engine_device<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>]) -> core::result::Result<usize, symtn::typed::Error>
 pub fn symtn::typed::__network::detach_runtime<R, D, S>(symtn::typed::TensorMap<R, D, S>) -> core::option::Option<symtn::typed::__network::RuntimeDetachedTensorMap<D, S>>
-pub fn symtn::typed::__network::mixed_engine_devices<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>]) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::__network::network_block_residency<R, D, S>(&symtn::typed::TensorMap<R, D, S>) -> core::option::Option<<S as symtn::typed::__network::NetworkPayloadStorage>::BlockResidency> where S: symtn::typed::__network::NetworkPayloadStorage<D>
 pub fn symtn::typed::__network::network_dual_sector<R>(&R, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn::typed::FacadeError<R>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
 pub fn symtn::typed::__network::network_has_compact_payload<R, D>(&symtn::typed::TensorMap<R, D>) -> bool where D: symtn::typed::TensorScalar

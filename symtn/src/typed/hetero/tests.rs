@@ -1636,7 +1636,9 @@ fn checkouts(hx: &mut HeteroEngine, run: impl FnOnce(&mut HeteroEngine)) -> usiz
 /// destination wholly on the device, so the output stage reads only the
 /// device's core part) and twice when the output is a second stage (the
 /// destination's Host part reads core regions on the device). A call
-/// refused at admission checks nothing out.
+/// refused at admission, building the engine set and placing (onto a split,
+/// at an unchanged residency, onto the device only, and gathered onto the
+/// CUDA engine) check nothing out.
 #[test]
 #[ignore = "needs CUDA"]
 fn one_checkout_per_stage() {
@@ -1644,6 +1646,7 @@ fn one_checkout_per_stage() {
     let split = |block: BlockShape| if block.index == 0 { G } else { Device::Host };
     let cpu = &mut CpuEngine::serial();
     let mut hx = device_hx();
+    assert_eq!(crate::runtime::cuda_checkouts(hx.cuda_mut(0).unwrap()), 0);
     let x = fixture(cpu);
     let mx = x.place(&mut hx.by(split)).unwrap();
     let r = rank3(cpu);
@@ -1680,6 +1683,13 @@ fn one_checkout_per_stage() {
     let mut interleaved_into = interleaved_host.place(&mut hx.by(split)).unwrap();
     let mut folded_into = interleaved_host.place(&mut hx.by(|_| G)).unwrap();
 
+    let place = |hx: &mut HeteroEngine| {
+        drop(x.place(&mut hx.by(split)).unwrap());
+        drop(mx.place(&mut hx.by(split)).unwrap());
+        drop(mx.place(&mut hx.by(|_| G)).unwrap());
+        drop(mx.place(hx.cuda_mut(0).unwrap()).unwrap());
+    };
+    assert_eq!(checkouts(&mut hx, place), 0);
     assert_eq!(checkouts(&mut hx, |hx| drop(mx.scale(hx, 2.0).unwrap())), 1);
     let permute = |hx: &mut HeteroEngine| {
         mr.permute_into(hx, &[2, 0], &[1], Dest::overwrite(&mut permuted))
