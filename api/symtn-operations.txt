@@ -492,6 +492,9 @@ pub symtn_operations::transform_structure::SubsetSource::Part
 pub symtn_operations::transform_structure::SubsetSource::View
 pub symtn_operations::transform_structure::SubsetSource::View::len: usize
 pub symtn_operations::transform_structure::SubsetSource::View::regions: alloc::boxed::Box<[(usize, usize)]>
+impl symtn_operations::SubsetSource
+pub fn symtn_operations::SubsetSource::charged_bytes(&self) -> usize
+pub fn symtn_operations::SubsetSource::for_contributing(&[bool], &[symtn_core::block_structure::content::CoupledSectorRegion], impl core::iter::traits::collect::IntoIterator<Item = bool>) -> core::result::Result<(Self, core::option::Option<alloc::vec::Vec<core::option::Option<usize>>>), symtn_operations::OperationError>
 impl core::clone::Clone for symtn_operations::SubsetSource
 pub fn symtn_operations::SubsetSource::clone(&self) -> symtn_operations::SubsetSource
 impl core::cmp::Eq for symtn_operations::SubsetSource
@@ -847,6 +850,9 @@ pub symtn_operations::SubsetSource::Part
 pub symtn_operations::SubsetSource::View
 pub symtn_operations::SubsetSource::View::len: usize
 pub symtn_operations::SubsetSource::View::regions: alloc::boxed::Box<[(usize, usize)]>
+impl symtn_operations::SubsetSource
+pub fn symtn_operations::SubsetSource::charged_bytes(&self) -> usize
+pub fn symtn_operations::SubsetSource::for_contributing(&[bool], &[symtn_core::block_structure::content::CoupledSectorRegion], impl core::iter::traits::collect::IntoIterator<Item = bool>) -> core::result::Result<(Self, core::option::Option<alloc::vec::Vec<core::option::Option<usize>>>), symtn_operations::OperationError>
 impl core::clone::Clone for symtn_operations::SubsetSource
 pub fn symtn_operations::SubsetSource::clone(&self) -> symtn_operations::SubsetSource
 impl core::cmp::Eq for symtn_operations::SubsetSource

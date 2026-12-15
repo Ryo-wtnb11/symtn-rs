@@ -565,38 +565,17 @@ fn side<'r, C: DenseBlockScalar>(
         });
     }
     one_device_per_region(stored, core)?;
-    let local = read
-        .iter()
-        .zip(stored)
-        .all(|(&read, &at)| !read || at == device);
-    if local {
-        let (starts, len) = part_starts(core, stored, device);
-        return Ok(Side {
-            regions: core,
-            starts,
-            len,
-            read: SubsetSource::Part,
-            source: None,
-        });
-    }
-    let mut starts = vec![None; core.len()];
-    let mut view = Vec::new();
-    let mut len = 0usize;
-    for (region, _) in read.iter().enumerate().filter(|(_, &read)| read) {
-        starts[region] = Some(len);
-        view.push((region, len));
-        len = len
-            .checked_add(core[region].range().len())
-            .ok_or(OperationError::ElementCountOverflow)?;
-    }
+    let held = stored.iter().map(|&at| at == device);
+    let (read, view) = SubsetSource::for_contributing(read, core, held)?;
+    let (starts, len) = match (&read, view) {
+        (SubsetSource::View { len, .. }, Some(view)) => (view, *len),
+        _ => part_starts(core, stored, device),
+    };
     Ok(Side {
         regions: core,
         starts,
         len,
-        read: SubsetSource::View {
-            regions: view.into_boxed_slice(),
-            len,
-        },
+        read,
         source: None,
     })
 }
