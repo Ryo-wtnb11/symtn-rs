@@ -40,6 +40,11 @@ harness = false
 required-features = ["cuda"]
 
 [[bench]]
+name = "hetero_l5d"
+harness = false
+required-features = ["cuda"]
+
+[[bench]]
 name = "microbench_cpu_shape_reuse"
 harness = false
 
