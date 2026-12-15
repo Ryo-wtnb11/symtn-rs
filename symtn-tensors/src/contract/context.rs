@@ -904,7 +904,10 @@ where
             ..
         } = self;
         let mut scratch = fusion_scratch.route_scratch();
-        if resolution.copy_c().is_some() {
+        // Chosen by stage sequence, not variant, so a device part of a CopyC
+        // route reuses the same temporary. Not `fusion_scratch.dst`: the
+        // contraction that fills the temporary may use that scratch itself.
+        if resolution.route.output_alpha() {
             scratch.core_dst = copy_c_scratch;
         }
         super::route_host::execute_route_host(

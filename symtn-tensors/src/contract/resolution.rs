@@ -56,6 +56,17 @@ impl<C: DenseBlockScalar> ContractRoute<C> {
             Self::Part(part) => &part.plan,
         }
     }
+
+    /// The core writes a temporary that an output transform carrying alpha
+    /// adds into the destination: CopyC's stage sequence, whole or as a
+    /// device part with that output folded in.
+    pub(crate) fn output_alpha(&self) -> bool {
+        match self {
+            Self::CopyC(_) => true,
+            Self::Part(part) => part.output.as_ref().is_some_and(|output| output.alpha),
+            Self::Core { .. } | Self::DynamicTree(_) => false,
+        }
+    }
 }
 
 /// The one route vocabulary of a multiplicity-free storage contraction,

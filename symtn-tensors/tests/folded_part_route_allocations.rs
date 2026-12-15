@@ -1,8 +1,9 @@
 //! A device part of a contraction route with its output stage folded in
 //! ([`symtn_tensors::ContractStages::restrict`] given its output subset)
 //! replays into a kept destination part without allocating once warm: its
-//! core part is the route executor's kept scratch, as on one device. One
-//! thread, a serial CPU engine.
+//! core part is the route executor's kept scratch, as on one device: the
+//! same CopyC temporary the whole route writes. One thread, a serial CPU
+//! engine.
 
 use std::sync::Arc;
 
@@ -99,6 +100,21 @@ fn folded_part_warm() {
         .map(|index| (index as f64 * 0.37).sin())
         .collect();
     let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    // The whole route sizes the CopyC temporary to the full core; each part's
+    // core part is a sub-range of it, so a part reusing that temporary
+    // retains nothing more.
+    context
+        .execute_contract_resolution_host(
+            engine,
+            &resolution,
+            (dst.space().structure(), &mut out),
+            (square.space().structure(), &operand),
+            (square.space().structure(), &operand),
+            2.0,
+            ContractDestinationInit::Axpby(0.5),
+        )
+        .unwrap();
+    let whole_retained = context.retained_bytes();
     for device in [Device::Host, Device::Cuda(0)] {
         let subset = tree_transform_subset(
             transform,
@@ -154,5 +170,6 @@ fn folded_part_warm() {
         replay();
         let warm = replay();
         assert_eq!(warm.calls, 0, "{device:?}: {warm:?}");
+        assert_eq!(context.retained_bytes(), whole_retained, "{device:?}");
     }
 }
