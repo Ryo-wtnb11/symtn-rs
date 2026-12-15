@@ -6,7 +6,8 @@
 //! An owned result follows its data; an `_into` destination keeps its
 //! residency and receives its `beta` pass part by part.
 
-use symtn_tensors::{trace_subset, TensorTraceFusionStructure, TraceSubset};
+use symtn_operations::follow_data;
+use symtn_tensors::{trace_contributions, trace_subset, TensorTraceFusionStructure, TraceSubset};
 
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, part_fault, written, PartOut};
@@ -159,14 +160,14 @@ where
         }
         let source = stored(source)?.0;
         admit_operands(engines, "trace", &[source])?;
-        let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
         let dst_regions = sector_regions(structure.dst_structure(), dst_nout)?;
-        // ponytail: walks every trace term per call, O(terms log terms).
-        // Upgrade if a small trace shows it: cache the trace's contribution
-        // table, as the tree transforms do, and run `follow_data` over it.
-        let devices = structure
-            .destination_devices(&dst_regions, &src_regions, source.residency.device_list())
-            .map_err(Error::from)?;
+        let table =
+            trace_contributions(structure, dst_nout, source.residency.nout).map_err(Error::from)?;
+        let devices = follow_data(
+            dst_regions.len(),
+            source.residency.device_list(),
+            table.iter(),
+        );
         let residency = Arc::new(Residency::new(
             Arc::clone(structure.dst_structure()),
             dst_nout,

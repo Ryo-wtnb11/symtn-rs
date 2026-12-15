@@ -12,8 +12,8 @@ use symtn_operations::{
     TreeTransformSubset, TreeTransformWorkspace,
 };
 use symtn_tensors::{
-    tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformOperation,
-    TreeTransformStructure,
+    trace_contributions, tree_transform_contributions, tree_transform_subset, RegionDevices,
+    TreeTransformOperation, TreeTransformStructure,
 };
 
 use super::*;
@@ -944,6 +944,53 @@ fn trace_subset_cache_entry() {
     assert!(!Arc::ptr_eq(&first, &lookup()));
 }
 
+/// A trace's contribution table is cached with a resident core: one entry
+/// charged at least the table's bytes, the same `Arc` on the next call.
+#[test]
+fn trace_contributions_cache_entry() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_ISOLATED_TRACE_CONTRIBUTIONS_CACHE_ENTRY",
+        "typed::hetero::partition_tests::trace_contributions_cache_entry",
+    ) {
+        return;
+    }
+    let (tensor, _) = su2::<f64>();
+    let _ = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    assert!(case.trace.is_cached());
+    let lookup = || trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
+    let before = crate::test_cache::completed();
+    let first = lookup();
+    let after = crate::test_cache::completed();
+    assert_eq!(after.entries(), before.entries() + 1);
+    assert!(after.charged_bytes() - before.charged_bytes() >= first.charged_bytes() as u64);
+    assert!(Arc::ptr_eq(&first, &lookup()));
+}
+
+/// A trace whose core the cache refused publishes no contribution table,
+/// even once the cache admits again: each call builds its own.
+#[test]
+fn refused_trace_core_publishes_no_contributions() {
+    if crate::test_cache::run_isolated_or_return(
+        "SYMTN_ISOLATED_REFUSED_TRACE_CORE_CONTRIBUTIONS",
+        "typed::hetero::partition_tests::refused_trace_core_publishes_no_contributions",
+    ) {
+        return;
+    }
+    let (tensor, _) = su2::<f64>();
+    let kind = symtn_core::StructureCacheKind::CompletedTreeTransformer;
+    let budget = crate::test_cache::completed().byte_budget();
+    crate::cache::clear();
+    crate::cache::configure_budgets([(kind, 0)]);
+    let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
+    crate::cache::configure_budgets([(kind, budget)]);
+    assert!(!case.trace.is_cached());
+    let lookup = || trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
+    let first = lookup();
+    assert_eq!(crate::test_cache::completed().entries(), 0);
+    assert!(!Arc::ptr_eq(&first, &lookup()));
+}
+
 /// SU(2) leg: spin 0 twice, spin 1 once.
 fn spin_leg() -> GradedSpace<Su2Rule> {
     GradedSpace::try_new(Arc::new(su2_rule()), [(su2_irrep(0), 2), (su2_irrep(2), 1)]).unwrap()
@@ -991,13 +1038,9 @@ fn trace_follows_data() {
     .unwrap();
     let case = compile_trace(&tensor, &[1, 3], &[0], &[2], 1);
     let dst = regions(case.trace.dst_structure(), case.dst_nout);
-    let src = regions(case.trace.src_structure(), case.src_nout);
-    let devices = |src_devices: &[Device]| {
-        case.trace
-            .destination_devices(&dst, &src, src_devices)
-            .unwrap()
-            .to_vec()
-    };
+    let table = trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
+    let devices =
+        |src_devices: &[Device]| follow_data(dst.len(), src_devices, table.iter()).to_vec();
     // Region 0: 16 against 4; region 1: 1 + 1 against 5.
     assert_eq!(
         devices(&[SECOND, Device::Host, SECOND]),
@@ -1047,6 +1090,7 @@ fn trace_counts_each_block_once() {
     pairs.dedup();
     // The fixture has repeated pairs.
     assert!(pairs.len() < terms);
+    let table = trace_contributions(&case.trace, case.dst_nout, case.src_nout).unwrap();
     for src_devices in [alternate(src.len()), Destination::Halves.devices(src.len())] {
         let mut tally = vec![[0usize; 2]; dst.len()];
         let mut lowest = vec![[usize::MAX; 2]; dst.len()];
@@ -1078,10 +1122,7 @@ fn trace_counts_each_block_once() {
             })
             .collect();
         assert_eq!(
-            case.trace
-                .destination_devices(&dst, &src, &src_devices)
-                .unwrap()
-                .to_vec(),
+            follow_data(dst.len(), &src_devices, table.iter()).to_vec(),
             expected
         );
     }

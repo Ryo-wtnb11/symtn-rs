@@ -12,8 +12,8 @@
 //! Rust deviation: offsets are rebased per region onto compacted parts, and
 //! block indices renumbered into the part's structures.
 
-use symtn_core::{CoupledSectorRegion, Device};
-use symtn_operations::{block_region, follow_data, part_blocks, SubsetSource};
+use symtn_core::CoupledSectorRegion;
+use symtn_operations::{block_region, part_blocks, RegionContributions, SubsetSource};
 
 use super::*;
 
@@ -73,39 +73,42 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
         &self.src_structure
     }
 
-    /// The residency of this trace's result when it follows its data
-    /// ([`follow_data`]): each source block counted once per destination
-    /// region its terms write. O(terms · log terms + regions · devices).
+    /// The [`RegionContributions`] of this trace: `dst_regions` and
+    /// `src_regions` are the bound structures' canonical coupled-sector
+    /// regions; each source block counts once per destination region its
+    /// terms write. O(T log R + T log T) for `T` terms and `R` regions.
     ///
     /// # Errors
     ///
-    /// `InvalidArgument` when a non-empty block lies outside the regions.
-    #[doc(hidden)]
-    pub fn destination_devices(
+    /// `InvalidArgument` when a non-empty block lies outside the regions;
+    /// `ElementCountOverflow` when a region index exceeds `u32` or a pair's
+    /// elements overflow `usize`.
+    pub(crate) fn region_contributions(
         &self,
         dst_regions: &[CoupledSectorRegion],
         src_regions: &[CoupledSectorRegion],
-        src_devices: &[Device],
-    ) -> Result<Box<[Device]>, OperationError> {
+    ) -> Result<RegionContributions, OperationError> {
+        let index =
+            |region: usize| u32::try_from(region).map_err(|_| OperationError::ElementCountOverflow);
         // A source block counts once per destination region it feeds, however
         // many of its terms write there.
-        let mut pairs = Vec::with_capacity(self.core.terms.len());
+        let mut blocks = Vec::with_capacity(self.core.terms.len());
         for term in &self.core.terms {
             if let Some(dst) = block_region(&self.dst_structure, dst_regions, term.dst_block)? {
-                pairs.push((dst, term.src_block));
+                blocks.push((dst, term.src_block));
             }
         }
-        pairs.sort_unstable();
-        pairs.dedup();
-        let mut contributions = Vec::with_capacity(pairs.len());
-        for (dst, block) in pairs {
+        blocks.sort_unstable();
+        blocks.dedup();
+        let mut pairs = Vec::with_capacity(blocks.len());
+        for (dst, block) in blocks {
             let Some(src) = block_region(&self.src_structure, src_regions, block)? else {
                 continue;
             };
             let elements = self.src_structure.block(block)?.element_count()?;
-            contributions.push((dst, src, elements));
+            pairs.push((index(dst)?, index(src)?, elements));
         }
-        Ok(follow_data(dst_regions.len(), src_devices, contributions))
+        RegionContributions::from_unsorted(pairs)
     }
 
     /// This trace restricted to one device of a mixed-residency payload:

@@ -1,15 +1,23 @@
-//! The region-pair contribution table of resident replay cores
-//! ([`RegionContributions`]), kept in the completed-transformer cache as
-//! data derived from its transformers, like the restrictions
-//! ([`super::subset`]): charged to that cache's byte budget and cleared,
-//! bounded and reported with it. A mixed-residency result that follows its
-//! data reads the table instead of walking the core's layout entries.
+//! The region-pair contribution table of resident replay cores and
+//! compiled traces ([`RegionContributions`]), kept in the
+//! completed-transformer cache as data derived from its entries, like the
+//! restrictions ([`super::subset`]): charged to that cache's byte budget and
+//! cleared, bounded and reported with it. A mixed-residency result that
+//! follows its data reads the table instead of walking the core's layout
+//! entries or the trace's terms.
 //!
-//! The key is complete without any structure or device: the core identity
-//! fixes the blocks, the layout entries and both bound structures' contents,
-//! so their canonical regions at the two keyed splits; devices are applied
-//! per call ([`symtn_operations::follow_data`]). The identity is held
-//! strongly, so its address cannot be reused while the key lives.
+//! The key is complete without any structure or device. A table is a
+//! function of the core's block pairs (a transform's blocks and layout
+//! entries, a trace's terms), of both bound structures' contents (their
+//! block offsets and element counts) and of the canonical regions those
+//! contents have at the two splits. The core identity fixes the block
+//! pairs; it also fixes both structures' contents, since a core is only
+//! ever bound to the structures its cache key's content ids name; the
+//! splits are keyed; devices are applied per call
+//! ([`symtn_operations::follow_data`]). Transform and trace cores share the
+//! key: each identity is its own allocation, held strongly by the key, so
+//! its address cannot be reused while the key lives and a transform and a
+//! trace never share one.
 
 use std::any::TypeId;
 use std::hash::{Hash, Hasher};
@@ -18,7 +26,7 @@ use std::sync::Arc;
 use symtn_operations::RegionContributions;
 
 use super::{canonical_regions, derived_entry, TransformCacheKey, NON_CANONICAL_TRANSFORM};
-use crate::{OperationError, TreeTransformStructure};
+use crate::{OperationError, TensorTraceFusionStructure, TreeTransformStructure};
 
 /// The owned key of one cached contribution table.
 #[derive(Clone, Debug)]
@@ -104,17 +112,75 @@ pub fn tree_transform_contributions<T>(
 where
     T: Copy + Send + Sync + 'static,
 {
-    let identity = transform.identity_marker();
+    cached_contributions(
+        transform.identity_marker(),
+        TypeId::of::<T>(),
+        transform.is_cached(),
+        dst_nout,
+        src_nout,
+        || {
+            transform.region_contributions(
+                &canonical_regions(transform.dst_structure(), dst_nout, NON_CANONICAL_TRANSFORM)?,
+                &canonical_regions(transform.src_structure(), src_nout, NON_CANONICAL_TRANSFORM)?,
+            )
+        },
+    )
+}
+
+/// [`tree_transform_contributions`] for a compiled trace: the same key
+/// rules, under the trace core's identity, so a warm call visits no term.
+///
+/// # Errors
+///
+/// `InvalidArgument` when a bound structure is not a canonical
+/// coupled-sector layout at its split or a non-empty block lies outside the
+/// regions; `ElementCountOverflow` when a region index exceeds `u32` or a
+/// pair's elements overflow `usize`.
+#[doc(hidden)]
+pub fn trace_contributions<C>(
+    trace: &TensorTraceFusionStructure<C>,
+    dst_nout: usize,
+    src_nout: usize,
+) -> Result<Arc<RegionContributions>, OperationError>
+where
+    C: Clone + Send + Sync + 'static,
+{
+    cached_contributions(
+        trace.identity_marker(),
+        TypeId::of::<C>(),
+        trace.is_cached(),
+        dst_nout,
+        src_nout,
+        || {
+            trace.region_contributions(
+                &canonical_regions(trace.dst_structure(), dst_nout, NON_CANONICAL_TRANSFORM)?,
+                &canonical_regions(trace.src_structure(), src_nout, NON_CANONICAL_TRANSFORM)?,
+            )
+        },
+    )
+}
+
+/// The cached table of the core `identity` (resident when `published`)
+/// built by `build`, under one key per (core, coefficient type, both
+/// splits).
+fn cached_contributions(
+    identity: &Arc<()>,
+    coefficient: TypeId,
+    published: bool,
+    dst_nout: usize,
+    src_nout: usize,
+    build: impl FnOnce() -> Result<RegionContributions, OperationError>,
+) -> Result<Arc<RegionContributions>, OperationError> {
     let probe = ContributionProbe(ContributionKeyParts {
         core: Arc::as_ptr(identity) as usize,
-        coefficient: TypeId::of::<T>(),
+        coefficient,
         dst_nout,
         src_nout,
     });
     let key = || {
         let key = ContributionKey {
             core: Arc::clone(identity),
-            coefficient: TypeId::of::<T>(),
+            coefficient,
             dst_nout,
             src_nout,
         };
@@ -123,11 +189,8 @@ where
             core::mem::size_of::<ContributionKey>(),
         )
     };
-    derived_entry(&probe, transform.is_cached(), key, || {
-        let table = transform.region_contributions(
-            &canonical_regions(transform.dst_structure(), dst_nout, NON_CANONICAL_TRANSFORM)?,
-            &canonical_regions(transform.src_structure(), src_nout, NON_CANONICAL_TRANSFORM)?,
-        )?;
+    derived_entry(&probe, published, key, || {
+        let table = build()?;
         let charge = table.charged_bytes();
         Ok((table, charge))
     })
