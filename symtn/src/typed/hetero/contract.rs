@@ -40,8 +40,8 @@ use super::super::contract_ops::{ContractReplay, OwnedRouteReplay, RouteReplay};
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
 use super::transform::{
-    allocate_parts, buffers, destination_parts, part_devices, replay_parts, restrictions,
-    source_buffer, DestinationPart, HostReplay, Output, SourceBuffer, TransformPart,
+    allocate_parts, buffers, part_devices, replay_parts, restrictions, source_buffer,
+    DestinationPart, HostReplay, Output, SourceBuffer, TransformPart,
 };
 use super::*;
 
@@ -402,7 +402,8 @@ where
         let owned = into.is_none();
         let mut destination = into;
         let outputs: Vec<CoreOut<'_, D>> = match &mut destination {
-            Some((mixed, _)) => destination_parts(mixed)?
+            Some((mixed, _)) => mixed
+                .parts_mut()?
                 .into_iter()
                 .map(|(_, part)| CoreOut::Into(part))
                 .collect(),
@@ -450,7 +451,8 @@ where
     let owned = into.is_none();
     let mut destination = into;
     let core_outputs: Vec<CoreOut<'_, D>> = match (&mut destination, output) {
-        (Some((mixed, _)), None) => destination_parts(mixed)?
+        (Some((mixed, _)), None) => mixed
+            .parts_mut()?
             .into_iter()
             .map(|(_, part)| CoreOut::Into(part))
             .collect(),
@@ -492,7 +494,8 @@ where
     let temporary = collect(&core_residency, core_outputs);
     let inputs = buffers(engines, transform, &temporary, subsets)?;
     let outputs: Vec<Output<'_, D>> = match &mut destination {
-        Some((mixed, _)) => destination_parts(mixed)?
+        Some((mixed, _)) => mixed
+            .parts_mut()?
             .into_iter()
             .map(|(_, part)| match part {
                 DestinationPart::Host(data) => Output::Host(data),

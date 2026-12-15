@@ -11,7 +11,7 @@ use symtn_tensors::{trace_subset, RegionDevices, TensorTraceFusionStructure, Tra
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
 use super::transform::{
-    allocate_parts, destination_parts, part_devices, source_buffer, DestinationPart, SourceBuffer,
+    allocate_parts, part_devices, source_buffer, DestinationPart, SourceBuffer,
 };
 use super::*;
 
@@ -252,7 +252,8 @@ where
         let residency = Arc::clone(&destination.residency);
         let targets = part_devices(&residency);
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
-        let parts = destination_parts(destination)?
+        let parts = destination
+            .parts_mut()?
             .into_iter()
             .zip(inputs)
             .map(|((device, part), (subset, source))| {

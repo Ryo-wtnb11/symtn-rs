@@ -26,6 +26,7 @@ use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transfer::cuda_adjoint_lowering;
 use super::super::linear_ops::{axpby_slice, host_combine};
 use super::stage::Read;
+use super::transform::DestinationPart;
 use super::*;
 use symtn_core::PartRegions;
 
@@ -205,17 +206,18 @@ fn parts<'a, D: CudaPayload>(
     y: Option<&'a Staging<'_, D>>,
 ) -> Result<Vec<(Device, Operands<'a, D>)>, Error> {
     let residency = &x.residency;
-    let mut parts = Vec::with_capacity(x.devices.len() + 1);
-    if residency.part_len(Device::Host) > 0 {
-        let read = y.map(|y| y.host(residency)).transpose()?;
-        parts.push((Device::Host, Operands::Host(x.host.as_slice(), read)));
-    }
-    for storage in &x.devices {
-        let ordinal = storage.0.device();
-        let read = y.map(|y| y.cuda(residency, ordinal)).transpose()?;
-        parts.push((Device::Cuda(ordinal), Operands::Cuda(storage, read)));
-    }
-    Ok(parts)
+    x.parts()
+        .map(|(device, part)| {
+            let operands = match part {
+                Part::Host(data) => Operands::Host(data, y.map(|y| y.host(residency)).transpose()?),
+                Part::Cuda(storage) => {
+                    let read = y.map(|y| y.cuda(residency, storage.0.device()));
+                    Operands::Cuda(storage, read.transpose()?)
+                }
+            };
+            Ok::<_, Error>((device, operands))
+        })
+        .collect()
 }
 
 /// One part of a result.
@@ -483,26 +485,19 @@ where
         };
         let residency = Arc::clone(&destination.residency);
         let staging = Staging::new(engines, source, &residency)?;
-        let mut inputs = Vec::with_capacity(destination.devices.len() + 1);
-        if residency.part_len(Device::Host) > 0 {
-            inputs.push((
-                Device::Host,
-                IntoPart::Host(
-                    staging.host(&residency)?,
-                    Arc::get_mut(&mut destination.host)
-                        .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
-                ),
-            ));
-        }
-        for destination in destination.devices.iter_mut() {
-            let destination = Arc::get_mut(destination)
-                .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
-            let ordinal = destination.0.device();
-            inputs.push((
-                Device::Cuda(ordinal),
-                IntoPart::Cuda(staging.cuda(&residency, ordinal)?, destination),
-            ));
-        }
+        let inputs = destination
+            .parts_mut()?
+            .into_iter()
+            .map(|(device, part)| {
+                let part = match part {
+                    DestinationPart::Host(data) => IntoPart::Host(staging.host(&residency)?, data),
+                    DestinationPart::Cuda(storage) => {
+                        IntoPart::Cuda(staging.cuda(&residency, storage.0.device())?, storage)
+                    }
+                };
+                Ok((device, part))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         run_stage(engines.stage(), inputs, |label, input, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(&residency, label), error);
             match input {
@@ -741,9 +736,8 @@ impl<'a, R, D: CudaPayload> LazyOperand<'a, R, D> {
 
     /// Every part's reads of the operand on `to`, Host first.
     fn reads(&self, to: &Residency) -> Result<Vec<(Device, PartRead<'_, D>)>, Error> {
-        to.part_len
-            .iter()
-            .map(|&(device, _)| {
+        to.parts()
+            .map(|(device, _)| {
                 Ok((
                     device,
                     match device {
@@ -954,24 +948,18 @@ fn oriented_axpby_into<R, D: CudaPayload>(
     let to = Arc::clone(&destination.residency);
     let xs = LazyOperand::new(engines, x, &to, &to_regions)?;
     let reads = xs.reads(&to)?;
-    let mut parts = destination.devices.iter_mut();
-    let mut host = Some(&mut destination.host);
     let mut inputs = Vec::with_capacity(reads.len());
-    for (device, read) in &reads {
-        let part = match read {
-            PartRead::Host(read) => OrientedInto::Host(
-                host_pieces(read, &xs.regions)?,
-                host.take()
-                    .and_then(Arc::get_mut)
-                    .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
-            ),
-            PartRead::Cuda(read) => OrientedInto::Cuda(
+    for ((device, read), (part_device, part)) in reads.iter().zip(destination.parts_mut()?) {
+        debug_assert_eq!(*device, part_device);
+        let part = match (read, part) {
+            (PartRead::Host(read), DestinationPart::Host(data)) => {
+                OrientedInto::Host(host_pieces(read, &xs.regions)?, data)
+            }
+            (PartRead::Cuda(read), DestinationPart::Cuda(storage)) => OrientedInto::Cuda(
                 oriented_cuda_read(&xs, read, &to, &to_regions, *device)?,
-                parts
-                    .next()
-                    .and_then(Arc::get_mut)
-                    .ok_or_else(|| internal_layout_error("unique parts checked above"))?,
+                storage,
             ),
+            _ => return Err(internal_layout_error("a read and its part on one device")),
         };
         inputs.push((*device, part));
     }
