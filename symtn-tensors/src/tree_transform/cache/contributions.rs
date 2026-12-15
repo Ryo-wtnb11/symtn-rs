@@ -15,10 +15,9 @@ use std::any::TypeId;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use symtn_core::{BlockStructure, CoupledSectorRegion};
 use symtn_operations::RegionContributions;
 
-use super::{completed_transformers, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
+use super::{canonical_regions, derived_entry, TransformCacheKey, NON_CANONICAL_TRANSFORM};
 use crate::{OperationError, TreeTransformStructure};
 
 /// The owned key of one cached contribution table.
@@ -79,17 +78,6 @@ impl symtn_core::StructureCacheEquivalent<TransformCacheKey> for ContributionPro
     }
 }
 
-fn regions(
-    structure: &BlockStructure,
-    nout: usize,
-) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
-    structure
-        .coupled_sector_regions(nout)?
-        .ok_or(OperationError::InvalidArgument {
-            message: "a partitioned tree transform needs canonical coupled-sector layouts",
-        })
-}
-
 /// The [`RegionContributions`] of `transform` with its destination split
 /// at `dst_nout` and its source at `src_nout`, from the completed-transformer
 /// cache: a warm call is one lookup that visits no layout entry and
@@ -116,53 +104,33 @@ pub fn tree_transform_contributions<T>(
 where
     T: Copy + Send + Sync + 'static,
 {
-    let epoch = symtn_core::core_reset_epoch();
     let identity = transform.identity_marker();
-    let parts = ContributionKeyParts {
+    let probe = ContributionProbe(ContributionKeyParts {
         core: Arc::as_ptr(identity) as usize,
         coefficient: TypeId::of::<T>(),
         dst_nout,
         src_nout,
+    });
+    let key = || {
+        let key = ContributionKey {
+            core: Arc::clone(identity),
+            coefficient: TypeId::of::<T>(),
+            dst_nout,
+            src_nout,
+        };
+        (
+            TransformCacheKey::Contributions(key),
+            core::mem::size_of::<ContributionKey>(),
+        )
     };
-    if let Some(entry) = completed_transformers().get(&ContributionProbe(parts)) {
-        return Ok(downcast(entry));
-    }
-    let table = Arc::new(transform.region_contributions(
-        &regions(transform.dst_structure(), dst_nout)?,
-        &regions(transform.src_structure(), src_nout)?,
-    )?);
-    // A refused or unpublished parent gets a new identity on every call, so
-    // a table keyed on it could never be hit and would only evict live
-    // entries.
-    if !transform.is_cached() {
-        return Ok(table);
-    }
-    let key = ContributionKey {
-        core: Arc::clone(identity),
-        coefficient: TypeId::of::<T>(),
-        dst_nout,
-        src_nout,
-    };
-    let (resident, admitted) = completed_transformers().publish(
-        &TransformCacheKey::Contributions(key),
-        Arc::clone(&table) as Arc<super::ErasedEntry>,
-        charged_bytes(&table),
-        epoch,
-    );
-    Ok(if admitted { downcast(resident) } else { table })
-}
-
-/// One entry's charge: its key, the entry overhead and the table.
-fn charged_bytes(table: &RegionContributions) -> u64 {
-    core::mem::size_of::<ContributionKey>()
-        .saturating_add(ENTRY_OVERHEAD_BYTES)
-        .saturating_add(table.charged_bytes()) as u64
-}
-
-fn downcast(entry: Arc<super::ErasedEntry>) -> Arc<RegionContributions> {
-    entry
-        .downcast::<RegionContributions>()
-        .unwrap_or_else(|_| unreachable!("a contribution key holds a contribution table"))
+    derived_entry(&probe, transform.is_cached(), key, || {
+        let table = transform.region_contributions(
+            &canonical_regions(transform.dst_structure(), dst_nout, NON_CANONICAL_TRANSFORM)?,
+            &canonical_regions(transform.src_structure(), src_nout, NON_CANONICAL_TRANSFORM)?,
+        )?;
+        let charge = table.charged_bytes();
+        Ok((table, charge))
+    })
 }
 
 #[cfg(test)]
