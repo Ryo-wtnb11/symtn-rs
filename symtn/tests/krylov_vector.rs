@@ -1,4 +1,5 @@
-//! Host `TensorMap` as a `krylov::Vector` (feature `krylov`).
+//! `TensorMap` as a `krylov::Vector` (feature `krylov`): Host, and with
+//! feature `cuda` a `Mixed` and a `CudaStorage` payload.
 //!
 //! Every oracle is independent of the impl under test:
 //! - the vector operations against the physical dense expansion (U(1) and
@@ -10,9 +11,13 @@
 //! - `exponentiate` against `exp(t·H_c)·x_c` per coupled block, the small
 //!   block exponential formed by Lagrange interpolation on those hand
 //!   eigenvalues;
-//! - an allocation upper bound for a warm `eigsolve`.
+//! - an allocation upper bound for a warm `eigsolve`;
+//! - Davidson on `Mixed` against the hand ground-state value `−1` of
+//!   `−S·S` (spin 1), and on device payloads against the Host solve.
 //!
-//! Run with `--features krylov`.
+//! Run with `--features krylov`; the device test with `--features
+//! cuda,cpu-faer,krylov --test serial krylov_vector:: -- --ignored
+//! --test-threads=1` on a CUDA host.
 #![cfg(feature = "krylov")]
 
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
@@ -867,4 +872,164 @@ fn eigsolve_runs_on_the_callers_engine() {
         }
         other => panic!("{:?}", other.map(|_| ())),
     }
+}
+
+/// `H = −S·S` for spin 1 in the U(1) basis (leg degeneracy 2) and `x0: V⊗V ← W`
+/// with `W` carrying every charge: five coupled blocks, the same sector at the
+/// same block index in both. The ground state is the `S = 2` multiplet at
+/// `λ = −1`, with weight in every block.
+#[cfg(feature = "cuda")]
+fn spin_one(
+    engine: &mut dyn ExecContext,
+    rt: &Runtime,
+) -> (TensorMap<U1FusionRule, f64>, TensorMap<U1FusionRule, f64>) {
+    let u1 = |charges: std::ops::RangeInclusive<i32>| {
+        GradedSpace::try_new(
+            Arc::new(U1FusionRule),
+            charges.map(|k| (U1Irrep::new(2 * k).unwrap(), 2)),
+        )
+        .unwrap()
+    };
+    let (v, w) = (u1(-1..=1), u1(-2..=2));
+    let h = u1_heisenberg::<f64>(engine, rt, &v, 2)
+        .scale(engine, -1.0)
+        .unwrap();
+    let x0 = filled!(engine, rt, [&v, &v], [&w], f64, 15);
+    (h, x0)
+}
+
+/// The identity preconditioner `t ← r`.
+#[cfg(feature = "cuda")]
+fn identity<V: Vector>(
+    engine: &mut V::Context,
+    _: krylov::Real<V>,
+    r: &V,
+    t: &mut V,
+) -> Result<(), V::Error> {
+    t.copy_from(engine, r)
+}
+
+/// One-root Davidson on `x0` with the identity preconditioner, both
+/// workspaces built from `x0` and the map written into `y`: the lowest Ritz
+/// value and vector, and the two workspaces.
+#[cfg(feature = "cuda")]
+macro_rules! davidson {
+    ($engine:expr, $h:expr, $x0:expr) => {{
+        let engine: &mut dyn ExecContext = $engine;
+        let (h, x0) = (&$h, &$x0);
+        let mut op = |engine: &mut (dyn ExecContext + 'static), x: &_, y: &mut _| {
+            h.contract_into(engine, x, &APPLY, Dest::scaled(y, 1.0, 0.0))
+        };
+        let alg = krylov::Davidson::new(8, 3, 1, 100, 1e-12, 1e-10);
+        let mut ws = Workspace::with_capacity(engine, x0, alg.get_krylovdim()).unwrap();
+        let mut ws_av = Workspace::with_capacity(engine, x0, alg.get_krylovdim()).unwrap();
+        let (values, mut vectors, _) = krylov::davidson_eigsolve(
+            engine,
+            &mut op,
+            &mut identity,
+            std::slice::from_ref(x0),
+            1,
+            Which::SmallestReal,
+            &alg,
+            &mut ws,
+            &mut ws_av,
+        )
+        .unwrap();
+        (values[0], vectors.remove(0), ws, ws_av)
+    }};
+}
+
+/// Davidson runs on `Mixed` storage through the adapter.
+#[cfg(feature = "cuda")]
+#[test]
+fn mixed_davidson_finds_the_ground_state() {
+    use symtn::expert::Device;
+    use symtn::typed::HeteroEngine;
+    let _serial = crate::counting_alloc::serial();
+    let rt = Runtime::new();
+    let cpu = &mut CpuEngine::serial();
+    let (h, x0) = spin_one(cpu, &rt);
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+    let h = h.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let x0 = x0.place(&mut hx.by(|_| Device::Host)).unwrap();
+    let engine: &mut dyn ExecContext = &mut hx;
+    let (theta, x, _, _) = davidson!(engine, h, x0);
+    assert!((theta + 1.0).abs() < 1e-10, "{theta}");
+    let residual = h
+        .contract(engine, &x, &APPLY)
+        .unwrap()
+        .axpby(engine, 1.0, &x, -theta)
+        .unwrap()
+        .norm(engine, 2.0)
+        .unwrap();
+    assert!(residual < 1e-9, "{residual}");
+}
+
+/// Davidson on a payload split between the Host and the device (odd block
+/// indices, U(1) zigzag order 0, −2, 2, −4, 4: two blocks on the device) and
+/// on an all-device payload equals the Host solve, keeps every vector where
+/// `x0` lies, and a warm solve uploads nothing.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "needs CUDA"]
+fn device_davidson_equals_the_host_solve() {
+    use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
+    use symtn::typed::HeteroEngine;
+    let _serial = crate::counting_alloc::serial();
+    let rt = Runtime::new();
+    let cpu = &mut CpuEngine::serial();
+    let (h, x0) = spin_one(cpu, &rt);
+    let (theta_host, x_host, _, _) = davidson!(cpu, h, x0);
+    let agrees = |cpu: &mut CpuEngine, what: &str, theta: f64, x: TensorMap<U1FusionRule, f64>| {
+        assert!(
+            (theta - theta_host).abs() < 1e-10,
+            "{what}: {theta} vs {theta_host}"
+        );
+        let overlap = x_host.inner(cpu, &x).unwrap();
+        assert!(overlap.abs() > 1.0 - 1e-8, "{what}: overlap {overlap}");
+    };
+    let warm_uploads = |solve: &mut dyn FnMut()| {
+        reset_cuda_transfer_stats();
+        solve();
+        let stats = cuda_transfer_stats();
+        (stats.h2d_calls, stats.h2d_bytes)
+    };
+
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), [crate::common::cuda_engine()]).unwrap();
+    let odd = |block: symtn::typed::BlockShape| {
+        if block.index % 2 == 1 {
+            Device::Cuda(0)
+        } else {
+            Device::Host
+        }
+    };
+    let (mh, mx0) = (
+        h.place(&mut hx.by(odd)).unwrap(),
+        x0.place(&mut hx.by(odd)).unwrap(),
+    );
+    let (theta, x, ws, ws_av) = davidson!(&mut hx, mh, mx0);
+    let at_x0: Vec<_> = mx0.residency().devices().collect();
+    for v in std::iter::once(&x)
+        .chain(ws.basis().vectors())
+        .chain(ws_av.basis().vectors())
+    {
+        assert_eq!(v.residency().devices().collect::<Vec<_>>(), at_x0);
+    }
+    let gathered = x.place(cpu).unwrap();
+    agrees(cpu, "split", theta, gathered);
+    let uploads = warm_uploads(&mut || {
+        davidson!(&mut hx, mh, mx0);
+    });
+    assert_eq!(uploads, (0, 0), "split warm solve");
+
+    // `CudaStorage` is one device by type: no residency to check.
+    let mut gpu = crate::common::cuda_engine();
+    let (gh, gx0) = (h.place(&mut gpu).unwrap(), x0.place(&mut gpu).unwrap());
+    let (theta, x, _, _) = davidson!(&mut gpu, gh, gx0);
+    let gathered = x.place(cpu).unwrap();
+    agrees(cpu, "all-device", theta, gathered);
+    let uploads = warm_uploads(&mut || {
+        davidson!(&mut gpu, gh, gx0);
+    });
+    assert_eq!(uploads, (0, 0), "all-device warm solve");
 }
