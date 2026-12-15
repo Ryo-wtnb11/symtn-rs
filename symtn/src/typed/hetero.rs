@@ -425,12 +425,25 @@ pub(super) fn admit_tensors<R, D: CudaPayload>(
 ) -> Result<(), Error> {
     let payloads = tensors
         .iter()
-        .map(|tensor| match tensor.storage_body().data.as_ref() {
-            TypedData::Dense(mixed) => Ok(mixed),
-            TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
-        })
+        .map(|tensor| stored(tensor).map(|(mixed, _)| mixed))
         .collect::<Result<Vec<_>, Error>>()?;
     elementwise::admit_operands(engines, operation, &payloads)
+}
+
+/// A tensor's stored payload and, for a lazy adjoint, the adjoint view over
+/// it (its parent's payload).
+type Stored<'t, R, D> = (&'t Mixed<D>, Option<&'t symtn_tensors::LazyAdjointSpace<R>>);
+
+/// The `Mixed` a tensor stores (its parent's for a lazy adjoint).
+fn stored<R, D: CudaPayload>(t: &TensorMap<R, D, Mixed<D>>) -> Result<Stored<'_, R, D>, Error> {
+    let (body, lazy) = match &t.repr {
+        TypedTensorRepr::Owned(body) => (body, None),
+        TypedTensorRepr::Adjoint(view) => (&view.parent, Some(&view.adjoint)),
+    };
+    match body.data.as_ref() {
+        TypedData::Dense(mixed) => Ok((mixed, lazy)),
+        TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
+    }
 }
 
 impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
@@ -716,9 +729,7 @@ impl<D: CudaPayload, F: Fn(BlockShape) -> Device> PlaceExec<D, By<'_, F>> for Mi
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let body = tensor.storage_body();
-        let TypedData::Dense(mixed) = body.data.as_ref() else {
-            unreachable!("Mixed storage is dense only")
-        };
+        let (mixed, _) = stored(tensor)?;
         let (regions, target) = by.target(&body.space, is_adjoint(tensor))?;
         if *mixed.residency == target {
             elementwise::admit_device_parts(
@@ -756,10 +767,8 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D>, Error> {
         admit_host_engine(&mut Engines::single(engine))?;
-        map_payloads(tensor, |body| {
-            let TypedData::Dense(mixed) = body.data.as_ref() else {
-                unreachable!("Mixed storage is dense only")
-            };
+        map_payloads(tensor, |_| {
+            let (mixed, _) = stored(tensor)?;
             let regions = sector_regions(&mixed.residency.structure, mixed.residency.nout)?;
             let downloaded = mixed
                 .devices
@@ -774,7 +783,7 @@ impl<D: CudaPayload> PlaceExec<D, CpuEngine> for Mixed<D> {
                         .iter()
                         .find(|(o, _)| *o == ordinal)
                         .map(|(_, data)| data.as_slice())
-                        .expect("every resident ordinal has a part"),
+                        .ok_or_else(|| internal_layout_error("a resident ordinal has a part"))?,
                 };
                 data.extend_from_slice(&part[offset..offset + region.range().len()]);
             }
@@ -800,10 +809,8 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Mixed<D> {
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
         let mut cuda = crate::runtime::cuda_context(engine)?;
-        map_payloads(tensor, |body| {
-            let TypedData::Dense(mixed) = body.data.as_ref() else {
-                unreachable!("Mixed storage is dense only")
-            };
+        map_payloads(tensor, |_| {
+            let (mixed, _) = stored(tensor)?;
             let device_parts: Vec<_> = mixed.devices.iter().map(|storage| &storage.0).collect();
             ensure_cuda_owns(&cuda, "place", &device_parts)?;
             admit_device_bytes::<D>(&cuda, TensorStorage::len(mixed) + mixed.host.len())?;

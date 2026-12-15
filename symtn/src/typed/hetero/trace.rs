@@ -37,14 +37,6 @@ enum TraceOutput<'a, D: CudaPayload> {
     Into(DestinationPart<'a, D>),
 }
 
-/// The stored payload a trace reads: its own, or a lazy adjoint's parent's.
-fn stored<R, D: CudaPayload>(source: &TensorMap<R, D, Mixed<D>>) -> Result<&Mixed<D>, Error> {
-    match source.storage_body().data.as_ref() {
-        TypedData::Dense(mixed) => Ok(mixed),
-        TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
-    }
-}
-
 /// A restriction and its source buffer.
 type Restricted<'a, D> = (Arc<TraceSubset<f64>>, SourceBuffer<'a, D>);
 
@@ -196,7 +188,7 @@ where
         if compact.is_some() {
             return Err(internal_layout_error("Mixed tensors hold no compact data").into());
         }
-        let source = stored(source)?;
+        let source = stored(source)?.0;
         admit_operands(engines, "trace", &[source])?;
         let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
         let dst_regions = sector_regions(structure.dst_structure(), dst_nout)?;
@@ -250,7 +242,7 @@ where
         if compact.is_some() {
             return Err(internal_layout_error("Mixed tensors hold no compact data").into());
         }
-        let source = stored(source)?;
+        let source = stored(source)?.0;
         // A re-placement shares its unchanged parts with its source, so the
         // destination is written only when it alone holds every part.
         if !destination.parts_unique() {

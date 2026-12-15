@@ -45,15 +45,6 @@ use super::transform::{
 };
 use super::*;
 
-/// The stored payload a contraction operand reads: its own, or a lazy
-/// adjoint's parent's (which keeps its parent's residency).
-fn stored<R, D: CudaPayload>(t: &TensorMap<R, D, Mixed<D>>) -> Result<&Mixed<D>, Error> {
-    match t.storage_body().data.as_ref() {
-        TypedData::Dense(mixed) => Ok(mixed),
-        TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
-    }
-}
-
 /// Where a core part writes.
 #[expect(
     clippy::large_enum_variant,
@@ -562,7 +553,7 @@ where
     where
         D: RecouplingCoefficientAction<C>,
     {
-        let (lhs, rhs) = (stored(lhs)?, stored(rhs)?);
+        let (lhs, rhs) = (stored(lhs)?.0, stored(rhs)?.0);
         admit_operands(engines, "contract", &[lhs, rhs])?;
         contract_mixed(engines, replay, (lhs, rhs), None, D::one())?
             .ok_or_else(|| internal_layout_error("an owned contraction returns its result").into())
@@ -581,7 +572,7 @@ where
     where
         D: RecouplingCoefficientAction<C>,
     {
-        let (lhs, rhs) = (stored(lhs)?, stored(rhs)?);
+        let (lhs, rhs) = (stored(lhs)?.0, stored(rhs)?.0);
         // A re-placement shares its unchanged parts with its source, so the
         // destination is written only when it alone holds every part.
         if !destination.parts_unique() {

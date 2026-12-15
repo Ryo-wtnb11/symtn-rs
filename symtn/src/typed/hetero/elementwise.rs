@@ -51,16 +51,13 @@ pub(super) fn owned<'t, R, D: CudaPayload>(
     t: &'t TensorMap<R, D, Mixed<D>>,
     operation: &str,
 ) -> Result<&'t Mixed<D>, Error> {
-    match &t.repr {
-        TypedTensorRepr::Owned(body) => match body.data.as_ref() {
-            TypedData::Dense(mixed) => Ok(mixed),
-            TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
-        },
-        TypedTensorRepr::Adjoint(_) => Err(Error::UnsupportedOnDevice(format!(
+    if let TypedTensorRepr::Adjoint(_) = &t.repr {
+        return Err(Error::UnsupportedOnDevice(format!(
             "{operation} of a lazy adjoint on Mixed storage, as on CUDA storage: \
              materialize the operand first"
-        ))),
+        )));
     }
+    Ok(stored(t)?.0)
 }
 
 /// Every operand's device parts belong to their ordinal's engine, and the
@@ -692,24 +689,6 @@ where
         weighted_inner(engines, x, lhs, rhs).map(D::from_complex64)
     }
 }
-/// An elementwise operand's stored payload and, for a lazy adjoint, the
-/// adjoint view over it (its parent's payload).
-pub(super) type Stored<'t, R, D> = (&'t Mixed<D>, Option<&'t symtn_tensors::LazyAdjointSpace<R>>);
-
-/// The stored payload of an elementwise operand, owned or a lazy adjoint.
-pub(super) fn stored<R, D: CudaPayload>(
-    t: &TensorMap<R, D, Mixed<D>>,
-) -> Result<Stored<'_, R, D>, Error> {
-    let (body, lazy) = match &t.repr {
-        TypedTensorRepr::Owned(body) => (body, None),
-        TypedTensorRepr::Adjoint(view) => (&view.parent, Some(&view.adjoint)),
-    };
-    match body.data.as_ref() {
-        TypedData::Dense(mixed) => Ok((mixed, lazy)),
-        TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
-    }
-}
-
 /// An operand on a target residency over the logical layout `regions`: its
 /// stored regions (the parent's for a lazy adjoint) and its staging there,
 /// each stored block `c` read where the target's block `c` lives.
