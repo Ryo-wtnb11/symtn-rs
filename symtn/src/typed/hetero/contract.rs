@@ -41,7 +41,7 @@ use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, part_fault, poisoned, written, PartOut};
 use super::transform::{
     allocate_parts, buffers, part_devices, replay_parts, restricted_parts, restrictions,
-    source_buffer, DestinationPart, HostReplay, PartOutput, SourceBuffer,
+    source_buffer, DestinationPart, HostReplay, PartOutput, SourceBuffer, Subset,
 };
 use super::*;
 
@@ -239,11 +239,14 @@ where
         .collect()
 }
 
+/// Each device's output part, in device order.
+type PartOutputs<'a, D> = Vec<(Device, PartOutput<'a, D>)>;
+
 /// One [`CorePart`] per device, zipped in device order.
 fn core_parts<'a, D: CudaPayload, C>(
     routes: Vec<PartRoute<C>>,
     operands: Vec<Operands<'a, D>>,
-    outputs: Vec<(Device, PartOutput<'a, D>)>,
+    outputs: PartOutputs<'a, D>,
 ) -> Vec<(Device, CorePart<'a, D, C>)> {
     routes
         .into_iter()
@@ -263,53 +266,47 @@ fn core_parts<'a, D: CudaPayload, C>(
         .collect()
 }
 
-/// The caller's destination of an `_into` call and its `beta`.
-type IntoDest<'d, D> = (&'d mut Mixed<D>, D);
+/// Where each stage of a call runs and every restriction it replays, decided
+/// before any part is allocated or staged, so a refused call moves nothing.
+struct Placement<C> {
+    /// What the core stage writes: the core destination, or on a folded call
+    /// the result.
+    core: Arc<Residency>,
+    /// The owned result or the caller's destination.
+    result: Arc<Residency>,
+    /// The core stage's devices and each one's route, in device order.
+    targets: Vec<Device>,
+    routes: Vec<PartRoute<C>>,
+    /// The output stage's restrictions on a two-stage call with an output
+    /// transform.
+    output: Option<Vec<Subset<C>>>,
+    /// Whether the output transform runs in each device's core share.
+    fold: bool,
+}
 
-/// The one body of the three entries: an owned result (`into = None`,
-/// `alpha` one) or `alpha · contract + beta · destination`.
-fn contract_mixed<D, C>(
-    engines: &mut Engines<'_>,
-    replay: ContractReplay<'_, D, C>,
-    (lhs, rhs): (&Mixed<D>, &Mixed<D>),
-    into: Option<IntoDest<'_, D>>,
-    alpha: D,
-) -> Result<Option<Mixed<D>>, Error>
+/// Places the core on its sites and the result after its data, and builds
+/// every restriction: `dst` is the result's layout, `into` the caller's
+/// destination.
+fn placement<C>(
+    stages: &ContractStages<'_, C>,
+    dst: (&Arc<BlockStructure>, usize),
+    (lhs, rhs): (&Residency, &Residency),
+    into: Option<&Arc<Residency>>,
+) -> Result<Placement<C>, Error>
 where
-    D: CudaPayload + RecouplingCoefficientAction<C>,
     C: symtn_tensors::DenseBlockScalar,
 {
-    let ContractReplay {
-        lease,
-        execute,
-        execute_owned,
-        transform_owned,
-        transform_into,
-        resolution,
-        destination: dst_structure,
-        destination_nout,
-        lhs: lhs_structure,
-        rhs: rhs_structure,
-        ..
-    } = replay;
-    let dst = (dst_structure, destination_nout);
-    let stages = resolution.stages(
-        dst,
-        (lhs_structure, lhs.residency.nout),
-        (rhs_structure, rhs.residency.nout),
-    )?;
-    let (lhs_at, rhs_at) = (lhs.residency.device_list(), rhs.residency.device_list());
+    let (lhs_at, rhs_at) = (lhs.device_list(), rhs.device_list());
     let output = stages.output();
     // A core that writes the caller's destination runs where its blocks
     // live, so the destination never moves.
     let forced = into
-        .as_ref()
-        .map(|(mixed, _)| mixed.residency.device_list())
+        .map(|residency| residency.device_list())
         .filter(|_| output.is_none());
     let sites = stages.core_sites(lhs_at, rhs_at, forced)?;
     let core = output.map_or(dst, |(_, core, _)| core);
-    let core_residency = match (&into, output) {
-        (Some((mixed, _)), None) => Arc::clone(&mixed.residency),
+    let core_residency = match (into, output) {
+        (Some(residency), None) => Arc::clone(residency),
         _ => Arc::new(Residency::new(
             Arc::clone(core.0),
             core.1,
@@ -319,8 +316,8 @@ where
     };
     // The owned result: the core destination, or what the output transform
     // makes of it, following its data.
-    let result_residency = match (&into, output) {
-        (Some((mixed, _)), _) => Arc::clone(&mixed.residency),
+    let result_residency = match (into, output) {
+        (Some(residency), _) => Arc::clone(residency),
         (None, None) => Arc::clone(&core_residency),
         (None, Some((transform, _, _))) => {
             let dst_regions = sector_regions(dst.0, dst.1)?;
@@ -335,7 +332,6 @@ where
         }
     };
 
-    // Every restriction before anything is allocated or staged.
     let core_targets = part_devices(&core_residency);
     let result_targets = part_devices(&result_residency);
     let output_subsets = output
@@ -365,86 +361,162 @@ where
     });
     if fold {
         // Each result device replays its sources, core and output in one
-        // pass, its core part in the route executor's kept scratch; alpha
-        // and beta split there, as on one device.
+        // pass, its core part in the route executor's kept scratch.
         let routes = output_subsets
             .unwrap_or_default()
             .into_iter()
             .map(|(device, subset)| stages.restrict(&sites, lhs_at, rhs_at, device, Some(subset)))
             .collect::<Result<Vec<PartRoute<C>>, _>>()?;
-        let result_fresh = match &into {
-            None => allocate_parts(engines, &result_residency)?,
-            Some(_) => Vec::new(),
-        };
-        let operands = stage_operands(engines, &stages, (lhs, rhs), &result_targets, &routes)?;
-        let beta = into.as_ref().map_or_else(D::zero, |&(_, beta)| beta);
-        let owned = into.is_none();
-        let mut destination = into;
-        let outputs = match &mut destination {
-            Some((mixed, _)) => mixed.outputs_mut()?,
-            None => result_fresh,
-        };
-        let parts = core_parts(routes, operands, outputs);
-        let lease = Mutex::new(lease);
-        let call = CoreCall {
-            lease: &lease,
-            execute,
-            execute_owned,
-            core: dst.0,
-            lhs: lhs_structure,
-            rhs: rhs_structure,
-            host_zeroed: false,
-        };
-        let outputs = run_core(engines, &call, &result_residency, parts, alpha, beta)?;
-        return Ok(owned.then(|| collect(&result_residency, outputs)));
+        return Ok(Placement {
+            core: Arc::clone(&result_residency),
+            result: result_residency,
+            targets: result_targets,
+            routes,
+            output: None,
+            fold,
+        });
     }
     let routes = core_targets
         .iter()
         .map(|&device| stages.restrict(&sites, lhs_at, rhs_at, device, None))
         .collect::<Result<Vec<PartRoute<C>>, _>>()?;
+    Ok(Placement {
+        core: core_residency,
+        result: result_residency,
+        targets: core_targets,
+        routes,
+        output: output_subsets,
+        fold,
+    })
+}
 
-    // Device outputs, device first: the core's fresh parts, then an owned
-    // result's behind an output transform.
-    let core_fresh = match (&into, output) {
-        (Some(_), None) => Vec::new(),
+/// The core stage: stages each device's operands for its route, in device
+/// order, and runs it into `fresh` parts or, given `into`, that
+/// destination's parts. Returns the fresh parts.
+fn core_stage<'a, D, C>(
+    engines: &mut Engines<'_>,
+    call: &CoreCall<'_, '_, D, C>,
+    stages: &ContractStages<'_, C>,
+    operands: (&'a Mixed<D>, &'a Mixed<D>),
+    (residency, targets, routes): (&Residency, &[Device], Vec<PartRoute<C>>),
+    (fresh, into): (PartOutputs<'a, D>, Option<&'a mut Mixed<D>>),
+    (alpha, beta): (D, D),
+) -> Result<Vec<(Device, PartOut<D>)>, Error>
+where
+    D: CudaPayload + RecouplingCoefficientAction<C>,
+    C: symtn_tensors::DenseBlockScalar,
+{
+    let operands = stage_operands(engines, stages, operands, targets, &routes)?;
+    let outputs = match into {
+        Some(mixed) => mixed.outputs_mut()?,
+        None => fresh,
+    };
+    let parts = core_parts(routes, operands, outputs);
+    run_core(engines, call, residency, parts, alpha, beta)
+}
+
+/// The caller's destination of an `_into` call and its `beta`.
+type IntoDest<'d, D> = (&'d mut Mixed<D>, D);
+
+/// The one body of the three entries: an owned result (`into = None`,
+/// `alpha` one) or `alpha · contract + beta · destination`.
+fn contract_mixed<D, C>(
+    engines: &mut Engines<'_>,
+    replay: ContractReplay<'_, D, C>,
+    (lhs, rhs): (&Mixed<D>, &Mixed<D>),
+    mut into: Option<IntoDest<'_, D>>,
+    alpha: D,
+) -> Result<Option<Mixed<D>>, Error>
+where
+    D: CudaPayload + RecouplingCoefficientAction<C>,
+    C: symtn_tensors::DenseBlockScalar,
+{
+    let ContractReplay {
+        lease,
+        execute,
+        execute_owned,
+        transform_owned,
+        transform_into,
+        resolution,
+        destination: dst_structure,
+        destination_nout,
+        lhs: lhs_structure,
+        rhs: rhs_structure,
+        ..
+    } = replay;
+    let dst = (dst_structure, destination_nout);
+    let stages = resolution.stages(
+        dst,
+        (lhs_structure, lhs.residency.nout),
+        (rhs_structure, rhs.residency.nout),
+    )?;
+    let Placement {
+        core: core_residency,
+        result: result_residency,
+        targets,
+        routes,
+        output: output_subsets,
+        fold,
+    } = placement(
+        &stages,
+        dst,
+        (&lhs.residency, &rhs.residency),
+        into.as_ref().map(|(mixed, _)| &mixed.residency),
+    )?;
+    let owned = into.is_none();
+    // The output transform of a two-stage call: none on a folded call or a
+    // route without one, where the core stage writes the result.
+    let second = stages.output().filter(|_| !fold);
+
+    // Device outputs, device first: the core stage's fresh parts, then an
+    // owned result's behind a two-stage output transform.
+    let core_fresh = match &into {
+        Some(_) if second.is_none() => Vec::new(),
         _ => allocate_parts(engines, &core_residency)?,
     };
-    let result_fresh = match (&into, output) {
+    let result_fresh = match (&into, second) {
         (None, Some(_)) => allocate_parts(engines, &result_residency)?,
         _ => Vec::new(),
     };
 
-    let operands = stage_operands(engines, &stages, (lhs, rhs), &core_targets, &routes)?;
-
-    let (core_alpha, output_alpha) = match output {
+    // alpha and beta split as on one device; a folded share applies both.
+    let (core_alpha, output_alpha) = match second {
         Some((_, _, true)) => (D::one(), alpha),
         _ => (alpha, D::one()),
     };
     let into_beta = into.as_ref().map(|&(_, beta)| beta);
-    let owned = into.is_none();
-    let mut destination = into;
-    let core_outputs = match (&mut destination, output) {
-        (Some((mixed, _)), None) => mixed.outputs_mut()?,
-        _ => core_fresh,
-    };
-    let parts = core_parts(routes, operands, core_outputs);
     let lease = Mutex::new(lease);
     let call = CoreCall {
         lease: &lease,
         execute,
         execute_owned,
-        core: core.0,
+        core: second.map_or(dst.0, |(_, core, _)| core.0),
         lhs: lhs_structure,
         rhs: rhs_structure,
-        host_zeroed: output.is_some(),
+        host_zeroed: second.is_some(),
     };
-    let beta = into_beta.unwrap_or_else(D::zero);
-    let core_outputs = run_core(engines, &call, &core_residency, parts, core_alpha, beta)?;
-    let lease = lease.into_inner().map_err(poisoned)?;
+    let core_outputs = core_stage(
+        engines,
+        &call,
+        &stages,
+        (lhs, rhs),
+        (&core_residency, &targets, routes),
+        (
+            core_fresh,
+            into.as_mut()
+                .filter(|_| second.is_none())
+                .map(|(mixed, _)| &mut **mixed),
+        ),
+        (core_alpha, into_beta.unwrap_or_else(D::zero)),
+    )?;
 
-    let (Some((transform, _, _)), Some(subsets)) = (output, output_subsets) else {
+    let (Some((transform, _, _)), Some(subsets)) = (second, output_subsets) else {
         return Ok(owned.then(|| collect(&core_residency, core_outputs)));
     };
+    // A poisoned lease means a part panicked holding it, and `run_stage`
+    // resumes that panic, so only the output stage, which takes the lease
+    // back, needs to check.
+    let lease = lease.into_inner().map_err(poisoned)?;
     // The core destination as a temporary on the core sites.
     // ponytail: two-stage path only: its parts are allocated per call (one
     // zeroed allocation per core device), the same order as the staging of
@@ -461,7 +533,7 @@ where
         subsets,
         symtn_operations::TreeTransformSubset::source,
     )?;
-    let outputs = match &mut destination {
+    let outputs = match &mut into {
         Some((mixed, _)) => mixed.outputs_mut()?,
         None => result_fresh,
     };
