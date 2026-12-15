@@ -461,9 +461,10 @@ impl<'e> CudaDenseContext<'e> {
     /// symtn's own kernels, the move kernel (the tree-transform replay,
     /// [`cuda_move_launch`]), the grouped GEMM (the contraction core step,
     /// [`cuda_grouped_gemm_launch`]), the column gauge of the device
-    /// factorizations ([`cuda_column_gauge`]) and the small-block QR and
-    /// EIGH ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`]) and the
-    /// EIGH Hermitian admission ([`cuda_hermitian_regions`]), are
+    /// factorizations ([`cuda_column_gauge`]), the small-block QR and
+    /// EIGH ([`cuda_small_qr_launch`], [`cuda_small_eigh_launch`]), the
+    /// EIGH Hermitian admission ([`cuda_hermitian_regions`]) and the block
+    /// dot products of `inner`/`norm` ([`cuda_block_dots`]), are
     /// compiled with NVRTC once per
     /// process and device architecture and loaded once per engine; the
     /// warm-up does both, so the first transform, contraction or
@@ -479,6 +480,7 @@ impl<'e> CudaDenseContext<'e> {
         super::nvrtc_module::ensure_loaded::<super::small_factor::SmallQrKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::small_factor::SmallEighKernel>(self)?;
         super::nvrtc_module::ensure_loaded::<super::hermitian::HermitianKernel>(self)?;
+        super::nvrtc_module::ensure_loaded::<super::block_dot::BlockDotKernel>(self)?;
         // symtn's cuBLAS handle (library load and creation), through the
         // GEMM seam every contraction uses.
         let lhs = CudaDenseStorage::upload::<f64>(self, &[1.0_f64])?;

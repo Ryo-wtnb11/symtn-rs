@@ -217,9 +217,10 @@ where
     ///
     /// The device norm accumulates in `f64` at every payload dtype, within
     /// and across coupled sectors, like the Host norm: an `f32`/`Complex32`
-    /// payload is widened on the device by one cast (one device allocation
-    /// of twice the payload bytes and one elementwise pass), because
-    /// Tenferro offers no widening reduction. Unlike the Host
+    /// entry is widened per element inside the one block-dot launch, with no
+    /// copy of the payload. A call makes one launch and one download,
+    /// whatever the sector count; the engine keeps the block table, so only
+    /// its first call on a block structure also uploads one. Unlike the Host
     /// norm, an `f64`/`Complex64` device sum is not rescaled: it returns
     /// `inf` once the squared norm exceeds `f64::MAX` and loses accuracy
     /// below `f64::MIN_POSITIVE`.
@@ -317,8 +318,11 @@ where
     ///
     /// On CUDA storage the sum accumulates in `f64` within and across coupled
     /// sectors at every payload dtype and narrows to `D` once, as on the
-    /// Host; a single-precision call widens each distinct operand on the
-    /// device first. A lazy adjoint CUDA operand returns
+    /// Host, each entry widened inside one block-dot launch in a fixed
+    /// order, so a replay is bitwise reproducible; no operand is copied. A
+    /// call makes one launch and one download, whatever the sector count,
+    /// plus one table upload on the engine's first call with a block
+    /// structure. A lazy adjoint CUDA operand returns
     /// [`Error::UnsupportedOnDevice`].
     #[doc(alias = "dot")]
     pub fn inner(

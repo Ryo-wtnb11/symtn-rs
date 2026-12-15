@@ -661,42 +661,6 @@ pub fn cuda_copy_region_into<D: CudaScalar>(
         )
         .map_err(|err| cuda_error(OP, err))
 }
-/// Widens a single-precision device buffer to its double-precision lane,
-/// `f32 -> f64` or `Complex32 -> Complex64`, with one device cast
-/// (tenferro-gpu `TensorStructural::cast`, `cuda/structural.rs`).
-///
-/// Why: Tenferro has no reduction that accumulates wider than its
-/// operands — the GEMM, `vdot_read` and `norm_squared_read` (an elementwise
-/// product folded by the shared reduce kernel) and `reduce_sum_squares` all
-/// sum in the payload dtype — so a
-/// reduction that must accumulate as wide as the Host does widens its
-/// operands once and then runs the ordinary double-precision reduction. Exact: every `f32` is an
-/// `f64`. Costs one device allocation of `capacity * size_of::<W>()` bytes
-/// (the whole allocation is cast; [`CudaDenseStorage::len`] carries over) and
-/// one elementwise pass; no host transfer.
-pub fn cuda_widen<W: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    src: &CudaDenseStorage,
-) -> Result<CudaDenseStorage, DenseError> {
-    const OP: &str = "cuda_widen";
-    ensure_cuda_device(ctx.device, OP, &[("src", src.device)])?;
-    if !matches!(
-        (src.dtype, W::DTYPE),
-        (DenseDType::F32, DenseDType::F64) | (DenseDType::C32, DenseDType::C64)
-    ) {
-        return Err(cuda_error(
-            OP,
-            format!("{:?} does not widen to {:?}", src.dtype, W::DTYPE),
-        ));
-    }
-    let tensor = ctx
-        .backend
-        .cast(&src.tensor, W::dtype())
-        .map_err(|err| cuda_error(OP, err))?;
-    let mut wide = CudaDenseStorage::from_tensor::<W>(OP, tensor, ctx)?;
-    wide.len = src.len;
-    Ok(wide)
-}
 /// Gathers whole members of a member-major stack into a new buffer: member
 /// `j` of the result is member `selection[j]` of `src`, where member `i`
 /// occupies elements `[i * member_len, (i + 1) * member_len)`.

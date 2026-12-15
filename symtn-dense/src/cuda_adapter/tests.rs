@@ -631,6 +631,39 @@ fn admission_launches_do_not_grow() {
     assert_eq!(deltas[0], deltas[1]);
 }
 
+/// One block-dot call submits a fixed number of device launches and
+/// allocations, whatever its block count.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn block_dot_launches_do_not_grow() {
+    let mut engine = cuda_engine(0);
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    ctx.warm_up().unwrap();
+    let len = 16;
+    let mut deltas = Vec::new();
+    for count in [2, 64] {
+        let data = vec![1.0_f64; count * len];
+        let src = CudaDenseStorage::upload::<f64>(&ctx, &data).unwrap();
+        let blocks: Vec<_> = (0..count).map(|b| (b * len, 0, b * len, len)).collect();
+        let before = ctx.runtime.stats().retirement;
+        let dots = cuda_block_dots::<f64>(
+            &mut ctx,
+            &mut CudaBlockDotTables::default(),
+            &src,
+            &[&src],
+            &blocks,
+        )
+        .unwrap();
+        let after = ctx.runtime.stats().retirement;
+        assert_eq!(dots, vec![Complex64::new(len as f64, 0.0); count]);
+        deltas.push((
+            after.launches - before.launches,
+            after.allocations - before.allocations,
+        ));
+    }
+    assert_eq!(deltas[0], deltas[1]);
+}
+
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn cuda_transfer_bytes_scale_with_the_payload_dtype() {

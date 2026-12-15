@@ -77,9 +77,10 @@ therefore measures submission unless the operation itself downloads (`norm`,
 `inner`, the factorizations' spectra).
 
 The completion barrier that runs after every timed call is `norm()` on one
-fixture input. It is **not** a one-scalar operation: it submits one GEMM per
-coupled block and downloads the per-block partials. Its downloads are recorded
-in the `barrier_d2h_*` columns; its uploads and GEMMs are not recorded at all,
+fixture input. It is **not** a one-scalar operation: it launches one block-dot
+kernel and downloads the per-tile sums, and uploads a block table only on its
+first call per block structure. Its downloads are recorded in the
+`barrier_d2h_*` columns; that upload and the launch are not recorded at all,
 and none of its traffic enters the phase columns. It is used because no
 genuinely one-scalar device operation exists on the public surface, and a
 download on the same stream still orders after the work the timed call

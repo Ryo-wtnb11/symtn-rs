@@ -239,7 +239,7 @@ use symtn_dense::{
 };
 use symtn_operations::scale_value;
 #[cfg(feature = "cuda")]
-use symtn_operations::{CudaTreeTransformDestination, StorageGemm};
+use symtn_operations::CudaTreeTransformDestination;
 use symtn_tensors::{
     expand_physical_host, project_physical_host, BoundDynamicFusionMapSpace, BoundDynamicTensorRef,
     DynamicFusionMapSpace, OutputAxisOrder, OwnedCatCopy, OwnedCatSide, TreeTransformOperation,
@@ -258,8 +258,6 @@ pub use symtn_core::{CheckedGenericStructureError, CoreError, FusionAlgebraError
 /// Flat f64 CUDA storage used by explicit typed ownership transfer.
 #[cfg(feature = "cuda")]
 pub use symtn_tensors::cuda::CudaStorage;
-#[cfg(feature = "cuda")]
-use symtn_tensors::cuda::CudaStorageGemm;
 pub use symtn_tensors::CheckedGenericPlanError;
 pub use symtn_tensors::{BraidingOp, OperationError};
 
@@ -402,9 +400,9 @@ pub(crate) use cuda_factor::{
 };
 #[cfg(feature = "cuda")]
 use cuda_factor::{
-    download_cuda_reduction_partials, executed_routes, first_status, require_aligned_route,
-    small_eigh_routes, small_qr_routes, small_svd_routes, sweep_cap_error,
-    validate_cuda_svd_middle_regions, RegionError, TypedCudaQrScratch, TypedCudaSvdScratch,
+    executed_routes, first_status, require_aligned_route, small_eigh_routes, small_qr_routes,
+    small_svd_routes, sweep_cap_error, validate_cuda_svd_middle_regions, RegionError,
+    TypedCudaQrScratch, TypedCudaSvdScratch,
 };
 #[cfg(feature = "cuda")]
 use symtn_matrixalgebra::seam::{compact_factor_routes, CompactFactorPlan, CompactFactorRoute};

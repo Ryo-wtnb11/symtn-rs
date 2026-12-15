@@ -55,50 +55,9 @@ where
 {
     /// Quantum-dimension-weighted Frobenius reduction over owned CUDA storage,
     /// **conjugate-linear in `lhs`** like the Host `coupled_region_inner`,
-    /// returned in the wide `f64` lane before any narrowing to `D`.
-    ///
-    /// The conjugation is the GEMM operand flag `MatrixOp::Adjoint`: the left
-    /// row-vector view of a coupled region has extent 1 along its first axis,
-    /// so the adjoint strides `[len, 1]` address exactly the same elements as
-    /// the identity strides `[1, 1]`, and the orientation only sets
-    /// `lhs_conj`. For `D = f64` that flag is a no-op, so the reduction has
-    /// the same operands and produces the same values as the unconjugated
-    /// form it replaces.
-    ///
-    /// The device returns one scalar per coupled sector. Category weights stay
-    /// with the tensor and are applied only after releasing the Runtime lock.
-    ///
-    /// # Accumulation contract
-    ///
-    /// Like the Host `coupled_region_inner`, which widens every entry, the sum
-    /// accumulates in `f64` within *and* across coupled sectors at every
-    /// payload dtype, so an `f32`/`Complex32` result is finite wherever the
-    /// Host's is, for `norm` and `inner` alike.
-    ///
-    /// * **Within one coupled sector** the sum runs on the device inside the
-    ///   backend GEMM, in the dtype of its operands. Tenferro offers no
-    ///   widening dot or reduction: `dot_general` dispatches on the one dtype
-    ///   shared by both operands and the destination (tenferro-gpu
-    ///   `src/cuda/structural.rs` `dot_general_read_into_accum`), and
-    ///   `DotGeneralAccumulation` carries no compute type; `vdot_read` folds
-    ///   the elementwise product with the same reduce kernel, which runs in
-    ///   the payload dtype (`src/cuda/structural.rs` `reduce_axes`). A
-    ///   single-precision payload is therefore widened on the device first
-    ///   ([`CudaStorage::widened`], Tenferro's `cast`; exact, since every
-    ///   `f32` is an `f64`) and reduced in `f64`. That costs one device
-    ///   allocation of twice the payload bytes and one elementwise pass per
-    ///   *distinct* operand buffer — one for `norm` or `inner(a, a)`, two for
-    ///   `inner(a, b)` — and no host transfer. `f64`/`Complex64` payloads take
-    ///   the reduction directly and pay nothing extra.
-    /// * **Across coupled sectors** the quantum-dimension weighting and the
-    ///   final sum run on the host in `WideScalar::Wide`, the accumulator the
-    ///   Host reductions use.
-    ///
-    /// Why not TensorKit's accumulation: TensorKit 0.17.1 `dot`
-    /// (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in the payload
-    /// type, a `Float32` BLAS `sdot` per block, so it saturates exactly where
-    /// a payload-dtype device sum would. symtn's Host semantics are strictly wider,
-    /// and the device must agree with its own Host.
+    /// returned in the wide `f64` lane before any narrowing to `D`: one
+    /// [`cuda_weighted_inner`] over the packed coupled-sector regions, each
+    /// weighted by `dim(c)`. See there for the accumulation contract.
     fn weighted_inner_cuda(
         &self,
         engines: &mut Engines<'_>,
@@ -129,15 +88,6 @@ where
 /// blocks of two buffers on one engine, **conjugate-linear in `lhs`** like
 /// the Host `coupled_region_inner`, returned in the wide `f64` lane.
 ///
-/// The conjugation is the GEMM operand flag `MatrixOp::Adjoint`: the left
-/// row-vector view of a block has extent 1 along its first axis, so the
-/// adjoint strides `[len, 1]` address exactly the same elements as the
-/// identity strides `[1, 1]`, and the orientation only sets `lhs_conj`. For
-/// `D = f64` that flag is a no-op.
-///
-/// The device returns one scalar per block; the weights are applied on the
-/// Host.
-///
 /// # Accumulation contract
 ///
 /// Like the Host `coupled_region_inner`, which widens every entry, the sum
@@ -145,22 +95,15 @@ where
 /// so an `f32`/`Complex32` result is finite wherever the Host's is, for
 /// `norm` and `inner` alike.
 ///
-/// * **Within one block** the sum runs on the device inside the backend
-///   GEMM, in the dtype of its operands. Tenferro offers no widening dot or
-///   reduction: `dot_general` dispatches on the one dtype shared by both
-///   operands and the destination (tenferro-gpu `src/cuda/structural.rs`
-///   `dot_general_read_into_accum`), and `DotGeneralAccumulation` carries no
-///   compute type; `vdot_read` folds the elementwise product with the same
-///   reduce kernel, which runs in the payload dtype (`src/cuda/structural.rs`
-///   `reduce_axes`). A single-precision payload is therefore widened on the
-///   device first ([`CudaStorage::widened`], Tenferro's `cast`; exact, since
-///   every `f32` is an `f64`) and reduced in `f64`. That costs one device
-///   allocation of twice the payload bytes and one elementwise pass per
-///   *distinct* operand buffer — one for `norm` or `inner(a, a)`, two for
-///   `inner(a, b)` — and no host transfer. `f64`/`Complex64` payloads take
-///   the reduction directly and pay nothing extra.
-/// * **Across blocks** the weighting and the final sum run on the host in
-///   `WideScalar::Wide`, the accumulator the Host reductions use.
+/// * **Within one block** the sum runs on the device in one launch for all
+///   blocks ([`symtn_dense::cuda_block_dots`]): each term is the Host's
+///   `adjoint(l.widen()) * r.widen()`, widened per element (no widened copy
+///   of either operand), summed in a fixed tile order documented there. A
+///   replay is bitwise reproducible; the result is not bitwise the Host's
+///   (another grouping of the same `f64` terms).
+/// * **Across blocks** the weighting (`value * dim(c)`, as the Host) and
+///   the final sum run on the host in `Complex64`, blocks added in block
+///   order from zero.
 ///
 /// Why not TensorKit's accumulation: TensorKit 0.17.1 `dot`
 /// (`src/tensors/linalg.jl`) sums `dim(c) * dot(b1, b2)` in the payload
@@ -186,127 +129,39 @@ pub(super) type InnerBlock = (usize, usize, usize, usize, f64);
 /// buffers `rhs`: `each(index, weight * <lhs_b, rhs_b>)` in block order, in
 /// the wide `f64` lane. Summed in block order from zero, the values give
 /// [`cuda_weighted_inner`] bit for bit.
+///
+/// One [`symtn_dense::cuda_block_dots`] launch over every block and every
+/// rhs buffer (a whole payload has one, a part of a mixed-residency payload
+/// at most two: its own blocks and the staged ones) and one download,
+/// whatever the block count. The engine keeps the block list's table and
+/// tile-sum buffer, so only the first call with a block structure uploads
+/// a table (of `O(blocks)` words) and allocates.
 pub(super) fn cuda_block_inners<D: CudaPayload>(
     engine: &mut dyn Engine,
     lhs: &CudaStorage<D>,
     rhs: &[&CudaStorage<D>],
     blocks: &[InnerBlock],
-    each: impl FnMut(usize, num_complex::Complex64),
-) -> Result<(), Error> {
-    match D::DTYPE {
-        symtn_dense::DenseDType::F32 => {
-            cuda_weighted_inner_widened::<D, f64>(engine, lhs, rhs, blocks, each)
-        }
-        symtn_dense::DenseDType::C32 => {
-            cuda_weighted_inner_widened::<D, num_complex::Complex64>(engine, lhs, rhs, blocks, each)
-        }
-        _ => cuda_weighted_inner_wide(engine, lhs, rhs, blocks, each),
-    }
-}
-
-/// [`cuda_weighted_inner`] for a single-precision payload: both operands
-/// widened to the double-precision lane `E` on the device, one cast when
-/// they are the same buffer.
-///
-/// Why widen rather than rescale by `norm(Inf)`: the reference only needs
-/// *some* overflow-safe sum — LinearAlgebra's `generic_norm2` accumulates a
-/// `Float32` sum in `Float64` and rescales by `normInf` only when
-/// `length * maxabs^2` leaves the payload range — and the Host already meets
-/// it by accumulating every square in `f64`, where an `f32` payload can
-/// neither overflow nor underflow. Widening reproduces that Host arithmetic
-/// exactly in one extra device pass; a scaled norm would need a max-abs
-/// pass, a host round trip for the scale and a scaled copy before the same
-/// reduction, and would still round each square in `f32`.
-///
-/// The selected reference dispatches are narrower. Julia routes a strided
-/// `BlasFloat` array of `length >= NRM2_CUTOFF` to `BLAS.nrm2`
-/// (`LinearAlgebra/src/dense.jl:107`), a scaled sum in the payload
-/// precision. TensorKit 0.17.1 `norm` (`src/tensors/linalg.jl:277`) takes
-/// `norm(t.data)` for `UniqueFusion` and otherwise `_norm` (`:261`), which
-/// adds `dim(c) * norm(b)^2` in `float(real(scalartype))` — `Float32` for a
-/// `Float32` tensor — so it returns `Inf` once one weighted block square
-/// exceeds `f32::MAX` (the "big" SU(2) fixture of
-/// `typed_cuda_single_precision`). The Host and this device norm accumulate
-/// every square and the cross-block combine in `f64`, which is strictly
-/// wider than that dispatch. For `inner` a rescale is not even available: a
-/// cancelling sum has no scale that keeps every product in range and the
-/// result accurate.
-fn cuda_weighted_inner_widened<D: CudaPayload, E: CudaPayload>(
-    engine: &mut dyn Engine,
-    lhs: &CudaStorage<D>,
-    rhs: &[&CudaStorage<D>],
-    blocks: &[InnerBlock],
-    each: impl FnMut(usize, num_complex::Complex64),
-) -> Result<(), Error> {
-    let mut lease = crate::runtime::cuda_call(&mut *engine)?;
-    let owned: smallvec::SmallVec<[_; 3]> = std::iter::once(&lhs.0)
-        .chain(rhs.iter().map(|rhs| &rhs.0))
-        .collect();
-    ensure_cuda_owns(&lease, "inner", &owned)?;
-    let wide_lhs = lhs.widened::<E>(&mut lease)?;
-    let wide_rhs = rhs
-        .iter()
-        .map(|&rhs| {
-            Ok(if std::ptr::eq(lhs, rhs) {
-                None
-            } else {
-                Some(rhs.widened::<E>(&mut lease)?)
-            })
-        })
-        .collect::<Result<smallvec::SmallVec<[_; 2]>, Error>>()?;
-    drop(lease);
-    let wide_rhs: smallvec::SmallVec<[&CudaStorage<E>; 2]> = wide_rhs
-        .iter()
-        .map(|wide| wide.as_ref().unwrap_or(&wide_lhs))
-        .collect();
-    cuda_weighted_inner_wide(engine, &wide_lhs, &wide_rhs, blocks, each)
-}
-
-/// [`cuda_block_inners`] over operands already in the lane `E`: each
-/// block's weighted product in `E`'s wide accumulator, widened to
-/// `Complex64`.
-fn cuda_weighted_inner_wide<E: CudaPayload>(
-    engine: &mut dyn Engine,
-    lhs: &CudaStorage<E>,
-    rhs: &[&CudaStorage<E>],
-    blocks: &[InnerBlock],
     mut each: impl FnMut(usize, num_complex::Complex64),
 ) -> Result<(), Error> {
     let mut lease = crate::runtime::cuda_call(engine)?;
-    let cuda = &mut *lease;
-    let owned: smallvec::SmallVec<[_; 3]> = std::iter::once(&lhs.0)
-        .chain(rhs.iter().map(|rhs| &rhs.0))
-        .collect();
+    let (cuda, tables) = lease.split_block_dots();
+    let rhs: smallvec::SmallVec<[_; 2]> = rhs.iter().map(|rhs| &rhs.0).collect();
+    let owned: smallvec::SmallVec<[_; 3]> =
+        std::iter::once(&lhs.0).chain(rhs.iter().copied()).collect();
     ensure_cuda_owns(cuda, "inner", &owned)?;
-    let mut partials = CudaStorage::zeros(cuda, blocks.len().max(1))?;
-    {
-        let mut gemm = CudaStorageGemm::new(cuda);
-        for (index, &(lhs_offset, source, rhs_offset, len, _)) in blocks.iter().enumerate() {
-            if len == 0 {
-                continue;
-            }
-            gemm.matmul_range_with_ops_scaled_into(
-                &mut partials,
-                index,
-                lhs,
-                lhs_offset,
-                rhs[source],
-                rhs_offset,
-                1,
-                len,
-                1,
-                symtn_dense::MatrixOp::Adjoint,
-                symtn_dense::MatrixOp::Identity,
-                E::from_real(1.0),
-            )?;
-        }
+    let dots: Vec<_> = blocks
+        .iter()
+        .map(|&(lhs_offset, piece, rhs_offset, len, _)| (lhs_offset, piece, rhs_offset, len))
+        .collect();
+    let values = symtn_dense::cuda_block_dots::<D>(cuda, tables, &lhs.0, &rhs, &dots)
+        .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))?;
+    #[cfg(test)]
+    if dots.iter().any(|&(.., len)| len > 0) {
+        probe::hit(probe::Event::CudaReductionDownload);
     }
-    let values = download_cuda_reduction_partials(&partials, cuda)?;
     drop(lease);
     for (index, (&(_, _, _, _, weight), value)) in blocks.iter().zip(values).enumerate() {
-        let weighted = value.widen()
-            * <<E as symtn_tensors::WideScalar>::Wide as FactorScalar>::from_real(weight);
-        each(index, weighted.widen_complex());
+        each(index, value * weight);
     }
     Ok(())
 }

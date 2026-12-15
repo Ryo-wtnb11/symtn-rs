@@ -316,8 +316,10 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
     reset_cuda_transfer_stats();
     let inner = receiver.inner(&mut hx, &source).unwrap();
     let stats = cuda_transfer_stats();
-    // The staging, then the device part's per-block products: one
-    // download of its block partials.
+    // The staging (upload of block 0, download of block 3), then the
+    // device part's block products: one launch over its blocks, whichever
+    // buffer holds each, on the table the warm-up call left on the engine,
+    // and one download.
     assert_eq!(
         (stats.h2d_calls, stats.h2d_bytes),
         remote.0,

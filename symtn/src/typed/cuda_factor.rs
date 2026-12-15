@@ -721,18 +721,3 @@ pub(crate) fn ensure_cuda_owns(
     cuda.ensure_owns(op, operands)
         .map_err(|_| Error::PlacementMismatch)
 }
-
-pub(super) fn download_cuda_reduction_partials<D: CudaPayload>(
-    partials: &CudaStorage<D>,
-    cuda: &CudaDenseContext,
-) -> Result<Vec<D>, Error> {
-    #[cfg(test)]
-    {
-        probe::hit(probe::Event::CudaReductionDownload);
-        probe::add(probe::Event::CudaReductionDevicePartials, partials.len());
-    }
-    let values = partials.download(cuda)?;
-    #[cfg(test)]
-    probe::add(probe::Event::CudaReductionHostPartials, values.len());
-    Ok(values)
-}

@@ -39,6 +39,10 @@ mod cuda_hermitian;
 #[cfg(any(feature = "cuda", test))]
 #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
 mod cuda_memory;
+// Pure host metadata, as `cuda_hermitian`.
+#[cfg(any(feature = "cuda", test))]
+#[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+mod cuda_dot_table;
 // Layout metadata only: compiled (and tested) without the `cuda` feature so
 // CI, which merely `cargo check`s that feature, still executes these rules.
 mod cuda_move_table;
@@ -148,6 +152,15 @@ pub use cuda_adapter::{
     cuda_gather_member_elements, cuda_gather_members, cuda_hermitian_regions_batched,
 };
 #[cfg(feature = "cuda")]
+#[doc(hidden)]
+pub use cuda_adapter::{
+    cuda_block_dots, cuda_grouped_gemm_launch, cuda_move_launch, cuda_small_eigh_launch,
+    cuda_small_factor_costs, cuda_small_factor_device, cuda_small_factor_statuses,
+    cuda_small_qr_launch, cuda_small_svd_launch, CudaBlockDotTables, CudaGemmMembers,
+    CudaGemmOperands, CudaGemmTable, CudaMoveOperands, CudaMoveSecond, CudaMoveTable,
+    CudaSmallFactorTable,
+};
+#[cfg(feature = "cuda")]
 pub use cuda_adapter::{
     cuda_column_gauge, cuda_copy_spectrum_into, cuda_download_spectra, CudaSpectrum,
 };
@@ -156,17 +169,9 @@ pub use cuda_adapter::{
     cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_batched_into, cuda_gemm_region_into,
     cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_matmul_region_into,
     cuda_qr_region, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
-    cuda_region_zero, cuda_svd_region, cuda_transfer_stats, cuda_widen, merge_cuda_transfer_stats,
+    cuda_region_zero, cuda_svd_region, cuda_transfer_stats, merge_cuda_transfer_stats,
     reset_cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaRealScalar, CudaRegionBeta,
     CudaRegionCoefficient, CudaScalar, CudaScalarOperands, CudaTransferStats,
-};
-#[cfg(feature = "cuda")]
-#[doc(hidden)]
-pub use cuda_adapter::{
-    cuda_grouped_gemm_launch, cuda_move_launch, cuda_small_eigh_launch, cuda_small_factor_costs,
-    cuda_small_factor_device, cuda_small_factor_statuses, cuda_small_qr_launch,
-    cuda_small_svd_launch, CudaGemmMembers, CudaGemmOperands, CudaGemmTable, CudaMoveOperands,
-    CudaMoveSecond, CudaMoveTable, CudaSmallFactorTable,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

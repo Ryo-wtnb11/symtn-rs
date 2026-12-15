@@ -6,6 +6,7 @@ use num_complex::{Complex32, Complex64};
 mod numerics;
 
 mod batch_route_values;
+mod cuda_block_dots;
 mod cuda_copy_region_alignment;
 mod cuda_grouped_gemm;
 mod cuda_hermitian_admission;
