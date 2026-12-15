@@ -19,7 +19,7 @@ use super::*;
 use crate::contract::backend::TensorContractWorkspace;
 use crate::contract::fusion_block::BackendRank2Gemm;
 use crate::contract::resolution::ContractRoute;
-use crate::contract::{CoreSites, Layout, StorageContractResolution};
+use crate::contract::{ContractStages, CoreSites, Layout, PartRoute, StorageContractResolution};
 use crate::{tree_transform_subset, RegionDevices, TreeTransformStructure};
 use symtn_core::{CoupledSectorRegion, Device};
 use symtn_operations::{
@@ -978,4 +978,291 @@ fn copied_at_site() {
         }
     }
     assert!(checked > 0, "a copied operand region read by a GEMM");
+}
+
+/// A device whose three core buffers (destination and both operands) are
+/// each the whole payload at canonical offsets, a resident part or a staged
+/// view, replays the parent plan itself (shared, not rebuilt), with values
+/// bitwise equal to the rebuilt restriction's; every other share gets a
+/// rebuilt plan. Core (also with forced sites and a staged operand), CopyC
+/// and DynamicTree (copied sources, U(1) and SU(2)) routes, on inexact data.
+#[test]
+fn whole_device_shares_plan() {
+    let [l, r] = sector_fixture();
+    let (core, core_dst) = plan_sector_fixture(&l, &r, false);
+    let u1 = Arc::new(U1FusionRule);
+    let v = || u1_leg(false);
+    let square = space(&u1, vec![v(), v()], vec![v(), v()]);
+    let mut partial = [0; 4];
+    partial[0] = whole_device_case("U1 core", &core, layout(&core_dst), layout(&l), layout(&r));
+    let order = OutputAxisOrder::from_axes(&[1, 0, 3, 2]);
+    let copy_dst = BoundDynamicFusionMapSpace::contracted_multiplicity_free_ordered(
+        &square,
+        &square,
+        &[3, 2],
+        &[1, 0],
+        order,
+    )
+    .unwrap();
+    let copy = Context::<f64>::default()
+        .plan_contract(
+            &mut symtn_dense::CpuEngine::serial(),
+            &copy_dst,
+            FusionOperand::direct(square.space()),
+            FusionOperand::direct(square.space()),
+            &[3, 2],
+            &[1, 0],
+            &[1, 0, 3, 2],
+        )
+        .unwrap();
+    assert_eq!(kind(&copy), RouteKind::CopyC);
+    partial[1] = whole_device_case(
+        "U1 CopyC",
+        &copy,
+        layout(&copy_dst),
+        layout(&square),
+        layout(&square),
+    );
+    partial[2] = whole_tree_case("U1 tree", u1_case());
+    partial[3] = whole_tree_case("SU2 tree", su2_case());
+
+    // Forced destination sites on the Host with the rhs partly remote: every
+    // job runs on the Host and reads every rhs region, so the rhs is a
+    // staged view of the whole payload at canonical offsets, and the plan
+    // is shared.
+    let stages = core
+        .stages(layout(&core_dst), layout(&l), layout(&r))
+        .unwrap();
+    let (l_at, r_at) = ([HOST; 3], [HOST, GPU, HOST]);
+    let forced = [HOST; 4];
+    let sites = stages.core_sites(&l_at, &r_at, Some(&forced)).unwrap();
+    let part = stages.restrict(&sites, &l_at, &r_at, HOST, None).unwrap();
+    assert!(
+        matches!(part.rhs, SubsetSource::View { .. }),
+        "a partly remote rhs is staged"
+    );
+    assert!(share_case(
+        "U1 core, forced, staged rhs",
+        &stages,
+        (layout(&core_dst), layout(&l), layout(&r)),
+        (&l_at, &r_at),
+        Some(&forced),
+        HOST,
+    ));
+    // The U(1) tree fixture puts every region of all three core sides on
+    // one device at both residencies, so it has no partial share.
+    assert!(
+        partial[0] > 0 && partial[1] > 0 && partial[3] > 0,
+        "{partial:?}"
+    );
+}
+
+/// [`whole_device_case`] on a DynamicTree fixture.
+fn whole_tree_case<R>(name: &str, case: Case<R>) -> usize
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>
+        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+{
+    let dst = case.dst();
+    let resolution = Context::<f64>::default()
+        .plan_contract(
+            &mut symtn_dense::CpuEngine::serial(),
+            &dst,
+            FusionOperand::direct(case.lhs.space()),
+            FusionOperand::direct(case.rhs.space()),
+            &case.lhs_axes,
+            &case.rhs_axes,
+            &case.output_axes,
+        )
+        .unwrap();
+    assert_eq!(kind(&resolution), RouteKind::DynamicTree, "{name}");
+    whole_device_case(
+        name,
+        &resolution,
+        layout(&dst),
+        layout(&case.lhs),
+        layout(&case.rhs),
+    )
+}
+
+/// Inexact payload: no product of two entries is a small integer.
+fn inexact(len: usize, salt: usize) -> Vec<f64> {
+    data(len, salt)
+        .into_iter()
+        .map(|value| value / 3.0 + 0.1)
+        .collect()
+}
+
+/// One device's core buffers in plan order (destination, left, right): each
+/// region's start in it and its length, read off the part the way the
+/// executor fills it. A copied operand is the core-layout buffer its source
+/// transform writes on its job sites; a borrowed one is the resident part
+/// or the staged view `restrict` names.
+type Buffers = [(Vec<Option<usize>>, usize); 3];
+
+fn buffers(
+    stages: &ContractStages<'_, f64>,
+    sites: &CoreSites,
+    (lhs_at, rhs_at): (&[Device], &[Device]),
+    device: Device,
+    part: &PartRoute<f64>,
+) -> Buffers {
+    let ContractRoute::Part(route) = &part.resolution.route else {
+        unreachable!("restrict returns a part");
+    };
+    let (_, [dst, left, right]) = stages.plan_sides();
+    let (lhs, rhs) = if route.swapped {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let operand = |regions: &[CoupledSectorRegion],
+                   copied: bool,
+                   site: &[Device],
+                   stored: &[Device],
+                   read: &SubsetSource| match (copied, read) {
+        (true, _) => starts(regions, site, device),
+        (false, SubsetSource::Part) => starts(regions, stored, device),
+        (false, SubsetSource::View { regions: view, len }) => {
+            let mut starts = vec![None; regions.len()];
+            for &(region, offset) in view.iter() {
+                starts[region] = Some(offset);
+            }
+            (starts, *len)
+        }
+    };
+    let lhs = operand(
+        lhs,
+        route.lhs_source.is_some(),
+        &sites.lhs,
+        lhs_at,
+        &part.lhs,
+    );
+    let rhs = operand(
+        rhs,
+        route.rhs_source.is_some(),
+        &sites.rhs,
+        rhs_at,
+        &part.rhs,
+    );
+    let (left, right) = if route.swapped {
+        (rhs, lhs)
+    } else {
+        (lhs, rhs)
+    };
+    [starts(dst, &sites.destination, device), left, right]
+}
+
+/// The sharing rule: each buffer is the whole payload of the plan's side,
+/// every region at its canonical offset.
+fn whole(stages: &ContractStages<'_, f64>, buffers: &Buffers) -> bool {
+    let (parent, sides) = stages.plan_sides();
+    sides.iter().zip(buffers).zip(parent.member_lens()).all(
+        |((regions, (starts, len)), whole_len)| {
+            *len == whole_len
+                && regions
+                    .iter()
+                    .zip(starts)
+                    .all(|(region, &start)| start == Some(region.range().start))
+        },
+    )
+}
+
+/// `device`'s share at the given residency (and forced destination sites):
+/// whether its plan is the parent's, and, when it is, that its values equal
+/// bitwise those of a part carrying the rebuilt restriction. Returns whether
+/// the rule says the buffers are whole.
+fn share_case(
+    name: &str,
+    stages: &ContractStages<'_, f64>,
+    (dst, lhs, rhs): (Layout<'_>, Layout<'_>, Layout<'_>),
+    (lhs_at, rhs_at): (&[Device], &[Device]),
+    forced: Option<&[Device]>,
+    device: Device,
+) -> bool {
+    let sites = stages.core_sites(lhs_at, rhs_at, forced).unwrap();
+    let part = stages
+        .restrict(&sites, lhs_at, rhs_at, device, None)
+        .unwrap();
+    let buffers = buffers(stages, &sites, (lhs_at, rhs_at), device, &part);
+    let whole = whole(stages, &buffers);
+    let (parent, sides) = stages.plan_sides();
+    let ContractRoute::Part(route) = &part.resolution.route else {
+        unreachable!("restrict returns a part");
+    };
+    assert_eq!(
+        Arc::ptr_eq(&route.plan, parent),
+        whole,
+        "{name}, {device:?}: shared exactly when whole"
+    );
+    if !whole {
+        return false;
+    }
+    let [(dst_starts, dst_len), (left_starts, left_len), (right_starts, right_len)] = &buffers;
+    let rebuilt = parent
+        .restrict(
+            &sites.jobs,
+            (sides[0], dst_starts, *dst_len),
+            (sides[1], left_starts, *left_len),
+            (sides[2], right_starts, *right_len),
+        )
+        .unwrap();
+    let mut rebuilt_part = (**route).clone();
+    rebuilt_part.plan = Arc::new(rebuilt);
+    let rebuilt = StorageContractResolution::new(ContractRoute::Part(Box::new(rebuilt_part)));
+    let core = stages.output().map_or(dst, |(_, core, _)| core);
+    let (lhs_data, rhs_data) = (
+        inexact(lhs.0.required_len().unwrap(), 1),
+        inexact(rhs.0.required_len().unwrap(), 3),
+    );
+    let left = read(&part.lhs, (lhs, &lhs_data), lhs_at, device);
+    let right = read(&part.rhs, (rhs, &rhs_data), rhs_at, device);
+    let run = |resolution: &StorageContractResolution<f64>| {
+        let mut out = vec![f64::NAN; *dst_len];
+        Context::<f64>::default()
+            .execute_contract_resolution_host(
+                &mut symtn_dense::CpuEngine::serial(),
+                resolution,
+                (core.0, &mut out),
+                (lhs.0, &left),
+                (rhs.0, &right),
+                1.0,
+                ContractDestinationInit::Axpby(0.0),
+            )
+            .unwrap();
+        out.into_iter().map(f64::to_bits).collect::<Vec<_>>()
+    };
+    assert_eq!(run(&part.resolution), run(&rebuilt), "{name}: values");
+    true
+}
+
+/// [`whole_device_shares_plan`] on one planned route: all on the Host
+/// shares, then every share at the Halves and Alternate residencies
+/// follows the rule. Returns how many shares were not whole.
+fn whole_device_case(
+    name: &str,
+    resolution: &StorageContractResolution<f64>,
+    dst: Layout<'_>,
+    lhs: Layout<'_>,
+    rhs: Layout<'_>,
+) -> usize {
+    let stages = resolution.stages(dst, lhs, rhs).unwrap();
+    let layouts = (dst, lhs, rhs);
+    let (lhs_count, rhs_count) = (regions(lhs).len(), regions(rhs).len());
+    let (lhs_host, rhs_host) = (vec![HOST; lhs_count], vec![HOST; rhs_count]);
+    assert!(
+        share_case(name, &stages, layouts, (&lhs_host, &rhs_host), None, HOST),
+        "{name}: all on the Host is whole"
+    );
+    let mut partial = 0;
+    for residency in [Residency::Halves, Residency::Alternate] {
+        let (lhs_at, rhs_at) = (residency.devices(lhs_count), residency.devices(rhs_count));
+        let sites = stages.core_sites(&lhs_at, &rhs_at, None).unwrap();
+        for device in GROUPS.into_iter().filter(|d| sites.destination.contains(d)) {
+            if !share_case(name, &stages, layouts, (&lhs_at, &rhs_at), None, device) {
+                partial += 1;
+            }
+        }
+    }
+    partial
 }
