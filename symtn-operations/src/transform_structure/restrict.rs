@@ -357,28 +357,6 @@ impl<T: Copy> TreeTransformStructure<T> {
             pairs: summed.into_boxed_slice(),
         })
     }
-
-    /// The residency of this transform's result when it follows its data
-    /// ([`follow_data`] over [`Self::region_contributions`]): `dst_regions`
-    /// and `src_regions` are the bound structures' canonical coupled-sector
-    /// regions, `src_devices` the source's device per region. A caller that
-    /// keeps the table (the completed-transformer cache does) applies
-    /// [`follow_data`] to it directly. O(E log R + P log P + R · D) for `D`
-    /// devices.
-    ///
-    /// # Errors
-    ///
-    /// Those of [`Self::region_contributions`].
-    #[doc(hidden)]
-    pub fn destination_devices(
-        &self,
-        dst_regions: &[CoupledSectorRegion],
-        src_regions: &[CoupledSectorRegion],
-        src_devices: &[Device],
-    ) -> Result<Box<[Device]>, OperationError> {
-        let table = self.region_contributions(dst_regions, src_regions)?;
-        Ok(follow_data(dst_regions.len(), src_devices, table.iter()))
-    }
 }
 
 impl<T: Copy> TreeTransformStructure<T> {

@@ -20,11 +20,13 @@ use crate::contract::backend::TensorContractWorkspace;
 use crate::contract::fusion_block::BackendRank2Gemm;
 use crate::contract::resolution::ContractRoute;
 use crate::contract::{ContractStages, CoreSites, Layout, PartRoute, StorageContractResolution};
-use crate::{tree_transform_subset, RegionDevices, TreeTransformStructure};
+use crate::{
+    tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformStructure,
+};
 use symtn_core::{CoupledSectorRegion, Device};
 use symtn_operations::{
-    ContractDestinationInit, FusionBlockContractPlan, FusionBlockContractWorkspace, SubsetSource,
-    TreeTransformBackend, TreeTransformWorkspace,
+    follow_data, ContractDestinationInit, FusionBlockContractPlan, FusionBlockContractWorkspace,
+    SubsetSource, TreeTransformBackend, TreeTransformWorkspace,
 };
 
 const GROUPS: [Device; 2] = [Device::Host, Device::Cuda(0)];
@@ -218,9 +220,8 @@ fn partitioned(
         return core_out;
     };
     let dst_regions = regions(dst);
-    let dst_devices = transform
-        .destination_devices(&dst_regions, &core_regions, &sites.destination)
-        .unwrap();
+    let table = tree_transform_contributions(transform, dst.1, core.1).unwrap();
+    let dst_devices = follow_data(dst_regions.len(), &sites.destination, table.iter());
     let mut out = vec![f64::NAN; dst.0.required_len().unwrap()];
     for device in GROUPS {
         let (starts, part) = output_part(
@@ -256,10 +257,9 @@ fn folded(
     let rhs_devices = residency.1.devices(regions(rhs.0).len());
     let sites = stages.core_sites(&lhs_devices, &rhs_devices, None).unwrap();
     let (transform, core, _) = stages.output()?;
-    let (dst_regions, core_regions) = (regions(dst), regions(core));
-    let dst_devices = transform
-        .destination_devices(&dst_regions, &core_regions, &sites.destination)
-        .unwrap();
+    let dst_regions = regions(dst);
+    let table = tree_transform_contributions(transform, dst.1, core.1).unwrap();
+    let dst_devices = follow_data(dst_regions.len(), &sites.destination, table.iter());
     let subsets = GROUPS.map(|device| {
         tree_transform_subset(
             transform,
