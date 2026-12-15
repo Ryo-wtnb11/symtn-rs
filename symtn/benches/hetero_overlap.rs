@@ -12,11 +12,12 @@
 //! The fixtures are rank-2 endomorphisms `W ← W`, so a block subset is a
 //! tensor on a subset of `W`'s sectors and the part timings are exact.
 //!
-//! Protocol per row: clear the structure caches, time one cold call
-//! (`<mode>_cold`), run one warm-up, then time warm calls until `--min-reps`
-//! and either `--max-reps` or `--budget-ms` is reached. Fixture construction
-//! and placement stay outside every timed region. Engines live for the whole
-//! process, so their own scratch stays warm after the first row.
+//! Measurement protocol: `tests/support/bench_protocol.rs` (a row is one op
+//! of one fixture; its cells are the modes; each clear drops the structure
+//! caches, and the cold call is the `<mode>_cold` row). `--min-reps`,
+//! `--max-reps` and `--budget-ms` bound one round's window; `--rule-order
+//! reverse` (validation only) reverses the modes of a row. Fixture
+//! construction and placement stay outside every timed region.
 //!
 //! No public API synchronizes a CUDA engine, so each `gpu`, `gpu_part` and
 //! `mixed` call is followed inside the timed region by a completion barrier,
@@ -27,15 +28,17 @@
 //! `scripts/bench-hetero-overlap.sh`. Without the `cuda` feature only the
 //! Host rows run.
 
+#[path = "../../tests/support/bench_protocol.rs"]
+mod bench_protocol;
 #[path = "../../tests/support/su2.rs"]
 mod su2;
 use symtn_core as sector_types;
 
-use std::{
-    hint::black_box,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+#[cfg(feature = "cuda")]
+use std::hint::black_box;
+use std::{sync::Arc, time::Duration};
+
+use bench_protocol::{run_row, timed, Call, Cell, Hooks, Limits, RuleOrder, Stats, ROUNDS};
 
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
@@ -53,9 +56,8 @@ struct Config {
     /// `(blocks, degeneracy)` per structure.
     few_large: (usize, usize),
     many_small: (usize, usize),
-    min_reps: usize,
-    max_reps: usize,
-    budget: Duration,
+    limits: Limits,
+    rule_order: RuleOrder,
 }
 
 fn parse_shape(raw: &str) -> (usize, usize) {
@@ -68,9 +70,12 @@ fn parse_config() -> Config {
         threads: 1,
         few_large: (4, 512),
         many_small: (128, 32),
-        min_reps: 3,
-        max_reps: 30,
-        budget: Duration::from_millis(500),
+        limits: Limits {
+            min_reps: 3,
+            max_reps: 30,
+            budget: Duration::from_millis(500) / ROUNDS as u32,
+        },
+        rule_order: RuleOrder::Forward,
     };
     let mut args = std::env::args().skip(1).filter(|arg| arg != "--bench");
     while let Some(flag) = args.next() {
@@ -81,13 +86,21 @@ fn parse_config() -> Config {
             "--threads" => config.threads = value.parse().unwrap(),
             "--few-large" => config.few_large = parse_shape(&value),
             "--many-small" => config.many_small = parse_shape(&value),
-            "--min-reps" => config.min_reps = value.parse().unwrap(),
-            "--max-reps" => config.max_reps = value.parse().unwrap(),
-            "--budget-ms" => config.budget = Duration::from_millis(value.parse().unwrap()),
+            "--min-reps" => config.limits.min_reps = value.parse().unwrap(),
+            "--max-reps" => config.limits.max_reps = value.parse().unwrap(),
+            "--budget-ms" => config.limits.budget = Duration::from_millis(value.parse().unwrap()),
+            "--rule-order" => config.rule_order = RuleOrder::parse(&value),
             _ => panic!("unknown flag {flag}"),
         }
     }
-    assert!(config.min_reps >= 1 && config.max_reps >= config.min_reps);
+    let limits = &config.limits;
+    assert!(limits.min_reps >= 1 && limits.max_reps >= limits.min_reps);
+    let cpus = bench_protocol::affinity_cpus();
+    assert!(
+        config.threads <= cpus,
+        "--threads {} exceeds the {cpus} CPUs of the affinity mask",
+        config.threads
+    );
     config
 }
 
@@ -170,12 +183,6 @@ struct Set<H, G, M> {
     mixed: M,
 }
 
-struct Stats {
-    median_us: f64,
-    min_us: f64,
-    reps: usize,
-}
-
 #[derive(Clone, Copy)]
 struct Row {
     op: &'static str,
@@ -195,51 +202,33 @@ impl Row {
             threads,
         } = self;
         println!(
-            "{op},{sym},{structure},{dtype},{mode},{threads},{:.1},{:.1},{}",
-            stats.median_us, stats.min_us, stats.reps
+            "{op},{sym},{structure},{dtype},{mode},{threads},{:.1},{:.1},{},{:.1},{:.1}",
+            stats.median_us, stats.min_us, stats.reps, stats.round_lo_us, stats.round_hi_us
         );
     }
 
-    /// Emits the cold call and the warm statistics of `mode`; returns the
-    /// warm ones.
-    fn emit_measured(&self, mode: &str, (cold_us, warm): (f64, Stats)) -> Stats {
+    /// Emits the cold call and the warm statistics of `mode`.
+    fn emit_measured(&self, mode: &str, cell: &Cell) {
+        let cold_us = cell.cold_us[0];
         let cold = Stats {
             median_us: cold_us,
             min_us: cold_us,
             reps: 1,
+            round_lo_us: cold_us,
+            round_hi_us: cold_us,
         };
         self.emit(&format!("{mode}_cold"), &cold);
-        self.emit(mode, &warm);
-        warm
+        self.emit(mode, &cell.columns[0]);
     }
 }
 
-fn measure<T>(ctx: &mut Ctx, config: &Config, mut call: impl FnMut(&mut Ctx) -> T) -> (f64, Stats) {
-    let micros = |elapsed: Duration| elapsed.as_secs_f64() * 1e6;
-    symtn::cache::clear();
-    let start = Instant::now();
-    let output = call(ctx);
-    let cold = micros(start.elapsed());
-    drop(black_box(output));
-    drop(black_box(call(ctx)));
-    let mut samples = Vec::with_capacity(config.max_reps);
-    let window = Instant::now();
-    while samples.len() < config.min_reps
-        || (samples.len() < config.max_reps && window.elapsed() < config.budget)
-    {
-        let start = Instant::now();
-        let output = call(ctx);
-        samples.push(micros(start.elapsed()));
-        drop(black_box(output));
-    }
-    samples.sort_by(f64::total_cmp);
-    let stats = Stats {
-        median_us: samples[samples.len() / 2],
-        min_us: samples[0],
-        reps: samples.len(),
-    };
-    (cold, stats)
-}
+/// Each clear drops the structure caches (no plan cache is in play); no
+/// transfer counters.
+const HOOKS: Hooks<Ctx> = Hooks {
+    clear: |_| symtn::cache::clear(),
+    window_start: || {},
+    window_end: || [0, 0],
+};
 
 /// `$body` with `$t` the fixture of `$mode` in `$set` and `$e` its engine.
 macro_rules! on {
@@ -293,53 +282,67 @@ macro_rules! map_set {
 macro_rules! op_rows {
     ($ctx:ident, $config:ident, $row:expr, $op:literal, $set:ident, |$t:ident, $e:ident| $body:expr) => {{
         let row = Row { op: $op, ..$row };
-        let host_part = {
-            row.emit_measured(
-                "host",
-                measure($ctx, $config, |c| on!(c, $set, host, |$t, $e| $body)),
-            );
-            row.emit_measured(
-                "host_part",
-                measure($ctx, $config, |c| on!(c, $set, host_part, |$t, $e| $body)),
-            )
-        };
+        let mut cells: Vec<Call<'_, Ctx>> = vec![
+            Box::new(|c, out| out.push(timed(c, |c| on!(c, $set, host, |$t, $e| $body), |_| {}))),
+            Box::new(|c, out| {
+                out.push(timed(
+                    c,
+                    |c| on!(c, $set, host_part, |$t, $e| $body),
+                    |_| {},
+                ))
+            }),
+        ];
+        #[cfg(feature = "cuda")]
+        cells.extend([
+            Box::new(|c: &mut Ctx, out: &mut Vec<f64>| {
+                out.push(timed(
+                    c,
+                    |c| on!(c, $set, gpu, |$t, $e| $body),
+                    Ctx::barrier,
+                ))
+            }) as Call<'_, Ctx>,
+            Box::new(|c, out| {
+                out.push(timed(
+                    c,
+                    |c| on!(c, $set, gpu_part, |$t, $e| $body),
+                    Ctx::barrier,
+                ))
+            }),
+            Box::new(|c, out| {
+                out.push(timed(
+                    c,
+                    |c| on!(c, $set, mixed, |$t, $e| $body),
+                    Ctx::barrier,
+                ))
+            }),
+        ]);
+        let measured = run_row(
+            $ctx,
+            &$config.limits,
+            &HOOKS,
+            $config.rule_order,
+            &mut cells,
+        );
+        drop(cells);
+        row.emit_measured("host", &measured[0]);
+        row.emit_measured("host_part", &measured[1]);
         #[cfg(feature = "cuda")]
         {
-            row.emit_measured(
-                "gpu",
-                measure($ctx, $config, |c| {
-                    let output = on!(c, $set, gpu, |$t, $e| $body);
-                    c.barrier();
-                    output
-                }),
-            );
-            let gpu_part = row.emit_measured(
-                "gpu_part",
-                measure($ctx, $config, |c| {
-                    let output = on!(c, $set, gpu_part, |$t, $e| $body);
-                    c.barrier();
-                    output
-                }),
-            );
+            row.emit_measured("gpu", &measured[2]);
+            row.emit_measured("gpu_part", &measured[3]);
+            let (host_part, gpu_part) = (&measured[1].columns[0], &measured[3].columns[0]);
             row.emit(
                 "ideal",
                 &Stats {
                     median_us: host_part.median_us.max(gpu_part.median_us),
                     min_us: host_part.min_us.max(gpu_part.min_us),
                     reps: host_part.reps.min(gpu_part.reps),
+                    round_lo_us: host_part.round_lo_us.max(gpu_part.round_lo_us),
+                    round_hi_us: host_part.round_hi_us.max(gpu_part.round_hi_us),
                 },
             );
-            row.emit_measured(
-                "mixed",
-                measure($ctx, $config, |c| {
-                    let output = on!(c, $set, mixed, |$t, $e| $body);
-                    c.barrier();
-                    output
-                }),
-            );
+            row.emit_measured("mixed", &measured[4]);
         }
-        #[cfg(not(feature = "cuda"))]
-        let _ = host_part;
     }};
 }
 
@@ -452,6 +455,14 @@ macro_rules! make_set {
 fn main() {
     let config = &parse_config();
     let ctx = &mut Ctx::new(config.threads);
+    bench_protocol::prime(ctx.cpu());
+    #[cfg(feature = "cuda")]
+    ctx.barrier();
+    let movement = bench_protocol::movement(ctx.cpu());
+    println!(
+        "{}",
+        bench_protocol::header(config.rule_order, movement, bench_protocol::affinity_cpus())
+    );
     println!(
         "# hetero_overlap: cpu_threads={} provider=cpu-faer cuda={} build={} \
          few-large={}x{} many-small={}x{} min_reps={} max_reps={} budget_ms={}",
@@ -466,15 +477,17 @@ fn main() {
         config.few_large.1,
         config.many_small.0,
         config.many_small.1,
-        config.min_reps,
-        config.max_reps,
-        config.budget.as_millis(),
+        config.limits.min_reps,
+        config.limits.max_reps,
+        config.limits.budget.as_millis(),
     );
     println!("# split: even block index on Host, odd on CUDA ordinal 0; ideal = max(host_part, gpu_part)");
-    println!("op,sym,structure,dtype,mode,threads,median_us,min_us,reps");
+    println!("op,sym,structure,dtype,mode,threads,median_us,min_us,reps,round_lo_us,round_hi_us");
     #[cfg(feature = "cuda")]
     {
-        let (cold, warm) = measure(ctx, config, Ctx::barrier);
+        let mut cells: Vec<Call<'_, Ctx>> =
+            vec![Box::new(|c, out| out.push(timed(c, Ctx::barrier, |_| {})))];
+        let measured = run_row(ctx, &config.limits, &HOOKS, config.rule_order, &mut cells);
         Row {
             op: "barrier",
             sym: "u1",
@@ -482,7 +495,7 @@ fn main() {
             dtype: "f64",
             threads: config.threads,
         }
-        .emit_measured("gpu", (cold, warm));
+        .emit_measured("gpu", &measured[0]);
     }
     for (structure, shape) in [
         ("few-large", config.few_large),

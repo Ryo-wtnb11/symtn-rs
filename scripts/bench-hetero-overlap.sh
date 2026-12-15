@@ -4,7 +4,7 @@
 # engine pinned to <threads> workers (pass the narrowed width: cores - 1 per GPU).
 # Usage: scripts/bench-hetero-overlap.sh <gpu> <threads> <out.csv> [bench flags...]
 # Extra flags go to the bench: --few-large BxD --many-small BxD --min-reps N
-# --max-reps N --budget-ms N.
+# --max-reps N --budget-ms N (one round's window) --rule-order forward|reverse.
 set -euo pipefail
 [ $# -ge 3 ] || { echo "usage: $0 <gpu> <threads> <out.csv> [bench flags...]" >&2; exit 2; }
 gpu=$1 threads=$2 out=$3
