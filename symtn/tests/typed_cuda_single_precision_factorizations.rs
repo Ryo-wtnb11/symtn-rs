@@ -1296,8 +1296,11 @@ fn the_device_truncation_composition_matches_the_host_composition_at_every_paylo
 /// Relative and same-process: the single-precision run of a fixture is
 /// compared against the double-precision run of the *same* fixture in the same
 /// test binary, so no absolute platform constant appears. Call counts must be
-/// equal (the schedule does not depend on the payload dtype) and transferred
-/// bytes exactly halved (the element size does).
+/// equal (the schedule does not depend on the payload dtype) and payload
+/// bytes exactly halved (the element size does). The EIGH Hermiticity
+/// admission's job table and per-tile results are index and `f64` metadata
+/// whose size does not depend on the dtype; they are what remains of
+/// `2·narrow − wide`.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
@@ -1365,8 +1368,7 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
                 .unwrap(),
         );
         let after = cuda_transfer_stats();
-        // Every upload is payload-typed (the gauges upload nothing), so all
-        // H2D bytes halve with the element size.
+        // Every other upload is payload-typed (the gauges upload nothing).
         (
             after.h2d_calls - before.h2d_calls,
             after.h2d_bytes - before.h2d_bytes,
@@ -1379,7 +1381,12 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
     }
 
     let runtime = host_runtime();
-    let leg = u1_leg([2, 3, 2]);
+    let degeneracies = [2, 3, 2];
+    let leg = u1_leg(degeneracies);
+    // One admission job and one tile per coupled sector (each block below
+    // the tile size): a `5 + 3J`-word table and six `f64` per tile.
+    let sectors = degeneracies.len() as u64;
+    let (table_bytes, result_bytes) = (8 * (5 + 3 * sectors), 48 * sectors);
 
     for (narrow, wide, name) in [
         (
@@ -1401,8 +1408,16 @@ fn device_factorizations_cost_the_same_calls_and_half_the_bytes() {
              must not depend on the payload dtype"
         );
         assert!(wide.1 > 0 && wide.3 > 0, "{name}: vacuous byte counts");
-        assert_eq!(narrow.1 * 2, wide.1, "{name}: h2d bytes must be halved");
-        assert_eq!(narrow.3 * 2, wide.3, "{name}: d2h bytes must be halved");
+        assert_eq!(
+            narrow.1 * 2 - wide.1,
+            table_bytes,
+            "{name}: payload h2d bytes must be halved"
+        );
+        assert_eq!(
+            narrow.3 * 2 - wide.3,
+            result_bytes,
+            "{name}: payload d2h bytes must be halved"
+        );
     }
 }
 

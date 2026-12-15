@@ -201,13 +201,15 @@ fn half_residual_oracle(a: &[f64], n: usize, tolerance: f64) -> bool {
     0.5 * (residual_scale / input_scale) * residual_ssq.sqrt() <= tolerance * input_ssq.sqrt()
 }
 
-/// The device pipeline's three stages as host `f64` arithmetic: a
-/// NaN-propagating maximum, the power-of-two normalizers the stages
-/// choose, and the scaled sums of squares.
-fn staged_rule(a: &[f64], n: usize, tolerance: f64) -> bool {
+/// The admission kernel as host `f64` arithmetic, with tiles of three
+/// elements so small blocks span several: per tile, a NaN-propagating
+/// maximum over its elements and their transposed partners, the tile's own
+/// normalizers and its scaled sums of squares, then [`combine_tiles`] and
+/// the rule.
+fn tiled_rule(a: &[f64], n: usize, tolerance: f64) -> bool {
     let max_exp = f64::MAX_EXP;
-    let max_abs = |values: &[f64]| {
-        values.iter().fold(0.0_f64, |max, value| {
+    let max_abs = |values: &mut dyn Iterator<Item = f64>| {
+        values.fold(0.0_f64, |max, value| {
             if max.is_nan() || value.is_nan() {
                 f64::NAN
             } else {
@@ -215,35 +217,49 @@ fn staged_rule(a: &[f64], n: usize, tolerance: f64) -> bool {
             }
         })
     };
-    let normalizer = match input_stage(max_abs(a), max_exp) {
-        StageOutcome::Decided(decision) => return decision,
-        StageOutcome::Normalize(normalizer) => normalizer,
+    let normalizer = |max: f64| {
+        if max > 0.0 && max.is_finite() {
+            power_of_two_normalizer(max, max_exp)
+        } else {
+            1.0
+        }
     };
-    let scaled: Vec<f64> = a.iter().map(|value| value * normalizer).collect();
-    let input_ss: f64 = scaled.iter().map(|value| value * value).sum();
-    let residual: Vec<f64> = (0..n * n)
-        .map(|index| scaled[index] - scaled[(index % n) * n + index / n])
+    let transpose = |index: usize| (index % n) * n + index / n;
+    let tiles: Vec<TileStats> = (0..n * n)
+        .collect::<Vec<_>>()
+        .chunks(3)
+        .map(|elements| {
+            let max = max_abs(&mut elements.iter().flat_map(|&e| [a[e], a[transpose(e)]]));
+            let scale = normalizer(max);
+            let input_ss = elements.iter().map(|&e| (a[e] * scale).powi(2)).sum();
+            let residual: Vec<f64> = elements
+                .iter()
+                .map(|&e| a[e] * scale - a[transpose(e)] * scale)
+                .collect();
+            let residual_max = max_abs(&mut residual.iter().copied());
+            let residual_scale = normalizer(residual_max);
+            let residual_ss = residual
+                .iter()
+                .map(|value| (value * residual_scale).powi(2))
+                .sum();
+            TileStats {
+                max,
+                scale,
+                input_ss,
+                residual_max,
+                residual_scale,
+                residual_ss,
+            }
+        })
         .collect();
-    let residual_normalizer = match residual_stage(input_ss, max_abs(&residual), max_exp) {
-        StageOutcome::Decided(decision) => return decision,
-        StageOutcome::Normalize(normalizer) => normalizer,
-    };
-    let residual_ss: f64 = residual
-        .iter()
-        .map(|value| (value * residual_normalizer).powi(2))
-        .sum();
-    scaled_hermitian_residual_accepts(
-        input_ss,
-        residual_normalizer.recip(),
-        residual_ss,
-        tolerance,
-    )
+    combine_tiles(tiles.into_iter(), max_exp).accepts(max_exp, tolerance)
 }
 
-/// The shared stages compose to the half-residual rule at every scale
-/// and tolerance, decided against the independent oracle.
+/// Tiles combined by their normalizers decide the half-residual rule at
+/// every scale and tolerance, against the independent oracle; the graded
+/// block puts tiles `2^40` apart, its asymmetry in the smallest one.
 #[test]
-fn the_staged_rule_matches_an_independent_half_residual_oracle() {
+fn tiled_rule_matches_oracle() {
     let symmetric = |n: usize, scale: f64| -> Vec<f64> {
         (0..n * n)
             .map(|index| {
@@ -264,7 +280,23 @@ fn the_staged_rule_matches_an_independent_half_residual_oracle() {
         block[4] = bad;
         block
     };
+    let graded = |skew: f64| {
+        let n = 8;
+        let mut block: Vec<f64> = (0..n * n)
+            .map(|index| 2f64.powi(-40 * ((index % n).max(index / n) as i32 / 3)))
+            .collect();
+        block[7 * n + 6] *= 1.0 + skew;
+        block
+    };
+    // A tiny lone entry: the other tiles are all zero and report the
+    // normalizer 1, far from the region's.
+    let mut lone = vec![0.0; 9];
+    lone[0] = 2f64.powi(-600);
     let mut blocks = vec![
+        lone,
+        graded(0.0),
+        graded(1e-3),
+        graded(0.5),
         vec![0.0; 4],
         skewed(0.5),
         skewed(2.0),
@@ -292,7 +324,7 @@ fn the_staged_rule_matches_an_independent_half_residual_oracle() {
             let n = (block.len() as f64).sqrt() as usize;
             let expected = half_residual_oracle(block, n, tolerance);
             assert_eq!(
-                staged_rule(block, n, tolerance),
+                tiled_rule(block, n, tolerance),
                 expected,
                 "n {n}, tolerance {tolerance:e}, block {block:?}"
             );
@@ -300,4 +332,89 @@ fn the_staged_rule_matches_an_independent_half_residual_oracle() {
         }
     }
     assert!(decisions[0] > 0 && decisions[1] > 0, "{decisions:?}");
+}
+
+/// The table encodes one job per (member, region) with `n > 0`,
+/// member-major, member `b` shifted by `b · stride`, and the exclusive tile
+/// prefix (the 40×40 region spans two tiles).
+#[test]
+fn table_layout() {
+    let table = HermitianTable::build(&[(0, 2), (4, 0), (4, 40)], 2, 1700).unwrap();
+    #[rustfmt::skip]
+    let words = vec![
+        4, 6, 4, 12,
+        0, 2, 4, 40, 1700, 2, 1704, 40,
+        0, 1, 3, 4, 6,
+    ];
+    assert_eq!(
+        table,
+        HermitianTable {
+            words,
+            jobs: vec![(0, 1), (2, 2), (3, 1), (5, 2)],
+            tiles: 6,
+        }
+    );
+}
+
+fn tile(words: [f64; 6]) -> TileStats {
+    TileStats::from(&words)
+}
+
+/// Tiles normalized by different powers of two combine to the region's own
+/// normalizers: `S = 1/2` (the larger tile's), `r = 2`. The second tile's
+/// terms scale by `S/s = 1/8` (input) and `(S/s)(r/r_t) = 1/32` (residual).
+/// Reporting the same tile at another normalizer changes nothing.
+#[test]
+fn combine_rescales_tiles() {
+    let large = tile([3.0, 0.5, 10.0, 0.75, 2.0, 5.0]);
+    let expected = RegionStats {
+        max: 3.0,
+        input_ss: 10.0 + 7.0 / 64.0,
+        residual_max: 0.75,
+        residual_ss: 5.0 + 3.0 / 1024.0,
+    };
+    let small = tile([0.375, 4.0, 7.0, 0.125, 8.0, 3.0]);
+    assert_eq!(
+        combine_tiles([large, small].into_iter(), f64::MAX_EXP),
+        expected
+    );
+    let small_doubled = tile([0.375, 8.0, 28.0, 0.25, 4.0, 3.0]);
+    assert_eq!(
+        combine_tiles([large, small_doubled].into_iter(), f64::MAX_EXP),
+        expected
+    );
+}
+
+/// A non-finite tile maximum makes the region's maximum non-finite, which
+/// rejects.
+#[test]
+fn combine_propagates_nonfinite() {
+    let finite = tile([1.0, 1.0, 1.0, 0.0, 1.0, 0.0]);
+    for bad in [f64::NAN, f64::INFINITY] {
+        let poisoned = tile([bad, 1.0, 0.0, 0.0, 1.0, 0.0]);
+        let stats = combine_tiles([finite, poisoned].into_iter(), f64::MAX_EXP);
+        assert!(!stats.max.is_finite(), "{bad}");
+        assert!(!stats.accepts(f64::MAX_EXP, 0.5), "{bad}");
+    }
+}
+
+/// An all-zero region is admitted.
+#[test]
+fn combine_zero_region() {
+    let zero = tile([0.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
+    let stats = combine_tiles([zero, zero].into_iter(), f64::MAX_EXP);
+    assert_eq!(stats.max, 0.0);
+    assert!(stats.accepts(f64::MAX_EXP, 0.0));
+}
+
+/// A tile without residual adds nothing, even when the region's residual
+/// normalizer is far above its own (`2^1000` against 1), where the ratio
+/// alone would overflow.
+#[test]
+fn zero_residual_tile_adds_nothing() {
+    let tiny = 2f64.powi(-1000);
+    let residual = tile([1.0, 1.0, 1.0, tiny, tiny.recip(), 1.0]);
+    let hermitian = tile([1.0, 1.0, 1.0, 0.0, 1.0, 0.0]);
+    let stats = combine_tiles([residual, hermitian].into_iter(), f64::MAX_EXP);
+    assert_eq!(stats.residual_ss, 1.0);
 }

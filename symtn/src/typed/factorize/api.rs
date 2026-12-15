@@ -522,14 +522,11 @@ where
     ///
     /// - Finite-input check: one device scan of the payload and one real
     ///   scalar download, a host sync.
-    /// - Hermiticity admission (`cuda_hermitian_regions`): at most three
-    ///   downloads of gathered real scalars, one per stage that has an
-    ///   undecided sector (per-sector maxima, then sums of squares and
-    ///   residual maxima, then residual sums of squares; O(1) values per
-    ///   sector), and one rank-0 real normalizer upload per sector entering
-    ///   stage 2 (nonzero, finite input maximum) and per sector entering
-    ///   stage 3 (nonzero, finite residual maximum): at most two per
-    ///   sector.
+    /// - Hermiticity admission (`cuda_hermitian_regions`): one upload of a
+    ///   job table (`5 + 3J` `i64` words for `J` non-empty sectors), one
+    ///   launch, and one download of six `f64` per tile of 1024 elements
+    ///   (one tile per sector up to 32×32); none when every sector is
+    ///   empty.
     /// - Device to host: the `syevd` sectors' eigenvalues (`Σ_c n_c` real
     ///   values) in one download, which the non-finite check and the host
     ///   ascending order consume; and, when any sector took the small-block

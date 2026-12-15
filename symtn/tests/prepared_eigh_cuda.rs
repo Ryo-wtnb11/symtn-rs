@@ -302,15 +302,16 @@ fn submissions_and_transfers_do_not_depend_on_b() {
         let f64_bytes = std::mem::size_of::<f64>();
         let values = count * sum_n * f64_bytes;
         let indices = 2 * count * sum_n * std::mem::size_of::<i64>();
-        let normalizers = 2 * sizes.len() * count * f64_bytes;
+        // The admission's job table: `5 + 3J` words, one job per member and
+        // sector.
+        let table = (5 + 3 * sizes.len() * count) * std::mem::size_of::<i64>();
         assert!(
-            warm.h2d_bytes as usize <= values + indices + normalizers,
+            warm.h2d_bytes as usize <= values + indices + table,
             "B={count}: warm H2D {} bytes",
             warm.h2d_bytes
         );
-        // Exactly symmetric inputs are decided at stage 2 of admission:
-        // two admission downloads plus one spectra download.
-        assert_eq!(warm.d2h_calls, 3, "B={count}: downloads");
+        // One admission download plus one spectra download.
+        assert_eq!(warm.d2h_calls, 2, "B={count}: downloads");
         // One eigenvector gauge launch per sector for all members.
         assert_eq!(warm.gauge_ops, sectors, "B={count}: gauge ops");
         per_b.insert((
@@ -336,7 +337,7 @@ fn rejected(result: Result<(), BatchError>) -> Vec<(usize, MemberFault)> {
 }
 
 /// Non-Hermitian members are all named, the solver never launches, and
-/// admission downloads three times whatever `B` is.
+/// admission downloads once whatever `B` is.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn non_hermitian_members_are_named_before_any_solver_launch() {
@@ -369,10 +370,7 @@ fn non_hermitian_members_are_named_before_any_solver_launch() {
         assert_eq!(got, vec![(1, fault), (count - 1, fault)]);
         assert_eq!(counts.solver_calls, 0, "no solver launch");
         assert_eq!(counts.gemm_calls, 0, "no assembly");
-        assert_eq!(
-            counts.d2h_calls, 3,
-            "three admission downloads at B={count}"
-        );
+        assert_eq!(counts.d2h_calls, 1, "one admission download at B={count}");
     }
 }
 

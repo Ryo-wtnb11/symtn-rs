@@ -561,7 +561,10 @@ fn cuda_hermitian_region_is_scaled_and_downloads_only_scalar_metadata() {
     let downloads = crate::probe::record();
     assert!(cuda_is_hermitian_region::<f64>(&mut ctx, &storage, 0, n).unwrap());
     assert_eq!(downloads.get(crate::probe::Event::CudaFullDownloadBytes), 0);
-    assert!(downloads.get(crate::probe::Event::CudaMetadataDownloadBytes) <= 4 * 8);
+    assert!(
+        downloads.get(crate::probe::Event::CudaMetadataDownloadBytes)
+            < std::mem::size_of_val(data.as_slice())
+    );
 
     let tol = default_tolerance::<f64>();
     let near_threshold = |ctx: &CudaDenseContext, delta: f64| {
@@ -595,6 +598,37 @@ fn cuda_hermitian_region_is_scaled_and_downloads_only_scalar_metadata() {
         let nonfinite = CudaDenseStorage::upload::<f64>(&ctx, &nonfinite).unwrap();
         assert!(!cuda_is_hermitian_region::<f64>(&mut ctx, &nonfinite, 0, n).unwrap());
     }
+}
+
+/// One admission call submits a fixed number of device launches and
+/// allocations, whatever its region count.
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn admission_launches_do_not_grow() {
+    let mut engine = cuda_engine(0);
+    let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
+    ctx.warm_up().unwrap();
+    let n = 4;
+    let mut deltas = Vec::new();
+    for count in [2, 64] {
+        // Symmetric: entry (i, j) is i + j.
+        let data: Vec<f64> = (0..count * n * n)
+            .map(|index| ((index % n) + (index / n) % n) as f64)
+            .collect();
+        let src = CudaDenseStorage::upload::<f64>(&ctx, &data).unwrap();
+        let regions: Vec<_> = (0..count).map(|region| (region * n * n, n)).collect();
+        let before = ctx.runtime.stats().retirement;
+        let decisions =
+            cuda_hermitian_regions::<f64>(&mut ctx, &src, &regions, default_tolerance::<f64>())
+                .unwrap();
+        let after = ctx.runtime.stats().retirement;
+        assert_eq!(decisions, vec![true; count]);
+        deltas.push((
+            after.launches - before.launches,
+            after.allocations - before.allocations,
+        ));
+    }
+    assert_eq!(deltas[0], deltas[1]);
 }
 
 #[test]
