@@ -40,6 +40,59 @@ pub enum SubsetSource {
     },
 }
 
+impl SubsetSource {
+    /// Where a restriction reads its source `regions`, of which the
+    /// device's part holds those `held` flags: the part when it holds every
+    /// `contributing` region, else a view of exactly the contributing
+    /// regions, compacted in region order. Returns the view's per-region
+    /// starts, or `None` when the source is the part.
+    ///
+    /// # Errors
+    ///
+    /// `ElementCountOverflow` when the view's length overflows `usize`.
+    #[allow(clippy::type_complexity)]
+    pub fn for_contributing(
+        contributing: &[bool],
+        regions: &[CoupledSectorRegion],
+        held: impl IntoIterator<Item = bool>,
+    ) -> Result<(Self, Option<Vec<Option<usize>>>), OperationError> {
+        let local = contributing
+            .iter()
+            .zip(held)
+            .all(|(&contributes, held)| !contributes || held);
+        if local {
+            return Ok((Self::Part, None));
+        }
+        let mut starts = vec![None; regions.len()];
+        let mut view = Vec::new();
+        let mut len = 0usize;
+        for (region, _) in contributing.iter().enumerate().filter(|(_, &c)| c) {
+            starts[region] = Some(len);
+            view.push((region, len));
+            len = len
+                .checked_add(regions[region].range().len())
+                .ok_or(OperationError::ElementCountOverflow)?;
+        }
+        Ok((
+            Self::View {
+                regions: view.into_boxed_slice(),
+                len,
+            },
+            Some(starts),
+        ))
+    }
+
+    /// Retained bytes of the view table (none for the part).
+    pub fn charged_bytes(&self) -> usize {
+        match self {
+            Self::Part => 0,
+            Self::View { regions, .. } => regions
+                .len()
+                .saturating_mul(2 * core::mem::size_of::<usize>()),
+        }
+    }
+}
+
 /// One device's share of a compiled tree transform: the blocks whose
 /// destination lives on that device, rows of a straddling Multi block
 /// included, compiled against that device's destination part and source
@@ -91,17 +144,11 @@ impl<T> TreeTransformSubset<T> {
     /// matrices, and a shared one in full), both bound structures and the
     /// two region tables.
     pub fn charged_bytes(&self) -> usize {
-        let view = match &self.source {
-            SubsetSource::Part => 0,
-            SubsetSource::View { regions, .. } => regions
-                .len()
-                .saturating_mul(2 * core::mem::size_of::<usize>()),
-        };
         core::mem::size_of::<Self>()
             .saturating_add(self.transform.charged_payload_bytes())
             .saturating_add(self.transform.dst_structure().charged_retained_bytes())
             .saturating_add(self.transform.src_structure().charged_retained_bytes())
-            .saturating_add(view)
+            .saturating_add(self.source.charged_bytes())
             .saturating_add(
                 self.destination
                     .len()
@@ -118,6 +165,21 @@ pub(crate) fn region_of(regions: &[CoupledSectorRegion], offset: isize) -> Optio
         .partition_point(|region| region.range().start <= offset)
         .checked_sub(1)?;
     regions[index].range().contains(&offset).then_some(index)
+}
+
+/// The region of `regions` holding layout entry `entry`, or `None` for an
+/// empty entry outside every region (it writes and reads nothing).
+fn entry_region(
+    entries: &[TreeTransformLayout],
+    regions: &[CoupledSectorRegion],
+    entry: usize,
+) -> Result<Option<usize>, OperationError> {
+    let layout = &entries[entry];
+    match region_of(regions, layout.offset) {
+        Some(region) => Ok(Some(region)),
+        None if layout.element_count == 0 => Ok(None),
+        None => Err(outside_regions()),
+    }
 }
 
 fn outside_regions() -> OperationError {
@@ -296,12 +358,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         let region = |regions: &[CoupledSectorRegion], entry: usize| {
             #[cfg(any(test, feature = "testing"))]
             crate::probe::add(crate::probe::Event::LayoutEntryVisit, 1);
-            let layout = &entries[entry];
-            match region_of(regions, layout.offset) {
-                Some(region) => Ok(Some(region)),
-                None if layout.element_count == 0 => Ok(None),
-                None => Err(outside_regions()),
-            }
+            entry_region(entries, regions, entry)
         };
         let mut pairs: Vec<(u32, u32, usize)> = Vec::new();
         let mut rows: SmallVec<[usize; 4]> = SmallVec::new();
@@ -398,18 +455,8 @@ impl<T: Copy> TreeTransformStructure<T> {
         PartRegions::new(src_regions, src_starts, src_len)?;
         let core = &*self.core;
         let entries = &core.layouts.entries;
-        // A block's region, or `None` for an empty block outside every
-        // region (it writes and reads nothing).
-        let entry_region = |regions: &[CoupledSectorRegion], entry: usize| {
-            let layout = &entries[entry];
-            match region_of(regions, layout.offset) {
-                Some(region) => Ok(Some(region)),
-                None if layout.element_count == 0 => Ok(None),
-                None => Err(outside_regions()),
-            }
-        };
         let held = |entry: usize| -> Result<Option<(usize, usize)>, OperationError> {
-            Ok(entry_region(dst_regions, entry)?
+            Ok(entry_region(entries, dst_regions, entry)?
                 .and_then(|region| Some((region, dst_starts[region]?))))
         };
 
@@ -454,42 +501,21 @@ impl<T: Copy> TreeTransformStructure<T> {
                 }
             };
             for entry in sources {
-                if let Some(region) = entry_region(src_regions, entry)? {
+                if let Some(region) = entry_region(entries, src_regions, entry)? {
                     contributing[region] = true;
                 }
             }
             kept.push((index, rows));
         }
 
-        // The source buffer: the local part when it holds every
-        // contributing region, else the contributing regions compacted.
-        let local = contributing
-            .iter()
-            .zip(src_starts)
-            .all(|(&contributes, start)| !contributes || start.is_some());
-        let (source, view_starts) = if local {
-            (SubsetSource::Part, src_starts.to_vec())
-        } else {
-            let mut starts = vec![None; src_regions.len()];
-            let mut regions = Vec::new();
-            let mut len = 0usize;
-            for (region, _) in contributing.iter().enumerate().filter(|(_, &c)| c) {
-                starts[region] = Some(len);
-                regions.push((region, len));
-                len = len
-                    .checked_add(src_regions[region].range().len())
-                    .ok_or(OperationError::ElementCountOverflow)?;
-            }
-            (
-                SubsetSource::View {
-                    regions: regions.into_boxed_slice(),
-                    len,
-                },
-                starts,
-            )
-        };
+        let (source, view) = SubsetSource::for_contributing(
+            &contributing,
+            src_regions,
+            src_starts.iter().map(Option::is_some),
+        )?;
+        let view_starts = view.as_deref().unwrap_or(src_starts);
         let source_offset = |entry: usize| -> Result<isize, OperationError> {
-            match entry_region(src_regions, entry)? {
+            match entry_region(entries, src_regions, entry)? {
                 Some(region) => {
                     let start = view_starts[region].ok_or(outside_regions())?;
                     rebase(src_regions, region, start, entries[entry].offset)
@@ -644,7 +670,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         });
 
         let (dst_structure, _) = part_blocks(&self.dst_structure, dst_regions, dst_starts)?;
-        let (src_structure, _) = part_blocks(&self.src_structure, src_regions, &view_starts)?;
+        let (src_structure, _) = part_blocks(&self.src_structure, src_regions, view_starts)?;
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
             compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;

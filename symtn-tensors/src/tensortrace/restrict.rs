@@ -43,19 +43,13 @@ impl<C> TraceSubset<C> {
     /// Conservative retained-byte charge: the restricted core, both bound
     /// structures and the view table.
     pub fn charged_bytes(&self) -> usize {
-        let view = match &self.source {
-            SubsetSource::Part => 0,
-            SubsetSource::View { regions, .. } => regions
-                .len()
-                .saturating_mul(2 * core::mem::size_of::<usize>()),
-        };
         core::mem::size_of::<Self>()
             .saturating_add(
                 self.trace
                     .core
                     .charged_bytes(&self.trace.dst_structure, &self.trace.src_structure),
             )
-            .saturating_add(view)
+            .saturating_add(self.source.charged_bytes())
     }
 }
 
@@ -147,32 +141,13 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
                 contributing[region] = true;
             }
         }
-        let local = contributing
-            .iter()
-            .zip(src_starts)
-            .all(|(&contributes, start)| !contributes || start.is_some());
-        let (source, view_starts) = if local {
-            (SubsetSource::Part, src_starts.to_vec())
-        } else {
-            let mut starts = vec![None; src_regions.len()];
-            let mut regions = Vec::new();
-            let mut len = 0usize;
-            for (region, _) in contributing.iter().enumerate().filter(|(_, &c)| c) {
-                starts[region] = Some(len);
-                regions.push((region, len));
-                len = len
-                    .checked_add(src_regions[region].range().len())
-                    .ok_or(OperationError::ElementCountOverflow)?;
-            }
-            (
-                SubsetSource::View {
-                    regions: regions.into_boxed_slice(),
-                    len,
-                },
-                starts,
-            )
-        };
-        let (src_structure, src_map) = part_blocks(&self.src_structure, src_regions, &view_starts)?;
+        let (source, view) = SubsetSource::for_contributing(
+            &contributing,
+            src_regions,
+            src_starts.iter().map(Option::is_some),
+        )?;
+        let view_starts = view.as_deref().unwrap_or(src_starts);
+        let (src_structure, src_map) = part_blocks(&self.src_structure, src_regions, view_starts)?;
 
         let mut restricted = TensorTraceDescriptor {
             source_conjugate: descriptor.source_conjugate,
