@@ -11,23 +11,29 @@
 //! the route ([`symtn_tensors::ContractStages::restrict`]) through the
 //! storage's own route executor: its source transforms write the operand
 //! regions its jobs read, from the local part or a view whose remote blocks
-//! are staged in, then its GEMMs. A route with an output transform then
-//! moves the core destination, a temporary [`Mixed`] on the core sites, into
-//! the result as the tree transforms do ([`super::transform`]): an owned
-//! result follows its data, an `_into` destination keeps its residency.
+//! are staged in, then its GEMMs. An owned result behind an output
+//! transform follows its data; an `_into` destination keeps its residency.
+//! When every device's output reads only its own core part and every core
+//! part has a result part beside it, the output transform is part of each
+//! device's share: one pass writes the core into the route executor's kept
+//! scratch and the output into the result part, as on one device. Otherwise
+//! (some device's output reads another's core regions) the core destination
+//! is a temporary [`Mixed`] on the core sites, moved into the result as the
+//! tree transforms do ([`super::transform`]).
 //!
 //! alpha and beta ride the stage that writes the destination, as on one
 //! device: the core GEMMs on a route without an output transform, else the
 //! output transform (with alpha on the core, except for CopyC).
 //!
 //! Every part is admitted and every restriction built before anything is
-//! staged, so a refused call moves nothing.
+//! allocated or staged, so a refused call moves nothing.
 
 use std::sync::Mutex;
 
-use symtn_operations::follow_data;
+use symtn_operations::{follow_data, SubsetSource};
 use symtn_tensors::{
-    tree_transform_contributions, ContractDestinationInit, PartRoute, StorageContractResolution,
+    tree_transform_contributions, ContractDestinationInit, ContractStages, PartRoute,
+    StorageContractResolution,
 };
 
 use super::super::contract_ops::{ContractReplay, OwnedRouteReplay, RouteReplay};
@@ -54,11 +60,12 @@ fn stored<R, D: CudaPayload>(t: &TensorMap<R, D, Mixed<D>>) -> Result<&Mixed<D>,
     reason = "one value per part per operation, moved once into its thread"
 )]
 enum CoreOut<'a, D: CudaPayload> {
-    /// A fresh Host part of an owned result the GEMMs write (alpha is one):
-    /// the owned core entry, as on one device.
+    /// A fresh Host part of an owned result (alpha is one), written by the
+    /// owned route entry, as on one device: by the GEMMs, or on a folded
+    /// output route by the output transform out of the kept core scratch.
     HostOwned,
-    /// A fresh Host part of an output route's temporary: zeroed, then the
-    /// GEMMs write it through the initialized core entry, as the
+    /// A fresh Host part of a two-stage output route's temporary: zeroed,
+    /// then the GEMMs write it through the initialized core entry, as the
     /// single-device route writes its core scratch. Why not the owned entry
     /// for an owned call: it takes the backend's fresh-output GEMM route,
     /// which may round differently from the single-device route.
@@ -82,13 +89,16 @@ struct CoreCall<'r, 'l, D, C> {
     lease: &'r Mutex<&'l mut crate::runtime::ContextLease>,
     execute: RouteReplay<D, C>,
     execute_owned: OwnedRouteReplay<D, C>,
+    /// The structure the parts write: the core destination's, or on a
+    /// folded call the result's (each part reads its own from its route).
     core: &'r Arc<BlockStructure>,
     lhs: &'r Arc<BlockStructure>,
     rhs: &'r Arc<BlockStructure>,
 }
 
-/// Runs every core part where it lives: `alpha · core + init(dst)` into its
-/// output. Returns the fresh parts.
+/// Runs every core part where it lives: `alpha · route + init(dst)` into its
+/// output, the route being the core, or core and output stage on a folded
+/// call. Returns the fresh parts.
 fn run_core<D, C>(
     engines: &mut Engines<'_>,
     call: &CoreCall<'_, '_, D, C>,
@@ -224,6 +234,65 @@ where
     Ok(())
 }
 
+/// One device's lhs and rhs buffers.
+type Operands<'a, D> = (SourceBuffer<'a, D>, SourceBuffer<'a, D>);
+
+/// Each device's operand buffers for its route, staged in device order.
+fn stage_operands<'a, D: CudaPayload, C>(
+    engines: &mut Engines<'_>,
+    stages: &ContractStages<'_, C>,
+    (lhs, rhs): (&'a Mixed<D>, &'a Mixed<D>),
+    devices: &[Device],
+    routes: &[PartRoute<C>],
+) -> Result<Vec<Operands<'a, D>>, Error>
+where
+    C: symtn_tensors::DenseBlockScalar,
+{
+    // ponytail: each core device stages its own operand views, so a block
+    // read by jobs on two other devices is moved once per device, and a
+    // borrowed operand partly remote on a device copies its resident read
+    // regions into one view there (at most that operand's resident bytes per
+    // call). Upgrade if the mixed-contraction measurement shows it: split a
+    // device's jobs by where each reads.
+    let [lhs_regions, rhs_regions] = stages.payload_regions();
+    devices
+        .iter()
+        .zip(routes)
+        .map(|(&device, route)| {
+            Ok((
+                source_buffer(engines, lhs, lhs_regions, device, &route.lhs)?,
+                source_buffer(engines, rhs, rhs_regions, device, &route.rhs)?,
+            ))
+        })
+        .collect()
+}
+
+/// One [`CorePart`] per device, zipped in device order.
+fn core_parts<'a, D: CudaPayload, C>(
+    devices: &[Device],
+    routes: Vec<PartRoute<C>>,
+    operands: Vec<Operands<'a, D>>,
+    outputs: Vec<CoreOut<'a, D>>,
+) -> Vec<(Device, CorePart<'a, D, C>)> {
+    devices
+        .iter()
+        .zip(routes)
+        .zip(operands)
+        .zip(outputs)
+        .map(|(((&device, route), (lhs, rhs)), output)| {
+            (
+                device,
+                CorePart {
+                    resolution: route.resolution,
+                    lhs,
+                    rhs,
+                    output,
+                },
+            )
+        })
+        .collect()
+}
+
 /// The caller's destination of an `_into` call and its `beta`.
 type IntoDest<'d, D> = (&'d mut Mixed<D>, D);
 
@@ -296,24 +365,9 @@ where
         }
     };
 
-    // Device outputs, device first: the core's fresh parts, then an owned
-    // result's behind an output transform.
+    // Every restriction before anything is allocated or staged.
     let core_targets = part_devices(&core_residency);
     let result_targets = part_devices(&result_residency);
-    let core_fresh = match (&into, output) {
-        (Some(_), None) => Vec::new(),
-        _ => allocate_parts::<D>(engines, &core_residency, &core_targets)?,
-    };
-    let result_fresh = match (&into, output) {
-        (None, Some(_)) => allocate_parts::<D>(engines, &result_residency, &result_targets)?,
-        _ => Vec::new(),
-    };
-
-    // Every restriction before any staging.
-    let routes = core_targets
-        .iter()
-        .map(|&device| stages.restrict(&sites, lhs_at, rhs_at, device))
-        .collect::<Result<Vec<PartRoute<C>>, _>>()?;
     let output_subsets = output
         .map(|(transform, _, _)| {
             restrictions(
@@ -324,21 +378,78 @@ where
             )
         })
         .transpose()?;
-
-    // ponytail: each core device stages its own operand views, so a block
-    // read by jobs on two other devices is moved once per device, and a
-    // borrowed operand partly remote on a device copies its resident read
-    // regions into one view there (at most that operand's resident bytes per
-    // call). Upgrade if the mixed-contraction measurement shows it: split a
-    // device's jobs by where each reads.
-    let [lhs_regions, rhs_regions] = stages.payload_regions();
-    let mut operands = Vec::with_capacity(routes.len());
-    for (&device, route) in core_targets.iter().zip(&routes) {
-        operands.push((
-            source_buffer(engines, lhs, lhs_regions, device, &route.lhs)?,
-            source_buffer(engines, rhs, rhs_regions, device, &route.rhs)?,
-        ));
+    // The output stage folds into each device's share when no device's
+    // output reads another's core part and every core part has a result part
+    // beside it to write.
+    // ponytail: all or nothing per call; a device whose core part feeds
+    // another device keeps the whole call on the two-stage path. Upgrade if
+    // the mixed-residency rows show it: fold per device, which needs to know
+    // which devices read each core part.
+    let fold = output_subsets.as_ref().is_some_and(|subsets| {
+        subsets
+            .iter()
+            .all(|(_, subset)| matches!(subset.source(), SubsetSource::Part))
+            && core_targets
+                .iter()
+                .all(|device| result_targets.contains(device))
+    });
+    if fold {
+        // Each result device replays its sources, core and output in one
+        // pass, its core part in the route executor's kept scratch; alpha
+        // and beta split there, as on one device.
+        let routes = output_subsets
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(device, subset)| stages.restrict(&sites, lhs_at, rhs_at, device, Some(subset)))
+            .collect::<Result<Vec<PartRoute<C>>, _>>()?;
+        let result_fresh = match &into {
+            None => allocate_parts::<D>(engines, &result_residency, &result_targets)?,
+            Some(_) => Vec::new(),
+        };
+        let operands = stage_operands(engines, &stages, (lhs, rhs), &result_targets, &routes)?;
+        let beta = into.as_ref().map_or_else(D::zero, |&(_, beta)| beta);
+        let owned = into.is_none();
+        let mut destination = into;
+        let outputs: Vec<CoreOut<'_, D>> = match &mut destination {
+            Some((mixed, _)) => destination_parts(mixed)?
+                .into_iter()
+                .map(|(_, part)| CoreOut::Into(part))
+                .collect(),
+            None => result_fresh
+                .into_iter()
+                .map(|part| part.map_or(CoreOut::HostOwned, CoreOut::Cuda))
+                .collect(),
+        };
+        let parts = core_parts(&result_targets, routes, operands, outputs);
+        let lease = Mutex::new(lease);
+        let call = CoreCall {
+            lease: &lease,
+            execute,
+            execute_owned,
+            core: dst.0,
+            lhs: lhs_structure,
+            rhs: rhs_structure,
+        };
+        let outputs = run_core(engines, &call, &result_residency, parts, alpha, beta)?;
+        return Ok(owned.then(|| collect(&result_residency, outputs)));
     }
+    let routes = core_targets
+        .iter()
+        .map(|&device| stages.restrict(&sites, lhs_at, rhs_at, device, None))
+        .collect::<Result<Vec<PartRoute<C>>, _>>()?;
+
+    // Device outputs, device first: the core's fresh parts, then an owned
+    // result's behind an output transform.
+    let core_fresh = match (&into, output) {
+        (Some(_), None) => Vec::new(),
+        _ => allocate_parts::<D>(engines, &core_residency, &core_targets)?,
+    };
+    let result_fresh = match (&into, output) {
+        (None, Some(_)) => allocate_parts::<D>(engines, &result_residency, &result_targets)?,
+        _ => Vec::new(),
+    };
+
+    let operands = stage_operands(engines, &stages, (lhs, rhs), &core_targets, &routes)?;
 
     let (core_alpha, output_alpha) = match output {
         Some((_, _, true)) => (D::one(), alpha),
@@ -361,23 +472,7 @@ where
             })
             .collect(),
     };
-    let parts = core_targets
-        .iter()
-        .zip(routes)
-        .zip(operands)
-        .zip(core_outputs)
-        .map(|(((&device, route), (lhs, rhs)), output)| {
-            (
-                device,
-                CorePart {
-                    resolution: route.resolution,
-                    lhs,
-                    rhs,
-                    output,
-                },
-            )
-        })
-        .collect();
+    let parts = core_parts(&core_targets, routes, operands, core_outputs);
     let lease = Mutex::new(lease);
     let call = CoreCall {
         lease: &lease,
@@ -397,9 +492,12 @@ where
         return Ok(owned.then(|| collect(&core_residency, core_outputs)));
     };
     // The core destination as a temporary on the core sites.
-    // ponytail: its parts are allocated per call (one zeroed allocation per
-    // device per call on output routes). Upgrade if measured: lend the
-    // engines' scratch core-destination buffers to the call.
+    // ponytail: two-stage path only: its parts are allocated per call (one
+    // zeroed allocation per core device), the same order as the staging of
+    // those parts across devices that follows. Upgrade if the mixed-residency
+    // rows show it: lend the lease's `core_dst` Host scratch and the engine's
+    // device contraction scratch `dst` slot to the temporary and take them
+    // back after the output stage.
     let temporary = collect(&core_residency, core_outputs);
     let inputs = buffers(engines, transform, &temporary, subsets)?;
     let outputs: Vec<Output<'_, D>> = match &mut destination {

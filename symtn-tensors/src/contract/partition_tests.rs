@@ -3,9 +3,11 @@
 //! core site of each coupled sector ([`ContractStages::core_sites`]) and
 //! each group's share ([`ContractStages::restrict`]), replayed by the
 //! unchanged Host route executor; an output transform is then restricted
-//! to the groups and replayed. Reassembled, the result equals the
-//! unpartitioned contraction, whose values the existing suites check
-//! against dense expansion and TensorKit's `blas_contract!` steps.
+//! to the groups and replayed, or, where every group's output reads only
+//! its own core regions, folded into each group's share. Reassembled, the
+//! result equals the unpartitioned contraction, whose values the existing
+//! suites check against dense expansion and TensorKit's `blas_contract!`
+//! steps.
 //!
 //! The second group carries the label `Device::Cuda(0)` but runs on a CPU
 //! engine: every restriction is structural, so the label only names a
@@ -193,7 +195,7 @@ fn partitioned(
     let mut core_out = vec![f64::NAN; core.0.required_len().unwrap()];
     for device in GROUPS {
         let part = stages
-            .restrict(&sites, &lhs_devices, &rhs_devices, device)
+            .restrict(&sites, &lhs_devices, &rhs_devices, device, None)
             .unwrap();
         let left = read(&part.lhs, lhs, &lhs_devices, device);
         let right = read(&part.rhs, rhs, &rhs_devices, device);
@@ -231,6 +233,101 @@ fn partitioned(
         scatter(&mut out, &part, &dst_regions, &starts);
     }
     out
+}
+
+/// `alpha · resolution(lhs, rhs) + beta · start` and the owned
+/// `resolution(lhs, rhs)` with each group's output stage folded into its
+/// share: the result's regions follow the data, and each group replays its
+/// sources, core and output in one pass into its result part, through the
+/// initialized and the owned entry. `None` for a route without an output
+/// transform, or when some group's output reads another group's core
+/// regions, which `restrict` then refuses to fold.
+fn folded(
+    resolution: &StorageContractResolution<f64>,
+    (dst, start): (Layout<'_>, &[f64]),
+    lhs: (Layout<'_>, &[f64]),
+    rhs: (Layout<'_>, &[f64]),
+    residency: (Residency, Residency),
+    (alpha, beta): (f64, f64),
+) -> Option<(Vec<f64>, Vec<f64>)> {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let stages = resolution.stages(dst, lhs.0, rhs.0).unwrap();
+    let lhs_devices = residency.0.devices(regions(lhs.0).len());
+    let rhs_devices = residency.1.devices(regions(rhs.0).len());
+    let sites = stages.core_sites(&lhs_devices, &rhs_devices, None).unwrap();
+    let (transform, core, _) = stages.output()?;
+    let (dst_regions, core_regions) = (regions(dst), regions(core));
+    let dst_devices = transform
+        .destination_devices(&dst_regions, &core_regions, &sites.destination)
+        .unwrap();
+    let subsets = GROUPS.map(|device| {
+        tree_transform_subset(
+            transform,
+            RegionDevices {
+                nout: dst.1,
+                devices: &dst_devices,
+            },
+            RegionDevices {
+                nout: core.1,
+                devices: &sites.destination,
+            },
+            device,
+        )
+        .unwrap()
+    });
+    if let Some((device, view)) = GROUPS
+        .into_iter()
+        .zip(&subsets)
+        .find(|(_, subset)| !matches!(subset.source(), SubsetSource::Part))
+    {
+        let refused = stages.restrict(
+            &sites,
+            &lhs_devices,
+            &rhs_devices,
+            device,
+            Some(Arc::clone(view)),
+        );
+        assert!(matches!(
+            refused,
+            Err(crate::OperationError::InvalidArgument { .. })
+        ));
+        return None;
+    }
+    let mut out = vec![f64::NAN; dst.0.required_len().unwrap()];
+    let mut owned = out.clone();
+    for (device, subset) in GROUPS.into_iter().zip(subsets) {
+        let part = stages
+            .restrict(&sites, &lhs_devices, &rhs_devices, device, Some(subset))
+            .unwrap();
+        let left = read(&part.lhs, lhs, &lhs_devices, device);
+        let right = read(&part.rhs, rhs, &rhs_devices, device);
+        let (starts, len) = starts(&dst_regions, &dst_devices, device);
+        let mut buffer = gather(start, &dst_regions, &starts, len);
+        Context::<f64>::default()
+            .execute_contract_resolution_host(
+                engine,
+                &part.resolution,
+                (dst.0, &mut buffer),
+                (lhs.0 .0, &left),
+                (rhs.0 .0, &right),
+                alpha,
+                ContractDestinationInit::Axpby(beta),
+            )
+            .unwrap();
+        scatter(&mut out, &buffer, &dst_regions, &starts);
+        let part = Context::<f64>::default()
+            .execute_contract_resolution_host_owned(
+                engine,
+                &part.resolution,
+                dst.0,
+                (lhs.0 .0, &left),
+                (rhs.0 .0, &right),
+            )
+            .unwrap();
+        assert_eq!(part.len(), len, "{device:?}: owned part length");
+        scatter(&mut owned, &part, &dst_regions, &starts);
+    }
+    Some((out, owned))
 }
 
 const RESIDENCIES: [(Residency, Residency); 2] = [
@@ -273,14 +370,18 @@ fn direct<R>(space: &BoundDynamicFusionMapSpace<R>) -> Side<'_, R> {
 
 /// Plans `lhs·rhs` with the planner the eager entry runs, checks it takes `route`, and
 /// checks the partitioned replay at both residency patterns against the
-/// unpartitioned eager contraction. Returns the resolution.
+/// unpartitioned eager contraction, and the folded replay where it folds:
+/// into a destination against `2 · contraction + 0.5 · start`, owned
+/// against the contraction. Returns the resolution and, per
+/// residency pattern, whether its output stage folded (`None`: the route
+/// has none).
 fn check<R>(
     name: &str,
     route: RouteKind,
     (lhs, lhs_stored, lhs_lazy): Side<'_, R>,
     (rhs, rhs_stored, rhs_lazy): Side<'_, R>,
     (lhs_axes, rhs_axes, output): (&[usize], &[usize], &[usize]),
-) -> StorageContractResolution<f64>
+) -> (StorageContractResolution<f64>, [Option<bool>; 2])
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>
         + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
@@ -325,20 +426,42 @@ where
         whole.iter().any(|&value| value != 0.0),
         "{name}: empty fixture"
     );
-    for residency in RESIDENCIES {
+    let start = data(whole.len(), 5);
+    let scaled: Vec<f64> = whole
+        .iter()
+        .zip(&start)
+        .map(|(&value, &start)| 2.0 * value + 0.5 * start)
+        .collect();
+    let folds = RESIDENCIES.map(|residency| {
+        let (lhs, rhs) = (
+            (layout(lhs_stored), &lhs_data[..]),
+            (layout(rhs_stored), &rhs_data[..]),
+        );
         assert_close(
-            &partitioned(
-                &resolution,
-                layout(&dst),
-                (layout(lhs_stored), &lhs_data),
-                (layout(rhs_stored), &rhs_data),
-                residency,
-            ),
+            &partitioned(&resolution, layout(&dst), lhs, rhs, residency),
             &whole,
             &format!("{name}, {residency:?}"),
         );
-    }
-    resolution
+        let folded = folded(
+            &resolution,
+            (layout(&dst), &start),
+            lhs,
+            rhs,
+            residency,
+            (2.0, 0.5),
+        );
+        if let Some((into, owned)) = &folded {
+            assert_close(into, &scaled, &format!("{name} folded, {residency:?}"));
+            assert_close(
+                owned,
+                &whole,
+                &format!("{name} folded owned, {residency:?}"),
+            );
+        }
+        let staged = resolution.stages(layout(&dst), lhs.0, rhs.0).unwrap();
+        staged.output().map(|_| folded.is_some())
+    });
+    (resolution, folds)
 }
 
 fn assert_close(found: &[f64], want: &[f64], what: &str) {
@@ -525,7 +648,7 @@ fn partitioned_routes() {
             false,
         ),
     ] {
-        let resolution = check(
+        let (resolution, _) = check(
             name,
             RouteKind::DynamicTree,
             (&p_adjoint, &su2_square, true),
@@ -552,6 +675,11 @@ fn partitioned_routes() {
 /// source transform), partitioned, equals the unpartitioned contraction.
 #[test]
 fn fermionic_tree() {
+    twisted_tree();
+}
+
+/// The twisted fZ2 ⊠ U(1) DynamicTree fixture through [`check`].
+fn twisted_tree() -> [Option<bool>; 2] {
     let twisted = fermionic_cases().into_iter().find_map(|(name, case)| {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let resolution = Context::<f64>::default()
@@ -580,7 +708,30 @@ fn fermionic_tree() {
         direct(&case.lhs),
         direct(&case.rhs),
         axes,
+    )
+    .1
+}
+
+/// The output stage folds into each group's share exactly when every
+/// group's output reads only its own core regions: a CopyC permute keeps
+/// each coupled sector in place, so it folds at both residencies; the
+/// twisted fZ2 ⊠ U(1) DynamicTree output moves legs across the split, so
+/// some group's output reads the other's core regions and the call keeps
+/// two stages. Both equal the unpartitioned contraction ([`check`]).
+#[test]
+fn fold_condition() {
+    let u1 = Arc::new(U1FusionRule);
+    let v = || u1_leg(false);
+    let square = space(&u1, vec![v(), v()], vec![v(), v()]);
+    let (_, folds) = check(
+        "U1 C1p",
+        RouteKind::CopyC,
+        direct(&square),
+        direct(&square),
+        (&[3, 2], &[1, 0], &[1, 0, 3, 2]),
     );
+    assert_eq!(folds, [Some(true); 2]);
+    assert_eq!(twisted_tree(), [Some(false); 2]);
 }
 
 /// A Core route whose jobs carry a fermionic twist as a non-unit
@@ -601,7 +752,7 @@ fn twisted_core() {
     );
     let lhs = space(&rule, vec![v(), v()], vec![v_dual(), v_dual()]);
     let rhs = space(&rule, vec![v_dual(), v_dual()], vec![v(), v()]);
-    let resolution = check(
+    let (resolution, _) = check(
         "fZ2xU1 twisted core",
         RouteKind::Core,
         (&lhs, &lhs, false),
@@ -739,7 +890,7 @@ fn job_regions_once() {
         symtn_operations::take_region_lookups();
         let sites = stages.core_sites(&l_at, &r_at, None).unwrap();
         for device in GROUPS.into_iter().filter(|d| sites.destination.contains(d)) {
-            stages.restrict(&sites, &l_at, &r_at, device).unwrap();
+            stages.restrict(&sites, &l_at, &r_at, device, None).unwrap();
         }
         assert_eq!(symtn_operations::take_region_lookups(), 3 * 3, "{l_at:?}");
     }
@@ -759,7 +910,7 @@ fn borrowed_stages_min() {
     let sites = stages.core_sites(&l_at, &r_at, None).unwrap();
     let mut staged = 0;
     for device in GROUPS {
-        let part = stages.restrict(&sites, &l_at, &r_at, device).unwrap();
+        let part = stages.restrict(&sites, &l_at, &r_at, device, None).unwrap();
         for (source, stored, at) in [(&part.lhs, &l, &l_at), (&part.rhs, &r, &r_at)] {
             if let SubsetSource::View { regions: view, .. } = source {
                 let regions = regions(layout(stored));

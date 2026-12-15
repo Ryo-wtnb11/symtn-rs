@@ -81,7 +81,8 @@ pub(crate) enum ContractRoute<C> {
     CopyC(CopyCRoute<C>),
     /// One device's share of a planned route
     /// ([`ContractStages::restrict`](super::ContractStages::restrict)): its
-    /// restricted source transforms and core, and no output stage.
+    /// restricted source transforms and core, and its output stage when that
+    /// reads only this device's core part.
     Part(Box<RoutePart<C>>),
 }
 
@@ -99,6 +100,23 @@ pub(crate) struct RoutePart<C> {
     /// `None`: the core reads the operand buffer in place.
     pub(crate) lhs_source: Option<PartSource<C>>,
     pub(crate) rhs_source: Option<PartSource<C>>,
+    /// `None`: the core writes the caller's buffer.
+    pub(crate) output: Option<PartOutput<C>>,
+}
+
+/// The output transform of a device part, restricted to read only that
+/// device's core part ([`SubsetSource::Part`](symtn_operations::SubsetSource::Part)),
+/// which the core writes into the executor's kept scratch.
+#[derive(Clone, Debug)]
+pub(crate) struct PartOutput<C> {
+    pub(crate) subset: Arc<TreeTransformSubset<C>>,
+    /// The structure the parent core writes, which the restricted core plan
+    /// is bound to; the subset's source is the part of it on this device.
+    pub(crate) core: Arc<BlockStructure>,
+    /// The destination's codomain rank.
+    pub(crate) nout: usize,
+    /// Alpha rides the output transform (CopyC), else the core GEMMs.
+    pub(crate) alpha: bool,
 }
 
 /// A copied operand's source transform restricted to one device, and the
@@ -243,7 +261,10 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
     pub(crate) fn direct_destination_inactive_blocks(&self) -> Option<usize> {
         match &self.route {
             ContractRoute::Core { plan, .. } => Some(plan.inactive_destination_regions().len()),
-            ContractRoute::Part(part) => Some(part.plan.inactive_destination_regions().len()),
+            ContractRoute::Part(part) => part
+                .output
+                .is_none()
+                .then(|| part.plan.inactive_destination_regions().len()),
             ContractRoute::DynamicTree(artifact) => artifact.direct_destination_inactive_blocks(),
             ContractRoute::CopyC(_) => None,
         }

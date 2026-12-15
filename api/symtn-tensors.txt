@@ -146,7 +146,7 @@ pub fn symtn_tensors::ContractStages<'_, C>::core_regions(&self) -> &alloc::sync
 pub fn symtn_tensors::ContractStages<'_, C>::core_sites(&self, &[symtn_core::storage::Device], &[symtn_core::storage::Device], core::option::Option<&[symtn_core::storage::Device]>) -> core::result::Result<symtn_tensors::CoreSites, symtn_operations::error::OperationError>
 pub fn symtn_tensors::ContractStages<'_, C>::output(&self) -> core::option::Option<(&symtn_operations::transform_structure::TreeTransformStructure<C>, symtn_tensors::Layout<'_>, bool)>
 pub fn symtn_tensors::ContractStages<'_, C>::payload_regions(&self) -> [&alloc::sync::Arc<[symtn_core::block_structure::content::CoupledSectorRegion]>; 2]
-pub fn symtn_tensors::ContractStages<'_, C>::restrict(&self, &symtn_tensors::CoreSites, &[symtn_core::storage::Device], &[symtn_core::storage::Device], symtn_core::storage::Device) -> core::result::Result<symtn_tensors::PartRoute<C>, symtn_operations::error::OperationError>
+pub fn symtn_tensors::ContractStages<'_, C>::restrict(&self, &symtn_tensors::CoreSites, &[symtn_core::storage::Device], &[symtn_core::storage::Device], symtn_core::storage::Device, core::option::Option<alloc::sync::Arc<symtn_operations::transform_structure::restrict::TreeTransformSubset<C>>>) -> core::result::Result<symtn_tensors::PartRoute<C>, symtn_operations::error::OperationError>
 pub struct symtn_tensors::CopyCRoute<C>
 impl<C> symtn_tensors::CopyCRoute<C>
 pub fn symtn_tensors::CopyCRoute<C>::temporary_len(&self) -> usize
