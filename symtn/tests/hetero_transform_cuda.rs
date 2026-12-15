@@ -8,64 +8,21 @@
 
 #![cfg(feature = "cuda")]
 
-use std::sync::Arc;
+use symtn::sector::U1FusionRule;
+use symtn::typed::{BlockShape, CpuEngine, Dest, GradedSpace, Runtime, TensorMap};
 
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{BlockShape, CpuEngine, Dest, GradedSpace, HeteroEngine, Runtime, TensorMap};
-
-use crate::common::cuda_engine;
-
-const H: Device = Device::Host;
-const G: Device = Device::Cuda(0);
-const F64: u64 = std::mem::size_of::<f64>() as u64;
+use crate::fixtures::{alternating, assert_tensors_close, block_bytes, hetero, moved, G, H};
+use crate::legs::u1_leg;
 
 fn leg() -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 2),
-        ],
-    )
-    .unwrap()
+    u1_leg(&[(-1, 2), (0, 3), (1, 2)])
 }
 
 /// U(1) `V ← V`. Blocks run in sector-id order, which is zigzag (0, -1,
-/// 1): sectors 0, -1 and 1, of 9, 4 and 4 elements.
+/// 1): sectors 0, -1 and 1, of 9, 4 and 4 elements; [`alternating`] puts
+/// them on `[H, G, H]`.
 fn matrix(cpu: &mut CpuEngine) -> TensorMap<U1FusionRule, f64> {
     TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg()], [&leg()], 5).unwrap()
-}
-
-/// Blocks on `[H, G, H]`: sector -1 on the device.
-fn alternating(block: BlockShape) -> Device {
-    if block.index % 2 == 1 {
-        G
-    } else {
-        H
-    }
-}
-
-/// `(H2D, D2H)` bytes of `run`.
-fn moved(run: impl FnOnce()) -> (u64, u64) {
-    reset_cuda_transfer_stats();
-    run();
-    let stats = cuda_transfer_stats();
-    (stats.h2d_bytes, stats.d2h_bytes)
-}
-
-fn assert_close(actual: &TensorMap<U1FusionRule, f64>, expected: &TensorMap<U1FusionRule, f64>) {
-    let cpu = &mut CpuEngine::serial();
-    let error = actual
-        .axpby(cpu, 1.0, expected, -1.0)
-        .unwrap()
-        .norm(cpu, 2.0)
-        .unwrap();
-    assert!(
-        error <= 1e-12 * expected.norm(cpu, 2.0).unwrap().max(1.0),
-        "{error}"
-    );
 }
 
 /// The transpose of `V ← V` maps the block of sector `c` to the block of
@@ -78,7 +35,7 @@ fn assert_close(actual: &TensorMap<U1FusionRule, f64>, expected: &TensorMap<U1Fu
 #[ignore = "needs CUDA"]
 fn owned_permute_follows_its_data() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut hx = hetero();
     let tensor = matrix(cpu);
     let expected = tensor.permute(cpu, &[1], &[0]).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
@@ -92,7 +49,7 @@ fn owned_permute_follows_its_data() {
     assert!(cold > 0);
     let result = result.unwrap();
     assert_eq!(result.residency().devices().collect::<Vec<_>>(), [H, H, G]);
-    assert_close(&result.place(cpu).unwrap(), &expected);
+    assert_tensors_close!(cpu, result.place(cpu).unwrap(), &expected);
 }
 
 /// `permute_into` a destination on `[G, H, H]` keeps that residency.
@@ -104,9 +61,9 @@ fn owned_permute_follows_its_data() {
 /// moves exactly those bytes.
 #[test]
 #[ignore = "needs CUDA"]
-fn permute_into_keeps_the_destination_residency() {
+fn permute_into_keeps_residency() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut hx = hetero();
     let tensor = matrix(cpu);
     let start = tensor
         .permute(cpu, &[1], &[0])
@@ -139,39 +96,43 @@ fn permute_into_keeps_the_destination_residency() {
             )
             .unwrap();
     });
-    assert_eq!(warm, (9 * F64, 4 * F64));
+    let bytes = block_bytes(&tensor);
+    assert_eq!(warm, (bytes[0], bytes[1]));
     assert_eq!(
         destination.residency().devices().collect::<Vec<_>>(),
         [G, H, H]
     );
-    assert_close(&destination.place(cpu).unwrap(), &expected);
+    assert_tensors_close!(cpu, destination.place(cpu).unwrap(), &expected);
 }
 
 /// A transform with recoupling (a rank-(2, 2) repartition and a braid), a
 /// lazy-adjoint source, on split payloads: the values equal the Host's.
 #[test]
 #[ignore = "needs CUDA"]
-fn split_transforms_equal_the_host() {
+fn split_transforms() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
         TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 7).unwrap();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
-    assert_close(
-        &mixed.repartition(&mut hx, 1).unwrap().place(cpu).unwrap(),
+    assert_tensors_close!(
+        cpu,
+        mixed.repartition(&mut hx, 1).unwrap().place(cpu).unwrap(),
         &tensor.repartition(cpu, 1).unwrap(),
     );
-    assert_close(
-        &mixed
+    assert_tensors_close!(
+        cpu,
+        mixed
             .braid(&mut hx, &[1, 0], &[3, 2], &[0, 1, 2, 3])
             .unwrap()
             .place(cpu)
             .unwrap(),
         &tensor.braid(cpu, &[1, 0], &[3, 2], &[0, 1, 2, 3]).unwrap(),
     );
-    assert_close(
-        &mixed
+    assert_tensors_close!(
+        cpu,
+        mixed
             .adjoint(&mut hx)
             .unwrap()
             .permute(&mut hx, &[2, 0], &[1, 3])
@@ -184,8 +145,9 @@ fn split_transforms_equal_the_host() {
             .permute(cpu, &[2, 0], &[1, 3])
             .unwrap(),
     );
-    assert_close(
-        &mixed
+    assert_tensors_close!(
+        cpu,
+        mixed
             .trace_pairs(&mut hx, &[(0, 2)])
             .unwrap()
             .place(cpu)
@@ -200,9 +162,9 @@ fn split_transforms_equal_the_host() {
 /// downloads nothing.
 #[test]
 #[ignore = "needs CUDA"]
-fn trace_into_a_device_destination_stages_the_source() {
+fn trace_into_device() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
         TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 3).unwrap();
@@ -217,7 +179,7 @@ fn trace_into_a_device_destination_stages_the_source() {
         .trace_pairs_into(&mut hx, &[(0, 2)], Dest::scaled(&mut destination, 2.0, 0.5))
         .unwrap();
     let mut destination = start.place(&mut hx.by(|_| G)).unwrap();
-    let source_bytes = tensor.dense_data().unwrap().len() as u64 * F64;
+    let source_bytes = block_bytes(&tensor).iter().sum::<u64>();
     let warm = moved(|| {
         mixed
             .trace_pairs_into(&mut hx, &[(0, 2)], Dest::scaled(&mut destination, 2.0, 0.5))
@@ -225,16 +187,16 @@ fn trace_into_a_device_destination_stages_the_source() {
     });
     assert_eq!(warm, (source_bytes, 0));
     assert!(destination.residency().devices().all(|d| d == G));
-    assert_close(&destination.place(cpu).unwrap(), &expected);
+    assert_tensors_close!(cpu, destination.place(cpu).unwrap(), &expected);
 }
 
 /// A Mixed transform between warm all-device transforms evicts nothing:
 /// the all-device call after it still uploads nothing.
 #[test]
 #[ignore = "needs CUDA"]
-fn an_interleaved_mixed_call_keeps_the_device_entry() {
+fn device_entry_survives_mixed_call() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut hx = hetero();
     let v = leg();
     let tensor: TensorMap<U1FusionRule, f64> =
         TensorMap::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v, &v], 11).unwrap();
@@ -253,10 +215,10 @@ fn an_interleaved_mixed_call_keeps_the_device_entry() {
 /// A source part another engine owns is refused before anything moves.
 #[test]
 #[ignore = "needs CUDA"]
-fn a_foreign_part_is_refused_before_any_transfer() {
+fn foreign_part_refused() {
     let cpu = &mut CpuEngine::serial();
-    let mut owner = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
-    let mut other = HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap();
+    let mut owner = hetero();
+    let mut other = hetero();
     let mixed = matrix(cpu).place(&mut owner.by(alternating)).unwrap();
     let mut result = None;
     let moved = moved(|| result = Some(mixed.permute(&mut other, &[1], &[0])));

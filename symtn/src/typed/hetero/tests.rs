@@ -32,7 +32,7 @@ fn bits(engine: &mut CpuEngine, tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u6
 }
 
 #[test]
-fn a_host_round_trip_through_mixed_is_bitwise_exact() {
+fn host_round_trip_exact() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
@@ -49,7 +49,7 @@ fn a_host_round_trip_through_mixed_is_bitwise_exact() {
 }
 
 #[test]
-fn a_rule_naming_an_ordinal_without_an_engine_is_refused() {
+fn missing_ordinal_refused() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
@@ -60,7 +60,7 @@ fn a_rule_naming_an_ordinal_without_an_engine_is_refused() {
 }
 
 #[test]
-fn a_stack_has_no_mixed_placement() {
+fn no_mixed_stack() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
@@ -72,7 +72,7 @@ fn a_stack_has_no_mixed_placement() {
 }
 
 #[test]
-fn a_residency_compacts_each_device_part_in_block_order() {
+fn parts_in_block_order() {
     let cpu = &mut CpuEngine::serial();
     let tensor = fixture(cpu);
     let space = tensor.logical_space().space();
@@ -96,7 +96,7 @@ fn a_residency_compacts_each_device_part_in_block_order() {
 }
 
 #[test]
-fn a_host_operation_on_the_hetero_engine_runs_on_its_cpu_engine() {
+fn host_op_on_cpu_engine() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
@@ -112,7 +112,7 @@ fn a_host_operation_on_the_hetero_engine_runs_on_its_cpu_engine() {
 }
 
 #[test]
-fn a_rule_sees_each_block_as_blocks_reports_it_also_through_a_lazy_adjoint() {
+fn rule_sees_blocks() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let runtime = Runtime::new();
@@ -158,7 +158,7 @@ fn mixed_bits(tensor: TensorMap<U1FusionRule, f64, Mixed<f64>>) -> Vec<u64> {
 /// operation: bit for bit for the maps, within a few ulps for the
 /// reductions, whose per-block sums the Host reduction groups differently.
 #[test]
-fn the_elementwise_family_on_a_host_part_equals_the_host_operation() {
+fn host_part_elementwise() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let x = fixture(cpu);
@@ -200,7 +200,7 @@ fn the_elementwise_family_on_a_host_part_equals_the_host_operation() {
 }
 
 #[test]
-fn kernels_a_mixed_payload_lacks_are_refused() {
+fn missing_kernels_refused() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let x = fixture(cpu);
@@ -222,7 +222,7 @@ fn kernels_a_mixed_payload_lacks_are_refused() {
 /// blocks staged to it, interleaved) gives the Host kernels the values the
 /// operand held whole in the part's order gives them, bit for bit.
 #[test]
-fn a_host_part_reading_staged_blocks_equals_reading_its_operand_whole() {
+fn staged_reads_match_whole() {
     use super::stage::{BlockRead, Piece, Read};
     let cpu = &mut CpuEngine::serial();
     // Part blocks of 9, 1, 4 and 2 elements; blocks 0 and 2 are resident
@@ -283,7 +283,7 @@ fn a_host_part_reading_staged_blocks_equals_reading_its_operand_whole() {
 /// blocks at the same offsets in both residencies: here device 0 keeps
 /// block 0, while blocks 1 and 2 exchange the Host and device 1.
 #[test]
-fn a_re_placement_reuses_exactly_the_parts_whose_blocks_and_offsets_are_unchanged() {
+fn unchanged_parts_reused() {
     let cpu = &mut CpuEngine::serial();
     let tensor = fixture(cpu);
     let space = tensor.logical_space().space();
@@ -315,7 +315,7 @@ fn a_re_placement_reuses_exactly_the_parts_whose_blocks_and_offsets_are_unchange
 /// and offsets shares that part's buffer with the source; the same blocks
 /// placed from a whole payload are copied into a new buffer.
 #[test]
-fn assembling_an_unchanged_part_shares_the_source_buffer() {
+fn unchanged_part_shares_buffer() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fixture(cpu);
@@ -354,7 +354,7 @@ fn assembling_an_unchanged_part_shares_the_source_buffer() {
 /// re-placement shares its unchanged parts with its source) is refused as
 /// shared, and is left as it was.
 #[test]
-fn an_axpby_into_destination_sharing_a_part_is_refused_untouched() {
+fn shared_destination_refused() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let x = fixture(cpu);
@@ -384,7 +384,7 @@ fn an_axpby_into_destination_sharing_a_part_is_refused_untouched() {
 /// instead (`sum_in_block_order` without its sort) fails this assertion in
 /// the last bit of the imaginary part.
 #[test]
-fn inner_partials_summed_in_block_order_equal_the_serial_host_reduction() {
+fn inner_block_order_sum() {
     use super::stage::{BlockRead, Piece, Read};
     let cpu = &mut CpuEngine::serial();
     let x = fermionic::<num_complex::Complex64>(cpu);
@@ -449,7 +449,7 @@ fn inner_partials_summed_in_block_order_equal_the_serial_host_reduction() {
 /// for bit; on a team engine, a payload large enough to split across the
 /// team gives the Host value within rounding, the same bits on every call.
 #[test]
-fn inner_of_a_host_part_equals_the_host_inner() {
+fn host_part_inner() {
     use crate::su2::{su2_irrep, su2_rule};
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
@@ -492,14 +492,10 @@ fn inner_of_a_host_part_equals_the_host_inner() {
 type FermionicRule =
     symtn_sectors::ProductFusionRule<crate::sector::FermionParityFusionRule, U1FusionRule>;
 
-/// A fermionic fZ2 ⊠ U(1) tensor with several coupled sectors, whose twist
-/// is not the identity on every block.
-fn fermionic<D>(engine: &mut CpuEngine) -> TensorMap<FermionicRule, D>
-where
-    D: TensorScalar,
-    <FermionicRule as TypedSectorAdmission>::Mode:
-        TypedTensorConstructionDispatch<FermionicRule, D>,
-{
+/// fZ2 ⊠ U(1) legs on one rule, `(parity, charge): degeneracy`:
+/// `V = {(even, 0): 2, (odd, 1): 2, (odd, -1): 1}` and
+/// `W = {(even, 0): 1, (odd, 1): 3, (even, 1): 2}`.
+fn fermionic_legs() -> (GradedSpace<FermionicRule>, GradedSpace<FermionicRule>) {
     use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
     let rule = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
@@ -513,13 +509,25 @@ where
     let v =
         GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
     let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    (v, w)
+}
+
+/// A fermionic `[V, W] ← [V]` tensor with several coupled sectors, whose
+/// twist is not the identity on every block.
+fn fermionic<D>(engine: &mut CpuEngine) -> TensorMap<FermionicRule, D>
+where
+    D: TensorScalar,
+    <FermionicRule as TypedSectorAdmission>::Mode:
+        TypedTensorConstructionDispatch<FermionicRule, D>,
+{
+    let (v, w) = fermionic_legs();
     TensorMap::rand_with_seed(engine, &Runtime::new(), [&v, &w], [&v], 9).unwrap()
 }
 
 /// The twist body on two compacted parts (alternating blocks), reassembled,
 /// equals the body on the whole payload, bit for bit.
 #[test]
-fn the_twist_body_on_two_part_subsets_reassembles_the_whole_payload() {
+fn twist_body_reassembles() {
     let cpu = &mut CpuEngine::serial();
     let tensor = fermionic::<f64>(cpu);
     let space = tensor.logical_space().space();
@@ -558,7 +566,7 @@ fn the_twist_body_on_two_part_subsets_reassembles_the_whole_payload() {
 }
 
 #[test]
-fn the_twist_of_a_host_part_equals_the_host_twist() {
+fn host_part_twist() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fermionic::<f64>(cpu);
@@ -587,7 +595,7 @@ fn the_twist_of_a_host_part_equals_the_host_twist() {
 /// whole payload, bit for bit.
 /// Real and complex: a complex payload also conjugates.
 #[test]
-fn the_adjoint_body_on_two_part_subsets_reassembles_the_whole_payload() {
+fn adjoint_materialize_reassembles() {
     adjoint_body_reassembles::<f64>();
     adjoint_body_reassembles::<num_complex::Complex64>();
 }
@@ -667,7 +675,7 @@ impl Bits for num_complex::Complex64 {
 }
 
 #[test]
-fn materialize_of_a_host_part_equals_the_host_materialize() {
+fn host_part_materialize() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fermionic::<f64>(cpu);
@@ -823,14 +831,14 @@ where
 }
 
 #[test]
-fn the_qr_body_on_two_part_subsets_reassembles_the_whole_payload() {
+fn qr_body_reassembles() {
     let cpu = &mut CpuEngine::serial();
     factor_body_reassembles(&fermionic::<f64>(cpu), qr_body);
     factor_body_reassembles(&fermionic::<num_complex::Complex64>(cpu), qr_body);
 }
 
 #[test]
-fn the_svd_body_on_two_part_subsets_reassembles_the_whole_payload() {
+fn svd_body_reassembles() {
     let cpu = &mut CpuEngine::serial();
     factor_body_reassembles(&fermionic::<f64>(cpu), svd_body);
     factor_body_reassembles(&fermionic::<num_complex::Complex64>(cpu), svd_body);
@@ -848,19 +856,7 @@ where
     <FermionicRule as TypedSectorAdmission>::Mode:
         TypedTensorConstructionDispatch<FermionicRule, D>,
 {
-    use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
-    let rule = Arc::new(
-        symtn_sectors::ProductFusionRule::<_, _>::try_new(
-            FermionParityFusionRule::new(),
-            U1FusionRule,
-        )
-        .unwrap(),
-    );
-    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
-    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-    let v =
-        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
-    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    let (v, w) = fermionic_legs();
     TensorMap::rand_with_seed(engine, runtime, [&v, &w], [&v, &w], seed).unwrap()
 }
 
@@ -868,7 +864,7 @@ where
 /// on an all-Host Mixed payload equals the Host operation bit for bit, real
 /// and complex.
 #[test]
-fn a_lazy_adjoint_operand_on_a_host_part_equals_the_host_operation() {
+fn host_part_lazy_operand() {
     lazy_operand_matches_host::<f64>();
     lazy_operand_matches_host::<num_complex::Complex64>();
 }
@@ -931,7 +927,7 @@ where
 /// parent blocks in one, the odd in another), reassembled, equal the
 /// kernels on the whole payload bit for bit.
 #[test]
-fn the_oriented_kernels_on_part_pieces_reassemble_the_whole_payload() {
+fn oriented_kernels_reassemble() {
     use symtn_core::{AllRegions, PartRegions};
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
@@ -1060,19 +1056,7 @@ fn the_oriented_kernels_on_part_pieces_reassemble_the_whole_payload() {
 /// A Hermitian fermionic endomorphism `a + a†` with several coupled sectors.
 macro_rules! hermitian {
     ($cpu:expr, $scalar:ty) => {{
-        use crate::sector::{FermionParityFusionRule, FermionParityIrrep, ProductSector};
-        let rule = Arc::new(
-            symtn_sectors::ProductFusionRule::<_, _>::try_new(
-                FermionParityFusionRule::new(),
-                U1FusionRule,
-            )
-            .unwrap(),
-        );
-        let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
-        let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
-        let v = GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)])
-            .unwrap();
-        let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+        let (v, w) = fermionic_legs();
         let a = TensorMap::<FermionicRule, $scalar>::rand_with_seed(
             $cpu,
             &Runtime::new(),
@@ -1088,7 +1072,7 @@ macro_rules! hermitian {
 }
 
 #[test]
-fn the_eigh_body_on_two_part_subsets_reassembles_the_whole_payload() {
+fn eigh_body_reassembles() {
     let cpu = &mut CpuEngine::serial();
     factor_body_reassembles(&hermitian!(cpu, f64), eigh_body);
     factor_body_reassembles(&hermitian!(cpu, num_complex::Complex64), eigh_body);
@@ -1098,7 +1082,7 @@ fn the_eigh_body_on_two_part_subsets_reassembles_the_whole_payload() {
 /// factorization bit for bit, and each factor's block `c` lives with the
 /// input's block `c`.
 #[test]
-fn qr_of_a_host_part_equals_the_host_qr() {
+fn host_part_qr() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fermionic::<f64>(cpu);
@@ -1127,7 +1111,7 @@ fn qr_of_a_host_part_equals_the_host_qr() {
 /// factorizations: `u`, `vh` and `v` bit for bit, and the bond factor holds
 /// the Host spectrum on its diagonal, dense, as on CUDA.
 #[test]
-fn svd_and_eigh_of_a_host_part_equal_the_host_factorizations() {
+fn host_part_svd_eigh() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let bits = |t: &TensorMap<FermionicRule, f64>| {
@@ -1192,7 +1176,7 @@ fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, V
 /// the device part: a part's fault comes from its own Host body on its own
 /// blocks.
 #[test]
-fn the_eigh_parts_rank_a_finite_input_fault_before_an_earlier_hermitian_fault() {
+fn eigh_fault_ranking() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let (h, data) = eigh_ranking_payload(cpu);
@@ -1283,7 +1267,7 @@ fn the_eigh_parts_rank_a_finite_input_fault_before_an_earlier_hermitian_fault() 
 /// A valid moved leg-role split needs a permute, which Mixed does not
 /// have; malformed leg roles are the permute's own error, as on the Host.
 #[test]
-fn a_mixed_factorization_refuses_moved_leg_roles_after_validating_them() {
+fn moved_leg_roles_refused() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
     let tensor = fermionic::<f64>(cpu);
@@ -1304,7 +1288,7 @@ fn a_mixed_factorization_refuses_moved_leg_roles_after_validating_them() {
 /// factors on Mixed through the plan path, as on CUDA, and equals the Host
 /// factorization, which publishes through the checked matricization path.
 #[test]
-fn qr_of_a_checked_generic_host_part_equals_the_host_qr() {
+fn checked_generic_host_part_qr() {
     use crate::su2::{su2_irrep, su2_rule};
     let cpu = &mut CpuEngine::serial();
     let mut hx = hx();
@@ -1629,12 +1613,12 @@ fn checkouts(hx: &mut HeteroEngine, run: impl FnOnce(&mut HeteroEngine)) -> usiz
     count(hx) - before
 }
 
-/// On a Host + device-0 payload (one device part, `k = 1`), each stage
-/// checks the device engine's state out once: an elementwise op, a
-/// transform and a contraction without an output transform once; a
-/// contraction with an output transform once when it folds (core and
+/// On payloads with `k` device parts (here `k = 1`, device 0), each stage
+/// checks each device engine's state out once: an elementwise op, a
+/// transform and a contraction without an output transform `k` times; a
+/// contraction with an output transform `k` times when it folds (core and
 /// destination wholly on the device, so the output stage reads only the
-/// device's core part) and twice when the output is a second stage (the
+/// device's core part) and `2k` times when the output is a second stage (the
 /// destination's Host part reads core regions on the device). A call
 /// refused at admission, building the engine set and placing (onto a split,
 /// at an unchanged residency, onto the device only, and gathered onto the
@@ -1649,6 +1633,12 @@ fn one_checkout_per_stage() {
     assert_eq!(crate::runtime::cuda_checkouts(hx.cuda_mut(0).unwrap()), 0);
     let x = fixture(cpu);
     let mx = x.place(&mut hx.by(split)).unwrap();
+    let k = mx
+        .residency()
+        .devices()
+        .filter(|&device| device != Device::Host)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     let r = rank3(cpu);
     let mr = r.place(&mut hx.by(split)).unwrap();
     let mut permuted = r
@@ -1690,22 +1680,22 @@ fn one_checkout_per_stage() {
         drop(mx.place(hx.cuda_mut(0).unwrap()).unwrap());
     };
     assert_eq!(checkouts(&mut hx, place), 0);
-    assert_eq!(checkouts(&mut hx, |hx| drop(mx.scale(hx, 2.0).unwrap())), 1);
+    assert_eq!(checkouts(&mut hx, |hx| drop(mx.scale(hx, 2.0).unwrap())), k);
     let permute = |hx: &mut HeteroEngine| {
         mr.permute_into(hx, &[2, 0], &[1], Dest::overwrite(&mut permuted))
             .unwrap()
     };
-    assert_eq!(checkouts(&mut hx, permute), 1);
+    assert_eq!(checkouts(&mut hx, permute), k);
     let one_stage = |hx: &mut HeteroEngine| {
         mx.contract_into(hx, &mx, &compose, Dest::overwrite(&mut composed))
             .unwrap()
     };
-    assert_eq!(checkouts(&mut hx, one_stage), 1);
+    assert_eq!(checkouts(&mut hx, one_stage), k);
     let folded = |hx: &mut HeteroEngine| {
         dr.contract_into(hx, &dra, &interleaved, Dest::overwrite(&mut folded_into))
             .unwrap()
     };
-    assert_eq!(checkouts(&mut hx, folded), 1);
+    assert_eq!(checkouts(&mut hx, folded), k);
     let two_stage = |hx: &mut HeteroEngine| {
         dr.contract_into(
             hx,
@@ -1715,7 +1705,7 @@ fn one_checkout_per_stage() {
         )
         .unwrap()
     };
-    assert_eq!(checkouts(&mut hx, two_stage), 2);
+    assert_eq!(checkouts(&mut hx, two_stage), 2 * k);
 
     let mut other = device_hx();
     let refused = |other: &mut HeteroEngine| {

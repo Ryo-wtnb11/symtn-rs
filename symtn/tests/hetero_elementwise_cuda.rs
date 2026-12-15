@@ -16,78 +16,44 @@
 
 #![cfg(feature = "cuda")]
 
-use std::sync::Arc;
-
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    BlockShape, CpuEngine, Dest, Error, GradedSpace, HeteroEngine, Mixed, Runtime, TensorMap,
-};
+use symtn::sector::U1FusionRule;
+use symtn::typed::{BlockShape, CpuEngine, Dest, Error, Mixed, Runtime, TensorMap};
 
-use crate::common::cuda_engine;
+use crate::fixtures::{alternating as odd_on_device, block_bytes, device_parts, hetero, G, H};
+use crate::legs::u1_leg;
+use crate::numerics::assert_slices_close;
 
 type Host = TensorMap<U1FusionRule, f64>;
 type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
-fn hetero() -> HeteroEngine {
-    HeteroEngine::new(CpuEngine::serial(), [cuda_engine()]).unwrap()
-}
-
 fn fixture(cpu: &mut CpuEngine, runtime: &Runtime, seed: u64) -> Host {
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 1),
-            (U1Irrep::new(2).unwrap(), 4),
-        ],
-    )
-    .unwrap();
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
     TensorMap::rand_with_seed(cpu, runtime, [&leg], [&leg], seed).unwrap()
-}
-
-/// Odd blocks on device 0, even blocks on the Host.
-fn odd_on_device(block: BlockShape) -> Device {
-    if block.index % 2 == 1 {
-        Device::Cuda(0)
-    } else {
-        Device::Host
-    }
 }
 
 /// Even blocks on device 0, odd blocks on the Host.
 fn even_on_device(block: BlockShape) -> Device {
     if block.index.is_multiple_of(2) {
-        Device::Cuda(0)
+        G
     } else {
-        Device::Host
+        H
     }
 }
 
 /// Blocks 0 and 1 on device 0, blocks 2 and 3 on the Host.
 fn low_on_device(block: BlockShape) -> Device {
     if block.index < 2 {
-        Device::Cuda(0)
+        G
     } else {
-        Device::Host
+        H
     }
-}
-
-/// Bytes of each block, from the block shapes.
-fn block_bytes(tensor: &Host) -> Vec<u64> {
-    tensor
-        .blocks()
-        .unwrap()
-        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
-        .collect()
 }
 
 /// Bytes of the even and of the odd blocks, from the block shapes.
 fn even_odd_bytes(tensor: &Host) -> (u64, u64) {
     let (mut even, mut odd) = (0, 0);
-    for (index, (_, block)) in tensor.blocks().unwrap().enumerate() {
-        let bytes = (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64;
+    for (index, bytes) in block_bytes(tensor).into_iter().enumerate() {
         if index.is_multiple_of(2) {
             even += bytes;
         } else {
@@ -97,23 +63,40 @@ fn even_odd_bytes(tensor: &Host) -> (u64, u64) {
     (even, odd)
 }
 
+/// The transfers that stage `source` to `destination`'s residency:
+/// `(uploads, downloads, gathers)`. A device part receiving blocks takes
+/// one upload; the Host part receiving blocks takes one download; a device
+/// part sending blocks gathers them into one buffer first.
+fn staging_parts(source: &Split, destination: &Split) -> (u64, u64, u64) {
+    let crossing: Vec<(Device, Device)> = source
+        .residency()
+        .devices()
+        .zip(destination.residency().devices())
+        .filter(|(from, to)| from != to)
+        .collect();
+    let uploads = device_parts(crossing.iter().map(|&(_, to)| to));
+    let downloads = u64::from(crossing.iter().any(|&(_, to)| to == H));
+    let gathers = device_parts(
+        crossing
+            .iter()
+            .filter(|&&(_, to)| to == H)
+            .map(|&(from, _)| from),
+    );
+    (uploads, downloads, gathers)
+}
+
 fn gathered(tensor: &Split) -> Host {
     tensor.place(&mut CpuEngine::serial()).unwrap()
 }
 
-fn assert_close(what: &str, got: &[f64], want: &[f64]) {
-    assert_eq!(got.len(), want.len(), "{what}");
-    for (g, w) in got.iter().zip(want) {
-        assert!(
-            (g - w).abs() <= 1e-12 * w.abs().max(1.0),
-            "{what}: {g} vs {w}"
-        );
-    }
-}
+/// Floating terms reaching one entry of `scale` (one product) and of
+/// `axpby`/`axpby_into` (two scaled terms).
+const SCALE_TERMS: usize = 1;
+const AXPBY_TERMS: usize = 2;
 
 #[test]
 #[ignore = "needs CUDA"]
-fn the_elementwise_family_on_a_split_payload_equals_the_host_operation() {
+fn split_elementwise() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -124,17 +107,19 @@ fn the_elementwise_family_on_a_split_payload_equals_the_host_operation() {
 
     let scaled = mx.scale(&mut hx, 3.0).unwrap();
     assert_eq!(scaled.residency(), mx.residency());
-    assert_close(
+    assert_slices_close(
         "scale",
         gathered(&scaled).dense_data().unwrap(),
         x.scale(cpu, 3.0).unwrap().dense_data().unwrap(),
+        SCALE_TERMS,
     );
     let sum = mx.axpby(&mut hx, 2.0, &my, -1.5).unwrap();
     assert_eq!(sum.residency(), mx.residency());
-    assert_close(
+    assert_slices_close(
         "axpby",
         gathered(&sum).dense_data().unwrap(),
         x.axpby(cpu, 2.0, &y, -1.5).unwrap().dense_data().unwrap(),
+        AXPBY_TERMS,
     );
     let zeros = mx.zeros_like(&mut hx).unwrap();
     assert_eq!(zeros.residency(), mx.residency());
@@ -153,7 +138,7 @@ fn the_elementwise_family_on_a_split_payload_equals_the_host_operation() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn axpby_into_keeps_the_destination_residency_and_stages_only_remote_blocks() {
+fn axpby_into_keeps_residency() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -173,33 +158,39 @@ fn axpby_into_keeps_the_destination_residency_and_stages_only_remote_blocks() {
         .unwrap();
     let warm = cuda_transfer_stats();
     // Even blocks move Host -> device, odd blocks device -> Host, on every
-    // call. The first call on a fresh engine also uploads the one-element
-    // `1` its region moves read, which the engine keeps.
+    // call. The first call on a fresh engine also uploads, on each device,
+    // the one-element `1` its region moves read, which the engine keeps.
+    let (uploads, downloads, _) = staging_parts(&source, &destination);
+    let devices = device_parts(destination.residency().devices());
     let one = std::mem::size_of::<f64>() as u64;
-    assert_eq!((first.h2d_calls, first.h2d_bytes), (2, even_bytes + one));
-    assert_eq!((warm.h2d_calls, warm.h2d_bytes), (1, even_bytes));
+    assert_eq!(
+        (first.h2d_calls, first.h2d_bytes),
+        (uploads + devices, even_bytes + devices * one)
+    );
+    assert_eq!((warm.h2d_calls, warm.h2d_bytes), (uploads, even_bytes));
     for stats in [first, warm] {
-        assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, odd_bytes));
+        assert_eq!((stats.d2h_calls, stats.d2h_bytes), (downloads, odd_bytes));
     }
     assert_eq!(
         destination.residency().devices().collect::<Vec<_>>(),
-        [Device::Cuda(0), Device::Host, Device::Cuda(0), Device::Host]
+        [G, H, G, H]
     );
     let mut expected = y.scale(cpu, 1.0).unwrap();
     for _ in 0..2 {
         x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
             .unwrap();
     }
-    assert_close(
+    assert_slices_close(
         "axpby_into",
         gathered(&destination).dense_data().unwrap(),
         expected.dense_data().unwrap(),
+        AXPBY_TERMS,
     );
 }
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_spawned_device_part_counts_on_the_caller_as_on_the_calling_thread() {
+fn spawned_part_counts() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -208,7 +199,7 @@ fn a_spawned_device_part_counts_on_the_caller_as_on_the_calling_thread() {
     // runs on the calling thread. `scale` counts the same calls on one
     // device part whatever its length: one zeroed output and one move.
     let split = x.place(&mut hx.by(odd_on_device)).unwrap();
-    let all_device = x.place(&mut hx.by(|_| Device::Cuda(0))).unwrap();
+    let all_device = x.place(&mut hx.by(|_| G)).unwrap();
     // Warm both paths: the engine uploads its scalar templates once.
     split.scale(&mut hx, 2.0).unwrap();
     all_device.scale(&mut hx, 2.0).unwrap();
@@ -225,7 +216,7 @@ fn a_spawned_device_part_counts_on_the_caller_as_on_the_calling_thread() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_foreign_destination_part_is_refused_before_any_transfer_or_write() {
+fn foreign_destination_refused() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -257,7 +248,7 @@ fn a_foreign_destination_part_is_refused_before_any_transfer_or_write() {
 /// copy and one allocation), and allocates nothing else.
 #[test]
 #[ignore = "needs CUDA"]
-fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
+fn stages_remote_blocks_only() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -272,7 +263,8 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
             stats.copy_calls,
         )
     };
-    let remote = ((1, bytes[0]), (1, bytes[3]), 1);
+    let (uploads, downloads, gathers) = staging_parts(&source, &destination);
+    let remote = ((uploads, bytes[0]), (downloads, bytes[3]), gathers);
 
     // Warm the engine's scalar templates.
     source
@@ -285,16 +277,17 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
     let stats = cuda_transfer_stats();
     assert_eq!(staged(stats), remote);
     // The upload and the gather.
-    assert_eq!(stats.device_allocs, 2);
+    assert_eq!(stats.device_allocs, uploads + gathers);
     let mut expected = y.scale(cpu, 1.0).unwrap();
     for _ in 0..2 {
         x.axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
             .unwrap();
     }
-    assert_close(
+    assert_slices_close(
         "axpby_into",
         gathered(&destination).dense_data().unwrap(),
         expected.dense_data().unwrap(),
+        AXPBY_TERMS,
     );
 
     // `axpby` and `inner` stage the second operand to the receiver's
@@ -305,12 +298,14 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
     let sum = receiver.axpby(&mut hx, 2.0, &source, -1.5).unwrap();
     let stats = cuda_transfer_stats();
     assert_eq!(staged(stats), remote);
-    assert_eq!(stats.device_allocs, 3);
+    let receiver_parts = device_parts(receiver.residency().devices());
+    assert_eq!(stats.device_allocs, uploads + gathers + receiver_parts);
     assert_eq!(sum.residency(), receiver.residency());
-    assert_close(
+    assert_slices_close(
         "axpby",
         gathered(&sum).dense_data().unwrap(),
         y.axpby(cpu, 2.0, &x, -1.5).unwrap().dense_data().unwrap(),
+        AXPBY_TERMS,
     );
     receiver.inner(&mut hx, &source).unwrap();
     reset_cuda_transfer_stats();
@@ -319,13 +314,13 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
     // The staging (upload of block 0, download of block 3), then the
     // device part's block products: one launch over its blocks, whichever
     // buffer holds each, on the table the warm-up call left on the engine,
-    // and one download.
+    // and one download per device part.
     assert_eq!(
         (stats.h2d_calls, stats.h2d_bytes),
         remote.0,
         "inner uploads only block 0"
     );
-    assert_eq!(stats.d2h_calls, 2);
+    assert_eq!(stats.d2h_calls, downloads + receiver_parts);
     let want = y.inner(cpu, &x).unwrap();
     assert!((inner - want).abs() <= 1e-12 * want.abs().max(1.0));
 }
@@ -337,7 +332,7 @@ fn staging_reads_staying_blocks_in_place_and_moves_only_remote_ones() {
 /// and nothing else.
 #[test]
 #[ignore = "needs CUDA"]
-fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
+fn split_lazy_operand() {
     let cpu = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let mut hx = hetero();
@@ -352,22 +347,24 @@ fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
     reset_cuda_transfer_stats();
     let sum = mx.axpby(&mut hx, 2.0, &lazy_my, -1.5).unwrap();
     let stats = cuda_transfer_stats();
-    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, odd_bytes));
-    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, even_bytes));
+    let (uploads, downloads, _) = staging_parts(&my, &mx);
+    assert_eq!((stats.h2d_calls, stats.h2d_bytes), (uploads, odd_bytes));
+    assert_eq!((stats.d2h_calls, stats.d2h_bytes), (downloads, even_bytes));
     assert_eq!(sum.residency(), mx.residency());
-    assert_close(
+    assert_slices_close(
         "axpby with a lazy y",
         gathered(&sum).dense_data().unwrap(),
         x.axpby(cpu, 2.0, &lazy_y, -1.5)
             .unwrap()
             .dense_data()
             .unwrap(),
+        AXPBY_TERMS,
     );
 
     // Block `c` of the result lives with block `c` of the lazy `x`'s parent.
     let sum = lazy_mx.axpby(&mut hx, 2.0, &my, -1.5).unwrap();
     assert!(sum.residency().devices().eq(mx.residency().devices()));
-    assert_close(
+    assert_slices_close(
         "axpby with a lazy x",
         gathered(&sum).dense_data().unwrap(),
         lazy_x
@@ -377,13 +374,14 @@ fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
             .unwrap()
             .dense_data()
             .unwrap(),
+        AXPBY_TERMS,
     );
 
     // A residency without a Host part reads the lazy operand on the device
     // alone.
-    let device_only = x.place(&mut hx.by(|_| Device::Cuda(0))).unwrap();
+    let device_only = x.place(&mut hx.by(|_| G)).unwrap();
     let lazy_device_only = device_only.adjoint(&mut hx).unwrap();
-    assert_close(
+    assert_slices_close(
         "axpby of a device-only payload and its lazy adjoint",
         gathered(
             &device_only
@@ -396,6 +394,7 @@ fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
             .unwrap()
             .dense_data()
             .unwrap(),
+        AXPBY_TERMS,
     );
 
     let mut destination = my.scale(&mut hx, 1.0).unwrap();
@@ -406,9 +405,10 @@ fn a_lazy_adjoint_operand_on_a_split_payload_equals_the_host_operation() {
     lazy_x
         .axpby_into(cpu, Dest::scaled(&mut expected, 2.0, 0.5))
         .unwrap();
-    assert_close(
+    assert_slices_close(
         "axpby_into with a lazy x",
         gathered(&destination).dense_data().unwrap(),
         expected.dense_data().unwrap(),
+        AXPBY_TERMS,
     );
 }

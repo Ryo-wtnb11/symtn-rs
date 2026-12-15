@@ -15,7 +15,7 @@ use crate::su2::{su2_irrep, su2_rule};
 
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, LieGroupFusionRule, LieIrrep,
-    MultiplicityFreeAdmissionMode, U1FusionRule, U1Irrep,
+    MultiplicityFreeAdmissionMode, ProductFusionRule, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::GradedSpace;
 
@@ -86,6 +86,22 @@ pub fn fz2_leg(pairs: &[(bool, usize)]) -> GradedSpace<FermionParityFusionRule> 
         }),
     )
     .unwrap()
+}
+
+/// The fZ2 ⊠ U(1) rule.
+pub type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+
+/// fZ2 ⊠ U(1) legs on one rule, `(parity, charge): degeneracy`:
+/// `V = {(even, 0): 2, (odd, 1): 2, (odd, -1): 1}` and
+/// `W = {(even, 0): 1, (odd, 1): 3, (even, 1): 2}`.
+pub fn fz2_u1_legs() -> (GradedSpace<Fz2U1>, GradedSpace<Fz2U1>) {
+    let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
+    let even = |q| ProductSector::new(FermionParityIrrep::EVEN, U1Irrep::new(q).unwrap());
+    let odd = |q| ProductSector::new(FermionParityIrrep::ODD, U1Irrep::new(q).unwrap());
+    let v =
+        GradedSpace::try_new(Arc::clone(&rule), [(even(0), 2), (odd(1), 2), (odd(-1), 1)]).unwrap();
+    let w = GradedSpace::try_new(rule, [(even(0), 1), (odd(1), 3), (even(1), 2)]).unwrap();
+    (v, w)
 }
 
 /// U(1) charges -1, 0, 1 with degeneracies 2, 1, 2.
