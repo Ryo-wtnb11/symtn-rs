@@ -29,7 +29,7 @@ use symtn::typed::{
     TypedTensorRootDispatch, TypedTensorTransformDispatch,
 };
 #[cfg(feature = "cuda")]
-use symtn::typed::{CudaPayload, CudaStorage};
+use symtn::typed::{CudaPayload, CudaStorage, Mixed};
 use symtn::typed::{Error, Runtime, TensorScalar};
 
 use crate::cost::{DenseCostModel, DenseTensorInfo};

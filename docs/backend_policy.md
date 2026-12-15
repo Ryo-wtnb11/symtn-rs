@@ -209,6 +209,13 @@ do: an owned result follows its data, an `_into` destination keeps its
 residency. alpha and beta ride the stage that writes the destination, as on
 one device. `planar_contract` stays Host only, and prepared contraction
 plans and stacks have no `Mixed` implementation.
+`Network::contract`, `PlannedNetwork::execute` and `contract!` accept
+`Mixed` operands: each step is that eager contraction, so every
+intermediate and the result lie where the rule above puts them. A step
+destination kept from an earlier call is overwritten only when the step's
+operands have the residencies it was made from; otherwise the step runs
+owned, so no residency depends on the workspace's history. A sliced plan is
+`UnsupportedOnDevice` on `Mixed`, as on CUDA.
 Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`). There is no automatic placement: a

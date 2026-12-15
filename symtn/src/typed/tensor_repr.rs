@@ -222,7 +222,7 @@ pub struct RuntimeDetachedTensorMap<D, S = Vec<D>> {
     data: Arc<TypedData<D, S>>,
 }
 
-mod network_payload_sealed {
+pub(super) mod network_payload_sealed {
     pub trait Sealed {}
 }
 
@@ -237,15 +237,34 @@ mod network_payload_sealed {
 pub trait NetworkPayloadStorage<D>:
     TensorStorage<D> + network_payload_sealed::Sealed + 'static
 {
+    /// Where the payload's blocks live, compared by a network step to keep a
+    /// destination only for operands on the residencies it was made from:
+    /// `()` for single-device storage.
+    type BlockResidency: Eq + Send + Sync + 'static;
+
     /// Bytes this allocation retains while it is held for reuse.
     fn network_retained_bytes(&self) -> usize;
+
+    fn block_residency(&self) -> Self::BlockResidency;
+
+    /// Conservative bytes `residency` retains, its block layout included: a
+    /// workspace holding it may be that layout's last owner.
+    fn block_residency_bytes(residency: &Self::BlockResidency) -> usize;
 }
 
 impl<D: 'static> network_payload_sealed::Sealed for Vec<D> {}
 
 impl<D: 'static> NetworkPayloadStorage<D> for Vec<D> {
+    type BlockResidency = ();
+
     fn network_retained_bytes(&self) -> usize {
         self.capacity().saturating_mul(std::mem::size_of::<D>())
+    }
+
+    fn block_residency(&self) {}
+
+    fn block_residency_bytes(_: &()) -> usize {
+        0
     }
 }
 
@@ -254,8 +273,16 @@ impl<D: symtn_dense::CudaScalar> network_payload_sealed::Sealed for CudaStorage<
 
 #[cfg(feature = "cuda")]
 impl<D: CudaPayload> NetworkPayloadStorage<D> for CudaStorage<D> {
+    type BlockResidency = ();
+
     fn network_retained_bytes(&self) -> usize {
         TensorStorage::len(self).saturating_mul(std::mem::size_of::<D>())
+    }
+
+    fn block_residency(&self) {}
+
+    fn block_residency_bytes(_: &()) -> usize {
+        0
     }
 }
 

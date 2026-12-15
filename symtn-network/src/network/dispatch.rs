@@ -123,6 +123,8 @@ where
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::ContractStep);
     if let Some(destination) = destination {
+        #[cfg(test)]
+        crate::probe::hit(crate::probe::Event::DestinationOverwritten);
         lhs.contract_into(
             engines,
             rhs,
