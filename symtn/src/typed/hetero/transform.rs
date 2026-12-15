@@ -27,7 +27,7 @@ use symtn_operations::{
 use symtn_tensors::{tree_transform_contributions, tree_transform_subset, RegionDevices};
 
 use super::super::cuda_storage::CudaAdmission;
-use super::elementwise::{admit_operands, collect, first_block, owned, PartOut, COMPUTE};
+use super::elementwise::{admit_operands, collect, owned, part_fault, poisoned, written, PartOut};
 use super::stage::{gather_cuda, gather_host};
 use super::*;
 
@@ -124,12 +124,33 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
     })
 }
 
-/// One part of a transform: its restriction, its source buffer, and on a
-/// device the output it writes.
-pub(super) struct TransformPart<'a, D: CudaPayload, C> {
-    pub(super) subset: Arc<TreeTransformSubset<C>>,
+/// One part of a transform or trace: its restriction, its source buffer,
+/// and where it writes.
+pub(super) struct RestrictedPart<'a, D: CudaPayload, S> {
+    pub(super) subset: Arc<S>,
     pub(super) source: SourceBuffer<'a, D>,
-    pub(super) output: Output<'a, D>,
+    pub(super) output: PartOutput<'a, D>,
+}
+
+/// Each restricted part paired with its output, both in [`Residency::parts`]
+/// order.
+pub(super) fn restricted_parts<'a, D: CudaPayload, S>(
+    inputs: Vec<Restricted<'a, D, S>>,
+    outputs: Vec<(Device, PartOutput<'a, D>)>,
+) -> Vec<(Device, RestrictedPart<'a, D, S>)> {
+    inputs
+        .into_iter()
+        .zip(outputs)
+        .map(|((device, subset, source), (part_device, output))| {
+            debug_assert_eq!(device, part_device);
+            let part = RestrictedPart {
+                subset,
+                source,
+                output,
+            };
+            (device, part)
+        })
+        .collect()
 }
 
 /// Where a part writes.
@@ -137,14 +158,13 @@ pub(super) struct TransformPart<'a, D: CudaPayload, C> {
     clippy::large_enum_variant,
     reason = "one value per part per operation, moved once into its thread"
 )]
-pub(super) enum Output<'a, D: CudaPayload> {
+pub(super) enum PartOutput<'a, D: CudaPayload> {
     /// A fresh Host part, returned.
     HostOwned,
-    /// A fresh device part, allocated at admission.
+    /// A fresh zeroed device part, allocated at admission.
     CudaOwned(CudaStorage<D>),
     /// An existing destination part.
-    Host(&'a mut Vec<D>),
-    Cuda(&'a mut CudaStorage<D>),
+    Into(DestinationPart<'a, D>),
 }
 
 /// The Host part's lane replays, run with the staging's context.
@@ -158,7 +178,15 @@ pub(super) struct HostReplay<'l, D, C> {
 pub(super) type Subset<C> = (Device, Arc<TreeTransformSubset<C>>);
 
 /// A device, its restriction and its source buffer.
-pub(super) type Restricted<'a, D, C> = (Device, Arc<TreeTransformSubset<C>>, SourceBuffer<'a, D>);
+pub(super) type Restricted<'a, D, S> = (Device, Arc<S>, SourceBuffer<'a, D>);
+
+/// The devices of every block of `residency`, as the restrictions read them.
+pub(super) fn region_devices(residency: &Residency) -> RegionDevices<'_> {
+    RegionDevices {
+        nout: residency.nout,
+        devices: residency.device_list(),
+    }
+}
 
 /// The restriction of `structure` to every device in `targets`, from a
 /// source on `source` to a destination on `destination`. Nothing moves.
@@ -168,32 +196,26 @@ pub(super) fn restrictions<C: Copy + Send + Sync + 'static>(
     source: &Residency,
     targets: &[Device],
 ) -> Result<Vec<Subset<C>>, Error> {
-    let dst = RegionDevices {
-        nout: destination.nout,
-        devices: destination.device_list(),
-    };
-    let src = RegionDevices {
-        nout: source.nout,
-        devices: source.device_list(),
-    };
+    let (dst, src) = (region_devices(destination), region_devices(source));
     targets
         .iter()
         .map(|&device| Ok((device, tree_transform_subset(structure, dst, src, device)?)))
         .collect()
 }
 
-/// Each restriction's source buffer read from `source`, staged in turn.
-pub(super) fn buffers<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
+/// Each restriction's source buffer read from `source` (laid out as
+/// `src_regions`), staged in turn; `view` is a restriction's source view.
+pub(super) fn buffers<'a, D: CudaPayload, S>(
     engines: &mut Engines<'_>,
-    structure: &symtn_tensors::TreeTransformStructure<C>,
+    src_regions: &[CoupledSectorRegion],
     source: &'a Mixed<D>,
-    restricted: Vec<Subset<C>>,
-) -> Result<Vec<Restricted<'a, D, C>>, Error> {
-    let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
+    restricted: Vec<(Device, Arc<S>)>,
+    view: impl Fn(&S) -> &SubsetSource,
+) -> Result<Vec<Restricted<'a, D, S>>, Error> {
     restricted
         .into_iter()
         .map(|(device, subset)| {
-            let buffer = source_buffer(engines, source, &src_regions, device, subset.source())?;
+            let buffer = source_buffer(engines, source, src_regions, device, view(&subset))?;
             Ok((device, subset, buffer))
         })
         .collect()
@@ -207,11 +229,18 @@ fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
     destination: &Residency,
     source: &'a Mixed<D>,
     targets: &[Device],
-) -> Result<Vec<Restricted<'a, D, C>>, Error> {
+) -> Result<Vec<Restricted<'a, D, TreeTransformSubset<C>>>, Error> {
     // Every restriction is built before any staging, so a structural error
     // moves nothing.
     let restricted = restrictions(structure, destination, &source.residency, targets)?;
-    buffers(engines, structure, source, restricted)
+    let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
+    buffers(
+        engines,
+        &src_regions,
+        source,
+        restricted,
+        TreeTransformSubset::source,
+    )
 }
 
 /// The devices holding a part of `residency`, Host first.
@@ -226,7 +255,7 @@ pub(super) fn replay_parts<D, C>(
     engines: &mut Engines<'_>,
     host: HostReplay<'_, D, C>,
     residency: &Residency,
-    parts: Vec<(Device, TransformPart<'_, D, C>)>,
+    parts: Vec<(Device, RestrictedPart<'_, D, TreeTransformSubset<C>>)>,
     alpha: D,
     beta: Option<D>,
 ) -> Result<Vec<(Device, PartOut<D>)>, Error>
@@ -240,8 +269,8 @@ where
     let lease = std::sync::Mutex::new(lease);
     let nout = residency.nout;
     let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
-        let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
-        let TransformPart {
+        let fault = part_fault(residency, label);
+        let RestrictedPart {
             subset,
             source,
             output,
@@ -249,14 +278,12 @@ where
         let transform = subset.transform();
         let (dst, src) = (transform.dst_structure(), transform.src_structure());
         match output {
-            Output::HostOwned | Output::Host(_) => {
-                let mut lease = lease
-                    .lock()
-                    .map_err(|_| fault(Error::Internal("the Host replay context is poisoned")))?;
+            PartOutput::HostOwned | PartOutput::Into(DestinationPart::Host(_)) => {
+                let mut lease = lease.lock().map_err(|error| fault(poisoned(error)))?;
                 let context = lease.context();
                 let source = source.host().map_err(fault)?;
                 match output {
-                    Output::Host(destination) => {
+                    PartOutput::Into(DestinationPart::Host(destination)) => {
                         into(
                             engine,
                             context,
@@ -276,7 +303,7 @@ where
                         .map_err(|error| fault(error.into())),
                 }
             }
-            Output::CudaOwned(mut destination) => {
+            PartOutput::CudaOwned(mut destination) => {
                 let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
                 let (cuda, executor) = call.split();
                 executor
@@ -293,7 +320,7 @@ where
                     .map_err(|error| fault(error.into()))?;
                 Ok(Some(PartOut::Cuda(destination)))
             }
-            Output::Cuda(destination) => {
+            PartOutput::Into(DestinationPart::Cuda(destination)) => {
                 let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
                 let (cuda, executor) = call.split();
                 executor
@@ -312,10 +339,7 @@ where
             }
         }
     })?;
-    Ok(outputs
-        .into_iter()
-        .filter_map(|(label, output)| output.map(|output| (label, output)))
-        .collect())
+    Ok(written(outputs))
 }
 
 impl<D: CudaPayload> Mixed<D> {
@@ -347,6 +371,15 @@ impl<D: CudaPayload> Mixed<D> {
             })
             .collect()
     }
+
+    /// [`Self::parts_mut`] as part outputs.
+    pub(super) fn outputs_mut(&mut self) -> Result<Vec<(Device, PartOutput<'_, D>)>, Error> {
+        Ok(self
+            .parts_mut()?
+            .into_iter()
+            .map(|(device, part)| (device, PartOutput::Into(part)))
+            .collect())
+    }
 }
 
 /// One part of an existing destination.
@@ -355,17 +388,17 @@ pub(super) enum DestinationPart<'a, D: CudaPayload> {
     Cuda(&'a mut CudaStorage<D>),
 }
 
-/// A device output for each device of `targets`, allocated on the calling
-/// thread before any staging, device first.
-pub(super) fn allocate_parts<D: CudaPayload>(
+/// A fresh output for every part of `residency`, in its order: each device
+/// part zeroed on the calling thread before any staging or work, so an
+/// exhausted device refuses the call before any part works.
+pub(super) fn allocate_parts<'a, D: CudaPayload>(
     engines: &mut Engines<'_>,
     residency: &Residency,
-    targets: &[Device],
-) -> Result<Vec<Option<CudaStorage<D>>>, Error> {
-    targets
-        .iter()
-        .map(|&device| match device {
-            Device::Host => Ok(None),
+) -> Result<Vec<(Device, PartOutput<'a, D>)>, Error> {
+    residency
+        .parts()
+        .map(|(device, len)| match device {
+            Device::Host => Ok((device, PartOutput::HostOwned)),
             Device::Cuda(ordinal) => {
                 let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
                 // ponytail: zero-fills the whole output part, which the
@@ -373,10 +406,8 @@ pub(super) fn allocate_parts<D: CudaPayload>(
                 // per owned op (likewise the element-wise outputs, staging
                 // downloads, gathers and CUDA placement). Upgrade when the
                 // dense backend offers uninitialized device allocation.
-                Ok(Some(CudaStorage::zeros(
-                    &mut cuda,
-                    residency.part_len(device),
-                )?))
+                let storage = CudaStorage::zeros(&mut cuda, len)?;
+                Ok((device, PartOutput::CudaOwned(storage)))
             }
         })
         .collect()
@@ -424,26 +455,9 @@ where
             &devices,
         ));
         let targets = part_devices(&residency);
-        let outputs = allocate_parts::<D>(engines, &residency, &targets)?;
+        let outputs = allocate_parts(engines, &residency)?;
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
-        let parts = inputs
-            .into_iter()
-            .zip(outputs)
-            .map(|((device, subset, source), output)| {
-                let output = match output {
-                    Some(storage) => Output::CudaOwned(storage),
-                    None => Output::HostOwned,
-                };
-                (
-                    device,
-                    TransformPart {
-                        subset,
-                        source,
-                        output,
-                    },
-                )
-            })
-            .collect();
+        let parts = restricted_parts(inputs, outputs);
         let host = HostReplay {
             lease,
             owned: owned_replay,
@@ -484,25 +498,7 @@ where
         let residency = Arc::clone(&destination.residency);
         let targets = part_devices(&residency);
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
-        let parts = inputs
-            .into_iter()
-            .zip(destination.parts_mut()?)
-            .map(|((device, subset, source), (part_device, part))| {
-                debug_assert_eq!(device, part_device);
-                let output = match part {
-                    DestinationPart::Host(data) => Output::Host(data),
-                    DestinationPart::Cuda(storage) => Output::Cuda(storage),
-                };
-                (
-                    device,
-                    TransformPart {
-                        subset,
-                        source,
-                        output,
-                    },
-                )
-            })
-            .collect();
+        let parts = restricted_parts(inputs, destination.outputs_mut()?);
         let host = HostReplay {
             lease,
             owned: owned_replay,

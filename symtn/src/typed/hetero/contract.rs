@@ -38,41 +38,19 @@ use symtn_tensors::{
 
 use super::super::contract_ops::{ContractReplay, OwnedRouteReplay, RouteReplay};
 use super::super::cuda_storage::CudaAdmission;
-use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
+use super::elementwise::{admit_operands, collect, part_fault, poisoned, written, PartOut};
 use super::transform::{
-    allocate_parts, buffers, part_devices, replay_parts, restrictions, source_buffer,
-    DestinationPart, HostReplay, Output, SourceBuffer, TransformPart,
+    allocate_parts, buffers, part_devices, replay_parts, restricted_parts, restrictions,
+    source_buffer, DestinationPart, HostReplay, PartOutput, SourceBuffer,
 };
 use super::*;
-
-/// Where a core part writes.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one value per part per operation, moved once into its thread"
-)]
-enum CoreOut<'a, D: CudaPayload> {
-    /// A fresh Host part of an owned result (alpha is one), written by the
-    /// owned route entry, as on one device: by the GEMMs, or on a folded
-    /// output route by the output transform out of the kept core scratch.
-    HostOwned,
-    /// A fresh Host part of a two-stage output route's temporary: zeroed,
-    /// then the GEMMs write it through the initialized core entry, as the
-    /// single-device route writes its core scratch. Why not the owned entry
-    /// for an owned call: it takes the backend's fresh-output GEMM route,
-    /// which may round differently from the single-device route.
-    HostZeroed,
-    /// A fresh zeroed device part.
-    Cuda(CudaStorage<D>),
-    /// A part of the caller's destination.
-    Into(DestinationPart<'a, D>),
-}
 
 /// One device's share of the route, its operand buffers and its output.
 struct CorePart<'a, D: CudaPayload, C> {
     resolution: StorageContractResolution<C>,
     lhs: SourceBuffer<'a, D>,
     rhs: SourceBuffer<'a, D>,
-    output: CoreOut<'a, D>,
+    output: PartOutput<'a, D>,
 }
 
 /// The Host replays and the layouts every core part reads.
@@ -85,6 +63,15 @@ struct CoreCall<'r, 'l, D, C> {
     core: &'r Arc<BlockStructure>,
     lhs: &'r Arc<BlockStructure>,
     rhs: &'r Arc<BlockStructure>,
+    /// Whether a fresh Host part is a two-stage output route's temporary:
+    /// zeroed, then the GEMMs write it through the initialized core entry,
+    /// as the single-device route writes its core scratch. Otherwise it is
+    /// an owned result's part (alpha is one), written by the owned route
+    /// entry as on one device: by the GEMMs, or on a folded output route by
+    /// the output transform out of the kept core scratch. Why not the owned
+    /// entry for a temporary: it takes the backend's fresh-output GEMM
+    /// route, which may round differently from the single-device route.
+    host_zeroed: bool,
 }
 
 /// Runs every core part where it lives: `alpha · route + init(dst)` into its
@@ -103,7 +90,7 @@ where
     C: symtn_tensors::DenseBlockScalar,
 {
     let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
-        let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
+        let fault = part_fault(residency, label);
         let replay = |error: TransformExecError| fault(error.into());
         let CorePart {
             resolution,
@@ -112,21 +99,18 @@ where
             output,
         } = part;
         match output {
-            CoreOut::HostOwned | CoreOut::HostZeroed | CoreOut::Into(DestinationPart::Host(_)) => {
-                let mut lease = call
-                    .lease
-                    .lock()
-                    .map_err(|_| fault(Error::Internal("the Host replay context is poisoned")))?;
+            PartOutput::HostOwned | PartOutput::Into(DestinationPart::Host(_)) => {
+                let mut lease = call.lease.lock().map_err(|error| fault(poisoned(error)))?;
                 let context = lease.context();
                 let lhs = (call.lhs, lhs.host().map_err(fault)?);
                 let rhs = (call.rhs, rhs.host().map_err(fault)?);
                 match output {
-                    CoreOut::HostOwned => {
+                    PartOutput::HostOwned if !call.host_zeroed => {
                         (call.execute_owned)(engine, context, &resolution, call.core, lhs, rhs)
                             .map(|data| Some(PartOut::Host(data)))
                             .map_err(replay)
                     }
-                    CoreOut::Into(DestinationPart::Host(destination)) => (call.execute)(
+                    PartOutput::Into(DestinationPart::Host(destination)) => (call.execute)(
                         engine,
                         context,
                         &resolution,
@@ -156,7 +140,7 @@ where
                     }
                 }
             }
-            CoreOut::Cuda(mut destination) => {
+            PartOutput::CudaOwned(mut destination) => {
                 cuda_core(
                     engine,
                     call,
@@ -169,7 +153,7 @@ where
                 .map_err(fault)?;
                 Ok(Some(PartOut::Cuda(destination)))
             }
-            CoreOut::Into(DestinationPart::Cuda(destination)) => {
+            PartOutput::Into(DestinationPart::Cuda(destination)) => {
                 cuda_core(
                     engine,
                     call,
@@ -184,10 +168,7 @@ where
             }
         }
     })?;
-    Ok(outputs
-        .into_iter()
-        .filter_map(|(label, output)| output.map(|output| (label, output)))
-        .collect())
+    Ok(written(outputs))
 }
 
 /// One part's route on its CUDA engine: into a zeroed fresh part (`beta =
@@ -260,17 +241,15 @@ where
 
 /// One [`CorePart`] per device, zipped in device order.
 fn core_parts<'a, D: CudaPayload, C>(
-    devices: &[Device],
     routes: Vec<PartRoute<C>>,
     operands: Vec<Operands<'a, D>>,
-    outputs: Vec<CoreOut<'a, D>>,
+    outputs: Vec<(Device, PartOutput<'a, D>)>,
 ) -> Vec<(Device, CorePart<'a, D, C>)> {
-    devices
-        .iter()
-        .zip(routes)
+    routes
+        .into_iter()
         .zip(operands)
         .zip(outputs)
-        .map(|(((&device, route), (lhs, rhs)), output)| {
+        .map(|((route, (lhs, rhs)), (device, output))| {
             (
                 device,
                 CorePart {
@@ -394,25 +373,18 @@ where
             .map(|(device, subset)| stages.restrict(&sites, lhs_at, rhs_at, device, Some(subset)))
             .collect::<Result<Vec<PartRoute<C>>, _>>()?;
         let result_fresh = match &into {
-            None => allocate_parts::<D>(engines, &result_residency, &result_targets)?,
+            None => allocate_parts(engines, &result_residency)?,
             Some(_) => Vec::new(),
         };
         let operands = stage_operands(engines, &stages, (lhs, rhs), &result_targets, &routes)?;
         let beta = into.as_ref().map_or_else(D::zero, |&(_, beta)| beta);
         let owned = into.is_none();
         let mut destination = into;
-        let outputs: Vec<CoreOut<'_, D>> = match &mut destination {
-            Some((mixed, _)) => mixed
-                .parts_mut()?
-                .into_iter()
-                .map(|(_, part)| CoreOut::Into(part))
-                .collect(),
-            None => result_fresh
-                .into_iter()
-                .map(|part| part.map_or(CoreOut::HostOwned, CoreOut::Cuda))
-                .collect(),
+        let outputs = match &mut destination {
+            Some((mixed, _)) => mixed.outputs_mut()?,
+            None => result_fresh,
         };
-        let parts = core_parts(&result_targets, routes, operands, outputs);
+        let parts = core_parts(routes, operands, outputs);
         let lease = Mutex::new(lease);
         let call = CoreCall {
             lease: &lease,
@@ -421,6 +393,7 @@ where
             core: dst.0,
             lhs: lhs_structure,
             rhs: rhs_structure,
+            host_zeroed: false,
         };
         let outputs = run_core(engines, &call, &result_residency, parts, alpha, beta)?;
         return Ok(owned.then(|| collect(&result_residency, outputs)));
@@ -434,10 +407,10 @@ where
     // result's behind an output transform.
     let core_fresh = match (&into, output) {
         (Some(_), None) => Vec::new(),
-        _ => allocate_parts::<D>(engines, &core_residency, &core_targets)?,
+        _ => allocate_parts(engines, &core_residency)?,
     };
     let result_fresh = match (&into, output) {
-        (None, Some(_)) => allocate_parts::<D>(engines, &result_residency, &result_targets)?,
+        (None, Some(_)) => allocate_parts(engines, &result_residency)?,
         _ => Vec::new(),
     };
 
@@ -450,22 +423,11 @@ where
     let into_beta = into.as_ref().map(|&(_, beta)| beta);
     let owned = into.is_none();
     let mut destination = into;
-    let core_outputs: Vec<CoreOut<'_, D>> = match (&mut destination, output) {
-        (Some((mixed, _)), None) => mixed
-            .parts_mut()?
-            .into_iter()
-            .map(|(_, part)| CoreOut::Into(part))
-            .collect(),
-        _ => core_fresh
-            .into_iter()
-            .map(|part| match (part, owned && output.is_none()) {
-                (Some(storage), _) => CoreOut::Cuda(storage),
-                (None, true) => CoreOut::HostOwned,
-                (None, false) => CoreOut::HostZeroed,
-            })
-            .collect(),
+    let core_outputs = match (&mut destination, output) {
+        (Some((mixed, _)), None) => mixed.outputs_mut()?,
+        _ => core_fresh,
     };
-    let parts = core_parts(&core_targets, routes, operands, core_outputs);
+    let parts = core_parts(routes, operands, core_outputs);
     let lease = Mutex::new(lease);
     let call = CoreCall {
         lease: &lease,
@@ -474,12 +436,11 @@ where
         core: core.0,
         lhs: lhs_structure,
         rhs: rhs_structure,
+        host_zeroed: output.is_some(),
     };
     let beta = into_beta.unwrap_or_else(D::zero);
     let core_outputs = run_core(engines, &call, &core_residency, parts, core_alpha, beta)?;
-    let lease = lease
-        .into_inner()
-        .map_err(|_| Error::Internal("the Host replay context is poisoned"))?;
+    let lease = lease.into_inner().map_err(poisoned)?;
 
     let (Some((transform, _, _)), Some(subsets)) = (output, output_subsets) else {
         return Ok(owned.then(|| collect(&core_residency, core_outputs)));
@@ -492,35 +453,19 @@ where
     // device contraction scratch `dst` slot to the temporary and take them
     // back after the output stage.
     let temporary = collect(&core_residency, core_outputs);
-    let inputs = buffers(engines, transform, &temporary, subsets)?;
-    let outputs: Vec<Output<'_, D>> = match &mut destination {
-        Some((mixed, _)) => mixed
-            .parts_mut()?
-            .into_iter()
-            .map(|(_, part)| match part {
-                DestinationPart::Host(data) => Output::Host(data),
-                DestinationPart::Cuda(storage) => Output::Cuda(storage),
-            })
-            .collect(),
-        None => result_fresh
-            .into_iter()
-            .map(|part| part.map_or(Output::HostOwned, Output::CudaOwned))
-            .collect(),
+    let src_regions = sector_regions(transform.src_structure(), temporary.residency.nout)?;
+    let inputs = buffers(
+        engines,
+        &src_regions,
+        &temporary,
+        subsets,
+        symtn_operations::TreeTransformSubset::source,
+    )?;
+    let outputs = match &mut destination {
+        Some((mixed, _)) => mixed.outputs_mut()?,
+        None => result_fresh,
     };
-    let parts = inputs
-        .into_iter()
-        .zip(outputs)
-        .map(|((device, subset, source), output)| {
-            (
-                device,
-                TransformPart {
-                    subset,
-                    source,
-                    output,
-                },
-            )
-        })
-        .collect();
+    let parts = restricted_parts(inputs, outputs);
     let host = HostReplay {
         lease,
         owned: transform_owned,

@@ -26,7 +26,7 @@ use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transfer::cuda_adjoint_lowering;
 use super::super::linear_ops::{axpby_slice, host_combine};
 use super::stage::Read;
-use super::transform::DestinationPart;
+use super::transform::{allocate_parts, DestinationPart, PartOutput};
 use super::*;
 use symtn_core::PartRegions;
 
@@ -194,6 +194,57 @@ pub(super) fn first_block(residency: &Residency, device: Device) -> usize {
         .unwrap_or(0)
 }
 
+/// The fault of the part on `device` of `residency` failing with an error.
+pub(super) fn part_fault(
+    residency: &Residency,
+    device: Device,
+) -> impl Fn(Error) -> Fault + Copy + '_ {
+    move |error| Fault::new(COMPUTE, first_block(residency, device), error)
+}
+
+/// The Host replay context's lock was poisoned by a panicking part.
+pub(super) fn poisoned<T>(_: T) -> Error {
+    Error::Internal("the Host replay context is poisoned")
+}
+
+/// The fresh parts among every part's output.
+pub(super) fn written<D: CudaPayload>(
+    outputs: Vec<(Device, Option<PartOut<D>>)>,
+) -> Vec<(Device, PartOut<D>)> {
+    outputs
+        .into_iter()
+        .filter_map(|(label, output)| output.map(|output| (label, output)))
+        .collect()
+}
+
+/// The Host part of `to`, laid out over `regions`.
+fn host_regions<'r>(
+    regions: &'r [CoupledSectorRegion],
+    to: &'r Residency,
+) -> Result<PartRegions<'r>, Error> {
+    Ok(PartRegions::new(
+        regions,
+        to.starts(Device::Host),
+        to.part_len(Device::Host),
+    )?)
+}
+
+/// The unique dense payload of an `_into` destination; the caller checked
+/// that it is ordinary and holds every part alone.
+fn unique_mut<R, D: CudaPayload>(
+    t: &mut TensorMap<R, D, Mixed<D>>,
+) -> Result<&mut Mixed<D>, Error> {
+    let TypedTensorRepr::Owned(body) = &mut t.repr else {
+        return Err(internal_layout_error("ordinary destination checked above"));
+    };
+    match Arc::get_mut(body).and_then(|body| Arc::get_mut(&mut body.data)) {
+        Some(TypedData::Dense(mixed)) => Ok(mixed),
+        _ => Err(internal_layout_error(
+            "unique dense destination checked above",
+        )),
+    }
+}
+
 /// One part of `x` and, staged to `x`'s residency, of a second operand.
 enum Operands<'a, D: CudaPayload> {
     Host(&'a [D], Option<Read<'a, [D]>>),
@@ -258,43 +309,8 @@ impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
     }
 }
 
-/// A part's input with its device output allocated at admission.
-type WithOutput<'a, D> = (Operands<'a, D>, Option<CudaStorage<D>>);
-
-/// One zeroed output per device part of `x`, in part order, allocated on
-/// the calling thread before any staging or work, so an exhausted device
-/// refuses the call before any part works.
-pub(super) fn allocate_outputs<D: CudaPayload>(
-    engines: &mut Engines<'_>,
-    x: &Mixed<D>,
-) -> Result<SmallVec<[CudaStorage<D>; 1]>, Error> {
-    x.devices
-        .iter()
-        .map(|storage| {
-            let mut cuda =
-                crate::runtime::cuda_context(crate::typed::cuda_engine(engines, storage))?;
-            Ok(CudaStorage::zeros(&mut cuda, storage.len())?)
-        })
-        .collect()
-}
-
-/// `parts(x, y)` with each device part's preallocated output.
-fn with_outputs<'a, D: CudaPayload>(
-    parts: Vec<(Device, Operands<'a, D>)>,
-    outputs: SmallVec<[CudaStorage<D>; 1]>,
-) -> Vec<(Device, WithOutput<'a, D>)> {
-    let mut outputs = outputs.into_iter();
-    parts
-        .into_iter()
-        .map(|(label, operands)| {
-            let output = match label {
-                Device::Host => None,
-                Device::Cuda(_) => outputs.next(),
-            };
-            (label, (operands, output))
-        })
-        .collect()
-}
+/// A part's input with its output allocated at admission.
+type WithOutput<'a, D> = (Operands<'a, D>, PartOutput<'a, D>);
 
 /// `alpha * x + beta * y` (or `alpha * x`) on every part of `x`'s residency.
 fn combine_parts<D: CudaPayload>(
@@ -303,26 +319,31 @@ fn combine_parts<D: CudaPayload>(
     alpha: D,
     y: Option<(&Mixed<D>, D)>,
 ) -> Result<Mixed<D>, Error> {
-    let outputs = allocate_outputs(engines, x)?;
+    let outputs = allocate_parts(engines, &x.residency)?;
     let staging = match y {
         Some((y, _)) => Some(Staging::new(engines, y, &x.residency)?),
         None => None,
     };
     let beta = y.map(|(_, beta)| beta);
-    let inputs = with_outputs(parts(x, staging.as_ref())?, outputs);
+    let inputs: Vec<(Device, WithOutput<'_, D>)> = parts(x, staging.as_ref())?
+        .into_iter()
+        .zip(outputs)
+        .map(|((label, operands), (_, output))| (label, (operands, output)))
+        .collect();
     let residency = &x.residency;
     let outputs = run_stage(
         engines.stage(),
         inputs,
         |label, (operands, output): WithOutput<'_, D>, engine| {
-            let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
+            let fault = part_fault(residency, label);
             match operands {
                 Operands::Host(x, y) => host_combine_read(engine, x, alpha, y.as_ref().zip(beta))
                     .map(PartOut::Host)
                     .map_err(fault),
                 Operands::Cuda(x, y) => {
-                    let mut output =
-                        output.ok_or_else(|| fault(Error::Internal("unallocated part")))?;
+                    let PartOutput::CudaOwned(mut output) = output else {
+                        return Err(fault(Error::Internal("unallocated part")));
+                    };
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault)?;
                     let mut reads = vec![(CudaOrientedRead::packed(x).map_err(fault)?, alpha)];
                     if let (Some(y), Some(beta)) = (y, beta) {
@@ -409,11 +430,14 @@ where
         // No part has work beyond its allocation, so nothing is staged or
         // spawned: device parts are the admitted outputs, and the Host part
         // is first touched by the CPU slot's team, as a Host payload is.
-        let mut outputs: Vec<_> = allocate_outputs(engines, x)?
-            .into_iter()
-            .map(|storage| (Device::Cuda(storage.0.device()), PartOut::Cuda(storage)))
-            .collect();
         let residency = &x.residency;
+        let mut outputs: Vec<_> = allocate_parts(engines, residency)?
+            .into_iter()
+            .filter_map(|(device, output)| match output {
+                PartOutput::CudaOwned(storage) => Some((device, PartOut::Cuda(storage))),
+                _ => None,
+            })
+            .collect();
         let len = residency.part_len(Device::Host);
         if len > 0 {
             let host =
@@ -473,16 +497,7 @@ where
         if lazy.is_some() {
             return oriented_axpby_into(engines, (source, lazy), destination, alpha, beta);
         }
-        let TypedTensorRepr::Owned(destination_body) = &mut destination.repr else {
-            return Err(internal_layout_error("ordinary destination checked above"));
-        };
-        let Some(TypedData::Dense(destination)) =
-            Arc::get_mut(destination_body).and_then(|body| Arc::get_mut(&mut body.data))
-        else {
-            return Err(internal_layout_error(
-                "unique dense destination checked above",
-            ));
-        };
+        let destination = unique_mut(destination)?;
         let residency = Arc::clone(&destination.residency);
         let staging = Staging::new(engines, source, &residency)?;
         let inputs = destination
@@ -499,7 +514,7 @@ where
             })
             .collect::<Result<Vec<_>, Error>>()?;
         run_stage(engines.stage(), inputs, |label, input, engine| {
-            let fault = |error: Error| Fault::new(COMPUTE, first_block(&residency, label), error);
+            let fault = part_fault(&residency, label);
             match input {
                 IntoPart::Host(source, destination) => {
                     host_axpby_read_into(engine, &source, destination, alpha, beta).map_err(fault)
@@ -552,7 +567,7 @@ where
         engines.stage(),
         inputs,
         |label, operands: Operands<'_, D>, engine| {
-            let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
+            let fault = part_fault(residency, label);
             match operands {
                 Operands::Host(x, Some(y)) => {
                     host_block_inners(engine, x, &y, weights).map_err(fault)
@@ -856,12 +871,15 @@ fn oriented_combine<R, D: CudaPayload>(
         }
     };
     // A lazy `x`'s device parts have its parent's ordinals and lengths.
-    let mut outputs = allocate_outputs(engines, lhs.0)?.into_iter();
+    let outputs = allocate_parts(engines, &lhs.0.residency)?;
     let xs = LazyOperand::new(engines, lhs, &to, &to_regions)?;
     let ys = LazyOperand::new(engines, rhs, &to, &to_regions)?;
     let (x_reads, y_reads) = (xs.reads(&to)?, ys.reads(&to)?);
     let mut inputs = Vec::with_capacity(x_reads.len());
-    for ((device, x_read), (_, y_read)) in x_reads.iter().zip(&y_reads) {
+    for (((device, x_read), (_, y_read)), (part_device, output)) in
+        x_reads.iter().zip(&y_reads).zip(outputs)
+    {
+        debug_assert_eq!(*device, part_device);
         let part = match (x_read, y_read) {
             (PartRead::Host(x_read), PartRead::Host(y_read)) => OrientedPart::Host(
                 host_pieces(x_read, &xs.regions)?,
@@ -870,29 +888,22 @@ fn oriented_combine<R, D: CudaPayload>(
             (PartRead::Cuda(x_read), PartRead::Cuda(y_read)) => OrientedPart::Cuda(
                 oriented_cuda_read(&xs, x_read, &to, &to_regions, *device)?,
                 oriented_cuda_read(&ys, y_read, &to, &to_regions, *device)?,
-                outputs
-                    .next()
-                    .ok_or(Error::Internal("one output per device part"))?,
+                match output {
+                    PartOutput::CudaOwned(storage) => storage,
+                    _ => return Err(Error::Internal("one output per device part")),
+                },
             ),
             _ => return Err(internal_layout_error("both operands read on one device")),
         };
         inputs.push((*device, part));
     }
     let (x_operand, y_operand) = (xs.operand(logical), ys.operand(logical));
-    // The Host part's own layout, built only where a Host part exists.
-    let host_out = || {
-        PartRegions::new(
-            &to_regions,
-            to.starts(Device::Host),
-            to.part_len(Device::Host),
-        )
-    };
     let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
-        let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
+        let fault = part_fault(&to, label);
         match part {
             OrientedPart::Host(x_pieces, y_pieces) => symtn_tensors::oriented_fusion_add_owned(
                 logical.structure(),
-                host_out().map_err(|error| fault(error.into()))?,
+                host_regions(&to_regions, &to).map_err(fault)?,
                 x_operand,
                 &x_pieces,
                 y_operand,
@@ -935,16 +946,7 @@ fn oriented_axpby_into<R, D: CudaPayload>(
     let structure = Arc::clone(destination.logical_space().space().structure());
     let nout = destination.logical_space().space().nout();
     let to_regions = sector_regions(&structure, nout)?;
-    let TypedTensorRepr::Owned(body) = &mut destination.repr else {
-        return Err(internal_layout_error("ordinary destination checked above"));
-    };
-    let Some(TypedData::Dense(destination)) =
-        Arc::get_mut(body).and_then(|body| Arc::get_mut(&mut body.data))
-    else {
-        return Err(internal_layout_error(
-            "unique dense destination checked above",
-        ));
-    };
+    let destination = unique_mut(destination)?;
     let to = Arc::clone(&destination.residency);
     let xs = LazyOperand::new(engines, x, &to, &to_regions)?;
     let reads = xs.reads(&to)?;
@@ -967,19 +969,11 @@ fn oriented_axpby_into<R, D: CudaPayload>(
         .lazy
         .ok_or_else(|| internal_layout_error("a lazy operand takes this path"))?
         .operand();
-    // The Host part's own layout, built only where a Host part exists.
-    let host_out = || {
-        PartRegions::new(
-            &to_regions,
-            to.starts(Device::Host),
-            to.part_len(Device::Host),
-        )
-    };
     run_stage(engines.stage(), inputs, |label, part, engine| {
-        let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
+        let fault = part_fault(&to, label);
         match part {
             OrientedInto::Host(pieces, destination) => {
-                let host_out = host_out().map_err(|error| fault(error.into()))?;
+                let host_out = host_regions(&to_regions, &to).map_err(fault)?;
                 let mut axpby = |exec: symtn_operations::host_pool::Exec<'_>| {
                     symtn_tensors::oriented_fusion_axpby_into(
                         exec,
