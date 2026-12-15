@@ -1043,7 +1043,9 @@ where
     }
 }
 
-type RouteReplay<D, C> = fn(
+use super::transform_ops::{host_transform_replays, IntoReplay, OwnedReplay};
+
+pub(super) type RouteReplay<D, C> = fn(
     &mut dyn Engine,
     &mut crate::runtime::TensorExecutionContext,
     &symtn_tensors::StorageContractResolution<C>,
@@ -1054,7 +1056,7 @@ type RouteReplay<D, C> = fn(
     symtn_tensors::ContractDestinationInit<D>,
 ) -> Result<(), TransformExecError>;
 
-type OwnedRouteReplay<D, C> = fn(
+pub(super) type OwnedRouteReplay<D, C> = fn(
     &mut dyn Engine,
     &mut crate::runtime::TensorExecutionContext,
     &symtn_tensors::StorageContractResolution<C>,
@@ -1112,21 +1114,29 @@ where
 /// engine, the route, and the staged destination and stored operand block
 /// structures it maps between.
 ///
-/// Host replays in that context; CUDA does not use it. The Host replay of the
-/// staging mode's lane is bound here, where that lane's scalar bounds are
+/// Host replays in that context; CUDA does not use it. The Host replays of
+/// the staging mode's lane (the route, and the tree transform a Mixed
+/// output stage runs) are bound here, where that lane's scalar bounds are
 /// proved.
 ///
 /// Internal and unstable despite being public for [`ContractExec`].
 #[doc(hidden)]
 pub struct ContractReplay<'a, D, C> {
     pub(super) lease: &'a mut crate::runtime::ContextLease,
-    execute: RouteReplay<D, C>,
-    execute_owned: OwnedRouteReplay<D, C>,
+    pub(super) execute: RouteReplay<D, C>,
+    pub(super) execute_owned: OwnedRouteReplay<D, C>,
+    // Read by the Mixed kernel's output stage.
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(super) transform_owned: OwnedReplay<D, C>,
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(super) transform_into: IntoReplay<D, C>,
     pub(super) resolution: &'a symtn_tensors::StorageContractResolution<C>,
     pub(super) destination: &'a Arc<BlockStructure>,
-    // Read by the device kernel, which allocates its own output.
+    // Read by the device kernels, which allocate their own output.
     #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
     pub(super) destination_len: usize,
+    #[cfg_attr(not(feature = "cuda"), allow(dead_code))]
+    pub(super) destination_nout: usize,
     pub(super) lhs: &'a Arc<BlockStructure>,
     pub(super) rhs: &'a Arc<BlockStructure>,
 }
@@ -1150,13 +1160,17 @@ where
             symtn_tensors::FusionOperand<'a>,
         ),
     ) -> Self {
+        let (transform_owned, transform_into) = host_transform_replays::<L, D, C>();
         Self {
             lease,
             execute: host_route_replay::<L, D, C>,
             execute_owned: host_route_replay_owned::<L, D, C>,
+            transform_owned,
+            transform_into,
             resolution,
             destination: destination.structure(),
             destination_len,
+            destination_nout: destination.nout(),
             lhs: lhs.storage_space().structure(),
             rhs: rhs.storage_space().structure(),
         }

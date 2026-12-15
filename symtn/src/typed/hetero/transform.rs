@@ -125,10 +125,10 @@ pub(super) fn devices(residency: &Residency) -> Box<[Device]> {
 
 /// One part of a transform: its restriction, its source buffer, and on a
 /// device the output it writes.
-struct TransformPart<'a, D: CudaPayload, C> {
-    subset: Arc<TreeTransformSubset<C>>,
-    source: SourceBuffer<'a, D>,
-    output: Output<'a, D>,
+pub(super) struct TransformPart<'a, D: CudaPayload, C> {
+    pub(super) subset: Arc<TreeTransformSubset<C>>,
+    pub(super) source: SourceBuffer<'a, D>,
+    pub(super) output: Output<'a, D>,
 }
 
 /// Where a part writes.
@@ -136,7 +136,7 @@ struct TransformPart<'a, D: CudaPayload, C> {
     clippy::large_enum_variant,
     reason = "one value per part per operation, moved once into its thread"
 )]
-enum Output<'a, D: CudaPayload> {
+pub(super) enum Output<'a, D: CudaPayload> {
     /// A fresh Host part, returned.
     HostOwned,
     /// A fresh device part, allocated at admission.
@@ -147,14 +147,58 @@ enum Output<'a, D: CudaPayload> {
 }
 
 /// The Host part's lane replays, run with the staging's context.
-struct HostReplay<'l, D, C> {
-    lease: &'l mut crate::runtime::ContextLease,
-    owned: super::super::transform_ops::OwnedReplay<D, C>,
-    into: super::super::transform_ops::IntoReplay<D, C>,
+pub(super) struct HostReplay<'l, D, C> {
+    pub(super) lease: &'l mut crate::runtime::ContextLease,
+    pub(super) owned: super::super::transform_ops::OwnedReplay<D, C>,
+    pub(super) into: super::super::transform_ops::IntoReplay<D, C>,
 }
 
+/// A device and its restriction.
+pub(super) type Subset<C> = (Device, Arc<TreeTransformSubset<C>>);
+
 /// A device, its restriction and its source buffer.
-type Restricted<'a, D, C> = (Device, Arc<TreeTransformSubset<C>>, SourceBuffer<'a, D>);
+pub(super) type Restricted<'a, D, C> = (Device, Arc<TreeTransformSubset<C>>, SourceBuffer<'a, D>);
+
+/// The restriction of `structure` to every device in `targets`, from a
+/// source on `source` to a destination on `destination`. Nothing moves.
+pub(super) fn restrictions<C: Copy + Send + Sync + 'static>(
+    structure: &symtn_tensors::TreeTransformStructure<C>,
+    destination: &Residency,
+    source: &Residency,
+    targets: &[Device],
+) -> Result<Vec<Subset<C>>, Error> {
+    let dst_devices = devices(destination);
+    let src_devices = devices(source);
+    let dst = RegionDevices {
+        nout: destination.nout,
+        devices: &dst_devices,
+    };
+    let src = RegionDevices {
+        nout: source.nout,
+        devices: &src_devices,
+    };
+    targets
+        .iter()
+        .map(|&device| Ok((device, tree_transform_subset(structure, dst, src, device)?)))
+        .collect()
+}
+
+/// Each restriction's source buffer read from `source`, staged in turn.
+pub(super) fn buffers<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
+    engines: &mut Engines<'_>,
+    structure: &symtn_tensors::TreeTransformStructure<C>,
+    source: &'a Mixed<D>,
+    restricted: Vec<Subset<C>>,
+) -> Result<Vec<Restricted<'a, D, C>>, Error> {
+    let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
+    restricted
+        .into_iter()
+        .map(|(device, subset)| {
+            let buffer = source_buffer(engines, source, &src_regions, device, subset.source())?;
+            Ok((device, subset, buffer))
+        })
+        .collect()
+}
 
 /// The restriction of `structure` to every device in `targets`, and each
 /// one's source buffer, after every part was admitted.
@@ -165,30 +209,10 @@ fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
     source: &'a Mixed<D>,
     targets: &[Device],
 ) -> Result<Vec<Restricted<'a, D, C>>, Error> {
-    let dst_devices = devices(destination);
-    let src_devices = devices(&source.residency);
-    let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
-    let dst = RegionDevices {
-        nout: destination.nout,
-        devices: &dst_devices,
-    };
-    let src = RegionDevices {
-        nout: source.residency.nout,
-        devices: &src_devices,
-    };
     // Every restriction is built before any staging, so a structural error
     // moves nothing.
-    let restricted = targets
-        .iter()
-        .map(|&device| Ok((device, tree_transform_subset(structure, dst, src, device)?)))
-        .collect::<Result<Vec<_>, Error>>()?;
-    restricted
-        .into_iter()
-        .map(|(device, subset)| {
-            let buffer = source_buffer(engines, source, &src_regions, device, subset.source())?;
-            Ok((device, subset, buffer))
-        })
-        .collect()
+    let restricted = restrictions(structure, destination, &source.residency, targets)?;
+    buffers(engines, structure, source, restricted)
 }
 
 /// The devices holding a part of `residency`, Host first.
@@ -204,7 +228,7 @@ pub(super) fn part_devices(residency: &Residency) -> Vec<Device> {
 /// Runs every part's restricted replay where it lives: `alpha · T(source)`
 /// into a fresh part (`beta = None`), or `alpha · T(source) + beta ·
 /// destination` into the destination's part.
-fn replay_parts<D, C>(
+pub(super) fn replay_parts<D, C>(
     engines: &mut Engines<'_>,
     host: HostReplay<'_, D, C>,
     residency: &Residency,
