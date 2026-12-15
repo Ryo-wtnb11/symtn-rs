@@ -1459,13 +1459,15 @@ fn trace_of_a_host_part() {
 }
 
 /// `$a.$method(cx, $b, ...)` on all-Host Mixed operands equals it on the
-/// Host operands to dtype tolerance and keeps every block on the Host; with
-/// a trailing `into`, also `contract_into` with `alpha = 2`, `beta = 1/2`
-/// into a nonzero destination. Why not bitwise: a part runs the same plan
-/// through the same executor, but bits are not promised across the GEMM
-/// backend's output routes (the single-device route itself writes its core
-/// scratch zeroed or with `beta = 0` by its workspace state), and some
-/// targets round those routes differently.
+/// Host operands bit for bit and keeps every block on the Host; with a
+/// trailing `into`, also `contract_into` with `alpha = 2`, `beta = 1/2`
+/// into a nonzero destination. Why bitwise: on one device a route with an
+/// output transform always folds, so the part replays the same stage
+/// sequence through the same eager entry as the Host call: the same
+/// source moves, the core GEMMs into the kept scratch with `beta = 0` (the
+/// eager entry holds no core slot, so both refill it every call), and the
+/// same output transform; a route without one runs the same owned or
+/// initialized core entry.
 macro_rules! same_on_host_part {
     ($cpu:ident, $hx:ident, $a:expr, $b:expr, compose) => {{
         let (a, b) = (&$a, &$b);
@@ -1476,7 +1478,7 @@ macro_rules! same_on_host_part {
         let host = a.compose($cpu, b).unwrap();
         let mixed = ma.compose(&mut $hx, &mb).unwrap();
         assert!(mixed.residency().devices().all(|d| d == Device::Host));
-        assert_close(&mixed.place($cpu).unwrap(), &host);
+        assert_same(&mixed.place($cpu).unwrap(), &host);
     }};
     ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, $into:ident)?) => {{
         let (a, b, spec) = (&$a, &$b, &$spec);
@@ -1487,7 +1489,7 @@ macro_rules! same_on_host_part {
         let host = a.contract($cpu, b, spec).unwrap();
         let mixed = ma.contract(&mut $hx, &mb, spec).unwrap();
         assert!(mixed.residency().devices().all(|d| d == Device::Host));
-        assert_close(&mixed.place($cpu).unwrap(), &host);
+        assert_same(&mixed.place($cpu).unwrap(), &host);
         $(
             let _ = stringify!($into);
             let start = host.scale($cpu, 3.0.into()).unwrap();
@@ -1503,9 +1505,17 @@ macro_rules! same_on_host_part {
             )
             .unwrap();
             assert!(destination.residency().devices().all(|d| d == Device::Host));
-            assert_close(&destination.place($cpu).unwrap(), &expected);
+            assert_same(&destination.place($cpu).unwrap(), &expected);
         )?
     }};
+}
+
+/// Equal payloads, element for element.
+fn assert_same<R, D: TensorScalar + std::fmt::Debug>(
+    actual: &TensorMap<R, D>,
+    expected: &TensorMap<R, D>,
+) {
+    assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
 }
 
 /// Equal payloads to dtype tolerance: each element within `1e-12` of the
@@ -1530,8 +1540,8 @@ fn assert_close<R, D: TensorScalar + std::fmt::Debug + std::ops::Sub<Output = D>
 }
 
 /// `contract`, `compose` and `contract_into` of all-Host Mixed payloads
-/// equal the Host operations: U(1) with a dual leg on the Core, CopyC and
-/// transformed-tree routes, a lazy-adjoint operand, SU(2), a twisted
+/// equal the Host operations: U(1) with a dual leg on the Core, and the
+/// folded CopyC and transformed-tree routes, a lazy-adjoint operand, SU(2), a twisted
 /// fZ2 ⊠ U(1) contraction, real and complex, and with `cgc-gen` an SU(3)
 /// composition with outer multiplicity.
 #[test]
@@ -1621,9 +1631,11 @@ fn checkouts(hx: &mut HeteroEngine, run: impl FnOnce(&mut HeteroEngine)) -> usiz
 
 /// On a Host + device-0 payload (one device part, `k = 1`), each stage
 /// checks the device engine's state out once: an elementwise op, a
-/// transform and a contraction without an output transform once, a
-/// contraction whose output transform is a second stage (core and
-/// destination on the device) twice. A call
+/// transform and a contraction without an output transform once; a
+/// contraction with an output transform once when it folds (core and
+/// destination wholly on the device, so the output stage reads only the
+/// device's core part) and twice when the output is a second stage (the
+/// destination's Host part reads core regions on the device). A call
 /// refused at admission checks nothing out.
 #[test]
 #[ignore = "needs CUDA"]
@@ -1664,11 +1676,9 @@ fn one_checkout_per_stage() {
         r.place(&mut hx.by(|_| G)).unwrap(),
         ra.place(&mut hx.by(|_| G)).unwrap(),
     );
-    let mut interleaved_into = r
-        .contract(cpu, &ra, &interleaved)
-        .unwrap()
-        .place(&mut hx.by(split))
-        .unwrap();
+    let interleaved_host = r.contract(cpu, &ra, &interleaved).unwrap();
+    let mut interleaved_into = interleaved_host.place(&mut hx.by(split)).unwrap();
+    let mut folded_into = interleaved_host.place(&mut hx.by(|_| G)).unwrap();
 
     assert_eq!(checkouts(&mut hx, |hx| drop(mx.scale(hx, 2.0).unwrap())), 1);
     let permute = |hx: &mut HeteroEngine| {
@@ -1681,6 +1691,11 @@ fn one_checkout_per_stage() {
             .unwrap()
     };
     assert_eq!(checkouts(&mut hx, one_stage), 1);
+    let folded = |hx: &mut HeteroEngine| {
+        dr.contract_into(hx, &dra, &interleaved, Dest::overwrite(&mut folded_into))
+            .unwrap()
+    };
+    assert_eq!(checkouts(&mut hx, folded), 1);
     let two_stage = |hx: &mut HeteroEngine| {
         dr.contract_into(
             hx,
@@ -1700,4 +1715,56 @@ fn one_checkout_per_stage() {
         ));
     };
     assert_eq!(checkouts(&mut other, refused), 0);
+}
+
+/// A device contraction whose output transform folds (destination wholly on
+/// the device) and one that keeps two stages (the destination's Host part
+/// reads core regions on the device) both equal the Host `contract_into`
+/// with `alpha = 2`, `beta = 1/2`, to dtype tolerance.
+#[test]
+#[ignore = "needs CUDA"]
+fn fold_condition() {
+    const G: Device = Device::Cuda(0);
+    let split = |block: BlockShape| if block.index == 0 { G } else { Device::Host };
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = device_hx();
+    let r = rank3(cpu);
+    let ra = r.adjoint(cpu).unwrap();
+    let interleaved = ContractSpec {
+        lhs: &[2],
+        rhs: &[0],
+        codomain: &[3, 0],
+        domain: &[1, 2],
+    };
+    let start = r
+        .contract(cpu, &ra, &interleaved)
+        .unwrap()
+        .scale(cpu, 3.0)
+        .unwrap();
+    let mut expected = start.scale(cpu, 1.0).unwrap();
+    r.contract_into(
+        cpu,
+        &ra,
+        &interleaved,
+        Dest::scaled(&mut expected, 2.0, 0.5),
+    )
+    .unwrap();
+    let (dr, dra) = (
+        r.place(&mut hx.by(|_| G)).unwrap(),
+        ra.place(&mut hx.by(|_| G)).unwrap(),
+    );
+    for at in [
+        &(|_: BlockShape| G) as &dyn Fn(BlockShape) -> Device,
+        &split,
+    ] {
+        let mut destination = start.place(&mut hx.by(at)).unwrap();
+        dr.contract_into(
+            &mut hx,
+            &dra,
+            &interleaved,
+            Dest::scaled(&mut destination, 2.0, 0.5),
+        )
+        .unwrap();
+        assert_close(&destination.place(cpu).unwrap(), &expected);
+    }
 }

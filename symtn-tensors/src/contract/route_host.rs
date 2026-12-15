@@ -620,6 +620,10 @@ pub(super) struct RouteView<'r, C> {
     /// Alpha rides the output transform (CopyC: `mul!` into the temporary,
     /// then `tensoradd!(C, Cnew, α, β)`), else the core GEMMs.
     output_alpha: bool,
+    /// A device part's own destination and core-plan structures, in place of
+    /// the caller's destination structure: `(output destination, the
+    /// structure the core plan is bound to)`. `None` for a whole route.
+    pub(super) part_structures: Option<(&'r Arc<BlockStructure>, &'r Arc<BlockStructure>)>,
 }
 
 impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
@@ -657,6 +661,7 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                 .as_ref()
                 .map_or(0, |entry| entry.output_nout),
             output_alpha: false,
+            part_structures: None,
         }
     }
 
@@ -676,6 +681,7 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
             output_nout,
             // CopyC (an output transform) carries alpha in its `tensoradd!`.
             output_alpha: output.is_some(),
+            part_structures: None,
         };
         match route {
             ContractRoute::Core { plan, swapped } => direct(plan, *swapped, None, 0),
@@ -698,6 +704,8 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                         }
                     })
                 };
+                let output = part.output.as_ref();
+                let transform = output.map(|output| output.subset.transform());
                 Self {
                     lhs_core: &part.lhs_core,
                     rhs_core: &part.rhs_core,
@@ -705,9 +713,12 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                     rhs_source: source(&part.rhs_source),
                     swapped: part.swapped,
                     plan: &part.plan,
-                    output: None,
-                    output_nout: 0,
-                    output_alpha: false,
+                    output: transform.map(|transform| (transform, transform.src_structure())),
+                    output_nout: output.map_or(0, |output| output.nout),
+                    output_alpha: output.is_some_and(|output| output.alpha),
+                    part_structures: output
+                        .zip(transform)
+                        .map(|(output, transform)| (transform.dst_structure(), &output.core)),
                 }
             }
         }
@@ -792,9 +803,14 @@ where
         mut core,
     } = scratch;
     let (lhs_core, rhs_core) = (route.lhs_core, route.rhs_core);
+    let dst_structure = route.part_structures.map_or(dst_structure, |(dst, _)| dst);
     let core_dst_structure = route
         .output
         .map_or(dst_structure, |(_, structure)| structure);
+    // A part's core plan keeps its parent's structures; its buffers are parts.
+    let plan_dst_structure = route
+        .part_structures
+        .map_or(core_dst_structure, |(_, core)| core);
     let plan = route.plan;
     let [core_dst_len, lhs_core_len, rhs_core_len] = route.core_lens();
     let core_dst_len = stack_len::<D>(core_dst_len, members)?;
@@ -833,7 +849,7 @@ where
         // The stacked lengths above are the plan's own, so the structures
         // are the remaining check.
         replay.plan().validate_replay_structures(
-            core_dst_structure,
+            plan_dst_structure,
             left_structure,
             right_structure,
         )?;
@@ -969,7 +985,7 @@ where
                 engine,
                 gemm,
                 fusion_block_workspace,
-                core_dst_structure,
+                plan_dst_structure,
                 left_structure,
                 left,
                 right_structure,
@@ -984,7 +1000,7 @@ where
                 &mut kernels,
                 gemm,
                 fusion_block_workspace,
-                core_dst_structure,
+                plan_dst_structure,
                 core_out,
                 left_structure,
                 left,
@@ -997,7 +1013,7 @@ where
                 &mut kernels,
                 gemm,
                 fusion_block_workspace,
-                core_dst_structure,
+                plan_dst_structure,
                 core_out,
                 left_structure,
                 left,

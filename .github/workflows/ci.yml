@@ -397,6 +397,16 @@ jobs:
           cargo test --locked -p symtn --no-default-features --features "cuda,cpu-faer,krylov" --test serial krylov_vector:: \
             -- --color never 2>&1 | tee "$test_output"
           grep -Fxq 'test krylov_vector::mixed_davidson_finds_the_ground_state ... ok' "$test_output"
+      # Allocation contracts of `Mixed`: the all-Host rows run without a GPU.
+      - name: Run GPU-free CUDA allocation tests
+        working-directory: symtn
+        run: |
+          set -euo pipefail
+          test_output="$(mktemp)"
+          trap 'rm -f "$test_output"' EXIT
+          cargo test --locked -p symtn --no-default-features --features cuda,cpu-faer --test serial hetero_contract_allocations:: \
+            -- --color never 2>&1 | tee "$test_output"
+          grep -Fxq 'test hetero_contract_allocations::mixed_output_route_no_temporary ... ok' "$test_output"
       - name: Run GPU-free CUDA tree-transform admission tests
         working-directory: symtn
         run: |

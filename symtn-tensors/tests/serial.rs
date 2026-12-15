@@ -11,6 +11,7 @@ static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAl
 
 mod conjugated_contract_allocations;
 mod dynamic_tree_route_allocations;
+mod folded_part_route_allocations;
 mod lowered_cold_contract_plan_allocations;
 mod lowered_final_single_pass_allocations;
 mod lowered_transaction_allocations;

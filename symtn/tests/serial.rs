@@ -57,6 +57,7 @@ mod engine_ownership;
 mod engine_scratch;
 mod exp_pade_allocations;
 mod factorization_leg_roles;
+mod hetero_contract_allocations;
 mod identity_adjoint_borrow_allocations;
 mod inner_norm_allocations;
 mod into_admission_matrix;

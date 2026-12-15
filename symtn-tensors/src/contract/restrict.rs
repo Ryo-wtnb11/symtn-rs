@@ -25,10 +25,11 @@ use std::sync::Arc;
 
 use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::fusion_replay::{FusionBlockContractPlan, JobRegions};
-use symtn_operations::{follow_data, SubsetSource, TreeTransformStructure};
+use symtn_operations::{follow_data, SubsetSource, TreeTransformStructure, TreeTransformSubset};
 
 use super::resolution::{
-    ContractRoute, PartSource, RoutePart, StorageContractResolution, PART_IS_PLANNED_WHOLE,
+    ContractRoute, PartOutput, PartSource, RoutePart, StorageContractResolution,
+    PART_IS_PLANNED_WHOLE,
 };
 use crate::tree_transform::part_starts;
 use crate::{
@@ -91,8 +92,9 @@ pub struct ContractStages<'a, C> {
     /// The core's left operand is the caller's rhs.
     swapped: bool,
     plan: &'a Arc<FusionBlockContractPlan<C>>,
-    /// The output transform and whether alpha rides it (CopyC).
-    output: Option<(&'a TreeTransformStructure<C>, bool)>,
+    /// The output transform, whether alpha rides it (CopyC), and the
+    /// destination's codomain rank.
+    output: Option<(&'a TreeTransformStructure<C>, bool, usize)>,
 }
 
 /// Per canonical coupled-sector region, the device of the core destination
@@ -109,8 +111,8 @@ pub struct CoreSites {
     pub jobs: Box<[JobRegions]>,
 }
 
-/// One device's share of a route: its sources and core as a resolution
-/// ([`ContractRoute::Part`]) and where each operand (caller order) is read
+/// One device's share of a route: its sources, core and, when folded, its
+/// output stage as a resolution ([`ContractRoute::Part`]) and where each operand (caller order) is read
 /// on that device, over its stored payload's regions: the local part, or a
 /// view of the regions its jobs read.
 #[doc(hidden)]
@@ -178,7 +180,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
                 rhs: borrowed(rhs)?,
                 swapped: copy.swapped,
                 plan: &copy.core,
-                output: Some((&copy.transform, true)),
+                output: Some((&copy.transform, true, copy.nout)),
             },
             ContractRoute::DynamicTree(artifact) => {
                 let [lhs_scales, rhs_scales] = artifact.stage_scales();
@@ -226,7 +228,8 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
                     )?,
                     swapped: artifact.core_order(false, true).0,
                     plan: &artifact.block_plan,
-                    output: core_dst.map(|entry| (&entry.output_transform_structure, false)),
+                    output: core_dst
+                        .map(|entry| (&entry.output_transform_structure, false, entry.output_nout)),
                 }
             }
             ContractRoute::Part(_) => return Err(PART_IS_PLANNED_WHOLE),
@@ -248,7 +251,7 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
     #[doc(hidden)]
     pub fn output(&self) -> Option<(&TreeTransformStructure<C>, Layout<'_>, bool)> {
         self.output
-            .map(|(transform, alpha)| (transform, self.core_dst, alpha))
+            .map(|(transform, alpha, _)| (transform, self.core_dst, alpha))
     }
 
     /// The canonical coupled-sector regions of the core destination.
@@ -381,14 +384,19 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
     /// part when that holds every region `device`'s jobs read, else in a
     /// view of exactly those regions. The core plan is restricted to the
     /// destination regions on `device`
-    /// ([`FusionBlockContractPlan::restrict`]). Nothing is staged or
-    /// replayed. O(R + J) plus the subsets' lookups.
+    /// ([`FusionBlockContractPlan::restrict`]). `output`, the caller's
+    /// restriction of the output transform to `device` (destination regions
+    /// there, source the core at `sites.destination`), folds the output stage
+    /// into the part: the core then writes the executor's kept scratch and
+    /// the output transform writes the caller's buffer, as on one device.
+    /// Nothing is staged or replayed. O(R + J) plus the subsets' lookups.
     ///
     /// # Errors
     ///
-    /// `InvalidArgument` for a non-canonical layout or a device list without
-    /// one entry per region; the errors of [`tree_transform_subset`] and
-    /// [`FusionBlockContractPlan::restrict`].
+    /// `InvalidArgument` for a non-canonical layout, a device list without
+    /// one entry per region, or an `output` on a route without an output
+    /// transform or reading beyond `device`'s core part; the errors of
+    /// [`tree_transform_subset`] and [`FusionBlockContractPlan::restrict`].
     #[doc(hidden)]
     pub fn restrict(
         &self,
@@ -396,7 +404,27 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
         lhs: &[Device],
         rhs: &[Device],
         device: Device,
+        output: Option<Arc<TreeTransformSubset<C>>>,
     ) -> Result<PartRoute<C>, OperationError> {
+        let output = match (output, self.output) {
+            (None, _) => None,
+            (Some(subset), Some((_, alpha, nout)))
+                if matches!(subset.source(), SubsetSource::Part) =>
+            {
+                Some(PartOutput {
+                    subset,
+                    core: Arc::clone(self.core_dst.0),
+                    nout,
+                    alpha,
+                })
+            }
+            (Some(_), _) => {
+                return Err(OperationError::InvalidArgument {
+                    message:
+                        "a part's output stage needs an output transform reading its core part",
+                })
+            }
+        };
         let dst_regions = &self.core_dst_regions;
         let (lhs_regions, rhs_regions) = (&self.lhs.core_regions, &self.rhs.core_regions);
         one_device_per_region(&sites.destination, dst_regions)?;
@@ -436,6 +464,7 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
                 rhs_core: Arc::clone(self.rhs.core.0),
                 lhs_source: lhs_side.source,
                 rhs_source: rhs_side.source,
+                output,
             }))),
             lhs: lhs_side.read,
             rhs: rhs_side.read,

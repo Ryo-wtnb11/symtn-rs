@@ -14,6 +14,8 @@
 //! on the step's `lhs`: step 1 runs sectors 0 and -1 with `N`, sector 1
 //! with `P`; step 2 runs sectors 0 and -1 with `M`, sector 1 with `S`.
 //!
+//! A folded output stage allocates no device temporary.
+//!
 //! Run with `cargo test -p symtn-network --no-default-features --features
 //! cuda,cpu-faer --test integration hetero_network_cuda:: -- --ignored
 //! --test-threads=1` on a CUDA host.
@@ -25,8 +27,8 @@ use std::sync::Arc;
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
-    BlockShape, CpuEngine, CudaDeviceId, CudaEngine, GradedSpace, HeteroEngine, Mixed, Runtime,
-    TensorMap,
+    BlockShape, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, GradedSpace, HeteroEngine,
+    Mixed, Runtime, TensorMap,
 };
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TemporaryLabel,
@@ -301,4 +303,65 @@ fn intermediates_deterministic() {
         assert_eq!(devices(&out), result);
         assert_close(cpu, &out, &want);
     }
+}
+
+/// Device allocations of the third of three `run` calls.
+fn warm_device_allocs(mut run: impl FnMut()) -> u64 {
+    run();
+    run();
+    let before = cuda_transfer_stats().device_allocs;
+    run();
+    cuda_transfer_stats().device_allocs - before
+}
+
+/// `M·Q` with its output legs swapped (`[k'] ← [a]`, written only by an
+/// output transform), into a kept destination with `alpha = 2`, `beta =
+/// 1/2`: with operands and destination wholly on the device the output
+/// stage folds into the device's share, so a warm call allocates on the
+/// device what the same call on `CudaStorage` does (nothing: the core part
+/// lives in the engine's contraction scratch).
+#[test]
+#[ignore = "needs CUDA"]
+fn folded_no_device_temporary() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hetero();
+    let host = operands(cpu);
+    let (m, q) = (&host[0], &host[3]);
+    let spec = ContractSpec {
+        lhs: &[1],
+        rhs: &[0],
+        codomain: &[1],
+        domain: &[0],
+    };
+    let start = m.contract(cpu, q, &spec).unwrap();
+
+    let on_device = |_: BlockShape| G;
+    let (mm, mq) = (
+        m.place(&mut hx.by(on_device)).unwrap(),
+        q.place(&mut hx.by(on_device)).unwrap(),
+    );
+    let mut mixed_destination = start.place(&mut hx.by(on_device)).unwrap();
+    let mixed = warm_device_allocs(|| {
+        mm.contract_into(
+            &mut hx,
+            &mq,
+            &spec,
+            Dest::scaled(&mut mixed_destination, 2.0, 0.5),
+        )
+        .unwrap()
+    });
+
+    let mut cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
+    let (cm, cq) = (m.place(&mut cuda).unwrap(), q.place(&mut cuda).unwrap());
+    let mut cuda_destination = start.place(&mut cuda).unwrap();
+    let device = warm_device_allocs(|| {
+        cm.contract_into(
+            &mut cuda,
+            &cq,
+            &spec,
+            Dest::scaled(&mut cuda_destination, 2.0, 0.5),
+        )
+        .unwrap()
+    });
+    assert_eq!(mixed, device);
 }

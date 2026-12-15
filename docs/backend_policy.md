@@ -131,7 +131,8 @@ work beyond its allocation spawns nothing); the parts' CUDA transfer counters ar
 thread before it returns. The CUDA engine's kept device state (transform
 executor, contraction scratch, scalar templates) is checked out once per
 device part per stage, on the thread that runs the part: once for an
-operation with one stage, twice for a contraction whose output transform
+operation with one stage or a contraction whose output transform folds
+into each device's share, twice for a contraction whose output transform
 runs as a second stage. Admission, output allocation and staging use the
 engine's context alone and check nothing out. A part's error is ranked by the operation's phase
 and then by block index, and an owned result is built only when every part
@@ -211,11 +212,16 @@ destination's block lives. Each device replays its restriction of the route
 (its source transforms and GEMMs) through the storage's own route
 executor, reading each operand in place or from a view whose remote blocks
 are staged in, so operands that share one residency by sector on a route
-without transforms move nothing. A route with an output transform runs it
-from the core result, a temporary on the GEMM sites, as the tree transforms
-do: an owned result follows its data, an `_into` destination keeps its
-residency. alpha and beta ride the stage that writes the destination, as on
-one device. `planar_contract` stays Host only, and prepared contraction
+without transforms move nothing. Behind an output transform an owned result
+follows its data and an `_into` destination keeps its residency. When every
+device's part of the result reads only core blocks on that device, and
+every device with core blocks holds a part of the result, the output
+transform folds into each device's share: one replay writes its core into
+the executor's kept scratch and its output into its result part, as on one
+device, with no per-call temporary (all-Host `Mixed` always folds). Else the
+output transform runs as a second stage from the core result, a temporary
+on the GEMM sites allocated per call, as the tree transforms do. alpha and
+beta ride the stage that writes the destination, as on one device. `planar_contract` stays Host only, and prepared contraction
 plans and stacks have no `Mixed` implementation.
 `Network::contract`, `PlannedNetwork::execute` and `contract!` accept
 `Mixed` operands: each step is that eager contraction, so every
