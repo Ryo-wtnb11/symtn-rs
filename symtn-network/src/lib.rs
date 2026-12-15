@@ -39,6 +39,9 @@
 //!   slices under the workspace's payload ceiling
 //!   ([`NetworkExecutionWorkspace::with_payload_ceiling`]).
 
+#[cfg(all(test, feature = "cuda"))]
+#[path = "../../tests/support/legs.rs"]
+mod legs;
 #[cfg(test)]
 #[path = "../../tests/support/su2.rs"]
 mod su2;

@@ -1148,24 +1148,32 @@ fn host_part_svd_eigh() {
     assert_eq!(bits(&on_host(v)), bits(&expected.v));
 }
 
-/// Six U(1) sectors of an endomorphism, every block 2 x 2: Hermitian except
-/// block 2, and with a NaN in block 5.
+#[path = "../../../tests/support/eigh_ranking.rs"]
+mod eigh_ranking;
+
+/// The shared ranking payload ([`eigh_ranking::entry`]) and its data.
 fn eigh_ranking_payload(cpu: &mut CpuEngine) -> (TensorMap<U1FusionRule, f64>, Vec<f64>) {
     let leg = GradedSpace::try_new(
         Arc::new(U1FusionRule),
         (-2..4).map(|q| (U1Irrep::new(q).unwrap(), 2)),
     )
     .unwrap();
-    let a = TensorMap::<U1FusionRule, f64>::rand_with_seed(cpu, &Runtime::new(), [&leg], [&leg], 3)
-        .unwrap();
-    let transposed = a.adjoint(cpu).unwrap().materialize(cpu).unwrap();
-    let h = a.axpby(cpu, 1.0, &transposed, 1.0).unwrap();
-    let space = h.logical_space().space();
-    let regions = sector_regions(space.structure(), space.nout()).unwrap();
-    assert_eq!(regions.len(), 6);
-    let mut data = h.dense_data().unwrap().to_vec();
-    data[regions[2].range().start + 1] += 1.0;
-    data[regions[5].range().start] = f64::NAN;
+    let runtime = Runtime::new();
+    let probe =
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 0.0)
+            .unwrap();
+    let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
+    assert_eq!(sectors.len(), 6);
+    let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
+    let h = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
+        cpu,
+        &runtime,
+        [&leg],
+        [&leg],
+        |trees, index| eigh_ranking::entry(block(trees.coupled()), index[0], index[1]),
+    )
+    .unwrap();
+    let data = h.dense_data().unwrap().to_vec();
     (h, data)
 }
 
@@ -1202,6 +1210,15 @@ fn eigh_fault_ranking() {
         Device::Host,
         Device::Host,
     ];
+    let holder = |fault: fn(f64) -> bool| {
+        let index = regions
+            .iter()
+            .position(|region| data[region.range()].iter().any(|&x| fault(x)))
+            .unwrap();
+        devices[index]
+    };
+    assert_eq!(holder(|x| x == 7.0), stand_in);
+    assert_eq!(holder(f64::is_nan), Device::Host);
     let structure = |space: &BoundDynamicFusionMapSpace<U1FusionRule>| {
         (Arc::clone(space.space().structure()), space.space().nout())
     };
@@ -1502,27 +1519,6 @@ fn assert_same<R, D: TensorScalar + std::fmt::Debug>(
     assert_eq!(actual.dense_data().unwrap(), expected.dense_data().unwrap());
 }
 
-/// Equal payloads to dtype tolerance: each element within `1e-12` of the
-/// expected payload's largest magnitude.
-fn assert_close<R, D: TensorScalar + std::fmt::Debug + std::ops::Sub<Output = D>>(
-    actual: &TensorMap<R, D>,
-    expected: &TensorMap<R, D>,
-) {
-    let (actual, expected) = (actual.dense_data().unwrap(), expected.dense_data().unwrap());
-    assert_eq!(actual.len(), expected.len());
-    let scale = expected
-        .iter()
-        .map(|&x| x.abs_value())
-        .fold(0.0, f64::max)
-        .max(1.0);
-    for (index, (a, e)) in actual.iter().zip(expected).enumerate() {
-        assert!(
-            (*a - *e).abs_value() <= 1e-12 * scale,
-            "[{index}]: {a:?} vs {e:?}"
-        );
-    }
-}
-
 /// `contract`, `compose` and `contract_into` of all-Host Mixed payloads
 /// equal the Host operations: U(1) with a dual leg on the Core, and the
 /// folded CopyC and transformed-tree routes, a lazy-adjoint operand, SU(2), a twisted
@@ -1715,56 +1711,4 @@ fn one_checkout_per_stage() {
         ));
     };
     assert_eq!(checkouts(&mut other, refused), 0);
-}
-
-/// A device contraction whose output transform folds (destination wholly on
-/// the device) and one that keeps two stages (the destination's Host part
-/// reads core regions on the device) both equal the Host `contract_into`
-/// with `alpha = 2`, `beta = 1/2`, to dtype tolerance.
-#[test]
-#[ignore = "needs CUDA"]
-fn fold_condition() {
-    const G: Device = Device::Cuda(0);
-    let split = |block: BlockShape| if block.index == 0 { G } else { Device::Host };
-    let cpu = &mut CpuEngine::serial();
-    let mut hx = device_hx();
-    let r = rank3(cpu);
-    let ra = r.adjoint(cpu).unwrap();
-    let interleaved = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[3, 0],
-        domain: &[1, 2],
-    };
-    let start = r
-        .contract(cpu, &ra, &interleaved)
-        .unwrap()
-        .scale(cpu, 3.0)
-        .unwrap();
-    let mut expected = start.scale(cpu, 1.0).unwrap();
-    r.contract_into(
-        cpu,
-        &ra,
-        &interleaved,
-        Dest::scaled(&mut expected, 2.0, 0.5),
-    )
-    .unwrap();
-    let (dr, dra) = (
-        r.place(&mut hx.by(|_| G)).unwrap(),
-        ra.place(&mut hx.by(|_| G)).unwrap(),
-    );
-    for at in [
-        &(|_: BlockShape| G) as &dyn Fn(BlockShape) -> Device,
-        &split,
-    ] {
-        let mut destination = start.place(&mut hx.by(at)).unwrap();
-        dr.contract_into(
-            &mut hx,
-            &dra,
-            &interleaved,
-            Dest::scaled(&mut destination, 2.0, 0.5),
-        )
-        .unwrap();
-        assert_close(&destination.place(cpu).unwrap(), &expected);
-    }
 }

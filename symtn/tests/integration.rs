@@ -15,6 +15,9 @@ mod braiding_probe;
 mod common;
 #[macro_use]
 mod contract_cases;
+#[cfg(feature = "cuda")]
+#[path = "support/eigh_ranking.rs"]
+mod eigh_ranking;
 #[path = "../../tests/support/fixtures.rs"]
 mod fixtures;
 #[path = "../../tests/support/legs.rs"]

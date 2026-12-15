@@ -12,6 +12,7 @@ use symtn::typed::{
     BlockShape, CpuEngine, Direction, Eigh, HermitianTol, Qr, Runtime, Svd, TensorMap,
 };
 
+use crate::eigh_ranking::entry;
 use crate::fixtures::{alternating, device_parts, hetero, G, H};
 use crate::legs::{fz2_u1_legs, u1_leg, Fz2U1 as Rule};
 
@@ -288,25 +289,18 @@ fn split_eigh_fault_ranking() {
     let mut hx = hetero();
     let runtime = Runtime::new();
     let leg = u1_leg(&(-2..4).map(|q| (q, 2)).collect::<Vec<_>>());
-    let symmetric = |_: &_, index: &[usize]| (index[0] + index[1]) as f64 + 1.0;
     let probe =
-        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], symmetric)
+        TensorMap::<U1FusionRule, f64>::from_subblock_fn(cpu, &runtime, [&leg], [&leg], |_, _| 0.0)
             .unwrap();
     let sectors: Vec<U1Irrep> = probe.blocks().unwrap().map(|(sector, _)| sector).collect();
     assert_eq!(sectors.len(), 6);
+    let block = |coupled: &U1Irrep| sectors.iter().position(|s| s == coupled).unwrap();
     let tensor = TensorMap::<U1FusionRule, f64>::from_subblock_fn(
         cpu,
         &runtime,
         [&leg],
         [&leg],
-        |trees, index| {
-            let coupled = trees.coupled();
-            match (index[0], index[1]) {
-                (0, 0) if *coupled == sectors[5] => f64::NAN,
-                (1, 0) if *coupled == sectors[2] => 7.0,
-                _ => symmetric(trees, index),
-            }
-        },
+        |trees, index| entry(block(trees.coupled()), index[0], index[1]),
     )
     .unwrap();
     let tol = HermitianTol::DEFAULT;
@@ -322,6 +316,11 @@ fn split_eigh_fault_ranking() {
             }
         }))
         .unwrap();
+    // The payload is written in `blocks()` order and `residency()` lists
+    // devices in block order: the Hermitian fault (block 2) is on the
+    // device and the NaN (block 5) on the Host.
+    let placed: Vec<Device> = mixed.residency().devices().collect();
+    assert_eq!((placed[2], placed[5]), (G, H));
     let error = mixed.eigh_full(&mut hx, &[0], &[1], tol).unwrap_err();
     assert_eq!(error, expected);
     assert_eq!(

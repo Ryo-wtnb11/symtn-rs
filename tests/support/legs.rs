@@ -30,6 +30,19 @@ pub fn u1_leg(pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
     .unwrap()
 }
 
+/// `[V, W, U, X]` with `V = {-1: 2, 0: 3, 1: 2}`, `W = {-1: 4, 0: 1, 1: 1}`,
+/// `U = {-1: 1, 0: 5, 1: 3}`, `X = {-1: 2, 0: 1, 1: 3}`: three sectors of
+/// distinct sizes per leg, so the larger operand block of a composition
+/// differs from sector to sector.
+pub fn zigzag_u1_legs() -> [GradedSpace<U1FusionRule>; 4] {
+    [
+        u1_leg(&[(-1, 2), (0, 3), (1, 2)]),
+        u1_leg(&[(-1, 4), (0, 1), (1, 1)]),
+        u1_leg(&[(-1, 1), (0, 5), (1, 3)]),
+        u1_leg(&[(-1, 2), (0, 1), (1, 3)]),
+    ]
+}
+
 /// U(1) leg on a caller-owned rule, for targets that compare legs by rule
 /// identity.
 pub fn u1_on(provider: &Arc<U1FusionRule>, pairs: &[(i32, usize)]) -> GradedSpace<U1FusionRule> {
