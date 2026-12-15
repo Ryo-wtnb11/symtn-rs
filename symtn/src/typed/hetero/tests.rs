@@ -1604,3 +1604,100 @@ fn contractions_of_a_host_part() {
         same_on_host_part!(cpu, hx, a, b, compose);
     }
 }
+
+/// A Host CPU engine beside device 0's engine.
+fn device_hx() -> HeteroEngine {
+    let cuda = crate::typed::CudaEngine::open(crate::typed::CudaDeviceId::from_ordinal(0)).unwrap();
+    HeteroEngine::new(CpuEngine::serial(), [cuda]).unwrap()
+}
+
+/// Device-state checkouts on `hx`'s device-0 engine while `run` runs.
+fn checkouts(hx: &mut HeteroEngine, run: impl FnOnce(&mut HeteroEngine)) -> usize {
+    let count = |hx: &mut HeteroEngine| crate::runtime::cuda_checkouts(hx.cuda_mut(0).unwrap());
+    let before = count(hx);
+    run(hx);
+    count(hx) - before
+}
+
+/// On a Host + device-0 payload (one device part, `k = 1`), each stage
+/// checks the device engine's state out once: an elementwise op, a
+/// transform and a contraction without an output transform once, a
+/// contraction whose output transform is a second stage (core and
+/// destination on the device) twice. A call
+/// refused at admission checks nothing out.
+#[test]
+#[ignore = "needs CUDA"]
+fn one_checkout_per_stage() {
+    const G: Device = Device::Cuda(0);
+    let split = |block: BlockShape| if block.index == 0 { G } else { Device::Host };
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = device_hx();
+    let x = fixture(cpu);
+    let mx = x.place(&mut hx.by(split)).unwrap();
+    let r = rank3(cpu);
+    let mr = r.place(&mut hx.by(split)).unwrap();
+    let mut permuted = r
+        .permute(cpu, &[2, 0], &[1])
+        .unwrap()
+        .place(&mut hx.by(split))
+        .unwrap();
+    let mut composed = x
+        .compose(cpu, &x)
+        .unwrap()
+        .place(&mut hx.by(split))
+        .unwrap();
+    let compose = ContractSpec {
+        lhs: &[1],
+        rhs: &[0],
+        codomain: &[0],
+        domain: &[1],
+    };
+    // Codomain legs from both operands: only an output transform orders them.
+    let interleaved = ContractSpec {
+        lhs: &[2],
+        rhs: &[0],
+        codomain: &[3, 0],
+        domain: &[1, 2],
+    };
+    let ra = r.adjoint(cpu).unwrap();
+    let (dr, dra) = (
+        r.place(&mut hx.by(|_| G)).unwrap(),
+        ra.place(&mut hx.by(|_| G)).unwrap(),
+    );
+    let mut interleaved_into = r
+        .contract(cpu, &ra, &interleaved)
+        .unwrap()
+        .place(&mut hx.by(split))
+        .unwrap();
+
+    assert_eq!(checkouts(&mut hx, |hx| drop(mx.scale(hx, 2.0).unwrap())), 1);
+    let permute = |hx: &mut HeteroEngine| {
+        mr.permute_into(hx, &[2, 0], &[1], Dest::overwrite(&mut permuted))
+            .unwrap()
+    };
+    assert_eq!(checkouts(&mut hx, permute), 1);
+    let one_stage = |hx: &mut HeteroEngine| {
+        mx.contract_into(hx, &mx, &compose, Dest::overwrite(&mut composed))
+            .unwrap()
+    };
+    assert_eq!(checkouts(&mut hx, one_stage), 1);
+    let two_stage = |hx: &mut HeteroEngine| {
+        dr.contract_into(
+            hx,
+            &dra,
+            &interleaved,
+            Dest::overwrite(&mut interleaved_into),
+        )
+        .unwrap()
+    };
+    assert_eq!(checkouts(&mut hx, two_stage), 2);
+
+    let mut other = device_hx();
+    let refused = |other: &mut HeteroEngine| {
+        assert!(matches!(
+            mx.scale(other, 2.0),
+            Err(Error::PlacementMismatch)
+        ));
+    };
+    assert_eq!(checkouts(&mut other, refused), 0);
+}

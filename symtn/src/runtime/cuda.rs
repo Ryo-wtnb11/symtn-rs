@@ -14,6 +14,9 @@ struct CudaEngineCache {
     core_gemms: symtn_operations::CudaCoreGemmTables,
     block_dots: symtn_dense::CudaBlockDotTables,
     operands: symtn_dense::CudaScalarOperands,
+    /// Device-state checkouts ([`cuda_call`]) on this engine so far.
+    #[cfg(test)]
+    checkouts: usize,
 }
 
 impl CudaEngineCache {
@@ -152,11 +155,14 @@ impl Drop for CudaCall<'_> {
 /// engine kept from earlier calls (fresh state when it keeps none). A
 /// non-CUDA engine is a typed refusal before any upload or output mutation.
 pub(crate) fn cuda_call(engine: &mut dyn symtn_dense::Engine) -> Result<CudaCall<'_>, Error> {
-    let mut dense =
-        symtn_dense::CudaDenseContext::new(engine).map_err(symtn_tensors::OperationError::Dense)?;
+    let mut dense = cuda_context(engine)?;
     let engine = dense.engine_mut();
     let mut cache =
         symtn_dense::engine_slot::checkout::<CudaEngineCache>(engine).unwrap_or_default();
+    #[cfg(test)]
+    {
+        cache.checkouts += 1;
+    }
     let mut scratch =
         symtn_dense::engine_slot::checkout::<CudaEngineScratch>(engine).unwrap_or_default();
     dense.swap_scalar_operands(&mut cache.operands);
@@ -166,4 +172,23 @@ pub(crate) fn cuda_call(engine: &mut dyn symtn_dense::Engine) -> Result<CudaCall
         cache,
         scratch,
     })
+}
+
+/// The caller's engine as a dense context, without checking its device state
+/// out: for work that only allocates, uploads, copies or checks ownership,
+/// none of which reads that state. A non-CUDA engine is refused as by
+/// [`cuda_call`].
+pub(crate) fn cuda_context(
+    engine: &mut dyn symtn_dense::Engine,
+) -> Result<symtn_dense::CudaDenseContext<'_>, Error> {
+    Ok(symtn_dense::CudaDenseContext::new(engine).map_err(symtn_tensors::OperationError::Dense)?)
+}
+
+/// How many times [`cuda_call`] has checked `engine`'s device state out.
+#[cfg(test)]
+pub(crate) fn cuda_checkouts(engine: &mut dyn symtn_dense::Engine) -> usize {
+    let cache = symtn_dense::engine_slot::checkout::<CudaEngineCache>(engine).unwrap_or_default();
+    let checkouts = cache.checkouts;
+    symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge);
+    checkouts
 }

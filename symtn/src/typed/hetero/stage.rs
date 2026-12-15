@@ -308,10 +308,9 @@ fn download_runs<D: CudaPayload>(
     if runs == [(0, 0, src.len())] {
         return Ok(src.download_by_owner()?);
     }
-    let mut lease = crate::runtime::cuda_call(engine)?;
-    let mut packed = CudaStorage::<D>::zeros(&mut lease, len)?;
-    copy_runs(&mut lease, src, &mut packed, runs)?;
-    drop(lease);
+    let mut cuda = crate::runtime::cuda_context(engine)?;
+    let mut packed = CudaStorage::<D>::zeros(&mut cuda, len)?;
+    copy_runs(&mut cuda, src, &mut packed, runs)?;
     Ok(packed.download_by_owner()?)
 }
 
@@ -360,9 +359,8 @@ pub(super) fn stage<D: CudaPayload>(
             };
             packed.extend_from_slice(data);
         }
-        let lease = crate::runtime::cuda_call(engines.cuda(Some(ordinal)))?;
-        let upload = CudaStorage::upload_owned(&lease, packed)?;
-        drop(lease);
+        let cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+        let upload = CudaStorage::upload_owned(&cuda, packed)?;
         staged.uploads.push((ordinal, Some(upload)));
     }
     Ok(staged)
@@ -553,15 +551,15 @@ pub(super) fn gather_cuda<D: CudaPayload>(
         drop(read);
         return staged.take_upload(ordinal);
     }
-    let mut lease = crate::runtime::cuda_call(engine)?;
-    let mut part = CudaStorage::<D>::zeros(&mut lease, len)?;
+    let mut cuda = crate::runtime::cuda_context(engine)?;
+    let mut part = CudaStorage::<D>::zeros(&mut cuda, len)?;
     for (piece, buffer) in read.pieces.iter().enumerate() {
         let piece_runs: Vec<_> = runs
             .iter()
             .filter(|run| run.0 == piece)
             .map(|&(_, from, at, n)| (from, at, n))
             .collect();
-        copy_runs(&mut lease, buffer, &mut part, &piece_runs)?;
+        copy_runs(&mut cuda, buffer, &mut part, &piece_runs)?;
     }
     Ok(part)
 }

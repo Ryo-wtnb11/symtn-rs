@@ -81,8 +81,8 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
                 // Nothing contributes and nothing lives here: the replay
                 // reads no element.
                 None => {
-                    let mut lease = crate::runtime::cuda_call(engines.cuda(Some(ordinal)))?;
-                    SourceBuffer::Staged(CudaStorage::zeros(&mut lease, 0)?)
+                    let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+                    SourceBuffer::Staged(CudaStorage::zeros(&mut cuda, 0)?)
                 }
             },
         });
@@ -355,9 +355,9 @@ pub(super) fn allocate_parts<D: CudaPayload>(
         .map(|&device| match device {
             Device::Host => Ok(None),
             Device::Cuda(ordinal) => {
-                let mut lease = crate::runtime::cuda_call(engines.cuda(Some(ordinal)))?;
+                let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
                 Ok(Some(CudaStorage::zeros(
-                    &mut lease,
+                    &mut cuda,
                     residency.part_len(device),
                 )?))
             }
