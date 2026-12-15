@@ -24,7 +24,7 @@ use std::sync::Arc;
 use symtn_core::{part_starts, BlockStructure, CoupledSectorRegion, Device};
 use symtn_operations::TreeTransformSubset;
 
-use super::{completed_transformers, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
+use super::{canonical_regions, derived_entry, TransformCacheKey, NON_CANONICAL_TRANSFORM};
 use crate::{OperationError, TensorTraceFusionStructure, TraceSubset, TreeTransformStructure};
 
 /// One side of a tree transform over a mixed-residency payload: the split
@@ -126,12 +126,7 @@ fn regions_of(
     structure: &BlockStructure,
     side: RegionDevices<'_>,
 ) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
-    let regions =
-        structure
-            .coupled_sector_regions(side.nout)?
-            .ok_or(OperationError::InvalidArgument {
-                message: "a partitioned tree transform needs canonical coupled-sector layouts",
-            })?;
+    let regions = canonical_regions(structure, side.nout, NON_CANONICAL_TRANSFORM)?;
     if regions.len() != side.devices.len() {
         return Err(OperationError::InvalidArgument {
             message: "a partitioned tree transform needs one device per coupled-sector region",
@@ -249,7 +244,6 @@ fn cached_subset<V: Send + Sync + 'static>(
         usize,
     ) -> Result<(V, usize), OperationError>,
 ) -> Result<Arc<V>, OperationError> {
-    let epoch = symtn_core::core_reset_epoch();
     let probe = SubsetProbe(SubsetKeyParts {
         restricted,
         core: Arc::as_ptr(identity) as usize,
@@ -260,53 +254,32 @@ fn cached_subset<V: Send + Sync + 'static>(
         src: src.devices,
         device,
     });
-    if let Some(entry) = completed_transformers().get(&probe) {
-        return Ok(downcast(entry));
-    }
-    let dst_regions = regions_of(dst_structure, dst)?;
-    let src_regions = regions_of(src_structure, src)?;
-    let (dst_starts, dst_len) = part_starts(&dst_regions, dst.devices, device);
-    let (src_starts, src_len) = part_starts(&src_regions, src.devices, device);
-    let (subset, charge) = restrict(
-        &dst_regions,
-        &dst_starts,
-        dst_len,
-        &src_regions,
-        &src_starts,
-        src_len,
-    )?;
-    let subset = Arc::new(subset);
-    // A refused or unpublished parent gets a new identity on every call, so
-    // a subset keyed on it could never be hit and would only evict live
-    // entries.
-    if !published {
-        return Ok(subset);
-    }
-    let key = SubsetKey {
-        restricted,
-        core: Arc::clone(identity),
-        coefficient,
-        dst_nout: dst.nout,
-        dst: dst.devices.into(),
-        src_nout: src.nout,
-        src: src.devices.into(),
-        device,
+    let key = || {
+        let key = SubsetKey {
+            restricted,
+            core: Arc::clone(identity),
+            coefficient,
+            dst_nout: dst.nout,
+            dst: dst.devices.into(),
+            src_nout: src.nout,
+            src: src.devices.into(),
+            device,
+        };
+        let bytes = key.charged_bytes();
+        (TransformCacheKey::Subset(key), bytes)
     };
-    let bytes = key
-        .charged_bytes()
-        .saturating_add(ENTRY_OVERHEAD_BYTES)
-        .saturating_add(charge) as u64;
-    let (resident, admitted) = completed_transformers().publish(
-        &TransformCacheKey::Subset(key),
-        Arc::clone(&subset) as Arc<super::ErasedEntry>,
-        bytes,
-        epoch,
-    );
-    Ok(if admitted { downcast(resident) } else { subset })
-}
-
-fn downcast<V: Send + Sync + 'static>(entry: Arc<super::ErasedEntry>) -> Arc<V> {
-    entry
-        .downcast::<V>()
-        .unwrap_or_else(|_| unreachable!("the subset key's TypeId fixes the entry type"))
+    derived_entry(&probe, published, key, || {
+        let dst_regions = regions_of(dst_structure, dst)?;
+        let src_regions = regions_of(src_structure, src)?;
+        let (dst_starts, dst_len) = part_starts(&dst_regions, dst.devices, device);
+        let (src_starts, src_len) = part_starts(&src_regions, src.devices, device);
+        restrict(
+            &dst_regions,
+            &dst_starts,
+            dst_len,
+            &src_regions,
+            &src_starts,
+            src_len,
+        )
+    })
 }

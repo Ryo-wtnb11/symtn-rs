@@ -31,6 +31,7 @@ use super::resolution::{
     ContractRoute, PartOutput, PartSource, RoutePart, StorageContractResolution,
     PART_IS_PLANNED_WHOLE,
 };
+use crate::tree_transform::canonical_regions;
 use crate::{
     tree_transform_contributions, tree_transform_subset, DenseBlockScalar, OperationError,
     RegionDevices,
@@ -123,12 +124,11 @@ pub struct PartRoute<C> {
 }
 
 fn regions(layout: Layout<'_>) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
-    layout
-        .0
-        .coupled_sector_regions(layout.1)?
-        .ok_or(OperationError::InvalidArgument {
-            message: "a partitioned contraction needs canonical coupled-sector layouts",
-        })
+    canonical_regions(
+        layout.0,
+        layout.1,
+        "a partitioned contraction needs canonical coupled-sector layouts",
+    )
 }
 
 fn one_device_per_region(

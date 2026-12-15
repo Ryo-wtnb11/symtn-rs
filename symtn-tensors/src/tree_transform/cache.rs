@@ -42,9 +42,9 @@ use symtn_dense::Engine;
 use num_traits::Zero;
 use rustc_hash::FxHashMap;
 use symtn_core::{
-    BlockStructure, ErasedStructureCacheControl, FusionTreePairKey, FusionTreePairOrientation,
-    HomSpaceId, MultiplicityFreeRigidSymbols, RuleIdentity, StructureCache, StructureCacheInfo,
-    StructureCacheKind, UniqueTreePairScratch, WeakHomSpaceId,
+    BlockStructure, CoupledSectorRegion, ErasedStructureCacheControl, FusionTreePairKey,
+    FusionTreePairOrientation, HomSpaceId, MultiplicityFreeRigidSymbols, RuleIdentity,
+    StructureCache, StructureCacheInfo, StructureCacheKind, UniqueTreePairScratch, WeakHomSpaceId,
 };
 
 #[cfg(test)]
@@ -684,6 +684,71 @@ fn completed_transformers() -> &'static StructureCache<TransformCacheKey, Erased
         .unwrap_or(0);
         StructureCache::new(StructureCacheKind::CompletedTreeTransformer, budget)
     })
+}
+
+/// An entry derived from a resident core (a restriction, a contribution
+/// table) under `probe`: a hit returns the resident value; a miss builds
+/// `(value, charge)` and publishes it under `key`'s `(key, key bytes)`,
+/// charged as the key, the entry overhead and `charge`, but only when the
+/// parent core is `published` and only under the reset epoch read before
+/// the probe, so a build that straddles a cache reset, or one heavier than
+/// the cache admits, is returned unpublished.
+fn derived_entry<V, Q>(
+    probe: &Q,
+    published: bool,
+    key: impl FnOnce() -> (TransformCacheKey, usize),
+    build: impl FnOnce() -> Result<(V, usize), OperationError>,
+) -> Result<Arc<V>, OperationError>
+where
+    V: Send + Sync + 'static,
+    Q: Hash + symtn_core::StructureCacheEquivalent<TransformCacheKey>,
+{
+    let epoch = symtn_core::core_reset_epoch();
+    if let Some(entry) = completed_transformers().get(probe) {
+        return Ok(downcast(entry));
+    }
+    let (value, charge) = build()?;
+    let value = Arc::new(value);
+    // A refused or unpublished parent gets a new identity on every call, so
+    // an entry keyed on it could never be hit and would only evict live
+    // entries.
+    if !published {
+        return Ok(value);
+    }
+    let (key, key_bytes) = key();
+    let bytes = key_bytes
+        .saturating_add(ENTRY_OVERHEAD_BYTES)
+        .saturating_add(charge) as u64;
+    let (resident, admitted) = completed_transformers().publish(
+        &key,
+        Arc::clone(&value) as Arc<ErasedEntry>,
+        bytes,
+        epoch,
+    );
+    Ok(if admitted { downcast(resident) } else { value })
+}
+
+fn downcast<V: Send + Sync + 'static>(entry: Arc<ErasedEntry>) -> Arc<V> {
+    entry
+        .downcast::<V>()
+        .unwrap_or_else(|_| unreachable!("a derived entry's key fixes its type"))
+}
+
+/// What a partitioned tree transform or trace reports for a non-canonical
+/// layout.
+const NON_CANONICAL_TRANSFORM: &str =
+    "a partitioned tree transform needs canonical coupled-sector layouts";
+
+/// The canonical coupled-sector regions of `structure` split at `nout`, or
+/// `InvalidArgument` with `message` when the layout is not canonical.
+pub(crate) fn canonical_regions(
+    structure: &BlockStructure,
+    nout: usize,
+    message: &'static str,
+) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
+    structure
+        .coupled_sector_regions(nout)?
+        .ok_or(OperationError::InvalidArgument { message })
 }
 
 /// Whether a key over these structures may be published: every keyed
