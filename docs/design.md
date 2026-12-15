@@ -121,8 +121,10 @@ is an expert fixed-stride representation of homogeneous members, not a
 required container for ordinary operations. There is no general public work
 graph or symtn-owned second CPU scheduler.
 
-Host/CUDA transfers are explicit `place(&mut engine)` calls; the engine type
-fixes the destination storage. Unsupported
+Moving a whole tensor between storages is an explicit `place(&mut engine)`
+call; the engine type fixes the destination storage. An operation on `Mixed`
+operands stages only the blocks it reads from another device, inside the
+operation and counted by the transfer statistics. Unsupported
 combinations fail through trait bounds or typed errors. Placement and
 resource costs are in the [backend policy](backend_policy.md).
 

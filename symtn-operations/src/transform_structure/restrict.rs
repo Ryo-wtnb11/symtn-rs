@@ -33,7 +33,7 @@ pub enum SubsetSource {
     Part,
     /// A view of `len` elements holding each contributing source region,
     /// in region order, at `(region index, view offset)`; local regions are
-    /// copied in and remote ones staged in (D9 combined view).
+    /// copied in and remote ones staged in, so replay reads one buffer.
     View {
         regions: Box<[(usize, usize)]>,
         len: usize,

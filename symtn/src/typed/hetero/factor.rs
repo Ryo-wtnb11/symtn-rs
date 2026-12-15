@@ -534,7 +534,8 @@ where
     where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     {
-        // Unreachable: a stack has no Mixed placement (D6).
+        // Unreachable: a stack is never placed as Mixed, so no Mixed stack
+        // exists to factor.
         Err(BatchError::from(Error::UnsupportedOnDevice(
             "a stack has no Mixed placement".into(),
         )))

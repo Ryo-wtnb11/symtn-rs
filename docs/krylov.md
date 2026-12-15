@@ -15,7 +15,8 @@ Only `similar` allocates a payload.
 On a device or `Mixed` payload each operation runs where the blocks lie.
 `similar` keeps the receiver's residency, `copy_from`/`axpby` keep the
 destination's and stage only the source blocks that lie on another device,
-and `inner`/`norm` download per-tile partial sums, never payload; the
+`inner` stages `y`'s blocks that lie elsewhere than the receiver's and
+downloads per-tile partial sums, and `norm` moves no payload; the
 weighted sum runs in global block order whatever the residency. On `Mixed`
 each operation also builds an O(#blocks) staging plan and pays a fixed cost
 (a scoped thread per working part when more than one part works), which

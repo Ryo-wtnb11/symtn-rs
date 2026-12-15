@@ -4,8 +4,8 @@
 //! transform ([`tree_transform_subset`]), reading one source buffer there.
 //!
 //! An owned result follows its data (the device holding the most source
-//! elements feeding each block,
-//! [`symtn_tensors::TreeTransformStructure::destination_devices`]); an
+//! elements feeding each block: [`follow_data`] over the transform's cached
+//! contribution table, [`tree_transform_contributions`]); an
 //! `_into` destination keeps its residency. Each device's source buffer is
 //! its own part read in place when that part holds every contributing
 //! source block; otherwise a view of the contributing blocks, whose remote
@@ -87,6 +87,10 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
             },
         });
     };
+    // ponytail: each device stages its own view, so with more than one GPU a
+    // source block feeding two other devices is downloaded once per device.
+    // Upgrade when multi-GPU transforms matter: stage each remote block once
+    // to the Host and upload it to every device that reads it.
     let from = Source::mixed(source);
     let mut to: Box<[Device]> = from.region.iter().map(|&(d, _)| d).collect();
     let mut at = vec![None; regions.len()];
@@ -356,6 +360,11 @@ pub(super) fn allocate_parts<D: CudaPayload>(
             Device::Host => Ok(None),
             Device::Cuda(ordinal) => {
                 let mut cuda = crate::runtime::cuda_context(engines.cuda(Some(ordinal)))?;
+                // ponytail: zero-fills the whole output part, which the
+                // replay then overwrites: one device fill of the output bytes
+                // per owned op (likewise the element-wise outputs, staging
+                // downloads, gathers and CUDA placement). Upgrade when the
+                // dense backend offers uninitialized device allocation.
                 Ok(Some(CudaStorage::zeros(
                     &mut cuda,
                     residency.part_len(device),

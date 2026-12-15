@@ -330,8 +330,8 @@ where
     )?;
     let (lhs_at, rhs_at) = (lhs.residency.device_list(), rhs.residency.device_list());
     let output = stages.output();
-    // D8: a core that writes the caller's destination runs where its blocks
-    // live.
+    // A core that writes the caller's destination runs where its blocks
+    // live, so the destination never moves.
     let forced = into
         .as_ref()
         .map(|(mixed, _)| mixed.residency.device_list())

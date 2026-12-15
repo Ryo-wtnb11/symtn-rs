@@ -1,8 +1,8 @@
 //! The elementwise family on [`Mixed`] payloads: each part computes where it
 //! lives, through the one orchestrator ([`run_stage`]).
 //!
-//! An owned result keeps the receiver's residency (`self`'s, §3.1 of the
-//! design: the elementwise families move nothing at equal residency); an
+//! An owned result keeps the receiver's residency (`self`'s, so the
+//! elementwise families move nothing at equal residency); an
 //! `_into` destination keeps its own, and a second operand on another
 //! residency is first staged to it on the calling thread ([`Staging`]):
 //! only its blocks on another device move (counted by the transfer
@@ -104,6 +104,12 @@ impl<'a, D: CudaPayload> Staging<'a, D> {
         operand: &'a Mixed<D>,
         to: &Residency,
     ) -> Result<Self, Error> {
+        // ponytail: builds the O(blocks) plan and per-part piece tables even
+        // when `operand` already has `to`'s residency (`norm` stages `x` onto
+        // itself), a fixed cost per light op on a Mixed payload. Upgrade if a
+        // Krylov-pass breakdown shows the plan: an identity staging that reads
+        // each part in place from `Residency::part_starts`, built without the
+        // block walk.
         let regions = sector_regions(&to.structure, to.nout)?;
         Self::mapped(engines, operand, &regions, to, None)
     }

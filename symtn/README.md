@@ -40,8 +40,9 @@ The `krylov` feature makes `TensorMap` on every storage (Host, CUDA, `Mixed`) a 
 [krylov](https://docs.rs/krylov) crate (re-exported as `symtn::krylov`), so
 `eigsolve`, `exponentiate` and `linsolve` run directly on tensors, on the
 caller's execution context (`dyn ExecContext`, krylov's vector context), with closures as linear maps (`svdsolve` takes a user type implementing
-`AdjointMap`); the [krylov correspondence](../docs/krylov.md)
-records the TensorKit and QSpace counterparts.
+`AdjointMap`); the [krylov notes](../docs/krylov.md) give residency and
+cost, and the `symtn::krylov` module documentation records the TensorKit
+counterpart of each vector operation.
 
 ## Primitive examples
 
