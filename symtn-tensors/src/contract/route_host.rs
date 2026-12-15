@@ -680,7 +680,7 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
             output,
             output_nout,
             // CopyC (an output transform) carries alpha in its `tensoradd!`.
-            output_alpha: output.is_some(),
+            output_alpha: route.output_alpha(),
             part_structures: None,
         };
         match route {
@@ -715,7 +715,7 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
                     plan: &part.plan,
                     output: transform.map(|transform| (transform, transform.src_structure())),
                     output_nout: output.map_or(0, |output| output.nout),
-                    output_alpha: output.is_some_and(|output| output.alpha),
+                    output_alpha: route.output_alpha(),
                     part_structures: output
                         .zip(transform)
                         .map(|(output, transform)| (transform.dst_structure(), &output.core)),
