@@ -216,12 +216,7 @@ fn subsets<'a, D: CudaPayload, C: Copy + Send + Sync + 'static>(
 
 /// The devices holding a part of `residency`, Host first.
 pub(super) fn part_devices(residency: &Residency) -> Vec<Device> {
-    residency
-        .part_len
-        .iter()
-        .filter(|&&(_, len)| len > 0)
-        .map(|&(device, _)| device)
-        .collect()
+    residency.parts().map(|(device, _)| device).collect()
 }
 
 /// Runs every part's restricted replay where it lives: `alpha · T(source)`
@@ -323,22 +318,35 @@ where
         .collect())
 }
 
-/// Every part of `destination` as a write target, Host first.
-pub(super) fn destination_parts<D: CudaPayload>(
-    destination: &mut Mixed<D>,
-) -> Result<Vec<(Device, DestinationPart<'_, D>)>, Error> {
-    let mut parts = Vec::with_capacity(destination.devices.len() + 1);
-    if destination.residency.part_len(Device::Host) > 0 {
-        let host = Arc::get_mut(&mut destination.host)
-            .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
-        parts.push((Device::Host, DestinationPart::Host(host)));
+impl<D: CudaPayload> Mixed<D> {
+    /// Every part of [`Residency::parts`] as a write target, in its order.
+    /// The caller checked that this payload alone holds every part.
+    pub(super) fn parts_mut(&mut self) -> Result<Vec<(Device, DestinationPart<'_, D>)>, Error> {
+        let Self {
+            host,
+            devices,
+            residency,
+        } = self;
+        let mut host = Some(host);
+        let mut cuda = devices.iter_mut();
+        residency
+            .parts()
+            .map(|(device, _)| {
+                let unique = || internal_layout_error("unique parts checked above");
+                let part = match device {
+                    Device::Host => DestinationPart::Host(
+                        host.take().and_then(Arc::get_mut).ok_or_else(unique)?,
+                    ),
+                    Device::Cuda(ordinal) => {
+                        let part = cuda.next().and_then(Arc::get_mut).ok_or_else(unique)?;
+                        debug_assert_eq!(part.0.device(), ordinal);
+                        DestinationPart::Cuda(part)
+                    }
+                };
+                Ok((device, part))
+            })
+            .collect()
     }
-    for part in destination.devices.iter_mut() {
-        let part = Arc::get_mut(part)
-            .ok_or_else(|| internal_layout_error("unique parts checked above"))?;
-        parts.push((Device::Cuda(part.0.device()), DestinationPart::Cuda(part)));
-    }
-    Ok(parts)
 }
 
 /// One part of an existing destination.
@@ -478,8 +486,9 @@ where
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
         let parts = inputs
             .into_iter()
-            .zip(destination_parts(destination)?)
-            .map(|((device, subset, source), (_, part))| {
+            .zip(destination.parts_mut()?)
+            .map(|((device, subset, source), (part_device, part))| {
+                debug_assert_eq!(device, part_device);
                 let output = match part {
                     DestinationPart::Host(data) => Output::Host(data),
                     DestinationPart::Cuda(storage) => Output::Cuda(storage),

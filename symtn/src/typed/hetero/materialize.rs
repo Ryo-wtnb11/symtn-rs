@@ -48,15 +48,17 @@ where
     ) -> Result<Self, Error> {
         admit_operands(engines, "materialize", &[source])?;
         let from = &source.residency;
-        let mut inputs = Vec::with_capacity(source.devices.len() + 1);
-        if from.part_len(Device::Host) > 0 {
-            inputs.push((Device::Host, MaterializePart::Host(&source.host)));
-        }
         let Some(map) = map else {
-            for storage in &source.devices {
-                let device = Device::Cuda(storage.0.device());
-                inputs.push((device, MaterializePart::Cuda(storage, None)));
-            }
+            let inputs: Vec<_> = source
+                .parts()
+                .map(|(device, part)| {
+                    let part = match part {
+                        Part::Host(data) => MaterializePart::Host(data),
+                        Part::Cuda(storage) => MaterializePart::Cuda(storage, None),
+                    };
+                    (device, part)
+                })
+                .collect();
             let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
                 let fault = |error: Error| Fault::new(COMPUTE, first_block(from, label), error);
                 match part {
@@ -89,12 +91,20 @@ where
                 PartRegions::new(&adjoint_regions, to.starts(device), to.part_len(device))?,
             ))
         };
-        for storage in &source.devices {
-            let device = Device::Cuda(storage.0.device());
-            let (parent, adjoint) = parts(device, storage.len())?;
-            let lowering = cuda_adjoint_lowering(map, parent, adjoint, 0)?;
-            inputs.push((device, MaterializePart::Cuda(storage, Some(lowering))));
-        }
+        let inputs = source
+            .parts()
+            .map(|(device, part)| {
+                let part = match part {
+                    Part::Host(data) => MaterializePart::Host(data),
+                    Part::Cuda(storage) => {
+                        let (parent, adjoint) = parts(device, storage.len())?;
+                        let lowering = cuda_adjoint_lowering(map, parent, adjoint, 0)?;
+                        MaterializePart::Cuda(storage, Some(lowering))
+                    }
+                };
+                Ok((device, part))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
             let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
             match part {

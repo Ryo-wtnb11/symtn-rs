@@ -289,6 +289,13 @@ impl Residency {
             .find(|&&(d, _)| d == device)
             .map_or(0, |&(_, len)| len)
     }
+
+    /// The device and length of every part holding at least one element,
+    /// Host first, then CUDA ordinals ascending: the parts an operation
+    /// runs over.
+    fn parts(&self) -> impl Iterator<Item = (Device, usize)> + '_ {
+        self.part_len.iter().copied().filter(|&(_, len)| len > 0)
+    }
 }
 
 impl PartialEq for Residency {
@@ -370,6 +377,21 @@ impl<D: CudaPayload> Mixed<D> {
     fn parts_unique(&self) -> bool {
         Arc::strong_count(&self.host) == 1
             && self.devices.iter().all(|part| Arc::strong_count(part) == 1)
+    }
+
+    /// Every stored part of [`Residency::parts`], in its order.
+    fn parts(&self) -> impl Iterator<Item = (Device, Part<'_, D>)> + '_ {
+        let mut cuda = self.devices.iter();
+        self.residency
+            .parts()
+            .filter_map(move |(device, _)| match device {
+                Device::Host => Some((device, Part::Host(self.host.as_slice()))),
+                Device::Cuda(ordinal) => {
+                    let storage = cuda.next();
+                    debug_assert_eq!(storage.map(|storage| storage.0.device()), Some(ordinal));
+                    storage.map(|storage| (device, Part::Cuda(storage.as_ref())))
+                }
+            })
     }
 }
 
@@ -526,7 +548,7 @@ fn assemble<D: CudaPayload>(
 
     let mut host = Arc::new(Vec::new());
     let mut devices = SmallVec::new();
-    for &(device, len) in &target.part_len {
+    for (device, len) in target.parts() {
         let at = target.starts(device);
         match (device, unchanged(device)) {
             (Device::Host, Some(mixed)) => {

@@ -58,17 +58,10 @@ pub(super) const HERMITIAN: u8 = 1;
 /// The solves and the factor assembly.
 pub(super) const SOLVE: u8 = 2;
 
-/// One part's source.
-#[derive(Clone, Copy)]
-enum PartSource<'a, D: CudaPayload> {
-    Host(&'a [D]),
-    Cuda(&'a CudaStorage<D>),
-}
-
 /// One part of a factorization: its source, its part of the plan, and its
 /// regions of the bond factor (none for QR), rebased to the part.
 struct FactorPart<'a, D: CudaPayload> {
-    source: PartSource<'a, D>,
+    source: Part<'a, D>,
     plan: CompactFactorPlan,
     middle: Vec<CoupledSectorRegion>,
     middle_len: usize,
@@ -189,15 +182,7 @@ fn factor_parts<'a, D: CudaPayload, R>(
     bond: Option<&Bond<'_, R>>,
 ) -> Result<Vec<(Device, FactorPart<'a, D>)>, Error> {
     let from = &x.residency;
-    let mut sources = Vec::with_capacity(x.devices.len() + 1);
-    if from.part_len(Device::Host) > 0 {
-        sources.push((Device::Host, PartSource::Host(x.host.as_slice())));
-    }
-    for storage in &x.devices {
-        sources.push((Device::Cuda(storage.0.device()), PartSource::Cuda(storage)));
-    }
-    sources
-        .into_iter()
+    x.parts()
         .map(|(device, source)| {
             let (middle, middle_len) = bond.map_or((Vec::new(), 0), |(_, regions, residency)| {
                 (
@@ -367,7 +352,7 @@ where
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
             let plan = &part.plan;
             match part.source {
-                PartSource::Host(data) => {
+                Part::Host(data) => {
                     symtn_matrixalgebra::seam::require_finite_factor_input(data, FactorFamily::Qr)
                         .map_err(|error| fault(FINITE)(error.into()))?;
                     let (q, r) = RuntimeDense(runtime)
@@ -377,7 +362,7 @@ where
                         .map_err(|error| fault(SOLVE)(error.into()))?;
                     Ok([PartOut::Host(q), PartOut::Host(r)])
                 }
-                PartSource::Cuda(source) => {
+                Part::Cuda(source) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Qr)
                         .map_err(fault(FINITE))?;
@@ -418,7 +403,7 @@ where
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
             let plan = &part.plan;
             match part.source {
-                PartSource::Host(data) => {
+                Part::Host(data) => {
                     symtn_matrixalgebra::seam::require_finite_factor_input(data, FactorFamily::Svd)
                         .map_err(|error| fault(FINITE)(error.into()))?;
                     let (u, vh, spectra) = RuntimeDense(runtime)
@@ -432,7 +417,7 @@ where
                         .map_err(fault(SOLVE))?;
                     Ok([PartOut::Host(u), PartOut::Host(s), PartOut::Host(vh)])
                 }
-                PartSource::Cuda(source) => {
+                Part::Cuda(source) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Svd)
                         .map_err(fault(FINITE))?;
@@ -483,7 +468,7 @@ where
             let fault = |phase| move |error: Error| Fault::new(phase, at, error);
             let plan = &part.plan;
             match part.source {
-                PartSource::Host(data) => {
+                Part::Host(data) => {
                     let (d, v) = host_eigh_part(
                         engine,
                         runtime,
@@ -496,7 +481,7 @@ where
                     )?;
                     Ok([PartOut::Host(d), PartOut::Host(v)])
                 }
-                PartSource::Cuda(source) => {
+                Part::Cuda(source) => {
                     let mut lease = crate::runtime::cuda_call(engine).map_err(fault(FINITE))?;
                     require_finite_cuda_input::<D>(&mut lease, &source.0, FactorFamily::Eigh)
                         .map_err(fault(FINITE))?;

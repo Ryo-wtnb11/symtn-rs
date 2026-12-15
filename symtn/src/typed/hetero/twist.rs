@@ -57,19 +57,27 @@ where
         let mut outputs = allocate_outputs(engines, x)?.into_iter();
         let mut inputs = Vec::with_capacity(x.devices.len() + 1);
         let mut host_factors = Vec::new();
-        if residency.part_len(Device::Host) > 0 {
-            host_factors = factors.iter().map(|&factor| non_identity(factor)).collect();
-            inputs.push((Device::Host, TwistPart::Host(&x.host)));
-        }
-        for source in &x.devices {
-            let device = Device::Cuda(source.0.device());
-            let part = PartRegions::new(&regions, residency.starts(device), source.len())?;
-            let blocks =
-                cuda_twist_regions::<D, C, _>(space, part, &|index, _| factors[index], operation)?;
-            let output = outputs
-                .next()
-                .ok_or(Error::Internal("one output per device part"))?;
-            inputs.push((device, TwistPart::Cuda(source, blocks, output)));
+        for (device, part) in x.parts() {
+            let part = match part {
+                Part::Host(data) => {
+                    host_factors = factors.iter().map(|&factor| non_identity(factor)).collect();
+                    TwistPart::Host(data)
+                }
+                Part::Cuda(source) => {
+                    let part = PartRegions::new(&regions, residency.starts(device), source.len())?;
+                    let blocks = cuda_twist_regions::<D, C, _>(
+                        space,
+                        part,
+                        &|index, _| factors[index],
+                        operation,
+                    )?;
+                    let output = outputs
+                        .next()
+                        .ok_or(Error::Internal("one output per device part"))?;
+                    TwistPart::Cuda(source, blocks, output)
+                }
+            };
+            inputs.push((device, part));
         }
         let host_starts = residency.starts(Device::Host);
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
