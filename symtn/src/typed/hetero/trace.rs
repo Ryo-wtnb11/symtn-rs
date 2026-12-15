@@ -6,39 +6,15 @@
 //! An owned result follows its data; an `_into` destination keeps its
 //! residency and receives its `beta` pass part by part.
 
-use symtn_tensors::{trace_subset, RegionDevices, TensorTraceFusionStructure, TraceSubset};
+use symtn_tensors::{trace_subset, TensorTraceFusionStructure, TraceSubset};
 
 use super::super::cuda_storage::CudaAdmission;
-use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
+use super::elementwise::{admit_operands, collect, part_fault, written, PartOut};
 use super::transform::{
-    allocate_parts, part_devices, source_buffer, DestinationPart, SourceBuffer,
+    allocate_parts, buffers, part_devices, region_devices, restricted_parts, DestinationPart,
+    PartOutput, Restricted, RestrictedPart,
 };
 use super::*;
-
-/// One part of a trace: its restriction, its source buffer, and where it
-/// writes.
-struct TracePart<'a, D: CudaPayload> {
-    subset: Arc<TraceSubset<f64>>,
-    source: SourceBuffer<'a, D>,
-    output: TraceOutput<'a, D>,
-}
-
-/// Where a trace part writes.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "one value per part per operation, moved once into its thread"
-)]
-enum TraceOutput<'a, D: CudaPayload> {
-    /// A fresh Host part, returned.
-    HostOwned,
-    /// A fresh zeroed device part, allocated at admission.
-    CudaOwned(CudaStorage<D>),
-    /// An existing destination part.
-    Into(DestinationPart<'a, D>),
-}
-
-/// A restriction and its source buffer.
-type Restricted<'a, D> = (Arc<TraceSubset<f64>>, SourceBuffer<'a, D>);
 
 /// The restriction of `structure` to every device in `targets`, and each
 /// one's source buffer; every restriction is built before any staging.
@@ -48,27 +24,23 @@ fn subsets<'a, D: CudaPayload>(
     destination: &Residency,
     source: &'a Mixed<D>,
     targets: &[Device],
-) -> Result<Vec<Restricted<'a, D>>, Error> {
+) -> Result<Vec<Restricted<'a, D, TraceSubset<f64>>>, Error> {
     let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
-    let dst = RegionDevices {
-        nout: destination.nout,
-        devices: destination.device_list(),
-    };
-    let src = RegionDevices {
-        nout: source.residency.nout,
-        devices: source.residency.device_list(),
-    };
+    let (dst, src) = (
+        region_devices(destination),
+        region_devices(&source.residency),
+    );
     let restricted = targets
         .iter()
         .map(|&device| Ok((device, trace_subset(structure, dst, src, device)?)))
         .collect::<Result<Vec<_>, Error>>()?;
-    restricted
-        .into_iter()
-        .map(|(device, subset)| {
-            let buffer = source_buffer(engines, source, &src_regions, device, subset.source())?;
-            Ok((subset, buffer))
-        })
-        .collect()
+    buffers(
+        engines,
+        &src_regions,
+        source,
+        restricted,
+        TraceSubset::source,
+    )
 }
 
 /// Runs every part's restricted trace where it lives: `alpha · trace` into
@@ -77,14 +49,14 @@ fn subsets<'a, D: CudaPayload>(
 fn trace_parts<D: CudaPayload>(
     engines: &mut Engines<'_>,
     residency: &Residency,
-    parts: Vec<(Device, TracePart<'_, D>)>,
+    parts: Vec<(Device, RestrictedPart<'_, D, TraceSubset<f64>>)>,
     alpha: D,
     beta: D,
 ) -> Result<Vec<(Device, PartOut<D>)>, Error> {
     let nout = residency.nout;
     let outputs = run_stage(engines.stage(), parts, |label, part, engine| {
-        let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
-        let TracePart {
+        let fault = part_fault(residency, label);
+        let RestrictedPart {
             subset,
             source,
             output,
@@ -92,7 +64,7 @@ fn trace_parts<D: CudaPayload>(
         let trace = subset.trace();
         let (dst, src) = (trace.dst_structure(), trace.src_structure());
         match output {
-            TraceOutput::HostOwned => {
+            PartOutput::HostOwned => {
                 let source = source.host().map_err(fault)?;
                 symtn_operations::host_pool::region(
                     engine,
@@ -107,7 +79,7 @@ fn trace_parts<D: CudaPayload>(
                 .map(|data| Some(PartOut::Host(data)))
                 .map_err(|error| fault(error.into()))
             }
-            TraceOutput::Into(DestinationPart::Host(destination)) => {
+            PartOutput::Into(DestinationPart::Host(destination)) => {
                 let source = source.host().map_err(fault)?;
                 symtn_operations::host_pool::region(
                     engine,
@@ -128,7 +100,7 @@ fn trace_parts<D: CudaPayload>(
                 .map(|()| None)
                 .map_err(|error| fault(error.into()))
             }
-            TraceOutput::CudaOwned(mut destination) => {
+            PartOutput::CudaOwned(mut destination) => {
                 let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
                 // The accumulating replay starts from the admitted zeros.
                 symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
@@ -144,7 +116,7 @@ fn trace_parts<D: CudaPayload>(
                 .map_err(|error| fault(error.into()))?;
                 Ok(Some(PartOut::Cuda(destination)))
             }
-            TraceOutput::Into(DestinationPart::Cuda(destination)) => {
+            PartOutput::Into(DestinationPart::Cuda(destination)) => {
                 let mut call = crate::runtime::cuda_call(engine).map_err(fault)?;
                 symtn_tensors::tensortrace_fusion_structure_into_on_cuda(
                     &mut call,
@@ -161,10 +133,7 @@ fn trace_parts<D: CudaPayload>(
             }
         }
     })?;
-    Ok(outputs
-        .into_iter()
-        .filter_map(|(label, output)| output.map(|output| (label, output)))
-        .collect())
+    Ok(written(outputs))
 }
 
 /// As on CUDA, the trace exists for the admission modes with device
@@ -205,26 +174,9 @@ where
             &devices,
         ));
         let targets = part_devices(&residency);
-        let outputs = allocate_parts::<D>(engines, &residency, &targets)?;
+        let outputs = allocate_parts(engines, &residency)?;
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
-        let parts = targets
-            .into_iter()
-            .zip(inputs.into_iter().zip(outputs))
-            .map(|(device, ((subset, source), output))| {
-                let output = match output {
-                    Some(storage) => TraceOutput::CudaOwned(storage),
-                    None => TraceOutput::HostOwned,
-                };
-                (
-                    device,
-                    TracePart {
-                        subset,
-                        source,
-                        output,
-                    },
-                )
-            })
-            .collect();
+        let parts = restricted_parts(inputs, outputs);
         let outputs = trace_parts(engines, &residency, parts, alpha, D::zero())?;
         Ok(collect(&residency, outputs))
     }
@@ -252,21 +204,7 @@ where
         let residency = Arc::clone(&destination.residency);
         let targets = part_devices(&residency);
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
-        let parts = destination
-            .parts_mut()?
-            .into_iter()
-            .zip(inputs)
-            .map(|((device, part), (subset, source))| {
-                (
-                    device,
-                    TracePart {
-                        subset,
-                        source,
-                        output: TraceOutput::Into(part),
-                    },
-                )
-            })
-            .collect();
+        let parts = restricted_parts(inputs, destination.outputs_mut()?);
         trace_parts(engines, &residency, parts, alpha, beta)?;
         Ok(())
     }

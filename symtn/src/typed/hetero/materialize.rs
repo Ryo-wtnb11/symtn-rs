@@ -21,7 +21,7 @@ use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transfer::{
     cuda_adjoint_lowering, cuda_materialize, ensure_adjoint_blocks_disjoint, CudaAdjointLowering,
 };
-use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
+use super::elementwise::{admit_operands, collect, part_fault, PartOut};
 use super::*;
 
 /// One part of a materialize: its source, and on a device its lowered
@@ -60,7 +60,7 @@ where
                 })
                 .collect();
             let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
-                let fault = |error: Error| Fault::new(COMPUTE, first_block(from, label), error);
+                let fault = part_fault(from, label);
                 match part {
                     MaterializePart::Host(data) => Ok(PartOut::Host(data.to_vec())),
                     MaterializePart::Cuda(storage, _) => {
@@ -106,7 +106,7 @@ where
             })
             .collect::<Result<Vec<_>, Error>>()?;
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
-            let fault = |error: Error| Fault::new(COMPUTE, first_block(&to, label), error);
+            let fault = part_fault(&to, label);
             match part {
                 MaterializePart::Host(data) => {
                     let (parent, adjoint) = parts(Device::Host, data.len()).map_err(fault)?;

@@ -7,9 +7,8 @@ use symtn_core::PartRegions;
 use super::super::block_layout::{non_identity, scale_blocks_impl};
 use super::super::cuda_storage::CudaAdmission;
 use super::super::cuda_transform::{cuda_scale_regions_into, cuda_twist_regions};
-use super::elementwise::{
-    admit_operands, allocate_outputs, collect, first_block, owned, PartOut, COMPUTE,
-};
+use super::elementwise::{admit_operands, collect, owned, part_fault, PartOut};
+use super::transform::{allocate_parts, PartOutput};
 use super::*;
 
 /// One part of a twist: its source, and on a device its lowered blocks and
@@ -54,10 +53,10 @@ where
         let factors = (0..structure.block_count())
             .map(|index| Ok(factor_of(structure.block(index)?.key())))
             .collect::<Result<Vec<C>, Error>>()?;
-        let mut outputs = allocate_outputs(engines, x)?.into_iter();
+        let outputs = allocate_parts(engines, residency)?;
         let mut inputs = Vec::with_capacity(x.devices.len() + 1);
         let mut host_factors = Vec::new();
-        for (device, part) in x.parts() {
+        for ((device, part), (_, output)) in x.parts().zip(outputs) {
             let part = match part {
                 Part::Host(data) => {
                     host_factors = factors.iter().map(|&factor| non_identity(factor)).collect();
@@ -71,9 +70,9 @@ where
                         &|index, _| factors[index],
                         operation,
                     )?;
-                    let output = outputs
-                        .next()
-                        .ok_or(Error::Internal("one output per device part"))?;
+                    let PartOutput::CudaOwned(output) = output else {
+                        return Err(Error::Internal("one output per device part"));
+                    };
                     TwistPart::Cuda(source, blocks, output)
                 }
             };
@@ -81,7 +80,7 @@ where
         }
         let host_starts = residency.starts(Device::Host);
         let outputs = run_stage(engines.stage(), inputs, |label, part, engine| {
-            let fault = |error: Error| Fault::new(COMPUTE, first_block(residency, label), error);
+            let fault = part_fault(residency, label);
             match part {
                 TwistPart::Host(source) => {
                     let mut data = source.to_vec();
