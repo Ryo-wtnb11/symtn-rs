@@ -25,15 +25,17 @@
 
 use std::sync::Mutex;
 
-use symtn_tensors::{ContractDestinationInit, PartRoute, StorageContractResolution};
+use symtn_operations::follow_data;
+use symtn_tensors::{
+    tree_transform_contributions, ContractDestinationInit, PartRoute, StorageContractResolution,
+};
 
 use super::super::contract_ops::{ContractReplay, OwnedRouteReplay, RouteReplay};
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
 use super::transform::{
-    allocate_parts, buffers, destination_parts, devices, owned_residency, part_devices,
-    replay_parts, restrictions, source_buffer, DestinationPart, HostReplay, Output, SourceBuffer,
-    TransformPart,
+    allocate_parts, buffers, destination_parts, part_devices, replay_parts, restrictions,
+    source_buffer, DestinationPart, HostReplay, Output, SourceBuffer, TransformPart,
 };
 use super::*;
 
@@ -257,17 +259,24 @@ where
         (lhs_structure, lhs.residency.nout),
         (rhs_structure, rhs.residency.nout),
     )?;
-    let (lhs_at, rhs_at) = (devices(&lhs.residency), devices(&rhs.residency));
+    let (lhs_at, rhs_at) = (lhs.residency.device_list(), rhs.residency.device_list());
     let output = stages.output();
-    let destination_at = into.as_ref().map(|(mixed, _)| devices(&mixed.residency));
     // D8: a core that writes the caller's destination runs where its blocks
     // live.
-    let forced = destination_at.as_deref().filter(|_| output.is_none());
-    let sites = stages.core_sites(&lhs_at, &rhs_at, forced)?;
+    let forced = into
+        .as_ref()
+        .map(|(mixed, _)| mixed.residency.device_list())
+        .filter(|_| output.is_none());
+    let sites = stages.core_sites(lhs_at, rhs_at, forced)?;
     let core = output.map_or(dst, |(_, core, _)| core);
     let core_residency = match (&into, output) {
         (Some((mixed, _)), None) => Arc::clone(&mixed.residency),
-        _ => owned_residency(Arc::clone(core.0), core.1, &sites.destination)?,
+        _ => Arc::new(Residency::new(
+            Arc::clone(core.0),
+            core.1,
+            stages.core_regions(),
+            &sites.destination,
+        )),
     };
     // The owned result: the core destination, or what the output transform
     // makes of it, following its data.
@@ -276,11 +285,14 @@ where
         (None, None) => Arc::clone(&core_residency),
         (None, Some((transform, _, _))) => {
             let dst_regions = sector_regions(dst.0, dst.1)?;
-            let core_regions = sector_regions(core.0, core.1)?;
-            let devices = transform
-                .destination_devices(&dst_regions, &core_regions, &sites.destination)
-                .map_err(Error::from)?;
-            owned_residency(Arc::clone(dst.0), dst.1, &devices)?
+            let table = tree_transform_contributions(transform, dst.1, core.1)?;
+            let devices = follow_data(dst_regions.len(), &sites.destination, table.iter());
+            Arc::new(Residency::new(
+                Arc::clone(dst.0),
+                dst.1,
+                &dst_regions,
+                &devices,
+            ))
         }
     };
 
@@ -300,7 +312,7 @@ where
     // Every restriction before any staging.
     let routes = core_targets
         .iter()
-        .map(|&device| stages.restrict(&sites, &lhs_at, &rhs_at, device))
+        .map(|&device| stages.restrict(&sites, lhs_at, rhs_at, device))
         .collect::<Result<Vec<PartRoute<C>>, _>>()?;
     let output_subsets = output
         .map(|(transform, _, _)| {
@@ -319,13 +331,12 @@ where
     // regions into one view there (at most that operand's resident bytes per
     // call). Upgrade if the mixed-contraction measurement shows it: split a
     // device's jobs by where each reads.
-    let lhs_regions = sector_regions(lhs_structure, lhs.residency.nout)?;
-    let rhs_regions = sector_regions(rhs_structure, rhs.residency.nout)?;
+    let [lhs_regions, rhs_regions] = stages.payload_regions();
     let mut operands = Vec::with_capacity(routes.len());
     for (&device, route) in core_targets.iter().zip(&routes) {
         operands.push((
-            source_buffer(engines, lhs, &lhs_regions, device, &route.lhs)?,
-            source_buffer(engines, rhs, &rhs_regions, device, &route.rhs)?,
+            source_buffer(engines, lhs, lhs_regions, device, &route.lhs)?,
+            source_buffer(engines, rhs, rhs_regions, device, &route.rhs)?,
         ));
     }
 

@@ -63,6 +63,7 @@ use super::plan::{
 };
 
 mod coefficients;
+mod contributions;
 #[cfg(test)]
 mod owner_tests;
 mod subset;
@@ -70,6 +71,7 @@ pub(crate) use coefficients::{
     CheckedPendingCoefficients, CoefficientGroupReuse, GroupSlot, PendingCoefficientGroups,
     SourceGroup, TraceTermReuse,
 };
+pub use contributions::tree_transform_contributions;
 pub(crate) use subset::part_starts;
 pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 
@@ -399,13 +401,15 @@ impl Hash for CompletedTransformerKey {
 }
 
 /// What the completed-transformer cache keys: a completed transformer or a
-/// compiled trace, or one device's restriction of a resident replay core
-/// ([`subset::SubsetKey`]). Each variant hashes exactly as its own borrowed
+/// compiled trace, one device's restriction of a resident replay core
+/// ([`subset::SubsetKey`]), or a resident core's region-pair contribution
+/// table ([`contributions::ContributionKey`]). Each variant hashes exactly as its own borrowed
 /// probes do; equality never crosses variants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TransformCacheKey {
     Transformer(CompletedTransformerKey),
     Subset(subset::SubsetKey),
+    Contributions(contributions::ContributionKey),
 }
 
 impl Hash for TransformCacheKey {
@@ -413,6 +417,7 @@ impl Hash for TransformCacheKey {
         match self {
             Self::Transformer(key) => key.hash(state),
             Self::Subset(key) => key.hash(state),
+            Self::Contributions(key) => key.hash(state),
         }
     }
 }

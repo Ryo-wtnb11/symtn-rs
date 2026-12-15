@@ -168,6 +168,9 @@ pub struct Residency {
     nout: usize,
     /// Per block: its device and its offset in that device's part.
     region: Box<[(Device, usize)]>,
+    /// Per block, its device: `region`'s devices, kept as one slice so
+    /// restriction keys and placement rules borrow it.
+    devices: Box<[Device]>,
     /// Per part with at least one block, ascending by device: its length.
     part_len: SmallVec<[(Device, usize); 2]>,
     /// Aligned with `part_len`: per block, its offset in that part (`None`
@@ -213,6 +216,7 @@ impl Residency {
         Self {
             structure,
             nout,
+            devices: devices[..region.len()].into(),
             region,
             part_len,
             part_starts,
@@ -246,6 +250,7 @@ impl Residency {
     /// structure and its per-block and per-part tables.
     fn charged_retained_bytes(&self) -> usize {
         let tables = self.region.len() * std::mem::size_of::<(Device, usize)>()
+            + self.devices.len() * std::mem::size_of::<Device>()
             + self.part_len.capacity() * std::mem::size_of::<(Device, usize)>()
             + self.part_starts.capacity() * std::mem::size_of::<Box<[Option<usize>]>>()
             + self
@@ -261,6 +266,11 @@ impl Residency {
     /// The device of every block, in block order.
     pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
         self.region.iter().map(|&(device, _)| device)
+    }
+
+    /// The device of every block, in block order, as a slice.
+    pub(crate) fn device_list(&self) -> &[Device] {
+        &self.devices
     }
 
     /// Per block, its offset in the part on `device` (`None` for a block

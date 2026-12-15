@@ -187,8 +187,11 @@ holds it, through that device's restriction of the compiled transform or
 trace (cached with the completed transformers, so a warm call uploads no
 prepared replay). An owned result follows its data: each block lives where
 the most source elements feeding it live (ties, and a block nothing feeds,
-go to the lowest-index source block's device); an `_into` destination keeps
-its residency. Each device reads one source buffer: its own part in place
+go to the lowest-index source block's device); a tree transform, and a
+contraction's source and output transforms, read those element counts from
+a per-(destination, source) block table cached with the completed
+transformer, so a warm call visits no transform entry; an `_into`
+destination keeps its residency. Each device reads one source buffer: its own part in place
 when that part holds every contributing block, else a view of the
 contributing blocks, whose remote blocks are staged to it (one download per
 source device, one upload per destination device, counted) and copied in on

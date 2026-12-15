@@ -26,9 +26,13 @@ pub(crate) enum Event {
     MovementDecisionBuild,
     /// A replay prepared its gate cost keys.
     GateKeysPrepare,
+    /// A region-contribution walk looked one transform layout entry up.
+    LayoutEntryVisit,
+    /// A core job range was looked up among its side's regions.
+    RegionLookup,
 }
 
-const EVENTS: usize = Event::GateKeysPrepare as usize + 1;
+const EVENTS: usize = Event::RegionLookup as usize + 1;
 
 struct Probe {
     counts: [usize; EVENTS],
@@ -97,6 +101,20 @@ pub fn take_owned_block_prefills() -> usize {
 #[doc(hidden)]
 pub fn take_movement_decision_builds() -> usize {
     take(Event::MovementDecisionBuild)
+}
+
+/// Returns and resets the number of transform layout entries this thread's
+/// region-contribution walks looked up.
+#[doc(hidden)]
+pub fn take_layout_entry_visits() -> usize {
+    take(Event::LayoutEntryVisit)
+}
+
+/// Returns and resets the number of core job ranges this thread looked up
+/// among their sides' regions.
+#[doc(hidden)]
+pub fn take_region_lookups() -> usize {
+    take(Event::RegionLookup)
 }
 
 /// Which owned writer a write bitmap observes.
