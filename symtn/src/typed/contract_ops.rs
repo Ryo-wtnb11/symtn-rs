@@ -630,7 +630,7 @@ where
     ///
     /// - [`Error::RuntimeMismatch`] when the operands belong to different
     ///   runtimes.
-    /// - [`Error::UnsupportedOnDevice`] for CUDA storage.
+    /// - [`Error::UnsupportedOnDevice`] for CUDA or `Mixed` storage.
     /// - [`Error::Operation`] with the malformed-spec errors of
     ///   [`Self::contract`]; then
     ///   [`crate::typed::OperationError::InvalidAxisSet`] (`"lhs"` / `"rhs"`)
@@ -733,8 +733,8 @@ where
     /// [`Error::RuntimeMismatch`]; [`Error::RuleMismatch`];
     /// [`Error::UnsupportedDestination`] for a lazy-adjoint or compact
     /// diagonal destination, and [`Error::DestinationShared`] for one that
-    /// aliases an operand; [`Error::UnsupportedOnDevice`] for CUDA
-    /// storage; then the planarity errors of [`Self::planar_contract`]; then the
+    /// aliases an operand; [`Error::UnsupportedOnDevice`] for CUDA or
+    /// `Mixed` storage; then the planarity errors of [`Self::planar_contract`]; then the
     /// remaining errors of [`Self::contract_into`] (`SpaceMismatch`,
     /// [`Error::DestinationShared`]).
     ///

@@ -1,5 +1,5 @@
 //! Whether the Host and CUDA parts of one operation on a `Mixed` tensor
-//! overlap (hetero-engine design §11, L2b).
+//! overlap.
 //!
 //! Each op family that runs on `Mixed` is timed on the same tensor as
 //! all-Host (`host`, the narrowed CPU engine), all-GPU (`gpu`) and split

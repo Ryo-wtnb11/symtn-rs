@@ -1,10 +1,12 @@
 //! One CPU engine and CUDA engines as one execution context, and tensors
 //! whose coupled-sector blocks live on more than one device.
 //!
-//! Placement is the only entry that decides where a block lives:
-//! [`HeteroEngine::by`] places each block by an explicit rule into [`Mixed`]
-//! storage, and placing a [`Mixed`] tensor for a [`CpuEngine`] or a
-//! [`CudaEngine`] gathers it into one storage again.
+//! No operation makes a cost decision about where a block lives: placing
+//! for [`HeteroEngine::by`] puts each block where an explicit rule says,
+//! placing a [`Mixed`] tensor for a [`CpuEngine`] or a [`CudaEngine`]
+//! gathers it into one storage again, and an operation's owned result lives
+//! where fixed structural rules put it (the receiver's residency, or each
+//! block on the device holding most of the data it reads).
 //!
 //! An operation on [`Mixed`] tensors runs each part where it lives, through
 //! one orchestrator: every part is admitted before any works, the Host part
@@ -18,10 +20,10 @@
 //! `trace_pairs_into`) run each destination block on the device holding
 //! it; `contract`, `compose` and `contract_into` run each coupled sector's
 //! GEMM on one device, where its larger operand block lies (a
-//! `symtn-network` network runs each step through it); any other
-//! operation has
-//! no family trait impl for [`Mixed`], so calling it is a compile error,
-//! never a fallback.
+//! `symtn-network` network runs each step through it). `planar_contract`
+//! and `planar_contract_into` compile for [`Mixed`] and return
+//! [`Error::UnsupportedOnDevice`]; any other operation has no family trait
+//! impl for [`Mixed`], so calling it is a compile error, never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
 
 use smallvec::SmallVec;
@@ -169,7 +171,8 @@ pub struct Residency {
     /// Per block: its device and its offset in that device's part.
     region: Box<[(Device, usize)]>,
     /// Per block, its device: `region`'s devices, kept as one slice so
-    /// restriction keys and placement rules borrow it.
+    /// restriction keys and the core-site and follow-the-data rules borrow
+    /// it.
     devices: Box<[Device]>,
     /// Per part with at least one block, ascending by device: its length.
     part_len: SmallVec<[(Device, usize); 2]>,
@@ -304,8 +307,9 @@ impl Eq for Residency {}
 
 /// A dense payload whose coupled-sector blocks live on more than one device:
 /// the Host blocks compacted in block order into one Host buffer, and each
-/// device's blocks into one buffer on that device. Built only by placing
-/// for [`HeteroEngine::by`].
+/// device's blocks into one buffer on that device. Built by placing for
+/// [`HeteroEngine::by`] and as the owned result of an operation on a
+/// [`Mixed`] tensor.
 ///
 /// The elementwise family, `twist`, `materialize`, the factorizations
 /// with a device route, the tree transforms, `trace_pairs` and the eager
