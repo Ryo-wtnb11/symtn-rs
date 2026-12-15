@@ -67,7 +67,7 @@ fn host_round_trip() {
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
     let placed = cuda_transfer_stats();
     // One transfer per device part.
-    let parts = device_parts(mixed.residency().devices());
+    let parts = device_parts(mixed.residency().devices().iter().copied());
     assert_eq!((placed.h2d_calls, placed.h2d_bytes), (parts, device_bytes));
     assert_eq!(placed.d2h_bytes, 0);
 
@@ -197,7 +197,7 @@ fn changed_blocks_move() {
     assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, bytes[0]));
     assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, bytes[1]));
     let residency = replaced.residency();
-    assert_eq!(residency.devices().collect::<Vec<_>>(), [G, H, H, G]);
+    assert_eq!(residency.devices(), [G, H, H, G]);
     let elements = |index: usize| bytes[index] as usize / std::mem::size_of::<f64>();
     assert_eq!(residency.part_len(Device::Host), elements(1) + elements(2));
     assert_eq!(

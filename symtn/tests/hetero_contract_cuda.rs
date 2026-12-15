@@ -98,7 +98,7 @@ fn larger_operand_wins() {
         let warm = moved(|| out = Some(mm.compose(&mut hx, &mn).unwrap()));
         let out = out.unwrap();
         assert_eq!(warm, staged, "{lhs:?} · {rhs:?}");
-        assert_eq!(out.residency().devices().collect::<Vec<_>>(), result);
+        assert_eq!(out.residency().devices(), result);
         assert_tensors_close!(cpu, out.place(cpu).unwrap(), expected);
     }
 }
@@ -152,7 +152,7 @@ fn output_follows_core() {
     let warm = moved(|| out = Some(mm.contract(&mut hx, &mn, &spec).unwrap()));
     let out = out.unwrap();
     assert_eq!(warm, device_m_staging(&m, &n));
-    assert_eq!(out.residency().devices().collect::<Vec<_>>(), [H, H, G]);
+    assert_eq!(out.residency().devices(), [H, H, G]);
     assert_tensors_close!(cpu, out.place(cpu).unwrap(), expected);
 }
 
@@ -194,10 +194,7 @@ fn into_keeps_residency() {
     });
     let (mb, nb) = (block_bytes(&m), block_bytes(&n));
     assert_eq!(warm, (mb[0] + nb[0], mb[1] + nb[1]));
-    assert_eq!(
-        destination.residency().devices().collect::<Vec<_>>(),
-        [G, H, H]
-    );
+    assert_eq!(destination.residency().devices(), [G, H, H]);
     assert_tensors_close!(cpu, destination.place(cpu).unwrap(), expected);
 }
 
@@ -232,7 +229,7 @@ fn copied_operand_sites() {
     let mb = block_bytes(&m);
     // `N'`'s sector-1 block is its block 2 in block order (0, -1, 1).
     assert_eq!(warm, (block_bytes(&nt)[2], mb[0] + mb[2]));
-    assert_eq!(out.residency().devices().collect::<Vec<_>>(), [H, G, H]);
+    assert_eq!(out.residency().devices(), [H, G, H]);
     assert_tensors_close!(cpu, out.place(cpu).unwrap(), expected);
 }
 
@@ -458,6 +455,6 @@ fn two_device_sites() {
     let out = out.unwrap();
     let (mb, nb) = (block_bytes(&m), block_bytes(&n));
     assert_eq!(warm, (mb[0] + nb[1], mb[0] + nb[1]));
-    assert_eq!(out.residency().devices().collect::<Vec<_>>(), [g1, g1, H]);
+    assert_eq!(out.residency().devices(), [g1, g1, H]);
     assert_tensors_close!(cpu, out.place(cpu).unwrap(), expected);
 }

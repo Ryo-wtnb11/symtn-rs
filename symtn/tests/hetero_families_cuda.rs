@@ -73,14 +73,14 @@ macro_rules! split_adjoint_materialize {
             reset_cuda_transfer_stats();
             let materialized = adjoint.materialize(&mut hx).unwrap();
             let stats = cuda_transfer_stats();
-            let parts = device_parts(mixed.residency().devices());
+            let parts = device_parts(mixed.residency().devices().iter().copied());
             assert_eq!(
                 (stats.h2d_calls, stats.move_launches, stats.d2h_calls),
                 (parts, parts, 0)
             );
             assert_eq!(
-                materialized.residency().devices().collect::<Vec<_>>(),
-                mixed.residency().devices().collect::<Vec<_>>()
+                materialized.residency().devices(),
+                mixed.residency().devices()
             );
             let back = materialized.place(cpu).unwrap();
             // A transpose, and a conjugation for complex: exact on both
@@ -99,7 +99,7 @@ split_adjoint_materialize!(split_complex_adjoint_materialize, num_complex::Compl
 macro_rules! assert_factor {
     ($scalar:ty, $cpu:expr, $factor:expr, $expected:expr, $devices:expr) => {{
         let (factor, expected) = ($factor, $expected);
-        let by_sector: Vec<Device> = factor.residency().devices().collect();
+        let by_sector: Vec<Device> = factor.residency().devices().to_vec();
         assert_eq!(by_sector, $devices);
         let back = factor.place($cpu).unwrap();
         let scale = expected.norm($cpu, 2.0).unwrap().max(1.0);
@@ -127,7 +127,7 @@ macro_rules! split_qr {
             let tensor = fermionic!(cpu, $scalar);
             let expected = tensor.qr_compact(cpu, &[0, 1], &[2]).unwrap();
             let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
-            let devices: Vec<Device> = mixed.residency().devices().collect();
+            let devices: Vec<Device> = mixed.residency().devices().to_vec();
             mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
             reset_cuda_transfer_stats();
             let Qr { q, r } = mixed.qr_compact(&mut hx, &[0, 1], &[2]).unwrap();
@@ -208,7 +208,7 @@ macro_rules! split_svd_eigh {
             let tensor = fermionic!(cpu, $scalar);
             let expected = tensor.svd_compact(cpu, &[0, 1], &[2]).unwrap();
             let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
-            let devices: Vec<Device> = mixed.residency().devices().collect();
+            let devices: Vec<Device> = mixed.residency().devices().to_vec();
             let Svd { u, s, vh } = mixed.svd_compact(&mut hx, &[0, 1], &[2]).unwrap();
             let s_expected = expected.s.materialize(cpu).unwrap();
             assert_factor!($scalar, cpu, u, expected.u, devices);
@@ -220,7 +220,7 @@ macro_rules! split_svd_eigh {
                 .eigh_full(cpu, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
                 .unwrap();
             let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
-            let devices: Vec<Device> = mixed.residency().devices().collect();
+            let devices: Vec<Device> = mixed.residency().devices().to_vec();
             let Eigh { d, v } = mixed
                 .eigh_full(&mut hx, &[0, 1], &[2, 3], HermitianTol::DEFAULT)
                 .unwrap();
@@ -319,7 +319,7 @@ fn split_eigh_fault_ranking() {
     // The payload is written in `blocks()` order and `residency()` lists
     // devices in block order: the Hermitian fault (block 2) is on the
     // device and the NaN (block 5) on the Host.
-    let placed: Vec<Device> = mixed.residency().devices().collect();
+    let placed = mixed.residency().devices();
     assert_eq!((placed[2], placed[5]), (G, H));
     let error = mixed.eigh_full(&mut hx, &[0], &[1], tol).unwrap_err();
     assert_eq!(error, expected);

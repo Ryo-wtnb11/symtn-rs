@@ -163,11 +163,7 @@ where
         let dst_regions = sector_regions(structure.dst_structure(), dst_nout)?;
         let table =
             trace_contributions(structure, dst_nout, source.residency.nout).map_err(Error::from)?;
-        let devices = follow_data(
-            dst_regions.len(),
-            source.residency.device_list(),
-            table.iter(),
-        );
+        let devices = follow_data(dst_regions.len(), source.residency.devices(), table.iter());
         let residency = Arc::new(Residency::new(
             Arc::clone(structure.dst_structure()),
             dst_nout,
