@@ -38,6 +38,7 @@ two_gpu_tests=(
   typed_cuda_into_rejects_a_foreign_device_destination_untouched
   a_spectrum_from_another_device_is_rejected_by_every_consumer
   a_re_placement_shares_a_part_whose_blocks_and_offsets_are_unchanged
+  two_device_sites
 )
 # Fail on main; run unless --skip-known-failing, so the failure stays visible.
 known_failing=()

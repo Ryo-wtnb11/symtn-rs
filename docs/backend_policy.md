@@ -194,6 +194,21 @@ contributing blocks, whose remote blocks are staged to it (one download per
 source device, one upload per destination device, counted) and copied in on
 the device beside the local ones; a view of remote blocks only is the
 staged buffer itself. A lazy-adjoint source is read through its parent.
+`contract`, `compose` and `contract_into` plan the route once on the Host
+slot, as for every storage, and run each coupled sector's GEMM on one
+device: where its larger operand block lies (a block a source transform
+copies lies where most of its source elements are; ties go to `self`), or,
+when the GEMMs write an `_into` destination directly, where that
+destination's block lives. Each device replays its restriction of the route
+(its source transforms and GEMMs) through the storage's own route
+executor, reading each operand in place or from a view whose remote blocks
+are staged in, so operands that share one residency by sector on a route
+without transforms move nothing. A route with an output transform runs it
+from the core result, a temporary on the GEMM sites, as the tree transforms
+do: an owned result follows its data, an `_into` destination keeps its
+residency. alpha and beta ride the stage that writes the destination, as on
+one device. `planar_contract` stays Host only, and prepared contraction
+plans and stacks have no `Mixed` implementation.
 Every other operation has no `Mixed`
 implementation (a compile-time boundary), stacks have no per-block
 residency (`UnsupportedOnDevice`). There is no automatic placement: a

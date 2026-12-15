@@ -1457,3 +1457,150 @@ fn trace_of_a_host_part() {
         .unwrap();
     check(destination, expected);
 }
+
+/// `$a.$method(cx, $b, ...)` on all-Host Mixed operands equals it on the
+/// Host operands to dtype tolerance and keeps every block on the Host; with
+/// a trailing `into`, also `contract_into` with `alpha = 2`, `beta = 1/2`
+/// into a nonzero destination. Why not bitwise: a part runs the same plan
+/// through the same executor, but bits are not promised across the GEMM
+/// backend's output routes (the single-device route itself writes its core
+/// scratch zeroed or with `beta = 0` by its workspace state), and some
+/// targets round those routes differently.
+macro_rules! same_on_host_part {
+    ($cpu:ident, $hx:ident, $a:expr, $b:expr, compose) => {{
+        let (a, b) = (&$a, &$b);
+        let (ma, mb) = (
+            a.place(&mut $hx.by(|_| Device::Host)).unwrap(),
+            b.place(&mut $hx.by(|_| Device::Host)).unwrap(),
+        );
+        let host = a.compose($cpu, b).unwrap();
+        let mixed = ma.compose(&mut $hx, &mb).unwrap();
+        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        assert_close(&mixed.place($cpu).unwrap(), &host);
+    }};
+    ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, $into:ident)?) => {{
+        let (a, b, spec) = (&$a, &$b, &$spec);
+        let (ma, mb) = (
+            a.place(&mut $hx.by(|_| Device::Host)).unwrap(),
+            b.place(&mut $hx.by(|_| Device::Host)).unwrap(),
+        );
+        let host = a.contract($cpu, b, spec).unwrap();
+        let mixed = ma.contract(&mut $hx, &mb, spec).unwrap();
+        assert!(mixed.residency().devices().all(|d| d == Device::Host));
+        assert_close(&mixed.place($cpu).unwrap(), &host);
+        $(
+            let _ = stringify!($into);
+            let start = host.scale($cpu, 3.0.into()).unwrap();
+            let mut expected = start.scale($cpu, 1.0.into()).unwrap();
+            a.contract_into($cpu, b, spec, Dest::scaled(&mut expected, 2.0.into(), 0.5.into()))
+                .unwrap();
+            let mut destination = start.place(&mut $hx.by(|_| Device::Host)).unwrap();
+            ma.contract_into(
+                &mut $hx,
+                &mb,
+                spec,
+                Dest::scaled(&mut destination, 2.0.into(), 0.5.into()),
+            )
+            .unwrap();
+            assert!(destination.residency().devices().all(|d| d == Device::Host));
+            assert_close(&destination.place($cpu).unwrap(), &expected);
+        )?
+    }};
+}
+
+/// Equal payloads to dtype tolerance: each element within `1e-12` of the
+/// expected payload's largest magnitude.
+fn assert_close<R, D: TensorScalar + std::fmt::Debug + std::ops::Sub<Output = D>>(
+    actual: &TensorMap<R, D>,
+    expected: &TensorMap<R, D>,
+) {
+    let (actual, expected) = (actual.dense_data().unwrap(), expected.dense_data().unwrap());
+    assert_eq!(actual.len(), expected.len());
+    let scale = expected
+        .iter()
+        .map(|&x| x.abs_value())
+        .fold(0.0, f64::max)
+        .max(1.0);
+    for (index, (a, e)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (*a - *e).abs_value() <= 1e-12 * scale,
+            "[{index}]: {a:?} vs {e:?}"
+        );
+    }
+}
+
+/// `contract`, `compose` and `contract_into` of all-Host Mixed payloads
+/// equal the Host operations: U(1) with a dual leg on the Core, CopyC and
+/// transformed-tree routes, a lazy-adjoint operand, SU(2), a twisted
+/// fZ2 ⊠ U(1) contraction, real and complex, and with `cgc-gen` an SU(3)
+/// composition with outer multiplicity.
+#[test]
+fn contractions_of_a_host_part() {
+    let cpu = &mut CpuEngine::serial();
+    let mut hx = hx();
+    let spec = |lhs, rhs, codomain, domain| ContractSpec {
+        lhs,
+        rhs,
+        codomain,
+        domain,
+    };
+
+    // U(1) `[V, V*] ← [V]`.
+    let x = rank3(cpu);
+    let xa = x.adjoint(cpu).unwrap();
+    same_on_host_part!(cpu, hx, x, xa, compose);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[0, 1], &[2, 3]), into);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), into);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]), into);
+    same_on_host_part!(cpu, hx, xa, x, spec(&[1], &[0], &[0, 2], &[3, 1]));
+
+    // SU(2) `[V, V] ← [V]`.
+    {
+        use crate::su2::{su2_irrep, su2_rule};
+        let v = GradedSpace::try_new(
+            Arc::new(su2_rule()),
+            [(su2_irrep(0), 1), (su2_irrep(1), 2), (su2_irrep(2), 1)],
+        )
+        .unwrap();
+        let s =
+            TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
+        let sa = s.adjoint(cpu).unwrap();
+        same_on_host_part!(cpu, hx, s, sa, compose);
+        same_on_host_part!(cpu, hx, s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), into);
+    }
+
+    // fZ2 ⊠ U(1) `[V, W] ← [V]`: pairing a codomain leg with a domain leg
+    // twists.
+    let f = fermionic::<f64>(cpu);
+    let fa = f.adjoint(cpu).unwrap();
+    same_on_host_part!(cpu, hx, f, fa, compose);
+    same_on_host_part!(cpu, hx, f, fa, spec(&[1], &[2], &[0, 2], &[1, 3]), into);
+    let c = fermionic::<num_complex::Complex64>(cpu);
+    let ca = c.adjoint(cpu).unwrap();
+    same_on_host_part!(cpu, hx, c, ca, spec(&[1], &[2], &[0, 2], &[1, 3]), into);
+
+    #[cfg(feature = "cgc-gen")]
+    {
+        use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+        let su3 = |labels: &[i64]| {
+            fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(3).unwrap())
+                .unwrap()
+                .irrep(labels)
+                .unwrap()
+        };
+        let rule = Arc::new(
+            LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
+                fusion_symbols::lie::GroupId::su(3).unwrap(),
+            )
+            .unwrap(),
+        );
+        let octet = GradedSpace::try_new(Arc::clone(&rule), [(su3(&[1, 1]), 2), (su3(&[0, 0]), 1)])
+            .unwrap();
+        let runtime = Runtime::new();
+        let a = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&octet, &octet], [&octet], 5)
+            .unwrap();
+        let b = TensorMap::<_, f64>::rand_with_seed(cpu, &runtime, [&octet], [&octet, &octet], 6)
+            .unwrap();
+        same_on_host_part!(cpu, hx, a, b, compose);
+    }
+}

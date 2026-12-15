@@ -16,7 +16,9 @@
 //! [`symtn_core::PartRegions`]; the tree transforms (`permute`, `braid`,
 //! `transpose`, `repartition` and their `_into`) and `trace_pairs` (and
 //! `trace_pairs_into`) run each destination block on the device holding
-//! it; any other operation has
+//! it; `contract`, `compose` and `contract_into` run each coupled sector's
+//! GEMM on one device, where its larger operand block lies; any other
+//! operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
 //! As on CUDA, they exist for the admission modes with device kernels.
@@ -27,6 +29,7 @@ use symtn_core::{BlockStructure, CoupledSectorRegion, Device};
 use super::storage::sealed;
 use super::*;
 
+mod contract;
 mod elementwise;
 mod factor;
 mod materialize;
@@ -278,8 +281,8 @@ impl Eq for Residency {}
 /// for [`HeteroEngine::by`].
 ///
 /// The elementwise family, `twist`, `materialize`, the factorizations
-/// with a device route, the tree transforms and `trace_pairs` run on it; an
-/// operation outside them does not compile:
+/// with a device route, the tree transforms, `trace_pairs` and the eager
+/// contractions run on it; an operation outside them does not compile:
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;
@@ -300,15 +303,22 @@ impl Eq for Residency {}
 ///     let _ = t.transpose(hx, &[1], &[0]);
 ///     let _ = t.repartition(hx, 0);
 ///     let _ = t.trace_pairs(hx, &[(0, 1)]);
+///     let _ = t.compose(hx, t);
+///     let spec = symtn::typed::ContractSpec { lhs: &[1], rhs: &[0], codomain: &[0], domain: &[1] };
+///     let _ = t.contract(hx, t, &spec);
 /// }
 /// ```
 ///
 /// ```compile_fail
 /// use symtn::sector::U1FusionRule;
-/// use symtn::typed::{HeteroEngine, Mixed, TensorMap};
+/// use symtn::typed::{ContractPlan, ContractSpec, HeteroEngine, Mixed, StackedTensorMap};
 ///
-/// fn no_mixed_compose(hx: &mut HeteroEngine, t: &TensorMap<U1FusionRule, f64, Mixed<f64>>) {
-///     let _ = t.compose(hx, t);
+/// fn no_mixed_plan(
+///     hx: &mut HeteroEngine,
+///     s: &StackedTensorMap<U1FusionRule, f64, Mixed<f64>>,
+///     spec: &ContractSpec<'_>,
+/// ) {
+///     let _ = ContractPlan::new(hx, s, s, spec);
 /// }
 /// ```
 ///

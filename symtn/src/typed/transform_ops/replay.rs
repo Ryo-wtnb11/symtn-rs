@@ -138,6 +138,18 @@ where
         .map_err(TransformExecError::Replay)
 }
 
+/// The Host tree-transform replays of lane `L`.
+pub(in crate::typed) fn host_transform_replays<L, D, C>() -> (OwnedReplay<D, C>, IntoReplay<D, C>)
+where
+    L: HostTreeLane<D, C>,
+    D: symtn_tensors::DenseRecouplingScalar
+        + RecouplingCoefficientAction<C>
+        + symtn_tensors::ConjugateValue,
+    C: symtn_tensors::DenseBlockScalar,
+{
+    (host_owned_replay::<L, D, C>, host_into_replay::<L, D, C>)
+}
+
 /// One staged tree-transform replay, handed to the storage kernel by value:
 /// a borrow of the execution context the transform was staged in, the
 /// completed transformer, and the stored block structures it maps between.
@@ -185,10 +197,11 @@ where
         source: &'a Arc<BlockStructure>,
         nout: usize,
     ) -> Self {
+        let (owned, into) = host_transform_replays::<L, D, C>();
         Self {
             lease,
-            owned: host_owned_replay::<L, D, C>,
-            into: host_into_replay::<L, D, C>,
+            owned,
+            into,
             structure,
             destination,
             source,
