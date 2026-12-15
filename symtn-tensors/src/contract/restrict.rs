@@ -254,6 +254,19 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
             .map(|(transform, alpha, _)| (transform, self.core_dst, alpha))
     }
 
+    /// The core plan and the canonical regions of its destination, left and
+    /// right operand, in the plan's operand order.
+    #[cfg(test)]
+    pub(crate) fn plan_sides(
+        &self,
+    ) -> (
+        &Arc<FusionBlockContractPlan<C>>,
+        [&Arc<[CoupledSectorRegion]>; 3],
+    ) {
+        let (left, right) = self.core_order(&self.lhs.core_regions, &self.rhs.core_regions);
+        (self.plan, [&self.core_dst_regions, left, right])
+    }
+
     /// The canonical coupled-sector regions of the core destination.
     #[doc(hidden)]
     pub fn core_regions(&self) -> &Arc<[CoupledSectorRegion]> {
@@ -384,7 +397,11 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
     /// part when that holds every region `device`'s jobs read, else in a
     /// view of exactly those regions. The core plan is restricted to the
     /// destination regions on `device`
-    /// ([`FusionBlockContractPlan::restrict`]). `output`, the caller's
+    /// ([`FusionBlockContractPlan::restrict`]); when each of the three
+    /// buffers (core destination, both core operands) is the whole payload
+    /// at canonical offsets (a resident part or a staged view), the
+    /// restriction is the parent plan itself, shared, not rebuilt.
+    /// `output`, the caller's
     /// restriction of the output transform to `device` (destination regions
     /// there, source the core at `sites.destination`), folds the output stage
     /// into the part: the core then writes the executor's kept scratch and
@@ -450,15 +467,28 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
         let lhs_side = side(&self.lhs, lhs_regions, &sites.lhs, lhs, &lhs_read, device)?;
         let rhs_side = side(&self.rhs, rhs_regions, &sites.rhs, rhs, &rhs_read, device)?;
         let (left, right) = self.core_order(&lhs_side, &rhs_side);
-        let plan = self.plan.restrict(
-            &sites.jobs,
-            (dst_regions, &dst_starts, dst_len),
-            (left.regions, &left.starts, left.len),
-            (right.regions, &right.starts, right.len),
-        )?;
+        let sides = [
+            (&dst_regions[..], &dst_starts[..], dst_len),
+            (left.regions, &left.starts[..], left.len),
+            (right.regions, &right.starts[..], right.len),
+        ];
+        // Three buffers that are each the whole payload at canonical offsets
+        // (a resident part or a staged view) are the parent plan's buffers:
+        // its jobs, offsets, inactive regions and lengths are the
+        // restriction's, and keep the parent's job order and GEMM runs.
+        let whole = sides
+            .iter()
+            .zip(self.plan.member_lens())
+            .all(|(&(regions, starts, len), plan_len)| canonical(regions, starts, len, plan_len));
+        let plan = if whole {
+            Arc::clone(self.plan)
+        } else {
+            let [dst, left, right] = sides;
+            Arc::new(self.plan.restrict(&sites.jobs, dst, left, right)?)
+        };
         Ok(PartRoute {
             resolution: StorageContractResolution::new(ContractRoute::Part(Box::new(RoutePart {
-                plan: Arc::new(plan),
+                plan,
                 swapped: self.swapped,
                 lhs_core: Arc::clone(self.lhs.core.0),
                 rhs_core: Arc::clone(self.rhs.core.0),
@@ -470,6 +500,22 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
             rhs: rhs_side.read,
         })
     }
+}
+
+/// Whether a buffer of `len` elements holding each region at `starts` is
+/// the whole payload of `whole_len` elements: every region held at its
+/// canonical offset. O(R).
+fn canonical(
+    regions: &[CoupledSectorRegion],
+    starts: &[Option<usize>],
+    len: usize,
+    whole_len: usize,
+) -> bool {
+    len == whole_len
+        && regions
+            .iter()
+            .zip(starts)
+            .all(|(region, &start)| start == Some(region.range().start))
 }
 
 /// One operand's buffer on a device: the core plan's side over it, where

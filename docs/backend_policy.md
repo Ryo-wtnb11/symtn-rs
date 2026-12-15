@@ -212,7 +212,10 @@ destination's block lives. Each device replays its restriction of the route
 (its source transforms and GEMMs) through the storage's own route
 executor, reading each operand in place or from a view whose remote blocks
 are staged in, so operands that share one residency by sector on a route
-without transforms move nothing. Behind an output transform an owned result
+without transforms move nothing. When each of a device's three core buffers
+(destination and both operands) is the whole payload at canonical
+offsets, a resident part or a staged view, the device replays the planned
+core itself rather than a rebuilt restriction. Behind an output transform an owned result
 follows its data and an `_into` destination keeps its residency. When every
 device's part of the result reads only core blocks on that device, and
 every device with core blocks holds a part of the result, the output
