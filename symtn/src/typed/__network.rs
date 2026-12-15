@@ -54,6 +54,29 @@ fn cuda_engine_device_impl<R, D: CudaPayload>(
     Ok(lease.device())
 }
 
+/// Admits every part of `tensors` as an engine's of the set (a Host part
+/// needs its CPU engine): the [`cuda_engine_device`] check for [`Mixed`]
+/// payloads. Opens no device work.
+#[cfg(feature = "cuda")]
+pub fn mixed_engine_devices<R, D: CudaPayload>(
+    cx: &mut (impl ExecContext + ?Sized),
+    tensors: &[&TensorMap<R, D, Mixed<D>>],
+) -> Result<(), Error> {
+    super::hetero::admit_tensors(&mut cx.engines(), "network", tensors)
+}
+
+/// The block residency of the payload `tensor` stores (a lazy adjoint's is
+/// its parent's); `None` for a compact payload.
+pub fn network_block_residency<R, D, S>(tensor: &TensorMap<R, D, S>) -> Option<S::BlockResidency>
+where
+    S: NetworkPayloadStorage<D>,
+{
+    match tensor.storage_body().data.as_ref() {
+        TypedData::Dense(data) => Some(data.block_residency()),
+        TypedData::Diagonal(_) => None,
+    }
+}
+
 /// Parks an ordinary dense destination without its runtime and provider.
 pub fn detach_runtime<R, D, S>(
     tensor: TensorMap<R, D, S>,

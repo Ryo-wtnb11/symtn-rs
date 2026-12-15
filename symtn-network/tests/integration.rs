@@ -20,6 +20,7 @@ mod network_support;
 mod numerics;
 
 mod contract_macro;
+mod hetero_network_cuda;
 mod itebd_smoke;
 mod mf_provider_conformance;
 mod network_construction_errors;

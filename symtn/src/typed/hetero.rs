@@ -17,7 +17,8 @@
 //! `transpose`, `repartition` and their `_into`) and `trace_pairs` (and
 //! `trace_pairs_into`) run each destination block on the device holding
 //! it; `contract`, `compose` and `contract_into` run each coupled sector's
-//! GEMM on one device, where its larger operand block lies; any other
+//! GEMM on one device, where its larger operand block lies (a
+//! `symtn-network` network runs each step through it); any other
 //! operation has
 //! no family trait impl for [`Mixed`], so calling it is a compile error,
 //! never a fallback.
@@ -241,6 +242,22 @@ impl Residency {
         Ok(Self::new(structure, nout, regions, &devices))
     }
 
+    /// Conservative bytes this residency retains: its allocation, its block
+    /// structure and its per-block and per-part tables.
+    fn charged_retained_bytes(&self) -> usize {
+        let tables = self.region.len() * std::mem::size_of::<(Device, usize)>()
+            + self.part_len.capacity() * std::mem::size_of::<(Device, usize)>()
+            + self.part_starts.capacity() * std::mem::size_of::<Box<[Option<usize>]>>()
+            + self
+                .part_starts
+                .iter()
+                .map(|starts| starts.len() * std::mem::size_of::<Option<usize>>())
+                .sum::<usize>();
+        (2 * std::mem::size_of::<usize>() + std::mem::size_of::<Self>())
+            .saturating_add(self.structure.charged_retained_bytes())
+            .saturating_add(tables)
+    }
+
     /// The device of every block, in block order.
     pub fn devices(&self) -> impl ExactSizeIterator<Item = Device> + '_ {
         self.region.iter().map(|&(device, _)| device)
@@ -357,6 +374,50 @@ impl<D: CudaPayload> TensorStorage<D> for Mixed<D> {
 }
 
 impl<D: CudaPayload> sealed::Sealed for Mixed<D> {}
+
+impl<D: CudaPayload> super::tensor_repr::network_payload_sealed::Sealed for Mixed<D> {}
+
+/// A network keeps a step's destination only for operands on the
+/// residencies it was made from, so this compares whole residencies (the
+/// shared `Arc` first).
+impl<D: CudaPayload> super::tensor_repr::NetworkPayloadStorage<D> for Mixed<D> {
+    type BlockResidency = Arc<Residency>;
+
+    fn network_retained_bytes(&self) -> usize {
+        let elements = self.host.capacity()
+            + self
+                .devices
+                .iter()
+                .map(|part| TensorStorage::len(part.as_ref()))
+                .sum::<usize>();
+        elements.saturating_mul(std::mem::size_of::<D>())
+    }
+
+    fn block_residency(&self) -> Arc<Residency> {
+        Arc::clone(&self.residency)
+    }
+
+    fn block_residency_bytes(residency: &Arc<Residency>) -> usize {
+        residency.charged_retained_bytes()
+    }
+}
+
+/// Admits every part of `tensors` (a lazy adjoint's parent's) as an
+/// engine's of the set.
+pub(super) fn admit_tensors<R, D: CudaPayload>(
+    engines: &mut Engines<'_>,
+    operation: &'static str,
+    tensors: &[&TensorMap<R, D, Mixed<D>>],
+) -> Result<(), Error> {
+    let payloads = tensors
+        .iter()
+        .map(|tensor| match tensor.storage_body().data.as_ref() {
+            TypedData::Dense(mixed) => Ok(mixed),
+            TypedData::Diagonal(_) => Err(internal_layout_error("Mixed storage is dense only")),
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    elementwise::admit_operands(engines, operation, &payloads)
+}
 
 impl<R, D: CudaPayload> TensorMap<R, D, Mixed<D>> {
     /// Where each coupled-sector block lives. A lazy adjoint reports its

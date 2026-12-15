@@ -1,7 +1,7 @@
 //! Test probes of symtn-network: one thread-local ledger of
 //! [`Event`] counts, read through [`record`].
 //!
-//! All three events fire on the calling thread (steps and slice jobs run
+//! Every event fires on the calling thread (steps and slice jobs run
 //! sequentially there), so a concurrent test cannot perturb the count.
 
 use std::cell::Cell;
@@ -15,9 +15,11 @@ pub(crate) enum Event {
     IntermediatePayloadSnapshot,
     /// A network step contracted two operands.
     ContractStep,
+    /// A network step overwrote the destination its workspace kept.
+    DestinationOverwritten,
 }
 
-const EVENTS: usize = Event::ContractStep as usize + 1;
+const EVENTS: usize = Event::DestinationOverwritten as usize + 1;
 
 std::thread_local! {
     static COUNTS: Cell<[usize; EVENTS]> = const { Cell::new([0; EVENTS]) };

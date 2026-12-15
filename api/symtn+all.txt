@@ -184,13 +184,29 @@ pub fn symtn::typed::__network::RuntimeIdentity::fmt(&self, &mut core::fmt::Form
 impl core::hash::Hash for symtn::typed::__network::RuntimeIdentity
 pub fn symtn::typed::__network::RuntimeIdentity::hash<H: core::hash::Hasher>(&self, &mut H)
 pub trait symtn::typed::__network::NetworkPayloadStorage<D>: symtn_core::storage::TensorStorage<D> + symtn::typed::tensor_repr::network_payload_sealed::Sealed + 'static
+pub type symtn::typed::__network::NetworkPayloadStorage::BlockResidency: core::cmp::Eq + core::marker::Send + core::marker::Sync + 'static
+pub fn symtn::typed::__network::NetworkPayloadStorage::block_residency(&self) -> Self::BlockResidency
+pub fn symtn::typed::__network::NetworkPayloadStorage::block_residency_bytes(&Self::BlockResidency) -> usize
 pub fn symtn::typed::__network::NetworkPayloadStorage::network_retained_bytes(&self) -> usize
 impl<D: 'static> symtn::typed::__network::NetworkPayloadStorage<D> for alloc::vec::Vec<D>
+pub type alloc::vec::Vec<D>::BlockResidency = ()
+pub fn alloc::vec::Vec<D>::block_residency(&self)
+pub fn alloc::vec::Vec<D>::block_residency_bytes(&()) -> usize
 pub fn alloc::vec::Vec<D>::network_retained_bytes(&self) -> usize
+impl<D: symtn::typed::CudaPayload> symtn::typed::__network::NetworkPayloadStorage<D> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::BlockResidency = alloc::sync::Arc<symtn::typed::Residency>
+pub fn symtn::typed::Mixed<D>::block_residency(&self) -> alloc::sync::Arc<symtn::typed::Residency>
+pub fn symtn::typed::Mixed<D>::block_residency_bytes(&alloc::sync::Arc<symtn::typed::Residency>) -> usize
+pub fn symtn::typed::Mixed<D>::network_retained_bytes(&self) -> usize
 impl<D: symtn::typed::CudaPayload> symtn::typed::__network::NetworkPayloadStorage<D> for symtn_operations::cuda::CudaStorage<D>
+pub type symtn_operations::cuda::CudaStorage<D>::BlockResidency = ()
+pub fn symtn_operations::cuda::CudaStorage<D>::block_residency(&self)
+pub fn symtn_operations::cuda::CudaStorage<D>::block_residency_bytes(&()) -> usize
 pub fn symtn_operations::cuda::CudaStorage<D>::network_retained_bytes(&self) -> usize
 pub fn symtn::typed::__network::cuda_engine_device<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>]) -> core::result::Result<usize, symtn::typed::Error>
 pub fn symtn::typed::__network::detach_runtime<R, D, S>(symtn::typed::TensorMap<R, D, S>) -> core::option::Option<symtn::typed::__network::RuntimeDetachedTensorMap<D, S>>
+pub fn symtn::typed::__network::mixed_engine_devices<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>]) -> core::result::Result<(), symtn::typed::Error>
+pub fn symtn::typed::__network::network_block_residency<R, D, S>(&symtn::typed::TensorMap<R, D, S>) -> core::option::Option<<S as symtn::typed::__network::NetworkPayloadStorage>::BlockResidency> where S: symtn::typed::__network::NetworkPayloadStorage<D>
 pub fn symtn::typed::__network::network_dual_sector<R>(&R, symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, symtn::typed::FacadeError<R>> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R>
 pub fn symtn::typed::__network::network_has_compact_payload<R, D>(&symtn::typed::TensorMap<R, D>) -> bool where D: symtn::typed::TensorScalar
 pub fn symtn::typed::__network::network_input_metadata_matches<R, D, S>(&symtn::typed::TensorMap<R, D, S>, bool, &[symtn_core::sector::SectorLeg], symtn::typed::__network::NetworkReuseClass) -> bool where R: symtn_sectors::algebra::TypedSectorAdmission
@@ -747,6 +763,11 @@ impl<D: symtn::typed::CudaPayload> symtn::typed::PlaceExec<D, tenferro_gpu::cuda
 pub type symtn::typed::Mixed<D>::Dest = symtn_operations::cuda::CudaStorage<D>
 pub fn symtn::typed::Mixed<D>::place_stack<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
 pub fn symtn::typed::Mixed<D>::place_tensor<R>(&mut tenferro_gpu::cuda::engine::CudaEngine, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>, symtn::typed::Error>
+impl<D: symtn::typed::CudaPayload> symtn::typed::__network::NetworkPayloadStorage<D> for symtn::typed::Mixed<D>
+pub type symtn::typed::Mixed<D>::BlockResidency = alloc::sync::Arc<symtn::typed::Residency>
+pub fn symtn::typed::Mixed<D>::block_residency(&self) -> alloc::sync::Arc<symtn::typed::Residency>
+pub fn symtn::typed::Mixed<D>::block_residency_bytes(&alloc::sync::Arc<symtn::typed::Residency>) -> usize
+pub fn symtn::typed::Mixed<D>::network_retained_bytes(&self) -> usize
 impl<D: symtn::typed::CudaPayload> symtn_core::storage::TensorStorage<D> for symtn::typed::Mixed<D>
 pub fn symtn::typed::Mixed<D>::len(&self) -> usize
 pub fn symtn::typed::Mixed<D>::placement(&self) -> symtn_core::storage::Placement

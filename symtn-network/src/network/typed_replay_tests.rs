@@ -2616,3 +2616,231 @@ fn a_reported_sliced_plan_is_the_planned_order() {
     assert_eq!(planned.plan(), &order);
     assert_eq!(planned.plan().active_pair_path().unwrap(), pairs);
 }
+
+/// A kept step destination survives only operands on the residencies it was
+/// made from: a different or a missing record drops it, and the step
+/// records the current pair either way.
+#[test]
+fn parked_follows_operands() {
+    let (mut recorded, mut kept) = (Some((1, 2)), Some("kept"));
+    follow_operands(&mut recorded, &mut kept, (1, 2));
+    assert_eq!((recorded, kept), (Some((1, 2)), Some("kept")));
+    follow_operands(&mut recorded, &mut kept, (1, 3));
+    assert_eq!((recorded, kept), (Some((1, 3)), None));
+    let (mut recorded, mut kept) = (None, Some("kept"));
+    follow_operands(&mut recorded, &mut kept, (1, 2));
+    assert_eq!((recorded, kept), (Some((1, 2)), None));
+}
+
+/// Networks on [`Mixed`] payloads whose blocks all live on the Host, which
+/// a device-free build can construct.
+#[cfg(feature = "cuda")]
+mod mixed_host {
+    use super::*;
+    use symtn::expert::Device;
+    use symtn::typed::{CpuEngine, HeteroEngine, Mixed};
+
+    type Host = TensorMap<U1FusionRule, f64>;
+
+    fn u1(pairs: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
+        GradedSpace::try_new(
+            Arc::new(U1FusionRule),
+            pairs.map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
+        )
+        .unwrap()
+    }
+
+    /// `Q: W ← V`, `N: W ← U`, `P: U ← X` with three U(1) sectors of
+    /// distinct sizes.
+    fn operands(cpu: &mut CpuEngine) -> [Host; 3] {
+        let runtime = Runtime::new();
+        let v = u1([(-1, 2), (0, 3), (1, 2)]);
+        let w = u1([(-1, 4), (0, 1), (1, 1)]);
+        let u = u1([(-1, 1), (0, 5), (1, 3)]);
+        let x = u1([(-1, 2), (0, 1), (1, 3)]);
+        [
+            TensorMap::rand_with_seed(cpu, &runtime, [&w], [&v], 5).unwrap(),
+            TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
+            TensorMap::rand_with_seed(cpu, &runtime, [&u], [&x], 7).unwrap(),
+        ]
+    }
+
+    /// `[a; c] = conj(Q)[k; a] · N[k; b] · P[b; c]`: two steps, the first
+    /// through a lazy adjoint.
+    fn chain() -> Network {
+        Network::new(
+            [["k", "a"], ["k", "b"], ["b", "c"]],
+            [true, false, false],
+            [1, 1, 1],
+            ["a", "c"],
+            Some(1),
+        )
+        .unwrap()
+    }
+
+    fn on_host(hx: &mut HeteroEngine, tensor: &Host) -> TensorMap<U1FusionRule, f64, Mixed<f64>> {
+        tensor.place(&mut hx.by(|_| Device::Host)).unwrap()
+    }
+
+    fn assert_close(
+        cpu: &mut CpuEngine,
+        got: &TensorMap<U1FusionRule, f64, Mixed<f64>>,
+        want: &Host,
+    ) {
+        let got = got.place(cpu).unwrap();
+        assert_eq!(got.codomain(), want.codomain());
+        assert_eq!(got.domain(), want.domain());
+        for (&got, &want) in got
+            .dense_data()
+            .unwrap()
+            .iter()
+            .zip(want.dense_data().unwrap())
+        {
+            assert!((got - want).abs() <= 1e-12 * (1.0 + want.abs()));
+        }
+    }
+
+    /// `Network::contract` on all-Host `Mixed` operands equals the Host
+    /// network, through a conjugated operand and through the final
+    /// permutation of a zero-step relabel.
+    #[test]
+    fn host_mixed_network_matches_host() {
+        let cpu = &mut CpuEngine::serial();
+        let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+        let host = operands(cpu);
+        let mixed = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
+        let network = chain();
+        let want = network
+            .contract(cpu, &[&host[0], &host[1], &host[2]])
+            .unwrap();
+        let got = network
+            .contract(&mut hx, &[&mixed[0], &mixed[1], &mixed[2]])
+            .unwrap();
+        assert_close(cpu, &got, &want);
+
+        let relabel = Network::new([["k", "b"]], [false], [1], ["b", "k"], Some(1)).unwrap();
+        let want = relabel.contract(cpu, &[&host[1]]).unwrap();
+        let got = relabel.contract(&mut hx, &[&mixed[1]]).unwrap();
+        assert_close(cpu, &got, &want);
+    }
+
+    /// `[a; d] = conj(Q)[k; a] · N[k; b] · P[b; c] · Y[c; d]` with `Y: X ← V`,
+    /// planned in the label order (k, b, c): step 1's result feeds step 2,
+    /// so both non-final steps keep a destination.
+    fn long_chain(cpu: &mut CpuEngine, host: &[Host; 3]) -> (Network, Host) {
+        let v = host[0].domain()[0].clone();
+        let x = host[2].domain()[0].clone();
+        let y = TensorMap::rand_with_seed(cpu, host[0].runtime(), [&x], [&v], 8).unwrap();
+        let network = Network::new(
+            [["k", "a"], ["k", "b"], ["b", "c"], ["c", "d"]],
+            [true, false, false, false],
+            [1, 1, 1, 1],
+            ["a", "d"],
+            Some(1),
+        )
+        .unwrap();
+        (network, y)
+    }
+
+    /// A warm call on re-placed operands (equal residencies in new `Arc`s,
+    /// so compared by value) overwrites both kept destinations.
+    #[test]
+    fn host_mixed_warm_reuses_destinations() {
+        let cpu = &mut CpuEngine::serial();
+        let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+        let host = operands(cpu);
+        let (network, y) = long_chain(cpu, &host);
+        let mut place = || {
+            let [q, n, p] = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
+            [q, n, p, on_host(&mut hx, &y)]
+        };
+        let (first, second) = (place(), place());
+        let order = crate::LabelOrderDenseOptimizer::new(vec![label("k"), label("b"), label("c")]);
+        let first = [&first[0], &first[1], &first[2], &first[3]];
+        let second = [&second[0], &second[1], &second[2], &second[3]];
+        let planned = network.plan(&first, &order).unwrap();
+        let mut workspace = NetworkExecutionWorkspace::default();
+        planned.execute(&mut hx, &first, &mut workspace).unwrap();
+        let overwrites = crate::probe::record();
+        planned.execute(&mut hx, &second, &mut workspace).unwrap();
+        assert_eq!(
+            overwrites.get(crate::probe::Event::DestinationOverwritten),
+            2
+        );
+    }
+
+    /// An idle workspace's retained bytes charge every recorded operand
+    /// residency, which may be the last owner of an input's layout.
+    #[test]
+    fn idle_bytes_charge_records() {
+        let cpu = &mut CpuEngine::serial();
+        let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+        let host = operands(cpu);
+        let mixed = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
+        let refs = [&mixed[0], &mixed[1], &mixed[2]];
+        let planned = chain().plan(&refs, &GreedyDenseOptimizer).unwrap();
+        let mut workspace = NetworkExecutionWorkspace::default();
+        planned.execute(&mut hx, &refs, &mut workspace).unwrap();
+        workspace.park_runtime_owners();
+        let records: usize = workspace
+            .intermediates
+            .iter()
+            .filter_map(|buffers| buffers.operands.as_ref())
+            .flat_map(|(lhs, rhs)| [lhs, rhs])
+            .flatten()
+            .map(<Mixed<f64> as NetworkPayloadStorage<f64>>::block_residency_bytes)
+            .sum();
+        let charged = workspace.retained_idle_bytes();
+        for buffers in &mut workspace.intermediates {
+            buffers.operands = None;
+        }
+        assert!(records > 0);
+        assert_eq!(charged - workspace.retained_idle_bytes(), records);
+    }
+
+    /// A sliced plan is refused on `Mixed` operands.
+    #[test]
+    fn host_mixed_sliced_refused() {
+        let cpu = &mut CpuEngine::serial();
+        let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
+        let host = operands(cpu);
+        let mixed = host.each_ref().map(|tensor| on_host(&mut hx, tensor));
+        let network = chain();
+        let refs = [&mixed[0], &mixed[1], &mixed[2]];
+        let order = network
+            .plan(&refs, &GreedyDenseOptimizer)
+            .unwrap()
+            .plan()
+            .clone();
+        let ir = NetworkIR::from_labels(
+            vec![
+                vec![label("k"), label("a")],
+                vec![label("k"), label("b")],
+                vec![label("b"), label("c")],
+            ],
+            vec![label("a"), label("c")],
+        )
+        .unwrap();
+        let cost = DenseCostModel::from_network(
+            &ir,
+            &[
+                DenseTensorInfo::new(vec![6, 7]),
+                DenseTensorInfo::new(vec![6, 9]),
+                DenseTensorInfo::new(vec![9, 6]),
+            ],
+        )
+        .unwrap();
+        let slice = crate::greedy_slice(
+            &ir,
+            &order,
+            &cost,
+            usize::MAX,
+            crate::SliceLabels::IncludeOutput,
+        );
+        let sliced = network.plan(&refs, &SlicedPlan::new(order, slice)).unwrap();
+        assert!(matches!(
+            sliced.execute(&mut hx, &refs, &mut NetworkExecutionWorkspace::default()),
+            Err(Error::UnsupportedOnDevice(_))
+        ));
+    }
+}

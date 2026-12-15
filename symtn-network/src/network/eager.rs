@@ -6,8 +6,9 @@ mod network_operand_sealed {
 }
 
 /// A tensor type [`Network::contract`] accepts: the typed Host tensor and,
-/// with the `cuda` feature, the typed CUDA tensor. Every operand of one call
-/// has the same provider, scalar and storage, which Rust checks.
+/// with the `cuda` feature, the typed CUDA tensor and the typed `Mixed`
+/// tensor. Every operand of one call has the same provider, scalar and
+/// storage, which Rust checks.
 pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
     /// The error [`Network::contract`] returns for this operand type.
     type Error;
@@ -188,6 +189,38 @@ where
     ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no device implementation".to_string(),
+        )
+        .into())
+    }
+}
+
+/// Each step runs where the eager contraction places it, and a kept step
+/// destination is reused only for operands on the residencies it was made
+/// from, so every intermediate's residency follows from the operands' alone.
+#[cfg(feature = "cuda")]
+impl<R, D> NetworkOperandStorage<R, D> for Mixed<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: NetworkModeDispatch<R, D, Self>,
+    D: CudaPayload,
+{
+    fn admit_operands(
+        engines: &mut symtn::typed::Engines<'_>,
+        tensors: &[&TensorMap<R, D, Self>],
+        contracts: bool,
+    ) -> Result<(), FacadeError<R>> {
+        __network::mixed_engine_devices(engines, tensors)?;
+        device_preflight(tensors, contracts)
+    }
+
+    fn execute_sliced(
+        _engines: &mut symtn::typed::Engines<'_>,
+        _planned: &PlannedNetwork,
+        _tensors: &[&TensorMap<R, D, Self>],
+        _payload_ceiling: usize,
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
+        Err(Error::UnsupportedOnDevice(
+            "sliced network execution has no Mixed implementation".to_string(),
         )
         .into())
     }

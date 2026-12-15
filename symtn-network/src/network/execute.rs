@@ -82,9 +82,41 @@ struct TypedInputSnapshot {
     reuse_class: NetworkReuseClass,
 }
 
-pub(super) struct TypedIntermediateBuffers<R, D, S = Vec<D>> {
+pub(super) struct TypedIntermediateBuffers<R, D, S = Vec<D>>
+where
+    S: NetworkPayloadStorage<D>,
+{
     pub(super) output: Option<TensorMap<R, D, S>>,
     pub(super) parked: Option<RuntimeDetachedTensorMap<D, S>>,
+    /// The block residencies of the operands `output` was last made from.
+    pub(super) operands: Option<OperandResidencies<D, S>>,
+}
+
+type OperandResidencies<D, S> = (
+    Option<<S as NetworkPayloadStorage<D>>::BlockResidency>,
+    Option<<S as NetworkPayloadStorage<D>>::BlockResidency>,
+);
+
+/// A step's first act: keeps `destination` only when the step's operand
+/// residencies equal the `recorded` ones, then records them.
+///
+/// An owned step's output residency is a function of the step, the input
+/// spaces and the operand residencies, and the workspace already holds the
+/// first two fixed for a kept destination. So a kept destination always has
+/// the residency an owned step would give, and overwriting it reproduces
+/// that step's placement: no intermediate's residency depends on what the
+/// workspace kept. Why not recompute the output residency instead: the route
+/// is planned inside the contraction and not cached, so that would plan
+/// every reused step twice.
+pub(super) fn follow_operands<K: Eq, T>(
+    recorded: &mut Option<K>,
+    destination: &mut Option<T>,
+    operands: K,
+) {
+    if recorded.as_ref() != Some(&operands) {
+        *destination = None;
+    }
+    *recorded = Some(operands);
 }
 
 pub(super) struct PayloadMeter {
@@ -233,11 +265,15 @@ pub(super) fn map_metered_network_error<E: From<Error>>(error: MeteredNetworkErr
     }
 }
 
-impl<R, D, S> Default for TypedIntermediateBuffers<R, D, S> {
+impl<R, D, S> Default for TypedIntermediateBuffers<R, D, S>
+where
+    S: NetworkPayloadStorage<D>,
+{
     fn default() -> Self {
         Self {
             output: None,
             parked: None,
+            operands: None,
         }
     }
 }
@@ -358,8 +394,10 @@ where
     /// workspace-owned Vec backing. Each parked destination also charges its
     /// complete provider-neutral validated layout conservatively; the Runtime
     /// budget therefore remains a ceiling even if that workspace is the last
-    /// owner of a shared layout descendant. Runtime/provider owners are
-    /// detached while idle; the provider-neutral rule identity is charged.
+    /// owner of a shared layout descendant. The operand residencies each step
+    /// recorded are charged the same way, block layouts included.
+    /// Runtime/provider owners are detached while idle; the provider-neutral
+    /// rule identity is charged.
     pub(crate) fn retained_idle_bytes(&self) -> usize {
         let mut bytes = self
             .slots
@@ -402,6 +440,17 @@ where
             .filter_map(|buffers| buffers.parked.as_ref())
         {
             bytes = bytes.saturating_add(parked.retained_dense_capacity_bytes());
+        }
+        // Each record is charged whole: an idle workspace may be the last
+        // owner of an input's residency and its layout.
+        for residency in self
+            .intermediates
+            .iter()
+            .filter_map(|buffers| buffers.operands.as_ref())
+            .flat_map(|(lhs, rhs)| [lhs, rhs])
+            .flatten()
+        {
+            bytes = bytes.saturating_add(S::block_residency_bytes(residency));
         }
         bytes
     }
@@ -481,12 +530,26 @@ where
     D: CudaPayload,
 {
     __network::cuda_engine_device(engines, tensors)?;
+    device_preflight(tensors, contracts)
+}
+
+/// The metadata half of a device storage's network admission, after its
+/// engine ownership check.
+#[cfg(feature = "cuda")]
+pub(super) fn device_preflight<R, D, S>(
+    tensors: &[&TensorMap<R, D, S>],
+    contracts: bool,
+) -> Result<(), FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: NetworkModeDispatch<R, D, S>,
+    D: TensorScalar,
+    S: NetworkPayloadStorage<D>,
+{
     if tensors.is_empty() {
         return Err(invalid("network execution requires at least one operand").into());
     }
-    let braiding = <R::Mode as NetworkModeDispatch<R, D, CudaStorage<D>>>::braiding_style(
-        tensors[0].provider(),
-    );
+    let braiding = <R::Mode as NetworkModeDispatch<R, D, S>>::braiding_style(tensors[0].provider());
     Ok(device_operand_admission(
         contracts,
         braiding,
@@ -798,13 +861,22 @@ impl PlannedNetwork {
         let producers = &mut workspace.producers;
         let intermediates = &mut workspace.intermediates;
         for (step_index, step) in self.schedule.steps.iter().enumerate() {
-            let retained_payloads = meter.as_ref().map(|_| intermediate_payloads(intermediates));
             let lhs = slots[step.lhs_slot]
                 .as_ref()
                 .ok_or_else(|| FacadeError::<R>::from(invalid("lhs operand already consumed")))?;
             let rhs = slots[step.rhs_slot]
                 .as_ref()
                 .ok_or_else(|| FacadeError::<R>::from(invalid("rhs operand already consumed")))?;
+            let buffers = &mut intermediates[step_index];
+            follow_operands(
+                &mut buffers.operands,
+                &mut buffers.output,
+                (
+                    __network::network_block_residency(lhs),
+                    __network::network_block_residency(rhs),
+                ),
+            );
+            let retained_payloads = meter.as_ref().map(|_| intermediate_payloads(intermediates));
             let buffer = &mut intermediates[step_index].output;
             let spec = ContractSpec {
                 lhs: &step.lhs_contract_axes,
@@ -876,7 +948,9 @@ fn return_typed_intermediate<R, D, S>(
     tensor: TensorMap<R, D, S>,
     producer: Option<usize>,
     reuse_enabled: bool,
-) {
+) where
+    S: NetworkPayloadStorage<D>,
+{
     if reuse_enabled {
         if let Some(step) = producer {
             intermediates[step].output = Some(tensor);
