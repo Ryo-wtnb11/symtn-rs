@@ -9,6 +9,8 @@ use symtn_core as sector_types;
 mod braiding_probe;
 #[path = "../../tests/support/errors.rs"]
 mod errors;
+#[path = "../../tests/support/fixtures.rs"]
+mod fixtures;
 #[path = "../../tests/support/legs.rs"]
 mod legs;
 #[cfg(feature = "cgc-gen")]

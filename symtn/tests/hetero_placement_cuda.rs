@@ -17,51 +17,26 @@
 
 #![cfg(feature = "cuda")]
 
-use std::sync::Arc;
-
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{
-    BlockShape, CpuEngine, CudaStorage, Error, GradedSpace, HeteroEngine, Runtime, TensorMap,
-};
+use symtn::sector::U1FusionRule;
+use symtn::typed::{CpuEngine, CudaStorage, Error, HeteroEngine, Runtime, TensorMap};
 
 use crate::common::cuda_engine;
+use crate::fixtures::{alternating, at, block_bytes, device_parts, hetero, G, H};
+use crate::legs::u1_leg;
 
 type Host = TensorMap<U1FusionRule, f64>;
 
-fn hetero(cuda: Vec<symtn::typed::CudaEngine>) -> HeteroEngine {
-    HeteroEngine::new(CpuEngine::serial(), cuda).unwrap()
-}
-
 fn fixture(cpu: &mut CpuEngine) -> Host {
-    let leg = GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [
-            (U1Irrep::new(-1).unwrap(), 2),
-            (U1Irrep::new(0).unwrap(), 3),
-            (U1Irrep::new(1).unwrap(), 1),
-            (U1Irrep::new(2).unwrap(), 4),
-        ],
-    )
-    .unwrap();
+    let leg = u1_leg(&[(-1, 2), (0, 3), (1, 1), (2, 4)]);
     TensorMap::rand_with_seed(cpu, &Runtime::new(), [&leg], [&leg], 3).unwrap()
-}
-
-/// Odd blocks on device 0, even blocks on the Host.
-fn alternating(block: BlockShape) -> Device {
-    if block.index % 2 == 1 {
-        Device::Cuda(0)
-    } else {
-        Device::Host
-    }
 }
 
 /// Bytes of the fixture's blocks on device 0 and on the Host under
 /// [`alternating`], read from the block shapes.
 fn split_bytes(tensor: &Host) -> (u64, u64) {
     let (mut device, mut host) = (0, 0);
-    for (index, (_, block)) in tensor.blocks().unwrap().enumerate() {
-        let bytes = (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64;
+    for (index, bytes) in block_bytes(tensor).into_iter().enumerate() {
         if index % 2 == 1 {
             device += bytes;
         } else {
@@ -82,31 +57,36 @@ fn bits(tensor: &Host) -> Vec<u64> {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_host_round_trip_moves_only_the_device_blocks() {
+fn host_round_trip() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero(vec![cuda_engine()]);
+    let mut hx = hetero();
     let tensor = fixture(cpu);
     let (device_bytes, _) = split_bytes(&tensor);
 
     reset_cuda_transfer_stats();
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
     let placed = cuda_transfer_stats();
-    assert_eq!((placed.h2d_calls, placed.h2d_bytes), (1, device_bytes));
+    // One transfer per device part.
+    let parts = device_parts(mixed.residency().devices());
+    assert_eq!((placed.h2d_calls, placed.h2d_bytes), (parts, device_bytes));
     assert_eq!(placed.d2h_bytes, 0);
 
     reset_cuda_transfer_stats();
     let back = mixed.place(cpu).unwrap();
     let returned = cuda_transfer_stats();
-    assert_eq!((returned.d2h_calls, returned.d2h_bytes), (1, device_bytes));
+    assert_eq!(
+        (returned.d2h_calls, returned.d2h_bytes),
+        (parts, device_bytes)
+    );
     assert_eq!(returned.h2d_bytes, 0);
     assert_eq!(bits(&back), bits(&tensor));
 }
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_device_round_trip_moves_only_the_host_blocks() {
+fn device_round_trip() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero(vec![cuda_engine()]);
+    let mut hx = hetero();
     let tensor = fixture(cpu);
     let (_, host_bytes) = split_bytes(&tensor);
     let device: TensorMap<U1FusionRule, f64, CudaStorage> =
@@ -115,6 +95,7 @@ fn a_device_round_trip_moves_only_the_host_blocks() {
     reset_cuda_transfer_stats();
     let mixed = device.place(&mut hx.by(alternating)).unwrap();
     let placed = cuda_transfer_stats();
+    // One transfer for the Host part.
     assert_eq!((placed.d2h_calls, placed.d2h_bytes), (1, host_bytes));
     assert_eq!(placed.h2d_bytes, 0);
 
@@ -128,9 +109,9 @@ fn a_device_round_trip_moves_only_the_host_blocks() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn placing_by_the_same_rule_again_moves_nothing() {
+fn same_rule_moves_nothing() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero(vec![cuda_engine()]);
+    let mut hx = hetero();
     let mixed = fixture(cpu).place(&mut hx.by(alternating)).unwrap();
     reset_cuda_transfer_stats();
     let again = mixed.place(&mut hx.by(alternating)).unwrap();
@@ -149,9 +130,9 @@ fn placing_by_the_same_rule_again_moves_nothing() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_device_part_of_another_engine_is_refused_before_any_transfer() {
+fn foreign_device_part_refused() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero(vec![cuda_engine()]);
+    let mut hx = hetero();
     let mixed = fixture(cpu).place(&mut hx.by(alternating)).unwrap();
     let mut other = cuda_engine();
     reset_cuda_transfer_stats();
@@ -173,11 +154,11 @@ fn a_device_part_of_another_engine_is_refused_before_any_transfer() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_missing_cuda_slot_is_refused_after_structural_checks_as_a_cpu_engine_is() {
+fn missing_slot_refused() {
     let cpu = &mut CpuEngine::serial();
     let mut owner = cuda_engine();
     let device = fixture(cpu).place(&mut owner).unwrap();
-    let mut hx = hetero(Vec::new());
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), []).unwrap();
     // A structural error comes first, whichever engine is missing.
     assert_eq!(
         device.permute(&mut hx, &[5], &[0]).unwrap_err(),
@@ -190,7 +171,7 @@ fn a_missing_cuda_slot_is_refused_after_structural_checks_as_a_cpu_engine_is() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn two_engines_on_one_ordinal_are_refused() {
+fn duplicate_ordinal_refused() {
     assert!(matches!(
         HeteroEngine::new(CpuEngine::serial(), [cuda_engine(), cuda_engine()]),
         Err(Error::InvalidArgument(_))
@@ -199,34 +180,25 @@ fn two_engines_on_one_ordinal_are_refused() {
 
 #[test]
 #[ignore = "needs CUDA"]
-fn a_changed_residency_moves_only_the_blocks_that_change_device() {
+fn changed_blocks_move() {
     let cpu = &mut CpuEngine::serial();
-    let mut hx = hetero(vec![cuda_engine()]);
+    let mut hx = hetero();
     let tensor = fixture(cpu);
-    let bytes: Vec<u64> = tensor
-        .blocks()
-        .unwrap()
-        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
-        .collect();
+    let bytes = block_bytes(&tensor);
     assert_eq!(bytes.len(), 4);
     let mixed = tensor.place(&mut hx.by(alternating)).unwrap();
     // From [Host, Cuda, Host, Cuda]: block 0 arrives on the device, block 1
-    // leaves it, block 2 stays on the Host and block 3 on the device.
-    let moved = |block: BlockShape| match block.index {
-        0 | 3 => Device::Cuda(0),
-        _ => Device::Host,
-    };
+    // leaves it, block 2 stays on the Host and block 3 on the device: one
+    // upload into the device part, one download into the Host part.
+    let moved = at([G, H, H, G]);
     reset_cuda_transfer_stats();
     let replaced = mixed.place(&mut hx.by(moved)).unwrap();
     let stats = cuda_transfer_stats();
     assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, bytes[0]));
     assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, bytes[1]));
     let residency = replaced.residency();
-    assert_eq!(
-        residency.devices().collect::<Vec<_>>(),
-        [Device::Cuda(0), Device::Host, Device::Host, Device::Cuda(0)]
-    );
-    let elements = |index: usize| (bytes[index] / 8) as usize;
+    assert_eq!(residency.devices().collect::<Vec<_>>(), [G, H, H, G]);
+    let elements = |index: usize| bytes[index] as usize / std::mem::size_of::<f64>();
     assert_eq!(residency.part_len(Device::Host), elements(1) + elements(2));
     assert_eq!(
         residency.part_len(Device::Cuda(0)),
@@ -244,24 +216,17 @@ fn a_changed_residency_moves_only_the_blocks_that_change_device() {
 /// source's own buffer is asserted by the GPU-free unit test of `assemble`.
 #[test]
 #[ignore = "needs two CUDA devices"]
-fn a_re_placement_shares_a_part_whose_blocks_and_offsets_are_unchanged() {
+fn replacement_shares_part() {
     let cpu = &mut CpuEngine::serial();
     let second = symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(1))
         .expect("CUDA device 1 must be available for the two-device suite");
-    let mut hx = hetero(vec![cuda_engine(), second]);
+    let mut hx = HeteroEngine::new(CpuEngine::serial(), [cuda_engine(), second]).unwrap();
     let tensor = fixture(cpu);
-    let bytes: Vec<u64> = tensor
-        .blocks()
-        .unwrap()
-        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
-        .collect();
-    let rule = |devices: [Device; 4]| move |block: BlockShape| devices[block.index];
-    let (g0, g1, host) = (Device::Cuda(0), Device::Cuda(1), Device::Host);
-    let mixed = tensor
-        .place(&mut hx.by(rule([g0, host, g1, host])))
-        .unwrap();
+    let bytes = block_bytes(&tensor);
+    let (g0, g1) = (Device::Cuda(0), Device::Cuda(1));
+    let mixed = tensor.place(&mut hx.by(at([g0, H, g1, H]))).unwrap();
     reset_cuda_transfer_stats();
-    let replaced = mixed.place(&mut hx.by(rule([g0, g1, host, host]))).unwrap();
+    let replaced = mixed.place(&mut hx.by(at([g0, g1, H, H]))).unwrap();
     let stats = cuda_transfer_stats();
     assert_eq!((stats.h2d_calls, stats.h2d_bytes), (1, bytes[1]));
     assert_eq!((stats.d2h_calls, stats.d2h_bytes), (1, bytes[2]));

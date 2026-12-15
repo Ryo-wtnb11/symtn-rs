@@ -2,10 +2,12 @@
 //!
 //! Test targets include this file with
 //! `#[path = ".../tests/support/fixtures.rs"] mod fixtures;`. Leg fixtures
-//! stay local: targets that name a `u1_leg`/`su2_leg` build different spaces.
+//! live in `legs.rs`; the `cuda` helpers serve the Host + CUDA (`Mixed`)
+//! device suites.
 
 #![allow(dead_code)]
 
+use symtn::sector::U1FusionRule;
 use symtn::typed::{Runtime, TensorMap};
 
 /// A host Runtime with one dense thread, so results and allocation counts do
@@ -24,15 +26,89 @@ pub fn domain_axes<R, D, S>(t: &TensorMap<R, D, S>) -> Vec<usize> {
     (t.codomain_rank()..t.rank()).collect()
 }
 
+/// Bytes of each block, in block order, from the block shapes.
+pub fn block_bytes(tensor: &TensorMap<U1FusionRule, f64>) -> Vec<u64> {
+    tensor
+        .blocks()
+        .unwrap()
+        .map(|(_, block)| (block.rows() * block.cols() * std::mem::size_of::<f64>()) as u64)
+        .collect()
+}
+
+/// `$got` equals `$want`, both on the Host, to within `1e-12` of `$want`'s
+/// norm (a macro: the operations' bounds name crate-private dispatch
+/// traits).
+#[allow(unused_macros)]
+macro_rules! assert_tensors_close {
+    ($cpu:expr, $got:expr, $want:expr $(,)?) => {{
+        let (got, want) = (&$got, &$want);
+        let error = got
+            .axpby($cpu, 1.0.into(), want, (-1.0).into())
+            .unwrap()
+            .norm($cpu, 2.0)
+            .unwrap();
+        let scale = want.norm($cpu, 2.0).unwrap().max(1.0);
+        assert!(error <= 1e-12 * scale, "{error}");
+    }};
+}
+#[allow(unused_imports)]
+pub(crate) use assert_tensors_close;
+
 #[cfg(feature = "cuda")]
 #[allow(unused_imports)]
 pub use cuda::*;
 
 #[cfg(feature = "cuda")]
 mod cuda {
+    use std::collections::BTreeSet;
     use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    use symtn::expert::CudaTransferStats;
+    use symtn::expert::{cuda_transfer_stats, CudaTransferStats, Device};
+    use symtn::typed::{BlockShape, CpuEngine, CudaDeviceId, CudaEngine, HeteroEngine};
+
+    pub const H: Device = Device::Host;
+    pub const G: Device = Device::Cuda(0);
+
+    /// A serial CPU engine beside device 0's engine.
+    pub fn hetero() -> HeteroEngine {
+        let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0))
+            .expect("CUDA device 0 must be available for the device suite");
+        HeteroEngine::new(CpuEngine::serial(), [cuda]).unwrap()
+    }
+
+    /// Odd blocks on device 0, even blocks on the Host.
+    pub fn alternating(block: BlockShape) -> Device {
+        if block.index % 2 == 1 {
+            G
+        } else {
+            H
+        }
+    }
+
+    /// Block `i` on `devices[i]`.
+    pub fn at<const N: usize>(devices: [Device; N]) -> impl Fn(BlockShape) -> Device {
+        move |block| devices[block.index]
+    }
+
+    /// The device parts of a residency: its distinct devices other than the
+    /// Host.
+    pub fn device_parts(devices: impl IntoIterator<Item = Device>) -> u64 {
+        let parts: BTreeSet<Device> = devices.into_iter().filter(|&d| d != H).collect();
+        parts.len() as u64
+    }
+
+    /// Counters accrued while `run` runs.
+    pub fn counted(run: impl FnOnce()) -> CudaTransferStats {
+        let before = cuda_transfer_stats();
+        run();
+        delta(cuda_transfer_stats(), before)
+    }
+
+    /// `(H2D, D2H)` bytes moved while `run` runs.
+    pub fn moved(run: impl FnOnce()) -> (u64, u64) {
+        let stats = counted(run);
+        (stats.h2d_bytes, stats.d2h_bytes)
+    }
 
     static SERIAL: Mutex<()> = Mutex::new(());
 

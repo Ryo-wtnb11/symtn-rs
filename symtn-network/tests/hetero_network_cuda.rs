@@ -22,40 +22,30 @@
 
 #![cfg(feature = "cuda")]
 
-use std::sync::Arc;
-
-use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
-use symtn::sector::{U1FusionRule, U1Irrep};
+use symtn::expert::{cuda_transfer_stats, Device};
+use symtn::sector::U1FusionRule;
 use symtn::typed::{
-    BlockShape, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, GradedSpace, HeteroEngine,
-    Mixed, Runtime, TensorMap,
+    BlockShape, ContractSpec, CpuEngine, CudaDeviceId, CudaEngine, Dest, HeteroEngine, Mixed,
+    Runtime, TensorMap,
 };
 use symtn_network::{
     LabelOrderDenseOptimizer, Network, NetworkExecutionWorkspace, PlannedNetwork, TemporaryLabel,
 };
 
-const H: Device = Device::Host;
-const G: Device = Device::Cuda(0);
-const F64: u64 = std::mem::size_of::<f64>() as u64;
+use crate::fixtures::{alternating, at, block_bytes, hetero, moved, G, H};
+use crate::legs::u1_leg;
+use crate::numerics::assert_slices_close;
 
 type Host = TensorMap<U1FusionRule, f64>;
 type Split = TensorMap<U1FusionRule, f64, Mixed<f64>>;
 
-fn u1(pairs: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        pairs.map(|(q, n)| (U1Irrep::new(q).unwrap(), n)),
-    )
-    .unwrap()
-}
-
 /// `(M, N, P)` of the module doc, and `Q: W ← V` (read as `Q†: V ← W`).
 fn operands(cpu: &mut CpuEngine) -> [Host; 4] {
     let runtime = Runtime::new();
-    let v = u1([(-1, 2), (0, 3), (1, 2)]);
-    let w = u1([(-1, 4), (0, 1), (1, 1)]);
-    let u = u1([(-1, 1), (0, 5), (1, 3)]);
-    let x = u1([(-1, 2), (0, 1), (1, 3)]);
+    let v = u1_leg(&[(-1, 2), (0, 3), (1, 2)]);
+    let w = u1_leg(&[(-1, 4), (0, 1), (1, 1)]);
+    let u = u1_leg(&[(-1, 1), (0, 5), (1, 3)]);
+    let x = u1_leg(&[(-1, 2), (0, 1), (1, 3)]);
     [
         TensorMap::rand_with_seed(cpu, &runtime, [&v], [&w], 5).unwrap(),
         TensorMap::rand_with_seed(cpu, &runtime, [&w], [&u], 6).unwrap(),
@@ -91,44 +81,30 @@ fn planned(operands: [&Split; 3]) -> PlannedNetwork {
         .unwrap()
 }
 
-/// Block `i` on `devices[i]`.
-fn at(devices: [Device; 3]) -> impl Fn(BlockShape) -> Device {
-    move |block| devices[block.index]
-}
-
-fn hetero() -> HeteroEngine {
-    let cuda = CudaEngine::open(CudaDeviceId::from_ordinal(0)).unwrap();
-    HeteroEngine::new(CpuEngine::serial(), [cuda]).unwrap()
-}
-
-/// `(H2D, D2H)` bytes of `run`.
-fn moved(run: impl FnOnce()) -> (u64, u64) {
-    reset_cuda_transfer_stats();
-    run();
-    let stats = cuda_transfer_stats();
-    (stats.h2d_bytes, stats.d2h_bytes)
-}
-
 fn devices(tensor: &Split) -> Vec<Device> {
     tensor.residency().devices().collect()
 }
 
-/// `got` equals `want` to dtype tolerance.
-fn assert_close(cpu: &mut CpuEngine, got: &Split, want: &Host) {
+/// Floating terms reaching one entry of the chain `M N P`: a product over
+/// the contracted legs `k` (`W`) and `b` (`U`), so at most
+/// `dim(W) · dim(U)`.
+fn chain_terms(host: &[Host; 4]) -> usize {
+    let dim = |tensor: &Host| tensor.domain()[0].dim().unwrap() as usize;
+    dim(&host[0]) * dim(&host[1])
+}
+
+/// `got` equals `want` on the same spaces, each entry within the workspace
+/// tolerance of `terms` floating terms.
+fn assert_close(cpu: &mut CpuEngine, got: &Split, want: &Host, terms: usize) {
     let got = got.place(cpu).unwrap();
     assert_eq!(got.codomain(), want.codomain());
     assert_eq!(got.domain(), want.domain());
-    for (&got, &want) in got
-        .dense_data()
-        .unwrap()
-        .iter()
-        .zip(want.dense_data().unwrap())
-    {
-        assert!(
-            (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
-            "{got} {want}"
-        );
-    }
+    assert_slices_close(
+        "network",
+        got.dense_data().unwrap(),
+        want.dense_data().unwrap(),
+        terms,
+    );
 }
 
 /// `M`, `N` on the Host and `P` on the device. Step 1 runs sectors 0 and -1
@@ -138,7 +114,13 @@ fn assert_close(cpu: &mut CpuEngine, got: &Split, want: &Host) {
 /// device, uploading `M`'s block 1 (2): the result lies on `[H, H, G]`.
 const SPLIT_P: ([Device; 3], [Device; 3], [Device; 3]) = ([H; 3], [H; 3], [G; 3]);
 const SPLIT_P_RESULT: [Device; 3] = [H, H, G];
-const SPLIT_P_STAGING: (u64, u64) = (5 * F64, 7 * F64);
+
+/// `(H2D, D2H)` bytes of a `SPLIT_P` call: `N`'s and `M`'s sector-1 blocks
+/// (block 2 in block order) up, `P`'s blocks 0 and 1 down.
+fn split_p_staging(host: &[Host; 4]) -> (u64, u64) {
+    let [m, n, p] = [0, 1, 2].map(|i| block_bytes(&host[i]));
+    (n[2] + m[2], p[0] + p[1])
+}
 
 /// Everything on the Host: nothing moves and the result lies on the Host.
 const ALL_HOST: ([Device; 3], [Device; 3], [Device; 3]) = ([H; 3], [H; 3], [H; 3]);
@@ -164,7 +146,6 @@ fn mixed_network_matches_host() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     let host = operands(cpu);
-    let alternating = |block: BlockShape| if block.index % 2 == 1 { G } else { H };
     let split = host
         .each_ref()
         .map(|tensor| tensor.place(&mut hx.by(alternating)).unwrap());
@@ -176,12 +157,13 @@ fn mixed_network_matches_host() {
         let got = network
             .contract(&mut hx, &[&split[first], &split[1], &split[2]])
             .unwrap();
-        assert_close(cpu, &got, &want);
+        assert_close(cpu, &got, &want, chain_terms(&host));
     }
+    // A permutation: one term per entry.
     let relabel = Network::new([["k", "b"]], [false], [1], ["b", "k"], Some(1)).unwrap();
     let want = relabel.contract(cpu, &[&host[1]]).unwrap();
     let got = relabel.contract(&mut hx, &[&split[1]]).unwrap();
-    assert_close(cpu, &got, &want);
+    assert_close(cpu, &got, &want, 1);
 }
 
 /// With unchanged residencies, calls after the first two (which also upload
@@ -203,7 +185,7 @@ fn warm_moves_staging() {
     for _ in 0..2 {
         let mut out = None;
         let warm = moved(|| out = Some(planned.execute(&mut hx, &refs, &mut workspace).unwrap()));
-        assert_eq!(warm, SPLIT_P_STAGING);
+        assert_eq!(warm, split_p_staging(&host));
         assert_eq!(devices(&out.unwrap()), SPLIT_P_RESULT);
     }
 }
@@ -247,12 +229,12 @@ fn parked_dropped_on_change() {
         )
     });
     let out = out.unwrap();
-    assert_eq!(changed, SPLIT_P_STAGING);
+    assert_eq!(changed, split_p_staging(&host));
     assert_eq!(devices(&out), SPLIT_P_RESULT);
     let want = chain(false)
         .contract(cpu, &[&host[0], &host[1], &host[2]])
         .unwrap();
-    assert_close(cpu, &out, &want);
+    assert_close(cpu, &out, &want, chain_terms(&host));
 }
 
 /// Over the history all-Host, `SPLIT_P`, all-Host, `SPLIT_P` on one
@@ -274,7 +256,7 @@ fn intermediates_deterministic() {
         (
             [&split[0], &split[1], &split[2]],
             SPLIT_P_RESULT,
-            SPLIT_P_STAGING,
+            split_p_staging(&host),
         ),
     ];
     let planned = planned(cases[1].0);
@@ -301,7 +283,7 @@ fn intermediates_deterministic() {
         assert_eq!(history_moved, *staging);
         assert_eq!(devices(&fresh), result);
         assert_eq!(devices(&out), result);
-        assert_close(cpu, &out, &want);
+        assert_close(cpu, &out, &want, chain_terms(&host));
     }
 }
 
