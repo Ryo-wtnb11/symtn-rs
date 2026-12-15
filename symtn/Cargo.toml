@@ -17,7 +17,7 @@ default = ["cpu-faer"]
 cpu-faer = ["symtn-tensors/cpu-faer", "symtn-matrixalgebra/cpu-faer"]
 cuda = ["symtn-dense/cuda", "symtn-tensors/cuda"]
 cgc-gen = ["symtn-core/cgc-gen", "symtn-tensors/cgc-gen"]
-# Host `TensorMap` as a `krylov::Vector`, re-exported as `symtn::krylov`.
+# `TensorMap` on every storage as a `krylov::Vector`, re-exported as `symtn::krylov`.
 krylov = ["dep:krylov"]
 # Unstable, internal: the CPU engine's ledger, which records the execution
 # resources an operation takes from its engine; production code never uses it.

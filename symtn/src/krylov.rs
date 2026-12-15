@@ -1,11 +1,13 @@
 //! Krylov methods on symmetric tensors (feature `krylov`).
 //!
 //! The [krylov](https://docs.rs/krylov) crate, re-exported so that an
-//! application names exactly the krylov version whose [`Vector`] trait Host
-//! [`TensorMap`] implements. Every krylov solver then runs directly on
+//! application names exactly the krylov version whose [`Vector`] trait
+//! [`TensorMap`] implements, on every storage: Host, a CUDA device
+//! (`CudaStorage`, feature `cuda`) and a payload split between them
+//! (`Mixed`, feature `cuda`). Every krylov solver then runs directly on
 //! tensors. For `eigsolve`, `exponentiate`, `linsolve` and the Arnoldi
 //! solvers a linear map is any closure
-//! `FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D>, &mut TensorMap<R, D>) -> Result<(), FacadeError<R>>`;
+//! `FnMut(&mut (dyn ExecContext + 'static), &TensorMap<R, D, S>, &mut TensorMap<R, D, S>) -> Result<(), FacadeError<R>>`;
 //! `svdsolve` also needs the adjoint, so its map is a type of your own
 //! implementing [`AdjointMap`].
 //!
@@ -17,9 +19,11 @@
 //! krylov forwards that one borrow to every vector operation and to the
 //! linear map, which therefore receives the context as its first argument
 //! instead of capturing it. symtn creates and stores no engine of its own: the solver runs on the
-//! caller's threads, and an engine that cannot run Host operations (a CUDA
-//! engine, a broken pool) is refused with the same typed error as any other
-//! Host value operation, as `krylov::Error::Vector`.
+//! caller's threads, and an engine that cannot run the vectors' operations
+//! (a CUDA engine for Host vectors, a broken pool, a `HeteroEngine` without
+//! the engine of one of a `Mixed` vector's devices) is refused with the same
+//! typed error as any other value operation on that storage, as
+//! `krylov::Error::Vector`.
 //!
 //! # The vector operations
 //!
@@ -34,20 +38,47 @@
 //! | `inner(y)` | [`TensorMap::inner`] | `inner` |
 //! | `norm` | [`TensorMap::norm`]`(2.0)` | `norm` |
 //!
+//! On a device or a `Mixed` payload each operation runs where the blocks
+//! lie. `similar` keeps `self`'s residency; `copy_from` and `axpby` keep the
+//! destination's and stage only the blocks of `x` that lie on another
+//! device; `inner` stages `y`'s blocks that lie elsewhere than `self`'s and
+//! downloads per-tile partial sums, never payload; `norm` moves no payload.
+//! The weighted sum runs in global block order whatever the residency, so
+//! the scalars do not depend on where a block lies.
+//!
 //! `inner` and `norm` are weighted by the quantum dimension of each coupled
 //! sector, so they are the Frobenius inner product and norm of the full
 //! tensor; `axpby` with `b = 0` overwrites without reading `self`, as krylov
-//! requires. Everything works in place on the reduced-block payload: only
-//! `similar` allocates (one payload), except that on a team engine a forked
-//! `inner` or `norm` allocates its chunk partials (and, for a non-abelian
-//! rule, one weight per coupled sector), a count that does not grow with the
-//! payload. Each operation splits its payload across the engine's team when
+//! requires. Everything works in place on the reduced-block payload. On the
+//! Host only `similar` allocates (one payload), except that on a team engine
+//! a forked `inner` or `norm` allocates its chunk partials (and, for a
+//! non-abelian rule, one weight per coupled sector), a count that does not
+//! grow with the payload. Each operation splits its payload across the engine's team when
 //! the payload pays for that section (see [`TensorMap::inner`]). `norm`
-//! accumulates in `f64` and is narrowed once for `f32`/`Complex32`.
+//! accumulates in `f64` and is narrowed once for `f32`/`Complex32`. On a
+//! `Mixed` payload every operation also builds a staging plan of O(#blocks)
+//! words and pays a fixed per-operation cost (a scoped thread per working
+//! part when more than one part works), which dominates for small payloads:
+//! a small vector belongs on one device.
+//!
+//! # Residency through a solve
+//!
+//! Every workspace vector is `similar` to the vector the workspace is built
+//! from, and a solver's returned vectors are `similar` to its start vector,
+//! so they all share that residency. Two rules keep a solve free of
+//! transfers between devices:
+//!
+//! - build every workspace (Davidson's `ws` and `ws_av`) from `x0`;
+//! - write the map's result into `y` with an `_into` operation
+//!   (`contract_into(.., Dest::scaled(y, 1, 0))`), which keeps `y`'s
+//!   residency. A map that replaces `y` by an owned result gives `y` that
+//!   result's residency, and every later operation on it stages.
+//!
+//! A different residency is still correct; it stages the blocks that differ,
+//! counted, on every operation.
 //!
 //! # Boundaries
 //!
-//! - Host storage only: CUDA tensors do not implement [`Vector`].
 //! - `similar` of a lazy adjoint or a compact diagonal is
 //!   [`crate::typed::Error::Unsupported`] with
 //!   [`crate::typed::Alternative::Materialize`]: neither is a valid `axpby_into`
@@ -98,13 +129,13 @@ use crate::typed::{
 
 // One impl per payload dtype: krylov's `Real<D>` comes from a sealed trait,
 // and the `f64` norm narrows to it with a plain cast.
-macro_rules! host_vector {
+macro_rules! vector {
     ($d:ty, $real:ty) => {
-        impl<R> Vector for TensorMap<R, $d>
+        impl<R, S> Vector for TensorMap<R, $d, S>
         where
             R: TypedSectorAdmission,
             R::Mode: TypedTensorModeDispatch<R> + TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
-            Vec<$d>: ElementwiseExec<R, $d> + ReduceExec<R, $d>,
+            S: ElementwiseExec<R, $d> + ReduceExec<R, $d>,
         {
             type Scalar = $d;
             type Error = FacadeError<R>;
@@ -150,7 +181,7 @@ macro_rules! host_vector {
     };
 }
 
-host_vector!(f64, f64);
-host_vector!(f32, f32);
-host_vector!(Complex64, f64);
-host_vector!(Complex32, f32);
+vector!(f64, f64);
+vector!(f32, f32);
+vector!(Complex64, f64);
+vector!(Complex32, f32);

@@ -36,7 +36,7 @@ basis for dense conversion (TensorKit's descending-`m` SU(2) order per
 rank-one factor).
 Contraction-order planners (`GreedyDenseOptimizer`, the `omeco` feature) belong to `symtn-network`.
 
-The `krylov` feature makes Host `TensorMap` a vector of the
+The `krylov` feature makes `TensorMap` on every storage (Host, CUDA, `Mixed`) a vector of the
 [krylov](https://docs.rs/krylov) crate (re-exported as `symtn::krylov`), so
 `eigsolve`, `exponentiate` and `linsolve` run directly on tensors, on the
 caller's execution context (`dyn ExecContext`, krylov's vector context), with closures as linear maps (`svdsolve` takes a user type implementing

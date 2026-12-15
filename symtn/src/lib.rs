@@ -51,7 +51,7 @@
 //!   used by generic tensor code;
 //! - [`expert`]: storage, block views and transfer observability;
 //! - `krylov` (feature `krylov`): the [krylov](https://docs.rs/krylov)
-//!   crate re-exported, with Host [`typed::TensorMap`] as its vector type
+//!   crate re-exported, with [`typed::TensorMap`] on every storage as its vector type
 //!   and the caller's [`typed::ExecContext`] as its execution context.
 //!
 //! Checked-provider failures remain structured as

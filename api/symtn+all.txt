@@ -1025,42 +1025,42 @@ impl<R, D, S> core::convert::AsRef<symtn::typed::TensorMap<R, D, S>> for symtn::
 pub fn symtn::typed::TensorMap<R, D, S>::as_ref(&self) -> &Self
 impl<R, D, S> core::fmt::Debug for symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::TensorStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<R> krylov::traits::Vector for symtn::typed::TensorMap<R, f32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, alloc::vec::Vec<f32>: symtn::typed::ElementwiseExec<R, f32> + symtn::typed::ReduceExec<R, f32>
-pub type symtn::typed::TensorMap<R, f32>::Context = dyn symtn::typed::ExecContext
-pub type symtn::typed::TensorMap<R, f32>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
-pub type symtn::typed::TensorMap<R, f32>::Scalar = f32
-pub fn symtn::typed::TensorMap<R, f32>::axpby(&mut self, &mut Self::Context, f32, &Self, f32) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, f32>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, f32>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f32, Self::Error>
-pub fn symtn::typed::TensorMap<R, f32>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
-pub fn symtn::typed::TensorMap<R, f32>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R> krylov::traits::Vector for symtn::typed::TensorMap<R, f64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, alloc::vec::Vec<f64>: symtn::typed::ElementwiseExec<R, f64> + symtn::typed::ReduceExec<R, f64>
-pub type symtn::typed::TensorMap<R, f64>::Context = dyn symtn::typed::ExecContext
-pub type symtn::typed::TensorMap<R, f64>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
-pub type symtn::typed::TensorMap<R, f64>::Scalar = f64
-pub fn symtn::typed::TensorMap<R, f64>::axpby(&mut self, &mut Self::Context, f64, &Self, f64) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, f64>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, f64>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f64, Self::Error>
-pub fn symtn::typed::TensorMap<R, f64>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
-pub fn symtn::typed::TensorMap<R, f64>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex32> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, alloc::vec::Vec<num_complex::Complex32>: symtn::typed::ElementwiseExec<R, num_complex::Complex32> + symtn::typed::ReduceExec<R, num_complex::Complex32>
-pub type symtn::typed::TensorMap<R, num_complex::Complex32>::Context = dyn symtn::typed::ExecContext
-pub type symtn::typed::TensorMap<R, num_complex::Complex32>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
-pub type symtn::typed::TensorMap<R, num_complex::Complex32>::Scalar = num_complex::Complex<f32>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::axpby(&mut self, &mut Self::Context, num_complex::Complex32, &Self, num_complex::Complex32) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex32, Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex32>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex64> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, alloc::vec::Vec<num_complex::Complex64>: symtn::typed::ElementwiseExec<R, num_complex::Complex64> + symtn::typed::ReduceExec<R, num_complex::Complex64>
-pub type symtn::typed::TensorMap<R, num_complex::Complex64>::Context = dyn symtn::typed::ExecContext
-pub type symtn::typed::TensorMap<R, num_complex::Complex64>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
-pub type symtn::typed::TensorMap<R, num_complex::Complex64>::Scalar = num_complex::Complex<f64>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::axpby(&mut self, &mut Self::Context, num_complex::Complex64, &Self, num_complex::Complex64) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex64, Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
-pub fn symtn::typed::TensorMap<R, num_complex::Complex64>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f32> + symtn::typed::ReduceExec<R, f32>
+pub type symtn::typed::TensorMap<R, f32, S>::Context = dyn symtn::typed::ExecContext
+pub type symtn::typed::TensorMap<R, f32, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
+pub type symtn::typed::TensorMap<R, f32, S>::Scalar = f32
+pub fn symtn::typed::TensorMap<R, f32, S>::axpby(&mut self, &mut Self::Context, f32, &Self, f32) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, f32, S>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, f32, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f32, Self::Error>
+pub fn symtn::typed::TensorMap<R, f32, S>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
+pub fn symtn::typed::TensorMap<R, f32, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f64> + symtn::typed::ReduceExec<R, f64>
+pub type symtn::typed::TensorMap<R, f64, S>::Context = dyn symtn::typed::ExecContext
+pub type symtn::typed::TensorMap<R, f64, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
+pub type symtn::typed::TensorMap<R, f64, S>::Scalar = f64
+pub fn symtn::typed::TensorMap<R, f64, S>::axpby(&mut self, &mut Self::Context, f64, &Self, f64) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, f64, S>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, f64, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f64, Self::Error>
+pub fn symtn::typed::TensorMap<R, f64, S>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
+pub fn symtn::typed::TensorMap<R, f64, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex32> + symtn::typed::ReduceExec<R, num_complex::Complex32>
+pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Context = dyn symtn::typed::ExecContext
+pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
+pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Scalar = num_complex::Complex<f32>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::axpby(&mut self, &mut Self::Context, num_complex::Complex32, &Self, num_complex::Complex32) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex32, Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex64> + symtn::typed::ReduceExec<R, num_complex::Complex64>
+pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Context = dyn symtn::typed::ExecContext
+pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
+pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Scalar = num_complex::Complex<f64>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::axpby(&mut self, &mut Self::Context, num_complex::Complex64, &Self, num_complex::Complex64) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::copy_from(&mut self, &mut Self::Context, &Self) -> core::result::Result<(), Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex64, Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
+pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
 pub struct symtn::typed::TreeReplay<'a, D, C>
 pub struct symtn::typed::TruncatedSelection<R>
 pub symtn::typed::TruncatedSelection::error: f64
