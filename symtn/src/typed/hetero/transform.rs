@@ -21,8 +21,10 @@
 
 use std::borrow::Cow;
 
-use symtn_operations::{CudaTreeTransformDestination, SubsetSource, TreeTransformSubset};
-use symtn_tensors::{tree_transform_subset, RegionDevices};
+use symtn_operations::{
+    follow_data, CudaTreeTransformDestination, SubsetSource, TreeTransformSubset,
+};
+use symtn_tensors::{tree_transform_contributions, tree_transform_subset, RegionDevices};
 
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, first_block, owned, PartOut, COMPUTE};
@@ -118,11 +120,6 @@ pub(super) fn source_buffer<'a, D: CudaPayload>(
     })
 }
 
-/// A residency's devices as a restriction key side.
-pub(super) fn devices(residency: &Residency) -> Box<[Device]> {
-    residency.devices().collect()
-}
-
 /// One part of a transform: its restriction, its source buffer, and on a
 /// device the output it writes.
 pub(super) struct TransformPart<'a, D: CudaPayload, C> {
@@ -167,15 +164,13 @@ pub(super) fn restrictions<C: Copy + Send + Sync + 'static>(
     source: &Residency,
     targets: &[Device],
 ) -> Result<Vec<Subset<C>>, Error> {
-    let dst_devices = devices(destination);
-    let src_devices = devices(source);
     let dst = RegionDevices {
         nout: destination.nout,
-        devices: &dst_devices,
+        devices: destination.device_list(),
     };
     let src = RegionDevices {
         nout: source.nout,
-        devices: &src_devices,
+        devices: source.device_list(),
     };
     targets
         .iter()
@@ -370,18 +365,6 @@ pub(super) fn allocate_parts<D: CudaPayload>(
         .collect()
 }
 
-/// Every result device of an owned `Mixed` op holds an engine of the set:
-/// a result follows its data, so each device is one a source part lives
-/// on, admitted with that source.
-pub(super) fn owned_residency(
-    structure: Arc<BlockStructure>,
-    nout: usize,
-    devices: &[Device],
-) -> Result<Arc<Residency>, Error> {
-    let regions = sector_regions(&structure, nout)?;
-    Ok(Arc::new(Residency::new(structure, nout, &regions, devices)))
-}
-
 impl<R, D> TransformExec<R, D> for Mixed<D>
 where
     R: TypedSectorAdmission,
@@ -409,12 +392,20 @@ where
             nout,
             ..
         } = replay;
-        let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
         let dst_regions = sector_regions(destination, nout)?;
-        let devices = structure
-            .destination_devices(&dst_regions, &src_regions, &devices(&source.residency))
+        let table = tree_transform_contributions(structure, nout, source.residency.nout)
             .map_err(Error::from)?;
-        let residency = owned_residency(Arc::clone(destination), nout, &devices)?;
+        let devices = follow_data(
+            dst_regions.len(),
+            source.residency.device_list(),
+            table.iter(),
+        );
+        let residency = Arc::new(Residency::new(
+            Arc::clone(destination),
+            nout,
+            &dst_regions,
+            &devices,
+        ));
         let targets = part_devices(&residency);
         let outputs = allocate_parts::<D>(engines, &residency, &targets)?;
         let inputs = subsets(engines, structure, &residency, source, &targets)?;

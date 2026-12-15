@@ -241,27 +241,61 @@ pub fn follow_data(
         .collect()
 }
 
+/// The source elements feeding each destination coupled-sector region of a
+/// tree transform, per source region: one `(destination region, source
+/// region, elements)` per contributing pair, sorted by `(destination,
+/// source)`, a Multi block's sources counted once per destination region its
+/// rows hit ([`TreeTransformStructure::region_contributions`]). Independent
+/// of where the regions live, so one table serves every residency.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegionContributions {
+    pairs: Box<[(u32, u32, usize)]>,
+}
+
+impl RegionContributions {
+    /// Every `(destination region, source region, elements)`, ascending.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (usize, usize, usize)> + '_ {
+        self.pairs
+            .iter()
+            .map(|&(dst, src, elements)| (dst as usize, src as usize, elements))
+    }
+
+    /// Retained bytes: this value and its pair table.
+    pub fn charged_bytes(&self) -> usize {
+        core::mem::size_of::<Self>().saturating_add(
+            self.pairs
+                .len()
+                .saturating_mul(core::mem::size_of::<(u32, u32, usize)>()),
+        )
+    }
+}
+
 impl<T: Copy> TreeTransformStructure<T> {
-    /// The residency of this transform's result when it follows its data
-    /// ([`follow_data`]): `dst_regions` and `src_regions` are the bound
-    /// structures' canonical coupled-sector regions, `src_devices` the
-    /// source's device per region. A Multi block's sources count once per
-    /// destination region its rows hit. O(E log R + R · D) for `E` layout
-    /// entries, `R` regions and `D` devices: each entry's region is a binary
-    /// search.
+    /// The [`RegionContributions`] of this transform: `dst_regions` and
+    /// `src_regions` are the bound structures' canonical coupled-sector
+    /// regions. O(E log R + P log P) for `E` layout entries, `R` regions and
+    /// `P` pairs before summing: each entry's region is a binary search.
     ///
     /// # Errors
     ///
-    /// `InvalidArgument` when a non-empty block lies outside the regions.
+    /// `InvalidArgument` when a non-empty block lies outside the regions;
+    /// `ElementCountOverflow` when a region count exceeds `u32` or a pair's
+    /// elements overflow `usize`.
     #[doc(hidden)]
-    pub fn destination_devices(
+    pub fn region_contributions(
         &self,
         dst_regions: &[CoupledSectorRegion],
         src_regions: &[CoupledSectorRegion],
-        src_devices: &[Device],
-    ) -> Result<Box<[Device]>, OperationError> {
+    ) -> Result<RegionContributions, OperationError> {
+        let index =
+            |region: usize| u32::try_from(region).map_err(|_| OperationError::ElementCountOverflow);
+        index(dst_regions.len())?;
+        index(src_regions.len())?;
         let entries = &self.core.layouts.entries;
         let region = |regions: &[CoupledSectorRegion], entry: usize| {
+            #[cfg(any(test, feature = "testing"))]
+            crate::probe::add(crate::probe::Event::LayoutEntryVisit, 1);
             let layout = &entries[entry];
             match region_of(regions, layout.offset) {
                 Some(region) => Ok(Some(region)),
@@ -269,7 +303,7 @@ impl<T: Copy> TreeTransformStructure<T> {
                 None => Err(outside_regions()),
             }
         };
-        let mut contributions = Vec::new();
+        let mut pairs: Vec<(u32, u32, usize)> = Vec::new();
         let mut rows: SmallVec<[usize; 4]> = SmallVec::new();
         for block in &self.core.blocks {
             let (dst, src) = match *block {
@@ -302,11 +336,48 @@ impl<T: Copy> TreeTransformStructure<T> {
                     continue;
                 };
                 for &r in &rows {
-                    contributions.push((r, s, entries[entry].element_count));
+                    pairs.push((index(r)?, index(s)?, entries[entry].element_count));
                 }
             }
         }
-        Ok(follow_data(dst_regions.len(), src_devices, contributions))
+        pairs.sort_unstable_by_key(|&(dst, src, _)| (dst, src));
+        let mut summed: Vec<(u32, u32, usize)> = Vec::with_capacity(pairs.len());
+        for (dst, src, elements) in pairs {
+            match summed.last_mut() {
+                Some(last) if (last.0, last.1) == (dst, src) => {
+                    last.2 = last
+                        .2
+                        .checked_add(elements)
+                        .ok_or(OperationError::ElementCountOverflow)?;
+                }
+                _ => summed.push((dst, src, elements)),
+            }
+        }
+        Ok(RegionContributions {
+            pairs: summed.into_boxed_slice(),
+        })
+    }
+
+    /// The residency of this transform's result when it follows its data
+    /// ([`follow_data`] over [`Self::region_contributions`]): `dst_regions`
+    /// and `src_regions` are the bound structures' canonical coupled-sector
+    /// regions, `src_devices` the source's device per region. A caller that
+    /// keeps the table (the completed-transformer cache does) applies
+    /// [`follow_data`] to it directly. O(E log R + P log P + R · D) for `D`
+    /// devices.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::region_contributions`].
+    #[doc(hidden)]
+    pub fn destination_devices(
+        &self,
+        dst_regions: &[CoupledSectorRegion],
+        src_regions: &[CoupledSectorRegion],
+        src_devices: &[Device],
+    ) -> Result<Box<[Device]>, OperationError> {
+        let table = self.region_contributions(dst_regions, src_regions)?;
+        Ok(follow_data(dst_regions.len(), src_devices, table.iter()))
     }
 }
 

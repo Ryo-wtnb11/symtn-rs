@@ -299,6 +299,9 @@ fn partitioned<D: Scalar>(
         let part = fx
             .plan
             .restrict(
+                &fx.plan
+                    .job_regions(&dst_regions, &lhs_regions, &rhs_regions)
+                    .unwrap(),
                 (&dst_regions, &dst_starts, dst_len),
                 (&lhs_regions, &lhs_starts, lhs_len),
                 (&rhs_regions, &rhs_starts, rhs_len),
@@ -408,6 +411,9 @@ fn part_jobs() {
         let part = fx
             .plan
             .restrict(
+                &fx.plan
+                    .job_regions(&dst_regions, &lhs_regions, &rhs_regions)
+                    .unwrap(),
                 (&dst_regions, &d, dl),
                 (&lhs_regions, &l, ll),
                 (&rhs_regions, &r, rl),
@@ -474,6 +480,9 @@ fn inactive_part() {
     let part = fx
         .plan
         .restrict(
+            &fx.plan
+                .job_regions(&dst_regions, &lhs_regions, &rhs_regions)
+                .unwrap(),
             (&dst_regions, &d, dl),
             (&lhs_regions, &l, ll),
             (&rhs_regions, &r, rl),
@@ -535,6 +544,9 @@ fn foreign_operand() {
     let error = fx
         .plan
         .restrict(
+            &fx.plan
+                .job_regions(&dst_regions, &lhs_regions, &rhs_regions)
+                .unwrap(),
             (&dst_regions, &d, dl),
             (&lhs_regions, &l, ll),
             (&rhs_regions, &r, rl),
@@ -553,16 +565,9 @@ fn foreign_operand() {
 fn not_a_region() {
     let fx = fixture(false, false);
     let (lhs_regions, rhs_regions) = (regions(&fx.lhs), regions(&fx.rhs));
-    let (d, dl) = side(&rhs_regions, |_| true);
-    let (l, ll) = side(&lhs_regions, |_| true);
-    let (r, rl) = side(&rhs_regions, |_| true);
     let error = fx
         .plan
-        .restrict(
-            (&rhs_regions, &d, dl),
-            (&lhs_regions, &l, ll),
-            (&rhs_regions, &r, rl),
-        )
+        .job_regions(&rhs_regions, &lhs_regions, &rhs_regions)
         .unwrap_err();
     assert!(
         matches!(error, OperationError::Internal { .. }),

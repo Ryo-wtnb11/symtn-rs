@@ -135,8 +135,8 @@ pub(crate) use tensortrace::{
 pub use tree_context::{StagedTreeTransform, StructureOutcome, TreeTransformExecutionContext};
 #[doc(hidden)]
 pub use tree_transform::{
-    admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, trace_subset, tree_transform_subset,
-    RegionDevices, TreeTransformOperationView,
+    admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, trace_subset,
+    tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformOperationView,
 };
 pub use tree_transform::{
     build_all_codomain_tree_transform_group_plan, build_tree_pair_transform_group_plan,

@@ -96,8 +96,8 @@ pub use placement::ReportsPlacement;
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub use probe::{
-    take_checked_block_passes, take_movement_decision_builds, take_owned_block_prefills,
-    CheckedBlockPasses,
+    take_checked_block_passes, take_layout_entry_visits, take_movement_decision_builds,
+    take_owned_block_prefills, take_region_lookups, CheckedBlockPasses,
 };
 pub use replay_backend::*;
 pub use scalar::{

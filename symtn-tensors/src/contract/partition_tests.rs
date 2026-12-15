@@ -695,13 +695,15 @@ fn core_site_rule() {
         let stages = resolution
             .stages(layout(&dst), layout(lhs), layout(rhs))
             .unwrap();
+        let CoreSites {
+            destination,
+            lhs,
+            rhs,
+            ..
+        } = stages.core_sites(&lhs_at, &rhs_at, None).unwrap();
         assert_eq!(
-            stages.core_sites(&lhs_at, &rhs_at, None).unwrap(),
-            CoreSites {
-                destination: want.into(),
-                lhs: lhs_at.into(),
-                rhs: rhs_at.into(),
-            },
+            (&*destination, &*lhs, &*rhs),
+            (&want[..], &lhs_at[..], &rhs_at[..]),
             "swapped: {swapped}"
         );
     }
@@ -717,6 +719,30 @@ fn core_site_rule() {
             .destination[..],
         forced
     );
+}
+
+/// Each job's regions are looked up once per call: `core_sites` and every
+/// device's `restrict` together look up the three sides of each of the
+/// fixture's three jobs (sectors 0 to 2; sector 3 has none), on one device
+/// as on two.
+#[test]
+fn job_regions_once() {
+    let [l, r] = sector_fixture();
+    let (resolution, dst) = plan_sector_fixture(&l, &r, false);
+    let stages = resolution
+        .stages(layout(&dst), layout(&l), layout(&r))
+        .unwrap();
+    for (l_at, r_at) in [
+        ([HOST; 3], [HOST; 3]),
+        ([GPU, GPU, HOST], [HOST, HOST, GPU]),
+    ] {
+        symtn_operations::take_region_lookups();
+        let sites = stages.core_sites(&l_at, &r_at, None).unwrap();
+        for device in GROUPS.into_iter().filter(|d| sites.destination.contains(d)) {
+            stages.restrict(&sites, &l_at, &r_at, device).unwrap();
+        }
+        assert_eq!(symtn_operations::take_region_lookups(), 3 * 3, "{l_at:?}");
+    }
 }
 
 /// With both borrowed operands of every sector apart, the elements read

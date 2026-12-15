@@ -11,8 +11,7 @@ use symtn_tensors::{trace_subset, RegionDevices, TensorTraceFusionStructure, Tra
 use super::super::cuda_storage::CudaAdmission;
 use super::elementwise::{admit_operands, collect, first_block, PartOut, COMPUTE};
 use super::transform::{
-    allocate_parts, destination_parts, devices, owned_residency, part_devices, source_buffer,
-    DestinationPart, SourceBuffer,
+    allocate_parts, destination_parts, part_devices, source_buffer, DestinationPart, SourceBuffer,
 };
 use super::*;
 
@@ -58,16 +57,14 @@ fn subsets<'a, D: CudaPayload>(
     source: &'a Mixed<D>,
     targets: &[Device],
 ) -> Result<Vec<Restricted<'a, D>>, Error> {
-    let dst_devices = devices(destination);
-    let src_devices = devices(&source.residency);
     let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
     let dst = RegionDevices {
         nout: destination.nout,
-        devices: &dst_devices,
+        devices: destination.device_list(),
     };
     let src = RegionDevices {
         nout: source.residency.nout,
-        devices: &src_devices,
+        devices: source.residency.device_list(),
     };
     let restricted = targets
         .iter()
@@ -204,9 +201,14 @@ where
         let src_regions = sector_regions(structure.src_structure(), source.residency.nout)?;
         let dst_regions = sector_regions(structure.dst_structure(), dst_nout)?;
         let devices = structure
-            .destination_devices(&dst_regions, &src_regions, &devices(&source.residency))
+            .destination_devices(&dst_regions, &src_regions, source.residency.device_list())
             .map_err(Error::from)?;
-        let residency = owned_residency(Arc::clone(structure.dst_structure()), dst_nout, &devices)?;
+        let residency = Arc::new(Residency::new(
+            Arc::clone(structure.dst_structure()),
+            dst_nout,
+            &dst_regions,
+            &devices,
+        ));
         let targets = part_devices(&residency);
         let outputs = allocate_parts::<D>(engines, &residency, &targets)?;
         let inputs = subsets(engines, structure, &residency, source, &targets)?;
