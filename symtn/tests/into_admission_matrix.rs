@@ -88,6 +88,12 @@ use crate::fixtures;
 
 use crate::counting_alloc;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
+#[cfg(feature = "cgc-gen")]
+use crate::common::sun_spin;
+use crate::common::twice;
+use crate::common::value;
 use fixtures::host_runtime;
 
 const BETAS: [f64; 3] = [0.0, 0.5, 1.0];
@@ -119,17 +125,6 @@ impl Lane for Complex64 {
     }
 }
 
-/// A value fixed by the block key and local index only, so both SU(2)
-/// providers fill the same reduced entries.
-fn value(key: &str, index: &[usize]) -> f64 {
-    let hash = format!("{key}{index:?}")
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    ((hash % 2001) as f64 - 1000.0) / 257.0
-}
-
 fn close(got: Complex64, want: Complex64) -> bool {
     (got - want).norm() <= 1e-10 * (1.0 + want.norm())
 }
@@ -144,25 +139,6 @@ fn dense<R, D: Lane + symtn::typed::TensorScalar>(t: &TensorMap<R, D>) -> Vec<Co
         .iter()
         .map(|&x| x.into())
         .collect()
-}
-
-fn twice<S>(trees: &BlockFusionTrees<S>, spin: impl Fn(&S) -> usize) -> String {
-    let map = |labels: &[S]| labels.iter().map(&spin).collect::<Vec<_>>();
-    format!(
-        "{:?}",
-        (
-            map(trees.codomain_uncoupled()),
-            map(trees.codomain_innerlines()),
-            map(trees.domain_uncoupled()),
-            map(trees.domain_innerlines()),
-            spin(trees.coupled()),
-        )
-    )
-}
-
-#[cfg(feature = "cgc-gen")]
-fn sun_spin(sector: &LieIrrep) -> usize {
-    sector.dynkin().next().unwrap() as usize
 }
 
 /// The subblock entries of a tensor, keyed by `key`.
@@ -2861,12 +2837,4 @@ fn into_keeps_a_destination_on_its_own_equal_provider_instance() {
         &destination,
         dense(&source.contract(engine, &source, &spec).unwrap()),
     );
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

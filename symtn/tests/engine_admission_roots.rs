@@ -19,14 +19,14 @@ use num_complex::Complex64;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::Dest;
 use symtn::typed::{
-    ContractPlan, ContractSpec, CpuEngine, GradedSpace, LegSelection, Runtime, StackedTensorMap,
-    TensorMap,
+    ContractPlan, CpuEngine, GradedSpace, LegSelection, Runtime, StackedTensorMap, TensorMap,
 };
 use symtn_operations::host_pool::{eager_test_engine, test_engine};
 use symtn_operations::settle_movement_calibration;
 use tenferro_cpu::threadteam::ledger;
 use tenferro_cpu::{CpuBatchPolicy, CpuBatchStrategy};
 
+use crate::common::COMPOSE;
 use crate::legs::u1_leg;
 
 const THREADS: usize = 4;
@@ -235,14 +235,6 @@ macro_rules! vector_ops_fork_on_one_root_or_mint_none {
 
 vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_none_f64, f64);
 vector_ops_fork_on_one_root_or_mint_none!(vector_ops_fork_on_one_root_or_mint_none_c64, Complex64);
-
-/// `x ∘ y` of two `[v] <- [v]` matrices, as a planar contraction into `out`.
-const COMPOSE: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
 
 // Why one root at either beta: every destination block of a block-diagonal
 // product is written by a GEMM, so neither beta leaves an inactive block to

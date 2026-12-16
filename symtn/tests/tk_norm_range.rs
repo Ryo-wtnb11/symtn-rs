@@ -45,18 +45,9 @@ use numerics::Numeric;
 
 use crate::fixtures;
 
+use crate::common::complex_fill;
+use crate::common::real_fill;
 use fixtures::host_runtime;
-
-fn real_fill(indices: &[usize]) -> f64 {
-    1.0 + 0.5 * indices[0] as f64 - 0.25 * indices[1] as f64
-}
-
-fn complex_fill(indices: &[usize]) -> Complex64 {
-    Complex64::new(
-        real_fill(indices),
-        0.5 + 0.125 * indices[0] as f64 + 0.375 * indices[1] as f64,
-    )
-}
 
 fn u1_space(entries: [(i32, usize); 3]) -> GradedSpace<U1FusionRule> {
     GradedSpace::try_new(

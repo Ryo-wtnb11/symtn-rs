@@ -21,19 +21,16 @@
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 
+pub use crate::fixtures::host_runtime as runtime;
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
 };
-use symtn::typed::{GradedSpace, Runtime};
+use symtn::typed::GradedSpace;
 
 /// `K` of the `K * sqrt(n) * eps` bound in the module docs.
 pub const K: f64 = 32.0;
-
-pub fn runtime() -> Runtime {
-    Runtime::new()
-}
 
 /// Payload values that a single-precision tensor and its double-precision twin
 /// can both hold exactly.

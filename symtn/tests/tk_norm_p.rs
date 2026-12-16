@@ -42,7 +42,11 @@ use symtn::sector::U1FusionRule;
 use symtn::typed::TensorMap;
 use symtn::typed::{Complex64, Error};
 
+use crate::common::complex_fill;
 use crate::numerics;
+// `real_fill` hits exactly zero at `(0, 4)`, which the 5-fold domain sector
+// reaches, so the fixtures also cover a `0^p` term.
+use crate::common::real_fill;
 
 /// Floating terms per norm: one per stored entry of the fixtures (21). The
 /// two engines sum the same terms in different orders, so exact equality is
@@ -55,21 +59,6 @@ use crate::fixtures;
 use fixtures::host_runtime;
 
 use crate::legs::{su2_norm_legs, u1_norm_legs};
-
-/// The real fill, in the engine's 0-based degeneracy coordinates.
-///
-/// `1.0 + 0.5 * i - 0.25 * j` hits exactly zero at `(0, 4)`, which the
-/// 5-fold domain sector reaches — so the fixtures also cover a `0^p` term.
-fn real_fill(indices: &[usize]) -> f64 {
-    1.0 + 0.5 * indices[0] as f64 - 0.25 * indices[1] as f64
-}
-
-fn complex_fill(indices: &[usize]) -> Complex64 {
-    Complex64::new(
-        real_fill(indices),
-        0.5 + 0.125 * indices[0] as f64 + 0.375 * indices[1] as f64,
-    )
-}
 
 // TensorKit 0.17.0 oracle values, indexed as [p = 1, 2, 3, Inf].
 const U1_F64: [f64; 4] = [25.0, 6.2048368229954285, 4.080_404_211_522_764, 2.5];

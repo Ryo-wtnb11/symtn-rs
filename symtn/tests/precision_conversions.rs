@@ -23,6 +23,8 @@ use symtn::typed::{Engine, GradedSpace, SectorSpectrum, TensorMap};
 
 use single_precision_oracle::{fermion_su2_leg, runtime, u1_leg, u1_leg_with};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 use crate::numerics::nan_folded_bits;
 #[cfg(feature = "cgc-gen")]
@@ -1141,12 +1143,4 @@ fn checked_generic_diagonal_adjoint_converts_to_an_owned_compact_diagonal() {
         c64_bits(&expected)
     );
     converted.qr_compact(engine, &[0], &[1]).unwrap();
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

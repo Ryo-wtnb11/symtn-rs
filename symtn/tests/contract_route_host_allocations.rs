@@ -26,10 +26,7 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{ContractPlan, ContractSpec, GradedSpace, Runtime, StackedTensorMap, TensorMap};
 
 use crate::counting_alloc;
-
-fn calls(f: impl FnOnce()) -> u64 {
-    counting_alloc::measure(f).1.calls
-}
+use crate::counting_alloc::calls;
 
 fn plan_builds() -> u64 {
     symtn::cache::stats()

@@ -12,6 +12,8 @@ use symtn::typed::{GradedSpace, TensorMap};
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 
 fn measure(f: impl FnOnce()) -> (usize, usize) {
@@ -296,12 +298,4 @@ fn cached_planar_overwrites_do_not_allocate_on_the_caller_thread() {
     assert!(std::ptr::eq(full.provider(), provider.as_ref()));
     assert!(std::ptr::eq(explicit.provider(), provider.as_ref()));
     assert!(std::ptr::eq(repartitioned.provider(), provider.as_ref()));
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

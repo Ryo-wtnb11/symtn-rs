@@ -9,6 +9,8 @@
 //! caches allocate on first use, and those allocations belong to the cache, not
 //! to the operation under test.
 
+use crate::common::fill as pseudo_random;
+
 include!("common/predicate_chains.rs");
 include!("common/predicate_chain_coefficients.rs");
 
@@ -57,11 +59,6 @@ fn leg_with(degeneracy: usize) -> GradedSpace<ZNFusionRule> {
         [(ZNIrrep::new(0, 2).unwrap(), degeneracy)],
     )
     .unwrap()
-}
-
-fn pseudo_random(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
 }
 
 fn source(seed: u64) -> TensorMap<ZNFusionRule, f64> {

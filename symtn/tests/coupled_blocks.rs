@@ -30,6 +30,8 @@ use symtn::typed::{
     GradedSpace, MultiplicityIndex, Runtime, SectorSpectrum, TensorMap, TensorScalar,
 };
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_legs, u1_legs};
 
 trait Val: TensorScalar + Copy + PartialEq + Debug {
@@ -891,12 +893,4 @@ mod cuda {
         device_case(cuda, "SU(3) c64", &t);
         device_case(cuda, "SU(3) c64 adjoint", &t.adjoint(engine).unwrap());
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

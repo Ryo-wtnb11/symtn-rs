@@ -14,7 +14,10 @@ use std::sync::Arc;
 use symtn::typed::Dest;
 use symtn::typed::Engine;
 
-use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use crate::common::structure_cache_info as info;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
+use symtn::cache::StructureCacheKind;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
@@ -25,13 +28,6 @@ type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 const CALLS: u64 = 5;
 const PAIRS: &[(usize, usize)] = &[(0, 2)];
-
-fn info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
 
 /// Lookups per kind over a window: `(hits, misses)` of the sector,
 /// degeneracy and completed caches, and the composed-coefficient lookups.
@@ -306,12 +302,4 @@ fn a_warm_trace_equals_the_uncached_and_cold_traces() {
         check_values!(engine, "SU(3) f64", su3_leg, 3, f64);
         check_values!(engine, "SU(3) c64", su3_leg, 3, Complex64);
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

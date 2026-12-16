@@ -5,12 +5,8 @@
 use crate::su2::{su2_irrep, su2_rule};
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
-fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
+use crate::common::bits;
+use crate::common::structure_cache_info;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
@@ -40,10 +36,6 @@ fn assert_warm_hits(label: &str, mut call: impl FnMut() -> Vec<u64>) {
             "{label}: warm eviction"
         );
     }
-}
-
-fn bits(data: &[f64]) -> Vec<u64> {
-    data.iter().map(|value| value.to_bits()).collect()
 }
 
 macro_rules! warm_ops {

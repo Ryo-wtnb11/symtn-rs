@@ -60,6 +60,8 @@ use symtn::typed::{
 use crate::counting_alloc;
 use crate::fixtures;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use fixtures::host_runtime;
 
 const EVEN: SectorId = SectorId::new(0);
@@ -3458,12 +3460,4 @@ fn checked_trace_pairs_into_reports_the_same_error_cold_and_warm() {
         drop(black_box(source.trace_pairs(engine, &[(1, 3)]).unwrap()));
     }
     assert_eq!(seen[0], seen[1]);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

@@ -16,6 +16,8 @@ use crate::stacked_fixtures as fixtures;
 
 use crate::fixtures as shared_fixtures;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use shared_fixtures::host_runtime;
 
 macro_rules! restrict_members {
@@ -260,12 +262,4 @@ fn restrict_leg_of_a_blockless_structure_is_empty() {
         .dense_data()
         .unwrap()
         .is_empty());
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

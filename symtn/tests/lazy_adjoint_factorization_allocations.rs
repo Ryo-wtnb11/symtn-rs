@@ -13,6 +13,8 @@ use std::sync::Arc;
 use num_complex::Complex64;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 
 /// Warm `f` once, then return its allocations.
@@ -228,12 +230,4 @@ fn checked_lazy_adjoint_factorizations_add_no_payload_allocation() {
         .unwrap()
     };
     assert_excess_is_metadata!(engine, "checked SU(3)", runtime, leg);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

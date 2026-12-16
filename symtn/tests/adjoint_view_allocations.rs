@@ -9,6 +9,8 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, TensorMap};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 
 fn measure(f: impl FnOnce()) -> (u64, u64) {
@@ -526,12 +528,4 @@ fn warm_checked_generic_adjoint_does_not_scale_with_fusion_trees() {
         costs.push(calls);
     }
     counting_alloc::assert_same_calls("fusion trees small -> wide", costs[0], costs[1]);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

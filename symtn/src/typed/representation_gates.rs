@@ -719,7 +719,7 @@ fn a_written_payload_leaves_the_shared_one_untouched() {
 }
 
 #[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn_core::LieIrrep {
+pub(super) fn su_irrep(labels: &[i64]) -> symtn_core::LieIrrep {
     fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
         .unwrap()
         .irrep(labels)

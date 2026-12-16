@@ -1,5 +1,6 @@
 #![cfg(feature = "cgc-gen")]
 
+use crate::common::su_irrep;
 use std::sync::Arc;
 use symtn::sector::{
     CheckedGenericAdmissionMode, LieGroupFusionRule, ProductFusionRule, ProductSector,
@@ -84,11 +85,4 @@ fn product_braid_moves_unequal_degeneracies_and_multiplicity_vertices() {
             assert!((actual - expected).abs() < 1e-10);
         }
     }
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

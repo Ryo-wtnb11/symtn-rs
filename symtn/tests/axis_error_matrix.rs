@@ -15,6 +15,8 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::typed::Dest;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use symtn::typed::{
     Complex64, ContractSpec, Error, GradedSpace, OperationError, Runtime, TensorMap,
 };
@@ -338,12 +340,4 @@ fn checked_generic_axis_errors_are_the_multiplicity_free_facade_errors() {
     let t =
         TensorMap::<_, Complex64>::rand_with_seed(engine, &rt, [&v, &vd], [&v, &vd], 3).unwrap();
     eager_matrix!(engine, t, facade);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

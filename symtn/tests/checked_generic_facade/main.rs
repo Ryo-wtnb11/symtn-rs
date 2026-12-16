@@ -9,16 +9,16 @@ use symtn::typed::Side;
 #[cfg(feature = "cgc-gen")]
 use symtn::typed::{Lq, Qr};
 
+use crate::common::completed_transformers;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use symtn::expert::DenseBackend;
 
-fn structure_cache_info(
-    kind: symtn::cache::StructureCacheKind,
-) -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
+use crate::common::structure_cache_info;
+#[cfg(feature = "cgc-gen")]
+use crate::fixtures::codomain_axes;
+#[cfg(feature = "cgc-gen")]
+use crate::fixtures::domain_axes;
 use symtn::sector::SectorId;
 use symtn::sector::{
     BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
@@ -80,18 +80,6 @@ fn run_isolated_or_return(isolated_env: &str, test_path: &str) -> bool {
         output.status
     );
     true
-}
-
-/// The receiver's own split as leg roles: `rows = 0..nout`.
-#[cfg(feature = "cgc-gen")]
-fn codomain_axes<R, D, S>(t: &symtn::typed::TensorMap<R, D, S>) -> Vec<usize> {
-    (0..t.codomain_rank()).collect()
-}
-
-/// The receiver's own split as leg roles: `cols = nout..rank`.
-#[cfg(feature = "cgc-gen")]
-fn domain_axes<R, D, S>(t: &symtn::typed::TensorMap<R, D, S>) -> Vec<usize> {
-    (t.codomain_rank()..t.rank()).collect()
 }
 
 /// `terms` of the tolerance rule for a product of endomorphisms: an
@@ -174,20 +162,3 @@ mod reductions;
 mod svd;
 mod transforms;
 mod transforms_into;
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-#[cfg_attr(not(feature = "cgc-gen"), allow(dead_code))]
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
-}

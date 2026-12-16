@@ -55,6 +55,8 @@ use symtn::typed::{
     PayloadRepresentation, Qr, Runtime, SectorSpectrum, Svd, TensorMap,
 };
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_leg_2_3_1, u1_leg_2_3_1};
 
 const POWERS: [f64; 5] = [0.5, 1.0, 2.0, 3.0, f64::INFINITY];
@@ -2889,12 +2891,4 @@ mod admission_modes {
             numerics::assert_close(&format!("su2 modes norm({p})"), *mf, checked, TERMS);
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

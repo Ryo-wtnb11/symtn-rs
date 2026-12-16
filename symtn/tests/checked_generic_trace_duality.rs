@@ -8,6 +8,7 @@ use crate::report;
 
 use std::sync::Arc;
 
+use crate::common::su_irrep;
 use report::cause;
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 use symtn::typed::{GradedSpace, OperationError, Runtime, TensorMap};
@@ -57,11 +58,4 @@ fn checked_generic_trace_rejects_legs_that_are_not_mutually_dual() {
     // Control: the dual pair is traced.
     let square = TensorMap::<_, f64>::rand_with_seed(engine, &rt, [&v], [&v], 3).unwrap();
     assert!(square.trace_pairs(engine, &[(0, 1)]).is_ok());
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

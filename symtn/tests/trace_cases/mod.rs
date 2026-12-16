@@ -25,6 +25,7 @@ use crate::su2::Su2Rule;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
+use crate::common::column_major_strides;
 use crate::contract_cases::{fermion_su2, fermion_u1, fill, su2, u1, u1_su2, Payload};
 
 /// One trace: the operand, its pairs, and the independent oracle that
@@ -390,16 +391,6 @@ pub fn adjoint_pairs<R, D, S>(
     let (nout, nin) = (tensor.codomain_rank(), tensor.domain_rank());
     let axis = |axis: usize| if axis < nout { nin + axis } else { axis - nout };
     pairs.iter().map(|&(a, b)| (axis(a), axis(b))).collect()
-}
-
-fn column_major_strides(shape: &[usize]) -> Vec<usize> {
-    let mut strides = Vec::with_capacity(shape.len());
-    let mut running = 1;
-    for &dim in shape {
-        strides.push(running);
-        running *= dim;
-    }
-    strides
 }
 
 /// Physical-basis partial trace: `out[o] = sum_k T[o with every pair at its

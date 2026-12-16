@@ -14,6 +14,9 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::common::completed_transformers;
+use crate::fixtures::counted_with;
+
 /// TensorKit's argument-free `transpose(t)`: the full planar rotation, which
 /// carries every codomain leg across the boundary and every domain leg back.
 macro_rules! full_rotation {
@@ -40,7 +43,7 @@ use std::sync::Arc;
 use symtn::typed::Dest;
 use symtn::typed::Direction;
 
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::CudaTransferStats;
 use symtn::sector::U1FusionRule;
 use symtn::typed::{Error, PayloadRepresentation};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
@@ -66,31 +69,6 @@ fn fixture(
     .unwrap()
 }
 
-/// Counter deltas across one closure.
-fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
-    (
-        value,
-        CudaTransferStats {
-            h2d_calls: after.h2d_calls - before.h2d_calls,
-            h2d_bytes: after.h2d_bytes - before.h2d_bytes,
-            d2h_calls: after.d2h_calls - before.d2h_calls,
-            d2h_bytes: after.d2h_bytes - before.d2h_bytes,
-            device_allocs: after.device_allocs - before.device_allocs,
-            gemm_calls: after.gemm_calls - before.gemm_calls,
-            solver_calls: after.solver_calls - before.solver_calls,
-            copy_calls: after.copy_calls - before.copy_calls,
-            elementwise_calls: after.elementwise_calls - before.elementwise_calls,
-            gauge_ops: after.gauge_ops - before.gauge_ops,
-            move_launches: after.move_launches - before.move_launches,
-            grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
-            small_factor_launches: after.small_factor_launches - before.small_factor_launches,
-        },
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Device contracts
 // ---------------------------------------------------------------------------
@@ -105,7 +83,7 @@ fn device_transform_short_circuits_do_no_device_work() {
     let device = fixture(engine, &runtime).place(cuda).unwrap();
     let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
 
-    let (results, counters) = delta(|| {
+    let (results, counters) = counted_with(|| {
         [
             // Identity axis lists, the same split, and a rank-0 transpose all
             // return a clone of the receiver.
@@ -142,7 +120,7 @@ fn device_transform_short_circuits_do_no_device_work() {
     let rank_zero = endomorphism.trace_pairs(engine, &[(0, 1)]).unwrap();
     assert_eq!(rank_zero.rank(), 0);
     let device_zero = rank_zero.place(cuda).unwrap();
-    let (transposed, counters) = delta(|| full_transpose!(cuda, device_zero).unwrap());
+    let (transposed, counters) = counted_with(|| full_transpose!(cuda, device_zero).unwrap());
     assert_eq!(counters, CudaTransferStats::default(), "{counters:?}");
     assert_eq!(
         transposed
@@ -190,7 +168,7 @@ fn device_transform_rejections_happen_before_any_device_work() {
         }};
     }
 
-    let (errors, counters) = delta(|| {
+    let (errors, counters) = counted_with(|| {
         [
             // The braid levels-length check precedes the identity detection,
             // exactly as on Host: identity axes with a short levels list is an
@@ -338,7 +316,7 @@ fn device_into_rejections_happen_before_any_device_work() {
             // Bitwise: the poisoned destinations are NaN, which is not equal
             // to itself.
             let before = payload_bits(&$witness);
-            let (error, counters) = delta(|| $device_call.unwrap_err());
+            let (error, counters) = counted_with(|| $device_call.unwrap_err());
             assert_eq!(error, expected, "{}", $what);
             assert_eq!(
                 counters,
@@ -623,7 +601,7 @@ fn device_twist_short_circuits_do_no_device_work() {
     let fermionic = fermionic_host.place(cuda).unwrap();
     let expected = fixture(engine, &runtime).dense_data().unwrap().to_vec();
 
-    let (results, counters) = delta(|| {
+    let (results, counters) = counted_with(|| {
         [
             // An empty leg list, and a bosonic provider whose every twist is
             // one, both return a clone of the receiver.
@@ -654,7 +632,7 @@ fn device_twist_short_circuits_do_no_device_work() {
     // so it publishes a fresh unscaled copy. The device does exactly the same
     // work rather than inventing a cheaper answer.
     let _ = fermionic.twist(cuda, &[0, 3], Direction::Forward).unwrap();
-    let (all_legs, counters) = delta(|| {
+    let (all_legs, counters) = counted_with(|| {
         fermionic
             .twist(cuda, &[0, 1, 2, 3], Direction::Forward)
             .unwrap()
@@ -687,7 +665,7 @@ fn device_twist_rejections_happen_before_any_device_work() {
     // confused with a cold-path upload.
     let _ = device.twist(cuda, &[0, 3], Direction::Forward).unwrap();
 
-    let (errors, counters) = delta(|| {
+    let (errors, counters) = counted_with(|| {
         [
             // The range check precedes the empty-list short circuit and every
             // categorical step, exactly as on Host.
@@ -723,12 +701,4 @@ fn device_twist_rejections_happen_before_any_device_work() {
         CudaTransferStats::default(),
         "a rejected twist must submit nothing: {counters:?}"
     );
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
 }

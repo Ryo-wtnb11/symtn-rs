@@ -7,27 +7,12 @@
 
 use num_complex::Complex64;
 
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::cuda_transfer_stats;
 use symtn::typed::{Error, Runtime};
 use symtn::typed::{GradedSpace, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
-
-/// Submissions and transfers since `before`, as
-/// `(h2d, d2h, copy, gemm, solver)` calls.
-fn delta(before: CudaTransferStats) -> (u64, u64, u64, u64, u64) {
-    let now = cuda_transfer_stats();
-    (
-        now.h2d_calls - before.h2d_calls,
-        now.d2h_calls - before.d2h_calls,
-        now.copy_calls - before.copy_calls,
-        now.gemm_calls - before.gemm_calls,
-        now.solver_calls - before.solver_calls,
-    )
-}
-
-/// One index upload and one gather, nothing else.
-const ONE_GATHER: (u64, u64, u64, u64, u64) = (1, 0, 1, 0, 0);
+use crate::stacked_fixtures::gather_counts;
 
 /// Reordering, a subset (B' < B), the identity (B' = B) and duplicates
 /// (B' > B), over the first three members.
@@ -54,7 +39,7 @@ macro_rules! device_select {
                 let label = format!("{} {} B={count} {:?}", $label, stringify!($d), selection);
                 let before = cuda_transfer_stats();
                 let selected = device.select($cuda, selection).unwrap();
-                assert_eq!(delta(before), ONE_GATHER, "{label}: select submissions");
+                assert_eq!(gather_counts(before), ONE_GATHER, "{label}: select submissions");
                 assert_eq!(selected.len(), selection.len(), "{label}");
                 assert!(*selected.signature() == *device.signature(), "{label}: signature");
 
@@ -62,7 +47,7 @@ macro_rules! device_select {
                 let reversed: Vec<usize> = (0..selection.len()).rev().collect();
                 let before = cuda_transfer_stats();
                 let again = selected.select($cuda, &reversed).unwrap();
-                assert_eq!(delta(before), ONE_GATHER, "{label}: nested select submissions");
+                assert_eq!(gather_counts(before), ONE_GATHER, "{label}: nested select submissions");
 
                 let (selected, again) = (selected.place(&mut symtn::typed::CpuEngine::serial()).unwrap(), again.place(&mut symtn::typed::CpuEngine::serial()).unwrap());
                 for (j, &i) in selection.iter().enumerate() {
@@ -85,7 +70,7 @@ macro_rules! device_select {
                 Some(Error::BatchMemberOutOfRange { member: count, len: count })
             );
             assert!(matches!(device.select($cuda, &[]), Err(Error::InvalidArgument(_))));
-            assert_eq!(delta(before), (0, 0, 0, 0, 0), "rejected selections submit nothing");
+            assert_eq!(gather_counts(before), (0, 0, 0, 0, 0), "rejected selections submit nothing");
         }
     }};
 }
@@ -111,7 +96,7 @@ fn device_select_is_bit_exact_with_one_gather_per_call() {
     let before = cuda_transfer_stats();
     let selected = device.select(cuda, &[1, 0, 1]).unwrap();
     assert_eq!(
-        delta(before).2,
+        gather_counts(before).2,
         0,
         "a blockless structure launches no gather"
     );

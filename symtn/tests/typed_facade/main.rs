@@ -6,7 +6,10 @@
 //! doubles as proof that a downstream application can drive the typed facade
 //! with its own category.
 
+use crate::common::completed_transformers;
+use crate::common::structure_cache_info;
 use crate::common::ErrorKind as _;
+use crate::fixtures::host_runtime as runtime;
 use crate::numerics;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
@@ -29,14 +32,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use symtn::typed::HermitianTol;
 use symtn::typed::{ContractSpec, Direction, Duality, Side};
 
-use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use symtn::cache::StructureCacheKind;
 
-fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
 use fusion_symbols::category::{BraidingStyle, FusionCategory, FusionStyle};
 use fusion_symbols::lie::{GroupId, LieError, LieGroup, LieIrrep};
 use symtn::sector::{CU1FusionRule, CU1Irrep, HalfInt, SectorId};
@@ -523,10 +520,6 @@ fn su2_leg(provider: &Arc<ExternalSu2Rule>, is_dual: bool) -> GradedSpace<Extern
     GradedSpace::try_new(Arc::clone(provider), [(su2_irrep(1), 2)])
         .and_then(|space| if is_dual { space.dual() } else { Ok(space) })
         .expect("SU(2) leg is well formed")
-}
-
-fn runtime() -> Runtime {
-    Runtime::new()
 }
 
 // ---------------------------------------------------------------------------
@@ -1556,11 +1549,3 @@ mod scalar;
 mod space;
 mod transform;
 mod twist_flip;
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
-}

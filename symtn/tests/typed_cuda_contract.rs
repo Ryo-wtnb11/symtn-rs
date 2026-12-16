@@ -22,6 +22,7 @@ use crate::numerics;
 use crate::report;
 use report::Report;
 
+use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
 use contract_cases::{
     blas_contract_oracle, candidate_core_probes, copy_c_probes, fermion_su2, fermion_u1,
@@ -30,36 +31,12 @@ use contract_cases::{
     u1_reordered, Case, FermionU1, TwistRole,
 };
 use num_complex::{Complex32, Complex64};
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::CudaTransferStats;
 use symtn::typed::Direction;
 use symtn::typed::{ContractSpec, Runtime, TensorMap};
 
 // Host allocations are counted on the measuring thread only; device runtime
 // threads never allocate for the warm host-allocation contract.
-
-fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
-    (
-        value,
-        CudaTransferStats {
-            h2d_calls: after.h2d_calls - before.h2d_calls,
-            h2d_bytes: after.h2d_bytes - before.h2d_bytes,
-            d2h_calls: after.d2h_calls - before.d2h_calls,
-            d2h_bytes: after.d2h_bytes - before.d2h_bytes,
-            device_allocs: after.device_allocs - before.device_allocs,
-            gemm_calls: after.gemm_calls - before.gemm_calls,
-            solver_calls: after.solver_calls - before.solver_calls,
-            copy_calls: after.copy_calls - before.copy_calls,
-            elementwise_calls: after.elementwise_calls - before.elementwise_calls,
-            gauge_ops: after.gauge_ops - before.gauge_ops,
-            move_launches: after.move_launches - before.move_launches,
-            grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
-            small_factor_launches: after.small_factor_launches - before.small_factor_launches,
-        },
-    )
-}
 
 /// Device == Host and device == `blas_contract!` for one fixture.
 fn check<R, D>(
@@ -368,7 +345,7 @@ fn rejections_happen_before_any_device_work_and_match_the_host() {
     let _ = lhs.contract(cuda, &rhs, &case.spec()).unwrap();
     // Malformed: an axis out of range, a repeated axis, an output order that
     // is not a permutation, and a pairing of two equal (not dual) legs.
-    let (errors, counters) = delta(|| {
+    let (errors, counters) = counted_with(|| {
         let mut errors = Vec::new();
         for spec in malformed_rank_five_specs() {
             let expected = host_lhs
@@ -654,7 +631,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
             )
             .unwrap_err()
             .report();
-        let (actual, counters) = delta(|| {
+        let (actual, counters) = counted_with(|| {
             lhs.contract_into(cuda, &rhs, &spec, Dest::overwrite(&mut destination))
                 .unwrap_err()
                 .report()
@@ -676,7 +653,7 @@ fn overwrite_rejections_match_the_host_in_order_and_leave_the_destination_untouc
     let mut destination = poison(engine).place(cuda).unwrap();
     let stranger = u1_rank_five::<f64>(engine, &other).rhs.place(cuda).unwrap();
     let shared = destination.clone();
-    let (errors, counters) = delta(|| {
+    let (errors, counters) = counted_with(|| {
         let spec = case.spec();
         let mut errors = vec![
             lhs.contract_into(cuda, &stranger, &spec, Dest::overwrite(&mut destination))

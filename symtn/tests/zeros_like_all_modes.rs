@@ -28,6 +28,8 @@ use crate::fixtures;
 
 use fixtures::host_runtime;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_leg_2_3_1, u1_leg_2_3_1};
 
 /// Source entries cycle through these, so the zeros cannot be a scaled copy.
@@ -250,12 +252,4 @@ mod checked {
         zeros_rows!(engine, su3_leg(), f64, REAL);
         zeros_rows!(engine, su3_leg(), Complex64, COMPLEX);
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

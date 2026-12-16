@@ -4,12 +4,7 @@
 
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
 
-fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
+use crate::common::structure_cache_info;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 

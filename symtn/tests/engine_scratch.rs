@@ -18,6 +18,8 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap};
 use tenferro_runtime::ExecutionEngine;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 
 /// Allocations of exactly each of `sizes` bytes, summed over the sizes; `f`
@@ -802,12 +804,4 @@ fn stale_engine_scratch_never_reaches_the_output() {
             crate::numerics::assert_slices_close(&format!("{what}: into"), &dense(&dst), &want, 16);
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

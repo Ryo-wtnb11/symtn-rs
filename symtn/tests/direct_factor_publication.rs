@@ -21,6 +21,8 @@ use fixtures::{codomain_axes, domain_axes};
 #[cfg(feature = "cgc-gen")]
 use crate::counting_alloc;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_leg_2_2_1, u1_leg_2_3_2};
 
 #[cfg(feature = "cgc-gen")]
@@ -405,12 +407,4 @@ mod checked_generic {
             }
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

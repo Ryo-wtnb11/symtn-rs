@@ -18,37 +18,14 @@ use crate::report;
 use crate::trace_cases;
 use report::Report;
 
+use crate::fixtures::counted_with;
 use common::{DevicePayload, DeviceRule};
 use num_complex::{Complex32, Complex64};
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::CudaTransferStats;
 use symtn::typed::{Runtime, TensorMap};
 use trace_cases::{
     fermion_su2_cases, fermion_u1_cases, su2_cases, u1_cases, u1_su2_cases, TraceCase,
 };
-
-fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
-    let before = cuda_transfer_stats();
-    let value = body();
-    let after = cuda_transfer_stats();
-    (
-        value,
-        CudaTransferStats {
-            h2d_calls: after.h2d_calls - before.h2d_calls,
-            h2d_bytes: after.h2d_bytes - before.h2d_bytes,
-            d2h_calls: after.d2h_calls - before.d2h_calls,
-            d2h_bytes: after.d2h_bytes - before.d2h_bytes,
-            device_allocs: after.device_allocs - before.device_allocs,
-            gemm_calls: after.gemm_calls - before.gemm_calls,
-            solver_calls: after.solver_calls - before.solver_calls,
-            copy_calls: after.copy_calls - before.copy_calls,
-            elementwise_calls: after.elementwise_calls - before.elementwise_calls,
-            gauge_ops: after.gauge_ops - before.gauge_ops,
-            move_launches: after.move_launches - before.move_launches,
-            grouped_gemm_launches: after.grouped_gemm_launches - before.grouped_gemm_launches,
-            small_factor_launches: after.small_factor_launches - before.small_factor_launches,
-        },
-    )
-}
 
 /// Device `trace_pairs` of `case`, downloaded. A lazy-adjoint fixture is
 /// rebuilt as a device lazy adjoint of the device parent, so the device path
@@ -131,7 +108,7 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
     let _ = source.trace_pairs(cuda, &case.pairs).unwrap();
     // Out of range, repeated, and a pair of two equal (not dual) codomain legs.
     let malformed: [&[(usize, usize)]; 4] = [&[(0, 5)], &[(0, 3), (3, 4)], &[(0, 0)], &[(0, 2)]];
-    let (errors, counters) = delta(|| {
+    let (errors, counters) = counted_with(|| {
         malformed
             .iter()
             .map(|pairs| {
@@ -149,7 +126,7 @@ fn rejections_match_the_host_in_order_and_do_no_device_work() {
         "a rejected trace must submit nothing: {counters:?}"
     );
     // An empty pair list is the identity, with no device work either.
-    let (clone, counters) = delta(|| source.trace_pairs(cuda, &[]).unwrap());
+    let (clone, counters) = counted_with(|| source.trace_pairs(cuda, &[]).unwrap());
     assert_eq!(counters, CudaTransferStats::default());
     assert_eq!(
         clone

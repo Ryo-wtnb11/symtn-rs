@@ -447,3 +447,156 @@ pub fn routed_cuda_engine(
     symtn_operations::set_cuda_grouped_gemm_costs(&mut engine, gemm);
     engine
 }
+
+/// The SU(N) irrep of Dynkin labels `labels`, N = `labels.len() + 1`.
+pub fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
+    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
+        .unwrap()
+        .irrep(labels)
+        .unwrap()
+}
+
+/// The first Dynkin label of an SU(N) sector: twice the spin for SU(2).
+pub fn sun_spin(sector: &symtn::sector::LieIrrep) -> usize {
+    sector.dynkin().next().unwrap() as usize
+}
+
+/// The process-global completed-transformer cache (`symtn::cache`).
+pub fn completed_transformers() -> symtn::cache::StructureCacheInfo {
+    symtn::cache::stats()
+        .into_iter()
+        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
+        .expect("every structure cache kind reports")
+}
+
+/// The process-global structure cache of `kind` (`symtn::cache`).
+pub fn structure_cache_info(
+    kind: symtn::cache::StructureCacheKind,
+) -> symtn::cache::StructureCacheInfo {
+    symtn::cache::stats()
+        .into_iter()
+        .find(|info| info.kind() == kind)
+        .unwrap()
+}
+
+/// A tree's labels as `spin` maps them, written out, so trees of two
+/// providers compare as text.
+pub fn twice<S>(trees: &BlockFusionTrees<S>, spin: impl Fn(&S) -> usize) -> String {
+    let map = |labels: &[S]| labels.iter().map(&spin).collect::<Vec<_>>();
+    format!(
+        "{:?}",
+        (
+            map(trees.codomain_uncoupled()),
+            map(trees.codomain_innerlines()),
+            map(trees.domain_uncoupled()),
+            map(trees.domain_innerlines()),
+            spin(trees.coupled()),
+        )
+    )
+}
+
+/// A value fixed by the block key and local index only, so both SU(2)
+/// providers fill the same reduced entries.
+pub fn value(key: &str, index: &[usize]) -> f64 {
+    let hash = format!("{key}{index:?}")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    ((hash % 2001) as f64 - 1000.0) / 257.0
+}
+
+/// The real fill of a rank-2 block, in 0-based degeneracy coordinates.
+pub fn real_fill(indices: &[usize]) -> f64 {
+    1.0 + 0.5 * indices[0] as f64 - 0.25 * indices[1] as f64
+}
+
+/// [`real_fill`] with an imaginary part.
+pub fn complex_fill(indices: &[usize]) -> num_complex::Complex64 {
+    num_complex::Complex64::new(
+        real_fill(indices),
+        0.5 + 0.125 * indices[0] as f64 + 0.375 * indices[1] as f64,
+    )
+}
+
+/// Fills for `TensorMap::from_subblock_fn` that depend on the index only.
+pub mod subblock_fill {
+    use num_complex::Complex64;
+
+    pub fn real_fill(
+        _trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
+        idx: &[usize],
+    ) -> f64 {
+        let mut value = 0.37;
+        for (axis, &index) in idx.iter().enumerate() {
+            value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
+        }
+        value
+    }
+
+    pub fn complex_fill(
+        trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
+        idx: &[usize],
+    ) -> Complex64 {
+        let re = real_fill(trees, idx);
+        Complex64::new(re, -0.5 * re + 0.25)
+    }
+}
+
+/// A deterministic but structureless fill, so a spectrum carries no pattern
+/// a magnitude-driven policy could accidentally reproduce.
+pub fn fill(state: &mut u64) -> f64 {
+    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
+}
+
+/// The bit patterns of `data`.
+pub fn bits(data: &[f64]) -> Vec<u64> {
+    data.iter().map(|value| value.to_bits()).collect()
+}
+
+pub fn one() -> num_complex::Complex64 {
+    num_complex::Complex64::new(1.0, 0.0)
+}
+
+/// `count` consecutive integers centred on zero.
+pub fn centered(count: i32) -> impl Iterator<Item = i32> {
+    (0..count).map(move |i| i - (count - 1) / 2)
+}
+
+/// Column-major strides of a dense `shape`.
+pub fn column_major_strides(shape: &[usize]) -> Vec<usize> {
+    let mut strides = Vec::with_capacity(shape.len());
+    let mut running = 1;
+    for &dim in shape {
+        strides.push(running);
+        running *= dim;
+    }
+    strides
+}
+
+/// The fermion-parity leg `even^2 + odd`, or its dual.
+pub fn fz2_leg(dual: bool) -> symtn::typed::GradedSpace<symtn::sector::FermionParityFusionRule> {
+    let space = symtn::typed::GradedSpace::try_new(
+        std::sync::Arc::new(symtn::sector::FermionParityFusionRule::new()),
+        [
+            (symtn::sector::FermionParityIrrep::EVEN, 2),
+            (symtn::sector::FermionParityIrrep::ODD, 1),
+        ],
+    )
+    .unwrap();
+    if dual {
+        space.dual().unwrap()
+    } else {
+        space
+    }
+}
+
+/// `lhs[1]` with `rhs[0]`: the composition `x ∘ y` of two maps, as a planar
+/// contraction.
+pub const COMPOSE: symtn::typed::ContractSpec<'static> = symtn::typed::ContractSpec {
+    lhs: &[1],
+    rhs: &[0],
+    codomain: &[0],
+    domain: &[1],
+};

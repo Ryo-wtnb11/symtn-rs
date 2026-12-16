@@ -17,6 +17,8 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{ContractSpec, Direction, Side};
 use symtn::typed::{LegSelection, SectorSpectrum, TensorMap};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use single_precision_oracle::{
     assert_payloads_agree, assert_scalars_agree, draw_parts, fermion_su2_leg, one as wide_of_one,
     runtime, u1_leg, Parts,
@@ -476,12 +478,4 @@ mod checked_generic {
 
     checked_generic_suite!(f32_payload, f32, f64);
     checked_generic_suite!(complex32_payload, Complex32, Complex64);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

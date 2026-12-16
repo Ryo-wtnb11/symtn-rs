@@ -16,6 +16,8 @@ use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::fixtures;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use fixtures::host_runtime;
 
 const TOL: f64 = 1e-12;
@@ -201,12 +203,4 @@ fn su3_null_spaces_annihilate_and_are_orthonormal_with_outer_multiplicity() {
         Complex64::new(1.0, 0.0),
         expected
     );
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

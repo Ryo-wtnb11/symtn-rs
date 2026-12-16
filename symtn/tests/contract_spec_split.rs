@@ -20,6 +20,8 @@ use contract_cases::{fermion_u1, fill, su2, u1_non_self_dual, Payload};
 use num_complex::Complex64;
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::tables::*;
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
@@ -367,12 +369,4 @@ fn checked_generic_split_matches_contract_then_permute() {
             }
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

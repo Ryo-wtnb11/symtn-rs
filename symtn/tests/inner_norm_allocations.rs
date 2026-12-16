@@ -5,6 +5,9 @@ use std::sync::Arc;
 use symtn::typed::Engine;
 
 #[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
+use crate::counting_alloc::measure_calls;
+#[cfg(feature = "cgc-gen")]
 use symtn::sector::{CheckedGenericRigidSymbols, TypedSectorAdmission};
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
@@ -17,11 +20,6 @@ type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type Fz2U1Su2Rule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
 use crate::counting_alloc;
-
-fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-    let (value, allocs) = counting_alloc::measure(operation);
-    (value, allocs.calls as usize)
-}
 
 fn non_abelian_space() -> GradedSpace<Fz2U1Su2Rule> {
     let rule = Arc::new(
@@ -69,13 +67,13 @@ fn warmed_non_abelian_inner_and_norm_do_not_allocate() {
     let rhs: TensorMap<Fz2U1Su2Rule, Complex64> =
         TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 282_402).unwrap();
 
-    let (cold, cold_allocations) = measured(|| lhs.inner(engine, &rhs).unwrap());
+    let (cold, cold_allocations) = measure_calls(|| lhs.inner(engine, &rhs).unwrap());
     eprintln!("cold coupled-region initialization: {cold_allocations} allocations");
     black_box(cold);
     black_box(lhs.norm(engine, 2.0).unwrap());
 
-    let (inner, inner_allocations) = measured(|| lhs.inner(engine, &rhs).unwrap());
-    let (norm, norm_allocations) = measured(|| lhs.norm(engine, 2.0).unwrap());
+    let (inner, inner_allocations) = measure_calls(|| lhs.inner(engine, &rhs).unwrap());
+    let (norm, norm_allocations) = measure_calls(|| lhs.norm(engine, 2.0).unwrap());
     black_box((inner, norm));
 
     assert_eq!(inner_allocations, 0);
@@ -85,10 +83,10 @@ fn warmed_non_abelian_inner_and_norm_do_not_allocate() {
     for scale in [1e200, 1e-200] {
         let extreme = lhs.scale(engine, Complex64::new(scale, 0.0)).unwrap();
         black_box(extreme.norm(engine, 2.0).unwrap());
-        let (value, allocations) = measured(|| extreme.norm(engine, 2.0).unwrap());
+        let (value, allocations) = measure_calls(|| extreme.norm(engine, 2.0).unwrap());
         assert!(value.is_finite() && value > 0.0, "{scale:e}: {value:e}");
         assert_eq!(allocations, 0, "rescaled norm at {scale:e}");
-        let (value, allocations) = measured(|| extreme.norm(engine, 3.0).unwrap());
+        let (value, allocations) = measure_calls(|| extreme.norm(engine, 3.0).unwrap());
         assert!(value.is_finite() && value > 0.0, "{scale:e}: {value:e}");
         assert_eq!(allocations, 0, "rescaled norm(3) at {scale:e}");
     }
@@ -113,8 +111,8 @@ fn warmed_non_abelian_trace_does_not_allocate() {
     black_box(owned.tr(engine).unwrap());
     black_box(lazy.tr(engine).unwrap());
     for (row, (value, allocations)) in [
-        ("owned trace", measured(|| owned.tr(engine).unwrap())),
-        ("lazy trace", measured(|| lazy.tr(engine).unwrap())),
+        ("owned trace", measure_calls(|| owned.tr(engine).unwrap())),
+        ("lazy trace", measure_calls(|| lazy.tr(engine).unwrap())),
     ] {
         black_box(value);
         assert_eq!(allocations, 0, "{row}");
@@ -144,9 +142,9 @@ fn warmed_lazy_adjoint_inner_does_not_allocate_in_mixed_or_double_orientation() 
     let lhs_double = lhs_parent.adjoint(engine).unwrap();
     let rhs_double = rhs_parent.adjoint(engine).unwrap();
     for (value, allocations) in [
-        measured(|| lhs_mixed_left.inner(engine, &owned).unwrap()),
-        measured(|| owned.inner(engine, &lhs_mixed_right).unwrap()),
-        measured(|| lhs_double.inner(engine, &rhs_double).unwrap()),
+        measure_calls(|| lhs_mixed_left.inner(engine, &owned).unwrap()),
+        measure_calls(|| owned.inner(engine, &lhs_mixed_right).unwrap()),
+        measure_calls(|| lhs_double.inner(engine, &rhs_double).unwrap()),
     ] {
         black_box(value);
         // Zero allocations also rules out an operation-local materialization.
@@ -187,10 +185,10 @@ fn warmed_compact_dense_inner_does_not_allocate() {
     let lazy = dense.adjoint(engine).unwrap();
 
     for (value, allocations) in [
-        measured(|| compact.inner(engine, &dense).unwrap()),
-        measured(|| dense.inner(engine, &compact).unwrap()),
-        measured(|| compact.inner(engine, &lazy).unwrap()),
-        measured(|| lazy.inner(engine, &compact).unwrap()),
+        measure_calls(|| compact.inner(engine, &dense).unwrap()),
+        measure_calls(|| dense.inner(engine, &compact).unwrap()),
+        measure_calls(|| compact.inner(engine, &lazy).unwrap()),
+        measure_calls(|| lazy.inner(engine, &compact).unwrap()),
     ] {
         black_box(value);
         assert_eq!(allocations, 0);
@@ -263,7 +261,7 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
     let lazy_lhs = lhs.adjoint(engine).unwrap();
     let lazy_rhs = rhs.adjoint(engine).unwrap();
 
-    let (cold, cold_allocations) = measured(|| lhs.inner(engine, &rhs).unwrap());
+    let (cold, cold_allocations) = measure_calls(|| lhs.inner(engine, &rhs).unwrap());
     eprintln!("cold checked coupled-region initialization: {cold_allocations} allocations");
     black_box(cold);
     black_box(lhs.norm(engine, 2.0).unwrap());
@@ -274,29 +272,32 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
     black_box(lazy_lhs.tr(engine).unwrap());
 
     for (row, (value, allocations)) in [
-        ("owned inner", measured(|| lhs.inner(engine, &rhs).unwrap())),
+        (
+            "owned inner",
+            measure_calls(|| lhs.inner(engine, &rhs).unwrap()),
+        ),
         (
             "owned norm",
-            measured(|| Complex64::from(lhs.norm(engine, 2.0).unwrap())),
+            measure_calls(|| Complex64::from(lhs.norm(engine, 2.0).unwrap())),
         ),
         (
             "lazy-lazy inner",
-            measured(|| lazy_lhs.inner(engine, &lazy_rhs).unwrap()),
+            measure_calls(|| lazy_lhs.inner(engine, &lazy_rhs).unwrap()),
         ),
         (
             "lazy-owned inner",
-            measured(|| lazy_lhs.inner(engine, &rhs).unwrap()),
+            measure_calls(|| lazy_lhs.inner(engine, &rhs).unwrap()),
         ),
         (
             "owned-lazy inner",
-            measured(|| rhs.inner(engine, &lazy_lhs).unwrap()),
+            measure_calls(|| rhs.inner(engine, &lazy_lhs).unwrap()),
         ),
         (
             "lazy norm",
-            measured(|| Complex64::from(lazy_lhs.norm(engine, 2.0).unwrap())),
+            measure_calls(|| Complex64::from(lazy_lhs.norm(engine, 2.0).unwrap())),
         ),
-        ("owned trace", measured(|| lhs.tr(engine).unwrap())),
-        ("lazy trace", measured(|| lazy_lhs.tr(engine).unwrap())),
+        ("owned trace", measure_calls(|| lhs.tr(engine).unwrap())),
+        ("lazy trace", measure_calls(|| lazy_lhs.tr(engine).unwrap())),
     ] {
         black_box(value);
         assert_eq!(allocations, 0, "{row}");
@@ -315,7 +316,7 @@ fn warmed_checked_generic_reductions_do_not_allocate() {
             lazy.norm(engine, 2.0).unwrap(),
         ));
         for (row, tensor) in [("owned", &extreme), ("lazy", &lazy)] {
-            let (value, allocations) = measured(|| tensor.norm(engine, 2.0).unwrap());
+            let (value, allocations) = measure_calls(|| tensor.norm(engine, 2.0).unwrap());
             assert_eq!(allocations, 0, "{row} rescaled norm at {scale:e}");
             let want = scale * norm;
             let bound =
@@ -380,7 +381,8 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
         .map(|label| {
             let sector = provider.try_encode_label(label).unwrap();
             black_box(provider.try_sqrt_dim_scalar(sector).unwrap());
-            let (weight, allocations) = measured(|| provider.try_sqrt_dim_scalar(sector).unwrap());
+            let (weight, allocations) =
+                measure_calls(|| provider.try_sqrt_dim_scalar(sector).unwrap());
             black_box(weight);
             allocations
         })
@@ -393,15 +395,21 @@ fn warmed_su3_checked_inner_and_norm_allocate_only_through_the_provider() {
     black_box(lazy_lhs.norm(engine, 2.0).unwrap());
 
     for (row, (value, allocations)) in [
-        ("owned inner", measured(|| lhs.inner(engine, &rhs).unwrap())),
-        ("owned norm", measured(|| lhs.norm(engine, 2.0).unwrap())),
+        (
+            "owned inner",
+            measure_calls(|| lhs.inner(engine, &rhs).unwrap()),
+        ),
+        (
+            "owned norm",
+            measure_calls(|| lhs.norm(engine, 2.0).unwrap()),
+        ),
         (
             "lazy inner",
-            measured(|| lazy_lhs.inner(engine, &lazy_rhs).unwrap()),
+            measure_calls(|| lazy_lhs.inner(engine, &lazy_rhs).unwrap()),
         ),
         (
             "lazy norm",
-            measured(|| lazy_lhs.norm(engine, 2.0).unwrap()),
+            measure_calls(|| lazy_lhs.norm(engine, 2.0).unwrap()),
         ),
     ] {
         black_box(value);
@@ -603,7 +611,7 @@ fn warmed_checked_generic_compact_reductions_do_not_densify() {
     ];
     for (row, call) in rows {
         black_box(call(engine));
-        let (value, allocations) = measured(|| call(engine));
+        let (value, allocations) = measure_calls(|| call(engine));
         black_box(value);
         assert_eq!(allocations, 0, "{row}");
     }
@@ -652,20 +660,18 @@ fn warmed_complex_symbol_reductions_do_not_allocate() {
     black_box(lazy.tr(engine).unwrap());
     black_box(lazy.norm(engine, 2.0).unwrap());
     for (row, allocations) in [
-        ("inner", measured(|| lhs.inner(engine, &rhs).unwrap()).1),
-        ("norm", measured(|| lhs.norm(engine, 2.0).unwrap()).1),
-        ("tr", measured(|| lhs.tr(engine).unwrap()).1),
-        ("lazy tr", measured(|| lazy.tr(engine).unwrap()).1),
-        ("lazy norm", measured(|| lazy.norm(engine, 2.0).unwrap()).1),
+        (
+            "inner",
+            measure_calls(|| lhs.inner(engine, &rhs).unwrap()).1,
+        ),
+        ("norm", measure_calls(|| lhs.norm(engine, 2.0).unwrap()).1),
+        ("tr", measure_calls(|| lhs.tr(engine).unwrap()).1),
+        ("lazy tr", measure_calls(|| lazy.tr(engine).unwrap()).1),
+        (
+            "lazy norm",
+            measure_calls(|| lazy.norm(engine, 2.0).unwrap()).1,
+        ),
     ] {
         assert_eq!(allocations, 0, "{row}");
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

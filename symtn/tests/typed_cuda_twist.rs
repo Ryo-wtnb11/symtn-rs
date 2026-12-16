@@ -27,12 +27,16 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::typed::Direction;
 
+use crate::common::fz2_leg;
+use crate::common::subblock_fill::complex_fill;
+use crate::common::subblock_fill::real_fill;
+use crate::fixtures::host_runtime as runtime;
 use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
+use symtn::typed::TensorScalar;
 use symtn::typed::{GradedSpace, TensorMap};
-use symtn::typed::{Runtime, TensorScalar};
 
 trait Payload: TensorScalar + Copy + PartialEq + std::fmt::Debug {
     fn negated(self) -> Self;
@@ -107,39 +111,6 @@ fn assert_signs_only<D: Payload>(source: &[D], twisted: &[D], what: &str) {
         negated > 0,
         "{what}: no entry changed sign, so the fixture proves nothing"
     );
-}
-
-fn runtime() -> Runtime {
-    Runtime::new()
-}
-
-fn real_fill(_trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64 {
-    let mut value = 0.37;
-    for (axis, &index) in idx.iter().enumerate() {
-        value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
-    }
-    value
-}
-
-fn complex_fill(
-    trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
-    idx: &[usize],
-) -> Complex64 {
-    let re = real_fill(trees, idx);
-    Complex64::new(re, -0.5 * re + 0.25)
-}
-
-fn fz2_leg(dual: bool) -> GradedSpace<FermionParityFusionRule> {
-    let space = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
-        [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
-    )
-    .unwrap();
-    if dual {
-        space.dual().unwrap()
-    } else {
-        space
-    }
 }
 
 #[test]

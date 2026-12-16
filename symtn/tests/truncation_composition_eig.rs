@@ -31,12 +31,8 @@ use crate::fixtures;
 
 use fixtures::{codomain_axes, domain_axes, host_runtime};
 
+use crate::common::fill;
 use crate::legs::{fz2_leg, su2_leg, u1_leg};
-
-fn fill(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
-}
 
 /// The whole gate for one case. `$complex` lifts the source to the complex
 /// payload of the factors.

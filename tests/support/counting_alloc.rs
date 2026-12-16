@@ -177,6 +177,18 @@ pub fn measure<T>(f: impl FnOnce() -> T) -> (T, Allocs) {
     (value, stop())
 }
 
+/// `operation`'s value with the allocating calls this thread made
+/// meanwhile.
+pub fn measure_calls<T>(operation: impl FnOnce() -> T) -> (T, usize) {
+    let (value, allocs) = measure(operation);
+    (value, allocs.calls as usize)
+}
+
+/// The allocating calls this thread made while `f` ran.
+pub fn calls(f: impl FnOnce()) -> u64 {
+    measure(f).1.calls
+}
+
 /// [`measure`] that also counts allocating calls whose size is in `sizes`
 /// (`n..=n` for an exact payload size, `n..=usize::MAX` for "at least `n`").
 pub fn measure_matching<T>(sizes: RangeInclusive<usize>, f: impl FnOnce() -> T) -> (T, Allocs) {

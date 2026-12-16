@@ -30,11 +30,8 @@ use symtn::typed::{
 
 use crate::common::Payload;
 use crate::counting_alloc;
+use crate::counting_alloc::calls;
 use prepared::{fz2u1_legs, members, u1_legs};
-
-fn calls(f: impl FnOnce()) -> u64 {
-    counting_alloc::measure(f).1.calls
-}
 
 fn data<R, D: Payload>(stack: &StackedTensorMap<R, D>) -> Vec<D>
 where

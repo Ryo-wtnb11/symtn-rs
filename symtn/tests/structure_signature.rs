@@ -13,7 +13,11 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
-use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use crate::common::structure_cache_info;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
+use crate::counting_alloc::measure_calls;
+use symtn::cache::StructureCacheKind;
 
 fn clear_structure_caches() {
     symtn::cache::clear();
@@ -23,12 +27,6 @@ fn set_structure_cache_byte_budget(kind: StructureCacheKind, bytes: u64) {
     symtn::cache::configure_budgets([(kind, bytes)]);
 }
 
-fn structure_cache_info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
     U1Irrep,
@@ -37,13 +35,6 @@ use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, StructureSignature, TensorMap};
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
-
-use crate::counting_alloc;
-
-fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize) {
-    let (value, allocs) = counting_alloc::measure(operation);
-    (value, allocs.calls as usize)
-}
 
 fn hash_of(signature: &StructureSignature) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -314,17 +305,9 @@ fn shared_structure_comparison_does_not_allocate() {
         format!("{second:?}"),
         "premise: shared"
     );
-    let (equal, allocations) = measured(|| first == second);
+    let (equal, allocations) = measure_calls(|| first == second);
     assert!(equal);
     assert_eq!(allocations, 0, "pointer fast path");
-    let (_, allocations) = measured(|| hash_of(&first));
+    let (_, allocations) = measure_calls(|| hash_of(&first));
     assert_eq!(allocations, 0, "hash");
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

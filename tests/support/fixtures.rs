@@ -104,6 +104,13 @@ mod cuda {
         delta(cuda_transfer_stats(), before)
     }
 
+    /// `body`'s value with the counters accrued while it runs.
+    pub fn counted_with<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
+        let before = cuda_transfer_stats();
+        let value = body();
+        (value, delta(cuda_transfer_stats(), before))
+    }
+
     /// `(H2D, D2H)` bytes moved while `run` runs.
     pub fn moved(run: impl FnOnce()) -> (u64, u64) {
         let stats = counted(run);

@@ -26,6 +26,9 @@ use crate::report;
 
 use crate::counting_alloc;
 
+use crate::common::completed_transformers;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 /// `(allocations, bytes)` requested on this thread while `f` runs.
 use symtn_dense::Engine;
 
@@ -723,20 +726,4 @@ fn fermionic_boundary_crossing_square_roles_equal_the_permute_composition() {
         1e-8,
         "fz2u1 eig"
     );
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

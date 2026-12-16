@@ -12,6 +12,8 @@
 use std::sync::Arc;
 use symtn::typed::HermitianTol;
 
+use crate::common::for_each_index;
+use crate::common::su_irrep;
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, TensorMap};
@@ -382,33 +384,4 @@ fn literal_scatter(
         });
     }
     payload
-}
-
-fn for_each_index(shape: &[usize], mut visit: impl FnMut(&[usize])) {
-    if shape.contains(&0) {
-        return;
-    }
-    let mut index = vec![0usize; shape.len()];
-    loop {
-        visit(&index);
-        let mut axis = 0;
-        loop {
-            if axis == shape.len() {
-                return;
-            }
-            index[axis] += 1;
-            if index[axis] < shape[axis] {
-                break;
-            }
-            index[axis] = 0;
-            axis += 1;
-        }
-    }
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }
