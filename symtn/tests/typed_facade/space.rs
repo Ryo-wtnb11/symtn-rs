@@ -706,7 +706,7 @@ fn graded_space_constructor_queries_and_algebra_match_tensorkit() {
         .err()
         .unwrap()
         .report()
-        .contains("fuse: degeneracy multiplication overflow"));
+        .contains("fuse: degeneracy overflow"));
 
     let su2_provider = Arc::new(su2_rule());
     let half = su2_irrep(1);

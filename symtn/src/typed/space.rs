@@ -299,46 +299,25 @@ where
     /// The provider identities must match; this is checked before any fusion
     /// query.
     ///
-    /// Returns [`Error::RuleMismatch`] when the provider identities differ, or
+    /// Returns [`Error::RuleMismatch`] when the provider identities differ,
+    /// the provider's error when a fusion query fails, or
     /// [`Error::InvalidArgument`] if a degeneracy overflows.
     pub fn fuse(&self, other: &Self) -> Result<Self, FacadeError<R>> {
         self.require_same_identity(other)?;
-        let mut fused = std::collections::BTreeMap::<SectorId, usize>::new();
-        for (left, left_deg) in self.leg.iter() {
-            for (right, right_deg) in other.leg.iter() {
-                let pair_deg = left_deg.checked_mul(right_deg).ok_or_else(|| {
-                    FacadeError::<R>::from(Error::InvalidArgument(
-                        "fuse: degeneracy multiplication overflow".into(),
-                    ))
-                })?;
-                for coupled in <R::Mode as TypedSpaceModeDispatch<R>>::fusion_channels(
-                    EXEC,
-                    self.provider(),
-                    left,
-                    right,
-                )? {
-                    let multiplicity = <R::Mode as TypedSpaceModeDispatch<R>>::nsymbol(
-                        EXEC,
-                        self.provider(),
-                        left,
-                        right,
-                        coupled,
-                    )?;
-                    let contribution = pair_deg.checked_mul(multiplicity).ok_or_else(|| {
-                        FacadeError::<R>::from(Error::InvalidArgument(
-                            "fuse: degeneracy multiplication overflow".into(),
-                        ))
-                    })?;
-                    let entry = fused.entry(coupled).or_insert(0);
-                    *entry = entry.checked_add(contribution).ok_or_else(|| {
-                        FacadeError::<R>::from(Error::InvalidArgument(format!(
-                            "fuse: degeneracy overflow for sector {coupled:?}"
-                        )))
-                    })?;
-                }
+        let product = FusionProductSpace::new([self.leg.clone(), other.leg.clone()]);
+        let fused = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions_structure(
+            EXEC,
+            self.provider(),
+            &product,
+        )
+        .map_err(|error| match error {
+            CheckedGenericStructureError::Provider(error) => {
+                <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
             }
-        }
-        fused.retain(|_, degeneracy| *degeneracy != 0);
+            CheckedGenericStructureError::Core(error) => FacadeError::<R>::from(
+                Error::InvalidArgument(format!("fuse: degeneracy overflow: {error}")),
+            ),
+        })?;
         for &sector in fused.keys() {
             TypedSectorAdmission::try_decode_label(self.provider(), sector).map_err(|error| {
                 <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
