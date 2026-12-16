@@ -5,7 +5,7 @@ use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorId};
 use crate::optimizer::{charge_dense_orientation_costs, ContractionStep};
-use crate::stepflow::{declared_step_labels, pair_result_labels};
+use crate::stepflow::{declared_step_labels, fold_label_orders};
 use crate::tree::ContractionTree;
 
 /// v2 writes each label as a quoted, escaped string (v1 wrote it bare).
@@ -228,9 +228,7 @@ impl ContractionPlan {
             steps,
         };
         plan.validate()?;
-        let input_labels: Vec<Vec<TemporaryLabel>> =
-            ir.tensors().iter().map(|t| t.labels().to_vec()).collect();
-        plan.validate_step_result_labels(&input_labels)?;
+        plan.check_against(ir)?;
         Ok(plan)
     }
 
@@ -407,22 +405,38 @@ impl ContractionPlan {
         Ok(())
     }
 
+    /// The one check that this plan belongs to `ir`: tensor count, output
+    /// labels and every step's declared labels. Every entry that pairs a plan
+    /// with a network (construction, a supplied or persisted plan, a sliced
+    /// plan) goes through it; a plan whose topology `validate` accepted is
+    /// therefore safe for the schedule compiler.
+    pub(crate) fn check_against(&self, ir: &NetworkIR) -> Result<()> {
+        if self.tensor_count != ir.tensors().len() || self.output_labels() != ir.output_labels() {
+            return Err(ContractError::InvalidContractionPlan(
+                "plan topology does not match the typed network".to_string(),
+            ));
+        }
+        self.check_declared_labels(
+            ir.tensors()
+                .iter()
+                .map(|tensor| (tensor.id(), tensor.labels().to_vec())),
+        )
+    }
+
     /// Verify that every step's declared `result_labels` is *mathematically*
     /// consistent with contracting its two operands.
     ///
     /// `validate` only checks topology (operand ids in range,
     /// single final result, …); it trusts the labels each step claims to emit.
-    /// The schedule compiler (`network/schedule.rs`, `compile_schedule`),
-    /// however, derives the actual result leg order purely from the two
-    /// operands: a label shared by *both*
+    /// The schedule compiler derives the actual result leg order purely from
+    /// the two operands through the same label flow: a label shared by *both*
     /// operands is contracted away; every other label (an *open* leg) survives,
     /// in lhs-then-rhs order. A hand-built plan that declares a different
     /// `result_labels` would silently compute the wrong network.
     ///
-    /// Both derive the result legs through the same `pair_result_labels`; this
-    /// rejects any step whose declared labels disagree with it. `input_labels` supplies
-    /// the leg labels of each original input tensor (id `0..tensor_count`);
-    /// intermediate operands' labels are looked up from earlier steps.
+    /// `input_labels` supplies the leg labels of each original input tensor
+    /// (id `0..tensor_count`); intermediate operands' labels are derived from
+    /// earlier steps.
     pub fn validate_step_result_labels(&self, input_labels: &[Vec<TemporaryLabel>]) -> Result<()> {
         if input_labels.len() != self.tensor_count {
             return Err(ContractError::InvalidContractionPlan(format!(
@@ -431,53 +445,34 @@ impl ContractionPlan {
                 input_labels.len()
             )));
         }
+        self.check_declared_labels(
+            input_labels
+                .iter()
+                .enumerate()
+                .map(|(index, labels)| (TensorId::new(index), labels.clone())),
+        )
+    }
 
-        // Labels currently carried by each live tensor id (inputs + intermediates).
-        let mut labels_of: HashMap<TensorId, Vec<TemporaryLabel>> = HashMap::new();
-        for (i, labels) in input_labels.iter().enumerate() {
-            labels_of.insert(TensorId::new(i), labels.clone());
-        }
-
-        for (step_index, step) in self.steps.iter().enumerate() {
-            let ll = labels_of.get(&step.lhs()).ok_or_else(|| {
-                ContractError::InvalidContractionPlan(format!(
-                    "ContractionStep {step_index}: lhs operand {} has no known labels",
-                    step.lhs().index()
-                ))
-            })?;
-            let rl = labels_of.get(&step.rhs()).ok_or_else(|| {
-                ContractError::InvalidContractionPlan(format!(
-                    "ContractionStep {step_index}: rhs operand {} has no known labels",
-                    step.rhs().index()
-                ))
-            })?;
-
-            // The schedule compiler's derivation: a label shared by both operands is
-            // contracted away; every other (open) leg survives, in lhs-then-rhs order.
-            // This `expected` order is what the executor itself tracks for this
-            // result, so it (not the declared order) feeds later steps.
-            let expected = pair_result_labels(ll, rl);
-
-            // The declared `result_labels` must carry exactly the open legs (as a
-            // multiset). The executor recomputes the leg ORDER from the operands
-            // and ends with a final `permute` to `output_labels`, so a permuted
-            // *intermediate* order is harmless and the optimizers legitimately
-            // emit the final step in `output_labels` order — comparing as
-            // multisets accepts those yet still rejects any step that keeps a
-            // contracted label, drops an open leg, or invents a spurious one.
-            if !same_label_multiset(step.result_labels(), &expected) {
-                return Err(ContractError::InvalidContractionPlan(format!(
-                    "ContractionStep {step_index}: declared result_labels {:?} \u{2260} the open legs {:?} of operands {:?} and {:?}",
-                    labels_as_strings(step.result_labels()),
-                    labels_as_strings(&expected),
-                    labels_as_strings(ll),
-                    labels_as_strings(rl),
-                )));
+    fn check_declared_labels(
+        &self,
+        inputs: impl IntoIterator<Item = (TensorId, Vec<TemporaryLabel>)>,
+    ) -> Result<()> {
+        fold_label_orders(inputs, &self.steps, |step_index, step, ll, rl, expected| {
+            // The declared labels must carry exactly the open legs as a
+            // multiset, not in order: the executor recomputes the leg order
+            // from the operands and ends with a permute to `output_labels`, and
+            // the optimizers emit the final step in `output_labels` order.
+            if same_label_multiset(step.result_labels(), expected) {
+                return Ok(());
             }
-
-            labels_of.insert(step.result(), expected);
-        }
-
+            Err(ContractError::InvalidContractionPlan(format!(
+                "ContractionStep {step_index}: declared result_labels {:?} \u{2260} the open legs {:?} of operands {:?} and {:?}",
+                labels_as_strings(step.result_labels()),
+                labels_as_strings(expected),
+                labels_as_strings(ll),
+                labels_as_strings(rl),
+            )))
+        })?;
         Ok(())
     }
 }

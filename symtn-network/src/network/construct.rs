@@ -245,7 +245,7 @@ impl Network {
         let LoweredTypedNetwork { ir, .. } = self.lower_typed(tensors)?;
         // The schedule compiler trusts its plan: an order for fewer tensors
         // would silently drop a closed scalar subnetwork.
-        validate_contraction_plan_for_ir(&ir, &plan).map_err(invalid)?;
+        plan.check_against(&ir).map_err(invalid)?;
         self.finish_typed_plan(tensors, ir, plan)
     }
 
@@ -295,7 +295,8 @@ impl Network {
         let lowered = self
             .lower_typed(tensors)
             .map_err(SymmetricSliceLowerError::Tensor)?;
-        validate_contraction_plan_for_ir(&lowered.ir, plan.plan())
+        plan.plan()
+            .check_against(&lowered.ir)
             .map_err(SymmetricSliceLowerError::InvalidPlan)?;
         let expected = plan.slices().rule_identity().clone();
         if expected != lowered.rule_identity {

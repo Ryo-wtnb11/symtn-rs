@@ -145,7 +145,7 @@ impl DenseContractionOptimizer for crate::ContractionPlan {
     fn optimize(&self, ir: &NetworkIR, _: &DenseCostModel) -> Result<Vec<ContractionStep>> {
         // The schedule compiler trusts its plan: an order for fewer tensors
         // would silently drop a closed scalar subnetwork.
-        crate::slice::validate_contraction_plan_for_ir(ir, self)?;
+        self.check_against(ir)?;
         Ok(self.steps().to_vec())
     }
 }
