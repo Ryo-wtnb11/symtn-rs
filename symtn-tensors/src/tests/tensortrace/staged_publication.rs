@@ -1,6 +1,5 @@
 use super::*;
 use crate::probe;
-use crate::tensortrace::tensortrace_checked_generic_in;
 use std::cell::Cell;
 use std::rc::Rc;
 use symtn_core::{clear_structure_caches, structure_cache_info, StructureCacheKind};
@@ -79,9 +78,9 @@ fn raw_execution_failure_does_not_publish() {
             message: "injected shared raw failure".into(),
         })
     }));
-    let error = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
+    let error = checked_generic_owned(
         dst,
+        &src,
         |_| None,
         || {
             payloads.set(payloads.get() + 1);
@@ -110,9 +109,9 @@ fn pivotal_failure_precedes_payload_and_raw_execution() {
     let dst = stage(&src);
     TRACE_TEST_FAIL_TWIST.set(true);
     probe::set_trace_raw_execution_hook(Box::new(|| panic!("raw execution after pivotal failure")));
-    let error = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
-        strided_kernel::Exec::serial(),
+    let error = checked_generic_owned::<_, f64, Vec<f64>>(
         dst,
+        &src,
         |_| None,
         || panic!("payload after pivotal failure"),
         1.0,
@@ -154,9 +153,9 @@ fn success_uses_independent_partial_trace_and_commits_after_execution() {
         Ok(())
     }));
     let calls = Cell::new(0);
-    let (out, data) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
+    let (out, data) = checked_generic_owned(
         dst,
+        &src,
         |_| panic!("read asked for a non-scalar destination"),
         || {
             calls.set(calls.get() + 1);
@@ -187,9 +186,9 @@ fn admission_runs_before_payload_and_again_after_execution() {
     clear_structure_caches();
     let dst = stage(&src);
     TRACE_TEST_WRONG_STYLE.set(true);
-    let early = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
-        strided_kernel::Exec::serial(),
+    let early = checked_generic_owned::<_, f64, Vec<f64>>(
         dst,
+        &src,
         |_| None,
         || panic!("payload before admission"),
         1.0,
@@ -204,9 +203,9 @@ fn admission_runs_before_payload_and_again_after_execution() {
         seen.set(1);
         Ok(())
     }));
-    let late = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
+    let late = checked_generic_owned(
         dst,
+        &src,
         |_| None,
         || {
             TRACE_TEST_WRONG_STYLE.set(true);
@@ -234,14 +233,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     }
     let src = source();
     clear_structure_caches();
-    let (winner, _) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
-        stage(&src),
-        |_| None,
-        || vec![1.0; 16],
-        1.0,
-    )
-    .unwrap();
+    let (winner, _) =
+        checked_generic_owned(stage(&src), &src, |_| None, || vec![1.0; 16], 1.0).unwrap();
     let before = owner();
     assert_eq!(before.1, 1);
     probe::set_trace_raw_execution_hook(Box::new(|| {
@@ -249,23 +242,11 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
             message: "warm failure".into(),
         })
     }));
-    let failed = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
-        stage(&src),
-        |_| None,
-        || vec![1.0; 16],
-        1.0,
-    );
+    let failed = checked_generic_owned(stage(&src), &src, |_| None, || vec![1.0; 16], 1.0);
     assert!(failed.is_err());
     assert_eq!(owner(), before);
-    let (again, _) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
-        stage(&src),
-        |_| None,
-        || vec![1.0; 16],
-        1.0,
-    )
-    .unwrap();
+    let (again, _) =
+        checked_generic_owned(stage(&src), &src, |_| None, || vec![1.0; 16], 1.0).unwrap();
     assert!(Arc::ptr_eq(
         winner.space().structure(),
         again.space().structure()
@@ -274,14 +255,7 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let staged = stage(&src);
     let stale = staged.destination.structure().content_key();
     clear_structure_caches();
-    let (out, data) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
-        staged,
-        |_| None,
-        || vec![1.0; 16],
-        1.0,
-    )
-    .unwrap();
+    let (out, data) = checked_generic_owned(staged, &src, |_| None, || vec![1.0; 16], 1.0).unwrap();
     assert_eq!(data, vec![2.0; 4]);
     assert!(Arc::ptr_eq(&stale, &out.space().structure().content_key()));
     // A retained pre-reset hit stays usable but is not republished.
@@ -291,14 +265,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     clear_structure_caches();
     let staged_miss = stage(&src);
     clear_structure_caches();
-    let (_, data) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
-        staged_miss,
-        |_| None,
-        || vec![1.0; 16],
-        1.0,
-    )
-    .unwrap();
+    let (_, data) =
+        checked_generic_owned(staged_miss, &src, |_| None, || vec![1.0; 16], 1.0).unwrap();
     assert_eq!(data, vec![2.0; 4]);
     // A miss staged before reset succeeds uncached under the new epoch.
     assert_unpublished();
@@ -331,9 +299,9 @@ fn read_answers_a_scalar_destination_in_the_same_transaction() {
     let dst = crate::tensortrace_stage_checked_generic(&src, axes, 0).unwrap();
     probe::set_trace_raw_execution_hook(Box::new(|| panic!("executed after a read")));
     let terms = Cell::new(0);
-    let (out, data) = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
-        strided_kernel::Exec::serial(),
+    let (out, data) = checked_generic_owned::<_, f64, Vec<f64>>(
         dst,
+        &src,
         |structure| {
             terms.set(structure.terms().len());
             Some(3.0)
@@ -350,9 +318,9 @@ fn read_answers_a_scalar_destination_in_the_same_transaction() {
 
     let conjugated = TensorTraceAxisSpec::new_with_conjugation(&[], &[0], &[1], true);
     let dst = crate::tensortrace_stage_checked_generic(&src, conjugated, 0).unwrap();
-    let (_, data) = tensortrace_checked_generic_in(
-        strided_kernel::Exec::serial(),
+    let (_, data) = checked_generic_owned(
         dst,
+        &src,
         |_| panic!("read asked for a conjugated source"),
         || vec![1.0, 0.0, 0.0, 1.0],
         2.0,

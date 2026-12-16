@@ -46,12 +46,14 @@ impl std::error::Error for LedgerError {}
 /// `fail` plus every F or R symbol query that names `fail_symbols_with`;
 /// every other answer is the checked SU(N) provider's.
 ///
-/// Its identity is renewed whenever its answers change, so a cache-4 entry
-/// built under one failure set is never a hit under another (equal
-/// identity must mean equal answers).
+/// Its identity is fixed for its life: a bound source keeps the identity
+/// it was admitted under, and the staged trace refuses a provider whose
+/// identity changed. Each test builds its own fixture, and only failing
+/// compiles, which publish nothing, run under a non-empty failure set, so
+/// every entry resident under this identity was built with no failure.
 struct Ledger {
     inner: LieGroupFusionRule,
-    identity: RefCell<RuleIdentity>,
+    identity: RuleIdentity,
     calls: RefCell<Vec<Call>>,
     fail: RefCell<Vec<Call>>,
     fail_symbols_with: Cell<Option<SectorId>>,
@@ -83,7 +85,6 @@ impl Ledger {
 
     fn fail_symbols_with(&self, sector: Option<SectorId>) {
         self.fail_symbols_with.set(sector);
-        *self.identity.borrow_mut() = RuleIdentity::new_unique::<Self>();
     }
 }
 
@@ -92,7 +93,7 @@ impl symtn_core::testing::Provider for Ledger {}
 impl CheckedGenericFusion for Ledger {
     type Error = LedgerError;
     fn rule_identity(&self) -> RuleIdentity {
-        self.identity.borrow().clone()
+        self.identity.clone()
     }
     fn fusion_style(&self) -> FusionStyleKind {
         self.inner.fusion_style()
@@ -199,7 +200,7 @@ fn fixture() -> Fixture {
     let fundamental = inner.encode_irrep_with_charges(&[1, 0], &[]).unwrap();
     let provider = Arc::new(Ledger {
         inner,
-        identity: RefCell::new(RuleIdentity::new_unique::<Ledger>()),
+        identity: RuleIdentity::new_unique::<Ledger>(),
         calls: RefCell::new(Vec::new()),
         fail: RefCell::new(Vec::new()),
         fail_symbols_with: Cell::new(None),
@@ -231,16 +232,44 @@ fn fixture() -> Fixture {
     }
 }
 
+/// The outcome of a staged checked trace whose execution refuses.
+enum Refused<E> {
+    Plan(CheckedGenericPlanError<E>),
+    Compiled(TensorTraceFusionStructure<f64>),
+}
+
+impl<E> From<CheckedGenericPlanError<E>> for Refused<E> {
+    fn from(error: CheckedGenericPlanError<E>) -> Self {
+        Self::Plan(error)
+    }
+}
+
+/// The compiled structure of the production staged checked trace whose
+/// execution refuses, so nothing commits or publishes: each call is cold.
+fn staged_compile<R>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    axes: TensorTraceAxisSpec<'_>,
+    dst_nout: usize,
+) -> Result<TensorTraceFusionStructure<f64>, CheckedGenericPlanError<R::Error>>
+where
+    R: CheckedGenericPivotal<Scalar = f64>,
+{
+    let stage = crate::tensortrace_stage_checked_generic(src, axes, dst_nout)?;
+    match crate::tensortrace_checked_generic_with(
+        stage,
+        |_| None::<f64>,
+        |structure, _, _| Err::<(), _>(Refused::Compiled(structure.clone())),
+    ) {
+        Err(Refused::Compiled(structure)) => Ok(structure),
+        Err(Refused::Plan(error)) => Err(error),
+        Ok(_) => unreachable!("the execution refuses"),
+    }
+}
+
 fn compile(
     fixture: &Fixture,
 ) -> Result<TensorTraceFusionStructure<f64>, CheckedGenericPlanError<LedgerError>> {
-    // Publishes nothing: each call of this helper is cold.
-    crate::tensortrace::compile_fusion_dyn_generic_checked(
-        &fixture.dst,
-        &fixture.src,
-        axes(),
-        &mut crate::tree_transform::CheckedPendingCoefficients::new(),
-    )
+    staged_compile(&fixture.src, axes(), 1)
 }
 
 /// The first provider error of a compile that fails `fail` and, when
@@ -528,19 +557,18 @@ fn checked_split_admits_only_its_input_once() {
     }
 }
 
-/// The compile-only checked trace that publishes on success.
+/// The production staged checked trace with no payload execution: it
+/// commits and publishes on success.
 fn publishing_compile(
     fixture: &Fixture,
 ) -> Result<TensorTraceFusionStructure<f64>, CheckedGenericPlanError<LedgerError>> {
-    let mut coefficients = crate::tree_transform::CheckedPendingCoefficients::new();
-    let structure = crate::tensortrace::compile_fusion_dyn_generic_checked(
-        &fixture.dst,
-        &fixture.src,
-        axes(),
-        &mut coefficients,
-    )?;
-    coefficients.flush();
-    Ok(structure)
+    let stage = crate::tensortrace_stage_checked_generic(&fixture.src, axes(), 1)?;
+    crate::tensortrace_checked_generic_with(
+        stage,
+        |_| None::<f64>,
+        |structure, _, _| Ok(structure.clone()),
+    )
+    .map(|(_, structure)| structure)
 }
 
 fn trace_activity() -> (usize, usize, usize) {
@@ -562,13 +590,12 @@ fn warm_compile_asks_only_the_preflight() {
     let provider = &*fixture.provider;
     let structure = fixture.src.space().structure();
     let groups = structure.fusion_tree_group_slice().len();
-    // The identity the compiles below run under: the source's dual maps
-    // were filled under an earlier one, so every dualization re-queries
-    // its sectors.
     provider.reset(Vec::new());
     crate::tensortrace_fusion_dyn_preflight_generic_checked(&fixture.src, axes(), 1).unwrap();
     let preflight = provider.calls.take();
-    assert!(!preflight.is_empty());
+    // The preflight only dualizes the source's legs, whose dual maps the
+    // binding filled, so a warm compile asks the provider nothing.
+    assert_eq!(preflight, []);
     trace_activity();
     crate::probe::take_compiled_trace_activity();
     let cold = publishing_compile(&fixture).unwrap();
@@ -646,14 +673,9 @@ fn owned_checked_trace_publishes_after_success_only() {
     let [twist, ..] = keys(&fixture);
     let data = vec![1.0_f64; fixture.src.space().required_len()];
     let run = || {
-        crate::tensortrace_fusion_dyn_owned_generic_checked(
-            strided_kernel::Exec::serial(),
-            &fixture.dst,
-            &fixture.src,
-            &data,
-            axes(),
-            1.0,
-        )
+        let stage = crate::tensortrace_stage_checked_generic(&fixture.src, axes(), 1)?;
+        checked_generic_owned(stage, &fixture.src, |_| None, || &data[..], 1.0)
+            .map(|(_, data)| data)
     };
     fixture.provider.reset(vec![twist]);
     trace_activity();
@@ -687,13 +709,10 @@ fn owned_checked_trace_preflights_once() {
     let fixture = fixture();
     let provider = &*fixture.provider;
     let data = vec![1.0_f64; fixture.src.space().required_len()];
-    // Not `reset`: a renewed identity would reject the bound source.
     provider.calls.take();
     crate::tensortrace_fusion_dyn_preflight_generic_checked(&fixture.src, axes(), 1).unwrap();
     let preflight = provider.calls.take();
-    // The preflight only dualizes the source's legs, whose dual maps were
-    // filled under the bound identity, so it asks nothing;
-    // `warm_compile_asks_only_the_preflight` pins a non-empty preflight.
+    // As in `warm_compile_asks_only_the_preflight`, it asks nothing.
     assert_eq!(preflight, []);
     let owned = |compile_calls: Vec<Call>| {
         assert_eq!(compile_calls[..preflight.len()], preflight[..]);
@@ -702,14 +721,7 @@ fn owned_checked_trace_preflights_once() {
         assert_eq!(preflights.get(crate::probe::Event::TracePreflight), 1);
         assert_eq!(provider.calls.take(), preflight);
         let preflights = crate::probe::record();
-        crate::tensortrace_checked_generic_in(
-            strided_kernel::Exec::serial(),
-            stage,
-            |_| None,
-            || &data[..],
-            1.0,
-        )
-        .unwrap();
+        checked_generic_owned(stage, &fixture.src, |_| None, || &data[..], 1.0).unwrap();
         assert_eq!(preflights.get(crate::probe::Event::TracePreflight), 0);
         assert_eq!(provider.calls.take(), compile_calls[preflight.len()..]);
     };
@@ -758,19 +770,7 @@ fn checked_trace_channel_factor_is_the_exact_dimension_quotient() {
     )
     .unwrap();
     let axes = TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]);
-    let preflight = crate::tensortrace_fusion_dyn_preflight_generic_checked(&src, axes, 1).unwrap();
-    let dst = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-        Arc::clone(&provider),
-        preflight.into_selected_homspace(),
-    )
-    .unwrap();
-    let structure = crate::tensortrace::compile_fusion_dyn_generic_checked(
-        &dst,
-        &src,
-        axes,
-        &mut crate::tree_transform::CheckedPendingCoefficients::new(),
-    )
-    .unwrap();
+    let structure = staged_compile(&src, axes, 1).unwrap();
 
     let src_structure = src.space().structure();
     let mut sums: Vec<((usize, SectorId), f64)> = Vec::new();
@@ -823,15 +823,7 @@ fn multiplicity_free_and_checked_trace_factors_agree_bitwise() {
         homspace(symtn_core::SectorId::new(2), symtn_core::SectorId::new(4)),
     )
     .unwrap();
-    let mf_dst = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
-        Arc::clone(&mf_provider),
-        crate::tensortrace_fusion_dyn_preflight_checked(&mf_src, axes, 1)
-            .unwrap()
-            .into_selected_homspace(),
-    )
-    .unwrap();
-    let mf =
-        TensorTraceFusionStructure::compile_fusion_dyn_checked(&mf_dst, &mf_src, axes).unwrap();
+    let (_, mf) = staged_trace_structure(&mf_src, axes, 1).unwrap();
 
     let sun = LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(
         fusion_symbols::lie::GroupId::su(2).unwrap(),
@@ -845,20 +837,7 @@ fn multiplicity_free_and_checked_trace_factors_agree_bitwise() {
         ),
     )
     .unwrap();
-    let checked_dst = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-        Arc::clone(checked_src.provider_arc()),
-        crate::tensortrace_fusion_dyn_preflight_generic_checked(&checked_src, axes, 1)
-            .unwrap()
-            .into_selected_homspace(),
-    )
-    .unwrap();
-    let checked = crate::tensortrace::compile_fusion_dyn_generic_checked(
-        &checked_dst,
-        &checked_src,
-        axes,
-        &mut crate::tree_transform::CheckedPendingCoefficients::new(),
-    )
-    .unwrap();
+    let checked = staged_compile(&checked_src, axes, 1).unwrap();
 
     // Hand dimensions `2j + 1`, independent of either provider.
     let mf_dim = |s: SectorId| (s.id() + 1) as f64;

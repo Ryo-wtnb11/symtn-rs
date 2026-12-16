@@ -238,7 +238,7 @@ fn staged_groups_publish_only_when_flushed_in_their_epoch() {
     let built = handle();
     stage_one(&built, &groups[0], 1.0);
     stale.stage(built.into_pending());
-    stale.flush();
+    stale.flush_committed(&[]);
     assert!(matches!(
         lookup_one(&handle(), &groups[0]),
         GroupSlot::Miss(_)
@@ -251,7 +251,7 @@ fn staged_groups_publish_only_when_flushed_in_their_epoch() {
         stage_one(&built, group, 1.0);
     }
     current.stage(built.into_pending());
-    current.flush();
+    current.flush_committed(&[]);
     for group in &groups {
         assert!(matches!(lookup_one(&handle(), group), GroupSlot::Hit(_)));
     }

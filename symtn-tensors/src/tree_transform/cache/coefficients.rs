@@ -296,12 +296,6 @@ impl CheckedPendingCoefficients {
         self.transformers.push((key, built.clone()));
     }
 
-    /// Call only after the destination commit succeeded.
-    #[cfg(test)]
-    pub(crate) fn flush(self) {
-        self.flush_committed(&[]);
-    }
-
     /// Publishes the staged groups, then each staged transformer whose
     /// structures are committed. `committed` maps each preview a transformer
     /// was built on to its committed structure (the resident winner after a
