@@ -270,7 +270,7 @@ struct WorkspacePools {
 struct WorkspacePool<R, D, S = Vec<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -285,7 +285,7 @@ where
 struct IdleWorkspace<R, D, S = Vec<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -308,7 +308,7 @@ trait ErasedWorkspacePool: Any + Send + Sync {
 struct WorkspaceLease<R, D, S = Vec<D>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -359,7 +359,7 @@ impl WorkspacePools {
     fn pool<R, D, S>(&self) -> Arc<WorkspacePool<R, D, S>>
     where
         R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
         S: NetworkPayloadStorage<D> + Send + Sync,
     {
@@ -389,7 +389,7 @@ impl WorkspacePools {
     fn new_pool<R, D, S>(&self, registered: bool) -> Arc<WorkspacePool<R, D, S>>
     where
         R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
         S: NetworkPayloadStorage<D> + Send + Sync,
     {
@@ -406,7 +406,7 @@ impl WorkspacePools {
 impl<R, D, S> ErasedWorkspacePool for WorkspacePool<R, D, S>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar + Send + Sync + 'static,
     S: NetworkPayloadStorage<D> + Send + Sync,
 {
@@ -446,7 +446,7 @@ where
 impl<R, D, S> WorkspacePool<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -486,7 +486,7 @@ where
 impl<R, D, S> WorkspaceLease<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -504,7 +504,7 @@ where
 impl<R, D, S> Drop for WorkspaceLease<R, D, S>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
@@ -575,7 +575,7 @@ impl CachedPlan {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
         S: crate::network::NetworkOperandStorage<R, D>,
     {
@@ -598,7 +598,7 @@ impl CachedPlan {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission + Send + Sync,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar + Send + Sync + 'static,
         S: NetworkPayloadStorage<D> + Send + Sync,
     {

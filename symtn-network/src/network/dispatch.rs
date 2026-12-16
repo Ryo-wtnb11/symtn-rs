@@ -10,12 +10,11 @@ mod mode_sealed {
 /// Internal network policy selected by the provider's admission mode.
 ///
 /// A mode decides only the braiding style that admits a contracting network
-/// and how leg dimensions are read. `S` is the operand payload storage and
-/// defaults to Host `Vec<D>`; an instantiation exists exactly for the
-/// storages with the transform and contraction kernels, and every such
-/// storage runs the same steps (`contract_step`).
+/// and how leg dimensions are read. Neither depends on the payload storage;
+/// the storage's kernels are required by [`NetworkOperandStorage`], and every
+/// such storage runs the same steps (`contract_step`).
 #[doc(hidden)]
-pub trait NetworkModeDispatch<R, D, S = Vec<D>>:
+pub trait NetworkModeDispatch<R, D>:
     mode_sealed::Sealed
     + TypedTensorModeDispatch<R>
     + TypedSpaceModeDispatch<R>
@@ -26,7 +25,6 @@ pub trait NetworkModeDispatch<R, D, S = Vec<D>>:
 where
     R: TypedSectorAdmission<Mode = Self>,
     D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
 {
     /// The provider's braiding style, which decides whether a network that
     /// contracts is admitted at all.
@@ -104,10 +102,8 @@ where
     }
 }
 
-/// The multiplicity-free policy on every storage that has the transform and
-/// contraction kernels: Host `Vec<D>` and, with the `cuda` feature, the
-/// device storage.
-impl<R, D, S> NetworkModeDispatch<R, D, S> for MultiplicityFreeAdmissionMode
+/// The multiplicity-free policy.
+impl<R, D> NetworkModeDispatch<R, D> for MultiplicityFreeAdmissionMode
 where
     R: TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -117,7 +113,6 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     D: TensorScalar,
-    S: NetworkPayloadStorage<D> + TransformExec<R, D> + ContractExec<R, D>,
 {
     fn braiding_style(provider: &R) -> symtn::sector::BraidingStyleKind {
         symtn::sector::FusionRule::braiding_style(provider)
@@ -128,17 +123,16 @@ where
     }
 }
 
-/// The checked-Generic policy on the same storages: the checked staging folds
-/// outer multiplicity into the contraction's recoupling blocks, so a step
-/// needs only the storage's transform and contraction kernels.
-impl<R, D, S> NetworkModeDispatch<R, D, S> for CheckedGenericAdmissionMode
+/// The checked-Generic policy: the checked staging folds outer multiplicity
+/// into the contraction's recoupling blocks, so a step needs only the
+/// storage's transform and contraction kernels.
+impl<R, D> NetworkModeDispatch<R, D> for CheckedGenericAdmissionMode
 where
     R: TypedSectorAdmission<
             Error = <R as CheckedGenericFusion>::Error,
             Mode = CheckedGenericAdmissionMode,
         > + CheckedGenericPivotal<Scalar = f64>,
     D: TensorScalar,
-    S: NetworkPayloadStorage<D> + TransformExec<R, D> + ContractExec<R, D>,
 {
     fn braiding_style(provider: &R) -> symtn::sector::BraidingStyleKind {
         CheckedGenericFusion::braiding_style(provider)
