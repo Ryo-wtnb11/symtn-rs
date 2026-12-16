@@ -44,10 +44,7 @@ impl<R> TensorMap<R, num_complex::Complex64> {
         part: impl Fn(num_complex::Complex64) -> f64,
     ) -> Result<TensorMap<R, f64>, Error> {
         admit_host_engine(engines)?;
-        let materialized = self.materialized_tensor_uncached(engines)?;
-        let source = materialized
-            .owned_body()
-            .expect("uncached materialization is owned");
+        let source = self.materialized_body_uncached(engines)?;
         let body = match source.data.as_ref() {
             TypedData::Dense(data) => TypedTensorBody::dense(
                 source.space.clone(),

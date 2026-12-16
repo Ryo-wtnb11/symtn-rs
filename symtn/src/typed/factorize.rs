@@ -78,7 +78,7 @@ where
         &'a self,
         engines: &mut Engines<'_>,
         op: FactorOp,
-        local: &'a mut Option<Self>,
+        local: &'a mut Option<Arc<TypedTensorBody<R, D>>>,
     ) -> Result<symtn_matrixalgebra::seam::FactorSource<'a, R, D>, FacadeError<R>> {
         let view = match &self.repr {
             TypedTensorRepr::Owned(body) => return Ok(owned_factor_source(body)?),
@@ -90,12 +90,8 @@ where
                     .map_err(Error::from)?,
             )),
             AdjointRule::Materialize => {
-                let local = local.insert(self.materialized_tensor_uncached(engines)?);
-                Ok(owned_factor_source(
-                    local
-                        .owned_body()
-                        .expect("materialize returns an owned body"),
-                )?)
+                let local = local.insert(self.materialized_body_uncached(engines)?);
+                Ok(owned_factor_source(local)?)
             }
             AdjointRule::Redirect | AdjointRule::AdjointSeam => Err(internal_layout_error(
                 "a redirected factorization must not read its own lazy input",

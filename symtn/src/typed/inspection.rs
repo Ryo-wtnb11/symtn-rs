@@ -82,15 +82,7 @@ where
     }
 
     fn materialize_impl(&self, engines: &mut Engines<'_>) -> Result<Self, Error> {
-        fn dense<D, S>(data: &TypedData<D, S>) -> Result<&S, Error> {
-            match data {
-                TypedData::Dense(storage) => Ok(storage),
-                TypedData::Diagonal(_) => Err(internal_layout_error(
-                    "a compact diagonal takes the compact arm",
-                )),
-            }
-        }
-        let (source, map) = match &self.repr {
+        let body = match &self.repr {
             TypedTensorRepr::Owned(body) => {
                 if let Some((host, spectrum)) =
                     S::as_host(EXEC, self).and_then(|t| Some((t, t.spectrum()?)))
@@ -103,25 +95,49 @@ where
                     )?;
                     return S::from_host(EXEC, host.with_data(data));
                 }
-                (dense(body.data.as_ref())?, None)
+                let storage = S::materialize(
+                    engines,
+                    EXEC,
+                    self,
+                    dense_payload(body.data.as_ref())?,
+                    None,
+                )?;
+                Arc::new(TypedTensorBody::dense(
+                    self.logical_space().clone(),
+                    storage,
+                ))
             }
-            TypedTensorRepr::Adjoint(view) => {
-                #[cfg(test)]
-                probe::hit(probe::Event::AdjointMaterialization);
-                (
-                    dense(view.parent.data.as_ref())?,
-                    Some(view.adjoint.block_map()),
-                )
-            }
+            TypedTensorRepr::Adjoint(view) => self.materialized_adjoint_body(engines, view)?,
         };
-        let storage = S::materialize(engines, EXEC, self, source, map.as_ref())?;
         Ok(Self {
             runtime: self.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(
-                self.logical_space().clone(),
-                storage,
-            )),
+            repr: TypedTensorRepr::Owned(body),
         })
+    }
+
+    /// [`Self::materialize`]'s lazy-adjoint arm, as the owned body.
+    fn materialized_adjoint_body(
+        &self,
+        engines: &mut Engines<'_>,
+        view: &TypedAdjointView<R, D, S>,
+    ) -> Result<Arc<TypedTensorBody<R, D, S>>, Error> {
+        #[cfg(test)]
+        probe::hit(probe::Event::AdjointMaterialization);
+        let source = dense_payload(view.parent.data.as_ref())?;
+        let storage = S::materialize(engines, EXEC, self, source, Some(&view.adjoint.block_map()))?;
+        Ok(Arc::new(TypedTensorBody::dense(
+            self.logical_space().clone(),
+            storage,
+        )))
+    }
+}
+
+fn dense_payload<D, S>(data: &TypedData<D, S>) -> Result<&S, Error> {
+    match data {
+        TypedData::Dense(storage) => Ok(storage),
+        TypedData::Diagonal(_) => Err(internal_layout_error(
+            "a compact diagonal takes the compact arm",
+        )),
     }
 }
 
@@ -182,15 +198,11 @@ where
                 return Arc::clone(&body.data);
             }
         }
-        let materialized = self
+        let body = self
             .materialize(&mut *engines)
+            .and_then(|materialized| materialized.materialized_body_uncached(engines))
             .expect("a pre-admitted typed tensor must materialize");
-        Arc::clone(
-            &materialized
-                .owned_body()
-                .expect("materialize returns an owned body")
-                .data,
-        )
+        Arc::clone(&body.data)
     }
 
     /// Builds an operation-local logical tensor: a full receiver-sized
@@ -200,9 +212,21 @@ where
         &self,
         engines: &mut Engines<'_>,
     ) -> Result<Self, Error> {
+        Ok(Self {
+            runtime: self.runtime.clone(),
+            repr: TypedTensorRepr::Owned(self.materialized_body_uncached(engines)?),
+        })
+    }
+
+    /// The body of [`Self::materialized_tensor_uncached`]: the receiver's own
+    /// body, or a lazy adjoint's operation-local materialization.
+    pub(super) fn materialized_body_uncached(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Arc<TypedTensorBody<R, D>>, Error> {
         match &self.repr {
-            TypedTensorRepr::Adjoint(_) => self.materialize(&mut *engines),
-            TypedTensorRepr::Owned(_) => Ok(self.clone()),
+            TypedTensorRepr::Owned(body) => Ok(Arc::clone(body)),
+            TypedTensorRepr::Adjoint(view) => self.materialized_adjoint_body(engines, view),
         }
     }
 }
@@ -615,11 +639,8 @@ where
         if self.rank() != 2 || self.codomain_rank() != 1 || self.domain_rank() != 1 {
             return Ok(false);
         }
-        let materialized = self.materialized_tensor_uncached(engines)?;
-        let data_payload = materialized
-            .owned_body()
-            .expect("uncached materialization is owned")
-            .materialized_dense_data();
+        let body = self.materialized_body_uncached(engines)?;
+        let data_payload = body.materialized_dense_data();
         let data: &[D] = &data_payload;
         let mut norm = 0.0_f64;
         let mut offdiag = 0.0_f64;

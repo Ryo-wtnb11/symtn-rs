@@ -80,12 +80,8 @@ where
         if !self.runtime.same_runtime(&other.runtime) {
             return Err(Error::RuntimeMismatch.into());
         }
-        let lhs_owned = self.materialized_tensor_uncached(engines)?;
-        let rhs_owned = other.materialized_tensor_uncached(engines)?;
-        let (Some(lhs_body), Some(rhs_body)) = (lhs_owned.owned_body(), rhs_owned.owned_body())
-        else {
-            return Err(internal_layout_error("uncached materialization is owned").into());
-        };
+        let lhs_body = self.materialized_body_uncached(engines)?;
+        let rhs_body = other.materialized_body_uncached(engines)?;
         let (space, data) = <R::Mode as TypedTensorProductDispatch<R, D>>::product(
             EXEC,
             &lhs_body.space,

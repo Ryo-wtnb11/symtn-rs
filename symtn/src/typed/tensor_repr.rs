@@ -789,14 +789,8 @@ where
             }
         }
         // A lazy input still takes an operation-local dense payload.
-        let destination = self.materialized_tensor_uncached(engines)?;
-        let source = source.materialized_tensor_uncached(engines)?;
-        let destination_body = destination
-            .owned_body()
-            .expect("uncached materialization is owned");
-        let source_body = source
-            .owned_body()
-            .expect("uncached materialization is owned");
+        let destination_body = self.materialized_body_uncached(engines)?;
+        let source_body = source.materialized_body_uncached(engines)?;
         let mut output = match destination_body.data.as_ref() {
             TypedData::Dense(data) => data.clone(),
             TypedData::Diagonal(spectrum) => symtn_matrixalgebra::seam::diagonal_bond_data(
@@ -935,14 +929,9 @@ where
         engines: &mut Engines<'_>,
         convert: impl Fn(D) -> E,
     ) -> Result<TensorMap<R, E>, Error> {
-        let body = match &self.repr {
-            TypedTensorRepr::Owned(body) => body.convert_payload(convert),
-            TypedTensorRepr::Adjoint(_) => self
-                .materialized_tensor_uncached(engines)?
-                .owned_body()
-                .expect("uncached materialization is owned")
-                .convert_payload(convert),
-        };
+        let body = self
+            .materialized_body_uncached(engines)?
+            .convert_payload(convert);
         Ok(TensorMap {
             runtime: self.runtime.clone(),
             repr: TypedTensorRepr::Owned(body),
