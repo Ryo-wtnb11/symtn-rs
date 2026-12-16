@@ -2277,7 +2277,7 @@ pub(super) fn tp_expected_b() -> [[f64; 2]; 2] {
 //
 // ORACLE PROVENANCE. All numeric constants below are TensorKit's own values
 // for `A4Irrep(3)`, extracted by running the mirrored source:
-//   TensorKit.jl @ git cfaa073 (v0.17.0), TensorKitSectors v0.3.9
+//   TensorKit 0.17.0 (cfaa073), TensorKitSectors 0.3.9
 //   (Fsymbol values identical to v0.3.6, the version the `A4BendRule`
 //   constants cite — the A4 category data is version-stable).
 // The `multi_Fmove` tables come from `TensorKit.multi_Fmove(f)` and the

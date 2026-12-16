@@ -2,7 +2,7 @@
 //! dimension, as the multiplicity-free tier does.
 //!
 //! TensorKitSectors `dim(::Sector)` is an exact categorical dimension (`Int`
-//! for SU(2)); TensorKit `findtruncated(::SectorVector, ...)` compares
+//! for SU(2)); TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ...)` compares
 //! `totaldim > howmany` against it without slack (`truncation.jl:198`). The
 //! oracle is SU(2) through both tiers: `MF Lie SU(2)` (multiplicity-free) and
 //! the same data lifted to `GenericRigidSymbols`, whose `dim_scalar` is the

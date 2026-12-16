@@ -27,7 +27,7 @@ use std::fmt;
 
 use symtn_core::{RuleIdentity, SectorId, SectorOrderKey};
 
-/// A fixed per-sector rank, TensorKit's `TruncationSpace`
+/// A fixed per-sector rank, TensorKit 0.17.0 (cfaa073) `TruncationSpace`
 /// (`src/factorizations/truncation.jl:261-269`).
 ///
 /// TensorKit reads the target rank of coupled sector `c` as
@@ -523,8 +523,8 @@ fn validate_spectra(spectra: &[WeightedSpectrum<'_>]) -> Result<(), TruncationEr
 fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<Vec<bool>> {
     match truncation {
         Truncation::Full => uniform_masks(spectra, true),
-        // TensorKit `findtruncated(::SectorVector, ::TruncationByOrder)`
-        // (truncation.jl:171-203): walk the flat keep order and mark until the
+        // TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ::TruncationByOrder)`
+        // (`truncation.jl:171-203`): walk the flat keep order and mark until the
         // running `dim(c)` sum overflows. Here each sector's keep order is
         // merged by a heap whose head ties go to the lower sector, which is
         // the same flat order.
@@ -553,13 +553,13 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
                 })
                 .collect()
         }
-        // TensorKit `findtruncated(::SectorVector, ::TruncationByError)`
-        // (truncation.jl:227-256): ascending raw magnitude in the flat stable
+        // TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ::TruncationByError)`
+        // (`truncation.jl:227-256`): ascending raw magnitude in the flat stable
         // `sortperm` (equal values: lower sector, then lower position, go
         // first), weight only in the squared error, stop at the first
         // candidate that overflows. The budget is `(rtol * norm)^2` as in
         // MatrixAlgebraKit `_truncerr_impl`, not TensorKit's
-        // `rtol^p * norm(values, p)` (truncation.jl:230), so that
+        // `rtol^p * norm(values, p)` (`truncation.jl:230`), so that
         // `relative_error(rtol)` means `error <= rtol * norm` literally.
         //
         // Each sector's discard order is merged by a call-local min-heap on
@@ -656,8 +656,8 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
             }
             kept
         }
-        // TensorKit `findtruncated(values, ::TruncationSpace)`
-        // (truncation.jl:261-265): a plain `truncrank(dim(space, c))` inside
+        // TensorKit 0.17.0 (cfaa073) `findtruncated(values, ::TruncationSpace)`
+        // (`truncation.jl:261-265`): a plain `truncrank(dim(space, c))` inside
         // each block, i.e. the first `dim(space, c)` entries of the block's
         // keep order. Absent sector -> rank zero (TK's `dim(V, c)` is zero
         // there); clamped to what the spectrum actually offers, since asking
@@ -691,8 +691,8 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
     }
 }
 
-/// TensorKit `findtruncated(::SectorVector, ::TruncationByOrder)`
-/// (truncation.jl:171-203): walk the flat order (`KEEP`: `rev = true`,
+/// TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ::TruncationByOrder)`
+/// (`truncation.jl:171-203`): walk the flat order (`KEEP`: `rev = true`,
 /// `DISCARD`: `rev = false`) and mark until the running `dim(c)` sum
 /// overflows. Each sector's order is merged by a heap whose head ties go to
 /// the lower sector, which is the same flat order.

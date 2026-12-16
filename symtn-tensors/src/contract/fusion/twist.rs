@@ -47,9 +47,9 @@ pub(crate) fn uniform_contract_twist<'t, C: DenseBlockScalar, E: From<OperationE
 }
 
 /// Whether the core-right contracted legs `rhs_contracting_axes` of `rhs`
-/// carry TensorKit's fermionic supertrace twist: the rule can twist
-/// (`twist_possible`) and one of them is dual (`blas_contract!`,
-/// `tensoroperations.jl:398-410` @cfaa073).
+/// carry the fermionic supertrace twist of TensorKit 0.17.0 (cfaa073)
+/// `blas_contract!` (`tensoroperations.jl:398-410`): the rule can twist
+/// (`twist_possible`) and one of them is dual.
 pub(crate) fn contracted_legs_twist(
     twist_possible: bool,
     rhs: OrientedFusionTreeHomSpace<'_>,

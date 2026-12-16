@@ -4,7 +4,7 @@
 //! destination residency, device), charged to that cache's byte budget and
 //! cleared, bounded and reported with it.
 //!
-//! Reference: TensorKit `dc1e6b57` caches its device transformers apart
+//! Reference: TensorKit 0.17.5 (dc1e6b5) caches its device transformers apart
 //! from, and derived from, the host ones
 //! (`ext/TensorKitGPUArraysExt.jl:device_treetransposer`, `:391-404`); no
 //! reference partitions one tensor's blocks over devices.

@@ -3,7 +3,7 @@
 //! [`symtn_operations::TreeTransformStructure::restrict`] for the term list
 //! a trace compiles.
 //!
-//! Reference: TensorKit `dc1e6b57` and QSpace `dd2cc7e` trace one tensor on
+//! Reference: TensorKit 0.17.5 (dc1e6b5) and QSpace dd2cc7e trace one tensor on
 //! one device, so neither has a partition to follow. Each kept term is the
 //! reference term (`(dst block, src block, coefficient)`, TensorKit
 //! `_trace_permute!`), so per destination block the restricted replay is

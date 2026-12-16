@@ -731,7 +731,7 @@ fn owned_checked_trace_preflights_once() {
     owned(provider.calls.take());
 }
 
-/// What: the checked trace channel factor is TensorKit's
+/// What: the checked trace channel factor is TensorKit 0.17.0 (cfaa073)
 /// `dim(c) / dim(first)` (`_trace_permute!`, `tensoroperations.jl:252`) to
 /// the bit. SU(3) `V ⊗ V ← V ⊗ V` with `V = 3 ⊕ 8`, traced over the second
 /// leg pair, permutes nothing (coefficient 1) and SU(3) twists are 1, so each

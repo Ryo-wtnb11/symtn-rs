@@ -700,8 +700,8 @@ where
         )
     }
 
-    /// The contraction planner: TensorKit `contract!`
-    /// (`tensoroperations.jl:314-357` @cfaa073) under `contract_memcost`
+    /// The contraction planner: TensorKit 0.17.0 (cfaa073) `contract!`
+    /// (`tensoroperations.jl:314-357`) under `contract_memcost`
     /// (`:358-368`). Every contraction route — Host eager, the device, `ContractPlan` and prepared
     /// — is chosen here.
     ///
@@ -840,8 +840,8 @@ where
     /// slices through the one Host route executor at one member:
     /// `dst = alpha * contract(lhs, rhs) + beta * dst`.
     ///
-    /// `CopyC` is TensorKit `blas_contract!`'s `copyC`
-    /// (`tensoroperations.jl:436-446` @cfaa073): `mul!(Cnew, A, B)` into the
+    /// `CopyC` is TensorKit 0.17.0 (cfaa073) `blas_contract!`'s `copyC`
+    /// (`tensoroperations.jl:436-446`): `mul!(Cnew, A, B)` into the
     /// context's `copyC` temporary, then
     /// `tensoradd!(C, Cnew, pAB, false, α, β)`. TensorKit allocates `Cnew` per
     /// call (`tensoralloc_add(..., Val(true))`); here the context, and with it
@@ -1434,8 +1434,8 @@ where
     )
 }
 
-/// The planner for a composition, TensorKit `mul!(C, A, B)`
-/// (`linalg.jl:330-370` @cfaa073): A's domain against B's codomain in
+/// The planner for a composition, TensorKit 0.17.0 (cfaa073) `mul!(C, A, B)`
+/// (`linalg.jl:330-370`): A's domain against B's codomain in
 /// order, the identity output, no twist and no candidate walk, resolved to
 /// `Core { swapped: false }` with unit job coefficients. The destination is
 /// in its space's canonical coupled-sector layout by construction, as for

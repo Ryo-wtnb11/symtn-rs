@@ -12,14 +12,14 @@
 //! block. A zero coefficient is skipped and a zero `α′` adds nothing, as on
 //! the host.
 //!
-//! TensorKit `_trace_permute!` (tensoroperations.jl:242/267 @cfaa073) is the
+//! TensorKit 0.17.0 (cfaa073) `_trace_permute!` (`tensoroperations.jl:242/267`) is the
 //! same loop — `scale!(tdst, β)`, then one dense `tensortrace!` per valid tree
 //! pair (`iszero(coeff) && continue`) with `α′ = α·coeff`, `β = One()`,
 //! which `stridedtensortrace!` applies as `Scaler(α′)` to each element before
 //! the `Adder()` reduction — and TensorOperations' strided and
 //! cuTENSOR `tensortrace!` build the same diagonal-stride view
-//! (`newstrides = strides(q₁) .+ strides(q₂)`). QSpace `QSpace::trace`
-//! (QSpace.cc:4487 @dd2cc7e) filters the source blocks whose traced labels
+//! (`newstrides = strides(q₁) .+ strides(q₂)`). QSpace dd2cc7e `QSpace::trace`
+//! (`QSpace.cc:4487`) filters the source blocks whose traced labels
 //! match, traces each dense block (`wbarray::trace`, one joint index per pair,
 //! wbarray.cc:3558) and adds it into its destination block.
 

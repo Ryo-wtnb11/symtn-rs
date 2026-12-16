@@ -1,6 +1,6 @@
-//! Compact-diagonal input, factorized directly as MatrixAlgebraKit's
+//! Compact-diagonal input, factorized directly as MatrixAlgebraKit 0.6.8's
 //! `DiagonalAlgorithm` does (`src/implementations/{svd,qr,lq,eig,eigh}.jl`,
-//! v0.6.8, reached through TensorKit `src/factorizations/diagonal.jl`).
+//! reached through TensorKit `src/factorizations/diagonal.jl`).
 //!
 //! Every spectrum takes the direct route. A nonfinite value is refused by the
 //! shared finite-input stage, as symtn's dense routes refuse it. Why

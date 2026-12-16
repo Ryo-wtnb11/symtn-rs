@@ -845,11 +845,11 @@ fn validate_generic_block_split(
 
 /// Whole-block Generic braid: TensorKit `fsbraid` on one `FusionTreeBlock`
 /// (`braiding_manipulations.jl:302-339`) as selected per source block by
-/// `GenericTreeTransformer` (`treetransformers.jl:53-114`), TensorKit
-/// `cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91`. Repartition into the codomain,
+/// `GenericTreeTransformer` (`treetransformers.jl:53-114`), TensorKit 0.17.0 (cfaa073).
+/// Repartition into the codomain,
 /// apply each Artin step to the whole basis, repartition to the target split.
 ///
-/// QSpace `d2d3d7da` has no ordered Artin/tree-block schedule; the borrowed
+/// QSpace d2d3d7d has no ordered Artin/tree-block schedule; the borrowed
 /// technique is its grouped structural reuse (`QSpace::Permute`,
 /// `CRef::Permute`/`SortDegQ`, `X3Map::contractDegQ`): every elementary move
 /// runs once per distinct intermediate tree of the group and is shared by all
@@ -984,8 +984,8 @@ where
     )
 }
 
-/// Whole-block Generic planar transpose: TensorKit `fstranspose`
-/// (`duality_manipulations.jl:540-566`, `cfaa073e`) on one `FusionTreeBlock`:
+/// Whole-block Generic planar transpose: TensorKit 0.17.0 (cfaa073) `fstranspose`
+/// (`duality_manipulations.jl:540-566`) on one `FusionTreeBlock`:
 /// repartition, then whole-block `cycleanticlockwise`/`cycleclockwise` moves.
 /// Same QSpace correspondence, Rust deviations and admission precondition as
 /// [`generic_braid_block_result`].
@@ -1082,8 +1082,8 @@ where
 
     /// [`Self::try_new`] for a caller that already read `identity` from
     /// `provider`: a success is recorded on `structure`, and a later call
-    /// with an equal identity makes no provider query. TensorKit
-    /// (`cfaa073e`) likewise enumerates a HomSpace's trees once
+    /// with an equal identity makes no provider query.
+    /// TensorKit 0.17.0 (cfaa073) likewise enumerates a HomSpace's trees once
     /// (`src/spaces/structure.jl:sectorstructure`) and never re-validates
     /// them per transform (`add_transform!`). Why not inside `try_new`: an
     /// identity read there would add a provider query to every admission.
@@ -1219,7 +1219,7 @@ where
 /// Each oriented source key of `src_indices` is validated once, in order,
 /// then the group is recoupled step-major as [`generic_permute_block_result`]
 /// and returned as its present per-source columns
-/// (TensorKit `cfaa073e` `tensoroperations.jl:_trace_permute!`: one
+/// (TensorKit 0.17.0 (cfaa073) `tensoroperations.jl:_trace_permute!`: one
 /// permutation matrix per fusion block). Why not
 /// [`CheckedGenericAdmittedFusionTreeBlockStructure`]: it admits the whole
 /// stored structure up front, while trace admits one group at a time (so a

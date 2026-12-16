@@ -4,7 +4,7 @@
 //! An operation is otherwise mode-free: only the categorical coefficients a
 //! plan carries, the adjoint space and the quantum dimension depend on
 //! whether the provider is multiplicity-free or checked Generic, as in
-//! TensorKit, where each fusion-tree move branches on `FusionStyle` only
+//! TensorKit 0.17.0 (cfaa073), where each fusion-tree move branches on `FusionStyle` only
 //! inside its coefficient (`braiding_manipulations.jl:132,157`).
 //!
 //! Why two traits rather than one: a trait impl has one provider bound per
@@ -94,9 +94,9 @@ pub trait RigidCoefficientAlgebra<R>: CoefficientAlgebra<R> {
     /// and quantum-dimension-weighted reductions in every mode, exact where
     /// the provider knows it (`CheckedGenericRigidSymbols::try_dim_scalar`).
     ///
-    /// TensorKit `cfaa073e` `findtruncated(::SectorVector, ...)` weights by
+    /// TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ...)` weights by
     /// `dim(c)` (`src/factorizations/truncation.jl:187,239`); QSpace
-    /// `d2d3d7da` `SVD_Data::dmrgTruncate` weights its norm by the integer
+    /// d2d3d7d `SVD_Data::dmrgTruncate` weights its norm by the integer
     /// multiplet dimension `qdim_tot` (`Source/mpsortho.cc:616`).
     fn dim(provider: &R, sector: SectorId) -> Result<f64, Self::Error>;
 }
@@ -117,7 +117,7 @@ where
 
 /// The real quantum dimension a categorical scalar carries: TensorKit
 /// keeps `dim` in its own real `dimscalartype` (TensorKitSectors 0.3.9
-/// `sectors.jl:449`; `tr` seeds its sum with it, TensorKit 0.17.1
+/// `sectors.jl:449`; `tr` seeds its sum with it, TensorKit 0.17.1 (f87ca7f)
 /// `linalg.jl:319`) even when F and R are complex, so the weights of
 /// `tr`/`norm`/`inner` and truncation stay real.
 ///
@@ -374,8 +374,8 @@ pub(crate) trait PlanningAlgebra<R>: sealed::Sealed {
         space: &DynamicFusionMapSpace,
     ) -> Result<bool, Self::Error>;
 
-    /// Whether a contraction may carry TensorKit's fermionic supertrace twist
-    /// (`blas_contract!`, `tensoroperations.jl:398-410` @cfaa073).
+    /// Whether a contraction may carry the fermionic supertrace twist of
+    /// TensorKit 0.17.0 (cfaa073) `blas_contract!` (`tensoroperations.jl:398-410`).
     fn contract_twist_possible(
         rule: &R,
         authority: Self::SpaceAuthority<'_>,
@@ -395,7 +395,7 @@ pub(crate) trait PlanningAlgebra<R>: sealed::Sealed {
 
     /// The `DynamicTree` candidate of two operands (checked Generic: a lazy
     /// adjoint planned over its logical space in the authority):
-    /// TensorKit `contract!`'s `_contract_memcost` selection
+    /// TensorKit 0.17.0 (cfaa073) `contract!`'s `_contract_memcost` selection
     /// (`tensoroperations.jl:314-378`).
     fn dynamic_tree_plan(
         rule: &R,
@@ -409,7 +409,8 @@ pub(crate) trait PlanningAlgebra<R>: sealed::Sealed {
         Self::Scalar: DenseBlockScalar;
 
     /// The core-layout space of one stored operand and its transformer:
-    /// TensorKit `blas_contract!`'s `copyA`/`copyB` (`tensoroperations.jl:411-433`).
+    /// TensorKit 0.17.0 (cfaa073) `blas_contract!`'s `copyA`/`copyB`
+    /// (`tensoroperations.jl:411-433`).
     #[allow(clippy::too_many_arguments)]
     fn transformed_source(
         engine: &mut dyn Engine,
@@ -436,7 +437,7 @@ pub(crate) trait PlanningAlgebra<R>: sealed::Sealed {
         output_dst: &DynamicFusionMapSpace,
     ) -> Result<DynamicFusionCoreDstEntry<Self::Scalar>, Self::Error>;
 
-    /// TensorKit `copyC`'s temporary (`tensoroperations.jl:436-446`): the
+    /// TensorKit 0.17.0 (cfaa073) `copyC`'s temporary (`tensoroperations.jl:436-446`): the
     /// default-order contraction of `first` and `second`.
     #[allow(clippy::too_many_arguments)]
     fn copy_c_temporary(

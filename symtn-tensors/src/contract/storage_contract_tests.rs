@@ -1451,8 +1451,8 @@ fn a_scale_list_that_varies_within_one_multi_block_is_an_internal_error() {
     );
 }
 
-/// TensorKit's `blas_contract!` choice of the twisted operand
-/// (tensoroperations.jl:398-409 @cfaa073), in the `LhsRhs` orientation:
+/// TensorKit 0.17.0 (cfaa073) `blas_contract!`'s choice of the twisted operand
+/// (`tensoroperations.jl:398-409`), in the `LhsRhs` orientation:
 /// the planner's cost, the compiled artifact's borrowing and the Host
 /// replay's source transforms all agree that the twist rides on the operand
 /// already copied (or on the smaller one) and adds no materialization.
@@ -2593,8 +2593,8 @@ fn square_case<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(
 /// fixture, owned and lazy, Core, CopyC and DynamicTree, bosonic and
 /// fermionic. A fermionic twist uniform within each RHS coupled-sector matrix
 /// rides the core as per-job GEMM alpha rather than a DynamicTree copy and
-/// twist of an operand, as TensorKit's `blas_contract!`
-/// (`tensoroperations.jl:399-429` @cfaa073) does.
+/// twist of an operand, as TensorKit 0.17.0 (cfaa073) `blas_contract!`
+/// (`tensoroperations.jl:399-429`) does.
 #[test]
 fn host_eager_and_the_device_planner_take_the_same_route() {
     let u1 = Arc::new(U1FusionRule);
