@@ -68,11 +68,6 @@ where
     // only for symmetric braiding.
     crate::admission::admit_braiding(crate::BraidingOp::Trace, M::braiding_style(src.provider()))
         .map_err(M::operation)?;
-    let orientation = if axes.source_conjugate() {
-        FusionTreePairOrientation::Adjoint
-    } else {
-        FusionTreePairOrientation::Direct
-    };
     let lowered_axes =
         lower_tensortrace_source_adjoint_axes_dyn(src.space().nout(), src.space().nin(), axes)
             .map_err(M::operation)?;
@@ -85,7 +80,7 @@ where
     .map_err(M::operation)?;
     trace_geometry::<M, R>(
         src.provider(),
-        OrientedFusionTreeHomSpace::new(src.space().homspace(), orientation),
+        axis_plan.source(src.space()).oriented_homspace(),
         axis_plan,
         dst_nout,
     )
@@ -290,7 +285,7 @@ pub(super) trait TraceTermMode<R> {
 /// The trace geometry every source row is lowered against.
 pub(super) struct TraceLowering<'a> {
     pub(super) dst_structure: &'a BlockStructure,
-    pub(super) src: OrientedTraceSource<'a>,
+    pub(super) src: FusionOperand<'a>,
     pub(super) axis_plan: &'a TensorTraceAxisPlan,
     pub(super) dst_codomain_rank: usize,
 }
@@ -434,7 +429,7 @@ impl TraceLowering<'_> {
 pub(super) fn build_trace_terms<M, R>(
     rule: &R,
     dst_structure: &BlockStructure,
-    src: OrientedTraceSource<'_>,
+    src: FusionOperand<'_>,
     axis_plan: &TensorTraceAxisPlan,
     dst_codomain_rank: usize,
 ) -> Result<
@@ -510,13 +505,13 @@ where
             codomain_permutation.iter().copied(),
             domain_permutation.iter().copied(),
         ),
-        src.orientation,
+        src.orientation(),
         lowering.dst_codomain_rank,
     );
     let mut storage_keys = Vec::new();
     let mut split = TreeScratch::default();
-    let block_count = src.structure.block_count();
-    let groups = src.structure.fusion_tree_group_slice();
+    let block_count = src.storage_space().structure().block_count();
+    let groups = src.storage_space().structure().fusion_tree_group_slice();
     // Each source's group and its position (column) in that group.
     let mut member_of_source = vec![None; block_count];
     for (group_index, group) in groups.iter().enumerate() {
@@ -558,7 +553,7 @@ where
                 slot.insert(lowered)
             }
         };
-        let src_key = || src.source_key(src_block_index).map_err(M::operation);
+        let src_key = || src.logical_key(src_block_index).map_err(M::operation);
         let destinations = lowered.destinations();
         for (row, coefficient) in lowered.column(position) {
             lowering.push_term::<M, R>(
@@ -603,12 +598,10 @@ where
         terms: &mut Vec<TensorTraceFusionStructureTerm<Self::Scalar>>,
     ) -> Result<PendingCoefficientGroups, Self::Error> {
         let src = lowering.src;
-        src.validate_source_keys()?;
+        src.validate_storage_keys()?;
         if rule.fusion_style() == FusionStyleKind::Unique {
-            let (source_codomain_rank, source_domain_rank) = match src.orientation {
-                FusionTreePairOrientation::Direct => (src.storage_nout, src.storage_nin),
-                FusionTreePairOrientation::Adjoint => (src.storage_nin, src.storage_nout),
-            };
+            let homspace = src.oriented_homspace();
+            let (source_codomain_rank, source_domain_rank) = (homspace.nout(), homspace.nin());
             let prepared = PreparedTreePairOperation::prepare_permute(
                 rule,
                 source_codomain_rank,
@@ -624,14 +617,14 @@ where
             let mut permuted = UniqueTreePairScratch::with_rank(rank);
             let mut split = TreeScratch::with_rank(rank);
             // At most one term per source tree.
-            terms.reserve_exact(src.structure.block_count());
-            for src_block_index in 0..src.structure.block_count() {
+            terms.reserve_exact(src.storage_space().structure().block_count());
+            for src_block_index in 0..src.storage_space().structure().block_count() {
                 #[cfg(test)]
                 crate::probe::push_trace_source(src_block_index);
                 let coefficient = prepared
                     .execute_unique_rigid_into(
                         rule,
-                        &src.source_key(src_block_index)?,
+                        &src.logical_key(src_block_index)?,
                         &mut permuted,
                     )
                     .map_err(OperationError::from_core_preserving_context)?;
@@ -642,7 +635,7 @@ where
                     |dst, coefficient| {
                         lowering.push_term::<Self, R>(
                             src_block_index,
-                            &|| src.source_key(src_block_index),
+                            &|| src.logical_key(src_block_index),
                             dst,
                             coefficient,
                             terms,
@@ -664,9 +657,9 @@ where
             |indices| {
                 multiplicity_free_permute_tree_pair_block_indexed(
                     rule,
-                    src.structure,
+                    src.storage_space().structure(),
                     indices,
-                    src.orientation,
+                    src.orientation(),
                     codomain_permutation,
                     domain_permutation,
                 )
@@ -745,7 +738,7 @@ where
         terms: &mut Vec<TensorTraceFusionStructureTerm<Self::Scalar>>,
     ) -> Result<PendingCoefficientGroups, Self::Error> {
         let src = lowering.src;
-        src.validate_source_keys()
+        src.validate_storage_keys()
             .map_err(CheckedGenericPlanError::Operation)?;
         // Created on the first group that misses the term cache, so a lowering
         // whose groups all hit builds no lookup.
@@ -759,9 +752,9 @@ where
             |indices| {
                 generic_permute_tree_pair_block_indexed_checked(
                     lookup.get_or_insert_with(|| CheckedGenericLookup::new(rule)),
-                    src.structure,
+                    src.storage_space().structure(),
                     indices,
-                    src.orientation,
+                    src.orientation(),
                     codomain_permutation,
                     domain_permutation,
                 )

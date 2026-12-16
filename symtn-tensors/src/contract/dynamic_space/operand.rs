@@ -401,20 +401,10 @@ impl<'a> FusionOperand<'a> {
                 basis_order: OrientedBasisOrder::Canonical,
             });
         }
-        let structure = storage_space.structure();
-        let mut logical_keys = Vec::with_capacity(structure.block_count());
-        for index in 0..structure.block_count() {
-            let block = structure.block(index)?;
-            let BlockKey::FusionTree(key) = block.key() else {
-                return Err(OperationError::ExpectedFusionTreeBlock {
-                    tensor: "src",
-                    index,
-                });
-            };
-            logical_keys.push(FusionTreePairKey::pair(
-                key.domain_tree().clone(),
-                key.codomain_tree().clone(),
-            ));
+        let block_count = storage_space.structure().block_count();
+        let mut logical_keys = Vec::with_capacity(block_count);
+        for index in 0..block_count {
+            logical_keys.push(self.logical_key(index)?);
         }
         Ok(FusionOperandLayout {
             operand: self,
@@ -425,6 +415,36 @@ impl<'a> FusionOperand<'a> {
             },
             basis_order: OrientedBasisOrder::Storage,
         })
+    }
+
+    /// Storage block `index`'s own key (no orientation applied).
+    pub(crate) fn storage_key(self, index: usize) -> Result<&'a FusionTreePairKey, OperationError> {
+        let block = self.storage_space.structure().block(index)?;
+        let BlockKey::FusionTree(key) = block.key() else {
+            return Err(OperationError::ExpectedFusionTreeBlock {
+                tensor: "src",
+                index,
+            });
+        };
+        Ok(key)
+    }
+
+    /// Storage block `index`'s key in this operand's orientation: the stored
+    /// key, or its tree pair swapped for a lazy adjoint.
+    pub(crate) fn logical_key(self, index: usize) -> Result<FusionTreePairKey, OperationError> {
+        let key = self.storage_key(index)?;
+        Ok(match self.orientation() {
+            FusionTreePairOrientation::Direct => key.clone(),
+            FusionTreePairOrientation::Adjoint => {
+                FusionTreePairKey::pair(key.domain_tree().clone(), key.codomain_tree().clone())
+            }
+        })
+    }
+
+    /// Every storage block is keyed by a fusion-tree pair.
+    pub(crate) fn validate_storage_keys(self) -> Result<(), OperationError> {
+        (0..self.storage_space.structure().block_count())
+            .try_for_each(|index| self.storage_key(index).map(drop))
     }
 
     pub(crate) fn storage_axis(self, logical_axis: usize) -> Result<usize, OperationError> {
