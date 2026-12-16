@@ -215,11 +215,12 @@ where
     }
     let steps = PreparedTreeBraid::new(permutation, levels, rank)?.artin_steps;
     let validated = validate_fusion_tree_for_rule(rule, tree)?;
-    generic_braid_tree_validated(validated, permutation, &steps)
+    generic_braid_tree_validated(rule, validated, permutation, &steps)
 }
 
 #[cfg(test)]
 fn generic_braid_tree_validated<R>(
+    rule: &R,
     tree: ValidatedFusionTree<'_, R>,
     permutation: &[usize],
     steps: &[PreparedArtinStep],
@@ -228,7 +229,6 @@ where
     R: GenericFusionSymbols,
     R::Scalar: CategoricalScalar,
 {
-    let rule = tree.rule;
     generic_braid_tree_unchecked(rule, tree.key, permutation, steps)
 }
 

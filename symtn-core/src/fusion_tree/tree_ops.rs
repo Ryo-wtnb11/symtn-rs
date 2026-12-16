@@ -64,10 +64,12 @@ where
     }
     let prepared = PreparedTreeBraid::new(permutation, levels, rank)?;
     let validated = validate_fusion_tree_for_rule(rule, tree)?;
-    execute_multiplicity_free_tree_braid_proven(validated, prepared)
+    execute_multiplicity_free_tree_braid_proven(rule, validated, prepared)
 }
 
-pub(crate) fn execute_multiplicity_free_tree_braid_proven<R>(
+#[cfg(test)]
+fn execute_multiplicity_free_tree_braid_proven<R>(
+    rule: &R,
     validated: ValidatedFusionTree<'_, R>,
     prepared: PreparedTreeBraid,
 ) -> Result<Vec<(FusionTreeKey, R::Scalar)>, CoreError>
@@ -75,10 +77,10 @@ where
     R: MultiplicityFreeFusionSymbols,
     R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
 {
-    if !validated.rule.fusion_style().is_multiplicity_free() {
+    if !rule.fusion_style().is_multiplicity_free() {
         return Err(CoreError::UnsupportedFusionStyle {
             expected: FusionStyleKind::Simple,
-            actual: validated.rule.fusion_style(),
+            actual: rule.fusion_style(),
         });
     }
     if prepared.permutation.len() != validated.key.uncoupled().len() {
@@ -87,7 +89,6 @@ where
             actual: prepared.permutation.len(),
         });
     }
-    let rule = validated.rule;
     let tree = validated.key;
     let rank = tree.uncoupled().len();
     if prepared.permutation.iter().copied().eq(0..rank) {
@@ -163,7 +164,7 @@ where
     let levels = (0..rank).collect::<SmallVec<[usize; 8]>>();
     let prepared = PreparedTreeBraid::new(permutation, &levels, rank)?;
     let validated = validate_fusion_tree_for_rule(rule, tree)?;
-    execute_multiplicity_free_tree_braid_proven(validated, prepared)
+    execute_multiplicity_free_tree_braid_proven(rule, validated, prepared)
 }
 
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s

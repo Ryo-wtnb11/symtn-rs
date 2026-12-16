@@ -81,13 +81,13 @@ fn debug_preserves_the_public_variant_shaped_text() {
         "Braid { codomain_permutation: [1, 0], domain_permutation: [2], codomain_levels: [0, 1], domain_levels: [2] }"
     );
 
-    let error = crate::OperationError::UnsupportedTreeTransformScope {
+    let error = crate::OperationError::UnsupportedBraidingStyle {
         operation: Box::new(TreeTransformOperation::permute([1, 0], [2])),
-        message: "representative scope",
+        style: symtn_core::BraidingStyleKind::NoBraiding,
     };
     assert_eq!(
         error.to_string(),
-        "unsupported tree transform scope for operation Permute { codomain_permutation: [1, 0], domain_permutation: [2] }: representative scope"
+        "unsupported braiding style NoBraiding for tree transform operation Permute { codomain_permutation: [1, 0], domain_permutation: [2] }"
     );
 }
 

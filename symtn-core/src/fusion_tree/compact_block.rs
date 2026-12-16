@@ -66,6 +66,7 @@ where
 // pair's domain as a rider): that form measured ~1% slower on the cold braid
 // plan build, insensitive to codegen units and LTO, while the two dedicated
 // moves below share all surgery through `PreparedMultiplicityFreeArtin`.
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn compact_artin_tree_block<R>(
     rule: &R,
     basis: CompactMultiplicityFreeTreeBasis,
@@ -91,6 +92,7 @@ where
     ))
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn scatter_compact_tree_block<S>(
     basis: CompactMultiplicityFreeTreeBasis,
     columns: &DenseColumns<S>,

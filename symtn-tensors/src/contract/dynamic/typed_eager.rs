@@ -5,7 +5,7 @@ use crate::tests::TestTensor;
 use symtn_operations::TensorContractSpec;
 
 use super::super::fusion_block::tensorcontract_core_fusion_blocks_into_raw;
-use crate::tree_transform::build_tree_pair_transform_group_plan;
+use crate::tree_transform::TreeTransformPlanning;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tensorcontract_fusion_dynamic_plan_into_with<BT, BC, R, D>(
@@ -252,8 +252,10 @@ where
     R::Scalar: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
-    let plan = build_tree_pair_transform_group_plan(rule, operation, src_replay_structure)?;
-    let structure = plan.compile_structures_with_storage_conjugation(
+    let structure = TreeTransformPlanning::default().compile_tree_pair_uncached(
+        engine,
+        rule,
+        &operation,
         dst.space().structure(),
         src_replay_structure,
         source_conjugate,
@@ -293,8 +295,14 @@ where
     R::Scalar: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
-    let plan = build_tree_pair_transform_group_plan(rule, operation, src.space().structure())?;
-    let structure = plan.compile_structures(dst.structure(), src.space().structure())?;
+    let structure = TreeTransformPlanning::default().compile_tree_pair_uncached(
+        engine,
+        rule,
+        &operation,
+        dst.structure(),
+        src.space().structure(),
+        false,
+    )?;
     let dst_structure = std::sync::Arc::clone(dst.structure());
     let src_structure = std::sync::Arc::clone(src.space().structure());
     tree_backend.tree_transform_structure_into_raw(

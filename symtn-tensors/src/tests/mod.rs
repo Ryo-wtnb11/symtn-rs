@@ -331,9 +331,9 @@ where
     )
 }
 
-/// The multiplicity-free tree-pair transformer built directly from the
-/// public group-plan builder, bypassing the completed-transformer cache: the
-/// uncached oracle for fixtures that compare against cached resolution.
+/// The multiplicity-free tree-pair transformer of a cache miss, compiled
+/// without the completed-transformer cache: the uncached structure for
+/// fixtures that compare against cached resolution.
 pub(crate) fn uncached_tree_pair_structure<R, TDst, TSrc>(
     rule: &R,
     operation: TreeTransformOperation,
@@ -342,34 +342,23 @@ pub(crate) fn uncached_tree_pair_structure<R, TDst, TSrc>(
 ) -> Result<TreeTransformStructure<R::Scalar>, OperationError>
 where
     R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Copy + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
+    R::Scalar: 'static
+        + Copy
+        + Clone
+        + Add<Output = R::Scalar>
+        + Mul<Output = R::Scalar>
+        + Zero
+        + Send
+        + Sync,
 {
-    build_tree_pair_transform_group_plan(rule, operation, src.structure())?
-        .compile_shared_structures_with_storage_conjugation(
-            std::sync::Arc::clone(dst.structure()),
-            std::sync::Arc::clone(src.structure()),
-            false,
-        )
-}
-
-/// The multiplicity-free all-codomain transformer built directly from the
-/// public group-plan builder: the uncached all-codomain oracle.
-pub(crate) fn uncached_all_codomain_structure<R, TDst, TSrc>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    dst: &TestTensor<TDst>,
-    src: &TestTensor<TSrc>,
-) -> Result<TreeTransformStructure<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Copy + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    build_all_codomain_tree_transform_group_plan(rule, operation, src.structure())?
-        .compile_shared_structures_with_storage_conjugation(
-            std::sync::Arc::clone(dst.structure()),
-            std::sync::Arc::clone(src.structure()),
-            false,
-        )
+    crate::tree_transform::TreeTransformPlanning::default().compile_tree_pair_uncached(
+        &mut symtn_dense::CpuEngine::serial(),
+        rule,
+        &operation,
+        dst.structure(),
+        src.structure(),
+        false,
+    )
 }
 
 /// The eager multiplicity-free tree transform `dst = beta * dst + alpha *
@@ -1766,11 +1755,18 @@ mod logical_homspace;
 
 mod alternating_bicharacter;
 
+mod categorical_recoupling;
+
+#[cfg(feature = "cuda")]
+mod cuda_tree_transform_categorical;
+
 mod contract_fusion;
 
 mod tensortrace;
 
 mod tensorkit_scaling;
+
+mod tree_transform_categorical_recoupling;
 
 mod tree_transform_exec;
 

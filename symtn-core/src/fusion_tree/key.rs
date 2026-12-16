@@ -510,7 +510,7 @@ impl FusionTreeKey {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ValidatedFusionTree<'a, R> {
-    pub(crate) rule: &'a R,
+    rule: std::marker::PhantomData<&'a R>,
     pub(crate) key: &'a FusionTreeKey,
 }
 
@@ -522,7 +522,10 @@ where
     R: FusionRule,
 {
     validate_fusion_tree_view_for_rule(rule, tree.as_view())?;
-    Ok(ValidatedFusionTree { rule, key: tree })
+    Ok(ValidatedFusionTree {
+        rule: std::marker::PhantomData,
+        key: tree,
+    })
 }
 
 /// [`validate_fusion_tree_for_rule`] of a borrowed tree, for scratch trees
@@ -592,7 +595,7 @@ impl<'tree> ShapeValidatedFusionTree<'tree> {
             },
         )?;
         Ok(ValidatedFusionTree {
-            rule,
+            rule: std::marker::PhantomData,
             key: self.tree,
         })
     }

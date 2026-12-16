@@ -1,5 +1,7 @@
 use core::ops::{Add, Mul};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
+#[cfg(test)]
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use std::{borrow::Cow, collections::hash_map::Entry, sync::Arc};
 use symtn_dense::Engine;
@@ -8,7 +10,7 @@ use num_traits::Zero;
 #[cfg(test)]
 use symtn_core::{
     generic_braid_tree_pair_block_ordered, generic_permute_tree_pair_block_ordered,
-    generic_transpose_tree_pair_block_ordered, GenericRigidSymbols,
+    generic_transpose_tree_pair_block_ordered, FusionStyleKind, GenericRigidSymbols,
 };
 use symtn_core::{
     multiplicity_free_braid_tree_pair_block_ordered_indexed,
@@ -16,10 +18,10 @@ use symtn_core::{
     BlockStructure, CategoricalScalar, CheckedGenericAdmittedBuild,
     CheckedGenericAdmittedFusionTreeBlockStructure, CheckedGenericFusion,
     CheckedGenericRigidSymbols, CheckedGenericStructureError, CheckedGenericSymbolError, CoreError,
-    FusionRule, FusionStyleKind, FusionTreeBlockGroup, FusionTreeGroupKey, FusionTreeKey,
-    FusionTreePairKey, FusionTreePairOrientation, LocallyValidatedFusionTreeBlockStructure,
-    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, OrderedBlockLinearMap,
-    OrderedBlockLinearStorage, PreparedTreePairOperation, RuleIdentity, UniqueTreePairScratch,
+    FusionRule, FusionTreeBlockGroup, FusionTreeGroupKey, FusionTreePairKey,
+    FusionTreePairOrientation, LocallyValidatedFusionTreeBlockStructure,
+    MultiplicityFreeRigidSymbols, OrderedBlockLinearMap, OrderedBlockLinearStorage,
+    PreparedTreePairOperation, RuleIdentity, UniqueTreePairScratch,
 };
 
 use crate::OperationError;
@@ -204,25 +206,7 @@ pub(crate) fn validate_tree_pair_namespace_before_cache(
     }
 }
 
-pub(crate) fn validate_all_codomain_namespace_before_cache(
-    operation: &TreeTransformOperation,
-    structure: &BlockStructure,
-) -> Result<(), OperationError> {
-    match structure.sector_structure().key_kind() {
-        None | Some(BlockKeyKind::FusionTree) => Ok(()),
-        Some(_) => {
-            // Why not apply rank-only syntax to categorical sources here:
-            // all-codomain admission has an established pair/scope/source
-            // precedence that depends on the actual tree split. Noncategorical
-            // storage has no split, so only scope and total-rank syntax can
-            // precede its namespace rejection.
-            validate_all_codomain_operation_scope(operation)?;
-            validate_tree_transform_rank_syntax(operation, structure.rank())?;
-            validate_fusion_tree_key_namespace(structure)
-        }
-    }
-}
-
+#[cfg(test)]
 pub(crate) fn validate_multiplicity_free_tree_pair_preflight<'rule, 'structure, R>(
     rule: &'rule R,
     operation: &TreeTransformOperation,
@@ -350,99 +334,6 @@ where
     validate_checked_generic_tree_pair_preflight(provider, Some(identity), operation, src_structure)
 }
 
-pub(crate) struct LocallyValidatedAllCodomainFusionTreeBlockStructure<'rule, 'structure, R> {
-    proof: LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>,
-}
-
-impl<'rule, 'structure, R> LocallyValidatedAllCodomainFusionTreeBlockStructure<'rule, 'structure, R>
-where
-    R: FusionRule,
-{
-    fn try_new(
-        rule: &'rule R,
-        operation: &TreeTransformOperation,
-        src_structure: &'structure BlockStructure,
-    ) -> Result<Self, OperationError> {
-        validate_multiplicity_free_tree_transform_capability(rule, operation)?;
-        Self::try_new_after_capability(rule, operation, src_structure)
-    }
-
-    fn try_new_after_capability(
-        rule: &'rule R,
-        operation: &TreeTransformOperation,
-        src_structure: &'structure BlockStructure,
-    ) -> Result<Self, OperationError> {
-        validate_all_codomain_namespace_before_cache(operation, src_structure)?;
-        let mut first_pair_mismatch = None;
-        let mut first_source_restriction = None;
-        let mut first_syntax_error = None;
-        let mut prepared_splits = SmallVec::<[(usize, usize); 4]>::new();
-        for index in 0..src_structure.block_count() {
-            let block = src_structure.block(index)?;
-            let BlockKey::FusionTree(key) = block.key() else {
-                continue;
-            };
-            if key.codomain_tree().coupled() != key.domain_tree().coupled() {
-                first_pair_mismatch.get_or_insert(OperationError::Core(
-                    CoreError::MalformedFusionTree {
-                        message: "fusion tree pair requires matching coupled sectors",
-                    },
-                ));
-            }
-            if first_source_restriction.is_none() {
-                first_source_restriction =
-                    validate_all_codomain_fusion_tree_block(rule, index, key).err();
-            }
-            let split = (
-                key.codomain_tree().uncoupled().len(),
-                key.domain_tree().uncoupled().len(),
-            );
-            if !prepared_splits.contains(&split) {
-                if first_syntax_error.is_none() {
-                    first_syntax_error = prepare_tree_pair_operation_syntax(operation, split).err();
-                }
-                prepared_splits.push(split);
-            }
-        }
-        if let Some(error) = first_pair_mismatch {
-            return Err(error);
-        }
-        validate_all_codomain_operation_scope(operation)?;
-        if let Some(error) = first_source_restriction {
-            return Err(error);
-        }
-        if let Some(error) = first_syntax_error {
-            return Err(error);
-        }
-        let proof = LocallyValidatedFusionTreeBlockStructure::try_new(rule, src_structure)
-            .map_err(OperationError::from_core_preserving_context)?;
-        Ok(Self { proof })
-    }
-
-    fn proof(&self) -> &LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R> {
-        &self.proof
-    }
-
-    fn rule(&self) -> &'rule R {
-        self.proof.rule()
-    }
-
-    fn structure(&self) -> &'structure BlockStructure {
-        self.proof.structure()
-    }
-}
-
-pub(crate) fn validate_multiplicity_free_all_codomain_preflight<'rule, 'structure, R>(
-    rule: &'rule R,
-    operation: &TreeTransformOperation,
-    src_structure: &'structure BlockStructure,
-) -> Result<LocallyValidatedAllCodomainFusionTreeBlockStructure<'rule, 'structure, R>, OperationError>
-where
-    R: FusionRule,
-{
-    LocallyValidatedAllCodomainFusionTreeBlockStructure::try_new(rule, operation, src_structure)
-}
-
 fn validate_tree_transform_operation_syntax(
     operation: &TreeTransformOperation,
     src_structure: &BlockStructure,
@@ -532,75 +423,6 @@ where
     Ok(TreeTransformGroupPlan::new(specs))
 }
 
-/// Standard all-codomain tree-transform builder for Unique and Simple
-/// multiplicity-free rules.
-///
-/// # Provider-domain precondition
-///
-/// Fusion-tree block keys in `src_structure` follow
-/// [`symtn_core::FusionTreeKey::validate_for_rule`]'s provider-domain
-/// precondition.
-pub fn build_all_codomain_tree_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    // The family split, stated once for this file. `Unique` fusion is a
-    // tree-to-tree bijection with a scalar coefficient, so its builder is a
-    // flat O(#trees) loop emitting `Single` specs; `Simple` fusion needs the
-    // grouped path with its dedup, injectivity check and dense recoupling
-    // rows. TensorKit makes the same split for the same invariant, as two
-    // transformer types selected at one constructor
-    // (`tensors/treetransformers.jl` `AbelianTreeTransformer` versus
-    // `GenericTreeTransformer`).
-    //
-    // Why the predicate recurs below rather than being threaded as a value:
-    // the stages are separate functions with separate bodies — unvalidated,
-    // validated, and validated-with-threads, the last of which exists only on
-    // the `Simple` side because the flat loop has nothing to parallelize — so
-    // there is no single object here to carry the decision the way
-    // TensorKit's transformer does. Why not collapse them:
-    // it orphans the per-family entry points that tests use to pin which
-    // builder a fixture exercises.
-    if rule.fusion_style() == FusionStyleKind::Unique {
-        build_unique_all_codomain_tree_transform_group_plan(rule, operation, src_structure)
-    } else {
-        build_multiplicity_free_all_codomain_tree_transform_group_plan(
-            rule,
-            operation,
-            src_structure,
-        )
-    }
-}
-
-/// Standard full tree-pair transform builder for Unique and Simple
-/// multiplicity-free rules.
-///
-/// # Provider-domain precondition
-///
-/// Fusion-tree block keys in `src_structure` follow
-/// [`symtn_core::FusionTreeKey::validate_for_rule`]'s provider-domain
-/// precondition.
-pub fn build_tree_pair_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    if rule.fusion_style() == FusionStyleKind::Unique {
-        build_unique_tree_pair_transform_group_plan(rule, operation, src_structure)
-    } else {
-        build_multiplicity_free_tree_pair_transform_group_plan(rule, operation, src_structure)
-    }
-}
-
 /// The categorical half of a completed multiplicity-free tree-pair build:
 /// source preflight, destination key proof and plan build. It reads only the
 /// rule, the operation and the two structures' block keys.
@@ -630,7 +452,7 @@ where
     )?;
     LocallyValidatedFusionTreeBlockStructure::try_new(rule, dst_structure)
         .map_err(OperationError::from_core_preserving_context)?;
-    build_tree_pair_transform_group_plan_validated_reusing(
+    build_multiplicity_free_tree_pair_transform_group_plan_validated_with_threads(
         &source_proof,
         operation.clone(),
         engine,
@@ -649,36 +471,13 @@ where
     R::Scalar:
         'static + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + Send + Sync,
 {
-    build_tree_pair_transform_group_plan_validated_reusing(source_proof, operation, engine, None)
-        .map(ComposedPlan::into_owned)
-}
-
-/// Builds the validated tree-pair transform group plan, reusing cached
-/// source groups. Unique fusion never reuses one: it is `NoCache`, as
-/// TensorKit's `fsbraid`/`fstranspose` (and QSpace's abelian skip), since its
-/// per-block rebuild allocates nothing ([`compile_unique_tree_pair_structure`]).
-fn build_tree_pair_transform_group_plan_validated_reusing<R>(
-    source_proof: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
-    operation: TreeTransformOperation,
-    engine: &mut dyn Engine,
-    reuse: Option<&CoefficientGroupReuse<R::Scalar>>,
-) -> Result<ComposedPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar:
-        'static + Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + Send + Sync,
-{
-    if source_proof.rule().fusion_style() == FusionStyleKind::Unique {
-        build_unique_tree_pair_transform_group_plan_validated(source_proof, operation)
-            .map(ComposedPlan::Owned)
-    } else {
-        build_multiplicity_free_tree_pair_transform_group_plan_validated_with_threads(
-            source_proof,
-            operation,
-            engine,
-            reuse,
-        )
-    }
+    build_multiplicity_free_tree_pair_transform_group_plan_validated_with_threads(
+        source_proof,
+        operation,
+        engine,
+        None,
+    )
+    .map(ComposedPlan::into_owned)
 }
 
 /// The Unique tree-pair transformer of a completed-transformer miss, uncached
@@ -1084,217 +883,6 @@ where
     })
 }
 
-pub(crate) fn build_unique_all_codomain_tree_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    // A capability guard, not a family choice: this entry point implements
-    // only the bijective lowering, so a `Simple` rule is rejected rather than
-    // rerouted.
-    if rule.fusion_style() != FusionStyleKind::Unique {
-        return Err(OperationError::UnsupportedFusionStyle {
-            operation: Box::new(operation),
-            style: rule.fusion_style(),
-        });
-    }
-    let source_proof =
-        validate_multiplicity_free_all_codomain_preflight(rule, &operation, src_structure)?;
-    build_unique_all_codomain_tree_transform_group_plan_validated(&source_proof, operation)
-}
-
-fn build_unique_all_codomain_tree_transform_group_plan_validated<R>(
-    source_proof: &LocallyValidatedAllCodomainFusionTreeBlockStructure<'_, '_, R>,
-    operation: TreeTransformOperation,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    debug_assert_eq!(source_proof.rule().fusion_style(), FusionStyleKind::Unique);
-    let src_structure = source_proof.structure();
-    let source_axes = operation_source_axes(&operation);
-    let mut specs = Vec::with_capacity(src_structure.block_count());
-    for index in 0..src_structure.block_count() {
-        specs.extend(unique_all_codomain_spec(
-            source_proof,
-            &operation,
-            &source_axes,
-            index,
-        )?);
-    }
-    Ok(TreeTransformGroupPlan::new(specs))
-}
-
-/// The one-term Unique all-codomain spec of source block `index`; `None`
-/// for a block without a fusion-tree key.
-fn unique_all_codomain_spec<R>(
-    source_proof: &LocallyValidatedAllCodomainFusionTreeBlockStructure<'_, '_, R>,
-    operation: &TreeTransformOperation,
-    source_axes: &Arc<[usize]>,
-    index: usize,
-) -> Result<Option<TreeTransformGroupBlockSpec<R::Scalar>>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let proof = source_proof.proof();
-    let Some(src_key) = proof.fusion_tree_pair_key(index)? else {
-        return Ok(None);
-    };
-    let mut rows = match operation.kind() {
-        TreeTransformOperationKind::Permute => {
-            proof.permute_codomain_rows_for_block_index(index, operation.codomain_permutation())
-        }
-        TreeTransformOperationKind::Braid => proof.braid_codomain_rows_for_block_index(
-            index,
-            operation.codomain_permutation(),
-            operation.codomain_levels(),
-        ),
-        TreeTransformOperationKind::Transpose => {
-            unreachable!("all-codomain admission rejected transpose")
-        }
-    }
-    .map_err(OperationError::from_core_preserving_context)?;
-    let Some((destination, coefficient)) = rows.pop() else {
-        return Err(OperationError::EmptyTransformBlock);
-    };
-    if !rows.is_empty() {
-        return Err(OperationError::StructureMismatch {
-            tensor: "proof-bound Unique all-codomain cardinality",
-        });
-    }
-    let dst_key = FusionTreePairKey::pair(destination, src_key.domain_tree().clone());
-    Ok(Some(
-        TreeTransformGroupBlockSpec::single(dst_key, src_key.clone(), coefficient)
-            .with_shared_source_axes(Arc::clone(source_axes)),
-    ))
-}
-
-pub(crate) fn build_multiplicity_free_all_codomain_tree_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let source_proof =
-        validate_multiplicity_free_all_codomain_preflight(rule, &operation, src_structure)?;
-    build_multiplicity_free_all_codomain_tree_transform_group_plan_validated(
-        &source_proof,
-        operation,
-    )
-}
-
-fn build_multiplicity_free_all_codomain_tree_transform_group_plan_validated<R>(
-    source_proof: &LocallyValidatedAllCodomainFusionTreeBlockStructure<'_, '_, R>,
-    operation: TreeTransformOperation,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let src_structure = source_proof.structure();
-    let source_axes = operation_source_axes(&operation);
-    let mut specs = Vec::new();
-    for group in src_structure.fusion_tree_group_slice() {
-        specs.extend(build_one_multiplicity_free_all_codomain_group(
-            source_proof,
-            &operation,
-            &source_axes,
-            group,
-        )?);
-    }
-    Ok(TreeTransformGroupPlan::new(specs))
-}
-
-fn build_one_multiplicity_free_all_codomain_group<R>(
-    source_proof: &LocallyValidatedAllCodomainFusionTreeBlockStructure<'_, '_, R>,
-    operation: &TreeTransformOperation,
-    source_axes: &Arc<[usize]>,
-    group: &FusionTreeBlockGroup,
-) -> Result<Vec<TreeTransformGroupBlockSpec<R::Scalar>>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let mut unique_index_by_tree = FxHashMap::default();
-    let mut unique_indices = SmallVec::<[usize; 8]>::new();
-    let mut source_alignment = SmallVec::<[usize; 8]>::new();
-    for &src_block_index in group.block_indices() {
-        let Some(src_key) = source_proof.proof().fusion_tree_pair_key(src_block_index)? else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index: src_block_index,
-            });
-        };
-        let codomain_tree = src_key.codomain_tree();
-        let unique_index = match unique_index_by_tree.get(codomain_tree) {
-            Some(&index) => index,
-            None => {
-                let index = unique_indices.len();
-                unique_index_by_tree.insert(codomain_tree, index);
-                unique_indices.push(src_block_index);
-                index
-            }
-        };
-        source_alignment.push(unique_index);
-    }
-
-    let transformed = transform_all_codomain_rows_for_block_indices(
-        source_proof,
-        operation,
-        &mut unique_indices.iter().copied(),
-    )?;
-    if transformed.len() != unique_indices.len() {
-        return Err(OperationError::CoefficientCountMismatch {
-            expected: unique_indices.len(),
-            actual: transformed.len(),
-        });
-    }
-    let transformed = transformed.into_iter().map(Arc::new).collect::<Vec<_>>();
-    let mut source_cursor = 0usize;
-    let mut rows_for = |_: usize, _: &FusionTreeKey| {
-        let unique_index = source_alignment.get(source_cursor).copied();
-        source_cursor += 1;
-        unique_index
-            .and_then(|index| transformed.get(index))
-            .map(Arc::clone)
-            .ok_or(OperationError::StructureMismatch {
-                tensor: "compile-local all-codomain rows",
-            })
-    };
-    let specs = if operation.is_identity_for(group.group_key().codomain_uncoupled().len(), 0) {
-        assemble_identity_all_codomain_group_specs(
-            source_proof.structure(),
-            group,
-            source_axes,
-            &mut rows_for,
-        )
-    } else {
-        assemble_all_codomain_group_specs(
-            source_proof.structure(),
-            group,
-            source_axes,
-            &mut rows_for,
-        )
-    }?;
-    if source_cursor != source_alignment.len() {
-        return Err(OperationError::StructureMismatch {
-            tensor: "compile-local all-codomain row order",
-        });
-    }
-    Ok(specs)
-}
-
-type TransformRows<K, T> = Vec<(K, T)>;
-
 /// Builds every input of `inputs` with `build`, in parallel on the caller
 /// engine's width, and returns the outputs in source order, or the first
 /// error in source order.
@@ -1428,73 +1016,13 @@ pub(crate) fn partition_staged_groups_for_test<I>(inputs: Vec<I>, threads: usize
     partition_staged_groups(inputs, threads)
 }
 
-fn transform_all_codomain_rows_for_block_indices<R>(
-    proof: &LocallyValidatedAllCodomainFusionTreeBlockStructure<'_, '_, R>,
-    operation: &TreeTransformOperation,
-    block_indices: &mut dyn Iterator<Item = usize>,
-) -> Result<Vec<TransformRows<FusionTreeKey, R::Scalar>>, OperationError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-{
-    let Some(first_index) = block_indices.next() else {
-        return Ok(Vec::new());
-    };
-    let indices = std::iter::once(first_index).chain(block_indices);
-    let transformed = match operation.kind() {
-        TreeTransformOperationKind::Permute => proof
-            .proof()
-            .permute_codomain_rows_for_block_indices(indices, operation.codomain_permutation()),
-        TreeTransformOperationKind::Braid => proof.proof().braid_codomain_rows_for_block_indices(
-            indices,
-            operation.codomain_permutation(),
-            operation.codomain_levels(),
-        ),
-        TreeTransformOperationKind::Transpose => {
-            unreachable!("all-codomain operation scope validation rejected transpose")
-        }
-    };
-    transformed.map_err(OperationError::from_core_preserving_context)
-}
-
-fn assemble_identity_all_codomain_group_specs<T, F>(
-    src_structure: &BlockStructure,
-    group: &FusionTreeBlockGroup,
-    source_axes: &Arc<[usize]>,
-    rows_for: &mut F,
-) -> Result<Vec<TreeTransformGroupBlockSpec<T>>, OperationError>
-where
-    T: Clone,
-    F: FnMut(usize, &FusionTreeKey) -> Result<Arc<Vec<(FusionTreeKey, T)>>, OperationError>,
-{
-    let mut specs = Vec::with_capacity(group.block_indices().len());
-    for &src_block_index in group.block_indices() {
-        let block = src_structure.block(src_block_index)?;
-        let BlockKey::FusionTree(src_key) = block.key() else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index: src_block_index,
-            });
-        };
-        let transformed = rows_for(src_block_index, src_key.codomain_tree())?;
-        let [(dst_codomain_tree, coefficient)] = transformed.as_slice() else {
-            return Err(OperationError::EmptyTransformBlock);
-        };
-        let dst_key =
-            FusionTreePairKey::pair(dst_codomain_tree.clone(), src_key.domain_tree().clone());
-        specs.push(
-            TreeTransformGroupBlockSpec::single(dst_key, src_key.clone(), coefficient.clone())
-                .with_shared_source_axes(Arc::clone(source_axes)),
-        );
-    }
-    Ok(specs)
-}
-
+#[cfg(test)]
 struct DenseRecouplingRows<T> {
     coefficients: Vec<T>,
     src_count: usize,
 }
 
+#[cfg(test)]
 impl<T> DenseRecouplingRows<T>
 where
     T: Clone + Add<Output = T> + Zero,
@@ -1521,133 +1049,6 @@ where
     fn into_coefficients(self) -> Vec<T> {
         self.coefficients
     }
-}
-
-fn assemble_all_codomain_group_specs<T, F>(
-    src_structure: &BlockStructure,
-    group: &FusionTreeBlockGroup,
-    source_axes: &Arc<[usize]>,
-    rows_for: &mut F,
-) -> Result<Vec<TreeTransformGroupBlockSpec<T>>, OperationError>
-where
-    T: Clone + Add<Output = T> + Zero,
-    F: FnMut(usize, &FusionTreeKey) -> Result<Arc<Vec<(FusionTreeKey, T)>>, OperationError>,
-{
-    let src_block_indices = group.block_indices();
-    let mut src_keys = Vec::<FusionTreePairKey>::with_capacity(src_block_indices.len());
-    let mut dst_keys = Vec::<FusionTreePairKey>::new();
-    let mut dst_index_by_key = FxHashMap::<FusionTreePairKey, usize>::default();
-    let mut rows = DenseRecouplingRows::new(src_block_indices.len());
-    let mut direct_rows = Vec::with_capacity(src_block_indices.len());
-    let mut direct_dst_keys = FxHashSet::default();
-    let mut is_injective_singleton = true;
-
-    for (src_column, &src_block_index) in src_block_indices.iter().enumerate() {
-        let block = src_structure.block(src_block_index)?;
-        let BlockKey::FusionTree(src_key) = block.key() else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index: src_block_index,
-            });
-        };
-        src_keys.push(src_key.clone());
-
-        let transformed = rows_for(src_block_index, src_key.codomain_tree())?;
-        if let [(dst_codomain_tree, coefficient)] = transformed.as_slice() {
-            let dst_key =
-                FusionTreePairKey::pair(dst_codomain_tree.clone(), src_key.domain_tree().clone());
-            if !direct_dst_keys.insert(dst_key.clone()) {
-                is_injective_singleton = false;
-            }
-            direct_rows.push((src_key.clone(), dst_key, coefficient.clone()));
-        } else {
-            is_injective_singleton = false;
-        }
-        for (dst_codomain_tree, coefficient) in transformed.iter() {
-            let dst_key =
-                FusionTreePairKey::pair(dst_codomain_tree.clone(), src_key.domain_tree().clone());
-            let dst_row = if let Some(&dst_row) = dst_index_by_key.get(&dst_key) {
-                dst_row
-            } else {
-                let dst_row = dst_keys.len();
-                dst_index_by_key.insert(dst_key.clone(), dst_row);
-                dst_keys.push(dst_key);
-                let allocated_row = rows.push_zero_row();
-                debug_assert_eq!(allocated_row, dst_row);
-                allocated_row
-            };
-            rows.add(dst_row, src_column, coefficient.clone());
-        }
-    }
-
-    if let Some(direct_specs) = lower_injective_singleton_rows(
-        source_axes,
-        direct_rows,
-        src_keys.len(),
-        is_injective_singleton,
-    ) {
-        return Ok(direct_specs);
-    }
-    if dst_keys.is_empty() {
-        return Err(OperationError::EmptyTransformBlock);
-    }
-
-    Ok(vec![TreeTransformGroupBlockSpec::try_multi(
-        dst_keys,
-        src_keys,
-        rows.into_coefficients(),
-    )?
-    .with_shared_source_axes(Arc::clone(source_axes))])
-}
-
-pub(crate) fn build_multiplicity_free_tree_pair_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let source_proof =
-        validate_multiplicity_free_tree_pair_preflight(rule, &operation, src_structure)?;
-    build_multiplicity_free_tree_pair_transform_group_plan_validated(&source_proof, operation)
-}
-
-fn build_multiplicity_free_tree_pair_transform_group_plan_validated<R>(
-    source_proof: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
-    operation: TreeTransformOperation,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    let src_structure = source_proof.structure();
-    let source_axes = operation_source_axes(&operation);
-    let mut primary_prepared = None;
-    let mut additional_prepared = None::<FxHashMap<(usize, usize), PreparedTreePairOperation<'_>>>;
-    let mut specs = Vec::new();
-    for group in src_structure.fusion_tree_group_slice() {
-        let source_split = (
-            group.group_key().codomain_uncoupled().len(),
-            group.group_key().domain_uncoupled().len(),
-        );
-        let prepared = prepared_tree_pair_operation_for_split(
-            &mut primary_prepared,
-            &mut additional_prepared,
-            source_proof.rule(),
-            &operation,
-            source_split,
-        )?;
-        specs.extend(build_one_multiplicity_free_tree_pair_group(
-            source_proof,
-            &operation,
-            &source_axes,
-            group,
-            prepared,
-        )?);
-    }
-    Ok(TreeTransformGroupPlan::new(specs))
 }
 
 fn build_one_multiplicity_free_tree_pair_group<R>(
@@ -2182,9 +1583,6 @@ where
     P: CheckedGenericRigidSymbols,
     P::Scalar: 'static + CategoricalScalar + Zero + Send + Sync,
 {
-    // The preflight admitted a fusion style with multiplicity, so the Unique
-    // exclusion of `build_tree_pair_transform_group_plan_validated_reusing`
-    // never applies here.
     let structure = source_proof.structure();
     let all_groups = structure.fusion_tree_group_slice();
     let flat_keys = source_group_key_refs(structure)?;
@@ -2274,10 +1672,12 @@ where
 
 #[cfg(test)]
 /// Generic-fusion (outer-multiplicity) tree-pair plan compile — the dispatch
-/// receptacle for outer-multiplicity rules. Parallel entry to
-/// `build_multiplicity_free_tree_pair_transform_group_plan`: non-identity groups
-/// are compiled as one ordered block map over full tree-pair keys, while the
-/// identity path keeps the existing identity assembly.
+/// receptacle for outer-multiplicity rules. Parallel entry to the grouped
+/// multiplicity-free builder
+/// (`build_multiplicity_free_tree_pair_transform_group_plan_validated_with_threads`):
+/// non-identity groups are compiled as one ordered block map over full
+/// tree-pair keys, while the identity path keeps the existing identity
+/// assembly.
 ///
 /// This is a SEPARATE entry rather than a runtime branch inside the mult-free
 /// builder because the two are disjoint at the type level:
@@ -2545,6 +1945,7 @@ where
     .with_shared_source_axes(Arc::clone(source_axes))])
 }
 
+#[cfg(test)]
 fn lower_injective_singleton_rows<T>(
     source_axes: &Arc<[usize]>,
     direct_rows: Vec<(FusionTreePairKey, FusionTreePairKey, T)>,
@@ -2567,96 +1968,6 @@ fn lower_injective_singleton_rows<T>(
             })
             .collect(),
     )
-}
-
-pub(crate) fn build_unique_tree_pair_transform_group_plan<R>(
-    rule: &R,
-    operation: TreeTransformOperation,
-    src_structure: &BlockStructure,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero,
-{
-    // A capability guard, not a family choice: this entry point implements
-    // only the bijective lowering, so a `Simple` rule is rejected rather than
-    // rerouted.
-    if rule.fusion_style() != FusionStyleKind::Unique {
-        return Err(OperationError::UnsupportedFusionStyle {
-            operation: Box::new(operation),
-            style: rule.fusion_style(),
-        });
-    }
-    let source_proof =
-        validate_multiplicity_free_tree_pair_preflight(rule, &operation, src_structure)?;
-    build_unique_tree_pair_transform_group_plan_validated(&source_proof, operation)
-}
-
-fn build_unique_tree_pair_transform_group_plan_validated<R>(
-    source_proof: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
-    operation: TreeTransformOperation,
-) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-{
-    debug_assert_eq!(source_proof.rule().fusion_style(), FusionStyleKind::Unique);
-    let src_structure = source_proof.structure();
-    let source_axes = operation_source_axes(&operation);
-    let mut primary_prepared = None;
-    let mut additional_prepared = None::<FxHashMap<(usize, usize), PreparedTreePairOperation<'_>>>;
-    let mut specs = Vec::with_capacity(src_structure.block_count());
-    let mut scratch = UniqueTreePairScratch::default();
-    for index in 0..src_structure.block_count() {
-        specs.extend(unique_tree_pair_spec(
-            source_proof,
-            &operation,
-            &source_axes,
-            &mut primary_prepared,
-            &mut additional_prepared,
-            &mut scratch,
-            index,
-        )?);
-    }
-    Ok(TreeTransformGroupPlan::new(specs))
-}
-
-/// The one-term Unique spec of source block `index`; `None` for a block
-/// without a fusion-tree key.
-fn unique_tree_pair_spec<'p, 'o, R>(
-    source_proof: &LocallyValidatedFusionTreeBlockStructure<'_, '_, R>,
-    operation: &'o TreeTransformOperation,
-    source_axes: &Arc<[usize]>,
-    primary_prepared: &'p mut Option<((usize, usize), PreparedTreePairOperation<'o>)>,
-    additional_prepared: &'p mut Option<FxHashMap<(usize, usize), PreparedTreePairOperation<'o>>>,
-    scratch: &mut UniqueTreePairScratch,
-    index: usize,
-) -> Result<Option<TreeTransformGroupBlockSpec<R::Scalar>>, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-{
-    let Some(src_key) = source_proof.fusion_tree_pair_key(index)? else {
-        return Ok(None);
-    };
-    let source_split = (
-        src_key.codomain_tree().uncoupled().len(),
-        src_key.domain_tree().uncoupled().len(),
-    );
-    let prepared = prepared_tree_pair_operation_for_split(
-        primary_prepared,
-        additional_prepared,
-        source_proof.rule(),
-        operation,
-        source_split,
-    )?;
-    let transformed = source_proof
-        .execute_unique_rigid_for_block_index(index, prepared, scratch)
-        .map_err(OperationError::from_core_preserving_context)?;
-    Ok(Some(
-        TreeTransformGroupBlockSpec::single(transformed.0, src_key.clone(), transformed.1)
-            .with_shared_source_axes(Arc::clone(source_axes)),
-    ))
 }
 
 fn prepared_tree_pair_operation_for_split<'prepared, 'operation, R>(
@@ -2790,31 +2101,6 @@ fn prepare_tree_pair_operation_syntax(
     .map_err(OperationError::from_core_preserving_context)
 }
 
-fn validate_all_codomain_operation_scope(
-    operation: &TreeTransformOperation,
-) -> Result<(), OperationError> {
-    let scope_error = || OperationError::UnsupportedTreeTransformScope {
-        operation: Box::new(operation.clone()),
-        message: "all-codomain UniqueFusion lowering requires an empty domain operation",
-    };
-
-    match operation.kind() {
-        TreeTransformOperationKind::Permute if operation.domain_permutation().is_empty() => Ok(()),
-        TreeTransformOperationKind::Braid
-            if operation.domain_permutation().is_empty() && operation.domain_levels().is_empty() =>
-        {
-            Ok(())
-        }
-        TreeTransformOperationKind::Permute | TreeTransformOperationKind::Braid => {
-            Err(scope_error())
-        }
-        TreeTransformOperationKind::Transpose => Err(OperationError::UnsupportedTreeTransformScope {
-            operation: Box::new(operation.clone()),
-            message: "all-codomain UniqueFusion lowering supports explicit Permute or Braid operations",
-        }),
-    }
-}
-
 fn operation_source_axes(operation: &TreeTransformOperation) -> Arc<[usize]> {
     operation
         .codomain_permutation()
@@ -2822,27 +2108,6 @@ fn operation_source_axes(operation: &TreeTransformOperation) -> Arc<[usize]> {
         .chain(operation.domain_permutation())
         .copied()
         .collect()
-}
-
-fn validate_all_codomain_fusion_tree_block<R>(
-    rule: &R,
-    index: usize,
-    key: &FusionTreePairKey,
-) -> Result<(), OperationError>
-where
-    R: FusionRule,
-{
-    let domain = key.domain_tree();
-    let empty_domain_coupled_is_valid = domain.coupled() == rule.vacuum();
-    if domain.uncoupled().is_empty()
-        && empty_domain_coupled_is_valid
-        && domain.is_dual().is_empty()
-        && domain.innerlines().is_empty()
-        && domain.vertices().is_empty()
-    {
-        return Ok(());
-    }
-    Err(OperationError::ExpectedAllCodomainFusionTree { index })
 }
 
 #[cfg(test)]

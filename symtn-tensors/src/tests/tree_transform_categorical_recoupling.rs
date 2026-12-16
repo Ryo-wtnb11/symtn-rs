@@ -8,9 +8,10 @@
 //! pins the oracle against the *host* executor replaying the same compiled
 //! structures, and proves the fixtures actually contain recoupling.
 
-use crate::categorical_recoupling;
+use super::categorical_recoupling;
 use crate::su2::su2_rule;
 
+use crate::TreeTransformOperation;
 use categorical_recoupling::{
     alphas, assert_close, compile, expected, expected_scaled, fermionic_space, fermionic_su2_rule,
     fixtures, four_leg_channels, host_replay, host_replay_scaled, non_symmetric_fixture, positions,
@@ -19,7 +20,6 @@ use categorical_recoupling::{
 use num_complex::Complex64;
 use symtn_core::FermionParityFusionRule;
 use symtn_operations::TreeTransformBlock;
-use symtn_tensors::TreeTransformOperation;
 
 fn check<T>(fixture: &Compiled)
 where
@@ -252,7 +252,7 @@ trait GatheredCoefficients<T> {
     fn gathered_coefficients(&self) -> Vec<T>;
 }
 
-impl<T: Copy> GatheredCoefficients<T> for symtn_tensors::TreeTransformStructure<T> {
+impl<T: Copy> GatheredCoefficients<T> for crate::TreeTransformStructure<T> {
     fn gathered_coefficients(&self) -> Vec<T> {
         let mut coefficients = Vec::new();
         self.gather_recoupling_coefficients_into(&mut coefficients);

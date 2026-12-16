@@ -3,9 +3,8 @@
 //!
 //! These are the structures a provider actually compiles — SU(2) F moves and
 //! their fermionic (fZ2 ⊠ SU(2)) counterparts — reached below the typed
-//! `TensorMap` layer through
-//! [`symtn_tensors::build_tree_pair_transform_group_plan`] and its storage-conjugating compile,
-//! so the recoupling matrices are genuine 6j/R data with irrational entries and
+//! `TensorMap` layer through the tree-pair compile a cache miss runs, so the
+//! recoupling matrices are genuine 6j/R data with irrational entries and
 //! mixed signs rather than hand-written numbers.
 //!
 //! The oracle walks `blocks()`, the entries' offsets and the coefficients with
@@ -22,14 +21,14 @@
 use crate::su2::{su2_rule, Su2Rule};
 use std::sync::Arc;
 
+use crate::TreeTransformOperation;
 use num_complex::Complex64;
 use symtn_core::{
     BlockKey, BlockStructure, DegeneracyStructure, FermionParityFusionRule, FusionRule,
-    FusionTreeKey, FusionTreePairKey, MultiplicityIndex, ProductFusionRule, RuleIdentity, SectorId,
+    FusionTreeKey, FusionTreePairKey, MultiplicityIndex, ProductFusionRule, SectorId,
     SectorStructure,
 };
 use symtn_operations::{TreeTransformBlock, TreeTransformStructure};
-use symtn_tensors::{build_tree_pair_transform_group_plan, TreeTransformOperation};
 
 /// Payload dtypes the categorical fixtures are replayed with, plus the host
 /// arithmetic the oracle needs. Deliberately not a symtn trait: the oracle must
@@ -352,8 +351,9 @@ impl Compiled {
     }
 }
 
-/// Compiles `operation` over `space` through the public tree-transform cache,
-/// i.e. the same seam the typed layer uses, one level below it.
+/// Compiles `operation` over `space` with the tree-pair compile a cache miss
+/// runs (uncached, so every fixture owns its coefficient payload), one level
+/// below the typed layer.
 pub fn compile<R>(
     name: &str,
     rule: &R,
@@ -362,8 +362,7 @@ pub fn compile<R>(
     conjugate: bool,
 ) -> Compiled
 where
-    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_tensors::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let source_axes: Vec<usize> = operation
         .codomain_permutation()
@@ -371,14 +370,15 @@ where
         .chain(operation.domain_permutation())
         .copied()
         .collect();
-    let structure = build_tree_pair_transform_group_plan(rule, operation, space)
-        .and_then(|plan| {
-            plan.compile_shared_structures_with_storage_conjugation(
-                Arc::clone(space),
-                Arc::clone(space),
-                conjugate,
-            )
-        })
+    let structure = crate::tree_transform::TreeTransformPlanning::default()
+        .compile_tree_pair_uncached(
+            &mut symtn_dense::CpuEngine::serial(),
+            rule,
+            &operation,
+            space,
+            space,
+            conjugate,
+        )
         .unwrap_or_else(|error| panic!("{name} failed to compile: {error:?}"));
     Compiled {
         name: name.to_string(),
@@ -723,7 +723,7 @@ where
         + symtn_operations::DenseBlockScalar,
 {
     let mut kernels = symtn_operations::StridedHostKernelAdapter::default();
-    let mut workspace = symtn_tensors::TreeTransformWorkspace::<T>::default();
+    let mut workspace = crate::TreeTransformWorkspace::<T>::default();
     let mut data = destination.to_vec();
     let one = T::from_parts(1.0, 0.0);
     if overwrite {
@@ -762,7 +762,7 @@ trait GatheredCoefficients<T> {
     fn gathered_coefficients(&self) -> Vec<T>;
 }
 
-impl<T: Copy> GatheredCoefficients<T> for symtn_tensors::TreeTransformStructure<T> {
+impl<T: Copy> GatheredCoefficients<T> for crate::TreeTransformStructure<T> {
     fn gathered_coefficients(&self) -> Vec<T> {
         let mut coefficients = Vec::new();
         self.gather_recoupling_coefficients_into(&mut coefficients);

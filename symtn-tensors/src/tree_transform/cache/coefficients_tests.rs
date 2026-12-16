@@ -373,18 +373,16 @@ fn degeneracy_only_change_recomposes_no_group_and_matches_the_uncached_producer(
             (group_count, 0, 0),
             "degeneracy {degeneracy}, conjugate {storage_conjugate}"
         );
-        let eager = crate::build_tree_pair_transform_group_plan(
-            &su2_provider_rule,
-            operation.clone(),
-            &src,
-        )
-        .unwrap()
-        .compile_shared_structures_with_storage_conjugation(
-            Arc::clone(&dst),
-            Arc::clone(&src),
-            storage_conjugate,
-        )
-        .unwrap();
+        let eager = TreeTransformPlanning::default()
+            .compile_tree_pair_uncached(
+                engine,
+                &su2_provider_rule,
+                &operation,
+                &dst,
+                &src,
+                storage_conjugate,
+            )
+            .unwrap();
         assert_eq!(warm, eager);
         let bits = |structure: &crate::TreeTransformStructure<f64>| {
             let mut coefficients = Vec::new();
@@ -442,9 +440,15 @@ fn degeneracy_only_bindings_of_one_group_set_share_one_coefficient_payload() {
             .collect::<Vec<_>>()
     };
     let source = su2_structure(47);
-    let eager = crate::build_tree_pair_transform_group_plan(&su2_provider_rule, operation, &source)
-        .unwrap()
-        .compile_shared_structures_with_storage_conjugation(Arc::clone(&source), source, false)
+    let eager = TreeTransformPlanning::default()
+        .compile_tree_pair_uncached(
+            &mut symtn_dense::CpuEngine::serial(),
+            &su2_provider_rule,
+            &operation,
+            &source,
+            &source,
+            false,
+        )
         .unwrap();
     assert!(!eager.shares_coefficients_with(&second));
     assert_eq!(bits(&second), bits(&eager));

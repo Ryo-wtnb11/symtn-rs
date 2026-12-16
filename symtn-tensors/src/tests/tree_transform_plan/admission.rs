@@ -1622,113 +1622,6 @@ fn direct_tree_pair_rejects_nonalias_malformed_destination_without_writing() {
 }
 
 #[test]
-fn all_codomain_pair_mismatch_is_rejected_before_source_scope() {
-    let su2_provider_rule = su2_rule();
-    let _guard = crate::test_support::CACHE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // What: whole-pair categorical admission precedes the all-codomain source
-    // restriction, so mismatched coupled sectors retain the core error.
-    let nonempty_domain = BlockKey::from(FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(
-            &su2_provider_rule,
-            [SectorId::new(1), SectorId::new(1)],
-            SectorId::new(0),
-            [false, false],
-            [],
-            [MultiplicityIndex::ONE],
-        )
-        .unwrap(),
-        FusionTreeKey::try_new_for_rule(
-            &su2_provider_rule,
-            [SectorId::new(0)],
-            SectorId::new(0),
-            [false],
-            [],
-            [],
-        )
-        .unwrap(),
-    ));
-    let mismatched = BlockKey::from(FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(
-            &su2_provider_rule,
-            [SectorId::new(1), SectorId::new(1)],
-            SectorId::new(0),
-            [false, false],
-            [],
-            [MultiplicityIndex::ONE],
-        )
-        .unwrap(),
-        FusionTreeKey::try_new_for_rule(
-            &su2_provider_rule,
-            [SectorId::new(2)],
-            SectorId::new(2),
-            [false],
-            [],
-            [],
-        )
-        .unwrap(),
-    ));
-    let src_structure = packed_fixture_structure(
-        3,
-        [
-            (nonempty_domain, vec![1, 1, 1]),
-            (mismatched, vec![1, 1, 1]),
-        ],
-    )
-    .unwrap();
-    let dst_key =
-        all_codomain_fusion_tree_test_key([0, 0, 0], 0, [false, false, false], [0], [1, 1]);
-    let dst_structure = packed_fixture_structure(3, [(dst_key, vec![1, 1, 1])]).unwrap();
-    let src_space = vec![1, 1, 1];
-    let dst_space = vec![1, 1, 1];
-    let src = TestTensor::<f64>::from_vec_with_structure(vec![1.0, 2.0], src_space, src_structure)
-        .unwrap();
-    let _dst =
-        TestTensor::<f64>::from_vec_with_structure(vec![0.0], dst_space, dst_structure).unwrap();
-
-    let error = crate::build_all_codomain_tree_transform_group_plan(
-        &su2_provider_rule,
-        TreeTransformOperation::permute([0, 1, 2], []),
-        src.structure(),
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        error,
-        OperationError::Core(CoreError::MalformedFusionTree {
-            message: "fusion tree pair requires matching coupled sectors",
-        })
-    );
-
-    let error = crate::build_all_codomain_tree_transform_group_plan(
-        &su2_provider_rule,
-        TreeTransformOperation::permute([0, 0, 2], []),
-        src.structure(),
-    )
-    .unwrap_err();
-    assert_eq!(
-        error,
-        OperationError::Core(CoreError::MalformedFusionTree {
-            message: "fusion tree pair requires matching coupled sectors",
-        })
-    );
-
-    let error = crate::build_all_codomain_tree_transform_group_plan(
-        &su2_provider_rule,
-        TreeTransformOperation::transpose([0, 1, 2], []),
-        src.structure(),
-    )
-    .unwrap_err();
-    assert_eq!(
-        error,
-        OperationError::Core(CoreError::MalformedFusionTree {
-            message: "fusion tree pair requires matching coupled sectors",
-        })
-    );
-}
-
-#[test]
 fn oriented_cold_and_warm_admission_rejects_equal_key_capability_changes() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let storage = simple_su2_vertex_structure(1);
@@ -1813,7 +1706,6 @@ fn oriented_cold_and_warm_admission_rejects_equal_key_capability_changes() {
 
 #[test]
 fn every_tree_transform_entry_reports_the_operation_fusion_style_error() {
-    let su2_provider_rule = su2_rule();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
@@ -1835,51 +1727,10 @@ fn every_tree_transform_entry_reports_the_operation_fusion_style_error() {
     // cannot lower with the operation-carrying tensors variant, never the
     // core variant wrapped in `OperationError::Core`.
     assert_eq!(
-        crate::build_tree_pair_transform_group_plan(&generic, operation.clone(), &structure)
-            .unwrap_err(),
-        rejected(FusionStyleKind::Generic)
-    );
-    assert_eq!(
-        crate::build_multiplicity_free_tree_pair_transform_group_plan(
-            &generic,
-            operation.clone(),
-            &structure
-        )
-        .unwrap_err(),
-        rejected(FusionStyleKind::Generic)
-    );
-    assert_eq!(
-        crate::build_all_codomain_tree_transform_group_plan(
-            &generic,
-            operation.clone(),
-            &structure
-        )
-        .unwrap_err(),
-        rejected(FusionStyleKind::Generic)
-    );
-    assert_eq!(
         cache
             .resolve_tree_pair(engine, &generic, &operation, &structure, &structure, false)
             .unwrap_err(),
         rejected(FusionStyleKind::Generic)
-    );
-    assert_eq!(
-        crate::build_unique_tree_pair_transform_group_plan(
-            &su2_provider_rule,
-            operation.clone(),
-            &structure
-        )
-        .unwrap_err(),
-        rejected(FusionStyleKind::Simple)
-    );
-    assert_eq!(
-        crate::build_unique_all_codomain_tree_transform_group_plan(
-            &su2_provider_rule,
-            operation.clone(),
-            &structure
-        )
-        .unwrap_err(),
-        rejected(FusionStyleKind::Simple)
     );
     assert_eq!(generic.nsymbol_calls.load(Ordering::Relaxed), 0);
 }

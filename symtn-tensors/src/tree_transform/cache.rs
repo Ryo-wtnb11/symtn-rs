@@ -1209,6 +1209,49 @@ impl TreeTransformPlanning {
 
 #[cfg(test)]
 impl TreeTransformPlanning {
+    /// The miss compile of [`Self::resolve_tree_pair`] run without the
+    /// completed-transformer cache or coefficient-group reuse: the uncached
+    /// structure that fixtures compare cached resolution against.
+    pub(crate) fn compile_tree_pair_uncached<R, T>(
+        &mut self,
+        engine: &mut dyn Engine,
+        rule: &R,
+        operation: &TreeTransformOperation,
+        dst_structure: &Arc<BlockStructure>,
+        src_structure: &Arc<BlockStructure>,
+        storage_conjugate: bool,
+    ) -> Result<TreeTransformStructure<T>, OperationError>
+    where
+        R: MultiplicityFreeRigidSymbols<Scalar = T>,
+        T: 'static + Copy + Clone + Add<Output = T> + Mul<Output = T> + Zero + Send + Sync,
+    {
+        validate_multiplicity_free_tree_transform_capability(rule, operation)?;
+        validate_tree_pair_namespace_before_cache(operation, src_structure)?;
+        if rule.fusion_style() == symtn_core::FusionStyleKind::Unique {
+            return compile_unique_tree_pair_structure(
+                rule,
+                operation,
+                dst_structure,
+                src_structure,
+                storage_conjugate,
+                &mut self.unique_scratch,
+            );
+        }
+        build_multiplicity_free_tree_pair_plan_after_capability_with_threads(
+            rule,
+            operation,
+            dst_structure,
+            src_structure,
+            engine,
+            None,
+        )?
+        .compile_shared_structures_with_storage_conjugation(
+            Arc::clone(dst_structure),
+            Arc::clone(src_structure),
+            storage_conjugate,
+        )
+    }
+
     /// Eager prelowered compile: a test oracle for storage-mapped sources,
     /// never cached.
     #[allow(clippy::too_many_arguments)]

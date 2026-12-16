@@ -131,28 +131,22 @@ pub(crate) use tensortrace::{
     tensortrace_multiplicity_free_in, TensorTraceStage,
 };
 pub use tree_context::{StagedTreeTransform, StructureOutcome, TreeTransformExecutionContext};
+#[cfg(test)]
+pub(crate) use tree_transform::build_unique_tree_transform_group_plan;
 #[doc(hidden)]
 pub use tree_transform::{
     admit_exact_tree_pair_layout, exact_layout_tree_pair_hit, trace_contributions, trace_subset,
     tree_transform_contributions, tree_transform_subset, RegionDevices, TreeTransformOperationView,
-};
-pub use tree_transform::{
-    build_all_codomain_tree_transform_group_plan, build_tree_pair_transform_group_plan,
-    CheckedGenericPlanError, TreeTransformBlockSpec, TreeTransformGroupBlockSpec,
-    TreeTransformGroupPlan, TreeTransformKeyBlockSpec, TreeTransformOperation,
-    TreeTransformOperationKind, TreeTransformRuleCacheKey,
 };
 #[cfg(test)]
 pub(crate) use tree_transform::{
     build_checked_generic_tree_pair_transform_group_plan,
     build_generic_tree_pair_transform_group_plan, build_tree_transform_group_plan,
 };
-#[cfg(test)]
-pub(crate) use tree_transform::{
-    build_multiplicity_free_all_codomain_tree_transform_group_plan,
-    build_multiplicity_free_tree_pair_transform_group_plan,
-    build_unique_all_codomain_tree_transform_group_plan,
-    build_unique_tree_pair_transform_group_plan, build_unique_tree_transform_group_plan,
+pub use tree_transform::{
+    CheckedGenericPlanError, TreeTransformBlockSpec, TreeTransformGroupBlockSpec,
+    TreeTransformGroupPlan, TreeTransformKeyBlockSpec, TreeTransformOperation,
+    TreeTransformOperationKind, TreeTransformRuleCacheKey,
 };
 
 #[cfg(test)]

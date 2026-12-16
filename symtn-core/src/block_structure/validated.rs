@@ -76,31 +76,9 @@ where
     R: MultiplicityFreeRigidSymbols,
     R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
 {
-    pub fn execute_unique_rigid_for_block_index(
-        &self,
-        index: usize,
-        operation: &PreparedTreePairOperation<'_>,
-        scratch: &mut UniqueTreePairScratch,
-    ) -> Result<(FusionTreePairKey, R::Scalar), CoreError> {
-        if self.rule.fusion_style() != FusionStyleKind::Unique {
-            return Err(CoreError::UnsupportedFusionStyle {
-                expected: FusionStyleKind::Unique,
-                actual: self.rule.fusion_style(),
-            });
-        }
-        let key = self.required_fusion_tree_pair_key(index)?;
-        operation.execute_unique_rigid_proven(
-            ValidatedFusionTreePair {
-                rule: self.rule,
-                key,
-            },
-            scratch,
-        )
-    }
-
-    /// [`Self::execute_unique_rigid_for_block_index`] with the destination
-    /// left in `scratch` ([`UniqueTreePairScratch::pair_view`]): a caller
-    /// reusing one scratch for every block allocates nothing per block.
+    /// The Unique move of block `index`, with the destination left in
+    /// `scratch` ([`UniqueTreePairScratch::pair_view`]): a caller reusing one
+    /// scratch for every block allocates nothing per block.
     pub fn execute_unique_rigid_for_block_index_into(
         &self,
         index: usize,
@@ -273,124 +251,6 @@ where
         operation.validate_block_preflight(self.rule, PreparedTreePairFamily::Transpose)?;
         let batch = ValidatedMultiplicityFreePairBatch::from_locally_validated(self, indices)?;
         multiplicity_free_transpose_tree_pair_block_ordered_proven(batch, operation)
-    }
-}
-
-#[doc(hidden)]
-impl<'rule, 'structure, R> LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-{
-    pub fn braid_codomain_rows_for_block_index(
-        &self,
-        block_index: usize,
-        permutation: &[usize],
-        levels: &[usize],
-    ) -> Result<Vec<(FusionTreeKey, R::Scalar)>, CoreError> {
-        if !self.rule.fusion_style().is_multiplicity_free() {
-            return Err(CoreError::UnsupportedFusionStyle {
-                expected: FusionStyleKind::Simple,
-                actual: self.rule.fusion_style(),
-            });
-        }
-        let source = self.required_fusion_tree_pair_key(block_index)?;
-        let tree = source.codomain_tree();
-        let rank = tree.uncoupled().len();
-        if levels.len() != rank {
-            return Err(CoreError::DimensionMismatch {
-                expected: rank,
-                actual: levels.len(),
-            });
-        }
-        let prepared = PreparedTreeBraid::new(permutation, levels, rank)?;
-        execute_multiplicity_free_tree_braid_proven(
-            ValidatedFusionTree {
-                rule: self.rule,
-                key: tree,
-            },
-            prepared,
-        )
-    }
-
-    pub fn permute_codomain_rows_for_block_index(
-        &self,
-        block_index: usize,
-        permutation: &[usize],
-    ) -> Result<Vec<(FusionTreeKey, R::Scalar)>, CoreError> {
-        if !self.rule.braiding_style().is_symmetric() {
-            return Err(CoreError::UnsupportedBraidingStyle {
-                expected: "symmetric braiding",
-                actual: self.rule.braiding_style(),
-            });
-        }
-        if !self.rule.fusion_style().is_multiplicity_free() {
-            return Err(CoreError::UnsupportedFusionStyle {
-                expected: FusionStyleKind::Simple,
-                actual: self.rule.fusion_style(),
-            });
-        }
-        let source = self.required_fusion_tree_pair_key(block_index)?;
-        let tree = source.codomain_tree();
-        let rank = tree.uncoupled().len();
-        let levels = (0..rank).collect::<SmallVec<[usize; 8]>>();
-        let prepared = PreparedTreeBraid::new(permutation, &levels, rank)?;
-        execute_multiplicity_free_tree_braid_proven(
-            ValidatedFusionTree {
-                rule: self.rule,
-                key: tree,
-            },
-            prepared,
-        )
-    }
-
-    #[expect(
-        clippy::type_complexity,
-        reason = "the public block API returns source-major transform rows as nested vectors"
-    )]
-    pub fn braid_codomain_rows_for_block_indices<I>(
-        &self,
-        indices: I,
-        permutation: &[usize],
-        levels: &[usize],
-    ) -> Result<Vec<Vec<(FusionTreeKey, R::Scalar)>>, CoreError>
-    where
-        I: IntoIterator<Item = usize>,
-    {
-        validate_multiplicity_free_execution_style(self.rule)?;
-        let batch = ValidatedMultiplicityFreeTreeBatch::from_locally_validated(self, indices)?;
-        multiplicity_free_braid_tree_block_proven(batch, permutation, levels)
-    }
-
-    #[expect(
-        clippy::type_complexity,
-        reason = "the public block API returns source-major transform rows as nested vectors"
-    )]
-    pub fn permute_codomain_rows_for_block_indices<I>(
-        &self,
-        indices: I,
-        permutation: &[usize],
-    ) -> Result<Vec<Vec<(FusionTreeKey, R::Scalar)>>, CoreError>
-    where
-        I: IntoIterator<Item = usize>,
-    {
-        if !self.rule.braiding_style().is_symmetric() {
-            return Err(CoreError::UnsupportedBraidingStyle {
-                expected: "symmetric braiding",
-                actual: self.rule.braiding_style(),
-            });
-        }
-        let indices = indices.into_iter().collect::<SmallVec<[usize; 8]>>();
-        let rank = indices
-            .first()
-            .map(|&index| {
-                self.required_fusion_tree_pair_key(index)
-                    .map(|key| key.codomain_tree().uncoupled().len())
-            })
-            .transpose()?
-            .unwrap_or(0);
-        let levels = (0..rank).collect::<SmallVec<[usize; 8]>>();
-        self.braid_codomain_rows_for_block_indices(indices, permutation, &levels)
     }
 }
 

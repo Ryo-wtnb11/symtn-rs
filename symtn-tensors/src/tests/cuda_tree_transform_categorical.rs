@@ -15,10 +15,8 @@
 
 #![cfg(feature = "cuda")]
 
-use crate::categorical_recoupling;
+use super::categorical_recoupling;
 use crate::su2::su2_rule;
-
-use std::sync::Arc;
 
 use categorical_recoupling::{
     alphas, assert_close, compile, expected, expected_scaled, fixtures, four_leg_channels,
@@ -26,12 +24,12 @@ use categorical_recoupling::{
 };
 use num_complex::Complex64;
 
+use crate::TreeTransformOperation;
 use symtn_dense::{cuda_transfer_stats, CudaDenseContext, CudaScalar, CudaTransferStats};
 use symtn_operations::cuda::CudaStorage;
 use symtn_operations::{
     CudaTreeTransformDestination, CudaTreeTransformExecutor, DEFAULT_COEFFICIENT_BUDGET_BYTES,
 };
-use symtn_tensors::{build_tree_pair_transform_group_plan, TreeTransformOperation};
 
 /// Payload dtypes replayed on device, with the host arithmetic the oracle and
 /// the host comparison need.
@@ -310,23 +308,30 @@ fn check_scales<T: DeviceScalar>(
     }
 }
 
-/// One SU(2) F-move plan bound at degeneracies 3 and 2: two structures with
+/// One SU(2) F move resolved at degeneracies 3 and 2: two structures with
 /// different layouts and one shared coefficient payload, as a degeneracy-only
 /// rebinding of a cached group set produces.
 fn degeneracy_pair() -> (Compiled, Compiled) {
     let su2_provider_rule = su2_rule();
     let operation = TreeTransformOperation::permute([0usize, 2, 1, 3], []);
     let space = |degeneracy| su2_space(&[1usize; 4], &four_leg_channels(), degeneracy);
-    let plan =
-        build_tree_pair_transform_group_plan(&su2_provider_rule, operation, &space(2)).unwrap();
-    let bind = |degeneracy| {
+    // The shared payload comes from the coefficient-group cache, which a
+    // sibling test must not clear between the two resolutions.
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut planning = crate::tree_transform::TreeTransformPlanning::default();
+    let mut bind = |degeneracy| {
         let space = space(degeneracy);
         Compiled {
             name: format!("su2_permute_degeneracy_{degeneracy}"),
-            structure: plan
-                .compile_shared_structures_with_storage_conjugation(
-                    Arc::clone(&space),
-                    Arc::clone(&space),
+            structure: planning
+                .resolve_tree_pair(
+                    &mut symtn_dense::CpuEngine::serial(),
+                    &su2_provider_rule,
+                    &operation,
+                    &space,
+                    &space,
                     false,
                 )
                 .unwrap(),

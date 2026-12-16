@@ -64,9 +64,6 @@ pub enum OperationError {
         tensor: &'static str,
         index: usize,
     },
-    ExpectedAllCodomainFusionTree {
-        index: usize,
-    },
     InvalidPermutation {
         axes: Vec<usize>,
         rank: usize,
@@ -120,10 +117,6 @@ pub enum OperationError {
     UnsupportedBraidingStyle {
         operation: Box<TreeTransformOperation>,
         style: BraidingStyleKind,
-    },
-    UnsupportedTreeTransformScope {
-        operation: Box<TreeTransformOperation>,
-        message: &'static str,
     },
     /// A broken internal invariant (TensorKit's `@assert`): an invariant the
     /// facade and its admitted execution paths establish before calling this
@@ -233,12 +226,6 @@ impl fmt::Display for OperationError {
             Self::ExpectedFusionTreeBlock { tensor, index } => {
                 write!(f, "{tensor} block {index} is not a fusion-tree block")
             }
-            Self::ExpectedAllCodomainFusionTree { index } => {
-                write!(
-                    f,
-                    "source fusion-tree block {index} is not an all-codomain tree"
-                )
-            }
             Self::InvalidPermutation { axes, rank } => {
                 write!(f, "invalid axis permutation {axes:?} for rank {rank}")
             }
@@ -277,12 +264,6 @@ impl fmt::Display for OperationError {
                 write!(
                     f,
                     "unsupported braiding style {style:?} for tree transform operation {operation:?}"
-                )
-            }
-            Self::UnsupportedTreeTransformScope { operation, message } => {
-                write!(
-                    f,
-                    "unsupported tree transform scope for operation {operation:?}: {message}"
                 )
             }
             Self::Internal { message } => {
