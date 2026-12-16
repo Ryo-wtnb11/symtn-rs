@@ -16,6 +16,7 @@
 
 use super::*;
 use crate::contract::{BoundDynamicFusionMapSpace, TensorContractFusionExecutionContext};
+use crate::tests::Route;
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 type Leg = Vec<(SectorId, usize)>;
@@ -255,13 +256,6 @@ fn assert_close(actual: &[Complex64], expected: &[Complex64], what: &str) {
         expected.iter().any(|v| v.norm() > 0.5),
         "{what}: nonzero oracle"
     );
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Route {
-    Core,
-    CopyC,
-    DynamicTree,
 }
 
 struct Case {

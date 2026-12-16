@@ -10,6 +10,7 @@ use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg};
 use symtn_tensors::{BoundDynamicFusionMapSpace, TensorTraceAxisSpec};
 
 use crate::counting_alloc;
+use crate::structure_cache::structure_misses;
 
 const OUTPUT: [usize; 3] = [1, 2, 4];
 const LHS: [usize; 1] = [0];
@@ -26,14 +27,6 @@ fn hom(sectors: &[SectorId], degeneracy: usize) -> FusionTreeHomSpace {
         FusionProductSpace::new([leg(false), leg(true), leg(false)]),
         FusionProductSpace::new([leg(false), leg(true)]),
     )
-}
-
-/// Structure-cache misses so far, over every kind.
-fn structure_misses() -> u64 {
-    symtn_core::StructureCacheKind::ALL
-        .into_iter()
-        .map(|kind| symtn_core::structure_cache_info(kind).misses())
-        .sum()
 }
 
 /// Compiled-trace hits so far (the completed-transformer cache holds the

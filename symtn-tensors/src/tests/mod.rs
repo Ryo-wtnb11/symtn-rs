@@ -7,6 +7,52 @@ use symtn_dense::Engine;
 mod test_tensor;
 pub(crate) use test_tensor::TestTensor;
 
+/// SU(2) spins 0, 1/2 and 1 with degeneracies 2, 1 and 1, not dual.
+pub(crate) fn su2_leg() -> symtn_core::SectorLeg {
+    symtn_core::SectorLeg::new(
+        [
+            (symtn_core::SectorId::new(0), 2),
+            (symtn_core::SectorId::new(1), 1),
+            (symtn_core::SectorId::new(2), 1),
+        ],
+        false,
+    )
+}
+
+/// The Z2 map space of one leg holding both sectors once, on each side.
+pub(crate) fn z2_matrix_space() -> crate::DynamicFusionMapSpace {
+    let leg = || {
+        symtn_core::SectorLeg::new(
+            [
+                (symtn_core::ZNIrrep::new(0, 2).unwrap(), 1),
+                (symtn_core::ZNIrrep::new(1, 2).unwrap(), 1),
+            ],
+            false,
+        )
+    };
+    crate::DynamicFusionMapSpace::from_final_homspace(
+        &symtn_core::ZNFusionRule::new(2).unwrap(),
+        symtn_core::FusionTreeHomSpace::new(
+            symtn_core::FusionProductSpace::new([leg()]),
+            symtn_core::FusionProductSpace::new([leg()]),
+        ),
+    )
+    .unwrap()
+}
+
+/// The route a contraction planned.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Route {
+    Core,
+    CopyC,
+    DynamicTree,
+}
+
+/// `found` equals `want` within `1e-12` relative to `1 + |want|`.
+pub(crate) fn close(found: f64, want: f64) -> bool {
+    (found - want).abs() <= 1e-12 * (1.0 + want.abs())
+}
+
 /// Fixture layout: subblocks packed contiguously in key order. Not a product
 /// layout (the only one is the coupled sector matrix); fixtures use it to
 /// exercise the arbitrary-strided-view contract of `BlockStructure`.

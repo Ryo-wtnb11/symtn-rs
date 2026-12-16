@@ -5,6 +5,8 @@ mod counting_alloc;
 #[path = "../../tests/support/su2.rs"]
 mod su2;
 use symtn_core as sector_types;
+#[path = "support/structure_cache.rs"]
+mod structure_cache;
 
 #[global_allocator]
 static ALLOCATOR: counting_alloc::CountingAllocator = counting_alloc::CountingAllocator;

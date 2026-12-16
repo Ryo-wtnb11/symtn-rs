@@ -25,6 +25,7 @@ use crate::contract::dynamic::{
 };
 use crate::contract::fusion::FusionContractOrientation;
 use crate::contract::scratch::DynamicFusionScratchWorkspace;
+use crate::tests::su2_leg;
 use crate::tree_context::TreeTransformExecutionContext;
 use crate::{
     BoundDynamicFusionMapSpace, DenseRecouplingScalar, DenseTreeTransformOperations, FusionOperand,
@@ -56,17 +57,6 @@ fn u1_leg(dual: bool) -> SectorLeg {
             (SectorId::from(U1Irrep::new(1).unwrap()), 2),
         ],
         dual,
-    )
-}
-
-fn su2_leg() -> SectorLeg {
-    SectorLeg::new(
-        [
-            (symtn_core::SectorId::new(0), 2),
-            (symtn_core::SectorId::new(1), 1),
-            (symtn_core::SectorId::new(2), 1),
-        ],
-        false,
     )
 }
 

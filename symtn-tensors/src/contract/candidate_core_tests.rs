@@ -19,6 +19,7 @@ use symtn_operations::stacked::{StackedDirectReplay, StackedStorageView, Stacked
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 use crate::contract::fusion::FusionContractOrientation;
+use crate::tests::su2_leg;
 use crate::{BoundDynamicFusionMapSpace, FusionOperand, RuleIdentity};
 
 type Context = crate::TensorContractFusionExecutionContext<f64, RuleIdentity>;
@@ -120,17 +121,6 @@ fn u1_leg() -> SectorLeg {
             (SectorId::from(U1Irrep::new(-1).unwrap()), 2),
             (SectorId::from(U1Irrep::new(0).unwrap()), 1),
             (SectorId::from(U1Irrep::new(1).unwrap()), 3),
-        ],
-        false,
-    )
-}
-
-fn su2_leg() -> SectorLeg {
-    SectorLeg::new(
-        [
-            (symtn_core::SectorId::new(0), 2),
-            (symtn_core::SectorId::new(1), 1),
-            (symtn_core::SectorId::new(2), 1),
         ],
         false,
     )

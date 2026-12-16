@@ -3,6 +3,7 @@ use crate::probe::{self, Event};
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use crate::test_support::CACHE_TEST_LOCK;
+use crate::tests::z2_matrix_space;
 use crate::tests::GenericMultiplicityRule;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use symtn_core::{
@@ -475,26 +476,6 @@ fn validated_layout_does_not_retain_the_adjoint_memo() {
 
     assert!(memo.upgrade().is_none());
     assert_eq!(validated.charged_retained_bytes(), cold_charge);
-}
-
-fn z2_matrix_space() -> DynamicFusionMapSpace {
-    let leg = || {
-        SectorLeg::new(
-            [
-                (ZNIrrep::new(0, 2).unwrap(), 1),
-                (ZNIrrep::new(1, 2).unwrap(), 1),
-            ],
-            false,
-        )
-    };
-    DynamicFusionMapSpace::from_final_homspace(
-        &ZNFusionRule::new(2).unwrap(),
-        FusionTreeHomSpace::new(
-            FusionProductSpace::new([leg()]),
-            FusionProductSpace::new([leg()]),
-        ),
-    )
-    .unwrap()
 }
 
 #[test]

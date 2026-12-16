@@ -23,6 +23,7 @@ use symtn_tensors::{
 };
 
 use crate::counting_alloc;
+use crate::structure_cache::structure_misses;
 
 fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
     counting_alloc::start();
@@ -34,14 +35,6 @@ fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
 fn reset_all_caches() {
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
-}
-
-/// Structure-cache misses so far, over every kind.
-fn structure_misses() -> u64 {
-    symtn_core::StructureCacheKind::ALL
-        .into_iter()
-        .map(|kind| symtn_core::structure_cache_info(kind).misses())
-        .sum()
 }
 
 fn chain_homspace(sector_count: i32) -> FusionTreeHomSpace {
