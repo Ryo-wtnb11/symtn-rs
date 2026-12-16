@@ -1694,29 +1694,7 @@ where
         FusionProductSpace::new([col_leg]),
     );
     let space = authority.output_space(homspace)?;
-    let len = space.space().required_len();
-    let mut data = vec![D::zero(); len];
-    let structure = Arc::clone(space.space().structure());
-    let spectrum_by_sector: FxHashMap<SectorId, &SectorSpectrum> =
-        spectra.iter().map(|entry| (entry.sector, entry)).collect();
-    for index in 0..structure.block_count() {
-        let block = structure
-            .block(index)
-            .map_err(OperationError::from_core_preserving_context)?;
-        let BlockKey::FusionTree(tree) = block.key() else {
-            continue;
-        };
-        let sector = tree.codomain_tree().coupled();
-        let Some(&entry) = spectrum_by_sector.get(&sector) else {
-            continue;
-        };
-        let strides = block.strides();
-        let offset = block.offset();
-        let count = block.shape()[0].min(block.shape()[1]);
-        for (position, &value) in spectrum_values(entry, count)?.iter().enumerate() {
-            data[offset + position * (strides[0] + strides[1])] = D::from_real(value);
-        }
-    }
+    let data = diagonal_bond_data(space.space(), spectra, &D::from_real)?;
     Ok(BoundDynFactor::from_bound(space, data, 1, 1)?)
 }
 
