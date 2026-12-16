@@ -372,14 +372,8 @@ where
     let mut w_data = zeroed_payload::<D>(w_len);
     let mut p_data = zeroed_payload::<D>(p_len);
     {
-        let range_of = |landings: &[SectorLanding], regions: &[CoupledSectorRegion]| {
-            landings
-                .iter()
-                .map(|landing| regions[landing.output].range())
-                .collect::<Vec<_>>()
-        };
-        let mut w_slices = split_ranges(&mut w_data, &range_of(&w_landings, &w_regions))?;
-        let mut p_slices = split_ranges(&mut p_data, &range_of(&p_landings, &p_regions))?;
+        let mut w_slices = split_ranges(&mut w_data, &landing_ranges(&w_landings, &w_regions))?;
+        let mut p_slices = split_ranges(&mut p_data, &landing_ranges(&p_landings, &p_regions))?;
         let dest_layouts = solved_blocks
             .iter()
             .map(|&(_, rows, cols)| {

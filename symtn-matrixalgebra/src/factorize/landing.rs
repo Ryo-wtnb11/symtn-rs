@@ -12,6 +12,17 @@ pub(super) struct SectorLanding {
     pub(super) output: usize,
 }
 
+/// The storage range of each landing's output region, in landing order.
+pub(super) fn landing_ranges(
+    landings: &[SectorLanding],
+    output: &[CoupledSectorRegion],
+) -> Vec<std::ops::Range<usize>> {
+    landings
+        .iter()
+        .map(|landing| output[landing.output].range())
+        .collect()
+}
+
 /// Compiles the landing of every `source` sector in `output`, whose rows are
 /// the trees of the input side `rows` and columns those of `cols`. Every
 /// output sector must receive exactly one input sector, with the same trees at

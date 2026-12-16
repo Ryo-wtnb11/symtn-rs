@@ -53,50 +53,27 @@ where
             FactorSide::Left,
         )
     }?;
-    let solved: Vec<usize> = (0..blocks.len())
-        .filter(|&index| blocks[index].1 > 0)
-        .collect();
-    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
-    let mut layouts = Vec::new();
-    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
-    // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
-    let mut output_data = zeroed_payload::<D>(output_len);
-    if !inputs.is_empty() {
-        let ranges: Vec<_> = landings
-            .iter()
-            .map(|landing| output_regions[landing.output].range())
-            .collect();
-        let mut slices = split_ranges(&mut output_data, &ranges)?;
-        let dest_layouts: Vec<_> = solved_blocks
-            .iter()
-            .map(|&(_, order, _)| matrix_layout(order, order))
-            .collect();
-        let mut dests = solved
-            .iter()
-            .zip(&dest_layouts)
-            .map(|(&index, layout)| {
-                Ok(FactorDest::new(
-                    [
-                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
-                        None,
-                        None,
-                    ],
-                    FactorPlacement::AsComputed,
-                ))
+    let output_data = square_sector_batch(
+        &blocks,
+        &landings,
+        &output_regions,
+        output_len,
+        |inputs, dests| {
+            if inputs.is_empty() {
+                return Ok(());
+            }
+            in_linalg_scope(engine, dense, |dense, engine| {
+                factorize_into_solver_first(
+                    engine,
+                    dense,
+                    DenseFactorization::Inv,
+                    inputs,
+                    dests,
+                    |_, _| Ok(()),
+                )
             })
-            .collect::<Result<Vec<_>, OperationError>>()?;
-        in_linalg_scope(engine, dense, |dense, engine| {
-            factorize_into_solver_first(
-                engine,
-                dense,
-                DenseFactorization::Inv,
-                &inputs,
-                &mut dests,
-                |_, _| Ok(()),
-            )
-        })?;
-    }
+        },
+    )?;
 
     BoundDynFactor::from_bound(
         output_space,
@@ -692,6 +669,52 @@ where
     )
 }
 
+/// One destination batch over the square sectors of positive order in
+/// `blocks`: each lands as an `order × order` column-major matrix in its
+/// landing region of a zeroed `output_len` payload, and `run` executes the
+/// batch. Returns the payload.
+fn square_sector_batch<D: FactorScalar>(
+    blocks: &[(&[D], usize, usize)],
+    landings: &[SectorLanding],
+    output_regions: &[CoupledSectorRegion],
+    output_len: usize,
+    run: impl FnOnce(&[DenseRead<'_>], &mut [FactorDest<'_>]) -> Result<(), OperationError>,
+) -> Result<Vec<D>, OperationError> {
+    let solved: Vec<usize> = (0..blocks.len())
+        .filter(|&index| blocks[index].1 > 0)
+        .collect();
+    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
+    let mut layouts = Vec::new();
+    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
+    // Why allocator zeroing rather than uninitialized outputs: the
+    // destinations are safe initialized views, and the zero pages of a large
+    // output are first touched by the lane that writes them.
+    let mut output_data = zeroed_payload::<D>(output_len);
+    {
+        let mut slices = split_ranges(&mut output_data, &landing_ranges(landings, output_regions))?;
+        let dest_layouts: Vec<_> = solved_blocks
+            .iter()
+            .map(|&(_, order, _)| matrix_layout(order, order))
+            .collect();
+        let mut dests = solved
+            .iter()
+            .zip(&dest_layouts)
+            .map(|(&index, layout)| {
+                Ok(FactorDest::new(
+                    [
+                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
+                        None,
+                        None,
+                    ],
+                    FactorPlacement::AsComputed,
+                ))
+            })
+            .collect::<Result<Vec<_>, OperationError>>()?;
+        run(&inputs, &mut dests)?;
+    }
+    Ok(output_data)
+}
+
 /// A square matrix function's validated routes: the canonical output
 /// regions and length, the input's sector matrices and where each lands.
 struct SquareSectorRoutes<'a, D> {
@@ -772,54 +795,27 @@ where
         landings,
     } = square_sector_routes(input, &output_space)?;
     let (_, blocks) = sector_blocks(&matrices)?;
-    let solved: Vec<usize> = (0..blocks.len())
-        .filter(|&index| blocks[index].1 > 0)
-        .collect();
-    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
-    let mut layouts = Vec::new();
-    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
-    // Why allocator zeroing rather than uninitialized outputs: the
-    // destinations are safe initialized views, and the zero pages of a large
-    // output are first touched by the lane that writes them.
-    let mut output_data = zeroed_payload::<D>(output_len);
-    {
-        let ranges: Vec<_> = landings
-            .iter()
-            .map(|landing| output_regions[landing.output].range())
-            .collect();
-        let mut slices = split_ranges(&mut output_data, &ranges)?;
-        let dest_layouts: Vec<_> = solved_blocks
-            .iter()
-            .map(|&(_, order, _)| matrix_layout(order, order))
-            .collect();
-        let mut dests = solved
-            .iter()
-            .zip(&dest_layouts)
-            .map(|(&index, layout)| {
-                Ok(FactorDest::new(
-                    [
-                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
-                        None,
-                        None,
-                    ],
-                    FactorPlacement::AsComputed,
-                ))
+    let output_data = square_sector_batch(
+        &blocks,
+        &landings,
+        &output_regions,
+        output_len,
+        |inputs, dests| {
+            in_linalg_scope(engine, dense, |dense, engine| {
+                factorize_batch_into_staged(
+                    engine,
+                    dense,
+                    DenseFactorization::ExpViaEigh,
+                    inputs,
+                    dests,
+                    |_, _, outcome| {
+                        outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
+                        Ok(())
+                    },
+                )
             })
-            .collect::<Result<Vec<_>, OperationError>>()?;
-        in_linalg_scope(engine, dense, |dense, engine| {
-            factorize_batch_into_staged(
-                engine,
-                dense,
-                DenseFactorization::ExpViaEigh,
-                &inputs,
-                &mut dests,
-                |_, _, outcome| {
-                    outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
-                    Ok(())
-                },
-            )
-        })?;
-    }
+        },
+    )?;
 
     BoundDynFactor::from_bound(
         output_space,
