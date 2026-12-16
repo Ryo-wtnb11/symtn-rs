@@ -334,6 +334,8 @@ impl SymmetricSlicePlan {
     }
 }
 
+/// Lowers `sliced`, whose order the caller has already checked against `ir`
+/// ([`crate::Network::plan`] does so while planning the same lowering).
 pub(crate) fn lower_symmetric_sliced_plan<E>(
     ir: &NetworkIR,
     rule_identity: RuleIdentity,
@@ -341,8 +343,6 @@ pub(crate) fn lower_symmetric_sliced_plan<E>(
     sliced: SlicedPlan,
 ) -> std::result::Result<SymmetricSlicedPlan, crate::error::SymmetricSliceLowerError<E>> {
     let (plan, dense_slices) = sliced.into_parts();
-    plan.check_against(ir)
-        .map_err(crate::error::SymmetricSliceLowerError::InvalidPlan)?;
 
     let mut specs = Vec::with_capacity(dense_slices.sliced_indices().len());
     for (label, kind) in dense_slices.sliced_with_kinds() {
