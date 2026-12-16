@@ -18,15 +18,15 @@ use crate::tree_transform::{
     CheckedGenericPlanError, TreeTransformOperation, TreeTransformPlanning,
     TreeTransformRuleCacheKey,
 };
-use crate::{
-    RecouplingCoefficientAction, ReportsPlacement, TreeTransformReplayProfile,
-    TreeTransformStructure,
-};
+#[cfg(any(test, feature = "testing"))]
+use crate::TreeTransformReplayProfile;
+use crate::{RecouplingCoefficientAction, ReportsPlacement, TreeTransformStructure};
 use symtn_dense::DefaultDenseExecutor;
 use symtn_operations::OperationError;
 use symtn_operations::TreeTransformScalar;
 use symtn_operations::{DenseTreeTransformOperations, TreeTransformBackend};
 
+#[cfg(any(test, feature = "testing"))]
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn replay_structure_overwrite<D, C, B>(
@@ -148,11 +148,10 @@ where
     C: 'static + Copy + Clone + Add<Output = C> + Mul<Output = C> + Zero + Send + Sync,
 {
     /// The owned multiplicity-free permute, braid, transpose or repartition
-    /// `alpha · operation(src)` of a direct source, into a fresh payload.
-    ///
-    /// This concrete cross-crate entrypoint is internal and unstable despite
-    /// being public for `symtn`; downstream callers must not rely on it.
+    /// `alpha · operation(src)` of a direct source, into a fresh payload: a
+    /// test oracle composing the staged entry's staging, replay and commit.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn tree_transform_owned_multiplicity_free_in<R>(
         &mut self,
         engine: &mut dyn Engine,
@@ -259,8 +258,9 @@ where
         )
     }
 
-    /// The one owned eager tree transform of both modes: stage and resolve,
-    /// replay, then commit and publish.
+    /// The owned tree transform of both modes for the test entries: stage and
+    /// resolve, replay, then commit and publish.
+    #[cfg(any(test, feature = "testing"))]
     fn tree_transform_owned_in<M, R>(
         &mut self,
         engine: &mut dyn Engine,
@@ -308,8 +308,8 @@ where
         })
     }
 
-    /// [`Self::tree_transform_owned_in`] with the replay replaced by `read`
-    /// when it answers. A decline replays `dense_source` with the same
+    /// The owned tree transform (stage and resolve, replay, then commit and
+    /// publish) with the replay replaced by `read` when it answers. A decline replays `dense_source` with the same
     /// structure, so every path stages, resolves and commits exactly once
     /// and a decline costs the dense route's provider calls and errors.
     #[allow(clippy::type_complexity)]
@@ -827,8 +827,11 @@ where
         )
     }
 
+    /// Test entry: `dst = alpha · operation(src)` between caller-held
+    /// structures, overwriting `dst`.
     #[allow(clippy::too_many_arguments)]
     #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn tree_transform_dyn_overwrite_into_ref<R>(
         &mut self,
         engine: &mut dyn Engine,
@@ -866,9 +869,10 @@ where
         )
     }
 
-    /// The one tree-structure resolution of the planner and the eager
-    /// transform entries: the multiplicity-free
+    /// The tree-structure resolution of the test overwrite entry: the
+    /// multiplicity-free
     /// [`PlanningAlgebra::tree_structure`] with this context's planning state.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn tree_structure<R>(
         &mut self,
         engine: &mut dyn Engine,
@@ -897,6 +901,7 @@ where
         &mut self.planning
     }
 
+    #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::too_many_arguments)]
     fn compile_and_replay_overwrite<F>(
         &mut self,

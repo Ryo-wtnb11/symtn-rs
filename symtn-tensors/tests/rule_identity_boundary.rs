@@ -148,18 +148,16 @@ where
         Err(error) => return error,
     };
     TensorContractFusionExecutionContext::<f64, R::Key>::default()
-        .tensorcontract_planned_into(
+        .plan_contract(
             engine,
             &dst,
-            &mut [0.0],
-            (FusionOperand::direct(lhs.space()), &[2.0]),
-            (FusionOperand::direct(rhs.space()), &[3.0]),
+            FusionOperand::direct(lhs.space()),
+            FusionOperand::direct(rhs.space()),
             axes.lhs_contracting_axes(),
             axes.rhs_contracting_axes(),
             &[],
-            1.0,
-            ContractDestinationInit::Axpby(0.0),
         )
+        .map(drop)
         .unwrap_err()
 }
 
@@ -210,17 +208,18 @@ fn fusion_contract_bound_same_rule_matches_on_direct_and_fallback_routes() {
         FusionOperand::adjoint(lhs.space()),
     ] {
         let mut dst = [7.0];
-
-        TensorContractFusionExecutionContext::<f64, _>::default()
-            .tensorcontract_planned_into(
+        let rhs_operand = FusionOperand::direct(rhs.space());
+        let mut context = TensorContractFusionExecutionContext::<f64, _>::default();
+        let resolution = context
+            .plan_contract(engine, &dst_space, lhs_operand, rhs_operand, &[], &[], &[])
+            .unwrap();
+        context
+            .execute_contract_resolution_host(
                 engine,
-                &dst_space,
-                &mut dst,
-                (lhs_operand, &[2.0]),
-                (FusionOperand::direct(rhs.space()), &[5.0]),
-                &[],
-                &[],
-                &[],
+                &resolution,
+                (dst_space.space().structure(), &mut dst),
+                (lhs_operand.storage_space().structure(), &[2.0]),
+                (rhs_operand.storage_space().structure(), &[5.0]),
                 2.0,
                 ContractDestinationInit::Axpby(3.0),
             )

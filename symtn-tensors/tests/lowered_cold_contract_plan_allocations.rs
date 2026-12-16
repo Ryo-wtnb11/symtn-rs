@@ -7,8 +7,8 @@
 //!    the candidate sector product — and builds the layout exactly once
 //!    (a committed layout makes the second prepare a cache hit: no
 //!    structure cache misses).
-//! 2. The tensor-wide fusion route's cold plan build: the plain entry is the
-//!    production route and this test pins its cold/warm plan-build
+//! 2. The tensor-wide fusion route's cold plan build: plan then Host replay
+//!    is the production route and this test pins its cold/warm plan-build
 //!    behavior.
 
 use std::sync::Arc;
@@ -181,26 +181,28 @@ fn run_route(engine: &mut dyn Engine) -> RouteRun {
     let axes = || TensorContractSpec::new(&[0], &[2], OutputAxisOrder::from_axes(&[2, 0, 3, 1]));
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     let mut output = vec![0.0; fixture.dst.space().required_len()];
-    // The plain entry is the production route and the one this guard pins.
+    // Plan then Host replay is the production route this guard pins.
     let mut run =
         |output: &mut [f64],
          context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>| {
-            context
-                .tensorcontract_planned_into(
+            let resolution = context
+                .plan_contract(
                     engine,
                     &fixture.dst,
-                    output,
-                    (
-                        FusionOperand::direct(fixture.lhs.space()),
-                        &fixture.lhs_data,
-                    ),
-                    (
-                        FusionOperand::direct(fixture.rhs.space()),
-                        &fixture.rhs_data,
-                    ),
+                    FusionOperand::direct(fixture.lhs.space()),
+                    FusionOperand::direct(fixture.rhs.space()),
                     axes().lhs_contracting_axes(),
                     axes().rhs_contracting_axes(),
                     &[2, 0, 3, 1],
+                )
+                .unwrap();
+            context
+                .execute_contract_resolution_host(
+                    engine,
+                    &resolution,
+                    (fixture.dst.space().structure(), output),
+                    (fixture.lhs.space().structure(), &fixture.lhs_data),
+                    (fixture.rhs.space().structure(), &fixture.rhs_data),
                     1.0,
                     ContractDestinationInit::Axpby(0.0),
                 )

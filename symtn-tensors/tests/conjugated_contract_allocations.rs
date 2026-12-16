@@ -56,17 +56,21 @@ where
     let rhs_data: Vec<f64> = (0..len).map(|i| 2.0 - i as f64 * 0.5).collect();
     let mut out = vec![0.0; dst.space().required_len()];
     let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let (lhs_operand, rhs_operand) = (
+        FusionOperand::adjoint(lhs.space()),
+        FusionOperand::direct(rhs.space()),
+    );
     let mut call = || {
+        let resolution = context
+            .plan_contract(engine, &dst, lhs_operand, rhs_operand, &[1], &[0], &[0, 1])
+            .unwrap();
         context
-            .tensorcontract_planned_into(
+            .execute_contract_resolution_host(
                 engine,
-                &dst,
-                &mut out,
-                (FusionOperand::adjoint(lhs.space()), &lhs_data),
-                (FusionOperand::direct(rhs.space()), &rhs_data),
-                &[1],
-                &[0],
-                &[0, 1],
+                &resolution,
+                (dst.space().structure(), &mut out),
+                (lhs_operand.storage_space().structure(), &lhs_data),
+                (rhs_operand.storage_space().structure(), &rhs_data),
                 1.0,
                 ContractDestinationInit::Axpby(0.0),
             )
