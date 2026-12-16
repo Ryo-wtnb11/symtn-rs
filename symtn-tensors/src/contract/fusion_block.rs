@@ -6,12 +6,11 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 use symtn_core::{
-    BlockKey, CategoricalScalar, CoupledMatrixSide, CoupledTreePlacement, FusionRule,
-    FusionTreeHomSpace, FusionTreeKey, FusionTreePairOrientation, MultiplicityFreeRigidSymbols,
-    OrientedFusionTreeHomSpace, SectorId,
+    BlockKey, CoupledMatrixSide, CoupledTreePlacement, FusionRule, FusionTreeHomSpace,
+    FusionTreeKey, FusionTreePairOrientation, OrientedFusionTreeHomSpace, SectorId,
 };
 #[cfg(test)]
-use symtn_core::{HostReadableStorage, HostWritableStorage};
+use symtn_core::{HostReadableStorage, HostWritableStorage, MultiplicityFreeRigidSymbols};
 
 use crate::strided::{
     column_major_strides_isize, column_major_strides_usize, element_count, offset_to_isize,

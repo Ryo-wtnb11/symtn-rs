@@ -676,8 +676,8 @@ where
     #[cfg(debug_assertions)]
     super::fusion_block::debug_assert_core_geometry(rule, dst, lhs, rhs, core_axes);
     #[cfg(not(debug_assertions))]
-    let _ = core_axes;
-    compile_fusion_block_contract_plan_core_geometry(rule, dst, lhs, rhs).map(Arc::new)
+    let _ = (rule, core_axes);
+    compile_fusion_block_contract_plan_core_geometry(dst, lhs, rhs).map(Arc::new)
 }
 
 /// True when the fermionic supertrace twist can be nontrivial: such

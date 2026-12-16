@@ -113,7 +113,7 @@ where
     R::Scalar: DenseBlockScalar,
 {
     validate_fusion_contract_rule(rule, dst_space, lhs_space, rhs_space)?;
-    let validated = CoreContractPreflight::compile_homspaces(
+    CoreContractPreflight::compile_homspaces(
         rule,
         dst_space.homspace(),
         lhs_space.homspace(),
@@ -121,26 +121,19 @@ where
         axes,
     )?
     .require_core_geometry()?;
-    compile_fusion_block_contract_plan_core_geometry(
-        validated.preflight.rule,
-        dst_space,
-        lhs_space,
-        rhs_space,
-    )
+    compile_fusion_block_contract_plan_core_geometry(dst_space, lhs_space, rhs_space)
 }
 
 /// The coupled block plan of three spaces whose core geometry is already
 /// established: by a [`ValidatedCoreContract`], or by construction for the
 /// core operands a [`FusionContractPlan`](crate::contract::fusion::FusionContractPlan) derives.
-pub(crate) fn compile_fusion_block_contract_plan_core_geometry<R>(
-    rule: &R,
+pub(crate) fn compile_fusion_block_contract_plan_core_geometry<C>(
     dst_space: &DynamicFusionMapSpace,
     lhs_space: &DynamicFusionMapSpace,
     rhs_space: &DynamicFusionMapSpace,
-) -> Result<FusionBlockContractPlan<R::Scalar>, OperationError>
+) -> Result<FusionBlockContractPlan<C>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
+    C: DenseBlockScalar,
 {
     if let Some(plan) = compile_direct_coupled_region_plan(
         dst_space,
@@ -160,9 +153,9 @@ where
         lhs_layout,
         rhs_layout,
         dst_layout,
-        |group| group.finish(rule, lhs_space),
-        |group| group.finish(rule, rhs_space),
-        |group| group.finish(rule, dst_space),
+        |group| group.finish(lhs_space.structure(), lhs_space.nout()),
+        |group| group.finish(rhs_space.structure(), rhs_space.nout()),
+        |group| group.finish(dst_space.structure(), dst_space.nout()),
     )?;
     FusionBlockContractPlan::from_parts_generic(
         Arc::clone(dst_space.structure()),
@@ -191,9 +184,9 @@ pub(crate) fn compile_checked_generic_core_plan_general(
         lhs_layout,
         rhs_layout,
         dst_layout,
-        |group| group.finish_generic(lhs_structure, lhs_nout),
-        |group| group.finish_generic(rhs_structure, rhs_nout),
-        |group| group.finish_generic(dst_structure, dst_nout),
+        |group| group.finish(lhs_structure, lhs_nout),
+        |group| group.finish(rhs_structure, rhs_nout),
+        |group| group.finish(dst_structure, dst_nout),
     )?;
     FusionBlockContractPlan::from_parts(
         Arc::clone(dst_structure),
@@ -550,88 +543,7 @@ impl FusionBlockMatrixGroupBuilder {
         Ok(())
     }
 
-    pub(super) fn finish<R>(
-        self,
-        _rule: &R,
-        space: &DynamicFusionMapSpace,
-    ) -> Result<FusionBlockMatrixGroup<R::Scalar>, OperationError>
-    where
-        R: MultiplicityFreeRigidSymbols,
-        R::Scalar: DenseBlockScalar,
-    {
-        let mut subblocks = Vec::with_capacity(self.blocks.len());
-        let block_indices = self.blocks;
-        for &block_index in &block_indices {
-            let block = space.structure().block(block_index)?;
-            let BlockKey::FusionTree(key) = block.key() else {
-                return Err(OperationError::ExpectedFusionTreeBlock {
-                    tensor: "fusion",
-                    index: block_index,
-                });
-            };
-            let row = self
-                .row_offsets
-                .get(key.codomain_tree())
-                .expect("row tree offset collected before finish");
-            let col = self
-                .col_offsets
-                .get(key.domain_tree())
-                .expect("column tree offset collected before finish");
-            let mut matrix_strides = Vec::<isize>::with_capacity(block.shape().len());
-            matrix_strides.extend(column_major_strides_isize(&block.shape()[..space.nout()])?);
-            let domain_strides = column_major_strides_usize(&block.shape()[space.nout()..])?;
-            for stride in domain_strides {
-                let matrix_stride = stride
-                    .checked_mul(self.row_offsets.extent())
-                    .ok_or(OperationError::ElementCountOverflow)?;
-                matrix_strides.push(stride_to_isize(matrix_stride)?);
-            }
-            let matrix_offset = col
-                .offset
-                .checked_mul(self.row_offsets.extent())
-                .and_then(|offset| offset.checked_add(row.offset))
-                .ok_or(OperationError::ElementCountOverflow)?;
-            let matrix_offset = offset_to_isize(matrix_offset)?;
-            // Coefficient-free by contract (TensorKit mul! parity): fermionic
-            // supertrace twists are applied during rhs materialization on the
-            // dynamic route, never inside the GEMM plan.
-            let coefficient = R::Scalar::one();
-            subblocks.push(FusionSubblockMatrixLayout {
-                block: FusionStridedBlockLayout {
-                    shape: block.shape().to_vec(),
-                    strides: strides_to_isize(block.strides())?,
-                    offset: offset_to_isize(block.offset())?,
-                },
-                matrix_offset,
-                matrix_strides,
-                coefficient,
-            });
-        }
-        let matrix_elements = self
-            .row_offsets
-            .extent()
-            .checked_mul(self.col_offsets.extent())
-            .ok_or(OperationError::ElementCountOverflow)?;
-        let covers_matrix = self.occupied_elements == matrix_elements;
-        let direct_offset = direct_group_matrix_offset_generic(&subblocks, covers_matrix);
-        Ok(FusionBlockMatrixGroup {
-            coupled: self.coupled,
-            rows: self.row_offsets.extent(),
-            cols: self.col_offsets.extent(),
-            needs_clear: !covers_matrix,
-            direct_offset,
-            block_indices,
-            subblocks,
-        })
-    }
-
-    /// Generic-fusion sibling of [`Self::finish`]: byte-for-byte
-    /// the same block/matrix layout, with the coefficient fixed to `1.0`.
-    /// SU(N) is bosonic, so there is no supertrace twist — exactly the value
-    /// `R::Scalar::one()` returns on the mult-free path. Takes no rule (the
-    /// layout math is symmetry-agnostic once blocks are grouped by coupled
-    /// sector).
-    pub(super) fn finish_generic<C>(
+    pub(super) fn finish<C>(
         self,
         structure: &Arc<symtn_core::BlockStructure>,
         nout: usize,
