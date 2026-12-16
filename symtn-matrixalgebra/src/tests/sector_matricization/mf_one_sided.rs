@@ -1415,7 +1415,7 @@ where
         assert_eq!(mf.data(), expected);
         assert_eq!(selected_of(&pairs[0], side), &selected);
 
-        let provider = Arc::new(InfallibleGeneric::new(&TestGenericRule));
+        let provider = Arc::new(InfallibleGeneric::new(&ToyGenericRule::<0>));
         let mut pairs = [pair(side)];
         let one_sided_rec = crate::probe::record();
         let checked = build_bound_factor_generic_checked(

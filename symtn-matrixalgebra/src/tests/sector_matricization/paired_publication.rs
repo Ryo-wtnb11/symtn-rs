@@ -26,7 +26,7 @@ where
 #[test]
 fn generic_pair_publication_falls_back_for_padded_staged_geometry() {
     let (homspace, matrix) = z2_single_sector_matrix(2, 1);
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let generic_pair_rec = crate::probe::record();
     let scatter_visit_rec = crate::probe::record();
 
@@ -146,7 +146,7 @@ fn generic_pair_fallback_validation_indexes_each_sector_once() {
 
 #[test]
 fn generic_pair_publication_preserves_vertex_tree_payload_placement() {
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let (homspace, matrix, pair) = vertex_tree_factor_fixture(false);
     let expected_left = pair.left.clone();
     let expected_right = pair.right.clone();
@@ -384,7 +384,7 @@ fn generic_pair_canonical_validation_scales_linearly_in_sectors_and_trees() {
 #[test]
 fn generic_pair_validation_preserves_missing_sector_and_tree_errors() {
     let (homspace, matrix) = z2_single_sector_matrix(1, 1);
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let pair = || FactorPair {
         sector: SectorId::new(0),
         kept: 1,
@@ -437,7 +437,7 @@ fn generic_pair_validation_preserves_missing_sector_and_tree_errors() {
 
 #[test]
 fn generic_pair_publication_handles_zero_kept_sector() {
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let (homspace, matrix) = z2_single_sector_matrix(2, 1);
     let generic_pair_rec = crate::probe::record();
     let (left, right) = publish_pair(
@@ -475,10 +475,13 @@ fn generic_pair_publication_handles_zero_kept_sector() {
 
 #[test]
 fn generic_pair_publication_handles_scalar_matrix() {
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let empty = FusionProductSpace::new(std::iter::empty::<SectorLeg>());
     let homspace = FusionTreeHomSpace::new(empty.clone(), empty);
-    let key = homspace.fusion_tree_keys_generic(&TestGenericRule).unwrap()[0].clone();
+    let key = homspace
+        .fusion_tree_keys_generic(&ToyGenericRule::<0>)
+        .unwrap()[0]
+        .clone();
     let generic_pair_rec = crate::probe::record();
     let (left, right) = publish_pair(
         &provider,
@@ -513,7 +516,7 @@ fn generic_pair_fallback_scatters_rank1_right_block_with_right_layout() {
     let b = 3usize;
     let padding = 1usize;
     let (homspace, matrix) = zero_leg_side_matrix::<f64>(FactorSide::Right, 2, padding);
-    let provider = Arc::new(TestGenericRule);
+    let provider = Arc::new(ToyGenericRule::<0>);
     let left = (0..2 * b).map(|k| 10.0 + k as f64).collect::<Vec<_>>();
     let right = (0..b * (1 + padding))
         .map(|k| 20.0 + k as f64)
@@ -915,7 +918,7 @@ fn checked_paired_enumerates_each_factor_layout_once() {
         );
 
         assert_checked_pair_matches_two_enumeration_construction(
-            &Arc::new(TestGenericRule),
+            &Arc::new(ToyGenericRule::<0>),
             &recorder,
             &homspace,
             std::slice::from_ref(&matrix),
