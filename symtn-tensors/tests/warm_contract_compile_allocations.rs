@@ -8,7 +8,7 @@ use symtn_core::{
     FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
 };
 use symtn_tensors::{
-    try_compile_storage_contract_core_route, BoundDynamicFusionMapSpace, FusionOperand,
+    try_compile_storage_contract_core_route, BoundDynamicFusionMapSpace, CoreRoute, FusionOperand,
     OutputAxisOrder, RuleIdentity, StorageContractResolution, TensorContractFusionExecutionContext,
     TensorContractSpec,
 };
@@ -95,12 +95,9 @@ fn storage_ladder(
     rhs: FusionOperand<'_>,
     axes: TensorContractSpec<'_>,
 ) -> StorageContractResolution<f64> {
-    match try_compile_storage_contract_core_route::<_>(dst, lhs, rhs, axes)
-        .unwrap()
-        .hit()
-    {
-        Some(core) => core,
-        None => context
+    match try_compile_storage_contract_core_route::<_>(dst, lhs, rhs, axes).unwrap() {
+        CoreRoute::Hit(core) => core,
+        CoreRoute::Miss(_) => context
             .compile_storage_contract_dynamic_tree(engine, dst, lhs, rhs, axes)
             .unwrap(),
     }
@@ -125,15 +122,17 @@ fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: us
     )
     .unwrap();
     let core = warm_allocations(|| {
-        try_compile_storage_contract_core_route::<_>(
+        let route = try_compile_storage_contract_core_route::<_>(
             &composed,
             FusionOperand::direct(lhs.space()),
             FusionOperand::direct(square.space()),
             TensorContractSpec::with_default_output_order(&lhs_domain, &square_codomain),
         )
-        .unwrap()
-        .hit()
-        .expect("canonical composition takes the core route")
+        .unwrap();
+        let CoreRoute::Hit(core) = route else {
+            panic!("canonical composition takes the core route")
+        };
+        core
     });
 
     let mut swapped = (0..codomain + domain).collect::<Vec<_>>();

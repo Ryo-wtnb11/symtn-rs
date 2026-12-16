@@ -1410,8 +1410,8 @@ where
 /// [`TensorContractFusionExecutionContext::plan_contract`]).
 ///
 /// Free function, not a context method: this half resolves entirely from
-/// the operands, so the canonical device contraction takes no Runtime
-/// context lock.
+/// the operands of a bound destination. Staged callers, the device path
+/// among them, reach the same core through [`StagedContract::try_core`].
 ///
 /// **Braiding precondition** as for [`StagedContract::multiplicity_free`].
 #[doc(hidden)]
@@ -1709,7 +1709,6 @@ where
         CopyCRoute {
             core: Arc::clone(core),
             swapped: core_swapped ^ swapped,
-            temporary_len: temporary.required_len(),
             temporary_nout: temporary.nout(),
             temporary: temporary_structure,
             transform,
