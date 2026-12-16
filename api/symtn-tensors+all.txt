@@ -67,8 +67,6 @@ impl<'s> core::marker::Copy for symtn_tensors::ContractRequest<'s>
 pub enum symtn_tensors::CoreRoute<C>
 pub symtn_tensors::CoreRoute::Hit(symtn_tensors::StorageContractResolution<C>)
 pub symtn_tensors::CoreRoute::Miss(symtn_tensors::contract::resolution::CoreMiss)
-impl<C> symtn_tensors::CoreRoute<C>
-pub fn symtn_tensors::CoreRoute<C>::hit(self) -> core::option::Option<symtn_tensors::StorageContractResolution<C>>
 pub enum symtn_tensors::FusionSource<'a, R>
 pub symtn_tensors::FusionSource::Adjoint(&'a symtn_tensors::LazyAdjointSpace<R>)
 pub symtn_tensors::FusionSource::Direct(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>)

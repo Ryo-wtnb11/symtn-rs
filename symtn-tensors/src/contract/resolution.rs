@@ -168,9 +168,9 @@ pub enum CoreRoute<C> {
     Miss(CoreMiss),
 }
 
+#[cfg(test)]
 impl<C> CoreRoute<C> {
-    #[doc(hidden)]
-    pub fn hit(self) -> Option<StorageContractResolution<C>> {
+    pub(crate) fn hit(self) -> Option<StorageContractResolution<C>> {
         match self {
             Self::Hit(resolution) => Some(resolution),
             Self::Miss(_) => None,
@@ -198,7 +198,6 @@ pub struct CopyCRoute<C> {
     /// Whether the core's left operand is the caller's rhs.
     pub(crate) swapped: bool,
     pub(crate) temporary: Arc<BlockStructure>,
-    pub(crate) temporary_len: usize,
     /// The temporary's codomain rank.
     pub(crate) temporary_nout: usize,
     /// Permutes the temporary into the destination's order and split.
@@ -207,6 +206,7 @@ pub struct CopyCRoute<C> {
     pub(crate) nout: usize,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl<C> CopyCRoute<C> {
     #[doc(hidden)]
     pub fn temporary_structure(&self) -> &Arc<BlockStructure> {
@@ -216,7 +216,7 @@ impl<C> CopyCRoute<C> {
     /// Elements of one temporary.
     #[doc(hidden)]
     pub fn temporary_len(&self) -> usize {
-        self.temporary_len
+        self.temporary.required_len()
     }
 
     #[doc(hidden)]

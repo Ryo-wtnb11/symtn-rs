@@ -66,8 +66,6 @@ impl<'s> core::marker::Copy for symtn_tensors::ContractRequest<'s>
 pub enum symtn_tensors::CoreRoute<C>
 pub symtn_tensors::CoreRoute::Hit(symtn_tensors::StorageContractResolution<C>)
 pub symtn_tensors::CoreRoute::Miss(symtn_tensors::contract::resolution::CoreMiss)
-impl<C> symtn_tensors::CoreRoute<C>
-pub fn symtn_tensors::CoreRoute<C>::hit(self) -> core::option::Option<symtn_tensors::StorageContractResolution<C>>
 pub enum symtn_tensors::FusionSource<'a, R>
 pub symtn_tensors::FusionSource::Adjoint(&'a symtn_tensors::LazyAdjointSpace<R>)
 pub symtn_tensors::FusionSource::Direct(&'a symtn_tensors::BoundDynamicFusionMapSpace<R>)
@@ -144,10 +142,6 @@ pub fn symtn_tensors::ContractStages<'_, C>::output(&self) -> core::option::Opti
 pub fn symtn_tensors::ContractStages<'_, C>::payload_regions(&self) -> [&alloc::sync::Arc<[symtn_core::block_structure::content::CoupledSectorRegion]>; 2]
 pub fn symtn_tensors::ContractStages<'_, C>::restrict(&self, &symtn_tensors::CoreSites, &[symtn_core::storage::Device], &[symtn_core::storage::Device], symtn_core::storage::Device, core::option::Option<alloc::sync::Arc<symtn_operations::transform_structure::restrict::TreeTransformSubset<C>>>) -> core::result::Result<symtn_tensors::PartRoute<C>, symtn_operations::error::OperationError>
 pub struct symtn_tensors::CopyCRoute<C>
-impl<C> symtn_tensors::CopyCRoute<C>
-pub fn symtn_tensors::CopyCRoute<C>::temporary_len(&self) -> usize
-pub fn symtn_tensors::CopyCRoute<C>::temporary_structure(&self) -> &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>
-pub fn symtn_tensors::CopyCRoute<C>::transform(&self) -> &symtn_operations::transform_structure::TreeTransformStructure<C>
 impl<C: core::clone::Clone> core::clone::Clone for symtn_tensors::CopyCRoute<C>
 pub fn symtn_tensors::CopyCRoute<C>::clone(&self) -> symtn_tensors::CopyCRoute<C>
 impl<C: core::fmt::Debug> core::fmt::Debug for symtn_tensors::CopyCRoute<C>
