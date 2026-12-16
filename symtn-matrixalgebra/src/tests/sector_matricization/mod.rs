@@ -1,50 +1,8 @@
 use super::*;
+use crate::generic_toy_fusion::ToyGenericRule;
 use crate::probe::{GenericPairPublicationProbe, PlacementIndexProbe, ScatterVisitProbe};
 use std::cell::RefCell;
 use symtn_core::{BlockSpec, FusionTreePairKey, ZNFusionRule};
-
-#[derive(Clone, Copy)]
-struct TestGenericRule;
-
-impl symtn_core::testing::Provider for TestGenericRule {}
-
-impl FusionRule for TestGenericRule {
-    fn rule_identity(&self) -> symtn_core::RuleIdentity {
-        symtn_core::RuleIdentity::of_type::<Self>()
-    }
-
-    fn fusion_style(&self) -> symtn_core::FusionStyleKind {
-        symtn_core::FusionStyleKind::Generic
-    }
-
-    fn braiding_style(&self) -> symtn_core::BraidingStyleKind {
-        symtn_core::BraidingStyleKind::Bosonic
-    }
-
-    fn vacuum(&self) -> SectorId {
-        SectorId::new(0)
-    }
-
-    fn dual(&self, sector: SectorId) -> SectorId {
-        sector
-    }
-
-    fn fusion_channels(&self, left: SectorId, right: SectorId) -> symtn_core::SectorVec {
-        match (left.id(), right.id()) {
-            (0, sector) | (sector, 0) => [SectorId::new(sector)].into_iter().collect(),
-            (1, 1) => [SectorId::new(0), SectorId::new(1)].into_iter().collect(),
-            _ => symtn_core::SectorVec::new(),
-        }
-    }
-
-    fn nsymbol(&self, left: SectorId, right: SectorId, coupled: SectorId) -> usize {
-        if (left.id(), right.id(), coupled.id()) == (1, 1, 1) {
-            2
-        } else {
-            usize::from(self.fusion_channels(left, right).contains(&coupled))
-        }
-    }
-}
 
 fn generic_pair(coupled: usize, row_vertex: usize, col_vertex: usize) -> FusionTreePairKey {
     FusionTreePairKey::try_pair_from_sector_ids(
@@ -90,7 +48,10 @@ fn z2_single_sector_matrix(
         FusionProductSpace::new([SectorLeg::new([(even, rows)], false)]),
         FusionProductSpace::new([SectorLeg::new([(even, cols)], false)]),
     );
-    let key = homspace.fusion_tree_keys_generic(&TestGenericRule).unwrap()[0].clone();
+    let key = homspace
+        .fusion_tree_keys_generic(&ToyGenericRule::<0>)
+        .unwrap()[0]
+        .clone();
     (
         homspace,
         SectorMatricization {
@@ -122,7 +83,9 @@ fn vertex_tree_factor_fixture(
             SectorLeg::new([(x, 3)], false),
         ]),
     );
-    let keys = homspace.fusion_tree_keys_generic(&TestGenericRule).unwrap();
+    let keys = homspace
+        .fusion_tree_keys_generic(&ToyGenericRule::<0>)
+        .unwrap();
     let mut row_trees = Vec::new();
     let mut col_trees = Vec::new();
     for key in keys
@@ -402,7 +365,10 @@ fn zero_leg_side_matrix<D: FactorScalar>(
         FactorSide::Left => FusionTreeHomSpace::new(FusionProductSpace::new([]), leg),
         FactorSide::Right => FusionTreeHomSpace::new(leg, FusionProductSpace::new([])),
     };
-    let key = homspace.fusion_tree_keys_generic(&TestGenericRule).unwrap()[0].clone();
+    let key = homspace
+        .fusion_tree_keys_generic(&ToyGenericRule::<0>)
+        .unwrap()[0]
+        .clone();
     let (rows, cols, row_trees, col_trees) = match zero_leg_side {
         FactorSide::Left => (
             1 + padding,
@@ -433,7 +399,7 @@ fn zero_leg_side_matrix<D: FactorScalar>(
 /// Records every checked provider query in call order so that two
 /// publication routes can be compared query by query.
 struct RecordingGeneric {
-    rule: TestGenericRule,
+    rule: ToyGenericRule<0>,
     log: RefCell<Vec<String>>,
     /// Its own identity, so that the sector-structure cache never answers a
     /// recorder's walk from another recorder's: each test counts queries.
@@ -443,7 +409,7 @@ struct RecordingGeneric {
 impl RecordingGeneric {
     fn new() -> Self {
         Self {
-            rule: TestGenericRule,
+            rule: ToyGenericRule::<0>,
             log: RefCell::new(Vec::new()),
             identity: symtn_core::RuleIdentity::new_unique::<Self>(),
         }

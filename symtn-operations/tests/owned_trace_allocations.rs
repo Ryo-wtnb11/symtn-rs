@@ -1,26 +1,16 @@
 use std::cell::Cell;
 
 use symtn_core::{
-    BlockKey, BlockSpec, BlockStructure, FusionProductSpace, FusionTreeHomSpace, FusionTreePairKey,
-    SectorId, SectorLeg, ZNFusionRule,
+    BlockSpec, BlockStructure, FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg,
+    ZNFusionRule,
 };
 use symtn_operations::{try_tensortrace_owned_raw, OwnedTraceTerm};
 
+use crate::block_structures::single_block_structure;
 use crate::counting_alloc;
 
-fn fusion_key() -> BlockKey {
-    BlockKey::from(
-        FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [false], [], [], [], [])
-            .unwrap(),
-    )
-}
-
 fn canonical_structure_with_dim(dim: usize) -> BlockStructure {
-    BlockStructure::from_blocks_with_rank(
-        2,
-        vec![BlockSpec::with_key(fusion_key(), vec![dim, dim], vec![1, dim], 0).unwrap()],
-    )
-    .unwrap()
+    single_block_structure(dim, dim, 0)
 }
 
 fn canonical_structure() -> BlockStructure {
@@ -28,11 +18,7 @@ fn canonical_structure() -> BlockStructure {
 }
 
 fn padded_structure() -> BlockStructure {
-    BlockStructure::from_blocks_with_rank(
-        2,
-        vec![BlockSpec::with_key(fusion_key(), vec![8, 8], vec![1, 8], 1).unwrap()],
-    )
-    .unwrap()
+    single_block_structure(8, 8, 1)
 }
 
 fn incomplete_coupled_structure() -> (BlockStructure, BlockStructure) {

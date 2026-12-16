@@ -10,9 +10,7 @@ use symtn_sectors::*;
 
 use crate::numerics;
 
-fn s(id: usize) -> SectorId {
-    SectorId::new(id)
-}
+use crate::sector_ids::s;
 
 #[test]
 fn category_rule_factors_preserve_channels_duals_and_factor_errors() {

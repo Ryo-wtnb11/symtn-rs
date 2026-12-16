@@ -32,6 +32,8 @@ use symtn::typed::Engine;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::counting_alloc;
 
 /// `(u, spec)` of a fixture over `(runtime, V, X, fill)`.
@@ -267,12 +269,4 @@ fn checked_su2_selection_prices_a_borrowable_identity_adjoint_as_free() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     assert_borrowed!(engine, "checked SU(2)", reversed, checked_su2_spaces);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

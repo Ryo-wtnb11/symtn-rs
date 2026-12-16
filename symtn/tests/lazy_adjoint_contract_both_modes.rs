@@ -43,6 +43,10 @@ use crate::fixtures;
 
 use fixtures::host_runtime;
 
+use crate::common::su_irrep;
+use crate::common::sun_spin;
+use crate::common::twice;
+use crate::common::value;
 use crate::legs::su2_spin;
 
 /// `(2j, k)` per sector: nontrivial, distinct degeneracies.
@@ -50,31 +54,6 @@ const SECTORS: [(usize, usize); 3] = [(0, 2), (1, 3), (2, 2)];
 
 /// `(name, entries of the materialized result)` per transform.
 type Rows = Vec<(&'static str, BTreeMap<String, Vec<Complex64>>)>;
-
-fn twice<S>(trees: &BlockFusionTrees<S>, spin: impl Fn(&S) -> usize) -> String {
-    let map = |labels: &[S]| labels.iter().map(&spin).collect::<Vec<_>>();
-    format!(
-        "{:?}",
-        (
-            map(trees.codomain_uncoupled()),
-            map(trees.codomain_innerlines()),
-            map(trees.domain_uncoupled()),
-            map(trees.domain_innerlines()),
-            spin(trees.coupled()),
-        )
-    )
-}
-
-/// A value fixed by the block key and local index only, so both SU(2)
-/// providers fill the same reduced entries.
-fn value(key: &str, index: &[usize]) -> f64 {
-    let hash = format!("{key}{index:?}")
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-    ((hash % 2001) as f64 - 1000.0) / 257.0
-}
 
 fn assert_close(
     what: &str,
@@ -291,10 +270,6 @@ macro_rules! contract_rows {
         row!("t∘a", |a| t.compose($engine, a));
         rows
     }};
-}
-
-fn sun_spin(sector: &LieIrrep) -> usize {
-    sector.dynkin().next().unwrap() as usize
 }
 
 fn su2_sources(
@@ -522,11 +497,4 @@ fn su3_adjoint_transforms_with_a_dual_leg_stay_lazy() {
     let c64_rows = transform_rows!(engine, c64, key);
     assert_eq!(f64_rows.len(), c64_rows.len());
     assert!(f64_rows.iter().all(|(_, entries)| !entries.is_empty()));
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

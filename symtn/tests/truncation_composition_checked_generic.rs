@@ -40,12 +40,9 @@ use crate::fixtures;
 
 use fixtures::host_runtime;
 
+use crate::common::fill;
+use crate::common::su_irrep;
 use crate::su3::su3_dim;
-
-fn fill(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
-}
 
 /// `x^H` as an owned tensor: checked-Generic `compose` takes owned operands
 /// only, and `add` is the owned copy that accepts a lazy adjoint.
@@ -494,11 +491,4 @@ fn checked_generic_decision_keeps_stored_positions() {
         positions(Truncation::relative_error(1.0 / 127.5f64.sqrt()).unwrap()),
         [vec![1, 2], vec![0, 1]]
     );
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

@@ -62,6 +62,9 @@ use crate::fixtures;
 
 use fixtures::host_runtime;
 
+use crate::common::one;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_dim, su2_leg_2_2, u1_leg_2_3_2};
 
 /// One U(1) charge with degeneracy 4: a single 4x4 dense block, a 4-entry
@@ -155,10 +158,6 @@ type Entries = HashMap<(String, usize, usize), (f64, Complex64)>;
 /// One reduction: symtn's value, the double-double oracle, and the number of
 /// terms that reach it.
 type Measurement = (&'static str, Complex64, Complex64, usize);
-
-fn one() -> Complex64 {
-    Complex64::new(1.0, 0.0)
-}
 
 /// Oracles for `norm`, `inner(a, b)`, `tr(a)`, `inner(a†, b†)`, `inner(a†, b)`
 /// from the recorded entries. `(a†)_c[i][j] = conj(a_c[j][i])` in the block of
@@ -840,12 +839,4 @@ fn dense_inner_cancellation_accumulates_wide() {
     check!(engine, su2_rule(), su2_irrep(1), 2.0, Complex32, |v| {
         Complex32::new(v, 0.0)
     });
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

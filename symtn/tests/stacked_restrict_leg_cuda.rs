@@ -7,27 +7,12 @@
 
 use num_complex::Complex64;
 
-use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
+use symtn::expert::cuda_transfer_stats;
 use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
-
-/// Submissions and transfers since `before`, as
-/// `(h2d, d2h, copy, gemm, solver)` calls.
-fn delta(before: CudaTransferStats) -> (u64, u64, u64, u64, u64) {
-    let now = cuda_transfer_stats();
-    (
-        now.h2d_calls - before.h2d_calls,
-        now.d2h_calls - before.d2h_calls,
-        now.copy_calls - before.copy_calls,
-        now.gemm_calls - before.gemm_calls,
-        now.solver_calls - before.solver_calls,
-    )
-}
-
-/// One element-table upload and one gather, nothing else.
-const ONE_GATHER: (u64, u64, u64, u64, u64) = (1, 0, 1, 0, 0);
+use crate::stacked_fixtures::gather_counts;
 
 macro_rules! device_restrict {
     ($cuda:ident, $engine:ident, $label:expr, $leg:expr) => {{
@@ -58,7 +43,7 @@ macro_rules! device_restrict {
                     );
                     let before = cuda_transfer_stats();
                     let restricted = device.restrict_leg($cuda, &[(axis, selection)]).unwrap();
-                    assert_eq!(delta(before), ONE_GATHER, "{label}: submissions");
+                    assert_eq!(gather_counts(before), ONE_GATHER, "{label}: submissions");
                     assert_eq!(restricted.len(), count, "{label}");
 
                     // A second restriction reads the `[L', B]` gather output,
@@ -67,7 +52,7 @@ macro_rules! device_restrict {
                     let second = &selections([$a, $dual][next % 2])[1];
                     let before = cuda_transfer_stats();
                     let twice = restricted.restrict_leg($cuda, &[(next, second)]).unwrap();
-                    assert_eq!(delta(before), ONE_GATHER, "{label}: chained submissions");
+                    assert_eq!(gather_counts(before), ONE_GATHER, "{label}: chained submissions");
                     let picked = [count - 1, 0, 1];
                     let of_selected = device
                         .select($cuda, &picked)
@@ -117,7 +102,7 @@ macro_rules! device_restrict {
                 let label = format!("{} {} B={count} set {choice}", $label, stringify!($d));
                 let before = cuda_transfer_stats();
                 let restricted = device.restrict_leg($cuda, set).unwrap();
-                assert_eq!(delta(before), ONE_GATHER, "{label}: submissions");
+                assert_eq!(gather_counts(before), ONE_GATHER, "{label}: submissions");
                 let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
                 for (i, member) in members.iter().enumerate() {
                     let sequential = set.iter().fold(member.clone(), |tensor, &pair| {
@@ -147,7 +132,7 @@ macro_rules! device_restrict {
                 let actual = device.restrict_leg($cuda, &set).err().unwrap();
                 assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "set {set:?}");
             }
-            assert_eq!(delta(before), (0, 0, 0, 0, 0), "rejections submit nothing");
+            assert_eq!(gather_counts(before), (0, 0, 0, 0, 0), "rejections submit nothing");
         }
         };
         check();
@@ -176,7 +161,7 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
     let before = cuda_transfer_stats();
     let restricted = device.restrict_leg(cuda, &[(0, &selection)]).unwrap();
     assert_eq!(
-        delta(before).2,
+        gather_counts(before).2,
         0,
         "a blockless structure launches no gather"
     );
@@ -201,7 +186,11 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
         .restrict_leg(cuda, &[(0, &selection)])
         .unwrap();
     let of_restricted = restricted.select(cuda, &[0]).unwrap();
-    assert_eq!(delta(before).2, 0, "blockless chains launch no gather");
+    assert_eq!(
+        gather_counts(before).2,
+        0,
+        "blockless chains launch no gather"
+    );
     assert_eq!((of_selected.len(), of_restricted.len()), (3, 1));
     for stack in [of_selected, of_restricted] {
         let host = stack.place(&mut symtn::typed::CpuEngine::serial()).unwrap();

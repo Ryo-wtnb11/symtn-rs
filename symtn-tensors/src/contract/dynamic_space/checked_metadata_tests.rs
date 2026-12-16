@@ -1,4 +1,5 @@
 use super::*;
+use crate::sector_ids::u1;
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use crate::test_support::CACHE_TEST_LOCK;
@@ -14,10 +15,6 @@ type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
 thread_local! {
     static PRIMER_CALLS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn u1(charge: i32) -> SectorId {
-    SectorId::from(U1Irrep::new(charge).unwrap())
 }
 
 fn rule() -> TripleRule {

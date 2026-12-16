@@ -24,6 +24,8 @@ use std::sync::Arc;
 #[cfg(feature = "cgc-gen")]
 use symtn::sector::LieIrrep;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, Runtime, TensorMap};
@@ -335,12 +337,4 @@ mod su3 {
             assert_close(what, &actual, &expected);
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

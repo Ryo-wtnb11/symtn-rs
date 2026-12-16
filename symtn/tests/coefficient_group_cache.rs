@@ -16,6 +16,7 @@ use crate::tables::*;
 use symtn::typed::Engine;
 use symtn::typed::{Complex64, GradedSpace, Runtime, TensorMap};
 
+use crate::common::bits;
 use crate::numerics;
 
 /// Orders this file's cache probes; the shared guard orders probes across files.
@@ -32,10 +33,6 @@ fn groups() -> StructureCacheInfo {
         .into_iter()
         .find(|info| info.kind() == StructureCacheKind::TreeTransformCoefficients)
         .unwrap()
-}
-
-fn bits(data: &[f64]) -> Vec<u64> {
-    data.iter().map(|value| value.to_bits()).collect()
 }
 
 /// Source fusion-tree groups of `[leg, leg*] <- [leg, leg*]`, read from the

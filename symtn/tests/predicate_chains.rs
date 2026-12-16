@@ -5,6 +5,8 @@
 //! property, and each projection against `(x ± x†) / 2` evaluated entrywise
 //! from the fill.
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::numerics;
 use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 
@@ -321,12 +323,4 @@ fn checked_generic_su3_chains_decide_true_and_false_cases() {
     // `q` of a square QR is unitary; whether it is also Hermitian depends on
     // the reflectors, so only unitarity is asserted.
     assert!(is_unitary(engine, &unitary, tol));
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

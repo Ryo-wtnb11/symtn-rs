@@ -7,6 +7,7 @@
 
 use super::transform::{complex_fill, real_fill};
 use super::*;
+use crate::common::fz2_leg;
 use crate::legs::u1_leg_2_1_2;
 use crate::su2::{su2_irrep, su2_rule};
 use num_complex::Complex64;
@@ -15,19 +16,6 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::typed::{Direction, GradedSpace, Runtime};
-
-fn fz2_leg(dual: bool) -> GradedSpace<FermionParityFusionRule> {
-    let space = GradedSpace::try_new(
-        Arc::new(FermionParityFusionRule::new()),
-        [(FermionParityIrrep::EVEN, 2), (FermionParityIrrep::ODD, 1)],
-    )
-    .unwrap();
-    if dual {
-        space.dual().unwrap()
-    } else {
-        space
-    }
-}
 
 /// Twists `$tensor` on `$backend` over each leg list in both directions and
 /// requires a kept and a negated entry in every result.

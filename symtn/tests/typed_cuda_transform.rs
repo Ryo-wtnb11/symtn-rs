@@ -25,6 +25,9 @@
 
 #![cfg(feature = "cuda")]
 
+use crate::common::subblock_fill::complex_fill;
+use crate::common::subblock_fill::real_fill;
+use crate::fixtures::host_runtime as runtime;
 use crate::su2::{su2_irrep, su2_rule};
 /// TensorKit's argument-free `transpose(t)`: the full planar rotation, which
 /// carries every codomain leg across the boundary and every domain leg back.
@@ -68,8 +71,8 @@ use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
 };
 use symtn::sector::{MultiplicityFreeRigidSymbols, SectorCodec};
+use symtn::typed::TensorScalar;
 use symtn::typed::{GradedSpace, TensorMap};
-use symtn::typed::{Runtime, TensorScalar};
 
 use crate::legs::su2_leg_2_2_1;
 
@@ -219,28 +222,6 @@ macro_rules! device_matches_host {
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
-
-fn runtime() -> Runtime {
-    Runtime::new()
-}
-
-/// Distinct, finite, irrational-ish entries: a permutation of the payload is
-/// then visible as a multiset, and no two entries cancel by accident.
-fn real_fill(_trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>, idx: &[usize]) -> f64 {
-    let mut value = 0.37;
-    for (axis, &index) in idx.iter().enumerate() {
-        value = value * 1.7 + (index as f64 + 1.0) * (axis as f64 + 2.0);
-    }
-    value
-}
-
-fn complex_fill(
-    trees: &symtn::typed::BlockFusionTrees<impl std::fmt::Debug>,
-    idx: &[usize],
-) -> Complex64 {
-    let re = real_fill(trees, idx);
-    Complex64::new(re, -0.5 * re + 0.25)
-}
 
 fn u1_leg(charges: &[(i32, usize)], dual: bool) -> GradedSpace<U1FusionRule> {
     let space = GradedSpace::try_new(

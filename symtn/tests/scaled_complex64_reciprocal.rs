@@ -26,13 +26,10 @@ use report::Report;
 use std::f64::consts::{E, FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 use std::sync::Arc;
 
+use crate::fixtures::host_runtime as runtime;
 use num_complex::{Complex32, Complex64};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{GradedSpace, Runtime, SectorSpectrum, TensorMap};
-
-fn runtime() -> Runtime {
-    Runtime::new()
-}
+use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
 
 fn leg(dim: usize) -> GradedSpace<U1FusionRule> {
     GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), dim)]).unwrap()

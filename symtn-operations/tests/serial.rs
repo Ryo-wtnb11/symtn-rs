@@ -1,5 +1,7 @@
 //! Global-state and allocation tests each take the shared serial guard first.
 
+#[path = "../../tests/support/block_structures.rs"]
+mod block_structures;
 #[path = "../../tests/support/counting_alloc.rs"]
 mod counting_alloc;
 #[path = "../../tests/support/su2.rs"]

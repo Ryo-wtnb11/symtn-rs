@@ -12,6 +12,12 @@ use symtn::typed::Engine;
 #[cfg(feature = "cgc-gen")]
 use symtn::typed::HermitianTol;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
+#[cfg(feature = "cgc-gen")]
+use crate::fixtures::codomain_axes;
+#[cfg(feature = "cgc-gen")]
+use crate::fixtures::domain_axes;
 use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector, U1FusionRule,
@@ -19,18 +25,6 @@ use symtn::sector::{
 };
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 use symtn::typed::{Lq, Qr, Svd};
-
-/// The receiver's own split as leg roles: `rows = 0..nout`.
-#[cfg(feature = "cgc-gen")]
-fn codomain_axes<R, D, S>(t: &symtn::typed::TensorMap<R, D, S>) -> Vec<usize> {
-    (0..t.codomain_rank()).collect()
-}
-
-/// The receiver's own split as leg roles: `cols = nout..rank`.
-#[cfg(feature = "cgc-gen")]
-fn domain_axes<R, D, S>(t: &symtn::typed::TensorMap<R, D, S>) -> Vec<usize> {
-    (t.codomain_rank()..t.rank()).collect()
-}
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
@@ -596,12 +590,4 @@ mod checked_generic {
         multiplicity_free_full_qr_lq_bonds!(engine, Complex64);
         checked_full_qr_lq_bonds!(engine, Complex64);
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

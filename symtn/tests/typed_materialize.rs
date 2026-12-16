@@ -14,6 +14,8 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::sync::Arc;
 use symtn::typed::Dest;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
@@ -691,12 +693,4 @@ mod checked_generic {
         assert!(unconjugated < entries, "conjugation is not observable");
         su3_case!(engine, f64, |re, _| re, "SU3 f64");
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

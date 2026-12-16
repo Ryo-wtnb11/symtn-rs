@@ -18,6 +18,8 @@ use symtn::typed::Engine;
 
 use std::sync::Arc;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use report::cause;
 use symtn::typed::{Complex64, GradedSpace, OperationError, Runtime, TensorMap};
 
@@ -240,12 +242,4 @@ fn checked_generic_trace_reports_the_multiplicity_free_error_per_misuse() {
     }
     generic!(f64);
     generic!(Complex64);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

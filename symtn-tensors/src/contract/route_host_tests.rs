@@ -13,6 +13,7 @@ use super::*;
 use crate::contract::fusion_block::FusionBlockContractWorkspace;
 #[cfg(test)]
 use crate::su2::su2_rule;
+use crate::tests::close;
 use symtn_operations::ContractDestinationInit;
 
 /// Exactly representable payload in `{-2, -1, ±0, 1, 2}`.
@@ -104,10 +105,6 @@ pub(super) fn run_members(
         rhs,
         members,
     )
-}
-
-fn close(found: f64, want: f64) -> bool {
-    (found - want).abs() <= 1e-12 * (1.0 + want.abs())
 }
 
 /// Member replays of the planner's artifact at B = 1, 2, 1 on one workspace

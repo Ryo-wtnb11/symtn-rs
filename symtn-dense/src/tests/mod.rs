@@ -23,6 +23,34 @@ mod solve_batch;
 mod tensor;
 mod view;
 
+/// The CUDA engine on device 0.
+#[cfg(feature = "cuda")]
+pub(crate) fn cuda_engine() -> tenferro_gpu::cuda::CudaEngine {
+    tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0)).unwrap()
+}
+
+/// A plain move item of `kind` over `dims` from `src` to `dst`, each a
+/// `(strides, offset)` pair.
+pub(crate) fn cuda_move_item(
+    kind: crate::cuda_move_table::CudaMoveKind,
+    dims: &[usize],
+    dst: (&[usize], usize),
+    src: (&[usize], usize),
+) -> crate::cuda_move_table::CudaMoveItem {
+    crate::cuda_move_table::CudaMoveItem {
+        kind,
+        dims: dims.to_vec(),
+        dst_strides: dst.0.to_vec(),
+        src_strides: src.0.to_vec(),
+        dst_offset: dst.1,
+        src_offset: src.1,
+        coefficient: None,
+        theta_bits: None,
+        conjugate: false,
+        sources: None,
+    }
+}
+
 /// A single-stage job model from a per-width grant `grant(j, serial, w)`,
 /// its time `cost::item_time`'s: job `j` of serial time `serial` as the
 /// placement's `CostModel`.

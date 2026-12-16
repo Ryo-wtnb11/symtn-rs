@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use crate::lie_groups::{self, LieLeg};
 use crate::numerics::{self, Numeric};
+use crate::truncation_oracle::multi_indices;
 use fusion_symbols::category::FusionCategory;
 use num_complex::{Complex32, Complex64};
 use symtn::expert::cuda_transfer_stats;
@@ -545,23 +546,6 @@ fn fermion_twist_and_braid<D: Payload>(
         host.dense_data().unwrap(),
         terms,
     );
-}
-
-/// Every multi-index of `shape`, first index fastest.
-fn multi_indices(shape: &[usize]) -> Vec<Vec<usize>> {
-    let total: usize = shape.iter().product();
-    (0..total)
-        .map(|mut flat| {
-            shape
-                .iter()
-                .map(|&extent| {
-                    let index = flat % extent;
-                    flat /= extent;
-                    index
-                })
-                .collect()
-        })
-        .collect()
 }
 
 #[test]

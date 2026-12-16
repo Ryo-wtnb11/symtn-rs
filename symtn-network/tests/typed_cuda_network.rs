@@ -22,21 +22,11 @@ use symtn_network::{
 use crate::network_support;
 use network_support::{conj, net, op};
 
+use crate::network_support::pair_network;
 use crate::numerics;
 
 fn cuda_engine() -> symtn::typed::CudaEngine {
     symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap()
-}
-
-fn pair_network() -> Network {
-    Network::new(
-        vec![vec!["a", "k"], vec!["k", "b"]],
-        vec![false, false],
-        vec![1, 1],
-        vec!["a", "b"],
-        Some(1),
-    )
-    .unwrap()
 }
 
 fn cuda_pair<R>(

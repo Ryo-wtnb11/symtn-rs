@@ -58,6 +58,7 @@ use crate::fixtures;
 
 use fixtures::{codomain_axes, domain_axes, host_runtime};
 
+use crate::common::fill;
 use crate::legs::{fz2_leg, su2_leg, u1_leg};
 
 /// Asserts that the fixture really is degenerate: every value of every sector
@@ -80,13 +81,6 @@ macro_rules! assert_every_value_is_the_same_bit_pattern {
             "a cross-sector tie needs several sectors"
         );
     }};
-}
-
-/// Deterministic structureless fill, so no policy can accidentally reproduce a
-/// pattern in the spectrum.
-fn fill(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
 }
 
 /// `lhs` and `rhs` live on one homspace (both are `compose` results, so both

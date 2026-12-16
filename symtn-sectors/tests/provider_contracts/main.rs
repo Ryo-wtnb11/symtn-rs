@@ -15,8 +15,4 @@ mod identity;
 mod ids;
 mod order;
 
-use symtn_sectors::SectorId;
-
-fn s(id: usize) -> SectorId {
-    SectorId::new(id)
-}
+use crate::sector_ids::s;

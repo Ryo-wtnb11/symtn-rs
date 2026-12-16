@@ -26,16 +26,9 @@ use symtn::typed::{
 };
 
 use crate::common::cuda_engine;
+use crate::common::COMPOSE;
 use crate::fixtures::{alternating, assert_tensors_close, at, block_bytes, hetero, moved, G, H};
 use crate::legs::{fz2_u1_legs, u1_leg, zigzag_u1_legs};
-
-/// `lhs[1]` with `rhs[0]`: the composition, as a contraction.
-const COMPOSE: ContractSpec<'static> = ContractSpec {
-    lhs: &[1],
-    rhs: &[0],
-    codomain: &[0],
-    domain: &[1],
-};
 
 /// `(M, N)` of the module doc, on one runtime.
 fn pair(cpu: &mut CpuEngine) -> [TensorMap<U1FusionRule, f64>; 2] {

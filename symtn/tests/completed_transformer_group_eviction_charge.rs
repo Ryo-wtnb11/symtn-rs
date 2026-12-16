@@ -9,14 +9,8 @@ use std::sync::Arc;
 use symtn::cache::StructureCacheKind;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+use crate::common::structure_cache_info as info;
 use crate::counting_alloc;
-
-fn info(kind: StructureCacheKind) -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
 
 fn su2(degeneracies: [usize; 4]) -> GradedSpace<Su2Rule> {
     GradedSpace::try_new(

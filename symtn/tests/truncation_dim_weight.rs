@@ -14,6 +14,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::sector::LieIrrep;
 
+use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 use symtn::typed::{GradedSpace, SectorSpectrum, SpectrumMagnitude, Truncation};
@@ -218,11 +219,4 @@ fn multiplicity_free_and_checked_su2_take_one_decision_f64() {
 fn multiplicity_free_and_checked_su2_take_one_decision_c64() {
     // What: the same for complex spectra, selected by magnitude.
     assert_modes_agree(|value| Complex64::from_polar(value, 0.7));
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

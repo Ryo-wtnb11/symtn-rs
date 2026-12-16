@@ -15,7 +15,7 @@
 use crate::common;
 
 use common::{
-    all_fixtures, conjugated_recoupling, expert_interleaved_destination,
+    all_fixtures, assert_same, conjugated_recoupling, expert_interleaved_destination,
     expert_interleaved_recoupling_destination, inactive_destination_layouts,
     many_distinct_signatures, mixed_single_and_multi, rank_sweep, recoupling_non_symmetric_u,
     unit_coefficient_fixtures, Fixture, TestScalar,
@@ -2080,23 +2080,6 @@ fn alternating_complex_recoupling_structures_upload_their_matrices_once_each() {
                 true,
             ),
             fixture.name,
-        );
-    }
-}
-
-/// Elementwise equality that treats NaN as a value, for the tests that pin the
-/// device against the host exactly rather than within a tolerance.
-fn assert_same<T: TestScalar>(actual: &[T], expected: &[T], what: &str) {
-    assert_eq!(actual.len(), expected.len(), "{what}: length");
-    for (index, (left, right)) in actual.iter().zip(expected).enumerate() {
-        let same = if left.is_nan() || right.is_nan() {
-            left.is_nan() && right.is_nan()
-        } else {
-            left == right
-        };
-        assert!(
-            same,
-            "{what}: element {index} is {left:?}, expected {right:?}"
         );
     }
 }

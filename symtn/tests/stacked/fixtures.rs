@@ -190,3 +190,21 @@ macro_rules! mixed_members {
             .collect::<Vec<_>>()
     };
 }
+
+/// Submissions and transfers since `before`, as
+/// `(h2d, d2h, copy, gemm, solver)` calls.
+#[cfg(feature = "cuda")]
+pub fn gather_counts(before: symtn::expert::CudaTransferStats) -> (u64, u64, u64, u64, u64) {
+    let now = symtn::expert::cuda_transfer_stats();
+    (
+        now.h2d_calls - before.h2d_calls,
+        now.d2h_calls - before.d2h_calls,
+        now.copy_calls - before.copy_calls,
+        now.gemm_calls - before.gemm_calls,
+        now.solver_calls - before.solver_calls,
+    )
+}
+
+/// One index upload and one gather, nothing else.
+#[cfg(feature = "cuda")]
+pub const ONE_GATHER: (u64, u64, u64, u64, u64) = (1, 0, 1, 0, 0);

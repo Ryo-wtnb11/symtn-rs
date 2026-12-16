@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
-        let rule = TestGenericRule;
+        let rule = ToyGenericRule::<0>;
         let provider = Arc::new(InfallibleGeneric::new(&rule));
         let leg = || SectorLeg::new([(SectorId::new(0), 1), (SectorId::new(1), 1)], false);
         let homspace = FusionTreeHomSpace::new(
@@ -157,7 +157,7 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
 
 #[test]
 fn checked_one_sided_placement_preserves_both_sides_and_tree_orders() {
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
 
@@ -221,7 +221,7 @@ fn checked_one_sided_placement_preserves_both_sides_and_tree_orders() {
 
 #[test]
 fn checked_one_sided_reports_missing_pairs_and_full_trees() {
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let (homspace, matrix, _) = vertex_tree_factor_fixture(false);
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
@@ -285,7 +285,7 @@ fn checked_one_sided_reports_missing_pairs_and_full_trees() {
 
 #[test]
 fn checked_one_sided_canonical_transfer_across_sectors_and_extra_pairs() {
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
@@ -397,7 +397,7 @@ fn checked_one_sided_canonical_transfer_across_sectors_and_extra_pairs() {
 
 #[test]
 fn checked_one_sided_vertex_trees_transfer_sole_owner_or_fall_back() {
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
     for reverse in [false, true] {
@@ -472,7 +472,7 @@ type TwoSectorCheckedFixture = (
 );
 
 fn two_sector_checked_fixture(keep: &dyn Fn(SectorId) -> bool) -> TwoSectorCheckedFixture {
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let even = SectorId::new(0);
     let odd = SectorId::new(1);
@@ -626,7 +626,7 @@ fn checked_one_sided_structure_matches_two_enumeration_construction() {
     // the committed structure, required length, data length and provider
     // binding equal those of a space built by a separate key-then-space
     // enumeration, for both sides and both scalar types.
-    let rule = TestGenericRule;
+    let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let even = SectorId::new(0);
     let odd = SectorId::new(1);

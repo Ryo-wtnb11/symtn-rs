@@ -16,6 +16,8 @@ use crate::su2::{su2_irrep, su2_rule, Su2Rule};
 use std::fmt::Debug;
 use std::sync::Arc;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use symtn::sector::{
     ProductFusionRule, ProductSector, TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
@@ -409,14 +411,6 @@ fn su3_isometry_is_the_block_identity_across_multiplicity_vertices() {
         );
     }
     for_dtypes!(run);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }
 
 /// TensorKit reads an empty side as the unit space `one(V)`

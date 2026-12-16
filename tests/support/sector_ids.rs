@@ -7,6 +7,11 @@
 
 use symtn_sectors::{FermionParityIrrep, SectorId, U1Irrep};
 
+/// A sector id by its raw index.
+pub fn s(id: usize) -> SectorId {
+    SectorId::new(id)
+}
+
 pub fn u1(charge: i32) -> SectorId {
     SectorId::from(U1Irrep::new(charge).unwrap())
 }

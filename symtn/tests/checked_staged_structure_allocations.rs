@@ -19,6 +19,8 @@ use crate::counting_alloc;
 
 use crate::toy_rules;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
 
 /// The dispatch a provider needs for the fixture below.
@@ -253,12 +255,4 @@ fn warm_racah_checked_contraction_is_bounded_by_sectors_and_groups() {
             w.assert_contract_bounds(&what);
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

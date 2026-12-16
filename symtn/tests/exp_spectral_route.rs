@@ -12,6 +12,8 @@
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
@@ -285,12 +287,4 @@ fn checked_and_multiplicity_free_exp_take_the_same_route() {
         false,
         "above the predicate"
     );
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

@@ -9,6 +9,7 @@ use symtn_core::{
 
 use super::*;
 use crate::contract::backend::TensorContractBackend;
+use crate::tests::Route;
 use crate::DenseTreeTransformOperations;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -355,14 +356,6 @@ fn contract(
         entry_axes(axes),
         codomain_rank,
     )
-}
-
-/// The route the last call of `context` planned.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Route {
-    Core,
-    CopyC,
-    DynamicTree,
 }
 
 fn last_route<BC>(

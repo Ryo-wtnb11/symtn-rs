@@ -22,6 +22,9 @@
 #[cfg(test)]
 mod compose;
 mod factorize;
+#[cfg(test)]
+#[path = "../../tests/support/generic_toy_fusion.rs"]
+mod generic_toy_fusion;
 mod matrix_functions;
 #[cfg(test)]
 mod probe;

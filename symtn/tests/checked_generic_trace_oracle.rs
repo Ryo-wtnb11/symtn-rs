@@ -19,6 +19,7 @@ use num_complex::Complex64;
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap, TensorScalar};
 
+use crate::common::su_irrep;
 use crate::numerics;
 
 type Space = GradedSpace<LieGroupFusionRule>;
@@ -193,11 +194,4 @@ fn checked_su3_trace_matches_identity_contraction() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     cases::<f64>(engine, 3);
     cases::<Complex64>(engine, 3);
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

@@ -21,6 +21,8 @@ use symtn::typed::{
 };
 use symtn::typed::{Complex64, Error, OperationError, Runtime};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use report::cause;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -1543,14 +1545,6 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
     assert_eq!(source.dense_data().unwrap().as_ptr(), payload);
     // The complete-layout owner admits nothing for the rejected destination.
     assert_eq!(owner(), before);
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }
 
 #[test]

@@ -8,18 +8,14 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::typed::Engine;
 
-use symtn::cache::{StructureCacheInfo, StructureCacheKind};
+use symtn::cache::StructureCacheKind;
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Eigh, GradedSpace, HermitianTol, Qr, Svd, TensorMap};
 
+use crate::common::structure_cache_info as info;
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::fixtures::host_runtime;
-
-fn info(kind: StructureCacheKind) -> StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == kind)
-        .unwrap()
-}
 
 /// Bit pattern of the materialized dense data of each factor, read outside
 /// the measured call.
@@ -168,12 +164,4 @@ fn warm_checked_generic_derived_spaces_skip_the_sector_structure() {
         // Checked Generic eigh derives two output spaces.
         2
     );
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

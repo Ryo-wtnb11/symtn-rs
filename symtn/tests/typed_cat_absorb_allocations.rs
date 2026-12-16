@@ -15,6 +15,7 @@ use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap};
 
 use crate::counting_alloc;
 
+use crate::common::fill as pseudo_random;
 use crate::legs::u1_on;
 
 fn measured_allocations<T>(payload_bytes: usize, operation: impl FnOnce() -> T) -> (u64, usize) {
@@ -27,11 +28,6 @@ fn measured_allocations<T>(payload_bytes: usize, operation: impl FnOnce() -> T) 
 /// Small fixed allowance for descriptor/layout bookkeeping (copy plans,
 /// derived-space metadata).
 const STRUCTURAL_TOLERANCE: u64 = 128 * 1024;
-
-fn pseudo_random(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
-}
 
 #[test]
 fn typed_cat_uses_one_output_allocation_without_scratch() {

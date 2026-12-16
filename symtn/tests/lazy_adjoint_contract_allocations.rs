@@ -14,6 +14,8 @@ use symtn::sector::{
 };
 use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
+use crate::common::centered;
+use crate::common::completed_transformers;
 use crate::counting_alloc;
 
 fn allocations<T>(f: impl FnOnce() -> T) -> (u64, T) {
@@ -112,10 +114,6 @@ macro_rules! assert_warm_lazy_adjoint {
     }};
 }
 
-fn centered(count: i32) -> impl Iterator<Item = i32> {
-    (0..count).map(move |i| i - (count - 1) / 2)
-}
-
 #[test]
 fn warm_lazy_adjoint_u1_allocates_like_owned_contract() {
     let engine = &mut symtn::typed::CpuEngine::serial();
@@ -154,12 +152,4 @@ fn warm_lazy_adjoint_fz2_u1_allocates_like_owned_contract() {
         .unwrap(),
         centered(3).map(|q| ProductSector::new(parity(q), U1Irrep::new(q).unwrap())),
     );
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
 }

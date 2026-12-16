@@ -21,18 +21,8 @@ use symtn_network::{
     PlannedNetwork, TemporaryLabel, TensorId,
 };
 
+use crate::network_support::pair_network;
 use crate::numerics;
-
-fn pair_network() -> Network {
-    Network::new(
-        vec![vec!["a", "k"], vec!["k", "b"]],
-        vec![false, false],
-        vec![1, 1],
-        vec!["a", "b"],
-        Some(1),
-    )
-    .unwrap()
-}
 
 fn plan_accepts_storage<R, D, S>(network: &Network, tensors: &[&TensorMap<R, D, S>])
 where

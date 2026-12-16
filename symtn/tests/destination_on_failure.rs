@@ -14,6 +14,8 @@
 use std::sync::Arc;
 use symtn::typed::Dest;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use num_complex::Complex64;
 use symtn::sector::ZNIrrep;
 use symtn::sector::{U1FusionRule, U1Irrep, ZNFusionRule};
@@ -1687,12 +1689,4 @@ fn every_device_into_leaves_a_rejected_destination_bit_identical() {
             Dest::scaled(d, 1.0, 0.5)
         )
     );
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

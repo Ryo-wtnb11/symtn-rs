@@ -1,9 +1,5 @@
 use super::*;
-use crate::ir::test_ir;
-
-fn label(s: &str) -> TemporaryLabel {
-    TemporaryLabel::new(s)
-}
+use crate::ir::{label, test_ir};
 
 /// `tensor_size` (and thus `pair_cost`) must SATURATE on overflow instead of
 /// wrapping. With five legs of dimension 2^14 the true element count is

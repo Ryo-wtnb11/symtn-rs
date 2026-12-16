@@ -29,6 +29,8 @@ use symtn::typed::{
 
 use crate::toy_rules;
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use toy_rules::{GenericLabel, GenericToy};
 
 /// The dispatch a provider needs for the fixtures below.
@@ -255,9 +257,7 @@ mod racah {
         )
     }
 
-    fn sun_spin(sector: &LieIrrep) -> usize {
-        sector.dynkin().next().unwrap() as usize
-    }
+    use crate::common::sun_spin;
 
     use crate::legs::su2_spin;
 
@@ -384,14 +384,6 @@ mod racah {
             );
         }
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }
 
 #[cfg(feature = "cgc-gen")]

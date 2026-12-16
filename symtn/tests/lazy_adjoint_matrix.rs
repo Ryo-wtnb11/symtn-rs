@@ -37,6 +37,8 @@ use symtn::sector::{
 use symtn::typed::BlockFusionTrees;
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+#[cfg(feature = "cgc-gen")]
+use crate::common::su_irrep;
 use crate::legs::{su2_on, u1_on};
 
 trait Exact:
@@ -989,12 +991,4 @@ mod factorizations {
         seams!(engine, f64, 35, [dual, three_bar], [dual]);
         seams!(engine, Complex64, 36, [dual, three_bar], [dual]);
     }
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

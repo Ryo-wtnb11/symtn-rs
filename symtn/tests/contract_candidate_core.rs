@@ -35,6 +35,7 @@ use num_complex::{Complex32, Complex64};
 use symtn::sector::{CheckedFusionAlgebra, MultiplicityFreeRigidSymbols, SectorCodec};
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+use crate::common::completed_transformers;
 use crate::counting_alloc;
 
 /// Values against `oracle`, then the warm route evidence on `f64`.
@@ -1169,12 +1170,4 @@ fn swapped_tie_with_an_identity_output_matches_tensorkit() {
         blas_contract_oracle(engine, &case).dense_data().unwrap(),
         case.terms(),
     );
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
 }

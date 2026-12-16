@@ -9,25 +9,10 @@ use num_complex::{Complex32, Complex64};
 
 use super::*;
 use crate::cuda_small_factor_table::{CudaSmallFactorJob, STATUS_CONVERGED, STATUS_SWEEP_CAP};
-use crate::factor_gauge::{first_largest, GaugeScalar};
+use crate::factor_gauge::first_largest;
 
-trait Lane: CudaScalar + GaugeScalar + std::fmt::Debug {}
-impl Lane for f32 {}
-impl Lane for f64 {}
-impl Lane for Complex32 {}
-impl Lane for Complex64 {}
-
-fn epsilon<D: Lane>() -> f64 {
-    if std::mem::size_of::<<D as TenferroScalar>::Real>() == 4 {
-        f32::EPSILON as f64
-    } else {
-        f64::EPSILON
-    }
-}
-
-fn engine() -> tenferro_gpu::cuda::CudaEngine {
-    tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0)).unwrap()
-}
+use super::tests::{epsilon, Lane};
+use crate::tests::cuda_engine as engine;
 
 /// One `n×n` block, column-major; only its lower triangle is read.
 #[derive(Clone)]

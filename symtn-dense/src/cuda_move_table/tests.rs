@@ -1,4 +1,5 @@
 use super::*;
+use crate::tests::cuda_move_item as item;
 
 /// One element access an item performs: (kind, write operand position, read
 /// operand positions, coefficient word, θ word, flags without the transpose
@@ -194,26 +195,6 @@ fn interpret(words: &[i64], wave: CudaMoveWave, entry: usize) -> Vec<Access> {
     }
     out.sort_unstable();
     out
-}
-
-fn item(
-    kind: CudaMoveKind,
-    dims: &[usize],
-    dst: (&[usize], usize),
-    src: (&[usize], usize),
-) -> CudaMoveItem {
-    CudaMoveItem {
-        kind,
-        dims: dims.to_vec(),
-        dst_strides: dst.0.to_vec(),
-        src_strides: src.0.to_vec(),
-        dst_offset: dst.1,
-        src_offset: src.1,
-        coefficient: None,
-        theta_bits: None,
-        conjugate: false,
-        sources: None,
-    }
 }
 
 /// A Recouple item of row `row` over `list`, writing `dims` at `dst`.

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use symtn::sector::LieIrrep;
 use symtn::typed::Engine;
 
+use crate::common::su_irrep;
 use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 use symtn::typed::{Complex64, Error, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
@@ -256,11 +257,4 @@ fn checked_generic_absorb_validation_precedence_leaves_inputs_unchanged() {
         matches!(destination.absorb(engine, &bad_duality), Err(Error::InvalidArgument(message)) if message.contains("equal duality"))
     );
     assert_eq!(destination.dense_data().unwrap(), before);
-}
-
-fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

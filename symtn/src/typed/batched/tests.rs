@@ -8,6 +8,8 @@ use symtn_core::{Placement, RuleIdentity, U1FusionRule, U1Irrep};
 use super::super::Runtime;
 use super::super::{GradedSpace, TensorMap};
 use super::StructureSignature;
+#[cfg(feature = "cgc-gen")]
+use crate::typed::representation_gates::su_irrep;
 
 #[test]
 fn spectra_publication_failure_does_not_publish_factors() {
@@ -208,12 +210,4 @@ fn checked_generic_rule_instance_alone_separates_signatures() {
     assert!(su3.rule != su4.rule);
     assert!(su3 != su4);
     assert!(su3 == signature(&second_su3, su_irrep(&[0, 0])));
-}
-
-#[cfg(feature = "cgc-gen")]
-fn su_irrep(labels: &[i64]) -> symtn_core::LieIrrep {
-    fusion_symbols::lie::LieGroup::new(fusion_symbols::lie::GroupId::su(labels.len() + 1).unwrap())
-        .unwrap()
-        .irrep(labels)
-        .unwrap()
 }

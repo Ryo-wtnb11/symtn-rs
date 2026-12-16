@@ -5,6 +5,7 @@ use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::typed::ContractSpec;
 
+use crate::common::one;
 use symtn::sector::{
     CheckedFusionAlgebra, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, SectorCodec,
     TypedSectorAdmission,
@@ -13,10 +14,6 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::{Complex64, Runtime};
 use symtn::typed::{GradedSpace, TensorMap};
-
-fn one() -> Complex64 {
-    Complex64::new(1.0, 0.0)
-}
 
 fn i() -> Complex64 {
     Complex64::new(0.0, 1.0)

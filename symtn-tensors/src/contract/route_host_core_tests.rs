@@ -9,6 +9,7 @@
 use super::*;
 #[cfg(test)]
 use crate::su2::su2_rule;
+use crate::tests::close;
 
 /// A U(1) fixture of each Core / CopyC shape: unswapped Core with an
 /// inactive block, swapped Core, and CopyC in both orientations.
@@ -71,10 +72,6 @@ where
         )
         .unwrap();
     out
-}
-
-fn close(found: f64, want: f64) -> bool {
-    (found - want).abs() <= 1e-12 * (1.0 + want.abs())
 }
 
 /// `lhs · rhs` in storage order, checked against the dense physical-basis

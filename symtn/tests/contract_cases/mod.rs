@@ -34,6 +34,7 @@ use symtn::sector::{
 };
 use symtn::typed::{BlockFusionTrees, ContractSpec, GradedSpace, Runtime, TensorMap};
 
+use crate::common::column_major_strides;
 pub use crate::common::Payload;
 
 /// Dyadic counting fill, distinct per `salt`.
@@ -986,16 +987,6 @@ where
         &case.output_axes[split..],
     )
     .unwrap()
-}
-
-fn column_major_strides(shape: &[usize]) -> Vec<usize> {
-    let mut strides = Vec::with_capacity(shape.len());
-    let mut running = 1;
-    for &dim in shape {
-        strides.push(running);
-        running *= dim;
-    }
-    strides
 }
 
 fn for_each_index(shape: &[usize], mut visit: impl FnMut(&[usize])) {

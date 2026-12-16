@@ -8,6 +8,7 @@
 //! Unique fusion is `NoCache`, as in TensorKit: it never enters the cache,
 //! and its degeneracy-only rebuild must still equal a cold Runtime's.
 
+use crate::common::bits;
 use crate::su2::{su2_irrep, su2_rule};
 use std::sync::Arc;
 use symtn::cache::{StructureCacheInfo, StructureCacheKind};
@@ -40,10 +41,6 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn bits(data: &[f64]) -> Vec<u64> {
-    data.iter().map(|value| value.to_bits()).collect()
 }
 
 /// Rank (2,2) tensor on `[leg, leg*] <- [leg, leg*]`, so every operation also

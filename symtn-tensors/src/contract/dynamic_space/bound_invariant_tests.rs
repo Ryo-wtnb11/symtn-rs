@@ -1,7 +1,9 @@
 use super::*;
 use crate::probe::{self, Event};
+use crate::sector_ids::u1;
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
+use crate::tests::z2_matrix_space;
 use crate::tests::GenericMultiplicityRule;
 use crate::BoundDynamicTensorRef;
 use std::cell::Cell;
@@ -15,10 +17,6 @@ use symtn_core::{
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
 
-fn u1(charge: i32) -> SectorId {
-    SectorId::from(U1Irrep::new(charge).unwrap())
-}
-
 fn lowered_product_rule() -> TripleRule {
     TripleRule::try_new(
         Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
@@ -31,26 +29,6 @@ fn matrix_space() -> DynamicFusionMapSpace {
     let rule = ZNFusionRule::new(2).unwrap();
     let homspace = FusionTreeHomSpace::from_sector_ids([(0, 1)], [(0, 1)]);
     DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap()
-}
-
-fn z2_matrix_space() -> DynamicFusionMapSpace {
-    let leg = || {
-        SectorLeg::new(
-            [
-                (ZNIrrep::new(0, 2).unwrap(), 1),
-                (ZNIrrep::new(1, 2).unwrap(), 1),
-            ],
-            false,
-        )
-    };
-    DynamicFusionMapSpace::from_final_homspace(
-        &ZNFusionRule::new(2).unwrap(),
-        FusionTreeHomSpace::new(
-            FusionProductSpace::new([leg()]),
-            FusionProductSpace::new([leg()]),
-        ),
-    )
-    .unwrap()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

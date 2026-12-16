@@ -17,6 +17,8 @@ use symtn::typed::{ContractSpec, GradedSpace, Runtime, TensorMap};
 
 use crate::numerics;
 
+use crate::common::centered;
+use crate::common::completed_transformers;
 use crate::counting_alloc;
 
 /// (calls, bytes, allocations of exactly `payload` bytes) made while `f`
@@ -192,10 +194,6 @@ macro_rules! assert_output_axes_cost {
     }};
 }
 
-fn centered(count: i32) -> impl Iterator<Item = i32> {
-    (0..count).map(move |i| i - (count - 1) / 2)
-}
-
 #[test]
 fn warm_output_axes_u1_costs_no_more_than_contract_then_permute() {
     let engine = &mut symtn::typed::CpuEngine::serial();
@@ -234,12 +232,4 @@ fn warm_output_axes_fz2_u1_costs_no_more_than_contract_then_permute() {
         .unwrap(),
         centered(3).map(|q| ProductSector::new(parity(q), U1Irrep::new(q).unwrap())),
     );
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
 }

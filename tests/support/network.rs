@@ -55,3 +55,15 @@ pub fn net(operands: &[Operand<'_>], output_codomain: &[&str], output_domain: &[
     )
     .expect("valid test network")
 }
+
+/// `a k` times `k b` into `a b`, with `a` the codomain.
+pub fn pair_network() -> Network {
+    Network::new(
+        vec![vec!["a", "k"], vec!["k", "b"]],
+        vec![false, false],
+        vec![1, 1],
+        vec!["a", "b"],
+        Some(1),
+    )
+    .unwrap()
+}

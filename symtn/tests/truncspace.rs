@@ -18,14 +18,8 @@ use symtn::typed::{GradedSpace, Svd, TensorMap};
 
 use crate::fixtures;
 
+use crate::common::fill;
 use fixtures::host_runtime;
-
-/// A deterministic but structureless fill, so the singular values carry no
-/// pattern a magnitude-driven policy could accidentally reproduce.
-fn fill(state: &mut u64) -> f64 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-    ((*state >> 33) as f64) / (u32::MAX as f64) - 0.5
-}
 
 fn typed_leg(entries: &[(usize, usize)]) -> GradedSpace<Su2Rule> {
     GradedSpace::try_new(

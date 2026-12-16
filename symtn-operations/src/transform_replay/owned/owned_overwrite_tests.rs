@@ -1,18 +1,16 @@
 use super::*;
+use crate::block_structures::single_block_structure;
 use crate::test_numerics::numerics::nan_folded_bits;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use num_complex::Complex64;
-use symtn_core::{
-    BlockKey, BlockSpec, FusionProductSpace, FusionTreeHomSpace, FusionTreePairKey, SectorLeg,
-    ZNFusionRule, ZNIrrep,
-};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNFusionRule, ZNIrrep};
 use symtn_dense::{
     DenseBackend, DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar,
     DenseWrite, MatrixOp,
 };
 
 fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
-    canonical_block(offset, 2, 3)
+    Arc::new(single_block_structure(2, 3, offset))
 }
 
 /// Rows x cols elements of the planned-leaf fixtures: 24 keeps Strided's
@@ -21,20 +19,6 @@ fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
 const PLANNED_ROWS: usize = 4;
 const PLANNED_COLS: usize = 6;
 const PLANNED_LEN: usize = PLANNED_ROWS * PLANNED_COLS;
-
-fn canonical_block(offset: usize, rows: usize, cols: usize) -> Arc<BlockStructure> {
-    let key = BlockKey::from(
-        FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [false], [], [], [], [])
-            .unwrap(),
-    );
-    Arc::new(
-        BlockStructure::from_blocks_with_rank(
-            2,
-            vec![BlockSpec::with_key(key, vec![rows, cols], vec![1, rows], offset).unwrap()],
-        )
-        .unwrap(),
-    )
-}
 
 #[test]
 fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
@@ -49,7 +33,7 @@ fn owned_writer_matches_initialized_oracle_for_real_and_complex() {
         crate::host_pool::eager_test_engine(2),
     ] {
         let engine = &mut engine;
-        let structure = canonical_block(0, PLANNED_ROWS, PLANNED_COLS);
+        let structure = Arc::new(single_block_structure(PLANNED_ROWS, PLANNED_COLS, 0));
         let transform = TreeTransformStructure::compile_structures(
             &structure,
             &structure,
@@ -243,7 +227,7 @@ fn zero_scales_write_zeros_over_non_finite_sources() {
         let engine = &mut engine;
         let non_finite =
             [f64::INFINITY, f64::NAN, f64::NEG_INFINITY, 1.0, -0.0, 2.0].repeat(PLANNED_LEN / 6);
-        let structure = canonical_block(0, PLANNED_ROWS, PLANNED_COLS);
+        let structure = Arc::new(single_block_structure(PLANNED_ROWS, PLANNED_COLS, 0));
         for (alpha, coefficient) in [(0.0, -2.0), (1.0, 0.0), (3.0, 0.0)] {
             let transform = TreeTransformStructure::compile_structures(
                 &structure,

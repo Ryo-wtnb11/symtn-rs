@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use symtn::typed::{GradedSpace, Runtime, TensorMap};
 
+use crate::common::completed_transformers;
 use crate::legs::u1_leg_2_1_2;
 use symtn::sector::ZNIrrep;
 
@@ -312,14 +313,6 @@ fn host_into_clears_a_poisoned_destination_and_zero_scales_to_zeros() {
             "alpha = {alpha}: every position must be an exact zero"
         );
     }
-}
-
-/// The process-global completed-transformer cache (`symtn::cache`).
-fn completed_transformers() -> symtn::cache::StructureCacheInfo {
-    symtn::cache::stats()
-        .into_iter()
-        .find(|info| info.kind() == symtn::cache::StructureCacheKind::CompletedTreeTransformer)
-        .expect("every structure cache kind reports")
 }
 
 /// Re-executes exactly one global-cache probe with fresh-process cache state.
