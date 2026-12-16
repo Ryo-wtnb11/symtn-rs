@@ -164,7 +164,7 @@ pub fn vector_region<R>(
 /// team row, after the O(1) rejection against its cheapest section.
 fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
     use symtn_dense::cost::{CostModel, Place};
-    let forks = tenferro_cpu::with_cpu_engine(engine, |cpu| {
+    tenferro_cpu::with_cpu_engine(engine, |cpu| {
         // Why ahead of the model: an engine that cannot fork answers
         // without copying its dispatch row into a place.
         if elements < 2 || cpu.num_threads() < 2 || !cpu.has_team() {
@@ -175,10 +175,7 @@ fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
             .min(elements)
             >= 2
     })
-    .unwrap_or(false);
-    #[cfg(test)]
-    crate::probe::decision(|| format!("vector_forks elements={elements} forks={forks}"));
-    forks
+    .unwrap_or(false)
 }
 
 /// Refuses `engine` exactly as a Host region does, without taking its token:

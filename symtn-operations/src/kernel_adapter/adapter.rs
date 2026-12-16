@@ -142,10 +142,6 @@ pub(crate) mod sealed {
             elements: usize,
         ) -> bool {
             if exec.is_serial() {
-                #[cfg(test)]
-                crate::probe::decision(|| {
-                    format!("leaf_gate serial elements={elements} widens=false")
-                });
                 return false;
             }
             let (budget, team) = (exec.budget(), exec.carries_team());
@@ -175,23 +171,14 @@ pub(crate) mod sealed {
                     min_elements
                 }
             };
-            let widens = match min_elements {
+            match min_elements {
                 Some(min) if elements >= min => {
                     #[cfg(test)]
                     gate_counts::add(self.watched, |counts| counts.widths += 1);
                     StridedCopy::new(elements).width(exec).get() > 1
                 }
                 _ => false,
-            };
-            #[cfg(test)]
-            crate::probe::decision(|| {
-                format!(
-                    "leaf_gate budget={budget} team={team} bound={} elements={elements} \
-                     min_elements={min_elements:?} widens={widens}",
-                    self.bound
-                )
-            });
-            widens
+            }
         }
     }
 
@@ -296,10 +283,6 @@ pub(crate) mod sealed {
                 && self
                     .slot(budget)
                     .is_some_and(|(cost, _)| copy.pays_at_cost(*cost));
-            #[cfg(test)]
-            crate::probe::decision(|| {
-                format!("gate_admits budget={budget} elements={elements} admits={admits}")
-            });
             admits
         }
 
@@ -325,14 +308,6 @@ pub(crate) mod sealed {
             let widens = self.budgets.len().checked_sub(1).is_some_and(|root| {
                 self.slot(root)
                     .is_some_and(|(cost, _)| StridedCopy::new(self.bound).pays_at_cost(*cost))
-            });
-            #[cfg(test)]
-            crate::probe::decision(|| {
-                format!(
-                    "gate_widens root={:?} bound={} widens={widens}",
-                    self.budgets.len().checked_sub(1),
-                    self.bound
-                )
             });
             widens
         }

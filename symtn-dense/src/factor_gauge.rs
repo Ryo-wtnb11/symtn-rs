@@ -165,15 +165,7 @@ impl Sweep<'_, '_> {
             Sweep::Team(exec) => {
                 let work = entries as f64 * T::MULTIPLIES;
                 let model = &exec.batch_policy().model;
-                let width = exec.width_for(crate::cost::work_model_ns(model, work), 1);
-                #[cfg(test)]
-                crate::probe::decision(|| {
-                    format!(
-                        "gauge budget={} entries={entries} work={work:?} width={width}",
-                        exec.budget()
-                    )
-                });
-                width
+                exec.width_for(crate::cost::work_model_ns(model, work), 1)
             }
             _ => {
                 let _ = entries;

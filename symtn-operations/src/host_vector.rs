@@ -30,16 +30,7 @@ use crate::OperationError;
 /// every chunk is nonempty.
 fn width(exec: &Exec<'_>, n: usize) -> NonZeroUsize {
     let width = crate::kernel_adapter::StridedCopy::new(n).width(exec);
-    let width = NonZeroUsize::new(width.get().min(n)).unwrap_or(NonZeroUsize::MIN);
-    #[cfg(test)]
-    crate::probe::decision(|| {
-        format!(
-            "host_vector budget={} team={} n={n} width={width}",
-            exec.budget(),
-            exec.carries_team()
-        )
-    });
-    width
+    NonZeroUsize::new(width.get().min(n)).unwrap_or(NonZeroUsize::MIN)
 }
 
 /// Chunk length of `n` elements at width `w`: `⌈n / w⌉`.
