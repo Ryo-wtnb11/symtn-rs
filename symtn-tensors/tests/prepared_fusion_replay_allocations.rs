@@ -41,9 +41,9 @@ fn product_sectors() -> Vec<SectorId> {
         .collect()
 }
 
-/// A context replay of a structurally prepared resolution equals the planned
-/// eager contraction. Structural preparation does not include numerical
-/// preparation: this path prepares the dense backend's grouped GEMM plans per
+/// Warm context replays of a structurally prepared resolution equal its first
+/// (cold) replay, which is the planned eager contraction. Structural
+/// preparation does not include numerical preparation: this path prepares the dense backend's grouped GEMM plans per
 /// call, so its allocations are reported, not gated. The numerical no-rebuild
 /// contract belongs to the caller-owned member workspace
 /// (`HostContractMembersWorkspace`, gated through `ContractPlan` and
@@ -58,8 +58,11 @@ where
 {
     let provider = Arc::new(rule.clone());
     let bind = |space: &DynamicFusionMapSpace| {
-        BoundDynamicFusionMapSpace::bind_multiplicity_free((*space).clone(), Arc::clone(&provider))
-            .unwrap()
+        BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
+            Arc::clone(&provider),
+            space.homspace().clone(),
+        )
+        .unwrap()
     };
     let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, 1)), false);
     let homspace = || {
@@ -96,21 +99,6 @@ where
         let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
         let dst_bound = bind(&dst_space);
         let dst_structure = Arc::clone(dst_space.structure());
-        context
-            .tensorcontract_planned_into(
-                engine,
-                &dst_bound,
-                &mut expected,
-                (FusionOperand::direct(lhs_bound.space()), &lhs_data),
-                (FusionOperand::direct(rhs_bound.space()), &rhs_data),
-                &lhs_axes,
-                &rhs_axes,
-                &output_axes,
-                1.0,
-                ContractDestinationInit::Axpby(0.0),
-            )
-            .unwrap();
-        let mut actual = expected.clone();
         let prepared = context
             .plan_contract::<R>(
                 engine,
@@ -134,6 +122,8 @@ where
                 ContractDestinationInit::Axpby(0.0),
             )
         };
+        replay(&mut context, &mut expected).unwrap();
+        let mut actual = vec![0.0; expected.len()];
         for _ in 0..2 {
             replay(&mut context, &mut actual).unwrap();
         }

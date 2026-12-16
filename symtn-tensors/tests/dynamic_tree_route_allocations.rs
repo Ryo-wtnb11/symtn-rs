@@ -150,18 +150,30 @@ where
 
     let mut context = Context::default();
     let mut out = vec![0.0; dst_len];
+    let (lhs_operand, rhs_operand) = (
+        FusionOperand::direct(case.lhs.space()),
+        FusionOperand::direct(case.rhs.space()),
+    );
     let mut eager = |context: &mut Context, out: &mut [f64]| {
         counting_alloc::measure(|| {
-            context
-                .tensorcontract_planned_into(
+            let resolution = context
+                .plan_contract(
                     engine,
                     &dst,
-                    out,
-                    (FusionOperand::direct(case.lhs.space()), &lhs[..lhs_len]),
-                    (FusionOperand::direct(case.rhs.space()), &rhs[..rhs_len]),
+                    lhs_operand,
+                    rhs_operand,
                     &case.lhs_axes,
                     &case.rhs_axes,
                     &case.output_axes,
+                )
+                .unwrap();
+            context
+                .execute_contract_resolution_host(
+                    engine,
+                    &resolution,
+                    (dst.space().structure(), out),
+                    (case.lhs.space().structure(), &lhs[..lhs_len]),
+                    (case.rhs.space().structure(), &rhs[..rhs_len]),
                     1.0,
                     symtn_tensors::ContractDestinationInit::Axpby(0.0),
                 )

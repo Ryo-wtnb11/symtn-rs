@@ -20,6 +20,9 @@ rustc-hash = "2"
 # Generic test fixtures implement the infallible symbol tier, which is
 # test-only.
 symtn-core = { version = "0.1.1", path = "../symtn-core", features = ["testing"] }
+# Spy tests rebind admitted layouts to instrumented providers through the
+# test-only binders.
+symtn-tensors = { version = "0.1.1", path = "../symtn-tensors", default-features = false, features = ["testing"] }
 
 [features]
 default = ["cpu-faer"]

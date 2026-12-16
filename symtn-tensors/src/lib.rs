@@ -90,6 +90,7 @@ pub use symtn_operations::host_pool;
 pub use symtn_operations::ContractDestinationInit;
 pub use symtn_operations::ReportsPlacement;
 pub(crate) use symtn_operations::StridedHostKernelAdapter;
+#[cfg(any(test, feature = "testing"))]
 pub(crate) use symtn_operations::TreeTransformReplayProfile;
 pub use symtn_operations::TreeTransformStructure;
 pub use symtn_operations::TreeTransformWorkspace;

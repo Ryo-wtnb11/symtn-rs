@@ -566,7 +566,12 @@ fn ordinary_factorizations_and_composition_inherit_lowered_layout_strategy() {
         FusionProductSpace::new([SectorLeg::new([(SectorId::new(99), 1)], false)]),
         FusionProductSpace::new([]),
     );
-    assert!(expert.prime_derived_homspace(&malformed).is_ok());
+    let derive = |space: &BoundDynamicFusionMapSpace<ZNFusionRule>| {
+        space
+            .derive_from_final_homspace(malformed.clone())
+            .map(drop)
+    };
+    assert!(derive(&expert).is_ok());
     let input = BoundDynamicTensorRef::try_new(&bound, tensor.data()).unwrap();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
 
@@ -577,20 +582,20 @@ fn ordinary_factorizations_and_composition_inherit_lowered_layout_strategy() {
     };
     let svd = svd_compact_dyn(engine, &mut dense, &input).unwrap();
     for factor in [svd.u(), svd.s(), svd.vh()] {
-        rejects_invalid_sector(factor.space().prime_derived_homspace(&malformed));
+        rejects_invalid_sector(derive(factor.space()));
     }
     let Qr { q, r } = qr_compact_dyn(engine, &mut dense, &input).unwrap();
-    rejects_invalid_sector(q.space().prime_derived_homspace(&malformed));
-    rejects_invalid_sector(r.space().prime_derived_homspace(&malformed));
+    rejects_invalid_sector(derive(q.space()));
+    rejects_invalid_sector(derive(r.space()));
     let eigh = eigh_full_dyn(engine, &mut dense, &input, HermitianTol::DEFAULT).unwrap();
-    rejects_invalid_sector(eigh.v().space().prime_derived_homspace(&malformed));
+    rejects_invalid_sector(derive(eigh.v().space()));
 
     let adjoint = crate::factorize::adjoint_bound_factor(svd.u()).unwrap();
-    rejects_invalid_sector(adjoint.space().prime_derived_homspace(&malformed));
+    rejects_invalid_sector(derive(adjoint.space()));
     let mut context = default_context();
     let composed =
         crate::compose::compose_bound_dyn(engine, &mut context, svd.u(), svd.s()).unwrap();
-    rejects_invalid_sector(composed.space().prime_derived_homspace(&malformed));
+    rejects_invalid_sector(derive(composed.space()));
 }
 
 #[test]

@@ -488,13 +488,14 @@ where
         )
     }
 
-    /// Host eager contraction: [`Self::plan_contract`] for the Host eager
-    /// executor, then its replay, `dst = alpha * contract(lhs, rhs) + beta *
-    /// dst` (`init`). The one route authority Host eager, the device and
-    /// `ContractPlan` share; a lazy adjoint is a storage-conjugate operand.
+    /// Test entry: [`Self::plan_contract`] then
+    /// [`Self::execute_contract_resolution_host`] in one call, `dst = alpha *
+    /// contract(lhs, rhs) + beta * dst` (`init`); a lazy adjoint is a
+    /// storage-conjugate operand.
     ///
     /// **Braiding precondition** as for [`StagedContract::multiplicity_free`].
     #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::too_many_arguments)]
     pub fn tensorcontract_planned_into<R>(
         &mut self,
@@ -533,6 +534,7 @@ where
     /// [`plan_compose_in`], then the route replay `dst = alpha · op +
     /// init(dst)` into an existing destination. Returns the replayed route,
     /// which a checked call's commit publishes over.
+    #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::too_many_arguments)]
     fn tensorcontract_planned_raw_into<M, R>(
         &mut self,
@@ -848,6 +850,7 @@ where
     /// context by its owner. Stale values are never read: eager scratch
     /// carries no core slot, so the core writes the temporary with a
     /// strong-zero `beta = 0`, inactive blocks included.
+    #[cfg(any(test, feature = "testing"))]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn execute_contract_route_host(
         &mut self,
@@ -1030,6 +1033,7 @@ where
 
 /// What [`TensorContractFusionExecutionContext::tensorcontract_planned_raw_into`]
 /// plans: a contraction over `(lhs, rhs, output)` axes, or a composition.
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy)]
 pub(crate) enum PlannedContraction<'s> {
     Contract((&'s [usize], &'s [usize], &'s [usize])),

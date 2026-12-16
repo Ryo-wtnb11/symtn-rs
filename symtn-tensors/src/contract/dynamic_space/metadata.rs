@@ -140,27 +140,6 @@ where
         }
     }
 
-    pub(super) fn prime(
-        self,
-        rule: &R,
-        homspace: &FusionTreeHomSpace,
-    ) -> Result<(), OperationError> {
-        let prepared = self.prepare(rule, homspace)?;
-        prepared.commit();
-        Ok(())
-    }
-
-    pub(super) fn prepare(
-        self,
-        rule: &R,
-        homspace: &FusionTreeHomSpace,
-    ) -> Result<PreparedLayoutKeys, OperationError> {
-        match (self.key_builder())(rule, MetadataRequest::Prepare { homspace })? {
-            MetadataOutput::Prepared(prepared) => Ok(prepared),
-            _ => unreachable!("metadata dispatcher returned a non-prepare response"),
-        }
-    }
-
     pub(super) fn permute(
         self,
         rule: &R,
