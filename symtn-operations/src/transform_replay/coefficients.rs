@@ -32,15 +32,11 @@ where
         .reserve(plan.coefficient_len());
     // Preserve entry order: each job's rhs_offset addresses this exact pack.
     for (block_index, _) in plan.entries() {
-        let block = recoupling_multi_block(task, block_index)?;
-        let TreeTransformBlock::Multi {
+        let MultiBlock {
             dst_count,
             src_count,
             ..
-        } = *block
-        else {
-            continue;
-        };
+        } = recoupling_multi_block(task.blocks(), block_index)?;
         let coefficient_len = src_count
             .checked_mul(dst_count)
             .ok_or_else(|| OperationError::ElementCountOverflow)?;

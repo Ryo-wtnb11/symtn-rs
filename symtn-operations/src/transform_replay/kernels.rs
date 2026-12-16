@@ -564,26 +564,46 @@ where
     }
 }
 
-pub(super) fn recoupling_multi_block<C: Copy>(
-    task: TreeTransformTaskView<'_, C>,
-    block_index: usize,
-) -> Result<&TreeTransformBlock, OperationError> {
-    // Why not `.ok_or`: this runs per block on the hot replay path, and an
-    // eager error value would be built on every success.
-    let block =
-        task.blocks()
-            .get(block_index)
-            .ok_or_else(|| OperationError::BlockIndexOutOfBounds {
-                tensor: "recoupling block",
-                index: block_index,
-                count: task.blocks().len(),
-            })?;
-    match block {
-        TreeTransformBlock::Multi { .. } => Ok(block),
-        TreeTransformBlock::Single { .. } => Err(OperationError::BlockIndexOutOfBounds {
+/// The fields of a [`TreeTransformBlock::Multi`] that replay reads.
+#[derive(Clone, Copy)]
+pub(super) struct MultiBlock {
+    pub(super) dst_layout_start: usize,
+    pub(super) dst_count: usize,
+    pub(super) src_layout_start: usize,
+    pub(super) src_count: usize,
+    pub(super) coefficient_start: usize,
+    pub(super) element_count: usize,
+}
+
+/// The Multi block `index` of `blocks`, which a recoupling plan entry names.
+pub(super) fn recoupling_multi_block(
+    blocks: &[TreeTransformBlock],
+    index: usize,
+) -> Result<MultiBlock, OperationError> {
+    match blocks.get(index) {
+        Some(&TreeTransformBlock::Multi {
+            dst_layout_start,
+            dst_count,
+            src_layout_start,
+            src_count,
+            coefficient_start,
+            element_count,
+            ..
+        }) => Ok(MultiBlock {
+            dst_layout_start,
+            dst_count,
+            src_layout_start,
+            src_count,
+            coefficient_start,
+            element_count,
+        }),
+        Some(TreeTransformBlock::Single { .. }) => Err(OperationError::InvalidArgument {
+            message: "tree transform recoupling plan references a single block",
+        }),
+        None => Err(OperationError::BlockIndexOutOfBounds {
             tensor: "recoupling block",
-            index: block_index,
-            count: task.blocks().len(),
+            index,
+            count: blocks.len(),
         }),
     }
 }
