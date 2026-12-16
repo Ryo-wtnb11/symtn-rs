@@ -264,19 +264,9 @@ where
     P: CheckedGenericRigidSymbols<Scalar = f64>,
 {
     let (lhs, rhs) = (lhs_source.logical(), rhs_source.logical());
-    let output_rank = lhs
-        .space()
-        .rank()
-        .checked_sub(axes.lhs_contracting_axes().len())
-        .and_then(|rank| {
-            rhs.space()
-                .rank()
-                .checked_sub(axes.rhs_contracting_axes().len())
-                .and_then(|rhs| rank.checked_add(rhs))
-        })
-        .ok_or(OperationError::ElementCountOverflow)?;
     let axis_plan =
-        TensorContractAxisPlan::compile(lhs.space().rank(), rhs.space().rank(), output_rank, axes)?;
+        TensorContractAxisPlan::compile_open(lhs.space().rank(), rhs.space().rank(), axes)?;
+    let output_rank = axis_plan.output_axes.len();
     if dst_nout > output_rank {
         return Err(CoreError::StructureRankMismatch {
             expected: output_rank,

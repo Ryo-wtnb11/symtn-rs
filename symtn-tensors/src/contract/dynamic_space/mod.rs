@@ -638,29 +638,9 @@ impl DynamicFusionMapSpace {
     {
         lhs.validate_rule(rule)?;
         rhs.validate_rule(rule)?;
-        if axes.lhs_contracting_axes().len() != axes.rhs_contracting_axes().len() {
-            return Err(OperationError::ContractAxisCountMismatch {
-                lhs: axes.lhs_contracting_axes().len(),
-                rhs: axes.rhs_contracting_axes().len(),
-            });
-        }
-        let nout = lhs
-            .rank()
-            .checked_sub(axes.lhs_contracting_axes().len())
-            .ok_or_else(|| OperationError::RankMismatch {
-                expected: axes.lhs_contracting_axes().len(),
-                actual: lhs.rank(),
-            })?;
-        let nin = rhs
-            .rank()
-            .checked_sub(axes.rhs_contracting_axes().len())
-            .ok_or_else(|| OperationError::RankMismatch {
-                expected: axes.rhs_contracting_axes().len(),
-                actual: rhs.rank(),
-            })?;
-        let open = nout + nin;
-        let axis_plan = TensorContractAxisPlan::compile(lhs.rank(), rhs.rank(), open, axes)?;
-        let nout = codomain_rank.unwrap_or(nout);
+        let axis_plan = TensorContractAxisPlan::compile_open(lhs.rank(), rhs.rank(), axes)?;
+        let open = axis_plan.output_axes.len();
+        let nout = codomain_rank.unwrap_or(axis_plan.lhs_open_axes.len());
         let nin = open
             .checked_sub(nout)
             .ok_or(OperationError::InvalidArgument {
@@ -704,22 +684,9 @@ impl DynamicFusionMapSpace {
     {
         lhs.validate_rule(rule)?;
         rhs.validate_rule(rule)?;
-        let nout =
-            lhs.rank()
-                .checked_sub(lhs_axes.len())
-                .ok_or_else(|| OperationError::RankMismatch {
-                    expected: lhs_axes.len(),
-                    actual: lhs.rank(),
-                })?;
-        let nin =
-            rhs.rank()
-                .checked_sub(rhs_axes.len())
-                .ok_or_else(|| OperationError::RankMismatch {
-                    expected: rhs_axes.len(),
-                    actual: rhs.rank(),
-                })?;
         let axes = TensorContractSpec::with_default_output_order(lhs_axes, rhs_axes);
-        let axis_plan = TensorContractAxisPlan::compile(lhs.rank(), rhs.rank(), nout + nin, axes)?;
+        let axis_plan = TensorContractAxisPlan::compile_open(lhs.rank(), rhs.rank(), axes)?;
+        let nout = axis_plan.lhs_open_axes.len();
         Self::contracted_homspace_from_plan(rule, lhs, rhs, axes, &axis_plan, nout, primer)?;
         Ok(())
     }
@@ -840,28 +807,9 @@ impl DynamicFusionMapSpace {
     {
         lhs.validate_rule(rule)?;
         rhs.validate_rule(rule)?;
-        if lhs_axes.len() != rhs_axes.len() {
-            return Err(OperationError::ContractAxisCountMismatch {
-                lhs: lhs_axes.len(),
-                rhs: rhs_axes.len(),
-            });
-        }
-        let nout =
-            lhs.rank()
-                .checked_sub(lhs_axes.len())
-                .ok_or_else(|| OperationError::RankMismatch {
-                    expected: lhs_axes.len(),
-                    actual: lhs.rank(),
-                })?;
-        let nin =
-            rhs.rank()
-                .checked_sub(rhs_axes.len())
-                .ok_or_else(|| OperationError::RankMismatch {
-                    expected: rhs_axes.len(),
-                    actual: rhs.rank(),
-                })?;
         let axes = TensorContractSpec::with_default_output_order(lhs_axes, rhs_axes);
-        let axis_plan = TensorContractAxisPlan::compile(lhs.rank(), rhs.rank(), nout + nin, axes)?;
+        let axis_plan = TensorContractAxisPlan::compile_open(lhs.rank(), rhs.rank(), axes)?;
+        let (nout, nin) = (axis_plan.lhs_open_axes.len(), axis_plan.rhs_open_axes.len());
         let homspace = FusionTreeHomSpace::tensorcontract_homspace(
             rule,
             lhs.homspace(),
