@@ -218,21 +218,7 @@ impl FusionTreeHomSpace {
     where
         R: CanonicalUnitFusionRule,
     {
-        if position > self.rank() {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        let unit = SectorLeg::new([(rule.vacuum(), 1)], dual);
-        if position < self.codomain().len() {
-            Ok(Self::new(
-                insert_product_space_leg(self.codomain(), position, unit),
-                self.domain().clone(),
-            ))
-        } else {
-            Ok(Self::new(
-                self.codomain().clone(),
-                insert_product_space_leg(self.domain(), position - self.codomain().len(), unit),
-            ))
-        }
+        self.insert_unit_leg(rule.vacuum(), UnitLegInsertion::Left { position, dual })
     }
 
     /// Inserts a canonical unit leg at a zero-based position using TensorKit's
@@ -246,21 +232,7 @@ impl FusionTreeHomSpace {
     where
         R: CanonicalUnitFusionRule,
     {
-        if position > self.rank() {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        let unit = SectorLeg::new([(rule.vacuum(), 1)], dual);
-        if position <= self.codomain().len() {
-            Ok(Self::new(
-                insert_product_space_leg(self.codomain(), position, unit),
-                self.domain().clone(),
-            ))
-        } else {
-            Ok(Self::new(
-                self.codomain().clone(),
-                insert_product_space_leg(self.domain(), position - self.codomain().len(), unit),
-            ))
-        }
+        self.insert_unit_leg(rule.vacuum(), UnitLegInsertion::Right { position, dual })
     }
 
     /// Removes one canonical unit leg in flat external-axis order, matching
@@ -269,28 +241,7 @@ impl FusionTreeHomSpace {
     where
         R: CanonicalUnitFusionRule,
     {
-        if axis >= self.rank() {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        let leg = if axis < self.codomain().len() {
-            &self.codomain().legs()[axis]
-        } else {
-            &self.domain().legs()[axis - self.codomain().len()]
-        };
-        if leg.sectors() != [rule.vacuum()] || leg.degeneracy(rule.vacuum()) != Some(1) {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        if axis < self.codomain().len() {
-            Ok(Self::new(
-                remove_product_space_leg(self.codomain(), axis),
-                self.domain().clone(),
-            ))
-        } else {
-            Ok(Self::new(
-                self.codomain().clone(),
-                remove_product_space_leg(self.domain(), axis - self.codomain().len()),
-            ))
-        }
+        self.remove_unit_leg(rule.vacuum(), axis)
     }
 
     /// Checked Generic counterpart of [`Self::insert_left_unit`].
@@ -304,21 +255,7 @@ impl FusionTreeHomSpace {
     where
         R: CheckedCanonicalUnitFusionRule,
     {
-        if position > self.rank() {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        let unit = SectorLeg::new([(rule.vacuum(), 1)], dual);
-        if position < self.codomain().len() {
-            Ok(Self::new(
-                insert_product_space_leg(self.codomain(), position, unit),
-                self.domain().clone(),
-            ))
-        } else {
-            Ok(Self::new(
-                self.codomain().clone(),
-                insert_product_space_leg(self.domain(), position - self.codomain().len(), unit),
-            ))
-        }
+        self.insert_unit_leg(rule.vacuum(), UnitLegInsertion::Left { position, dual })
     }
 
     /// Checked Generic counterpart of [`Self::insert_right_unit`].
@@ -332,21 +269,7 @@ impl FusionTreeHomSpace {
     where
         R: CheckedCanonicalUnitFusionRule,
     {
-        if position > self.rank() {
-            return Err(CoreError::UnitLayoutCorrespondence);
-        }
-        let unit = SectorLeg::new([(rule.vacuum(), 1)], dual);
-        if position <= self.codomain().len() {
-            Ok(Self::new(
-                insert_product_space_leg(self.codomain(), position, unit),
-                self.domain().clone(),
-            ))
-        } else {
-            Ok(Self::new(
-                self.codomain().clone(),
-                insert_product_space_leg(self.domain(), position - self.codomain().len(), unit),
-            ))
-        }
+        self.insert_unit_leg(rule.vacuum(), UnitLegInsertion::Right { position, dual })
     }
 
     /// Checked Generic counterpart of [`Self::remove_unit`].
@@ -355,29 +278,54 @@ impl FusionTreeHomSpace {
     where
         R: CheckedCanonicalUnitFusionRule,
     {
+        self.remove_unit_leg(rule.vacuum(), axis)
+    }
+
+    fn insert_unit_leg(
+        &self,
+        vacuum: SectorId,
+        insertion: UnitLegInsertion,
+    ) -> Result<Self, CoreError> {
+        let (is_codomain, local_position) =
+            unit_insertion_side(self, insertion).ok_or(CoreError::UnitLayoutCorrespondence)?;
+        let unit = SectorLeg::new([(vacuum, 1)], insertion.dual());
+        Ok(if is_codomain {
+            Self::new(
+                insert_product_space_leg(self.codomain(), local_position, unit),
+                self.domain().clone(),
+            )
+        } else {
+            Self::new(
+                self.codomain().clone(),
+                insert_product_space_leg(self.domain(), local_position, unit),
+            )
+        })
+    }
+
+    fn remove_unit_leg(&self, vacuum: SectorId, axis: usize) -> Result<Self, CoreError> {
         if axis >= self.rank() {
             return Err(CoreError::UnitLayoutCorrespondence);
         }
-        let vacuum = rule.vacuum();
-        let leg = if axis < self.codomain().len() {
+        let nout = self.codomain().len();
+        let leg = if axis < nout {
             &self.codomain().legs()[axis]
         } else {
-            &self.domain().legs()[axis - self.codomain().len()]
+            &self.domain().legs()[axis - nout]
         };
         if leg.sectors() != [vacuum] || leg.degeneracy(vacuum) != Some(1) {
             return Err(CoreError::UnitLayoutCorrespondence);
         }
-        if axis < self.codomain().len() {
-            Ok(Self::new(
+        Ok(if axis < nout {
+            Self::new(
                 remove_product_space_leg(self.codomain(), axis),
                 self.domain().clone(),
-            ))
+            )
         } else {
-            Ok(Self::new(
+            Self::new(
                 self.codomain().clone(),
-                remove_product_space_leg(self.domain(), axis - self.codomain().len()),
-            ))
-        }
+                remove_product_space_leg(self.domain(), axis - nout),
+            )
+        })
     }
 
     /// Lazily assigned collision-safe process-local semantic identity.

@@ -251,7 +251,7 @@ where
     .map_err(Into::into)
 }
 
-fn unit_insertion_side(
+pub(super) fn unit_insertion_side(
     homspace: &FusionTreeHomSpace,
     insertion: UnitLegInsertion,
 ) -> Option<(bool, usize)> {
