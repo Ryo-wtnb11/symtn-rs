@@ -222,9 +222,19 @@ pub trait FactorSpaceAuthority<R>: sealed::Sealed {
         side: &FusionProductSpace,
     ) -> Result<BTreeMap<SectorId, usize>, Self::Error>;
 
-    /// Whether `space`'s codomain and domain have equal coupled-sector
-    /// dimensions (the inverse and solve admission).
-    fn isomorphic(&self, space: &BoundDynamicFusionMapSpace<R>) -> Result<bool, Self::Error>;
+    /// TensorKit `codomain ≅ domain` (the inverse and solve admission): both
+    /// sides have equal coupled-sector dimensions. Equal sides are isomorphic
+    /// without a provider query.
+    ///
+    /// Why not compare stored regions or total dimension: storage holds only
+    /// the shared coupled sectors, while isomorphism concerns both complete
+    /// sector-dimension maps.
+    fn isomorphic(&self, space: &BoundDynamicFusionMapSpace<R>) -> Result<bool, Self::Error> {
+        let homspace = space.space().homspace();
+        Ok(homspace.codomain() == homspace.domain()
+            || self.coupled_dimensions(homspace.codomain())?
+                == self.coupled_dimensions(homspace.domain())?)
+    }
 
     type RootError;
 
@@ -785,10 +795,6 @@ where
         Ok(side.coupled_sector_block_dimensions(self.0.provider())?)
     }
 
-    fn isomorphic(&self, space: &BoundDynamicFusionMapSpace<R>) -> Result<bool, Self::Error> {
-        space.codomain_isomorphic_to_domain()
-    }
-
     type RootError = OperationError;
 
     fn output_space(
@@ -834,12 +840,6 @@ where
         side: &FusionProductSpace,
     ) -> Result<BTreeMap<SectorId, usize>, Self::Error> {
         coupled_sector_block_dimensions_generic_checked(side, self.0.as_ref())
-    }
-
-    fn isomorphic(&self, space: &BoundDynamicFusionMapSpace<R>) -> Result<bool, Self::Error> {
-        let homspace = space.space().homspace();
-        Ok(self.coupled_dimensions(homspace.codomain())?
-            == self.coupled_dimensions(homspace.domain())?)
     }
 
     type RootError = CheckedGenericStructureError<R::Error>;
