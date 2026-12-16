@@ -308,9 +308,8 @@ impl CudaSmallFactorTableHost {
 
     /// Sets the sweep cap the iterating kernels read (the header's
     /// `max_sweeps`), so a test can reach the cap.
-    #[cfg(any(test, feature = "testing"))]
-    #[doc(hidden)]
-    pub fn set_max_sweeps(&mut self, max_sweeps: u8) {
+    #[cfg(all(test, feature = "cuda"))]
+    pub(crate) fn set_max_sweeps(&mut self, max_sweeps: u8) {
         self.words[1] = i64::from(max_sweeps);
     }
 

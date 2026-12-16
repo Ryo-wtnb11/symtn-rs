@@ -217,8 +217,8 @@ pub(super) fn submit_region_axpby<D: CudaScalar>(
 /// `Unsupported` backend error, which the probe
 /// `tests/cuda_strided_region_probe.rs` records.
 ///
-/// Context-owned operands (a context `1` or zero-template coefficient, or any
-/// [`cuda_region_zero`]) belong to one context, which borrows one engine for
+/// Context-owned operands (a context `1` or zero-template coefficient, or the
+/// zero fill of [`cuda_region_scale`]) belong to one context, which borrows one engine for
 /// one operation, so they are created and read on that engine's stream.
 #[allow(clippy::too_many_arguments)]
 pub fn cuda_region_axpby<D: CudaScalar>(
@@ -364,38 +364,21 @@ pub enum CudaRegionCoefficient<'a> {
     /// structure's uploaded coefficients is the one-element view at offset `b`.
     Buffer(&'a CudaDenseStorage, usize),
 }
-/// Writes `+0` over `dst_region`: one `copy_read_into` from the context's
-/// one-element zero read through zero strides, written in place (counts one
-/// `copy_calls`; a region wider than rank 8 uploads its geometry per call
-/// inside Tenferro).
-///
-/// This is the overwrite-mode destination rule: an inactive destination layout
-/// is zeroed rather than left alone, so the result is independent of what the
-/// caller's buffer held — including a NaN. Why a copy and not Tenferro's
-/// `Engine::fill_scalar`: that returns a fresh tensor, so a region of an
-/// existing buffer would need a second copy out of it. Validation is
-/// [`cuda_region_axpby`]'s for the destination.
-///
-/// Transfer contract: it uploads the context's one-element zero on first use
-/// of a dtype and nothing afterwards, whatever the region's length.
-pub fn cuda_region_zero<D: CudaScalar>(
-    ctx: &mut CudaDenseContext,
-    dst: &mut CudaDenseStorage,
-    dst_region: &CudaRegion,
-) -> Result<(), DenseError> {
-    zero_source_move::<D>(
-        ctx,
-        "cuda_region_zero",
-        dst,
-        dst_region,
-        CudaRegionBeta::Overwrite,
-    )
-}
 /// `dst_region = beta * dst_region`: the destination rule of a
 /// beta-accumulating write for a region no source move writes.
 ///
-/// A zero `beta` is exactly [`cuda_region_zero`] (the destination is not
-/// read); a unit `beta` submits nothing. Any other `beta` is one `dot_general`
+/// A zero `beta` writes `+0` without reading the destination: one
+/// `copy_read_into` from the context's one-element zero read through zero
+/// strides (counts one `copy_calls`; a region wider than rank 8 uploads its
+/// geometry per call inside Tenferro). This is the overwrite-mode destination
+/// rule: an inactive destination layout is zeroed, so the result is
+/// independent of what the caller's buffer held, NaN included. Why a copy and
+/// not Tenferro's `Engine::fill_scalar`: that returns a fresh tensor, so a
+/// region of an existing buffer would need a second copy out of it. It creates
+/// the context's one-element zero on first use of a dtype and moves nothing
+/// afterwards, whatever the region's length.
+///
+/// A unit `beta` submits nothing. Any other `beta` is one `dot_general`
 /// of the context zero template times the context `1` with `beta` in its
 /// epilogue, `0 + beta * dst`. Why not Tenferro's `axpby_read_into_accum`: it
 /// uploads its two coefficients on every call. That route uploads the `1` and a

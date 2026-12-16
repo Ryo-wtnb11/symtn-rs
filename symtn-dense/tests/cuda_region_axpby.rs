@@ -1,4 +1,4 @@
-//! Device tests for `cuda_region_axpby` / `cuda_region_zero`, the strided
+//! Device tests for `cuda_region_axpby` / `cuda_region_scale`, the strided
 //! N-D region primitive the device structural operations are built on.
 //!
 //! The oracle in every value test is an independent host strided loop over the
@@ -19,9 +19,9 @@ use std::fmt::Debug;
 
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
-    cuda_region_axpby, cuda_region_scale, cuda_region_zero, cuda_transfer_stats,
-    reset_cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaRegion, CudaRegionBeta,
-    CudaRegionCoefficient, CudaScalar, DenseError,
+    cuda_region_axpby, cuda_region_scale, cuda_transfer_stats, reset_cuda_transfer_stats,
+    CudaDenseContext, CudaDenseStorage, CudaRegion, CudaRegionBeta, CudaRegionCoefficient,
+    CudaScalar, DenseError,
 };
 
 /// Payload dtypes under test, with the host arithmetic their oracle needs.
@@ -555,7 +555,8 @@ fn zero_fill_case<D: RegionScalar>(ctx: &mut CudaDenseContext) {
         .collect();
     let mut dst = upload::<D>(ctx, &host);
 
-    cuda_region_zero::<D>(ctx, &mut dst, &region(&dims, &strides, base)).expect("zero fill");
+    cuda_region_scale::<D>(ctx, &mut dst, &region(&dims, &strides, base), D::ZERO)
+        .expect("zero fill");
 
     let actual = download::<D>(ctx, &dst);
     let zeroed = region_offsets(&dims, &strides, base);
@@ -705,7 +706,7 @@ fn a_zero_fill_allocates_one_element_once_whatever_the_region_length() {
     let mut dst = upload::<f64>(&ctx, &[1.0f64; 64]);
 
     reset_cuda_transfer_stats();
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0)).expect("first");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[2, 2], &[1, 8], 0), 0.0).expect("first");
     let stats = cuda_transfer_stats();
     assert_eq!(
         (stats.h2d_calls, stats.device_allocs),
@@ -717,7 +718,8 @@ fn a_zero_fill_allocates_one_element_once_whatever_the_region_length() {
     reset_cuda_transfer_stats();
     let fills = [[8usize, 4], [2, 2], [4, 8]];
     for dims in fills {
-        cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&dims, &[1, 8], 0)).expect("fill");
+        cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&dims, &[1, 8], 0), 0.0)
+            .expect("fill");
     }
     let stats = cuda_transfer_stats();
     assert_eq!(stats.h2d_calls, 0, "{stats:?}");
@@ -1017,13 +1019,13 @@ fn every_rejection_is_typed_and_submits_no_device_work() {
         ),
         "{err}"
     );
-    let err = cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[2, 3], &[1, 0], 0))
+    let err = cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[2, 3], &[1, 0], 0), 0.0)
         .expect_err("the fill validates its destination the same way");
     assert!(
         matches!(
             err,
             DenseError::Unsupported {
-                op: "cuda_region_zero",
+                op: "cuda_region_scale",
                 ..
             }
         ),
@@ -1047,7 +1049,7 @@ fn every_rejection_is_typed_and_submits_no_device_work() {
         matches!(err, DenseError::DTypeMismatch { .. }),
         "{err}: {err:?}"
     );
-    let err = cuda_region_zero::<f64>(&mut ctx, &mut complex_dst, &good)
+    let err = cuda_region_scale::<f64>(&mut ctx, &mut complex_dst, &good, 0.0)
         .expect_err("the fill checks the destination dtype too");
     assert!(matches!(err, DenseError::DTypeMismatch { .. }), "{err}");
 
@@ -1086,7 +1088,7 @@ fn a_zero_extent_region_is_a_no_op_without_a_submission() {
         &region(&[2, 0, 3], &[1, 2, 2], 0),
     )
     .expect("a zero-extent region is accepted");
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&[0], &[1], 0))
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&[0], &[1], 0), 0.0)
         .expect("a zero-extent fill is accepted");
     let stats = cuda_transfer_stats();
     assert_eq!(stats.gemm_calls, 0, "{stats:?}");
@@ -1117,7 +1119,8 @@ fn the_call_phase_moves_nothing_across_the_host_boundary() {
 
     // Warm both context operands so the lazy per-dtype creation is not counted
     // as call-phase traffic; it is a one-off, asserted in its own test.
-    cuda_region_zero::<f64>(&mut ctx, &mut dst, &region(&dims, &dst_strides, 0)).expect("warm");
+    cuda_region_scale::<f64>(&mut ctx, &mut dst, &region(&dims, &dst_strides, 0), 0.0)
+        .expect("warm");
 
     reset_cuda_transfer_stats();
     for block_index in 0..8 {
@@ -1133,10 +1136,11 @@ fn the_call_phase_moves_nothing_across_the_host_boundary() {
             &region(&dims, &dst_strides, block_index * block),
         )
         .expect("replay block");
-        cuda_region_zero::<f64>(
+        cuda_region_scale::<f64>(
             &mut ctx,
             &mut dst,
             &region(&dims, &dst_strides, block_index * block),
+            0.0,
         )
         .expect("zero block");
     }

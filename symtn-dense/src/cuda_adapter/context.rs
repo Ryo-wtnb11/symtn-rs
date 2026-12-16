@@ -338,9 +338,9 @@ impl<'e> CudaDenseContext<'e> {
     /// what is one buffer. A caller that knows its largest scaled region — a
     /// device transform knows the largest inactive destination layout of its
     /// structure on the host, before any replay — reserves once here and pays
-    /// none. A zero fill ([`cuda_region_zero`]) and an exact-zero coefficient
-    /// read only the first element, so `len = 1` serves them. It never
-    /// shrinks an already longer template.
+    /// none. A zero fill (a zero `beta` of [`cuda_region_scale`]) and an
+    /// exact-zero coefficient read only the first element, so `len = 1` serves
+    /// them. It never shrinks an already longer template.
     ///
     /// The bytes it pins stay resident until [`Self::release_scalar_operands`]
     /// or the context is dropped, and are reported by
