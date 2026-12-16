@@ -188,8 +188,8 @@ fn assert_owned_trace_matches_initialized_for_real_and_complex<R>(
 ) where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
-    let src_len = src.space().required_len().unwrap();
-    let dst_len = dst.space().required_len().unwrap();
+    let src_len = src.space().required_len();
+    let dst_len = dst.space().required_len();
     let real_source = (0..src_len)
         .map(|index| index as f64 + 0.25)
         .collect::<Vec<_>>();
@@ -1365,19 +1365,15 @@ fn tensortrace_fusion_recouples_once_per_simple_fusion_group() {
         FusionProductSpace::new([leg(), leg()]),
     );
     let src_space = DynamicFusionMapSpace::from_final_homspace(&rule, src_hom.clone()).unwrap();
-    let src: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; src_space.required_len().unwrap()],
-        src_space,
-    )
-    .unwrap();
+    let src: TestTensor<f64> =
+        TestTensor::from_vec_with_fusion_space(vec![0.0; src_space.required_len()], src_space)
+            .unwrap();
 
     let dst_hom = src_hom.select(&rule, &[1], &[3]).unwrap();
     let dst_space = DynamicFusionMapSpace::from_final_homspace(&rule, dst_hom).unwrap();
-    let dst: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; dst_space.required_len().unwrap()],
-        dst_space,
-    )
-    .unwrap();
+    let dst: TestTensor<f64> =
+        TestTensor::from_vec_with_fusion_space(vec![0.0; dst_space.required_len()], dst_space)
+            .unwrap();
     let group_count = src.structure().fusion_tree_groups().len();
     assert!(
         src.structure().block_count() > group_count,
@@ -1447,7 +1443,7 @@ fn tensortrace_fusion_recouples_once_per_simple_fusion_group() {
     let conjugate_dst_space =
         DynamicFusionMapSpace::from_final_homspace(&rule, conjugate_dst_hom).unwrap();
     let conjugate_dst: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; conjugate_dst_space.required_len().unwrap()],
+        vec![0.0; conjugate_dst_space.required_len()],
         conjugate_dst_space,
     )
     .unwrap();
@@ -1494,18 +1490,14 @@ fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
         ]),
     );
     let src_space = DynamicFusionMapSpace::from_final_homspace(&rule, src_hom.clone()).unwrap();
-    let src: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; src_space.required_len().unwrap()],
-        src_space,
-    )
-    .unwrap();
+    let src: TestTensor<f64> =
+        TestTensor::from_vec_with_fusion_space(vec![0.0; src_space.required_len()], src_space)
+            .unwrap();
     let dst_hom = src_hom.select(&rule, &[1], &[2]).unwrap();
     let dst_space = DynamicFusionMapSpace::from_final_homspace(&rule, dst_hom).unwrap();
-    let dst: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; dst_space.required_len().unwrap()],
-        dst_space,
-    )
-    .unwrap();
+    let dst: TestTensor<f64> =
+        TestTensor::from_vec_with_fusion_space(vec![0.0; dst_space.required_len()], dst_space)
+            .unwrap();
 
     let structure = dynamic_tensortrace_fusion_structure(
         &rule,
@@ -1546,7 +1538,7 @@ fn tensortrace_fusion_product_block_matches_scalar_trace_terms() {
     let conjugate_dst_space =
         DynamicFusionMapSpace::from_final_homspace(&rule, conjugate_dst_hom).unwrap();
     let conjugate_dst: TestTensor<f64> = TestTensor::from_vec_with_fusion_space(
-        vec![0.0; conjugate_dst_space.required_len().unwrap()],
+        vec![0.0; conjugate_dst_space.required_len()],
         conjugate_dst_space,
     )
     .unwrap();

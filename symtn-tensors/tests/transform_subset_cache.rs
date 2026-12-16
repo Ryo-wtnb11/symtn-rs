@@ -46,7 +46,7 @@ fn stage(engine: &mut dyn Engine) -> (TreeTransformStructure<f64>, usize, usize)
         .stage_tree_transform_multiplicity_free_in(
             engine,
             symtn_tensors::FusionSource::Direct(&source),
-            source.space().required_len().unwrap(),
+            source.space().required_len(),
             &TreeTransformOperation::permute([0], [2, 1]),
         )
         .unwrap();

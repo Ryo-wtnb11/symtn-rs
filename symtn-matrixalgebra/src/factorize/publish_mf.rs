@@ -178,10 +178,7 @@ where
         validated_placements = Some(placements);
         Ok(())
     })?;
-    let required_len = space
-        .space()
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let required_len = space.space().required_len();
     #[cfg(test)]
     crate::probe::hit(match side {
         FactorSide::Left => crate::probe::Event::LeftFactorBufferBuilds,

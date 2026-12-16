@@ -85,9 +85,9 @@ fn fermionic_storage_contract_rejects_nonuniform_twist_before_gemm() {
         }
     }
 
-    let lhs_values = vec![1.0; lhs_bound.space().required_len().unwrap()];
-    let rhs_values = vec![1.0; rhs_bound.space().required_len().unwrap()];
-    let mut output = vec![9.0; dst_bound.space().required_len().unwrap()];
+    let lhs_values = vec![1.0; lhs_bound.space().required_len()];
+    let rhs_values = vec![1.0; rhs_bound.space().required_len()];
+    let mut output = vec![9.0; dst_bound.space().required_len()];
     let before = output.clone();
     let mut gemm = NoCallGemm::default();
     let error = crate::contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage(
@@ -234,7 +234,7 @@ fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
             .collect::<Vec<_>>();
         let fusion_operand_projection_prepares_rec = probe::record();
 
-        let mut contracted = vec![0.0; dst.space().required_len().unwrap()];
+        let mut contracted = vec![0.0; dst.space().required_len()];
         let mut contract_gemm = CpuOrientedGemm::default();
         crate::contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage(
             &mut contract_gemm,
@@ -267,7 +267,7 @@ fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
             }
         );
 
-        let mut composed = vec![0.0; dst.space().required_len().unwrap()];
+        let mut composed = vec![0.0; dst.space().required_len()];
         super::compose_direct_on_storage(
             &mut CpuOrientedGemm::default(),
             &dst,
@@ -292,7 +292,7 @@ fn oriented_storage_contract_and_compose_use_parent_rectangular_views() {
                 &[],
             )
             .unwrap();
-            let sentinel = vec![42.0; outer_dst.space().required_len().unwrap()];
+            let sentinel = vec![42.0; outer_dst.space().required_len()];
             let mut rejected = sentinel.clone();
             let mut rejected_gemm = CpuOrientedGemm::default();
             let error = super::compose_direct_on_storage(

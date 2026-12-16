@@ -64,7 +64,7 @@ fn coupled_layout_compose_uses_direct_gemm_groups() {
     let space =
         |hom: FusionTreeHomSpace| DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap();
     let lhs_space = space(homspace());
-    let lhs_len = lhs_space.required_len().unwrap();
+    let lhs_len = lhs_space.required_len();
     let lhs = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..lhs_len).map(|i| i as f64 * 0.5).collect(),
         lhs_space,
@@ -87,7 +87,7 @@ fn coupled_layout_compose_uses_direct_gemm_groups() {
     )
     .unwrap();
     let dst_space = space(dst_hom);
-    let dst_len = dst_space.required_len().unwrap();
+    let dst_len = dst_space.required_len();
     let dst = TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; dst_len], dst_space).unwrap();
 
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();

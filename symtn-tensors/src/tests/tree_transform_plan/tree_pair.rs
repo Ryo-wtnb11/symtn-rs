@@ -1264,14 +1264,14 @@ fn tree_transform_overwrite_context_ignores_destination_bits() {
     let operation = TreeTransformOperation::permute([1, 0], [2]);
     let src = TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space).unwrap();
     let mut expected = TestTensor::<f64>::from_vec_with_fusion_space(
-        vec![0.0; dst_space.required_len().unwrap()],
+        vec![0.0; dst_space.required_len()],
         dst_space.clone(),
     )
     .unwrap();
     eager_tree_transform_into(&rule, operation.clone(), &mut expected, &src, 2.0, 0.0).unwrap();
 
     let mut cached = TestTensor::<f64>::from_vec_with_fusion_space(
-        vec![f64::NAN; dst_space.required_len().unwrap()],
+        vec![f64::NAN; dst_space.required_len()],
         dst_space,
     )
     .unwrap();

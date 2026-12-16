@@ -138,7 +138,7 @@ fn checked_tensor_product_source(
     );
     let space = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(provider, homspace)
         .unwrap();
-    let data = vec![1.0; space.space().required_len().unwrap()];
+    let data = vec![1.0; space.space().required_len()];
     (space, data)
 }
 
@@ -573,7 +573,7 @@ fn external_multiplicity_free_provider_matches_direct_transform() {
     let source_data = vec![1.0, 2.0, 3.0, 4.0];
 
     let expected_destination = source.transformed_multiplicity_free(&operation).unwrap();
-    let mut expected_data = vec![0.0; expected_destination.space().required_len().unwrap()];
+    let mut expected_data = vec![0.0; expected_destination.space().required_len()];
     let mut direct = Ctx::<f64, RuleIdentity>::default();
     direct
         .tree_context_mut()
@@ -637,7 +637,7 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
         OutputAxisOrder::from_axes(&[1, 0]),
     )
     .unwrap();
-    let mut data = vec![0.0; destination.space().required_len().unwrap()];
+    let mut data = vec![0.0; destination.space().required_len()];
     context
         .tensorcontract_planned_into(
             engine,

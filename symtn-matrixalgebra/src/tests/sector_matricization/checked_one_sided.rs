@@ -18,7 +18,7 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
             homspace.clone(),
         )
         .unwrap();
-        let zeros = vec![D::zero(); space.space().required_len().unwrap()];
+        let zeros = vec![D::zero(); space.space().required_len()];
         let fresh = || sector_matricizations(space.space().structure(), &zeros, 3).unwrap();
         let matrices = fresh();
         assert_eq!(
@@ -304,7 +304,7 @@ fn checked_one_sided_canonical_transfer_across_sectors_and_extra_pairs() {
         homspace.clone(),
     )
     .unwrap();
-    let zeros = vec![Complex64::new(0.0, 0.0); space.space().required_len().unwrap()];
+    let zeros = vec![Complex64::new(0.0, 0.0); space.space().required_len()];
     let matrices = sector_matricizations(space.space().structure(), &zeros, 2).unwrap();
     assert_eq!(matrices.len(), 2);
     let values = |k: usize| Complex64::new(0.5 * k as f64, 2.0 - k as f64);
@@ -489,7 +489,7 @@ fn two_sector_checked_fixture(keep: &dyn Fn(SectorId) -> bool) -> TwoSectorCheck
     let space =
         BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(provider, homspace.clone())
             .unwrap();
-    let zeros = vec![Complex64::new(0.0, 0.0); space.space().required_len().unwrap()];
+    let zeros = vec![Complex64::new(0.0, 0.0); space.space().required_len()];
     let matrices = sector_matricizations(space.space().structure(), &zeros, 2).unwrap();
     assert_eq!(matrices.len(), 2);
     let row_dimensions = matrices
@@ -644,7 +644,7 @@ fn checked_one_sided_structure_matches_two_enumeration_construction() {
                 one_sided_output_hom(&homspace, dimensions, side),
             )
             .unwrap();
-            let expected_len = expected.space().required_len().unwrap();
+            let expected_len = expected.space().required_len();
 
             let complex = |k: usize| Complex64::new(0.5 * k as f64, 2.0 - k as f64);
             let mut pairs = staged_one_sided_pairs(&matrices, dimensions, side, side, &complex);
@@ -656,7 +656,7 @@ fn checked_one_sided_structure_matches_two_enumeration_construction() {
                 block_rows(factor.space().space().structure()),
                 block_rows(expected.space().structure())
             );
-            assert_eq!(factor.space().space().required_len().unwrap(), expected_len);
+            assert_eq!(factor.space().space().required_len(), expected_len);
             assert_eq!(factor.data().len(), expected_len);
             assert_eq!(
                 factor.space().space().homspace(),

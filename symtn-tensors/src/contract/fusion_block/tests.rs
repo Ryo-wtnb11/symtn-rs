@@ -275,7 +275,7 @@ fn storage_direct_replay_matches_host_execute_raw() {
         .unwrap()
     };
     let space = fusion_space(2);
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let lhs_data: Vec<f64> = (0..len).map(|i| 0.5 * i as f64 - 1.0).collect();
     let rhs_data: Vec<f64> = (0..len).map(|i| 1.5 - 0.25 * i as f64).collect();
     let layout_rec = probe::record();
@@ -356,8 +356,8 @@ fn an_identity_side_is_free_in_selection_over_canonical_layouts() {
         ),
     )
     .unwrap();
-    assert_eq!(canonical.space().required_len().unwrap(), 8);
-    assert_eq!(rhs.space().required_len().unwrap(), 6);
+    assert_eq!(canonical.space().required_len(), 8);
+    assert_eq!(rhs.space().required_len(), 6);
     let (lhs_axes, rhs_axes) = ([2, 3], [1, 0]);
     for adjoint in [true, false] {
         let lhs_logical = if adjoint {
@@ -434,7 +434,7 @@ fn rank22_adjoint_reentry_keeps_matrix_orientation() {
     let (plan, swapped) = resolution.direct_core().unwrap();
     assert!(!swapped);
 
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let lhs_data = (0..len)
         .map(|index| (index % 17) as f64 - 8.0)
         .collect::<Vec<_>>();
@@ -509,7 +509,7 @@ fn storage_direct_replay_on_cuda_matches_host() {
         ),
     )
     .unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let lhs_data: Vec<f64> = (0..len).map(|i| 0.5 * i as f64 - 1.0).collect();
     let rhs_data: Vec<f64> = (0..len).map(|i| 1.5 - 0.25 * i as f64).collect();
     let plan = compile_fusion_block_contract_plan(
@@ -590,7 +590,7 @@ fn core_oracle(
         other => panic!("{other:?}"),
     };
     let dst_structure = dst.structure();
-    let mut out = vec![0.0; dst.required_len().unwrap()];
+    let mut out = vec![0.0; dst.required_len()];
     for d in 0..dst_structure.block_count() {
         let key = pair(dst_structure, d);
         let (rows, cols) = dims(dst_structure, d, nout);
@@ -689,7 +689,7 @@ fn checked_core_plan_uses_coupled_regions_bitwise_equal_to_general_builder() {
         .unwrap()
     };
     let values = |space: &DynamicFusionMapSpace, seed: f64| {
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| ((index * 7 + 3) % 13) as f64 * 0.25 - 1.5 + seed)
             .collect::<Vec<_>>()
     };

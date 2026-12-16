@@ -172,7 +172,7 @@ where
     ) -> Result<TensorMap<R, D, Self>, Error> {
         let src = t.direct_cuda_storage(operation)?;
         let space = t.logical_space().clone();
-        let required_len = space.space().required_len()?;
+        let required_len = space.space().required_len();
         let blocks = cuda_twist_regions::<D, C, _>(
             space.space(),
             symtn_core::AllRegions,

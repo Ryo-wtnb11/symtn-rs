@@ -502,7 +502,7 @@ where
         let body = tensor
             .owned_body()
             .ok_or_else(|| internal_layout_error("checked Generic transform input is owned"))?;
-        let src_len = transform_source_len(body)?;
+        let src_len = transform_source_len(body);
         crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             let staged = lease
                 .context()
@@ -540,7 +540,7 @@ where
     ) -> Result<(), Self::FacadeError> {
         let operation = operation()?;
         let destination_space = destination.logical_space().space().clone();
-        let source_len = transform_source_len(source.storage_body())?;
+        let source_len = transform_source_len(source.storage_body());
         crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
             let staged = lease
                 .context()
@@ -868,8 +868,8 @@ where
         let output_axes = spec.output_axes();
         let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
         let mut staged = symtn_tensors::StagedContract::checked_generic(
-            (lhs_source, transform_source_len(lhs.storage_body())?),
-            (rhs_source, transform_source_len(rhs.storage_body())?),
+            (lhs_source, transform_source_len(lhs.storage_body())),
+            (rhs_source, transform_source_len(rhs.storage_body())),
             contract_request(spec, &output_axes, planar),
         )?;
         staged.require_destination(destination.logical_space().space())?;
@@ -931,8 +931,8 @@ where
 {
     let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
     let mut staged = symtn_tensors::StagedContract::checked_generic(
-        (lhs_source, transform_source_len(lhs.storage_body())?),
-        (rhs_source, transform_source_len(rhs.storage_body())?),
+        (lhs_source, transform_source_len(lhs.storage_body())),
+        (rhs_source, transform_source_len(rhs.storage_body())),
         request,
     )?;
     let resolution = match staged.try_core()? {

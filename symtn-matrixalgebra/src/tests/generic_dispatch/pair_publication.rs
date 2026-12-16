@@ -17,7 +17,7 @@ fn one_sector_generic_factorization_input(
     );
     let space =
         BoundDynamicFusionMapSpace::from_final_homspace_generic(provider, homspace).unwrap();
-    let data = (0..space.space().required_len().unwrap())
+    let data = (0..space.space().required_len())
         .map(|index| 1.0 + index as f64 / 8.0)
         .collect();
     (space, data)

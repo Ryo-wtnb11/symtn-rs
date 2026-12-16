@@ -211,7 +211,7 @@ where
         Some(&expected_rule)
     );
     assert_eq!(layout_snapshot(actual.space()), expected_layout);
-    assert_eq!(actual.space().required_len().unwrap(), expected_len);
+    assert_eq!(actual.space().required_len(), expected_len);
 }
 
 #[test]
@@ -349,8 +349,8 @@ fn final_homspace_normalizes_zero_degeneracy_sectors() {
         layout_snapshot(omitted.space())
     );
     assert_eq!(
-        explicit.space().required_len().unwrap(),
-        omitted.space().required_len().unwrap()
+        explicit.space().required_len(),
+        omitted.space().required_len()
     );
 }
 
@@ -770,8 +770,8 @@ fn encoded_u1_and_su2_root_layouts_have_hand_extent() {
     )
     .unwrap();
 
-    assert_eq!(u1.required_len(), Ok(6));
-    assert_eq!(su2.required_len(), Ok(6));
+    assert_eq!(u1.required_len(), 6);
+    assert_eq!(su2.required_len(), 6);
 }
 
 #[test]

@@ -40,7 +40,7 @@ where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>
         + symtn_tensors::TreeTransformRuleCacheKey<Key = RuleIdentity>,
 {
-    let src_len = source.space().required_len().unwrap();
+    let src_len = source.space().required_len();
     context
         .stage_tree_transform_multiplicity_free_in(
             engine,
@@ -661,7 +661,7 @@ fn unique_cache_three_misses_reuse_the_context_tree_pair_scratch() {
             parent.clone(),
         )
         .unwrap();
-    let parent_len = parent.space().required_len().unwrap();
+    let parent_len = parent.space().required_len();
     let operation = TreeTransformOperation::permute([5, 4, 3], [2, 1, 0]);
     let mut miss = |context: &mut TreeTransformExecutionContext<f64, RuleIdentity>, lazy: bool| {
         symtn_core::clear_structure_caches();

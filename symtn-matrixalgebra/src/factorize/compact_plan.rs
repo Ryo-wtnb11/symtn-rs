@@ -98,19 +98,19 @@ impl CompactFactorPlan {
     }
 
     /// The length of the left factor buffer: the left layout's, or a part's.
-    pub fn left_len(&self) -> Result<usize, OperationError> {
+    pub fn left_len(&self) -> usize {
         match &self.part {
-            Some(part) => Ok(part.left_len),
-            None => Ok(self.left_layout.required_len()?),
+            Some(part) => part.left_len,
+            None => self.left_layout.required_len(),
         }
     }
 
     /// The length of the right factor buffer: the right layout's, or a
     /// part's.
-    pub fn right_len(&self) -> Result<usize, OperationError> {
+    pub fn right_len(&self) -> usize {
         match &self.part {
-            Some(part) => Ok(part.right_len),
-            None => Ok(self.right_layout.required_len()?),
+            Some(part) => part.right_len,
+            None => self.right_layout.required_len(),
         }
     }
 
@@ -145,8 +145,8 @@ impl CompactFactorPlan {
         };
         let mut part = PlanPart {
             global: Vec::new(),
-            left_len: left.len(self.left_layout.required_len()?),
-            right_len: right.len(self.right_layout.required_len()?),
+            left_len: left.len(self.left_layout.required_len()),
+            right_len: right.len(self.right_layout.required_len()),
         };
         let (mut sources, mut lefts, mut rights, mut routes) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -466,7 +466,7 @@ where
     D: FactorScalar,
 {
     let space = authority.space();
-    let len = space.required_len()?;
+    let len = space.required_len();
     let mut data = Vec::with_capacity(len);
     let mut placed = Vec::new();
     for (region, block) in regions.iter().zip(blocks) {

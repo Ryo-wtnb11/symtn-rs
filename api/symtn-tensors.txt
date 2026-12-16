@@ -179,7 +179,7 @@ pub fn symtn_tensors::DynamicFusionMapSpace::homspace(&self) -> &symtn_core::fus
 pub fn symtn_tensors::DynamicFusionMapSpace::nin(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::nout(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::rank(&self) -> usize
-pub fn symtn_tensors::DynamicFusionMapSpace::required_len(&self) -> core::result::Result<usize, symtn_core::error::CoreError>
+pub fn symtn_tensors::DynamicFusionMapSpace::required_len(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::structure(&self) -> &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>
 impl core::clone::Clone for symtn_tensors::DynamicFusionMapSpace
 pub fn symtn_tensors::DynamicFusionMapSpace::clone(&self) -> symtn_tensors::DynamicFusionMapSpace
@@ -409,7 +409,7 @@ impl<'a> core::marker::StructuralPartialEq for symtn_tensors::TreeTransformOpera
 pub struct symtn_tensors::ValidatedDynamicFusionLayout(_)
 impl symtn_tensors::ValidatedDynamicFusionLayout
 pub fn symtn_tensors::ValidatedDynamicFusionLayout::charged_retained_bytes(&self) -> usize
-pub fn symtn_tensors::ValidatedDynamicFusionLayout::required_len(&self) -> core::result::Result<usize, symtn_core::error::CoreError>
+pub fn symtn_tensors::ValidatedDynamicFusionLayout::required_len(&self) -> usize
 impl core::clone::Clone for symtn_tensors::ValidatedDynamicFusionLayout
 pub fn symtn_tensors::ValidatedDynamicFusionLayout::clone(&self) -> symtn_tensors::ValidatedDynamicFusionLayout
 impl core::cmp::Eq for symtn_tensors::ValidatedDynamicFusionLayout

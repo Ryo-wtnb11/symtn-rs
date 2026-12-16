@@ -641,7 +641,7 @@ fn owned_checked_trace_publishes_after_success_only() {
         .fusion_tree_group_slice()
         .len();
     let [twist, ..] = keys(&fixture);
-    let data = vec![1.0_f64; fixture.src.space().required_len().unwrap()];
+    let data = vec![1.0_f64; fixture.src.space().required_len()];
     let run = || {
         crate::tensortrace_fusion_dyn_owned_generic_checked(
             strided_kernel::Exec::serial(),
@@ -683,7 +683,7 @@ fn owned_checked_trace_preflights_once() {
         .unwrap_or_else(|error| error.into_inner());
     let fixture = fixture();
     let provider = &*fixture.provider;
-    let data = vec![1.0_f64; fixture.src.space().required_len().unwrap()];
+    let data = vec![1.0_f64; fixture.src.space().required_len()];
     // Not `reset`: a renewed identity would reject the bound source.
     provider.calls.take();
     crate::tensortrace_fusion_dyn_preflight_generic_checked(&fixture.src, axes(), 1).unwrap();

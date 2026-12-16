@@ -77,10 +77,10 @@ fn bosonic_tensorcompose_matches_ordinary_contract() {
         Arc::clone(&provider),
     )
     .unwrap();
-    let lhs = vec![1.0; source.required_len().unwrap()];
-    let rhs = vec![2.0; source.required_len().unwrap()];
+    let lhs = vec![1.0; source.required_len()];
+    let rhs = vec![2.0; source.required_len()];
     let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
-    let mut ordinary = vec![0.0; dst.required_len().unwrap()];
+    let mut ordinary = vec![0.0; dst.required_len()];
     context
         .tensorcontract_prelowered_into(
             engine,
@@ -97,7 +97,7 @@ fn bosonic_tensorcompose_matches_ordinary_contract() {
         .unwrap();
     assert!(context.last_resolution_is_core());
 
-    let mut composed = vec![0.0; dst.required_len().unwrap()];
+    let mut composed = vec![0.0; dst.required_len()];
     context
         .tensorcompose_planned_into(
             engine,
@@ -138,7 +138,7 @@ fn bosonic_tensorcompose_with_an_adjoint_operand_matches_the_materialized_adjoin
         Arc::clone(&provider),
     )
     .unwrap();
-    let lhs: Vec<f64> = (0..source.required_len().unwrap())
+    let lhs: Vec<f64> = (0..source.required_len())
         .map(|index| index as f64 + 1.0)
         .collect();
     let rhs: Vec<f64> = lhs.iter().map(|value| value * 0.5 + 3.0).collect();
@@ -156,7 +156,7 @@ fn bosonic_tensorcompose_with_an_adjoint_operand_matches_the_materialized_adjoin
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(dst.clone(), provider).unwrap();
     let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
 
-    let mut reference = vec![0.0; dst.required_len().unwrap()];
+    let mut reference = vec![0.0; dst.required_len()];
     context
         .tensorcompose_planned_into(
             engine,
@@ -172,7 +172,7 @@ fn bosonic_tensorcompose_with_an_adjoint_operand_matches_the_materialized_adjoin
         )
         .unwrap();
 
-    let mut lazy = vec![0.0; dst.required_len().unwrap()];
+    let mut lazy = vec![0.0; dst.required_len()];
     context
         .tensorcompose_planned_into(
             engine,
@@ -206,12 +206,12 @@ fn tensorcompose_fusion_preflights_all_extents_before_mutating_destination() {
         Arc::clone(&provider),
     )
     .unwrap();
-    let lhs = vec![1.0; source.required_len().unwrap()];
-    let rhs = vec![2.0; source.required_len().unwrap()];
+    let lhs = vec![1.0; source.required_len()];
+    let rhs = vec![2.0; source.required_len()];
     let operand = crate::FusionOperand::direct(&source);
     let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
 
-    let mut valid = vec![0.0; dst.required_len().unwrap()];
+    let mut valid = vec![0.0; dst.required_len()];
     context
         .tensorcompose_planned_into(
             engine,
@@ -224,7 +224,7 @@ fn tensorcompose_fusion_preflights_all_extents_before_mutating_destination() {
         )
         .unwrap();
 
-    let mut destination = vec![7.0; dst.required_len().unwrap()];
+    let mut destination = vec![7.0; dst.required_len()];
     let before = destination.clone();
     let error = context
         .tensorcompose_planned_into(
@@ -240,7 +240,7 @@ fn tensorcompose_fusion_preflights_all_extents_before_mutating_destination() {
     assert!(matches!(error, OperationError::ElementCountMismatch { .. }));
     assert_eq!(destination, before);
 
-    let mut short_destination = vec![9.0; dst.required_len().unwrap() - 1];
+    let mut short_destination = vec![9.0; dst.required_len() - 1];
     let before = short_destination.clone();
     let error = context
         .tensorcompose_planned_into(
@@ -297,7 +297,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
     )
     .unwrap();
     let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
-    let mut contracted = vec![0.0; dst.required_len().unwrap()];
+    let mut contracted = vec![0.0; dst.required_len()];
     context
         .tensorcontract_prelowered_into(
             engine,
@@ -316,7 +316,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
 
     let mut compose =
         |context: &mut crate::TensorContractFusionExecutionContext<f64, RuleIdentity>| {
-            let mut output = vec![0.0; dst.required_len().unwrap()];
+            let mut output = vec![0.0; dst.required_len()];
             context
                 .tensorcompose_planned_into(
                     engine,
@@ -406,7 +406,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
 
     let lhs_values = vec![2.0];
     let rhs_values = vec![3.0];
-    let mut direct_composed = vec![0.0; dst.required_len().unwrap()];
+    let mut direct_composed = vec![0.0; dst.required_len()];
     compose_direct_on_storage(
         &mut VecGemm::default(),
         &dst_bound,
@@ -419,7 +419,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
     .unwrap();
     assert_eq!(direct_composed, [6.0]);
 
-    let mut direct_contracted = vec![0.0; dst.required_len().unwrap()];
+    let mut direct_contracted = vec![0.0; dst.required_len()];
     let mut contract_gemm = VecGemm::default();
     crate::contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage(
         &mut contract_gemm,
@@ -465,7 +465,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
     let mixed_dst_bound =
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(mixed_dst, Arc::clone(&provider))
             .unwrap();
-    let mut mixed_output = vec![0.0; mixed_dst_bound.space().required_len().unwrap()];
+    let mut mixed_output = vec![0.0; mixed_dst_bound.space().required_len()];
     let mixed_lhs_values = vec![2.0, 5.0];
     let mixed_rhs_values = vec![3.0, 7.0];
     let mut mixed_gemm = VecGemm::default();
@@ -531,7 +531,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
         }
     }
 
-    let mut failed = vec![0.0; dst.required_len().unwrap()];
+    let mut failed = vec![0.0; dst.required_len()];
     assert!(
         crate::contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage(
             &mut FailingGemm,

@@ -480,8 +480,8 @@ fn checked_compose_plans_the_core_route_without_provider_events_after_staging() 
 
     let (left, lhs, right, rhs) = bound_pair(1, 1);
     symtn_core::clear_structure_caches();
-    let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-    let rhs_data = vec![2.0; rhs.space().required_len().unwrap()];
+    let lhs_data = vec![1.0; lhs.space().required_len()];
+    let rhs_data = vec![2.0; rhs.space().required_len()];
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     // A failing destination query surfaces exactly and publishes nothing.
     left.fail.set(Some(Query::Channel));
@@ -523,7 +523,7 @@ fn checked_compose_plans_the_core_route_without_provider_events_after_staging() 
         assert!(context.last_resolution_is_core(), "{call}");
         assert!(Arc::ptr_eq(output.provider_arc(), &left), "{call}");
         assert_eq!(right.algebra_calls(), 0, "{call}");
-        assert_eq!(data.len(), output.space().required_len().unwrap());
+        assert_eq!(data.len(), output.space().required_len());
         assert_eq!(*left.events.borrow(), events, "{call}");
         assert_eq!(*right.events.borrow(), [Identity, Style], "{call}");
     }
@@ -572,8 +572,8 @@ fn checked_contraction_plans_the_core_route_without_provider_events_after_stagin
     }
     let (left, lhs, right, rhs) = bound_pair(1, 1);
     symtn_core::clear_structure_caches();
-    let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.5, -1.0);
-    let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.25, 2.0);
+    let lhs_data = ramp(lhs.space().required_len(), 0.5, -1.0);
+    let rhs_data = ramp(rhs.space().required_len(), -0.25, 2.0);
     let axes = || TensorContractSpec::with_default_output_order(&[1], &[0]);
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     left.fail.set(Some(Query::Channel));
@@ -621,7 +621,7 @@ fn checked_contraction_plans_the_core_route_without_provider_events_after_stagin
         assert!(Arc::ptr_eq(output.provider_arc(), &left), "{call}");
         assert!(!Arc::ptr_eq(output.provider_arc(), &right), "{call}");
         assert_eq!(right.algebra_calls(), 0, "{call}");
-        assert_eq!(data.len(), output.space().required_len().unwrap());
+        assert_eq!(data.len(), output.space().required_len());
         assert_eq!(*left.events.borrow(), events, "{call}");
         assert_eq!(*right.events.borrow(), [Identity, Style], "{call}");
         // The destination and nothing else is committed.
@@ -638,8 +638,8 @@ fn checked_contraction_plans_the_core_route_without_provider_events_after_stagin
 fn checked_contraction_rejects_local_errors_before_provider_queries() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (left, lhs, right, rhs) = bound_pair(1, 1);
-    let lhs_data = vec![0.0; lhs.space().required_len().unwrap()];
-    let rhs_data = vec![0.0; rhs.space().required_len().unwrap()];
+    let lhs_data = vec![0.0; lhs.space().required_len()];
+    let rhs_data = vec![0.0; rhs.space().required_len()];
     let short = vec![0.0; rhs_data.len() - 1];
     let direct = direct_side(&lhs, &lhs_data);
     let default = || TensorContractSpec::with_default_output_order(&[1], &[0]);
@@ -688,8 +688,8 @@ fn checked_contraction_executes_one_transforming_candidate() {
     }
     let (left, lhs, right, rhs) = bound_pair(2, 2);
     symtn_core::clear_structure_caches();
-    let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-    let rhs_data = vec![2.0; rhs.space().required_len().unwrap()];
+    let lhs_data = vec![1.0; lhs.space().required_len()];
+    let rhs_data = vec![2.0; rhs.space().required_len()];
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     crate::probe::take_completed_transformer_activity();
     let (output, data) = context
@@ -711,7 +711,7 @@ fn checked_contraction_executes_one_transforming_candidate() {
     assert!(left.count(Query::R) > 0);
     let transformers = crate::probe::take_completed_transformer_activity();
     assert_eq!((transformers.builds, transformers.publications), (1, 1));
-    assert_eq!(data.len(), output.space().required_len().unwrap());
+    assert_eq!(data.len(), output.space().required_len());
 }
 
 /// The Core, CopyC and `DynamicTree` (one and three transforms) checked
@@ -781,8 +781,8 @@ fn owned_contraction_output_takes_the_fresh_writer_its_route_and_layout_admit() 
     for degeneracy in [1, 2] {
         for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
             let (_left, lhs, _right, rhs) = bound_pair_with_degeneracy(n, n, degeneracy);
-            let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-            let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+            let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+            let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
             let core_writes_destination = match route {
                 Route::Core => true,
                 Route::CopyC => false,
@@ -824,8 +824,8 @@ fn checked_contraction_preserves_late_provider_and_shape_errors_on_every_route()
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
         let (left, lhs, right, rhs) = bound_pair(n, n);
-        let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-        let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+        let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+        let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
         let axes = || fixture_axes(lhs_axes, rhs_axes, output);
         let mut failed = 0;
         for query in [Query::Dual, Query::Channel, Query::N, Query::F, Query::R] {
@@ -891,8 +891,8 @@ fn checked_contraction_backend_failure_publishes_nothing_and_keeps_retained_scra
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
         let (_left, lhs, _right, rhs) = bound_pair(n, n);
-        let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-        let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+        let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+        let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
         let axes = || fixture_axes(lhs_axes, rhs_axes, output);
 
         // Cold failure: nothing resident afterwards.
@@ -988,8 +988,8 @@ fn checked_contraction_success_commits_once() {
     symtn_core::clear_structure_caches();
     let (output, _) = contract(
         engine,
-        (&lhs, &vec![1.0; lhs.space().required_len().unwrap()]),
-        (&rhs, &vec![2.0; rhs.space().required_len().unwrap()]),
+        (&lhs, &vec![1.0; lhs.space().required_len()]),
+        (&rhs, &vec![2.0; rhs.space().required_len()]),
         TensorContractSpec::with_default_output_order(&[1], &[0]),
         1,
     )
@@ -1018,8 +1018,8 @@ fn checked_contraction_publishes_composed_coefficients_only_after_its_commit() {
     }
     let (left, lhs, right, rhs) = bound_pair(2, 2);
     symtn_core::clear_structure_caches();
-    let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-    let rhs_data = vec![2.0; rhs.space().required_len().unwrap()];
+    let lhs_data = vec![1.0; lhs.space().required_len()];
+    let rhs_data = vec![2.0; rhs.space().required_len()];
     let axes = || fixture_axes(&[3, 1], &[0, 3], Some(&[2, 0, 3, 1]));
     let mut run = |fail_at| {
         let mut context = failing_context(fail_at);
@@ -1112,8 +1112,8 @@ fn intermediates_sharing_a_homspace_converge_on_one_id_within_the_call() {
     }
     let (_left, lhs, _right, rhs) = bound_pair(2, 2);
     symtn_core::clear_structure_caches();
-    let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.75, -1.5);
-    let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 2.0);
+    let lhs_data = ramp(lhs.space().required_len(), 0.75, -1.5);
+    let rhs_data = ramp(rhs.space().required_len(), -0.5, 2.0);
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     let mut run = || {
         let result = context
@@ -1168,8 +1168,8 @@ fn checked_contraction_requires_symmetric_braiding_and_compose_does_not() {
         let (left, lhs, right, rhs) = bound_pair(1, 1);
         left.braiding.set(braiding);
         right.braiding.set(braiding);
-        let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-        let rhs_data = vec![2.0; rhs.space().required_len().unwrap()];
+        let lhs_data = vec![1.0; lhs.space().required_len()];
+        let rhs_data = vec![2.0; rhs.space().required_len()];
         let error = contract(
             engine,
             (&lhs, &lhs_data),
@@ -1353,8 +1353,8 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
         let (_left, lhs, _right, rhs) = bound_pair(n, n);
-        let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-        let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+        let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+        let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
         let (lhs_logical, lhs_owned, lhs_owned_data) =
             lazy_and_owned_adjoint(engine, &lhs, &lhs_data);
         let (rhs_logical, rhs_owned, rhs_owned_data) =
@@ -1424,8 +1424,8 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
     }
 
     let (_left, lhs, _right, rhs) = bound_pair(1, 1);
-    let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-    let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+    let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+    let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
     let (lhs_logical, lhs_owned, lhs_owned_data) = lazy_and_owned_adjoint(engine, &lhs, &lhs_data);
     let lazy: Side<'_> = (FusionSource::Adjoint(&lhs_logical), &lhs_data);
     let owned = direct_side(&lhs_owned, &lhs_owned_data);
@@ -1474,8 +1474,8 @@ fn checked_adjoint_operand_failure_publishes_nothing_and_a_warm_repeat_builds_no
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
         let (_left, lhs, _right, rhs) = bound_pair(n, n);
-        let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-        let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+        let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+        let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
         symtn_core::clear_structure_caches();
         let logical =
             crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(lhs.clone()).unwrap();
@@ -1566,10 +1566,10 @@ fn a_warm_checked_generic_contraction_converts_at_most_one_pack_per_stage() {
     // slot). A warm call then binds the completed transformers of the
     // first call, whose packs are already converted, so it converts none.
     let (_left, lhs, _right, rhs) = bound_pair(2, 2);
-    let lhs_data = (0..lhs.space().required_len().unwrap())
+    let lhs_data = (0..lhs.space().required_len())
         .map(|index| index as f64 - 1.5)
         .collect::<Vec<_>>();
-    let rhs_data = (0..rhs.space().required_len().unwrap())
+    let rhs_data = (0..rhs.space().required_len())
         .map(|index| 2.0 - index as f64)
         .collect::<Vec<_>>();
     let mut context =
@@ -1646,8 +1646,8 @@ fn assert_inactive_sector_zero_and_active_product<D>(
     // sector-0 block, which no GEMM writes.
     let lhs = bound_space(homspace_with(&[(0, 1), (1, 2)], &[(1, 3)]));
     let rhs = bound_space(homspace_with(&[(1, 3)], &[(0, 1), (1, 2)]));
-    let lhs_data = vec![one; lhs.space().required_len().unwrap()];
-    let rhs_data = vec![two; rhs.space().required_len().unwrap()];
+    let lhs_data = vec![one; lhs.space().required_len()];
+    let rhs_data = vec![two; rhs.space().required_len()];
     let mut context = TensorContractFusionExecutionContext::<D, RuleIdentity>::default();
     let (output, data) = context
         .tensorcontract_checked_generic_in(
@@ -1714,10 +1714,10 @@ fn a_reset_straddling_the_publication_leaves_nothing_resident() {
     // publication refuses every staged publication (the call's epoch is
     // older), the result is unchanged, and the next call rebuilds.
     let (_left, lhs, _right, rhs) = bound_pair(2, 2);
-    let lhs_data = (0..lhs.space().required_len().unwrap())
+    let lhs_data = (0..lhs.space().required_len())
         .map(|index| index as f64 - 1.5)
         .collect::<Vec<_>>();
-    let rhs_data = (0..rhs.space().required_len().unwrap())
+    let rhs_data = (0..rhs.space().required_len())
         .map(|index| 2.0 - index as f64)
         .collect::<Vec<_>>();
     let mut context =
@@ -1802,7 +1802,7 @@ fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
             let what = format!("{name} adjoint={adjoint}");
             symtn_core::clear_structure_caches();
             let (provider, parent, _, _) = bound_pair(2, 2);
-            let data = ramp(parent.space().required_len().unwrap(), 0.5, -1.0);
+            let data = ramp(parent.space().required_len(), 0.5, -1.0);
             let lazy = adjoint.then(|| {
                 crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(parent.clone()).unwrap()
             });
@@ -1859,7 +1859,7 @@ fn a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build() {
                 symtn_core::clear_structure_caches();
             }
             provider.braiding.set(braiding);
-            let data = ramp(space.space().required_len().unwrap(), 0.5, -1.0);
+            let data = ramp(space.space().required_len(), 0.5, -1.0);
             transform(engine, FusionSource::Direct(&space), &data, &braid).unwrap();
             provider.reset();
             let result = transform(engine, FusionSource::Direct(&space), &data, &permute)
@@ -1979,8 +1979,8 @@ fn a_warm_checked_contraction_derives_no_staged_operand() {
             let what = format!("{name} adjoint={adjoint}");
             symtn_core::clear_structure_caches();
             let (left, lhs, right, rhs) = bound_pair(*n, *n);
-            let lhs_data = ramp(lhs.space().required_len().unwrap(), 0.25, -1.0);
-            let rhs_data = ramp(rhs.space().required_len().unwrap(), -0.5, 1.5);
+            let lhs_data = ramp(lhs.space().required_len(), 0.25, -1.0);
+            let rhs_data = ramp(rhs.space().required_len(), -0.5, 1.5);
             let logical = adjoint.then(|| {
                 crate::LazyAdjointSpace::new::<CheckedGenericAdmissionMode>(lhs.clone()).unwrap()
             });

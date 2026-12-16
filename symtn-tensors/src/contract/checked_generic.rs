@@ -286,7 +286,7 @@ where
     }
     for (len, source) in [(lhs_len, lhs_source), (rhs_len, rhs_source)] {
         let storage = source.storage().space();
-        let expected = storage.required_len()?;
+        let expected = storage.required_len();
         if len != expected {
             return Err(OperationError::ElementCountMismatch {
                 expected,

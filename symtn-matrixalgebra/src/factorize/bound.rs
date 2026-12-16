@@ -64,7 +64,7 @@ impl<D> TestTensor<D> {
         D: Clone,
         F: FnMut(&BlockKey, &[usize]) -> D,
     {
-        let len = space.required_len()?;
+        let len = space.required_len();
         let mut tensor = Self::from_dyn(vec![background; len], space)?;
         tensor.fill_block_elements(fill)?;
         Ok(tensor)
@@ -253,10 +253,7 @@ impl<R, D> BoundDynFactor<R, D> {
                 actual: space.space().rank(),
             });
         }
-        let expected = space
-            .space()
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?;
+        let expected = space.space().required_len();
         if data.len() != expected {
             return Err(OperationError::from_core_preserving_context(
                 CoreError::DimensionMismatch {

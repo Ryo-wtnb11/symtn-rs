@@ -1283,7 +1283,7 @@ fn racah_generated_sun_adjoint_checked_bound_round_trips() {
         .unwrap();
         assert!(Arc::ptr_eq(source.clone().provider_arc(), &provider));
         let source_snapshot = snapshot(provider.as_ref(), &source);
-        let source_data = (0..source.space().required_len().unwrap())
+        let source_data = (0..source.space().required_len())
             .map(|index| index as f64 + 1.0)
             .collect::<Vec<_>>();
 
@@ -1304,7 +1304,7 @@ fn racah_generated_sun_adjoint_checked_bound_round_trips() {
                     )
                     .unwrap();
             assert!(Arc::ptr_eq(moved.provider_arc(), &provider));
-            assert_eq!(moved_data.len(), moved.space().required_len().unwrap());
+            assert_eq!(moved_data.len(), moved.space().required_len());
             let (round_trip, round_trip_data) =
                 crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
                     .tree_transform_owned_checked_generic_in(
@@ -1356,7 +1356,7 @@ fn warm_checked_generic_transform_of_an_evicted_source_makes_no_admission_query(
         homspace,
     )
     .unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let operation = TreeTransformOperation::permute([0, 2, 3], [1, 4]);
     let mut transform = || {
         crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
@@ -1431,7 +1431,7 @@ fn retained_su3_vertex_move_replay_queries_no_symbols() {
         .compile_structures(prepared.structure(), source.space().structure())
         .unwrap();
     let destination = Arc::new(prepared.structure().clone());
-    let input = (1..=source.space().required_len().unwrap())
+    let input = (1..=source.space().required_len())
         .map(|i| i as f64)
         .collect::<Vec<_>>();
     let mut output = vec![0.0; prepared.required_len()];

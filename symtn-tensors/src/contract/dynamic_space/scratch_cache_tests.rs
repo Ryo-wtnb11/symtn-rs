@@ -447,7 +447,7 @@ fn validated_layout_does_not_retain_provider_allocation() {
     drop(provider);
 
     assert!(weak.upgrade().is_none());
-    assert_eq!(validated.required_len().unwrap(), 2);
+    assert_eq!(validated.required_len(), 2);
 }
 
 #[test]
@@ -796,7 +796,7 @@ fn large_canonical_shapes_reuse_frozen_content_without_tensor_storage() {
     let hom = FusionTreeHomSpace::new(leg(), leg());
     let first = DynamicFusionMapSpace::from_final_homspace(&rule, hom.clone()).unwrap();
     let second = DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap();
-    assert_eq!(first.required_len().unwrap(), 4096 * 4096);
+    assert_eq!(first.required_len(), 4096 * 4096);
     assert_eq!(first.structure(), second.structure());
 }
 

@@ -113,11 +113,7 @@ where
     DynamicFusionMapSpace::from_final_homspace_with_primer(rule, adjoint_hom, primer)
 }
 
-fn validate_adjoint_data_extent(
-    expected: Result<usize, CoreError>,
-    actual: usize,
-) -> Result<(), OperationError> {
-    let expected = expected.map_err(OperationError::from_core_preserving_context)?;
+fn validate_adjoint_data_extent(expected: usize, actual: usize) -> Result<(), OperationError> {
     if actual != expected {
         return Err(OperationError::ElementCountMismatch { expected, actual });
     }
@@ -346,7 +342,7 @@ where
     P: symtn_core::RegionSubset,
     A: symtn_core::RegionSubset,
 {
-    validate_adjoint_data_extent(space.required_len().map(|len| parent.len(len)), data.len())?;
+    validate_adjoint_data_extent(parent.len(space.required_len()), data.len())?;
     let map = AdjointBlockMap::new(space, adjoint_space);
     overwrite_owned_blocks(adjoint_space.structure(), adjoint, |block, writer| {
         let Some(source) = map.source(block)? else {

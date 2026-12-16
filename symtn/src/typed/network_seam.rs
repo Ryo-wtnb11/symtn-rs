@@ -218,11 +218,7 @@ where
                 ))
             },
         )?;
-        let len = space
-            .space()
-            .required_len()
-            .map_err(Error::from)
-            .map_err(FacadeError::<R>::from)?;
+        let len = space.space().required_len();
         Ok(Self {
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(space, vec![D::from_real(0.0); len])),

@@ -483,7 +483,7 @@ where
     }
 
     // Multiple recoupling paths deliberately accumulate below.
-    let mut data = vec![D::from_real(0.0); destination.space().required_len()?];
+    let mut data = vec![D::from_real(0.0); destination.space().required_len()];
     let lhs_nout = lhs.space().space().nout();
     let rhs_nout = rhs.space().space().nout();
     for contribution in contributions {

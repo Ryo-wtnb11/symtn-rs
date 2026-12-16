@@ -37,7 +37,7 @@ fn checked_generic_null_admits_only_after_all_dense_work_and_keeps_exact_authori
     // admission, whose late error publishes no factor.
     for left in [true, false] {
         let source = null_side_generic_input(left);
-        let data = vec![0.0; source.space().required_len().unwrap()];
+        let data = vec![0.0; source.space().required_len()];
         let complete_provider = Arc::new(LateGenericSpy {
             rule: FactorGenericRule,
             fail_at: usize::MAX,
@@ -94,7 +94,7 @@ fn checked_generic_null_dense_failure_never_reaches_output_admission() {
     // before the checked output builder or any scatter can run.
     for left in [true, false] {
         let source = null_side_generic_input(left);
-        let data = vec![0.0; source.space().required_len().unwrap()];
+        let data = vec![0.0; source.space().required_len()];
         let provider = Arc::new(LateGenericSpy {
             rule: FactorGenericRule,
             fail_at: usize::MAX,
@@ -161,7 +161,7 @@ fn checked_generic_disjoint_null_is_identity_without_dense_calls() {
         identity: RuleIdentity::new_unique::<LateGenericSpy>(),
     });
     let checked = bind_to_spy(&source, &provider);
-    let data = vec![0.0; checked.space().required_len().unwrap()];
+    let data = vec![0.0; checked.space().required_len()];
     let input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
     let left = left_null_dyn_checked_generic(
         engine,
@@ -200,7 +200,7 @@ fn null_spaces_are_orthonormal_and_annihilate_the_tensor() {
         FusionProductSpace::new([leg()]),
     );
     let tall_space = DynamicFusionMapSpace::from_final_homspace(&rule, tall_hom).unwrap();
-    let len = tall_space.required_len().unwrap();
+    let len = tall_space.required_len();
     let tall = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len).map(|i| ((i * 3 + 1) % 13) as f64 - 6.0).collect(),
         tall_space,
@@ -243,7 +243,7 @@ fn null_spaces_are_orthonormal_and_annihilate_the_tensor() {
         FusionProductSpace::new([leg(), leg()]),
     );
     let wide_space = DynamicFusionMapSpace::from_final_homspace(&rule, wide_hom).unwrap();
-    let len = wide_space.required_len().unwrap();
+    let len = wide_space.required_len();
     let wide = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len).map(|i| ((i * 5 + 2) % 11) as f64 - 5.0).collect(),
         wide_space,
@@ -576,7 +576,7 @@ where
         FusionProductSpace::new([leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(rule, homspace).unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len)
             .map(|index| ((index * 13 + 7) % 31) as f64 * 0.25 - 3.5)

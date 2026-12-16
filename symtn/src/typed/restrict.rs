@@ -230,11 +230,7 @@ where
     {
         self.require_selected_leg(axis, selection.subspace(), "embed_leg")?;
         let destination = self.root_with_replaced_leg(axis, selection.parent().leg())?;
-        let len = destination
-            .space()
-            .required_len()
-            .map_err(Error::from)
-            .map_err(FacadeError::<R>::from)?;
+        let len = destination.space().required_len();
         let mut data = symtn_tensors::zeroed_payload::<D>(len);
         let mut runs: Vec<symtn_tensors::SectorRunTable<'_>> = vec![None; self.rank()];
         runs[axis] = Some(selection.entries.as_slice());

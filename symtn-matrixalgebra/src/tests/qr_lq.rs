@@ -796,7 +796,7 @@ fn checked_lq_excess_calls<D: FactorScalar>(m: i32) -> [i64; 2] {
         homspace,
     )
     .unwrap();
-    let data = (0..mf.space().required_len().unwrap())
+    let data = (0..mf.space().required_len())
         .map(|index| D::from_real(((index * 7 + 3) as f64 * 0.37).sin()))
         .collect::<Vec<_>>();
     let mf_input = BoundDynamicTensorRef::try_new(&mf, &data).unwrap();
@@ -887,7 +887,7 @@ fn lazy_adjoint_compact_lq_is_the_gauged_parent_qr_adjointed() {
         homspace,
     )
     .unwrap();
-    let data = (0..mf.space().required_len().unwrap())
+    let data = (0..mf.space().required_len())
         .map(|index| {
             let x = (index * 7 + 3) as f64;
             Complex64::new((x * 0.37).sin(), (x * 0.53).cos())

@@ -33,7 +33,7 @@ pub(crate) struct TreeTransformTaskView<'a, C> {
 
 impl<C: Copy> TreeTransformStructure<C> {
     pub(crate) fn task_view(&self) -> Result<TreeTransformTaskView<'_, C>, OperationError> {
-        let (source_len, destination_len) = self.replay_storage_lens()?;
+        let (source_len, destination_len) = self.replay_storage_lens();
         Ok(TreeTransformTaskView {
             structure: self,
             source_len,

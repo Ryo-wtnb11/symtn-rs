@@ -1706,7 +1706,7 @@ where
         CopyCRoute {
             core: Arc::clone(core),
             swapped: core_swapped ^ swapped,
-            temporary_len: temporary.required_len().map_err(OperationError::from)?,
+            temporary_len: temporary.required_len(),
             temporary_nout: temporary.nout(),
             temporary: temporary_structure,
             transform,

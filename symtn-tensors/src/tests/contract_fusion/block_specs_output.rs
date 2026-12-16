@@ -169,9 +169,9 @@ fn tensorcontract_fusion_output_recoupling_uses_su2_coefficients() {
     let (source, recoupled) = (block_with_inner(0), block_with_inner(2));
     let offset = |block: usize| space.structure().block(block).unwrap().offset();
     let (source_at, recoupled_at) = (offset(source), offset(recoupled));
-    let mut lhs_data = vec![0.0; space.required_len().unwrap()];
+    let mut lhs_data = vec![0.0; space.required_len()];
     lhs_data[source_at] = 10.0;
-    let mut dst_data = vec![0.0; space.required_len().unwrap()];
+    let mut dst_data = vec![0.0; space.required_len()];
     dst_data[source_at] = 1.0;
     dst_data[recoupled_at] = 2.0;
     let lhs = TestTensor::<f64>::from_vec_with_fusion_space(lhs_data, space.clone()).unwrap();
@@ -429,12 +429,12 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
     let mut expected_dst =
         TestTensor::<f64>::from_vec_with_fusion_space(initial_dst, dst_space.clone()).unwrap();
     let mut lhs_core = TestTensor::<f64>::from_vec_with_fusion_space(
-        vec![0.0; lhs_core_space.required_len().unwrap()],
+        vec![0.0; lhs_core_space.required_len()],
         lhs_core_space.clone(),
     )
     .unwrap();
     let mut rhs_core = TestTensor::<f64>::from_vec_with_fusion_space(
-        vec![0.0; rhs_core_space.required_len().unwrap()],
+        vec![0.0; rhs_core_space.required_len()],
         rhs_core_space.clone(),
     )
     .unwrap();

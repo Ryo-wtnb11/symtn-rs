@@ -289,7 +289,7 @@ fn checked_runtime_failure_order_is_stable_and_publishes_nothing() {
         homspace,
     )
     .unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let operation = TreeTransformOperation::braid([1, 2, 0, 3], [], [0, 1, 2, 3], []);
 
     provider.r_calls.borrow_mut().clear();

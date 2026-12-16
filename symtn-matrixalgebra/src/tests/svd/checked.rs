@@ -190,7 +190,7 @@ fn checked_generic_full_svd_keeps_the_provider_and_emits_the_unmatched_coupled_s
     );
     let source =
         BoundDynamicFusionMapSpace::from_final_homspace_generic(Arc::new(rule), homspace).unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let checked_provider = Arc::new(LateGenericSpy {
         rule: FactorGenericRule,
         fail_at: usize::MAX,
@@ -306,7 +306,7 @@ fn checked_generic_full_svd_completes_unmatched_columns_and_disjoint_space() {
     );
     let source =
         BoundDynamicFusionMapSpace::from_final_homspace_generic(Arc::new(rule), homspace).unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let checked = BoundDynamicFusionMapSpace::bind_generic(
         source.space().clone(),
         Arc::new(LateGenericSpy {
@@ -344,7 +344,7 @@ fn checked_generic_full_svd_completes_unmatched_columns_and_disjoint_space() {
         }),
     )
     .unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
     let full = svd_full_dyn_checked_generic(engine, &mut dense, &input).unwrap();
     assert!(full.singular_values().is_empty());

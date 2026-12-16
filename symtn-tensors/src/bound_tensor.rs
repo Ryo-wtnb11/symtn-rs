@@ -33,7 +33,7 @@ impl<'a, R, D> BoundDynamicTensorRef<'a, R, D> {
                 },
             ));
         }
-        let expected = raw.required_len()?;
+        let expected = raw.required_len();
         if data.len() != expected {
             return Err(OperationError::from_core_preserving_context(
                 CoreError::DimensionMismatch {

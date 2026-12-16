@@ -786,8 +786,8 @@ where
         let placement = source.signature.placement;
         let d_signature = StructureSignature::of_space(&middle_space, placement, &source.runtime);
         let v_signature = StructureSignature::of_space(&left_space, placement, &source.runtime);
-        let d_len = middle_space.space().required_len()?;
-        let v_len = left_space.space().required_len()?;
+        let d_len = middle_space.space().required_len();
+        let v_len = left_space.space().required_len();
         Ok(Self {
             source_regions: Arc::clone(plan.source_regions()),
             routes,

@@ -72,7 +72,7 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         let body = tensor.storage_body();
         let elements = match body.data.as_ref() {
             TypedData::Dense(data) => data.len(),
-            TypedData::Diagonal(_) => body.space.space().required_len()?,
+            TypedData::Diagonal(_) => body.space.space().required_len(),
         };
         admit_device_bytes::<D>(&lease, elements)?;
         let cuda = &mut *lease;
@@ -298,7 +298,7 @@ where
         source: &Self,
         map: Option<&symtn_tensors::AdjointBlockMap<'_>>,
     ) -> Result<Self, Error> {
-        let required_len = t.logical_space().space().required_len()?;
+        let required_len = t.logical_space().space().required_len();
         let adjoint = map
             .map(|map| {
                 ensure_adjoint_blocks_disjoint(map)?;
@@ -469,8 +469,8 @@ where
             .map_err(|err| Error::from(symtn_tensors::OperationError::Dense(err)))
     };
     let space = map.adjoint_space();
-    let canonical_len = space.required_len()?;
-    if map.parent_space().required_len()? != canonical_len {
+    let canonical_len = space.required_len();
+    if map.parent_space().required_len() != canonical_len {
         return Err(internal_layout_error(
             "an adjoint layout has its parent's payload length",
         ));

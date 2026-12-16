@@ -51,10 +51,10 @@ where
         OutputAxisOrder::identity(),
     )
     .unwrap();
-    let len = lhs.space().required_len().unwrap();
+    let len = lhs.space().required_len();
     let lhs_data: Vec<f64> = (0..len).map(|i| i as f64 * 0.25 - 1.0).collect();
     let rhs_data: Vec<f64> = (0..len).map(|i| 2.0 - i as f64 * 0.5).collect();
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
     let mut call = || {
         context

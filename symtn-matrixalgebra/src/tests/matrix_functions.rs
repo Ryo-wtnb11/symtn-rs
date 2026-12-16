@@ -70,7 +70,7 @@ fn generic_exp_direct_reuses_the_exact_input_provider_and_layout() {
     );
     let space =
         BoundDynamicFusionMapSpace::from_final_homspace_generic(provider, homspace).unwrap();
-    let data = vec![0.0; space.space().required_len().unwrap()];
+    let data = vec![0.0; space.space().required_len()];
     let input = BoundDynamicTensorRef::try_new(&space, &data).unwrap();
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
     let output = exp_direct_into_dyn(engine, &mut dense, &input, space.clone()).unwrap();
@@ -150,7 +150,7 @@ fn pinv_satisfies_the_moore_penrose_identity() {
         FusionProductSpace::new([leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let canonical = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len).map(|i| ((i * 3 + 2) % 11) as f64 - 5.0).collect(),
         space,
@@ -2301,7 +2301,7 @@ fn exp_rejects_a_non_endomorphism() {
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
     let tensor = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| index as f64)
             .collect(),
         space,

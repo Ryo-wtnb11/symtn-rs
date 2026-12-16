@@ -605,7 +605,7 @@ fn z4_generic_geometry<D: FactorScalar>(
         homspace.clone(),
     )
     .unwrap();
-    let zeros = vec![D::zero(); space.space().required_len().unwrap()];
+    let zeros = vec![D::zero(); space.space().required_len()];
     let matrices = sector_matricizations(space.space().structure(), &zeros, 2).unwrap();
     (homspace, matrices)
 }
@@ -822,8 +822,8 @@ fn assert_factor_matches_space<R: CheckedGenericFusion, D: FactorScalar + fmt::D
         rows.into_iter().map(|(key, ..)| key).collect::<Vec<_>>(),
         keys.iter().cloned().map(BlockKey::from).collect::<Vec<_>>()
     );
-    let expected_len = expected.space().required_len().unwrap();
-    assert_eq!(factor.space().space().required_len().unwrap(), expected_len);
+    let expected_len = expected.space().required_len();
+    assert_eq!(factor.space().space().required_len(), expected_len);
     assert_eq!(factor.data().len(), expected_len);
     assert_eq!(
         factor.space().space().homspace(),

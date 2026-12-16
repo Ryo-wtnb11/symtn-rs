@@ -174,7 +174,7 @@ where
         + Send
         + Sync,
 {
-    if source_data.len() != source.storage_space().required_len()?
+    if source_data.len() != source.storage_space().required_len()
         || logical_runs.len() != destination.rank()
     {
         return Err(OperationError::StructureMismatch {
@@ -212,7 +212,7 @@ where
         + Send
         + Sync,
 {
-    let member_len = source.storage_space().required_len()?;
+    let member_len = source.storage_space().required_len();
     if Some(source_data.len()) != member_len.checked_mul(members)
         || logical_runs.len() != destination.rank()
     {
@@ -369,7 +369,7 @@ where
         + Sync,
 {
     if destination_data.len() != destination.required_len()
-        || source_data.len() != source.storage_space().required_len()?
+        || source_data.len() != source.storage_space().required_len()
         || destination.rank() != logical_source.rank()
         || runs.len() != destination.rank()
     {
@@ -514,7 +514,7 @@ fn check_pieces<D, S: RegionSubset>(
     pieces: &[(&[D], S)],
     tensor: &'static str,
 ) -> Result<(), OperationError> {
-    let required = operand.storage_space().required_len()?;
+    let required = operand.storage_space().required_len();
     if pieces
         .iter()
         .any(|(data, subset)| data.len() != subset.len(required))
@@ -777,16 +777,8 @@ where
     D: WideScalar,
     E: From<OperationError>,
 {
-    if lhs_data.len()
-        != lhs
-            .storage_space()
-            .required_len()
-            .map_err(OperationError::from)?
-        || rhs_data.len()
-            != rhs
-                .storage_space()
-                .required_len()
-                .map_err(OperationError::from)?
+    if lhs_data.len() != lhs.storage_space().required_len()
+        || rhs_data.len() != rhs.storage_space().required_len()
     {
         return Err(OperationError::StructureMismatch {
             tensor: "oriented inner storage",

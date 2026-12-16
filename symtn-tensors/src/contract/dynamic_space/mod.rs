@@ -965,8 +965,8 @@ impl DynamicFusionMapSpace {
     }
 
     /// Flat storage length this space requires.
-    pub fn required_len(&self) -> Result<usize, CoreError> {
-        Ok(self.subblock_structure.required_len())
+    pub fn required_len(&self) -> usize {
+        self.subblock_structure.required_len()
     }
 }
 

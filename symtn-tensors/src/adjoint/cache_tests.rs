@@ -137,7 +137,7 @@ fn u1_tensor() -> TestTensor<OutputObservedValue> {
     let leg = || FusionProductSpace::new([SectorLeg::new([(one, 2)], false)]);
     let homspace = FusionTreeHomSpace::new(leg(), leg());
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     TestTensor::from_vec_with_fusion_space(vec![OutputObservedValue(1.0); len], space).unwrap()
 }
 
@@ -236,7 +236,7 @@ fn assert_rank_one_final_layout<R>(
         FusionProductSpace::new([SectorLeg::new([(sector, domain_degeneracy)], domain_dual)]),
     );
     let source = canonical_dynamic_source(rule, homspace.clone());
-    let data = (0..source.required_len().unwrap())
+    let data = (0..source.required_len())
         .map(|index| Complex64::new(index as f64 + 1.0, index as f64 + 0.25))
         .collect::<Vec<_>>();
     let (stepwise_homspace, stepwise) =
@@ -303,7 +303,7 @@ fn final_homspace_is_the_adjoint_layout_authority_for_product_rule() {
     );
     let source = canonical_dynamic_source(&rule, homspace.clone());
     assert!(source.structure().block_count() > 1);
-    let data = (0..source.required_len().unwrap())
+    let data = (0..source.required_len())
         .map(|index| Complex64::new(index as f64 + 0.5, index as f64 + 0.125))
         .collect::<Vec<_>>();
     let (stepwise_homspace, stepwise) = build_adjoint_space_dyn_stepwise_oracle(
@@ -336,7 +336,7 @@ fn eager_adjoint_rejects_inexact_storage_before_target_work() {
         BoundDynamicFusionMapSpace::bind_multiplicity_free(triple_source(&rule), Arc::new(rule))
             .unwrap()
             .with_test_layout_primer(counting_primer);
-    let expected = source.space().required_len().unwrap();
+    let expected = source.space().required_len();
 
     for actual in [expected - 1, expected + 1] {
         LOWERED_PRIMER_CALLS.with(|calls| calls.set(0));
@@ -372,7 +372,7 @@ fn generic_eager_adjoint_enforces_the_same_extent_boundary() {
     // What: a genuinely outer-multiplicity dynamic space accepts exact
     // storage and rejects short/oversized storage before output zero-fill.
     let source = toy_generic_bound::<1>();
-    let expected = source.space().required_len().unwrap();
+    let expected = source.space().required_len();
     let (_, exact) =
         adjoint_bound_dyn_generic(&source, &vec![OutputObservedValue(1.0); expected]).unwrap();
     assert_eq!(exact.len(), expected);
@@ -469,7 +469,7 @@ fn lowered_adjoint_metadata_and_eager_data_match_encoded() {
     let encoded_lazy = adjoint_space_dyn(&rule, &source).unwrap();
     assert_eq!(lowered, encoded_lazy);
 
-    let data = (0..source.required_len().unwrap())
+    let data = (0..source.required_len())
         .map(|index| index as f64 + 0.25)
         .collect::<Vec<_>>();
     symtn_core::clear_structure_caches();

@@ -476,8 +476,8 @@ fn checked_generic_staged_root_commit_matches_root_constructor() {
     assert_eq!(root.space().structure().block_count(), 5);
     assert_eq!(rows(root.space()), rows(committed.space()));
     assert_eq!(
-        root.space().required_len().unwrap(),
-        committed.space().required_len().unwrap()
+        root.space().required_len(),
+        committed.space().required_len()
     );
     assert_eq!(root.space().homspace(), committed.space().homspace());
     assert_eq!(root.space().nout(), committed.space().nout());
@@ -651,7 +651,7 @@ fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration()
     assert_eq!(provider.calls.get(), 0);
     assert!(Arc::ptr_eq(committed.provider_arc(), &provider));
     assert_eq!(committed.space().structure().as_ref(), &preview);
-    assert_eq!(committed.space().required_len().unwrap(), required_len);
+    assert_eq!(committed.space().required_len(), required_len);
     assert_eq!(committed.space().homspace(), &final_hom());
     assert!(matches!(
         committed.space().admission(),
@@ -1011,7 +1011,7 @@ fn direct_bound_builders_keep_coherent_split_and_rank() {
     assert_eq!(generic.space().nin(), 1);
     assert_eq!(multiplicity_free.space().structure().rank(), 2);
     assert_eq!(generic.space().structure().rank(), 3);
-    assert_eq!(generic.space().required_len().unwrap(), 48);
+    assert_eq!(generic.space().required_len(), 48);
     let layout = (0..generic.space().structure().block_count())
         .map(|index| {
             let block = generic.space().structure().block(index).unwrap();
