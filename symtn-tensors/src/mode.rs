@@ -1204,8 +1204,9 @@ where
                 |logical_index| {
                     let BlockKey::FusionTree(logical_key) = logical.block(logical_index)?.key()
                     else {
-                        return Err(OperationError::StructureMismatch {
-                            tensor: "checked logical source",
+                        return Err(OperationError::ExpectedFusionTreeBlock {
+                            tensor: "logical src",
+                            index: logical_index,
                         });
                     };
                     operand.storage_block_index(logical_key)
