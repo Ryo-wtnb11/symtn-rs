@@ -1194,10 +1194,11 @@ fn multiplicity_free_real_symbol_trace_pairs_into_is_alpha_eager_plus_beta_desti
     );
 }
 
+/// Checked generic `trace_pairs_into` writes `alpha * eager + beta * destination`
+/// and matches the multiplicity-free result.
 #[cfg(feature = "cgc-gen")]
 #[test]
-fn checked_generic_trace_pairs_into_is_alpha_eager_plus_beta_destination_and_matches_multiplicity_free(
-) {
+fn checked_trace_pairs_into_alpha_beta() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     let runtime = host_runtime();

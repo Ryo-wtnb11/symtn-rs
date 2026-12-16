@@ -2579,7 +2579,7 @@ fn warm_general_cuda_networks_transfer_only_the_returned_output() {
 /// plan-cache miss path) leaves plan cache, pools, transfer counters,
 /// cuTENSOR plans, scratch and executor state unchanged. The topology-hit and
 /// alias-hit paths of this and the non-symmetric class are the symtn-network
-/// unit test `device_metadata_rejections_leave_the_plan_cache_and_device_untouched_on_every_path`;
+/// unit test `device_metadata_rejections_leave_state_untouched`;
 /// the compact class, which is not constructible as a device operand
 /// of this impl, is the device-free `device_operand_admission` test.
 #[test]

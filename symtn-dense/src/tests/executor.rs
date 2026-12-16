@@ -1973,8 +1973,9 @@ fn identity_beta_zero_overwrites_sentinel_on_both_paths() {
         }
     }
 }
+/// The grouped validator rejects overlapping identity destinations before any write.
 #[test]
-fn identity_overlapping_destinations_are_rejected_by_the_grouped_validator_without_writes() {
+fn overlapping_identity_destinations_rejected() {
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();
     // One affine run whose destination step (2) is below rows * cols (4): the
@@ -2271,7 +2272,7 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
     // route; the grouped route reaches tenferro (`Backend{op:"grouped_gemm"}`,
     // 1 dispatch). The mirror with dst step 2 < rows * cols = 4 must therefore
     // take the grouped route (the three-job variant is in
-    // `identity_overlapping_destinations_are_rejected_by_the_grouped_validator_without_writes`).
+    // `overlapping_identity_destinations_rejected`).
     fn jobs(dst_step: usize) -> [DenseGemmBatchJob; 2] {
         [
             batch_job((2, 1, 2), (0, 0, 0)),

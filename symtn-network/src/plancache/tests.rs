@@ -384,13 +384,14 @@ fn host_metadata_rejections_leave_the_plan_cache_untouched_on_every_path() {
 }
 
 /// The metadata rejections on the device: the same rejections, before any lease or plan
-/// lookup, with the Host's error.
+/// lookup, with the Host's error; the plan cache and the device stay untouched on
+/// every path.
 ///
 /// The transfer counters are process-wide: run with `--test-threads=1`.
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_metadata_rejections_leave_the_plan_cache_and_device_untouched_on_every_path() {
+fn device_metadata_rejections_leave_state_untouched() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda =
         &mut symtn::typed::CudaEngine::open(symtn::typed::CudaDeviceId::from_ordinal(0)).unwrap();
