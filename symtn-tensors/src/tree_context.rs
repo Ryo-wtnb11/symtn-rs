@@ -787,41 +787,6 @@ where
     RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     B: TreeTransformBackend<D, C>,
 {
-    /// Dynamic-rank tree transform (permute / braid / transpose): operates
-    /// on raw slices plus their block structures, through the process-global
-    /// completed-transformer cache. `dst_data` must be
-    /// zero-filled (or carry the `beta`-scaled accumuland) and sized for
-    /// `dst_structure.required_len()`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn tree_transform_dyn_into<R>(
-        &mut self,
-        engine: &mut dyn Engine,
-        rule: &R,
-        operation: TreeTransformOperation,
-        dst_structure: &Arc<BlockStructure>,
-        src_structure: &Arc<BlockStructure>,
-        dst_data: &mut [D],
-        src_data: &[D],
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
-    {
-        self.tree_transform_into_raw_with_storage_conjugation(
-            engine,
-            rule,
-            operation,
-            dst_structure,
-            src_structure,
-            dst_data,
-            src_data,
-            false,
-            alpha,
-            beta,
-        )
-    }
-
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn tree_transform_dyn_into_ref<R>(
@@ -930,46 +895,6 @@ where
     /// scope plans with.
     pub(crate) fn planning(&mut self) -> &mut TreeTransformPlanning {
         &mut self.planning
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn tree_transform_into_raw_with_storage_conjugation<R>(
-        &mut self,
-        engine: &mut dyn Engine,
-        rule: &R,
-        operation: TreeTransformOperation,
-        dst_structure: &std::sync::Arc<BlockStructure>,
-        src_structure: &std::sync::Arc<BlockStructure>,
-        dst_data: &mut [D],
-        src_data: &[D],
-        storage_conjugate: bool,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
-    {
-        let structure = self.tree_structure(
-            engine,
-            rule,
-            &operation,
-            dst_structure,
-            TreeStructureSource::Stored {
-                structure: src_structure,
-                storage_conjugate,
-            },
-        )?;
-        self.backend.tree_transform_structure_into_raw(
-            engine,
-            &mut self.workspace,
-            &structure,
-            dst_structure,
-            src_structure,
-            dst_data,
-            src_data,
-            alpha,
-            beta,
-        )
     }
 
     #[allow(clippy::too_many_arguments)]

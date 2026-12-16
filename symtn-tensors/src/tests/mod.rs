@@ -388,10 +388,10 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dst_structure = std::sync::Arc::clone(dst.structure());
-    context.tree_transform_dyn_into(
+    context.tree_transform_dyn_into_ref(
         engine,
         rule,
-        operation,
+        &operation,
         &dst_structure,
         src.structure(),
         dst.data_mut(),

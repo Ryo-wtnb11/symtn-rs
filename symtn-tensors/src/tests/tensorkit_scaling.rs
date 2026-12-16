@@ -146,10 +146,10 @@ where
     for beta in [1.0, 0.0, 2.0] {
         let mut got = initial.clone();
         context
-            .tree_transform_dyn_into(
+            .tree_transform_dyn_into_ref(
                 engine,
                 provider.as_ref(),
-                operation.clone(),
+                &operation,
                 dst.space().structure(),
                 src.space().structure(),
                 &mut got,
