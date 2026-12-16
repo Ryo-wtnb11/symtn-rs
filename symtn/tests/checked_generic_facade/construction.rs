@@ -891,3 +891,35 @@ fn sun_endomorphism_row_and_column_tree_stacking_is_identical() {
         }
     }
 }
+
+/// A fused degeneracy past `usize` is the core structure error, as from
+/// every other checked-Generic structural fold.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn checked_generic_structural_overflow_is_a_structure_error() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let _serial = crate::counting_alloc::serial();
+    let runtime = Runtime::new();
+    let leg =
+        GradedSpace::try_new(Arc::new(CheckedOnlyToy::new(0)), [(Label::X, 1usize << 33)]).unwrap();
+    let overflow = |result: Result<TensorMap<CheckedOnlyToy, f64>, _>| {
+        matches!(
+            result,
+            Err(GenericTensorError::Structure(
+                CheckedGenericStructureError::Core(symtn::typed::CoreError::ElementCountOverflow)
+            ))
+        )
+    };
+    assert!(overflow(TensorMap::isomorphism(
+        engine,
+        &runtime,
+        [&leg, &leg],
+        [&leg, &leg]
+    )));
+    assert!(overflow(TensorMap::isometry(
+        engine,
+        &runtime,
+        [&leg, &leg],
+        [&leg]
+    )));
+}

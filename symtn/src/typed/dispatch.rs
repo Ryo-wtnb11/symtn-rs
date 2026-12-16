@@ -119,30 +119,20 @@ where
     #[doc(hidden)]
     fn braiding_style(_: ExecToken, provider: &R) -> symtn_core::BraidingStyleKind;
 
-    /// TensorKit `blockdim(P, c)`: the reduced dimension of coupled sector
-    /// `coupled` in the product space `product`, zero when it does not occur.
+    /// TensorKit `blockdim(P, c)` for every coupled sector `c` of the product
+    /// space `product`: the core fold's nonzero reduced dimensions, with the
+    /// empty product as the unit space.
     #[doc(hidden)]
-    fn coupled_block_dimension(
+    fn coupled_block_dimensions(
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-        coupled: SectorId,
-    ) -> Result<usize, Self::FacadeError>;
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError>;
 
     /// The provider's position of `sector` in TensorKit's sector order.
     #[doc(hidden)]
     fn sector_order_key(_: ExecToken, provider: &R, sector: SectorId)
         -> symtn_core::SectorOrderKey;
-
-    /// TensorKit `fuse` of two sector contents, `N`-symbol weighted and in
-    /// sector-id order.
-    #[doc(hidden)]
-    fn fuse_sector_content(
-        _: ExecToken,
-        provider: &R,
-        left: &[(SectorId, usize)],
-        right: &[(SectorId, usize)],
-    ) -> Result<Vec<(SectorId, usize)>, Self::FacadeError>;
 }
 
 /// Tensor-side root construction selected by a provider-owned mode.

@@ -763,18 +763,22 @@ where
                 .map_err(FacadeError::<R>::from),
             Err(_) => {
                 let homspace = self.logical_space().space().homspace();
-                let rows = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimension(
+                let rows = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions(
                     EXEC,
                     provider,
                     homspace.codomain(),
-                    id,
-                )?;
-                let cols = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimension(
+                )?
+                .get(&id)
+                .copied()
+                .unwrap_or(0);
+                let cols = <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions(
                     EXEC,
                     provider,
                     homspace.domain(),
-                    id,
-                )?;
+                )?
+                .get(&id)
+                .copied()
+                .unwrap_or(0);
                 // A coupled sector nonempty on both sides always has a stored
                 // region, so a miss with two nonzero dimensions is a broken layout.
                 if rows != 0 && cols != 0 {

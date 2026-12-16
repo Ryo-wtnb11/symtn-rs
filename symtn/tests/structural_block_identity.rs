@@ -19,7 +19,10 @@ use std::sync::Arc;
 use symtn::sector::{
     ProductFusionRule, ProductSector, TypedSectorAdmission, U1FusionRule, U1Irrep,
 };
-use symtn::typed::{Complex64, GradedSpace, PhysicalDense, Runtime, TensorMap, TensorScalar};
+use symtn::typed::{
+    Complex64, CoreError, Error, GradedSpace, OperationError, PhysicalDense, Runtime, TensorMap,
+    TensorScalar,
+};
 
 /// Asserts that `dense` has `shape` and is zero except at the 1-based
 /// column-major `nonzeros`, as TensorKit prints `convert(Array, t)`.
@@ -414,4 +417,95 @@ fn su_irrep(labels: &[i64]) -> symtn::sector::LieIrrep {
         .unwrap()
         .irrep(labels)
         .unwrap()
+}
+
+/// TensorKit reads an empty side as the unit space `one(V)`
+/// (`ProductSpace{S,0}()` fuses to the vacuum with degeneracy one), so
+/// `one(V) ← ()` is an isomorphism and `V ← ()` an isometry exactly when
+/// `V` holds the vacuum.
+#[test]
+fn an_empty_side_is_the_unit_space() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let rt = Runtime::new();
+    let u = |charge| U1Irrep::new(charge).unwrap();
+    let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(u(0), 2), (u(1), 1)]).unwrap();
+    let unit = v.unitspace().unwrap();
+    let empty: [&GradedSpace<U1FusionRule>; 0] = [];
+
+    let iso: TensorMap<_, f64> = TensorMap::isomorphism(engine, &rt, [&unit], empty).unwrap();
+    assert_identity_blocks("isomorphism one ← ()", &iso, &[(u(0), 1, 1)]);
+    let iso: TensorMap<_, f64> = TensorMap::isomorphism(engine, &rt, empty, [&unit]).unwrap();
+    assert_identity_blocks("isomorphism () ← one", &iso, &[(u(0), 1, 1)]);
+    // q=1 lives only in the codomain, so it has no stored block.
+    let w: TensorMap<_, f64> = TensorMap::isometry(engine, &rt, [&v], empty).unwrap();
+    assert_identity_blocks("isometry V ← ()", &w, &[(u(0), 2, 1)]);
+
+    let mismatch = |result: Result<TensorMap<U1FusionRule, f64>, Error>| matches!(result, Err(Error::Operation(e)) if matches!(*e, OperationError::SpaceMismatch { .. }));
+    assert!(mismatch(TensorMap::isomorphism(engine, &rt, [&v], empty)));
+    let charged = GradedSpace::try_new(Arc::new(U1FusionRule), [(u(1), 1)]).unwrap();
+    assert!(mismatch(TensorMap::isometry(
+        engine,
+        &rt,
+        [&charged],
+        empty
+    )));
+}
+
+/// A fused degeneracy past `usize` is a typed error, not a wrapped count.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_fused_degeneracy_overflow_is_an_error() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let rt = Runtime::new();
+    let huge = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [(U1Irrep::new(0).unwrap(), 1usize << 33)],
+    )
+    .unwrap();
+    let overflow = |result: Result<TensorMap<U1FusionRule, f64>, Error>| matches!(result, Err(Error::Core(e)) if matches!(*e, CoreError::ElementCountOverflow));
+    assert!(overflow(TensorMap::isomorphism(
+        engine,
+        &rt,
+        [&huge, &huge],
+        [&huge, &huge]
+    )));
+    assert!(overflow(TensorMap::isometry(
+        engine,
+        &rt,
+        [&huge, &huge],
+        [&huge]
+    )));
+}
+
+/// A channel the provider cannot represent (U(1) charge `i32::MAX` fused with
+/// itself) is the same typed error `zeros` reports on those spaces, not a
+/// panic.
+#[test]
+fn an_unrepresentable_channel_is_the_zeros_error() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let rt = Runtime::new();
+    let v = GradedSpace::try_new(
+        Arc::new(U1FusionRule),
+        [(U1Irrep::new(i32::MAX).unwrap(), 1)],
+    )
+    .unwrap();
+    let zeros = |codomain: &[&GradedSpace<U1FusionRule>], domain: &[&GradedSpace<U1FusionRule>]| {
+        TensorMap::<_, f64>::zeros(
+            &mut symtn_dense::CpuEngine::serial(),
+            &rt,
+            codomain.iter().copied(),
+            domain.iter().copied(),
+        )
+        .unwrap_err()
+    };
+    let expected = zeros(&[&v, &v], &[&v, &v]);
+    assert!(matches!(expected, Error::FusionAlgebra(_)), "{expected:?}");
+    assert_eq!(
+        TensorMap::<_, f64>::isomorphism(engine, &rt, [&v, &v], [&v, &v]).unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        TensorMap::<_, f64>::isometry(engine, &rt, [&v, &v], [&v]).unwrap_err(),
+        zeros(&[&v, &v], &[&v])
+    );
 }

@@ -67,14 +67,37 @@ impl FusionProductSpace {
     where
         R: FusionRule,
     {
-        // Why no catalog-completeness guard: an infallible `FusionRule` is
-        // unbounded by construction, so every channel it names is
-        // representable. A provider with a finite table implements
-        // `CheckedGenericFusion` and reaches the checked sibling instead.
+        // Why infallible queries: callers pass legs already admitted into a
+        // built space. A bounded label range (U(1)'s `i32` charges) can still
+        // name an unrepresentable channel, so unadmitted legs take
+        // [`Self::try_coupled_sector_block_dimensions`] instead.
         self.fold_coupled_sector_block_dimensions(
             rule.vacuum(),
             |left, right| Ok(rule.fusion_channels(left, right)),
             |left, right, coupled| Ok(rule.nsymbol(left, right, coupled)),
+        )
+    }
+
+    /// Fallible sibling of [`Self::coupled_sector_block_dimensions`] for a
+    /// multiplicity-free provider: an unrepresentable channel is the
+    /// provider's typed error instead of a panic.
+    pub fn try_coupled_sector_block_dimensions<R>(
+        &self,
+        rule: &R,
+    ) -> Result<BTreeMap<SectorId, usize>, CheckedGenericStructureError<FusionAlgebraError>>
+    where
+        R: CheckedFusionAlgebra,
+    {
+        self.fold_coupled_sector_block_dimensions(
+            rule.vacuum(),
+            |left, right| {
+                rule.try_fusion_channels(left, right)
+                    .map_err(CheckedGenericStructureError::Provider)
+            },
+            |left, right, coupled| {
+                rule.try_nsymbol(left, right, coupled)
+                    .map_err(CheckedGenericStructureError::Provider)
+            },
         )
     }
 

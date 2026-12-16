@@ -292,25 +292,16 @@ where
     D: TensorScalar,
 {
     /// The fused external sector content of one side of a structural
-    /// constructor (TensorKit `fuse`, `spaces/gradedspace.jl:150-158`),
-    /// weighted by the provider's `N` symbols. Stored sector content is
-    /// already external, so duality is dropped.
+    /// constructor (TensorKit `fuse`, `spaces/gradedspace.jl:150-158`): the
+    /// core coupled-dimension fold, so an empty side is the unit space and
+    /// absent channels carry no entry. Stored sector content is already
+    /// external, so duality is dropped.
     fn fused_content(
         provider: &R,
         legs: &[&GradedSpace<R>],
-    ) -> Result<Vec<(symtn_core::SectorId, usize)>, FacadeError<R>> {
-        let (first, rest) = legs.split_first().ok_or_else(|| {
-            // Keep the empty-side failure local to the typed fusion fold.
-            Error::InvalidArgument("fuse_all needs at least one space".into())
-        })?;
-        let mut fused: Vec<(symtn_core::SectorId, usize)> = first.leg().iter().collect();
-        for leg in rest {
-            let pairs: Vec<(symtn_core::SectorId, usize)> = leg.leg().iter().collect();
-            fused = <R::Mode as TypedTensorModeDispatch<R>>::fuse_sector_content(
-                EXEC, provider, &fused, &pairs,
-            )?;
-        }
-        Ok(fused)
+    ) -> Result<std::collections::BTreeMap<symtn_core::SectorId, usize>, FacadeError<R>> {
+        let product = FusionProductSpace::new(legs.iter().map(|space| space.leg().clone()));
+        <R::Mode as TypedTensorModeDispatch<R>>::coupled_block_dimensions(EXEC, provider, &product)
     }
 
     /// Shared body of the structural constructors: checks the fused fit,
@@ -338,11 +329,9 @@ where
             // TensorKit `domain ≾ codomain`: sectorwise embeddable.
             fused_domain
                 .iter()
-                .all(|&(sector, deg)| fused_codomain.iter().any(|&(s, d)| s == sector && d >= deg))
+                .all(|(sector, deg)| fused_codomain.get(sector).is_some_and(|d| d >= deg))
         } else {
-            // TensorKit `domain ≅ codomain`: identical fused sector content
-            // (both sides are SectorId-sorted, so slice equality is content
-            // equality).
+            // TensorKit `domain ≅ codomain`: identical fused sector content.
             fused_codomain == fused_domain
         };
         if !fits {
@@ -397,7 +386,9 @@ where
     ///
     /// Everything [`Self::zeros`] reports, plus `SpaceMismatch`
     /// when the fused codomain and domain differ in sector content
-    /// (TensorKit's `SpaceMismatch` on `domain ≅ codomain`).
+    /// (TensorKit's `SpaceMismatch` on `domain ≅ codomain`; an empty side is
+    /// the unit space), and `CoreError::ElementCountOverflow` when a fused
+    /// degeneracy overflows `usize`.
     ///
     /// # Complexity
     ///
@@ -449,7 +440,9 @@ where
     ///
     /// Everything [`Self::zeros`] reports, plus `SpaceMismatch`
     /// when the fused domain does not embed sectorwise into the fused
-    /// codomain (TensorKit's `SpaceMismatch` on `domain ≾ codomain`).
+    /// codomain (TensorKit's `SpaceMismatch` on `domain ≾ codomain`; an empty
+    /// side is the unit space), and `CoreError::ElementCountOverflow` when a
+    /// fused degeneracy overflows `usize`.
     ///
     /// # Complexity
     ///
