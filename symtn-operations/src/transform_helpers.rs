@@ -1,9 +1,5 @@
 use rustc_hash::FxHashSet;
-use symtn_core::{
-    BlockStructure, CoreError, FusionTreeBlockGroup, FusionTreeGroupKey, FusionTreePairKey,
-};
-
-use crate::OperationError;
+use symtn_core::{FusionTreeGroupKey, FusionTreePairKey};
 
 pub(crate) fn fusion_tree_pair_matches_group(
     key: &FusionTreePairKey,
@@ -37,11 +33,15 @@ pub(crate) fn duplicate_fusion_tree_pair_indices(
     (first_duplicate, second_duplicate)
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn fusion_tree_group_block_keys(
-    structure: &BlockStructure,
-    group: &FusionTreeBlockGroup,
+    structure: &symtn_core::BlockStructure,
+    group: &symtn_core::FusionTreeBlockGroup,
     tensor: &'static str,
-) -> Result<Vec<FusionTreePairKey>, OperationError> {
+) -> Result<Vec<FusionTreePairKey>, crate::OperationError> {
+    use crate::OperationError;
+    use symtn_core::CoreError;
+
     let mut keys = Vec::with_capacity(group.block_indices().len());
     for &index in group.block_indices() {
         let block = structure.block(index).map_err(|err| match err {

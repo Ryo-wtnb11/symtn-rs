@@ -147,29 +147,11 @@ fn provided_overwrite_scales_listed_blocks_as_a_folding_backend_does() {
 }
 
 #[test]
-fn provided_profiled_methods_keep_required_only_backends_correct() {
+fn provided_profiled_overwrite_is_correct() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (dst_structure, src_structure, structure) = overwrite_fixture();
     let mut workspace = TreeTransformWorkspace::default();
     let mut backend = RequiredMethodsOnlyBackend;
-    let mut generic_dst = [10.0, 20.0];
-    let mut generic_profile = TreeTransformReplayProfile::default();
-    backend
-        .tree_transform_structure_into_raw_profiled(
-            engine,
-            &mut workspace,
-            &structure,
-            &dst_structure,
-            &src_structure,
-            &mut generic_dst,
-            &[3.0],
-            1.0,
-            0.5,
-            &mut generic_profile,
-        )
-        .unwrap();
-    assert_eq!(generic_dst, [11.0, 10.0]);
-
     let mut overwrite_dst = [f64::NAN; 2];
     let mut overwrite_profile = TreeTransformReplayProfile::default();
     backend

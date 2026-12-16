@@ -104,8 +104,6 @@ pub struct symtn_operations::fusion_replay::FusionBlockContractPlan<C>
 impl symtn_operations::fusion_replay::FusionBlockContractPlan<f64>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<f64>::from_parts(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::vec::Vec<symtn_operations::fusion_replay::FusionScaleBlockLayout>, alloc::vec::Vec<symtn_operations::fusion_replay::FusionBlockContractGroupPlan<f64>>) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C> where C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::distinct_direct_gemm_shapes(&self) -> usize
-pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_direct_on_storage_axpby<G, D, DDst, DLhs, DRhs>(&self, &mut G, &mut DDst, &DLhs, &DRhs, D, D) -> core::result::Result<(), symtn_operations::OperationError> where G: symtn_operations::fusion_replay::StorageGemm<D, DDst, DLhs, DRhs>, D: symtn_operations::RecouplingCoefficientAction<C>, DDst: symtn_core::storage::TensorStorage<D>, DLhs: symtn_core::storage::TensorStorage<D>, DRhs: symtn_core::storage::TensorStorage<D>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_direct_on_storage_prezeroed<G, D, DDst, DLhs, DRhs>(&self, &mut G, &mut DDst, &DLhs, &DRhs) -> core::result::Result<(), symtn_operations::OperationError> where G: symtn_operations::fusion_replay::StorageGemm<D, DDst, DLhs, DRhs>, D: symtn_operations::RecouplingCoefficientAction<C>, DDst: symtn_core::storage::TensorStorage<D>, DLhs: symtn_core::storage::TensorStorage<D>, DRhs: symtn_core::storage::TensorStorage<D>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_raw<A, G, D>(&self, &mut dyn tenferro_tensor::backend::Engine, &mut A, &mut G, &mut symtn_operations::fusion_replay::FusionBlockContractWorkspace, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<D>, G: symtn_operations::fusion_replay::Rank2Gemm<D>, D: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_raw_zeroed<A, G, D>(&self, &mut dyn tenferro_tensor::backend::Engine, &mut A, &mut G, &mut symtn_operations::fusion_replay::FusionBlockContractWorkspace, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], D) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<D>, G: symtn_operations::fusion_replay::Rank2Gemm<D>, D: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<C>
@@ -199,7 +197,6 @@ pub trait symtn_operations::fusion_replay::Rank2Gemm<D>
 pub fn symtn_operations::fusion_replay::Rank2Gemm::matmul_rank2_batch_axpby_into(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [D], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], &[usize], [symtn_dense::executor::MatrixOp; 2], D, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::Rank2Gemm::matmul_rank2_batch_fresh<'a>(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut [(usize, &'a mut [core::mem::maybe_uninit::MaybeUninit<D>])], &[D], &[D], &[symtn_operations::fusion_replay::Rank2GemmBatchJob], [symtn_dense::executor::MatrixOp; 2], D, &mut dyn core::ops::function::FnMut(usize, &'a mut [D])) -> core::result::Result<(), symtn_operations::OperationError> where D: core::marker::Copy + num_traits::identities::Zero
 pub trait symtn_operations::fusion_replay::StorageGemm<D, DDst, DLhs, DRhs>
-pub fn symtn_operations::fusion_replay::StorageGemm::matmul_range_axpby_with_ops_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::StorageGemm::matmul_range_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::StorageGemm::matmul_range_with_ops_scaled_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::StorageGemm::supports_matmul_with_ops_scaled(&self, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> bool
@@ -321,7 +318,6 @@ pub fn symtn_operations::DenseTreeTransformOperations<symtn_dense::tenferro_adap
 impl<E, D, C> symtn_operations::TreeTransformBackend<D, C> for symtn_operations::DenseTreeTransformOperations<E> where E: symtn_dense::executor::DenseExecutor, D: symtn_operations::DenseRecouplingScalar + symtn_operations::RecouplingCoefficientAction<C> + symtn_operations::ConjugateValue, C: core::marker::Copy + core::marker::Sync
 pub type symtn_operations::DenseTreeTransformOperations<E>::Workspace = symtn_operations::TreeTransformWorkspace<D>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 impl<E: core::fmt::Debug> core::fmt::Debug for symtn_operations::DenseTreeTransformOperations<E>
@@ -332,13 +328,11 @@ pub fn symtn_operations::DenseTreeTransformOperations<E>::placement(&self) -> sy
 pub trait symtn_operations::replay_backend::TreeTransformBackend<D, C> where D: symtn_operations::TreeTransformScalar, C: core::marker::Copy
 pub type symtn_operations::replay_backend::TreeTransformBackend::Workspace
 pub fn symtn_operations::replay_backend::TreeTransformBackend::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::replay_backend::TreeTransformBackend::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::replay_backend::TreeTransformBackend::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_operations::RecouplingCoefficientAction<C>
 pub fn symtn_operations::replay_backend::TreeTransformBackend::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_operations::RecouplingCoefficientAction<C>
 impl<E, D, C> symtn_operations::TreeTransformBackend<D, C> for symtn_operations::DenseTreeTransformOperations<E> where E: symtn_dense::executor::DenseExecutor, D: symtn_operations::DenseRecouplingScalar + symtn_operations::RecouplingCoefficientAction<C> + symtn_operations::ConjugateValue, C: core::marker::Copy + core::marker::Sync
 pub type symtn_operations::DenseTreeTransformOperations<E>::Workspace = symtn_operations::TreeTransformWorkspace<D>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub mod symtn_operations::stacked
@@ -408,7 +402,6 @@ pub fn symtn_operations::transform_plan::TreeTransformBlockSpec<T>::fmt(&self, &
 pub struct symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>
 impl<T> symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::dst_keys(&self) -> &[symtn_core::block_structure::block_key::FusionTreePairKey]
-pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::from_block_groups(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::sector_structure::FusionTreeBlockGroup, &symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::sector_structure::FusionTreeBlockGroup, alloc::vec::Vec<T>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::group_key(&self) -> symtn_core::fusion_tree::key::FusionTreeGroupKey
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::has_shared_slices(&self) -> bool
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::recoupling_coefficients_dst_src(&self) -> &[T]
@@ -522,25 +515,6 @@ pub fn symtn_operations::TreeTransformBlock::eq(&self, &symtn_operations::TreeTr
 impl core::fmt::Debug for symtn_operations::TreeTransformBlock
 pub fn symtn_operations::TreeTransformBlock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformBlock
-#[non_exhaustive] pub enum symtn_operations::transform_structure::TreeTransformLayoutRole
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::InactiveDestination
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::Pack
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::Scatter
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::Single
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::Single::source_entry: usize
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::SingleSource
-pub symtn_operations::transform_structure::TreeTransformLayoutRole::SingleSource::destination_entry: usize
-impl core::clone::Clone for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::clone(&self) -> symtn_operations::TreeTransformLayoutRole
-impl core::clone::TrivialClone for symtn_operations::TreeTransformLayoutRole
-impl core::cmp::Eq for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::eq(&self, &symtn_operations::TreeTransformLayoutRole) -> bool
-impl core::fmt::Debug for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for symtn_operations::TreeTransformLayoutRole
-impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutRole
 pub struct symtn_operations::transform_structure::RegionContributions
 impl symtn_operations::RegionContributions
 pub fn symtn_operations::RegionContributions::charged_bytes(&self) -> usize
@@ -565,18 +539,6 @@ pub fn symtn_operations::TreeTransformLayout::eq(&self, &symtn_operations::TreeT
 impl core::fmt::Debug for symtn_operations::TreeTransformLayout
 pub fn symtn_operations::TreeTransformLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayout
-#[non_exhaustive] pub struct symtn_operations::transform_structure::TreeTransformLayoutDiagnostics
-impl symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::entry(&self, usize) -> core::option::Option<symtn_operations::TreeTransformLayoutView<'_>>
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::is_empty(&self) -> bool
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::len(&self) -> usize
-impl core::clone::Clone for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::clone(&self) -> symtn_operations::TreeTransformLayoutDiagnostics
-impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::eq(&self, &symtn_operations::TreeTransformLayoutDiagnostics) -> bool
-impl core::fmt::Debug for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutDiagnostics
 pub struct symtn_operations::transform_structure::TreeTransformLayoutTable
 impl symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn_operations::TreeTransformLayout
@@ -588,22 +550,6 @@ impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-#[non_exhaustive] pub struct symtn_operations::transform_structure::TreeTransformLayoutView<'a>
-pub symtn_operations::transform_structure::TreeTransformLayoutView::block_strides: &'a [isize]
-pub symtn_operations::transform_structure::TreeTransformLayoutView::dims: &'a [usize]
-pub symtn_operations::transform_structure::TreeTransformLayoutView::element_count: usize
-pub symtn_operations::transform_structure::TreeTransformLayoutView::offset: isize
-pub symtn_operations::transform_structure::TreeTransformLayoutView::partner_strides: core::option::Option<&'a [isize]>
-pub symtn_operations::transform_structure::TreeTransformLayoutView::role: symtn_operations::TreeTransformLayoutRole
-impl<'a> core::clone::Clone for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::clone(&self) -> symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::clone::TrivialClone for symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::cmp::PartialEq for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::eq(&self, &symtn_operations::TreeTransformLayoutView<'a>) -> bool
-impl<'a> core::fmt::Debug for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<'a> core::marker::Copy for symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutView<'a>
 pub struct symtn_operations::transform_structure::TreeTransformRecouplingPlan
 impl symtn_operations::TreeTransformRecouplingPlan
 pub fn symtn_operations::TreeTransformRecouplingPlan::block_indices(&self) -> &[usize]
@@ -634,23 +580,17 @@ impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::TreeTransformRe
 pub fn symtn_operations::TreeTransformReplay<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_operations::transform_structure::TreeTransformStructure<T>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
-pub fn symtn_operations::TreeTransformStructure<T>::block_coefficients(&self, usize) -> core::option::Option<&[T]>
 pub fn symtn_operations::TreeTransformStructure<T>::block_count(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::blocks(&self) -> &[symtn_operations::TreeTransformBlock]
 pub fn symtn_operations::TreeTransformStructure<T>::coefficient_len(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::gather_recoupling_coefficients_into(&self, &mut alloc::vec::Vec<T>) where T: core::marker::Copy
-pub fn symtn_operations::TreeTransformStructure<T>::has_pack_gemm_scatter_blocks(&self) -> bool
 pub fn symtn_operations::TreeTransformStructure<T>::identity_marker(&self) -> &alloc::sync::Arc<()>
-pub fn symtn_operations::TreeTransformStructure<T>::layout_diagnostics(&self) -> symtn_operations::TreeTransformLayoutDiagnostics
 pub fn symtn_operations::TreeTransformStructure<T>::layouts(&self) -> &symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformStructure<T>::rank(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::recoupling_plan(&self) -> &symtn_operations::TreeTransformRecouplingPlan
 pub fn symtn_operations::TreeTransformStructure<T>::single_coefficient(&self, usize) -> core::option::Option<T>
 pub fn symtn_operations::TreeTransformStructure<T>::storage_conjugate(&self) -> bool
 pub fn symtn_operations::TreeTransformStructure<T>::validate_replay_structures(&self, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::with_canonical_structures(self, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<Self, symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::workspace_len(&self) -> usize
-pub fn symtn_operations::TreeTransformStructure<T>::workspace_lens(&self) -> (usize, usize)
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_indexed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
@@ -887,25 +827,6 @@ pub fn symtn_operations::TreeTransformBlock::eq(&self, &symtn_operations::TreeTr
 impl core::fmt::Debug for symtn_operations::TreeTransformBlock
 pub fn symtn_operations::TreeTransformBlock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformBlock
-#[non_exhaustive] pub enum symtn_operations::TreeTransformLayoutRole
-pub symtn_operations::TreeTransformLayoutRole::InactiveDestination
-pub symtn_operations::TreeTransformLayoutRole::Pack
-pub symtn_operations::TreeTransformLayoutRole::Scatter
-pub symtn_operations::TreeTransformLayoutRole::Single
-pub symtn_operations::TreeTransformLayoutRole::Single::source_entry: usize
-pub symtn_operations::TreeTransformLayoutRole::SingleSource
-pub symtn_operations::TreeTransformLayoutRole::SingleSource::destination_entry: usize
-impl core::clone::Clone for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::clone(&self) -> symtn_operations::TreeTransformLayoutRole
-impl core::clone::TrivialClone for symtn_operations::TreeTransformLayoutRole
-impl core::cmp::Eq for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::eq(&self, &symtn_operations::TreeTransformLayoutRole) -> bool
-impl core::fmt::Debug for symtn_operations::TreeTransformLayoutRole
-pub fn symtn_operations::TreeTransformLayoutRole::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for symtn_operations::TreeTransformLayoutRole
-impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutRole
 pub enum symtn_operations::TreeTransformOperationKind
 pub symtn_operations::TreeTransformOperationKind::Braid
 pub symtn_operations::TreeTransformOperationKind::Permute
@@ -964,7 +885,6 @@ pub fn symtn_operations::DenseTreeTransformOperations<symtn_dense::tenferro_adap
 impl<E, D, C> symtn_operations::TreeTransformBackend<D, C> for symtn_operations::DenseTreeTransformOperations<E> where E: symtn_dense::executor::DenseExecutor, D: symtn_operations::DenseRecouplingScalar + symtn_operations::RecouplingCoefficientAction<C> + symtn_operations::ConjugateValue, C: core::marker::Copy + core::marker::Sync
 pub type symtn_operations::DenseTreeTransformOperations<E>::Workspace = symtn_operations::TreeTransformWorkspace<D>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 impl<E: core::fmt::Debug> core::fmt::Debug for symtn_operations::DenseTreeTransformOperations<E>
@@ -986,8 +906,6 @@ pub struct symtn_operations::FusionBlockContractPlan<C>
 impl symtn_operations::fusion_replay::FusionBlockContractPlan<f64>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<f64>::from_parts(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::vec::Vec<symtn_operations::fusion_replay::FusionScaleBlockLayout>, alloc::vec::Vec<symtn_operations::fusion_replay::FusionBlockContractGroupPlan<f64>>) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<C> symtn_operations::fusion_replay::FusionBlockContractPlan<C> where C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::distinct_direct_gemm_shapes(&self) -> usize
-pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_direct_on_storage_axpby<G, D, DDst, DLhs, DRhs>(&self, &mut G, &mut DDst, &DLhs, &DRhs, D, D) -> core::result::Result<(), symtn_operations::OperationError> where G: symtn_operations::fusion_replay::StorageGemm<D, DDst, DLhs, DRhs>, D: symtn_operations::RecouplingCoefficientAction<C>, DDst: symtn_core::storage::TensorStorage<D>, DLhs: symtn_core::storage::TensorStorage<D>, DRhs: symtn_core::storage::TensorStorage<D>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_direct_on_storage_prezeroed<G, D, DDst, DLhs, DRhs>(&self, &mut G, &mut DDst, &DLhs, &DRhs) -> core::result::Result<(), symtn_operations::OperationError> where G: symtn_operations::fusion_replay::StorageGemm<D, DDst, DLhs, DRhs>, D: symtn_operations::RecouplingCoefficientAction<C>, DDst: symtn_core::storage::TensorStorage<D>, DLhs: symtn_core::storage::TensorStorage<D>, DRhs: symtn_core::storage::TensorStorage<D>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_raw<A, G, D>(&self, &mut dyn tenferro_tensor::backend::Engine, &mut A, &mut G, &mut symtn_operations::fusion_replay::FusionBlockContractWorkspace, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<D>, G: symtn_operations::fusion_replay::Rank2Gemm<D>, D: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<C>
 pub fn symtn_operations::fusion_replay::FusionBlockContractPlan<C>::execute_raw_zeroed<A, G, D>(&self, &mut dyn tenferro_tensor::backend::Engine, &mut A, &mut G, &mut symtn_operations::fusion_replay::FusionBlockContractWorkspace, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[D], D) -> core::result::Result<(), symtn_operations::OperationError> where A: symtn_operations::kernel_adapter::HostKernelAdapter<D>, G: symtn_operations::fusion_replay::Rank2Gemm<D>, D: symtn_operations::DenseBlockScalar + symtn_operations::RecouplingCoefficientAction<C>
@@ -1190,7 +1108,6 @@ pub fn symtn_operations::transform_plan::TreeTransformBlockSpec<T>::fmt(&self, &
 pub struct symtn_operations::TreeTransformGroupBlockSpec<T>
 impl<T> symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::dst_keys(&self) -> &[symtn_core::block_structure::block_key::FusionTreePairKey]
-pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::from_block_groups(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::sector_structure::FusionTreeBlockGroup, &symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::sector_structure::FusionTreeBlockGroup, alloc::vec::Vec<T>) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::group_key(&self) -> symtn_core::fusion_tree::key::FusionTreeGroupKey
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::has_shared_slices(&self) -> bool
 pub fn symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>::recoupling_coefficients_dst_src(&self) -> &[T]
@@ -1251,18 +1168,6 @@ pub fn symtn_operations::TreeTransformLayout::eq(&self, &symtn_operations::TreeT
 impl core::fmt::Debug for symtn_operations::TreeTransformLayout
 pub fn symtn_operations::TreeTransformLayout::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayout
-#[non_exhaustive] pub struct symtn_operations::TreeTransformLayoutDiagnostics
-impl symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::entry(&self, usize) -> core::option::Option<symtn_operations::TreeTransformLayoutView<'_>>
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::is_empty(&self) -> bool
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::len(&self) -> usize
-impl core::clone::Clone for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::clone(&self) -> symtn_operations::TreeTransformLayoutDiagnostics
-impl core::cmp::PartialEq for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::eq(&self, &symtn_operations::TreeTransformLayoutDiagnostics) -> bool
-impl core::fmt::Debug for symtn_operations::TreeTransformLayoutDiagnostics
-pub fn symtn_operations::TreeTransformLayoutDiagnostics::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutDiagnostics
 pub struct symtn_operations::TreeTransformLayoutTable
 impl symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::entry(&self, usize) -> &symtn_operations::TreeTransformLayout
@@ -1274,22 +1179,6 @@ impl core::default::Default for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::default() -> symtn_operations::TreeTransformLayoutTable
 impl core::fmt::Debug for symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformLayoutTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-#[non_exhaustive] pub struct symtn_operations::TreeTransformLayoutView<'a>
-pub symtn_operations::TreeTransformLayoutView::block_strides: &'a [isize]
-pub symtn_operations::TreeTransformLayoutView::dims: &'a [usize]
-pub symtn_operations::TreeTransformLayoutView::element_count: usize
-pub symtn_operations::TreeTransformLayoutView::offset: isize
-pub symtn_operations::TreeTransformLayoutView::partner_strides: core::option::Option<&'a [isize]>
-pub symtn_operations::TreeTransformLayoutView::role: symtn_operations::TreeTransformLayoutRole
-impl<'a> core::clone::Clone for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::clone(&self) -> symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::clone::TrivialClone for symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::cmp::PartialEq for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::eq(&self, &symtn_operations::TreeTransformLayoutView<'a>) -> bool
-impl<'a> core::fmt::Debug for symtn_operations::TreeTransformLayoutView<'a>
-pub fn symtn_operations::TreeTransformLayoutView<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<'a> core::marker::Copy for symtn_operations::TreeTransformLayoutView<'a>
-impl<'a> core::marker::StructuralPartialEq for symtn_operations::TreeTransformLayoutView<'a>
 pub struct symtn_operations::TreeTransformOperation
 impl symtn_operations::TreeTransformOperation
 pub fn symtn_operations::TreeTransformOperation::braid<Codomain, Domain, CodomainLevels, DomainLevels>(Codomain, Domain, CodomainLevels, DomainLevels) -> Self where Codomain: core::iter::traits::collect::IntoIterator<Item = usize>, Domain: core::iter::traits::collect::IntoIterator<Item = usize>, CodomainLevels: core::iter::traits::collect::IntoIterator<Item = usize>, DomainLevels: core::iter::traits::collect::IntoIterator<Item = usize>
@@ -1374,23 +1263,17 @@ pub fn symtn_operations::TreeTransformReplayProfile::fmt(&self, &mut core::fmt::
 impl core::marker::Copy for symtn_operations::TreeTransformReplayProfile
 pub struct symtn_operations::TreeTransformStructure<T>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
-pub fn symtn_operations::TreeTransformStructure<T>::block_coefficients(&self, usize) -> core::option::Option<&[T]>
 pub fn symtn_operations::TreeTransformStructure<T>::block_count(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::blocks(&self) -> &[symtn_operations::TreeTransformBlock]
 pub fn symtn_operations::TreeTransformStructure<T>::coefficient_len(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::gather_recoupling_coefficients_into(&self, &mut alloc::vec::Vec<T>) where T: core::marker::Copy
-pub fn symtn_operations::TreeTransformStructure<T>::has_pack_gemm_scatter_blocks(&self) -> bool
 pub fn symtn_operations::TreeTransformStructure<T>::identity_marker(&self) -> &alloc::sync::Arc<()>
-pub fn symtn_operations::TreeTransformStructure<T>::layout_diagnostics(&self) -> symtn_operations::TreeTransformLayoutDiagnostics
 pub fn symtn_operations::TreeTransformStructure<T>::layouts(&self) -> &symtn_operations::TreeTransformLayoutTable
 pub fn symtn_operations::TreeTransformStructure<T>::rank(&self) -> usize
 pub fn symtn_operations::TreeTransformStructure<T>::recoupling_plan(&self) -> &symtn_operations::TreeTransformRecouplingPlan
 pub fn symtn_operations::TreeTransformStructure<T>::single_coefficient(&self, usize) -> core::option::Option<T>
 pub fn symtn_operations::TreeTransformStructure<T>::storage_conjugate(&self) -> bool
 pub fn symtn_operations::TreeTransformStructure<T>::validate_replay_structures(&self, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::with_canonical_structures(self, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<Self, symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::workspace_len(&self) -> usize
-pub fn symtn_operations::TreeTransformStructure<T>::workspace_lens(&self) -> (usize, usize)
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_indexed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
@@ -1554,20 +1437,17 @@ impl<T> symtn_operations::ReportsPlacement for symtn_operations::TreeTransformWo
 pub fn symtn_operations::TreeTransformWorkspace<T>::is_host_placement(&self) -> bool
 pub fn symtn_operations::TreeTransformWorkspace<T>::placement(&self) -> symtn_core::storage::Placement
 pub trait symtn_operations::StorageGemm<D, DDst, DLhs, DRhs>
-pub fn symtn_operations::StorageGemm::matmul_range_axpby_with_ops_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::StorageGemm::matmul_range_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::StorageGemm::matmul_range_with_ops_scaled_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::StorageGemm::supports_matmul_with_ops_scaled(&self, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> bool
 pub trait symtn_operations::TreeTransformBackend<D, C> where D: symtn_operations::TreeTransformScalar, C: core::marker::Copy
 pub type symtn_operations::TreeTransformBackend::Workspace
 pub fn symtn_operations::TreeTransformBackend::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformBackend::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformBackend::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_operations::RecouplingCoefficientAction<C>
 pub fn symtn_operations::TreeTransformBackend::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError> where D: symtn_operations::RecouplingCoefficientAction<C>
 impl<E, D, C> symtn_operations::TreeTransformBackend<D, C> for symtn_operations::DenseTreeTransformOperations<E> where E: symtn_dense::executor::DenseExecutor, D: symtn_operations::DenseRecouplingScalar + symtn_operations::RecouplingCoefficientAction<C> + symtn_operations::ConjugateValue, C: core::marker::Copy + core::marker::Sync
 pub type symtn_operations::DenseTreeTransformOperations<E>::Workspace = symtn_operations::TreeTransformWorkspace<D>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D) -> core::result::Result<(), symtn_operations::OperationError>
-pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, D, &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)]) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::DenseTreeTransformOperations<E>::tree_transform_structure_overwrite_into_raw_profiled(&mut self, &mut dyn tenferro_tensor::backend::Engine, &mut Self::Workspace, &symtn_operations::TreeTransformStructure<C>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &mut [D], &[D], D, &[(usize, C)], &mut symtn_operations::TreeTransformReplayProfile) -> core::result::Result<(), symtn_operations::OperationError>
 pub trait symtn_operations::TreeTransformScalar: core::marker::Copy + core::ops::arith::Add<Self, Output = Self> + core::ops::arith::Mul<Self, Output = Self> + core::cmp::PartialEq + num_traits::identities::Zero + num_traits::identities::One + symtn_operations::ConjugateValue + core::marker::Send + core::marker::Sync

@@ -302,7 +302,6 @@ fn signed_direct_can_leave_inactive_destination_blocks() {
     core.require_identity_signed_direct_replay().unwrap();
     assert!(core.require_identity_direct_replay().is_err());
     assert!(!core.inactive_destination_regions().is_empty());
-    assert!(core.distinct_direct_gemm_shapes() > 0);
     // Member Core and CopyC admit the signed core; only a DynamicTree
     // core must be unit.
     plan.resolution.admit_cuda_members().unwrap();

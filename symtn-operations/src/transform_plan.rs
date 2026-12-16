@@ -8,13 +8,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use symtn_core::{
-    BlockKey, BlockStructure, FusionTreeBlockGroup, FusionTreeGroupKey, FusionTreePairKey,
-};
+use symtn_core::{BlockKey, BlockStructure, FusionTreeGroupKey, FusionTreePairKey};
 
 use crate::transform_helpers::{
-    duplicate_fusion_tree_pair_indices, fusion_tree_group_block_keys,
-    fusion_tree_pair_matches_group, fusion_tree_pairs_share_group,
+    duplicate_fusion_tree_pair_indices, fusion_tree_pair_matches_group,
+    fusion_tree_pairs_share_group,
 };
 use crate::transform_structure::{TreeTransformCoefficients, TreeTransformStructure};
 use crate::OperationError;
@@ -556,13 +554,16 @@ impl<T> TreeTransformGroupBlockSpec<T> {
         self
     }
 
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn from_block_groups(
         dst_structure: &BlockStructure,
-        dst_group: &FusionTreeBlockGroup,
+        dst_group: &symtn_core::FusionTreeBlockGroup,
         src_structure: &BlockStructure,
-        src_group: &FusionTreeBlockGroup,
+        src_group: &symtn_core::FusionTreeBlockGroup,
         recoupling_coefficients_dst_src: Vec<T>,
     ) -> Result<Self, OperationError> {
+        use crate::transform_helpers::fusion_tree_group_block_keys;
         let dst_keys = fusion_tree_group_block_keys(dst_structure, dst_group, "dst")?;
         let src_keys = fusion_tree_group_block_keys(src_structure, src_group, "src")?;
         if src_keys.is_empty() || dst_keys.is_empty() {

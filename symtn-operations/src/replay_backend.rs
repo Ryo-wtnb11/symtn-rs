@@ -108,36 +108,6 @@ where
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tree_transform_structure_into_raw_profiled(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        structure: &TreeTransformStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        src_structure: &Arc<BlockStructure>,
-        dst_data: &mut [D],
-        src_data: &[D],
-        alpha: D,
-        beta: D,
-        profile: &mut TreeTransformReplayProfile,
-    ) -> Result<(), OperationError> {
-        let start = std::time::Instant::now();
-        let result = self.tree_transform_structure_into_raw(
-            engine,
-            workspace,
-            structure,
-            dst_structure,
-            src_structure,
-            dst_data,
-            src_data,
-            alpha,
-            beta,
-        );
-        profile.total += start.elapsed();
-        result
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn tree_transform_structure_overwrite_into_raw_profiled(
         &mut self,
         engine: &mut dyn Engine,
@@ -361,35 +331,6 @@ where
             src_data,
             alpha,
             destination_scales,
-        )
-    }
-
-    fn tree_transform_structure_into_raw_profiled(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        structure: &TreeTransformStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        src_structure: &Arc<BlockStructure>,
-        dst_data: &mut [D],
-        src_data: &[D],
-        alpha: D,
-        beta: D,
-        profile: &mut TreeTransformReplayProfile,
-    ) -> Result<(), OperationError> {
-        crate::tree_transform_structure_with_structural_recoupling_raw_profiled(
-            engine,
-            &mut self.kernel_adapter(),
-            &mut self.dense,
-            workspace,
-            structure,
-            dst_structure,
-            src_structure,
-            dst_data,
-            src_data,
-            alpha,
-            beta,
-            profile,
         )
     }
 
