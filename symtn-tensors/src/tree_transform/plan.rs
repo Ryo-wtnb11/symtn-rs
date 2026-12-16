@@ -337,10 +337,7 @@ fn validate_tree_transform_operation_syntax(
         let BlockKey::FusionTree(key) = block.key() else {
             continue;
         };
-        let split = (
-            key.codomain_tree().uncoupled().len(),
-            key.domain_tree().uncoupled().len(),
-        );
+        let split = tree_pair_split(key);
         if prepared_splits.contains(&split) {
             continue;
         }
@@ -1225,10 +1222,7 @@ where
             staged_groups.push(OrientedGroup {
                 logical_indices: None,
                 storage_indices: Cow::Borrowed(indices),
-                source_split: (
-                    key.codomain_tree().uncoupled().len(),
-                    key.domain_tree().uncoupled().len(),
-                ),
+                source_split: tree_pair_split(key),
             });
         }
     } else {
@@ -1245,10 +1239,7 @@ where
                     staged_groups.push(OrientedGroup {
                         logical_indices: Some(Vec::new()),
                         storage_indices: Cow::Owned(Vec::new()),
-                        source_split: (
-                            key.codomain_tree().uncoupled().len(),
-                            key.domain_tree().uncoupled().len(),
-                        ),
+                        source_split: tree_pair_split(key),
                     });
                     group_index
                 }
