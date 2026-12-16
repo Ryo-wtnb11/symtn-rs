@@ -549,16 +549,12 @@ where
         FactorPlacement::Adjoint => DenseFactorization::Qr,
     };
     // The `rows x cols` extents of `X`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let mut read_layouts = Vec::new();
     let inputs = col_major_reads(blocks, &mut read_layouts)?;
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             let rank = rows.min(cols);
             [
                 matrix_layout(rows, rank),
@@ -620,16 +616,12 @@ where
         blocks.push((matrix.data, matrix.rows, matrix.cols));
     }
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows * rows.min(cols)
     }));
     let right_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows.min(cols) * cols
     }));
     let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
@@ -647,7 +639,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (left, right))| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             PackedFactorPair {
                 sector,
                 kept: rows.min(cols),
@@ -690,16 +682,12 @@ where
 {
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`; the QR input is `cols x rows`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows * cols
     }));
     let right_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (_, cols) = lq_dims(block);
+        let (_, cols) = placed_dims(placement, block);
         cols * cols
     }));
     let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
@@ -711,7 +699,7 @@ where
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             [
                 matrix_layout(cols, cols),
                 matrix_layout(cols, rows),
@@ -752,7 +740,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (l, q))| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             transpose_col_major_into(&r_prime[l.clone()], cols, rows, &mut left[l.clone()], map);
             transpose_square_in_place(&mut right[q.clone()], cols, map);
             PackedFactorPair {

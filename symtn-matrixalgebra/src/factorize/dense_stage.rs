@@ -314,6 +314,18 @@ pub(super) fn sector_blocks<D>(
         .map(|pairs| pairs.into_iter().unzip())
 }
 
+/// `(rows, cols)` of a column-major `(data, rows, cols)` block as the dense
+/// routine factors it: swapped for an adjoint placement.
+pub(super) fn placed_dims<D>(
+    placement: FactorPlacement,
+    &(_, rows, cols): &(&[D], usize, usize),
+) -> (usize, usize) {
+    match placement {
+        FactorPlacement::AsComputed => (rows, cols),
+        FactorPlacement::Adjoint => (cols, rows),
+    }
+}
+
 /// Column-major `(data, rows, cols)` blocks as dense reads, in order.
 pub(super) fn col_major_reads<'a, D: FactorScalar>(
     blocks: &[(&'a [D], usize, usize)],

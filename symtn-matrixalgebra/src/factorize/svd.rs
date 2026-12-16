@@ -1444,12 +1444,16 @@ where
 {
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
-    let dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
-    let left_ranges = packed_ranges(blocks.iter().map(|block| dims(block).0.pow(2)));
-    let right_ranges = packed_ranges(blocks.iter().map(|block| dims(block).1.pow(2)));
+    let left_ranges = packed_ranges(
+        blocks
+            .iter()
+            .map(|block| placed_dims(placement, block).0.pow(2)),
+    );
+    let right_ranges = packed_ranges(
+        blocks
+            .iter()
+            .map(|block| placed_dims(placement, block).1.pow(2)),
+    );
     let s_ranges = packed_ranges(blocks.iter().map(|&(_, rows, cols)| rows.min(cols)));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
     let mut left = zeroed_payload::<D>(end(&left_ranges));
@@ -1460,7 +1464,7 @@ where
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             [
                 matrix_layout(rows, rows),
                 vector_layout(rows.min(cols)),
@@ -1512,7 +1516,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (left, right))| {
-            let (rows, cols) = dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             PackedFactorPair {
                 sector,
                 kept: rows,
