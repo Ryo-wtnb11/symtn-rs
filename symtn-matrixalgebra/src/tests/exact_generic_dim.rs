@@ -221,8 +221,7 @@ where
     let sector = SectorId::new;
     let rows = BTreeMap::from([(sector(0), 2), (sector(2), 3), (sector(4), 1)]);
     let cols = BTreeMap::from([(sector(0), 3), (sector(2), 2), (sector(6), 2)]);
-    // Sector 0 carries one value fewer than its `min(rows, cols)` diagonal;
-    // sectors 4 and 6 have no partner and so no block.
+    // Sectors 4 and 6 have no partner and so no block.
     let spectra = [
         SectorSpectrum {
             sector: sector(2),
@@ -230,7 +229,7 @@ where
         },
         SectorSpectrum {
             sector: sector(0),
-            values: vec![2.5],
+            values: vec![2.5, 0.25],
         },
     ];
     let s = crate::seam::rectangular_diagonal_bond_tensor::<_, R, D>(

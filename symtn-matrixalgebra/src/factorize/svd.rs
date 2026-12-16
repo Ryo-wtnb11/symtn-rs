@@ -106,11 +106,30 @@ where
             &mut data,
             offset,
             strides[0] + strides[1],
-            &entry.values[..count],
+            spectrum_values(entry, count)?,
             to_scalar,
         );
     }
     Ok(data)
+}
+
+/// `entry`'s values, one per index of the bond axis of degeneracy
+/// `degeneracy` they fill or scale.
+///
+/// # Errors
+///
+/// [`OperationError::Internal`] when the lengths differ: the facade only
+/// pairs a spectrum with the bond it was built on or admitted against.
+fn spectrum_values<V>(
+    entry: &SectorSpectrum<V>,
+    degeneracy: usize,
+) -> Result<&[V], OperationError> {
+    if entry.values.len() != degeneracy {
+        return Err(OperationError::Internal {
+            message: "spectrum length differs from its bond degeneracy",
+        });
+    }
+    Ok(&entry.values)
 }
 
 /// Scales one bond axis of `data` (laid out per `space`) by the per-sector
@@ -183,14 +202,8 @@ where
         let Some(&entry) = spectrum_by_sector.get(&leg_charge) else {
             continue;
         };
-        let bond = shape[bond_axis];
+        let values = spectrum_values(entry, shape[bond_axis])?;
         let bond_stride = strides[bond_axis];
-        debug_assert_eq!(
-            bond,
-            entry.values.len(),
-            "bond degeneracy must match the spectrum length"
-        );
-        let bond = bond.min(entry.values.len());
         // Walk every combination of the non-bond axes; for each, scale the
         // `bond` entries along `bond_axis` by the spectrum.
         let lead_axes: Vec<usize> = (0..shape.len()).filter(|&a| a != bond_axis).collect();
@@ -201,7 +214,7 @@ where
             for (k, &a) in lead_axes.iter().enumerate() {
                 base += coord[k] * strides[a];
             }
-            for (j, &value) in entry.values[..bond].iter().enumerate() {
+            for (j, &value) in values.iter().enumerate() {
                 let scale = to_scalar(value);
                 let idx = base + j * bond_stride;
                 data[idx] = data[idx] * scale;
@@ -279,7 +292,9 @@ where
                 };
                 spectrum_by_sector
                     .get(&leg_charge)
-                    .map(|&entry| (bond_axis, entry))
+                    .map(|&entry| spectrum_values(entry, shape[bond_axis]))
+                    .transpose()?
+                    .map(|values| (bond_axis, values))
             }
             _ => None,
         };
@@ -294,10 +309,8 @@ where
                     .map(|(&c, &stride)| c * stride)
                     .sum::<usize>();
             let mut value = src[idx];
-            if let Some((bond_axis, entry)) = scaled {
-                if let Some(&factor) = entry.values.get(coord[bond_axis]) {
-                    value = value * to_scalar(factor);
-                }
+            if let Some((bond_axis, values)) = scaled {
+                value = value * to_scalar(values[coord[bond_axis]]);
             }
             dst[idx] = if beta.is_zero() {
                 alpha * value
@@ -559,9 +572,9 @@ fn compact_diagonal_svd_factor_data<D: FactorScalar>(
             });
         }
         let (u, vh, values) = compact_diagonal_svd_sector(&entry.values);
-        if k != 0 {
-            u_regions[route.left_region.expect("nonzero route has left region")] = Some(u);
-            vh_regions[route.right_region.expect("nonzero route has right region")] = Some(vh);
+        if let (Some(left), Some(right)) = (route.left_region, route.right_region) {
+            u_regions[left] = Some(u);
+            vh_regions[right] = Some(vh);
         }
         singular_values.push(SectorSpectrum {
             sector: route.sector,
@@ -1093,16 +1106,12 @@ where
             values: Vec::new(),
         })
         .collect::<Vec<_>>();
-    let solved = (0..plan.routes.len())
-        .filter(|&position| plan.routes[position].rank != 0)
-        .collect::<Vec<_>>();
+    // A route's position is its `source_region` ([`CompactFactorPlan::routes`]).
+    let solved = plan.executed_routes().collect::<Vec<_>>();
     let blocks = solved
         .iter()
-        .map(|&position| {
-            let region = &plan.source_regions[plan.routes[position].source_region];
-            (&data[region.range()], region.rows(), region.cols())
-        })
-        .collect::<Vec<_>>();
+        .map(|(route, _, _)| plan.source_block(data, route))
+        .collect::<Result<Vec<_>, OperationError>>()?;
     let mut u_data = zeroed_payload::<D>(u_len);
     let mut vh_data = zeroed_payload::<D>(vh_len);
 
@@ -1112,26 +1121,22 @@ where
         None => (
             solved
                 .iter()
-                .map(|&p| {
-                    plan.left_regions[plan.routes[p]
-                        .left_region
-                        .expect("nonzero route has left region")]
-                    .range()
-                })
+                .map(|&(_, left, _)| plan.left_regions[left].range())
                 .collect::<Vec<_>>(),
             solved
                 .iter()
-                .map(|&p| {
-                    plan.right_regions[plan.routes[p]
-                        .right_region
-                        .expect("nonzero route has right region")]
-                    .range()
-                })
+                .map(|&(_, _, right)| plan.right_regions[right].range())
                 .collect::<Vec<_>>(),
         ),
         Some(routes) => (
-            solved.iter().map(|&p| routes[p].0.clone()).collect(),
-            solved.iter().map(|&p| routes[p].1.clone()).collect(),
+            solved
+                .iter()
+                .map(|(route, _, _)| routes[route.source_region].0.clone())
+                .collect(),
+            solved
+                .iter()
+                .map(|(route, _, _)| routes[route.source_region].1.clone())
+                .collect(),
         ),
     };
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
@@ -1190,7 +1195,7 @@ where
                 |index, dest, outcome| {
                     outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
                     let [_, s, _] = dest.outputs_mut();
-                    singular_values[solved[index]].values =
+                    singular_values[solved[index].0.source_region].values =
                         widened_spectrum(dest_data::<D::Real>(s, "svd_into")?);
                     Ok(())
                 },
@@ -1708,10 +1713,7 @@ where
         let strides = block.strides();
         let offset = block.offset();
         let count = block.shape()[0].min(block.shape()[1]);
-        for position in 0..count {
-            let Some(&value) = entry.values.get(position) else {
-                break;
-            };
+        for (position, &value) in spectrum_values(entry, count)?.iter().enumerate() {
             data[offset + position * (strides[0] + strides[1])] = D::from_real(value);
         }
     }

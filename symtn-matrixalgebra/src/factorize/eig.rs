@@ -282,24 +282,15 @@ where
     let mut v_data = zeroed_payload::<D>(v_len);
 
     in_linalg_scope(engine, dense, |dense, engine| {
-        let (solved, blocks): (Vec<_>, Vec<_>) = plan
-            .routes
+        // A route's position is its `source_region` ([`CompactFactorPlan::routes`]).
+        let solved = plan.executed_routes().collect::<Vec<_>>();
+        let blocks = solved
             .iter()
-            .enumerate()
-            .filter_map(|(position, route)| {
-                let source = &plan.source_regions[route.source_region];
-                let n = source.rows();
-                (n != 0).then(|| (position, (&data[source.range()], n, n)))
-            })
-            .unzip();
+            .map(|(route, _, _)| plan.source_block(data, route))
+            .collect::<Result<Vec<_>, OperationError>>()?;
         let ranges = solved
             .iter()
-            .map(|&position| {
-                plan.left_regions[plan.routes[position]
-                    .left_region
-                    .expect("nonzero route has left region")]
-                .range()
-            })
+            .map(|&(_, left, _)| plan.left_regions[left].range())
             .collect::<Vec<_>>();
         eigh_sectors_staged(
             engine,
@@ -308,7 +299,7 @@ where
             split_ranges(&mut v_data, &ranges)?,
             &mut scratch,
             |index, sorted_values, _| {
-                eigenvalues[solved[index]].values = sorted_values;
+                eigenvalues[solved[index].0.source_region].values = sorted_values;
                 Ok(())
             },
         )

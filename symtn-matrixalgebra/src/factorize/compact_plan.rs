@@ -121,6 +121,9 @@ impl CompactFactorPlan {
     /// whole plan's work on exactly those regions, and its output lengths are
     /// the subsets' ([`Self::left_len`]).
     ///
+    /// The part keeps one route per held source region, renumbered in source
+    /// order, so [`Self::routes`]'s position invariant holds for it too.
+    ///
     /// Only a part of a mixed-residency payload needs it; a whole payload
     /// runs the plan itself. O(#regions), with one copy of each held
     /// region's tree table.
@@ -206,7 +209,9 @@ impl CompactFactorPlan {
         })
     }
 
-    /// One route per source region, in source order.
+    /// One route per source region, in source order: `routes()[i]` reads
+    /// source region `i`, so a route's `source_region` is also its position
+    /// here, in a compiled plan and in a [`Self::restrict`] part alike.
     pub fn routes(&self) -> &[CompactFactorRoute] {
         &self.routes
     }
@@ -217,6 +222,27 @@ impl CompactFactorPlan {
         self.routes
             .iter()
             .filter_map(|route| Some((route, route.left_region?, route.right_region?)))
+    }
+
+    /// `route`'s source block of `data` with its `(rows, cols)`.
+    ///
+    /// # Errors
+    ///
+    /// [`OperationError::ElementCountMismatch`] when `data` ends before the
+    /// route's source region.
+    pub(super) fn source_block<'a, D>(
+        &self,
+        data: &'a [D],
+        route: &CompactFactorRoute,
+    ) -> Result<(&'a [D], usize, usize), OperationError> {
+        let source = &self.source_regions[route.source_region];
+        let block = data
+            .get(source.range())
+            .ok_or(OperationError::ElementCountMismatch {
+                expected: source.range().end,
+                actual: data.len(),
+            })?;
+        Ok((block, source.rows(), source.cols()))
     }
 
     /// This plan, unless it is a part's: a part's plan holds the whole
