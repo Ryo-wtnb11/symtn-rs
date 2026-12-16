@@ -102,14 +102,11 @@ pub use symtn_operations::{
 };
 pub use symtn_operations::{DenseTreeTransformOperations, TreeTransformBackend};
 pub use symtn_operations::{OutputAxisOrder, TensorContractSpec, TensorTraceAxisSpec};
+#[cfg(all(test, feature = "cgc-gen"))]
+pub(crate) use tensortrace::tensortrace_fusion_dyn_preflight_generic_checked;
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use tensortrace::tensortrace_fusion_structure_into_on_cuda;
-#[cfg(all(test, feature = "cgc-gen"))]
-pub(crate) use tensortrace::{
-    tensortrace_checked_generic_in, tensortrace_fusion_dyn_owned_generic_checked,
-    tensortrace_fusion_dyn_preflight_generic_checked,
-};
 pub use tensortrace::{
     tensortrace_checked_generic_with, tensortrace_fusion_structure_into_host,
     tensortrace_fusion_structure_owned_host, tensortrace_into_checked_generic_with,
@@ -118,13 +115,7 @@ pub use tensortrace::{
     TensorTraceFusionStructure, TraceSubset,
 };
 #[cfg(test)]
-pub(crate) use tensortrace::{tensortrace_fusion_dyn_into, tensortrace_fusion_dyn_owned};
-#[cfg(test)]
-pub(crate) use tensortrace::{
-    tensortrace_fusion_dyn_into_checked, tensortrace_fusion_dyn_owned_checked,
-    tensortrace_fusion_dyn_preflight_checked, tensortrace_fusion_dyn_structure_into_raw,
-    tensortrace_fusion_dyn_structure_owned, tensortrace_multiplicity_free_in, TensorTraceStage,
-};
+pub(crate) use tensortrace::{tensortrace_fusion_dyn_preflight_checked, TensorTraceStage};
 pub use tree_context::{StagedTreeTransform, StructureOutcome, TreeTransformExecutionContext};
 #[cfg(test)]
 pub(crate) use tree_transform::build_unique_tree_transform_group_plan;

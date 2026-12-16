@@ -475,16 +475,131 @@ where
     )
 }
 
-/// The dynamic fusion trace of fixtures that carry a fusion space.
-pub(crate) fn dynamic_trace_spaces<TDst, TSrc>(
-    dst: &TestTensor<TDst>,
-    src: &TestTensor<TSrc>,
-) -> Result<(DynamicFusionMapSpace, DynamicFusionMapSpace), OperationError> {
-    Ok((dst.dynamic_space().clone(), src.dynamic_space().clone()))
+/// The compiled multiplicity-free trace of `src` and the destination its
+/// stage derives, through the production staged route.
+pub(crate) fn staged_trace_structure<R>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    axes: TensorTraceAxisSpec<'_>,
+    dst_nout: usize,
+) -> Result<
+    (
+        BoundDynamicFusionMapSpace<R>,
+        TensorTraceFusionStructure<f64>,
+    ),
+    OperationError,
+>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+{
+    let stage = crate::tensortrace_stage_multiplicity_free(src, axes, dst_nout)?;
+    crate::tensortrace_multiplicity_free_with(
+        stage,
+        |_| None::<f64>,
+        |structure, _, _| Ok::<_, OperationError>(structure.clone()),
+    )
 }
 
-/// The fusion trace `dst = beta * dst + alpha * trace(src)` through the
-/// dynamic trace entry.
+/// `alpha · trace(src)` into a new payload through the production staged
+/// multiplicity-free trace.
+pub(crate) fn staged_trace_owned<R, D>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    src_data: &[D],
+    axes: TensorTraceAxisSpec<'_>,
+    dst_nout: usize,
+    alpha: D,
+) -> Result<Vec<D>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    D: Copy
+        + Add<D, Output = D>
+        + Mul<D, Output = D>
+        + PartialEq
+        + Zero
+        + One
+        + ConjugateValue
+        + RecouplingCoefficientAction<f64>
+        + Send
+        + Sync,
+{
+    let stage = crate::tensortrace_stage_multiplicity_free(src, axes, dst_nout)?;
+    crate::tensortrace_multiplicity_free_with(
+        stage,
+        |_| None::<D>,
+        |structure, _, nout| {
+            tensortrace_fusion_structure_owned_host(
+                strided_kernel::Exec::serial(),
+                structure,
+                nout,
+                src.space().structure(),
+                src_data,
+                alpha,
+            )
+        },
+    )
+    .map(|(_, data)| data)
+}
+
+/// `dst = alpha · trace(src) + beta · dst` through the production
+/// multiplicity-free trace into an existing destination.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn staged_trace_into<R, D>(
+    src: &BoundDynamicFusionMapSpace<R>,
+    src_data: &[D],
+    axes: TensorTraceAxisSpec<'_>,
+    dst_space: &DynamicFusionMapSpace,
+    dst_data: &mut [D],
+    alpha: D,
+    beta: D,
+) -> Result<(), OperationError>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
+    D: Copy
+        + Add<D, Output = D>
+        + Mul<D, Output = D>
+        + PartialEq
+        + Zero
+        + One
+        + ConjugateValue
+        + RecouplingCoefficientAction<f64>
+        + Send
+        + Sync,
+{
+    crate::tensortrace_into_multiplicity_free_with(
+        src,
+        |_| None::<D>,
+        axes,
+        dst_space.nout(),
+        dst_space,
+        || Ok(dst_data),
+        |structure, _, dst| {
+            tensortrace_fusion_structure_into_host(
+                strided_kernel::Exec::serial(),
+                structure,
+                dst,
+                src.space().structure(),
+                src_data,
+                alpha,
+                beta,
+            )
+        },
+    )
+}
+
+/// `src`'s fixture space bound to `rule`.
+fn bound_trace_source<R, T>(
+    rule: &R,
+    src: &TestTensor<T>,
+) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
+where
+    R: MultiplicityFreeFusionRule + Clone,
+{
+    BoundDynamicFusionMapSpace::bind_multiplicity_free(
+        src.dynamic_space().clone(),
+        std::sync::Arc::new(rule.clone()),
+    )
+}
+
+/// [`staged_trace_into`] on fixtures that carry a fusion space.
 pub(crate) fn dynamic_tensortrace_fusion_into<R, D>(
     rule: &R,
     dst: &mut TestTensor<D>,
@@ -494,9 +609,7 @@ pub(crate) fn dynamic_tensortrace_fusion_into<R, D>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar:
-        Copy + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + RealStructuralCoefficient,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + Clone,
     D: Copy
         + Add<D, Output = D>
         + Mul<D, Output = D>
@@ -504,41 +617,41 @@ where
         + Zero
         + One
         + ConjugateValue
-        + RecouplingCoefficientAction<R::Scalar>
+        + RecouplingCoefficientAction<f64>
         + Send
         + Sync,
 {
-    let (dst_space, src_space) = dynamic_trace_spaces(dst, src)?;
-    crate::tensortrace::tensortrace_fusion_dyn_into_raw(
-        strided_kernel::Exec::serial(),
-        rule,
-        &dst_space,
-        dst.data_mut(),
+    let src_space = bound_trace_source(rule, src)?;
+    let dst_space = dst.dynamic_space().clone();
+    staged_trace_into(
         &src_space,
         src.data(),
         axes,
+        &dst_space,
+        dst.data_mut(),
         alpha,
         beta,
     )
 }
 
-/// The compiled fusion trace the dynamic trace entry replays.
+/// [`staged_trace_structure`] on fixtures; the staged destination is `dst`'s
+/// space.
 pub(crate) fn dynamic_tensortrace_fusion_structure<R, TDst, TSrc>(
     rule: &R,
     dst: &TestTensor<TDst>,
     src: &TestTensor<TSrc>,
     axes: TensorTraceAxisSpec<'_>,
-) -> Result<TensorTraceFusionStructure<R::Scalar>, OperationError>
+) -> Result<TensorTraceFusionStructure<f64>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: Clone
-        + Add<Output = R::Scalar>
-        + Mul<Output = R::Scalar>
-        + Zero
-        + RealStructuralCoefficient,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra + Clone,
 {
-    let (dst_space, src_space) = dynamic_trace_spaces(dst, src)?;
-    TensorTraceFusionStructure::compile_fusion_dyn_raw(rule, &dst_space, &src_space, axes)
+    let (staged, structure) = staged_trace_structure(
+        &bound_trace_source(rule, src)?,
+        axes,
+        dst.dynamic_space().nout(),
+    )?;
+    assert_eq!(staged.space(), dst.dynamic_space());
+    Ok(structure)
 }
 
 /// Replays a compiled fusion trace on fixtures through the
@@ -580,12 +693,13 @@ use std::fmt::Debug;
 use std::ops::{Add, Mul};
 use symtn_core::{
     multiplicity_free_permute_tree_pair, multiplicity_free_repartition_tree_pair, BlockKey,
-    BlockSpec, BlockStructure, BraidingStyleKind, CoreError, DegeneracyStructure,
-    FermionParityFusionRule, FusionProductSpace, FusionRule, FusionStyleKind, FusionTreeGroupKey,
-    FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey, GenericFArray, GenericFusionSymbols,
-    GenericRMatrix, GenericRigidSymbols, MultiplicityFreeFusionRule, MultiplicityFreeFusionSymbols,
-    MultiplicityFreeRigidSymbols, MultiplicityIndex, Placement, ProductFusionRule, SectorId,
-    SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep, ZNFusionRule,
+    BlockSpec, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CoreError,
+    DegeneracyStructure, FermionParityFusionRule, FusionProductSpace, FusionRule, FusionStyleKind,
+    FusionTreeGroupKey, FusionTreeHomSpace, FusionTreeKey, FusionTreePairKey, GenericFArray,
+    GenericFusionSymbols, GenericRMatrix, GenericRigidSymbols, MultiplicityFreeFusionRule,
+    MultiplicityFreeFusionSymbols, MultiplicityFreeRigidSymbols, MultiplicityIndex, Placement,
+    ProductFusionRule, SectorId, SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep,
+    ZNFusionRule,
 };
 use symtn_dense::{DenseError, DenseExecutor, DenseRead, DenseWrite, MatrixOp};
 

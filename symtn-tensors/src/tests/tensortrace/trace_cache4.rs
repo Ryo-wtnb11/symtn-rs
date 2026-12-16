@@ -220,21 +220,14 @@ fn check_mf_trace<R>(
                 );
             }
         }
-        let real_out = crate::tensortrace_fusion_dyn_owned_checked(
-            strided_kernel::Exec::serial(),
-            &trace.dst,
-            &trace.src,
-            &real_data,
-            axes,
-            1.0,
-        )
-        .unwrap();
-        let complex_out = crate::tensortrace_fusion_dyn_owned_checked(
-            strided_kernel::Exec::serial(),
-            &trace.dst,
+        let real_out =
+            staged_trace_owned(&trace.src, &real_data, axes, trace.dst.space().nout(), 1.0)
+                .unwrap();
+        let complex_out = staged_trace_owned(
             &trace.src,
             &complex_data,
             axes,
+            trace.dst.space().nout(),
             Complex64::new(1.0, 0.0),
         )
         .unwrap();
@@ -376,7 +369,10 @@ where
     }
 
     fn compile(&self, axes: TensorTraceAxisSpec<'_>) -> TensorTraceFusionStructure<f64> {
-        TensorTraceFusionStructure::compile_fusion_dyn_checked(&self.dst, &self.src, axes).unwrap()
+        let (dst, structure) =
+            staged_trace_structure(&self.src, axes, self.dst.space().nout()).unwrap();
+        assert_eq!(dst.space(), self.dst.space());
+        structure
     }
 
     fn groups(&self) -> usize {
@@ -782,17 +778,8 @@ fn present_zero_entry_propagates_nan_warm_as_cold() {
         .map(real)
         .collect::<Vec<_>>();
     data[block.offset()..block.storage_end_exclusive().unwrap()].fill(f64::NAN);
-    let run = || {
-        crate::tensortrace_fusion_dyn_owned_checked(
-            strided_kernel::Exec::serial(),
-            &trace.dst,
-            &trace.src,
-            &data,
-            axes,
-            1.0,
-        )
-        .unwrap()
-    };
+    let run =
+        || staged_trace_owned(&trace.src, &data, axes, trace.dst.space().nout(), 1.0).unwrap();
     // The compiles above left the groups resident: reset so this run is cold.
     let cold_out = {
         let _guard = cache_lock();

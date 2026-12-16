@@ -123,25 +123,60 @@ fn checked_generic_owned_trace_returns_the_traced_scalar_value() {
     );
     let destination_hom =
         FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([]));
-    let provider = Arc::new(CheckedTraceToy::new(symtn_core::BraidingStyleKind::Bosonic));
     let src = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-        Arc::clone(&provider),
+        Arc::new(CheckedTraceToy::new(symtn_core::BraidingStyleKind::Bosonic)),
         source_hom,
     )
     .unwrap();
-    let dst =
-        BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(provider, destination_hom)
-            .unwrap();
-    let output = crate::tensortrace::tensortrace_fusion_dyn_owned_generic_checked(
-        strided_kernel::Exec::serial(),
-        &dst,
+    let stage = crate::tensortrace_stage_checked_generic(
         &src,
-        &[2.0],
         TensorTraceAxisSpec::new(&[], &[0], &[1]),
-        1.0,
+        0,
     )
     .unwrap();
+    let (dst, output) = checked_generic_owned(stage, &src, |_| None, || [2.0], 1.0).unwrap();
+    assert_eq!(dst.space().homspace(), &destination_hom);
     assert_eq!(output, vec![2.0]);
+}
+
+/// The owned trace of a checked Generic stage through the production
+/// [`crate::tensortrace_checked_generic_with`]: `read` may answer a scalar
+/// destination, scaled by `alpha`; otherwise `payload` is read once and
+/// executed on the host.
+#[allow(clippy::type_complexity)]
+fn checked_generic_owned<R, D, P>(
+    stage: crate::TensorTraceStage<'_, R, crate::PreparedCheckedGenericDynamicSpace>,
+    src: &BoundDynamicFusionMapSpace<R>,
+    read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
+    payload: impl FnOnce() -> P,
+    alpha: D,
+) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), CheckedGenericPlanError<R::Error>>
+where
+    R: symtn_core::CheckedGenericPivotal<Scalar = f64>,
+    D: Copy
+        + Add<D, Output = D>
+        + Mul<D, Output = D>
+        + PartialEq
+        + Zero
+        + One
+        + ConjugateValue
+        + RecouplingCoefficientAction<f64>
+        + Send
+        + Sync,
+    P: AsRef<[D]>,
+{
+    crate::tensortrace_checked_generic_with(stage, read, |structure, value, nout| match value {
+        Some(value) => Ok(vec![value * alpha]),
+        None => tensortrace_fusion_structure_owned_host(
+            strided_kernel::Exec::serial(),
+            structure,
+            nout,
+            src.space().structure(),
+            payload().as_ref(),
+            alpha,
+        )
+        .map_err(CheckedGenericPlanError::Operation),
+    })
 }
 
 #[test]
@@ -186,34 +221,26 @@ fn assert_owned_trace_matches_initialized_for_real_and_complex<R>(
     src: &BoundDynamicFusionMapSpace<R>,
     axes: TensorTraceAxisSpec<'_>,
 ) where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
 {
     let src_len = src.space().required_len();
     let dst_len = dst.space().required_len();
+    let nout = dst.space().nout();
     let real_source = (0..src_len)
         .map(|index| index as f64 + 0.25)
         .collect::<Vec<_>>();
     let mut expected_real = vec![0.0; dst_len];
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        dst,
-        &mut expected_real,
+    staged_trace_into(
         src,
         &real_source,
         axes,
+        dst.space(),
+        &mut expected_real,
         1.0,
         0.0,
     )
     .unwrap();
-    let actual_real = tensortrace_fusion_dyn_owned(
-        strided_kernel::Exec::serial(),
-        dst,
-        src,
-        &real_source,
-        axes,
-        1.0,
-    )
-    .unwrap();
+    let actual_real = staged_trace_owned(src, &real_source, axes, nout, 1.0).unwrap();
     // The owned writer and the initialized writer are two paths whose
     // agreement is the contract; each destination entry sums at most
     // `src_len` recoupled source entries.
@@ -230,26 +257,18 @@ fn assert_owned_trace_matches_initialized_for_real_and_complex<R>(
         .map(|(index, &real)| Complex64::new(real, index as f64 + 0.5))
         .collect::<Vec<_>>();
     let mut expected_complex = vec![Complex64::new(0.0, 0.0); dst_len];
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        dst,
-        &mut expected_complex,
+    staged_trace_into(
         src,
         &complex_source,
         axes,
+        dst.space(),
+        &mut expected_complex,
         Complex64::new(1.0, 0.0),
         Complex64::new(0.0, 0.0),
     )
     .unwrap();
-    let actual_complex = tensortrace_fusion_dyn_owned(
-        strided_kernel::Exec::serial(),
-        dst,
-        src,
-        &complex_source,
-        axes,
-        Complex64::new(1.0, 0.0),
-    )
-    .unwrap();
+    let actual_complex =
+        staged_trace_owned(src, &complex_source, axes, nout, Complex64::new(1.0, 0.0)).unwrap();
     crate::test_numerics::numerics::assert_slices_close(
         "owned vs initialized complex trace",
         &actual_complex,
@@ -326,13 +345,12 @@ fn public_dynamic_fz2_trace_validates_exact_extents_before_mutation() {
 
     for case in cases {
         let mut dst = case.dst;
-        let result = tensortrace_fusion_dyn_into(
-            strided_kernel::Exec::serial(),
-            &dst_space,
-            &mut dst,
+        let result = staged_trace_into(
             &src_space,
             &case.src,
             TensorTraceAxisSpec::new(&[], &[0], &[1]),
+            dst_space.space(),
+            &mut dst,
             1.0,
             0.5,
         );
@@ -360,7 +378,7 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     // storage dtypes across U1, SU2, fermionic, and product coefficient paths.
     fn scalar_destination<R>(provider: std::sync::Arc<R>) -> BoundDynamicFusionMapSpace<R>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
     {
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
             provider,
@@ -450,92 +468,6 @@ fn owned_trace_matches_initialized_across_supported_multiplicity_free_rules() {
     );
 }
 
-/// One canonical fZ2 space used as both trace destination and source.
-fn fz2_identity_trace_space() -> DynamicFusionMapSpace {
-    let even = SectorId::new(0);
-    let odd = SectorId::new(1);
-    let homspace = FusionTreeHomSpace::new(
-        FusionProductSpace::new([SectorLeg::new([(even, 2), (odd, 2)], false)]),
-        FusionProductSpace::new([SectorLeg::new([(even, 1), (odd, 1)], false)]),
-    );
-    DynamicFusionMapSpace::from_final_homspace(&FermionParityFusionRule::new(), homspace).unwrap()
-}
-
-#[test]
-fn fz2_trace_raw_entry_validates_host_slice_extents_before_mutation() {
-    struct Case {
-        name: &'static str,
-        dst: Vec<f64>,
-        src: Vec<f64>,
-        expected: usize,
-        actual: usize,
-    }
-
-    let rule = FermionParityFusionRule::new();
-    let space = fz2_identity_trace_space();
-    let (dst_space, src_space) = (&space, &space);
-    let exact = vec![10.0, 20.0, 30.0, 40.0];
-    let cases = [
-        Case {
-            name: "short destination",
-            dst: exact[..3].to_vec(),
-            src: exact.clone(),
-            expected: 4,
-            actual: 3,
-        },
-        Case {
-            name: "oversized destination",
-            dst: [exact.as_slice(), &[55.0]].concat(),
-            src: exact.clone(),
-            expected: 4,
-            actual: 5,
-        },
-        Case {
-            name: "short source",
-            dst: exact.clone(),
-            src: exact[..3].to_vec(),
-            expected: 4,
-            actual: 3,
-        },
-        Case {
-            name: "oversized source",
-            dst: exact.clone(),
-            src: [exact.as_slice(), &[55.0]].concat(),
-            expected: 4,
-            actual: 5,
-        },
-    ];
-
-    for case in cases {
-        let initial_dst = case.dst.clone();
-        let mut dst = case.dst;
-        let result = crate::tensortrace::tensortrace_fusion_dyn_into_raw(
-            strided_kernel::Exec::serial(),
-            &rule,
-            dst_space,
-            &mut dst,
-            src_space,
-            &case.src,
-            TensorTraceAxisSpec::new(&[0, 1], &[], &[]),
-            1.0,
-            0.5,
-        );
-
-        // What: replay enforces the exact destination-first extent contract
-        // before beta can reach a logical layout.
-        assert_eq!(
-            result,
-            Err(OperationError::ElementCountMismatch {
-                expected: case.expected,
-                actual: case.actual,
-            }),
-            "{}",
-            case.name
-        );
-        assert_eq!(dst, initial_dst, "{}", case.name);
-    }
-}
-
 #[test]
 fn fz2_lowered_dynamic_trace_matches_encoded_data_oracle() {
     // What: the closed fZ2 trace produces byte-for-byte identical reduced data
@@ -566,29 +498,29 @@ fn fz2_lowered_dynamic_trace_matches_encoded_data_oracle() {
     let axes = TensorTraceAxisSpec::new(&[], &[0], &[1]);
     let mut encoded_data = vec![7.0_f64];
     let mut lowered_data = encoded_data.clone();
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        &encoded_dst,
-        &mut encoded_data,
+    staged_trace_into(
         &encoded_src,
         &[5.0],
         axes,
+        encoded_dst.space(),
+        &mut encoded_data,
         2.0,
         3.0,
     )
     .unwrap();
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        &lowered_dst,
-        &mut lowered_data,
+    staged_trace_into(
         &lowered_src,
         &[5.0],
         axes,
+        lowered_dst.space(),
+        &mut lowered_data,
         2.0,
         3.0,
     )
     .unwrap();
 
+    // Hand value: 3 · 7 + 2 · (−5), the odd sector's supertrace sign.
+    assert_eq!(encoded_data, [11.0]);
     assert_eq!(lowered_data, encoded_data);
 }
 
@@ -855,47 +787,33 @@ fn dynamic_u1_conjugating_trace_matches_hand_indexed_logical_adjoint() {
     let dynamic_dst =
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(provider, dst_hom)
             .unwrap();
-    let mut unchecked = initial.clone();
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        &dynamic_dst,
-        &mut unchecked,
+    let mut bound = initial.clone();
+    staged_trace_into(
         &dynamic_src,
         &src_data,
         axes,
+        dynamic_dst.space(),
+        &mut bound,
         alpha,
         beta,
     )
     .unwrap();
-    assert_eq!(unchecked, expected);
-
-    let mut checked = initial.clone();
-    tensortrace_fusion_dyn_into_checked(
-        strided_kernel::Exec::serial(),
-        &dynamic_dst,
-        &mut checked,
-        &dynamic_src,
-        &src_data,
-        axes,
-        alpha,
-        beta,
-    )
-    .unwrap();
-    assert_eq!(checked, expected);
+    assert_eq!(bound, expected);
     let _ = (
         probe::take(Event::TraceAxisPlanDerivation),
         probe::take(Event::TraceSelectedHomspaceDerivation),
     );
-    let owned = tensortrace_fusion_dyn_owned_checked(
-        strided_kernel::Exec::serial(),
-        &dynamic_dst,
+    // What: the staged multiplicity-free trace derives its axis plan and
+    // selects its output HomSpace once, in its stage; the compile reuses
+    // both.
+    let owned = staged_trace_owned(
         &dynamic_src,
         &src_data,
         axes,
+        dynamic_dst.space().nout(),
         alpha,
     )
     .unwrap();
-    // What: one checked compile derives one axis plan and one selected HomSpace.
     assert_eq!(
         (
             probe::take(Event::TraceAxisPlanDerivation),
@@ -910,38 +828,14 @@ fn dynamic_u1_conjugating_trace_matches_hand_indexed_logical_adjoint() {
             .map(|trace| alpha * trace)
             .collect::<Vec<_>>()
     );
-    // What: the staged multiplicity-free trace derives its axis plan and
-    // selects its output HomSpace once, in its stage; the compile reuses
-    // both.
-    let stage =
-        crate::tensortrace_stage_multiplicity_free(&dynamic_src, axes, dynamic_dst.space().nout())
-            .unwrap();
-    let (eager_dst, eager) = crate::tensortrace_multiplicity_free_in(
-        strided_kernel::Exec::serial(),
-        stage,
-        |_| None,
-        || &src_data[..],
-        alpha,
-    )
-    .unwrap();
-    assert_eq!(
-        (
-            probe::take(Event::TraceAxisPlanDerivation),
-            probe::take(Event::TraceSelectedHomspaceDerivation)
-        ),
-        (1, 1)
-    );
-    assert_eq!(eager_dst.space().homspace(), dynamic_dst.space().homspace());
-    assert_eq!(eager, owned);
 
     let mut unchanged = initial.clone();
-    let error = tensortrace_fusion_dyn_into_checked(
-        strided_kernel::Exec::serial(),
-        &dynamic_dst,
-        &mut unchanged,
+    let error = staged_trace_into(
         &dynamic_src,
         &src_data[..11],
         axes,
+        dynamic_dst.space(),
+        &mut unchanged,
         alpha,
         beta,
     )
@@ -955,12 +849,11 @@ fn dynamic_u1_conjugating_trace_matches_hand_indexed_logical_adjoint() {
     );
     assert_eq!(unchanged, initial);
     assert_eq!(
-        tensortrace_fusion_dyn_owned_checked(
-            strided_kernel::Exec::serial(),
-            &dynamic_dst,
+        staged_trace_owned(
             &dynamic_src,
             &src_data[..11],
             axes,
+            dynamic_dst.space().nout(),
             alpha,
         ),
         Err(OperationError::ElementCountMismatch {
@@ -1003,13 +896,12 @@ fn dynamic_u1_nonconjugating_trace_keeps_parent_axis_geometry() {
     ];
     let mut actual = vec![Complex64::new(0.0, 0.0); 3];
 
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        &dst,
-        &mut actual,
+    staged_trace_into(
         &src,
         &src_data,
         TensorTraceAxisSpec::new(&[1], &[0], &[2]),
+        dst.space(),
+        &mut actual,
         Complex64::new(1.0, 0.0),
         Complex64::new(0.0, 0.0),
     )
@@ -1018,18 +910,21 @@ fn dynamic_u1_nonconjugating_trace_keeps_parent_axis_geometry() {
     // What: disabling conjugation retains the source HomSpace and values.
     assert_eq!(actual, expected);
     // What: checked algebra can also detect the neutral/charged trace mismatch,
-    // but the incompatible selected destination remains the earlier error.
-    assert_eq!(
-        tensortrace_fusion_dyn_owned_checked(
-            strided_kernel::Exec::serial(),
-            &dst,
-            &src,
-            &src_data,
-            TensorTraceAxisSpec::new(&[0], &[1], &[2]),
-            Complex64::new(1.0, 0.0),
-        )
-        .unwrap_err(),
-        OperationError::StructureMismatch { tensor: "dst" }
+    // but the incompatible selected destination remains the earlier error
+    // (TensorKit `trace_permute!` compares `space(tdst)` first).
+    let error = staged_trace_into(
+        &src,
+        &src_data,
+        TensorTraceAxisSpec::new(&[0], &[1], &[2]),
+        dst.space(),
+        &mut actual,
+        Complex64::new(1.0, 0.0),
+        Complex64::new(0.0, 0.0),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, OperationError::SpaceMismatch { message } if message.contains("destination")),
+        "{error:?}"
     );
 }
 
@@ -1145,41 +1040,6 @@ fn tensortrace_fusion_fermion_two_trace_pairs_match_tensorkit_oracle() {
     .unwrap();
 
     assert_eq!(dst.data(), &[-1.0]);
-}
-
-#[test]
-fn tensortrace_fusion_rejects_nonsymmetric_braiding_like_tensorkit_tensortrace() {
-    let rule = UniqueAnyonicRule;
-    let src_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::from_sector_ids([(1, 1)], [(1, 1)]),
-    )
-    .unwrap();
-    let src: TestTensor<f64> =
-        TestTensor::from_vec_with_fusion_space(vec![2.0], src_space).unwrap();
-    let dst_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::from_sector_ids([], []),
-    )
-    .unwrap();
-    let dst: TestTensor<f64> =
-        TestTensor::from_vec_with_fusion_space(vec![0.0], dst_space).unwrap();
-
-    let err = dynamic_tensortrace_fusion_structure(
-        &rule,
-        &dst,
-        &src,
-        TensorTraceAxisSpec::new(&[], &[0], &[1]),
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        err,
-        OperationError::UnsupportedContractionBraiding {
-            operation: crate::BraidingOp::Trace,
-            style: symtn_core::BraidingStyleKind::Anyonic,
-        }
-    );
 }
 
 #[test]
@@ -1603,23 +1463,17 @@ fn structure_executors_reject_terms_compiled_for_other_spaces() {
         )
         .unwrap()
     };
-    let dst = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        std::sync::Arc::clone(&provider),
-        FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([])),
-    )
-    .unwrap();
     let (compiled_for, other) = (source(2), source(3));
     let axes = TensorTraceAxisSpec::new(&[], &[0], &[1]);
-    let structure =
-        TensorTraceFusionStructure::compile_fusion_dyn_checked(&dst, &compiled_for, axes).unwrap();
+    let (_, structure) = staged_trace_structure(&compiled_for, axes, 0).unwrap();
     let data = vec![1.0; 9];
 
     assert_eq!(
-        crate::tensortrace_fusion_dyn_structure_owned(
+        tensortrace_fusion_structure_owned_host(
             strided_kernel::Exec::serial(),
             &structure,
-            dst.space(),
-            other.space(),
+            0,
+            other.space().structure(),
             &data,
             1.0
         ),
@@ -1627,23 +1481,22 @@ fn structure_executors_reject_terms_compiled_for_other_spaces() {
     );
     let mut out = vec![0.0];
     assert_eq!(
-        crate::tensortrace_fusion_dyn_structure_into_raw(
+        tensortrace_fusion_structure_into_host(
             strided_kernel::Exec::serial(),
             &structure,
-            dst.space(),
             &mut out,
-            other.space(),
+            other.space().structure(),
             &data,
             1.0,
             0.0
         ),
         Err(OperationError::StructureMismatch { tensor: "src" })
     );
-    assert!(crate::tensortrace_fusion_dyn_structure_owned(
+    assert!(tensortrace_fusion_structure_owned_host(
         strided_kernel::Exec::serial(),
         &structure,
-        dst.space(),
-        compiled_for.space(),
+        0,
+        compiled_for.space().structure(),
         &data[..4],
         1.0
     )

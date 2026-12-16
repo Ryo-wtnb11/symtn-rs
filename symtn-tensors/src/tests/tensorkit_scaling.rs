@@ -130,7 +130,9 @@ where
 /// `permute!` and `trace_permute!` with `α = 0` over a non-finite source.
 fn check_zero_alpha<R, D>(label: &str, provider: Arc<R>, sectors: &[SectorId])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>
+        + symtn_core::CheckedFusionAlgebra
+        + TreeTransformRuleCacheKey,
     D: Payload + DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -177,13 +179,12 @@ where
     let initial: Vec<D> = cycle(&DESTINATION, trace_len);
     for beta in [1.0, 0.0] {
         let mut got = initial.clone();
-        tensortrace_fusion_dyn_into(
-            strided_kernel::Exec::serial(),
-            &trace_dst,
-            &mut got,
+        staged_trace_into(
             &src,
             &src_data,
             axes,
+            trace_dst.space(),
+            &mut got,
             alpha,
             D::from_real(beta),
         )
@@ -194,15 +195,7 @@ where
             .collect();
         assert_same(&format!("{label} trace_permute! β = {beta}"), &got, &want);
     }
-    let owned = tensortrace_fusion_dyn_owned(
-        strided_kernel::Exec::serial(),
-        &trace_dst,
-        &src,
-        &src_data,
-        axes,
-        alpha,
-    )
-    .unwrap();
+    let owned = staged_trace_owned(&src, &src_data, axes, trace_dst.space().nout(), alpha).unwrap();
     assert_same(
         &format!("{label} owned trace"),
         &owned,
@@ -232,7 +225,7 @@ fn check_trace_overflow<R, D>(
     x: D,
     want: D,
 ) where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
     D: Payload
         + DenseRecouplingScalar
         + RecouplingCoefficientAction<f64>
@@ -255,28 +248,10 @@ fn check_trace_overflow<R, D>(
     let axes = TensorTraceAxisSpec::new(&[], &[0], &[1]);
     let alpha = D::from_real(alpha);
     let mut got = vec![D::from_real(7.0)];
-    tensortrace_fusion_dyn_into(
-        strided_kernel::Exec::serial(),
-        &dst,
-        &mut got,
-        &src,
-        &src_data,
-        axes,
-        alpha,
-        zero,
-    )
-    .unwrap();
+    staged_trace_into(&src, &src_data, axes, dst.space(), &mut got, alpha, zero).unwrap();
     // Two traced elements reach the one output entry.
     crate::test_numerics::numerics::assert_close(label, got[0], want, 2);
-    let owned = tensortrace_fusion_dyn_owned(
-        strided_kernel::Exec::serial(),
-        &dst,
-        &src,
-        &src_data,
-        axes,
-        alpha,
-    )
-    .unwrap();
+    let owned = staged_trace_owned(&src, &src_data, axes, dst.space().nout(), alpha).unwrap();
     crate::test_numerics::numerics::assert_close(label, owned[0], want, 2);
 }
 
