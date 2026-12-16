@@ -37,7 +37,7 @@ fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
         // What: codomain uses its stored dual flag, while domain external
         // duality is the inverse of its stored flag.
         assert_eq!(
-            rhs_contract_requires_twist(&fermion, &rhs, axes).unwrap(),
+            rhs_contract_homspace_requires_twist(&fermion, rhs.homspace(), axes).unwrap(),
             expected
         );
     }
@@ -50,9 +50,9 @@ fn rhs_twist_requirement_uses_external_domain_dual_and_product_parity() {
     let rhs = single_sector_matrix_space(&product, odd_product, true, false);
     // What: a bosonic U(1) x SU(2) component does not erase the odd fZ2
     // twist on an externally dual product-sector axis.
-    assert!(rhs_contract_requires_twist(
+    assert!(rhs_contract_homspace_requires_twist(
         &product,
-        &rhs,
+        rhs.homspace(),
         TensorContractSpec::with_default_output_order(&[0], &[0]),
     )
     .unwrap());

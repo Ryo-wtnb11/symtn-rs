@@ -189,14 +189,12 @@ where
         plan.lhs_transform(),
         plan.lhs_source_conjugate(),
     )?;
-    let lhs_layout_borrowable = lhs_transform.core_is_storage_adjoint
-        || source_is_borrowable_core_layout(
-            lhs_space,
-            lhs_structure,
-            &lhs_transform.space,
-            plan.lhs_transform(),
-            plan.lhs_source_conjugate(),
-        );
+    let lhs_layout_borrowable = layout_borrowable(
+        &lhs_transform,
+        Some((lhs_space, lhs_structure)),
+        plan.lhs_transform(),
+        plan.lhs_source_conjugate(),
+    );
     let rhs_transform = M::transformed_source(
         engine,
         cache,
@@ -207,15 +205,13 @@ where
         plan.rhs_transform(),
         plan.rhs_source_conjugate(),
     )?;
-    let rhs_layout_borrowable = rhs_transform.core_is_storage_adjoint
-        || source_is_borrowable_core_layout(
-            rhs_space,
-            rhs_structure,
-            &rhs_transform.space,
-            plan.rhs_transform(),
-            plan.rhs_source_conjugate(),
-        );
-    let borrowing = resolve_source_borrowing_in::<M, R>(
+    let rhs_layout_borrowable = layout_borrowable(
+        &rhs_transform,
+        Some((rhs_space, rhs_structure)),
+        plan.rhs_transform(),
+        plan.rhs_source_conjugate(),
+    );
+    let borrowing = resolve_source_borrowing::<M, R>(
         rule,
         authority,
         plan,
@@ -262,7 +258,6 @@ where
         plan.rhs_source_conjugate(),
         rhs.orientation() == FusionTreePairOrientation::Adjoint
     );
-    let lhs_direct = lhs.is_direct();
     let lhs_transform = compile_prelowered_source_transform(
         engine,
         planning,
@@ -271,16 +266,13 @@ where
         plan.lhs_transform(),
         layout_primer,
     )?;
-    let lhs_layout_borrowable = lhs_transform.core_is_storage_adjoint
-        || (lhs_direct
-            && source_is_borrowable_core_layout(
-                lhs.storage_space(),
-                lhs.storage_space().structure(),
-                &lhs_transform.space,
-                plan.lhs_transform(),
-                false,
-            ));
-    let rhs_direct = rhs.is_direct();
+    let lhs_layout_borrowable = layout_borrowable(
+        &lhs_transform,
+        lhs.is_direct()
+            .then(|| (lhs.storage_space(), lhs.storage_space().structure())),
+        plan.lhs_transform(),
+        false,
+    );
     let rhs_transform = compile_prelowered_source_transform(
         engine,
         planning,
@@ -289,17 +281,16 @@ where
         plan.rhs_transform(),
         layout_primer,
     )?;
-    let rhs_layout_borrowable = rhs_transform.core_is_storage_adjoint
-        || (rhs_direct
-            && source_is_borrowable_core_layout(
-                rhs.storage_space(),
-                rhs.storage_space().structure(),
-                &rhs_transform.space,
-                plan.rhs_transform(),
-                false,
-            ));
-    let borrowing = resolve_source_borrowing(
+    let rhs_layout_borrowable = layout_borrowable(
+        &rhs_transform,
+        rhs.is_direct()
+            .then(|| (rhs.storage_space(), rhs.storage_space().structure())),
+        plan.rhs_transform(),
+        false,
+    );
+    let borrowing = resolve_source_borrowing::<MultiplicityFreeAdmissionMode, R>(
         rule,
+        layout_primer,
         plan,
         &lhs_transform.space,
         &rhs_transform.space,
@@ -317,6 +308,28 @@ where
         rhs_transform,
         borrowing,
     )
+}
+
+/// Whether the core operand `transform` derives from its source can be read
+/// in the source's storage: a storage adjoint always can; otherwise only a
+/// directly stored `source` (`None` for a lazy adjoint, read through its
+/// parent) already laid out as the core.
+fn layout_borrowable<C>(
+    transform: &DynamicFusionTransformedSourceEntry<C>,
+    source: Option<(&DynamicFusionMapSpace, &Arc<BlockStructure>)>,
+    operation: &TreeTransformOperation,
+    source_conjugate: bool,
+) -> bool {
+    transform.core_is_storage_adjoint
+        || source.is_some_and(|(space, structure)| {
+            source_is_borrowable_core_layout(
+                space,
+                structure,
+                &transform.space,
+                operation,
+                source_conjugate,
+            )
+        })
 }
 
 pub(super) fn compile_prelowered_source_transform<R>(
