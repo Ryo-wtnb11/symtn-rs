@@ -208,6 +208,51 @@ where
     )
 }
 
+/// Admits `output` as a result space of `source`: the same rule identity,
+/// then the same provider authority (`provider_label` names a mismatch).
+fn admit_output_authority<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    output: &BoundDynamicFusionMapSpace<R>,
+    provider_label: &'static str,
+) -> Result<(), OperationError> {
+    let source_identity = source.space().rule_identity();
+    let output_identity = output.space().rule_identity();
+    if source_identity != output_identity {
+        return Err(OperationError::from_core_preserving_context(
+            CoreError::FusionRuleMismatch {
+                expected: source_identity.clone(),
+                actual: output_identity.clone(),
+            },
+        ));
+    }
+    if !Arc::ptr_eq(source.provider_arc(), output.provider_arc()) {
+        return Err(OperationError::StructureMismatch {
+            tensor: provider_label,
+        });
+    }
+    Ok(())
+}
+
+/// Admits `output` as laid out on exactly `expected` (`label` names a
+/// mismatch).
+fn admit_output_homspace<R>(
+    output: &BoundDynamicFusionMapSpace<R>,
+    expected: &FusionTreeHomSpace,
+    label: &'static str,
+) -> Result<(), OperationError> {
+    let expected_nout = expected.codomain().len();
+    let expected_nin = expected.domain().len();
+    let space = output.space();
+    if space.nout() != expected_nout
+        || space.nin() != expected_nin
+        || space.rank() != expected_nout + expected_nin
+        || space.homspace() != expected
+    {
+        return Err(OperationError::StructureMismatch { tensor: label });
+    }
+    Ok(())
+}
+
 fn pinv_oriented_by_sector_dyn_into<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -221,21 +266,11 @@ where
     D: FactorScalar,
 {
     let source_space = input.space().space();
-    let source_identity = source_space.rule_identity();
-    let output_identity = output_space.space().rule_identity();
-    if source_identity != output_identity {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::FusionRuleMismatch {
-                expected: source_identity.clone(),
-                actual: output_identity.clone(),
-            },
-        ));
-    }
-    if !Arc::ptr_eq(input.space().provider_arc(), output_space.provider_arc()) {
-        return Err(OperationError::StructureMismatch {
-            tensor: "pinv output provider authority",
-        });
-    }
+    admit_output_authority(
+        input.space(),
+        &output_space,
+        "pinv output provider authority",
+    )?;
     let expected_homspace = match placement {
         FactorPlacement::AsComputed => FusionTreeHomSpace::new(
             source_space.homspace().domain().clone(),
@@ -243,17 +278,7 @@ where
         ),
         FactorPlacement::Adjoint => source_space.homspace().clone(),
     };
-    let expected_nout = expected_homspace.codomain().len();
-    let expected_nin = expected_homspace.domain().len();
-    if output_space.space().nout() != expected_nout
-        || output_space.space().nin() != expected_nin
-        || output_space.space().rank() != expected_nout + expected_nin
-        || output_space.space().homspace() != &expected_homspace
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "pinv output space",
-        });
-    }
+    admit_output_homspace(&output_space, &expected_homspace, "pinv output space")?;
     let output_regions = checked_sector_regions(
         output_space.space().structure(),
         output_space.space().nout(),
@@ -380,7 +405,6 @@ where
     let rhs_space = rhs.space().space();
     let divisor_identity = divisor_space.rule_identity();
     let rhs_identity = rhs_space.rule_identity();
-    let output_identity = output_space.space().rule_identity();
     if divisor_identity != rhs_identity {
         return Err(OperationError::from_core_preserving_context(
             CoreError::FusionRuleMismatch {
@@ -389,19 +413,11 @@ where
             },
         ));
     }
-    if divisor_identity != output_identity {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::FusionRuleMismatch {
-                expected: divisor_identity.clone(),
-                actual: output_identity.clone(),
-            },
-        ));
-    }
-    if !Arc::ptr_eq(divisor.space().provider_arc(), output_space.provider_arc()) {
-        return Err(OperationError::StructureMismatch {
-            tensor: "solve output provider authority",
-        });
-    }
+    admit_output_authority(
+        divisor.space(),
+        &output_space,
+        "solve output provider authority",
+    )?;
     if divisor_space.homspace().codomain() != rhs_space.homspace().codomain() {
         return Err(OperationError::SpaceMismatch {
             message: "solve requires equal divisor and right-hand-side codomains",
@@ -411,17 +427,7 @@ where
         divisor_space.homspace().domain().clone(),
         rhs_space.homspace().domain().clone(),
     );
-    let expected_nout = expected_homspace.codomain().len();
-    let expected_nin = expected_homspace.domain().len();
-    if output_space.space().nout() != expected_nout
-        || output_space.space().nin() != expected_nin
-        || output_space.space().rank() != expected_nout + expected_nin
-        || output_space.space().homspace() != &expected_homspace
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "solve output space",
-        });
-    }
+    admit_output_homspace(&output_space, &expected_homspace, "solve output space")?;
 
     let divisor_regions = checked_sector_regions(divisor_space.structure(), divisor_space.nout())?
         .ok_or(OperationError::Internal {
