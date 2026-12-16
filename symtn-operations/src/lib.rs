@@ -17,6 +17,9 @@
 mod su2;
 #[cfg(test)]
 use symtn_core as sector_types;
+#[cfg(test)]
+#[path = "../../tests/support/block_structures.rs"]
+mod block_structures;
 
 pub mod axis;
 mod checked_block_layout;

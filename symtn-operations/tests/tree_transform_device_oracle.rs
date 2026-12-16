@@ -11,10 +11,10 @@
 use crate::common;
 
 use common::{
-    all_fixtures, expert_interleaved_destination, expert_interleaved_recoupling_destination,
-    inactive_destination_layouts, interleaved_multi_block, many_distinct_signatures,
-    mixed_single_and_multi, recoupling_fixtures, recoupling_non_symmetric_u,
-    unit_coefficient_fixtures, Fixture, TestScalar,
+    all_fixtures, assert_same, expert_interleaved_destination,
+    expert_interleaved_recoupling_destination, inactive_destination_layouts,
+    interleaved_multi_block, many_distinct_signatures, mixed_single_and_multi, recoupling_fixtures,
+    recoupling_non_symmetric_u, unit_coefficient_fixtures, Fixture, TestScalar,
 };
 use num_complex::Complex64;
 use symtn_operations::{
@@ -389,23 +389,6 @@ fn a_zero_caller_scale_writes_zeros_over_a_non_finite_source() {
         // Accumulation adds zeros: the destination is kept, NaN included.
         let kept = host_replay_scaled(&fixture, &poisoned, &destination, false, alpha);
         assert!(kept.iter().all(|value| value.is_nan()), "{kept:?}");
-    }
-}
-
-/// Elementwise equality that treats NaN as a value, for the scales whose result
-/// is not comparable within a tolerance.
-fn assert_same<T: TestScalar>(actual: &[T], expected: &[T], what: &str) {
-    assert_eq!(actual.len(), expected.len(), "{what}: length");
-    for (index, (left, right)) in actual.iter().zip(expected).enumerate() {
-        let same = if left.is_nan() || right.is_nan() {
-            left.is_nan() && right.is_nan()
-        } else {
-            left == right
-        };
-        assert!(
-            same,
-            "{what}: element {index} is {left:?}, expected {right:?}"
-        );
     }
 }
 

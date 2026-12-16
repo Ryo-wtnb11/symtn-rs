@@ -1,26 +1,17 @@
 use std::sync::Arc;
 
-use symtn_core::{BlockKey, BlockSpec, BlockStructure, FusionTreePairKey};
+use symtn_core::BlockStructure;
 use symtn_dense::DefaultDenseExecutor;
 use symtn_operations::{
     try_tree_transform_structure_overwrite_owned_raw, TreeTransformBlockSpec,
     TreeTransformStructure, TreeTransformWorkspace,
 };
 
+use crate::block_structures::single_block_structure;
 use crate::counting_alloc;
 
 fn canonical_structure() -> Arc<BlockStructure> {
-    let key = BlockKey::from(
-        FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [false], [], [], [], [])
-            .unwrap(),
-    );
-    Arc::new(
-        BlockStructure::from_blocks_with_rank(
-            2,
-            vec![BlockSpec::with_key(key, vec![8, 8], vec![1, 8], 0).unwrap()],
-        )
-        .unwrap(),
-    )
+    Arc::new(single_block_structure(8, 8, 0))
 }
 
 #[test]

@@ -1083,3 +1083,20 @@ pub fn all_fixtures() -> Vec<Fixture> {
     fixtures.extend(recoupling_fixtures());
     fixtures
 }
+
+/// Elementwise equality that treats NaN as a value, for results pinned
+/// exactly rather than within a tolerance.
+pub fn assert_same<T: TestScalar>(actual: &[T], expected: &[T], what: &str) {
+    assert_eq!(actual.len(), expected.len(), "{what}: length");
+    for (index, (left, right)) in actual.iter().zip(expected).enumerate() {
+        let same = if left.is_nan() || right.is_nan() {
+            left.is_nan() && right.is_nan()
+        } else {
+            left == right
+        };
+        assert!(
+            same,
+            "{what}: element {index} is {left:?}, expected {right:?}"
+        );
+    }
+}
