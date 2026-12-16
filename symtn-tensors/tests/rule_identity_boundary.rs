@@ -9,7 +9,7 @@ use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand,
     TensorContractFusionExecutionContext, TensorContractSpec, TreeTransformRuleCacheKey,
 };
-use symtn_tensors::{DynamicFusionMapSpace, OperationError};
+use symtn_tensors::{OperationError, ValidatedDynamicFusionLayout};
 
 #[derive(Clone)]
 struct SymbolOnlyRule {
@@ -93,33 +93,42 @@ impl MultiplicityFreeRigidSymbols for SymbolOnlyRule {
     }
 }
 
-fn bound_scalar_space<R>(rule: &R) -> DynamicFusionMapSpace
+fn scalar_binding<R>(rule: &R) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols,
+    R: MultiplicityFreeRigidSymbols + Clone,
 {
-    DynamicFusionMapSpace::from_final_homspace(rule, FusionTreeHomSpace::from_sector_ids([], []))
-        .unwrap()
+    BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
+        Arc::new(rule.clone()),
+        FusionTreeHomSpace::from_sector_ids([], []),
+    )
 }
 
-/// Binds a typed scalar space to `rule` at the dynamic ingress, the one
+fn bound_scalar_space<R>(rule: &R) -> ValidatedDynamicFusionLayout
+where
+    R: MultiplicityFreeRigidSymbols + Clone,
+{
+    scalar_binding(rule).unwrap().validated_layout()
+}
+
+/// Rebinds a cached scalar layout to `rule` at the dynamic ingress, the one
 /// place a contraction's provider meets its spaces.
 fn bind<R>(
     rule: &R,
-    space: &DynamicFusionMapSpace,
+    layout: &ValidatedDynamicFusionLayout,
 ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError>
 where
-    R: MultiplicityFreeFusionRule + Clone,
+    R: MultiplicityFreeRigidSymbols + Clone,
 {
-    BoundDynamicFusionMapSpace::bind_multiplicity_free((*space).clone(), Arc::new(rule.clone()))
+    scalar_binding(rule)?.rebind_validated(layout)
 }
 
 /// The scalar contraction `dst = 1 * lhs * rhs` with every space bound to
 /// `rule`: the error of the first rejected binding, else of the contraction.
 fn scalar_contract_error<R>(
     rule: &R,
-    dst_space: DynamicFusionMapSpace,
-    lhs_space: DynamicFusionMapSpace,
-    rhs_space: DynamicFusionMapSpace,
+    dst_space: ValidatedDynamicFusionLayout,
+    lhs_space: ValidatedDynamicFusionLayout,
+    rhs_space: ValidatedDynamicFusionLayout,
     axes: TensorContractSpec<'_>,
 ) -> OperationError
 where
@@ -225,13 +234,11 @@ fn fusion_contract_bound_same_rule_matches_on_direct_and_fallback_routes() {
 /// constructed rule, and rejects a rule over a different category.
 fn binds_after_its_producer_drops<R>(make: impl Fn() -> R, other: R)
 where
-    R: MultiplicityFreeRigidSymbols,
+    R: MultiplicityFreeRigidSymbols + Clone,
 {
     let space = bound_scalar_space(&make());
-    let bind =
-        |rule| BoundDynamicFusionMapSpace::bind_multiplicity_free(space.clone(), Arc::new(rule));
-    bind(make()).unwrap();
-    assert_rule_mismatch(bind(other).unwrap_err());
+    bind(&make(), &space).unwrap();
+    assert_rule_mismatch(bind(&other, &space).unwrap_err());
 }
 
 #[test]

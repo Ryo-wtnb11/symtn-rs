@@ -2,13 +2,14 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
+#[cfg(any(test, feature = "testing"))]
+use symtn_core::MultiplicityFreeFusionRule;
 #[cfg(test)]
 use symtn_core::StructurallyValidatedFusionTreeSubset;
 use symtn_core::{
     CheckedFusionAlgebra, CheckedGenericFusion, CheckedGenericStructureError, CoreError,
     FusionRule, FusionSpaceAdmission, FusionStyleKind, FusionTreeHomSpace,
-    MultiplicityFreeFusionRule, MultiplicityFreeRigidSymbols, PreparedBlockStructure, RuleIdentity,
-    SectorStructure,
+    MultiplicityFreeRigidSymbols, PreparedBlockStructure, RuleIdentity, SectorStructure,
 };
 
 #[cfg(test)]
@@ -16,9 +17,11 @@ use super::metadata::checked_metadata_operation_error;
 #[cfg(test)]
 use super::metadata::PreparedLayoutKeys;
 use super::metadata::{LayoutBuildCapability, LayoutKeyBuilder};
+#[cfg(any(test, feature = "testing"))]
+use super::validate_generic_provider_style;
 use super::{
-    validate_generic_provider_style, BoundDynamicFusionMapSpace, DynamicFusionMapSpace,
-    PreparedCheckedGenericDynamicSpace, ValidatedDynamicFusionLayout,
+    BoundDynamicFusionMapSpace, DynamicFusionMapSpace, PreparedCheckedGenericDynamicSpace,
+    ValidatedDynamicFusionLayout,
 };
 use crate::{OperationError, TreeTransformOperation};
 use symtn_operations::{OutputAxisOrder, TensorContractSpec};
@@ -478,6 +481,8 @@ where
 
     /// Binds an existing multiplicity-free canonical dynamic layout to
     /// `provider`.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn bind_multiplicity_free(
         space: DynamicFusionMapSpace,
         provider: Arc<R>,
@@ -951,6 +956,8 @@ where
 
     /// Binds an existing multiplicity-aware canonical dynamic layout to
     /// `provider`.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn bind_generic(
         space: DynamicFusionMapSpace,
         provider: Arc<R>,

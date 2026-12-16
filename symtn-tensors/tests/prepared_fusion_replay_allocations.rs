@@ -58,8 +58,11 @@ where
 {
     let provider = Arc::new(rule.clone());
     let bind = |space: &DynamicFusionMapSpace| {
-        BoundDynamicFusionMapSpace::bind_multiplicity_free((*space).clone(), Arc::clone(&provider))
-            .unwrap()
+        BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
+            Arc::clone(&provider),
+            space.homspace().clone(),
+        )
+        .unwrap()
     };
     let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, 1)), false);
     let homspace = || {
