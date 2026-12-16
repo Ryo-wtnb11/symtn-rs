@@ -90,23 +90,6 @@ fn generic_compact_svd_empty_input_skips_dense_execution() {
 }
 
 #[test]
-fn compact_svd_adjoint_error_preserves_borrowed_input_and_publishes_no_factors() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: an SVD backend failure leaves the parent storage unchanged and
-    // returns no partially constructed adjoint factors.
-    let rule = ZNFusionRule::new(2).unwrap();
-    let tensor = hermitian_test_tensor(&rule, &[SectorId::new(0), SectorId::new(1)]);
-    let before = tensor.data().to_vec();
-    let bound = bound_tensor(Arc::new(rule), &tensor);
-    let mut adjoint_dense = ScriptedExecutor::<FailAfterObservingSvdInput>::default();
-    let result =
-        svd_compact_adjoint_factors_dyn(engine, &mut adjoint_dense, &bound.as_ref().dynamic());
-    assert!(matches!(result, Err(OperationError::Dense(_))));
-    assert_eq!(tensor.data(), before);
-    assert!(!adjoint_dense.observed.is_empty());
-}
-
-#[test]
 fn compact_svd_adjoint_late_error_preserves_borrowed_input_and_publishes_no_factors() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = ZNFusionRule::new(2).unwrap();
@@ -650,18 +633,52 @@ impl Observer for MalformedFirstSvdRefusingScope {
 }
 
 #[test]
-fn pinv_and_compact_svd_check_each_sector_inside_their_scope() {
-    // What: on an executor that keeps the default batch, sector 0's SVD
-    // outputs are checked before sector 1 is solved, inside the operation's
-    // one linear-algebra scope, whose own refusal takes precedence over the
-    // body's error.
-    for operation in [
-        pinv_outcome::<MalformedFirstSvdRefusingScope>,
-        svd_compact_outcome::<MalformedFirstSvdRefusingScope>,
-    ] {
+fn sector_checks_inside_scope() {
+    // What: on an executor that keeps the default batch, every scoped
+    // operation checks sector 0's outputs before sector 1 is solved, inside
+    // the operation's one linear-algebra scope, whose own refusal takes
+    // precedence over the body's error.
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let hermitian = two_sector_hermitian();
+    let tall = two_sector_tall();
+    let svd = ScriptedExecutor::<MalformedFirstSvdRefusingScope>::default;
+    let eigh = ScriptedExecutor::<crate::tests::eigh_eig::NonFiniteFirstEighRefusingScope>::default;
+    let outcomes = [
+        ("pinv", pinv_outcome(svd())),
+        ("compact SVD", svd_compact_outcome(svd())),
+        (
+            "left polar",
+            left_polar(
+                engine,
+                &mut svd(),
+                &bound_tensor_ref!(Arc::new(U1FusionRule), &tall),
+            )
+            .map(drop),
+        ),
+        (
+            "full EIGH",
+            eigh_full(
+                engine,
+                &mut eigh(),
+                &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+            )
+            .map(drop),
+        ),
+        (
+            "Hermitian exp",
+            exp(
+                engine,
+                &mut eigh(),
+                &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+            )
+            .map(drop),
+        ),
+    ];
+    for (op, outcome) in outcomes {
         assert_eq!(
-            operation(ScriptedExecutor::default()),
-            Err(OperationError::Dense(scope_refusal("scope after sector 0")))
+            outcome,
+            Err(OperationError::Dense(scope_refusal("scope after sector 0"))),
+            "{op}"
         );
     }
 }

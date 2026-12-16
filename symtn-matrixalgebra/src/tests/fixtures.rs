@@ -875,6 +875,11 @@ pub(super) fn two_sector_hermitian() -> TestTensor<f64> {
     ])
 }
 
+/// Two U(1) sectors of shapes `3 x 2` and `2 x 2`: tall in every sector.
+pub(super) fn two_sector_tall() -> TestTensor<f64> {
+    u1_cross_space_map::<f64>(&[(0, 3), (1, 2)], &[(0, 2), (1, 2)])
+}
+
 pub(super) fn scope_refusal(op: &'static str) -> DenseError {
     DenseError::Backend {
         backend: DenseBackend::Tenferro,

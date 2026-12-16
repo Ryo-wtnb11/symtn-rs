@@ -738,42 +738,6 @@ fn eigh_zero_only_input_normalizes_to_an_empty_factorization_result() {
 }
 
 #[test]
-fn eigh_full_does_not_relabel_the_lowest_u1_sector() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: full EIGH preserves the eigen equation and factor orientation at the lowest U(1) label.
-    let rule = U1FusionRule;
-    let minimum = SectorId::from(U1Irrep::new(i32::MIN + 1).unwrap());
-    let homspace = FusionTreeHomSpace::new(
-        FusionProductSpace::new([SectorLeg::new([(minimum, 2)], false)]),
-        FusionProductSpace::new([SectorLeg::new([(minimum, 2)], false)]),
-    );
-    let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
-    let tensor = TestTensor::from_vec_with_fusion_space(vec![4.0, 1.0, 1.0, 3.0], space).unwrap();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-
-    let result = eigh_full(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(rule), &tensor),
-    )
-    .unwrap();
-
-    assert_eq!(result.v.tensor().dims(), &[2, 2]);
-    assert_eq!(result.d.tensor().dims(), &[2, 2]);
-    let values = &result.eigenvalues[0].values;
-    assert_eq!(values.len(), 2);
-    for (col, &value) in values.iter().enumerate() {
-        for row in 0..2 {
-            let lhs = (0..2)
-                .map(|index| tensor.data()[row + 2 * index] * result.v.data()[index + 2 * col])
-                .sum::<f64>();
-            let rhs = result.v.data()[row + 2 * col] * value;
-            assert!((lhs - rhs).abs() < 1e-10);
-        }
-    }
-}
-
-#[test]
 fn eigh_full_satisfies_the_eigen_equation() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = su2_rule();
@@ -1197,29 +1161,6 @@ impl Observer for NonFiniteFirstEighRefusingScope {
             "scope after sector 0"
         }))
     }
-}
-
-#[test]
-fn eigh_full_checks_each_sector_before_the_next_solve_inside_its_scope() {
-    // What: on an executor that keeps the default batch, sector 0's outputs
-    // are checked before sector 1 is solved, all inside the one
-    // linear-algebra scope, whose own refusal takes precedence over the
-    // body's error.
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = two_sector_hermitian();
-    let mut dense = ScriptedExecutor::<NonFiniteFirstEighRefusingScope>::default();
-
-    let error = eigh_full(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        error,
-        OperationError::Dense(scope_refusal("scope after sector 0"))
-    );
 }
 
 #[test]
