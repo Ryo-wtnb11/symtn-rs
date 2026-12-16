@@ -586,7 +586,7 @@ fn budget_rotation_rejects_old_return_and_accepts_new_pool() {
 }
 
 #[test]
-fn concurrent_whole_returns_race_for_one_final_budget_slot() {
+fn concurrent_whole_returns_keep_one_workspace_within_the_budget() {
     let probe = NetworkExecutionWorkspace::<U1FusionRule, f64>::with_test_slot_capacity(32);
     let charge = probe.retained_idle_bytes();
     assert!(charge > 0);
@@ -612,10 +612,10 @@ fn concurrent_whole_returns_race_for_one_final_budget_slot() {
             drop(second);
         });
     });
+    // Whichever returns second evicts the first: never both, never none.
     assert_eq!(pool.available.lock().unwrap().len(), 1);
-    let (retained, peak, admissions, rejections, _) = budget.snapshot();
-    assert_eq!((retained, peak), (charge, charge));
-    assert_eq!((admissions, rejections), (1, 1));
+    assert_eq!(pools.counters.idle.load(Ordering::SeqCst), 1);
+    assert_eq!(budget.snapshot(), (charge, charge, 2, 0, 1));
 }
 
 #[test]
@@ -639,11 +639,70 @@ fn typed_pools_share_one_plan_wide_byte_owner() {
     drop(f64_lease);
     drop(complex_lease);
 
-    assert_eq!(f64_pool.available.lock().unwrap().len(), 1);
-    assert!(complex_pool.available.lock().unwrap().is_empty());
-    assert_eq!(budget.snapshot().0, f64_charge);
-    assert_eq!(budget.snapshot().2, 1);
-    assert_eq!(budget.snapshot().3, 1);
+    // One budget across both typed pools: the later return evicts the
+    // earlier one instead of being rejected.
+    assert!(f64_pool.available.lock().unwrap().is_empty());
+    assert_eq!(complex_pool.available.lock().unwrap().len(), 1);
+    let (retained, _, admissions, rejections, evictions) = budget.snapshot();
+    assert_eq!(retained, complex_charge);
+    assert_eq!((admissions, rejections, evictions), (2, 0, 1));
+}
+
+/// One call of a pool whose execution needs `slots` slots: a reused
+/// workspace already has them, a fresh one grows to them.
+fn run_call<D>(pool: &Arc<super::WorkspacePool<U1FusionRule, D, Vec<D>>>, slots: usize)
+where
+    D: symtn::typed::TensorScalar,
+{
+    let mut lease = pool.lease();
+    if lease.workspace().slot_capacity() < slots {
+        lease.workspace = Some(NetworkExecutionWorkspace::with_test_slot_capacity(slots));
+    }
+    lease.commit_recycling();
+}
+
+#[test]
+fn an_idle_workspace_admission_does_not_depend_on_which_pool_parked_first() {
+    const SLOTS: usize = 32;
+    const CALLS: u64 = 3;
+    let f64_charge = NetworkExecutionWorkspace::<U1FusionRule, f64>::with_test_slot_capacity(SLOTS)
+        .retained_idle_bytes();
+    let complex_charge =
+        NetworkExecutionWorkspace::<U1FusionRule, Complex64>::with_test_slot_capacity(SLOTS)
+            .retained_idle_bytes();
+    // Each fits alone, both never.
+    let budget = Arc::new(WorkspaceBudget::new(f64_charge + complex_charge - 1));
+    let pools = WorkspacePools::new(Arc::clone(&budget));
+    let f64_pool = pools.pool::<U1FusionRule, f64, Vec<f64>>();
+    let complex_pool = pools.pool::<U1FusionRule, Complex64, Vec<Complex64>>();
+    let created = || pools.counters.created.load(Ordering::Relaxed);
+
+    // Windows of calls alternate between the pools; first come, first kept
+    // would reject every complex return behind the parked f64 workspace.
+    for window in 0..4u64 {
+        let before = created();
+        for _ in 0..CALLS {
+            if window % 2 == 0 {
+                run_call(&f64_pool, SLOTS);
+            } else {
+                run_call(&complex_pool, SLOTS);
+            }
+        }
+        // Only the window's first call allocates: the other pool's earlier
+        // workspace was evicted for it (from the second window on).
+        assert_eq!(created() - before, 1, "window {window}");
+        let (f64_idle, complex_idle, retained) = if window % 2 == 0 {
+            (1, 0, f64_charge)
+        } else {
+            (0, 1, complex_charge)
+        };
+        assert_eq!(f64_pool.available.lock().unwrap().len(), f64_idle);
+        assert_eq!(complex_pool.available.lock().unwrap().len(), complex_idle);
+        let (now, _, admissions, rejections, evictions) = budget.snapshot();
+        assert_eq!(now, retained);
+        assert_eq!(admissions, (window + 1) * CALLS);
+        assert_eq!((rejections, evictions), (0, window));
+    }
 }
 
 #[test]

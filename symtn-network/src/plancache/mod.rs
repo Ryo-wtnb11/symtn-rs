@@ -22,6 +22,7 @@
 //! plans or counters.
 
 use std::any::{Any, TypeId};
+use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -89,7 +90,6 @@ struct WorkspacePoolCounters {
     idle: AtomicU64,
 }
 
-#[derive(Default)]
 struct WorkspaceBudgetState {
     limit: usize,
     retained: usize,
@@ -97,8 +97,35 @@ struct WorkspaceBudgetState {
     admissions: u64,
     rejections: u64,
     evictions: u64,
+    next_ticket: u64,
+    /// The charge of every admitted idle workspace by ticket; `retained` is
+    /// their sum.
+    charges: HashMap<u64, usize>,
+    /// Tickets with their pools, least recently parked first. A ticket
+    /// released by a lease stays here until eviction skips it or an admission
+    /// that finds the queue full drops it, so its length and capacity are
+    /// O(peak idle workspaces). Why not an `LruCache`: it allocates a node per
+    /// admission, and a warm call parks one workspace per call.
+    parked: VecDeque<EvictedIdle>,
 }
 
+/// An idle workspace evicted by [`WorkspaceBudget::admit`]; its bytes are
+/// already released, and [`ErasedWorkspacePool::evict_idle`] drops it.
+type EvictedIdle = (u64, Weak<dyn ErasedWorkspacePool>);
+
+/// One Runtime-wide byte owner for every idle workspace of every plan.
+///
+/// A returning workspace that does not fit evicts idle workspaces, least
+/// recently parked first, across all pools, until it fits; only a workspace
+/// larger than the whole budget is rejected. Why not first come, first kept:
+/// a pool that parked first then holds the bytes for as long as it is not
+/// leased, and every other pool reallocates its intermediates on every call,
+/// so a call's cost would depend on which caller happened to park first and
+/// would never recover. An idle workspace's last use ended when it was parked,
+/// so least recently parked is least recently used. The tradeoff: two
+/// workspaces that do not fit together and alternate call by call evict each
+/// other on every return; such a workload needs a larger
+/// `workspace_budget_bytes`.
 struct WorkspaceBudget {
     state: Mutex<WorkspaceBudgetState>,
 }
@@ -113,35 +140,82 @@ impl WorkspaceBudget {
         Self {
             state: Mutex::new(WorkspaceBudgetState {
                 limit,
-                ..WorkspaceBudgetState::default()
+                retained: 0,
+                peak: 0,
+                admissions: 0,
+                rejections: 0,
+                evictions: 0,
+                next_ticket: 0,
+                charges: HashMap::new(),
+                parked: VecDeque::new(),
             }),
         }
     }
 
-    fn reserve(&self, bytes: usize) -> bool {
+    /// Admits `bytes` for one idle workspace of `pool`: its ticket and the
+    /// idle workspaces evicted to make room, or `None` when it alone exceeds
+    /// the budget. Amortized O(1) per admission and per evicted or released
+    /// ticket; the caller frees the evicted workspaces after releasing every
+    /// lock.
+    fn admit(
+        &self,
+        bytes: usize,
+        pool: Weak<dyn ErasedWorkspacePool>,
+    ) -> Option<(u64, Vec<EvictedIdle>)> {
         let mut state = self
             .state
             .lock()
             .expect("network workspace budget poisoned");
-        let Some(next) = state.retained.checked_add(bytes) else {
+        if bytes > state.limit || state.limit == 0 {
             state.rejections = state.rejections.saturating_add(1);
-            return false;
-        };
-        if state.limit == 0 || next > state.limit {
-            state.rejections = state.rejections.saturating_add(1);
-            return false;
+            return None;
         }
-        state.retained = next;
-        state.peak = state.peak.max(next);
+        let room = state.limit - bytes;
+        let mut evicted = Vec::new();
+        while state.retained > room {
+            let (ticket, victim) = state
+                .parked
+                .pop_front()
+                .expect("retained idle bytes always belong to a parked ticket");
+            let Some(charge) = state.charges.remove(&ticket) else {
+                continue;
+            };
+            state.retained -= charge;
+            state.evictions = state.evictions.saturating_add(1);
+            evicted.push((ticket, victim));
+        }
+        // Compact before a push would grow the queue, and grow only when live
+        // tickets fill more than half of it: a lease/return cycle then never
+        // allocates here after the first admission, and each compaction is
+        // paid for by the at least capacity/2 pushes since the previous one.
+        if state.parked.len() == state.parked.capacity() {
+            let WorkspaceBudgetState {
+                charges, parked, ..
+            } = &mut *state;
+            parked.retain(|(ticket, _)| charges.contains_key(ticket));
+            if 2 * parked.len() > parked.capacity() {
+                parked.reserve(parked.len());
+            }
+        }
+        let ticket = state.next_ticket;
+        state.next_ticket += 1;
+        state.charges.insert(ticket, bytes);
+        state.parked.push_back((ticket, pool));
+        state.retained += bytes;
+        state.peak = state.peak.max(state.retained);
         state.admissions = state.admissions.saturating_add(1);
-        true
+        Some((ticket, evicted))
     }
 
-    fn release(&self, bytes: usize, evicted: bool) {
+    /// Releases `ticket`'s bytes unless an eviction already released them.
+    fn release(&self, ticket: u64, evicted: bool) {
         let mut state = self
             .state
             .lock()
             .expect("network workspace budget poisoned");
+        let Some(bytes) = state.charges.remove(&ticket) else {
+            return;
+        };
         state.retained = state
             .retained
             .checked_sub(bytes)
@@ -204,6 +278,8 @@ where
     counters: Arc<WorkspacePoolCounters>,
     budget: Arc<WorkspaceBudget>,
     registered: AtomicBool,
+    /// This pool as the budget's eviction handle for its idle workspaces.
+    this: Weak<dyn ErasedWorkspacePool>,
 }
 
 struct IdleWorkspace<R, D, S = Vec<D>>
@@ -214,7 +290,7 @@ where
     S: NetworkPayloadStorage<D>,
 {
     workspace: NetworkExecutionWorkspace<R, D, S>,
-    charge: usize,
+    ticket: u64,
 }
 
 const MAX_IDLE_WORKSPACES_PER_PLAN: usize = 2;
@@ -224,6 +300,9 @@ const MAX_IDLE_WORKSPACES_PER_PLAN: usize = 2;
 trait ErasedWorkspacePool: Any + Send + Sync {
     fn as_any_arc(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
     fn deactivate(&self);
+    /// Drops the idle workspace `ticket` if it is still parked here; its
+    /// bytes were already released by the budget.
+    fn evict_idle(&self, ticket: u64);
 }
 
 struct WorkspaceLease<R, D, S = Vec<D>>
@@ -285,22 +364,12 @@ impl WorkspacePools {
         S: NetworkPayloadStorage<D> + Send + Sync,
     {
         if !self.accepting.load(Ordering::SeqCst) {
-            return Arc::new(WorkspacePool {
-                available: Mutex::new(Vec::new()),
-                counters: Arc::clone(&self.counters),
-                budget: Arc::clone(&self.budget),
-                registered: AtomicBool::new(false),
-            });
+            return self.new_pool(false);
         }
         let key = TypeId::of::<(R, D, S)>();
         let mut pools = self.pools.lock().expect("network pool registry poisoned");
         if !self.accepting.load(Ordering::SeqCst) {
-            return Arc::new(WorkspacePool {
-                available: Mutex::new(Vec::new()),
-                counters: Arc::clone(&self.counters),
-                budget: Arc::clone(&self.budget),
-                registered: AtomicBool::new(false),
-            });
+            return self.new_pool(false);
         }
         if let Some(pool) = pools.get(&key) {
             return Arc::clone(pool)
@@ -308,18 +377,29 @@ impl WorkspacePools {
                 .downcast::<WorkspacePool<R, D, S>>()
                 .expect("workspace TypeId mapped to the wrong pool type");
         }
-        let pool = Arc::new(WorkspacePool {
-            available: Mutex::new(Vec::new()),
-            counters: Arc::clone(&self.counters),
-            budget: Arc::clone(&self.budget),
-            registered: AtomicBool::new(true),
-        });
+        let pool = self.new_pool(true);
         if let Some((_, evicted)) =
             pools.push(key, Arc::clone(&pool) as Arc<dyn ErasedWorkspacePool>)
         {
             evicted.deactivate();
         }
         pool
+    }
+
+    fn new_pool<R, D, S>(&self, registered: bool) -> Arc<WorkspacePool<R, D, S>>
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: NetworkModeDispatch<R, D, S>,
+        D: TensorScalar + Send + Sync + 'static,
+        S: NetworkPayloadStorage<D> + Send + Sync,
+    {
+        Arc::new_cyclic(|this| WorkspacePool {
+            available: Mutex::new(Vec::new()),
+            counters: Arc::clone(&self.counters),
+            budget: Arc::clone(&self.budget),
+            registered: AtomicBool::new(registered),
+            this: this.clone(),
+        })
     }
 }
 
@@ -342,9 +422,24 @@ where
             .expect("network workspace pool poisoned");
         let removed = available.len() as u64;
         for idle in available.drain(..) {
-            self.budget.release(idle.charge, true);
+            self.budget.release(idle.ticket, true);
         }
         self.counters.idle.fetch_sub(removed, Ordering::SeqCst);
+    }
+
+    fn evict_idle(&self, ticket: u64) {
+        let evicted = {
+            let mut available = self
+                .available
+                .lock()
+                .expect("network workspace pool poisoned");
+            let Some(index) = available.iter().position(|idle| idle.ticket == ticket) else {
+                return;
+            };
+            self.counters.idle.fetch_sub(1, Ordering::SeqCst);
+            available.remove(index)
+        };
+        drop(evicted);
     }
 }
 
@@ -363,7 +458,7 @@ where
                 .expect("network workspace pool poisoned");
             let idle = available.pop();
             if let Some(idle) = idle {
-                self.budget.release(idle.charge, false);
+                self.budget.release(idle.ticket, false);
                 self.counters.idle.fetch_sub(1, Ordering::SeqCst);
                 Some(idle.workspace)
             } else {
@@ -437,12 +532,24 @@ where
                     (idle < MAX_IDLE_WORKSPACES_PER_PLAN as u64).then_some(idle + 1)
                 })
                 .is_ok();
-            if reserved {
-                let charge = workspace.retained_idle_bytes();
-                if self.pool.budget.reserve(charge) {
-                    available.push(IdleWorkspace { workspace, charge });
-                } else {
-                    self.pool.counters.idle.fetch_sub(1, Ordering::SeqCst);
+            if !reserved {
+                return;
+            }
+            let charge = workspace.retained_idle_bytes();
+            let Some((ticket, evicted)) = self.pool.budget.admit(charge, self.pool.this.clone())
+            else {
+                self.pool.counters.idle.fetch_sub(1, Ordering::SeqCst);
+                return;
+            };
+            // Parked before this pool's lock is released, so an eviction of
+            // `ticket` by another return finds it.
+            available.push(IdleWorkspace { workspace, ticket });
+            drop(available);
+            // Why outside every lock: each victim takes its own pool's lock
+            // (possibly this one) and frees its buffers.
+            for (ticket, pool) in evicted {
+                if let Some(pool) = pool.upgrade() {
+                    pool.evict_idle(ticket);
                 }
             }
         }

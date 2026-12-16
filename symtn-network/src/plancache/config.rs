@@ -75,6 +75,14 @@ pub const DEFAULT_PLAN_CACHE_CAPACITY: usize = 256;
 /// dynamic metadata. Checked-out workspaces are request-owned and are not
 /// charged. A value of zero disables idle workspace retention; it never means
 /// unlimited.
+///
+/// A returning workspace that does not fit evicts idle workspaces of any plan
+/// and storage, least recently parked first, until it fits; only a workspace
+/// larger than the whole budget is not retained. A call's reuse therefore does
+/// not depend on which caller parked its workspace first. Two workspaces that
+/// do not fit together and alternate call by call evict each other on every
+/// return, so each call reallocates; raise `workspace_budget_bytes` for such
+/// a workload.
 pub const DEFAULT_WORKSPACE_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 
 /// Plan-cache behavior; set with [`configure_plan_cache`](super::configure_plan_cache).
@@ -140,8 +148,10 @@ pub struct PlanCacheStats {
     pub peak_retained_workspace_bytes: usize,
     /// Whole workspaces admitted to idle pooling by the byte budget.
     pub workspace_byte_admissions: u64,
-    /// Returning workspaces rejected because the byte budget could not admit them.
+    /// Returning workspaces not retained because each alone exceeds the byte
+    /// budget.
     pub workspace_byte_rejections: u64,
-    /// Already-retained workspaces released by cache/configuration eviction.
+    /// Already-retained workspaces released by cache/configuration eviction or
+    /// evicted, least recently parked first, to admit a returning workspace.
     pub workspace_byte_evictions: u64,
 }
