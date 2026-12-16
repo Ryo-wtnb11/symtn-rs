@@ -651,21 +651,27 @@ where
             } => {
                 cache.resolve_tree_pair(engine, rule, operation, dst, structure, storage_conjugate)
             }
-            TreeStructureSource::Oriented(source) => cache.resolve_tree_pair_oriented(
-                engine,
-                rule,
-                operation,
-                dst,
-                source
-                    .adjoint_logical_keys()
-                    .expect("only adjoint sources use the oriented transform compiler"),
-                || source.adjoint_storage_indices(),
-                source.storage_space().structure(),
-                source.orientation(),
-                source.basis_order(),
-                source.rank(),
-                |axis| source.storage_axis(axis),
-            ),
+            TreeStructureSource::Oriented(source) => {
+                let logical_keys =
+                    source
+                        .adjoint_logical_keys()
+                        .ok_or(OperationError::Internal {
+                            message: "only adjoint sources use the oriented transform compiler",
+                        })?;
+                cache.resolve_tree_pair_oriented(
+                    engine,
+                    rule,
+                    operation,
+                    dst,
+                    logical_keys,
+                    || source.adjoint_storage_indices(),
+                    source.storage_space().structure(),
+                    source.orientation(),
+                    source.basis_order(),
+                    source.rank(),
+                    |axis| source.storage_axis(axis),
+                )
+            }
             // Why the oriented key and resolver without the layout primer: the
             // logical space of a multiplicity-free lazy adjoint is the
             // canonical adjoint of its parent, so the parent content,
@@ -1198,8 +1204,9 @@ where
                 |logical_index| {
                     let BlockKey::FusionTree(logical_key) = logical.block(logical_index)?.key()
                     else {
-                        return Err(OperationError::StructureMismatch {
-                            tensor: "checked logical source",
+                        return Err(OperationError::ExpectedFusionTreeBlock {
+                            tensor: "logical src",
+                            index: logical_index,
                         });
                     };
                     operand.storage_block_index(logical_key)

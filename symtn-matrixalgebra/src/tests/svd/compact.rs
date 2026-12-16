@@ -524,10 +524,7 @@ fn svd_input_rejects_short_storage_before_dense_execution() {
         Err(error) => error,
     };
 
-    assert!(matches!(
-        error,
-        OperationError::Core(CoreError::DimensionMismatch { .. })
-    ));
+    assert!(matches!(error, OperationError::ElementCountMismatch { .. }));
 }
 
 #[test]

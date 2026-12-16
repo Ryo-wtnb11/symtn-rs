@@ -529,10 +529,7 @@ fn checked_generic_full_svd_local_shape_error_precedes_provider_query() {
         Ok(_) => panic!("short storage must be rejected"),
         Err(error) => error,
     };
-    assert!(matches!(
-        error,
-        OperationError::Core(CoreError::DimensionMismatch { .. })
-    ));
+    assert!(matches!(error, OperationError::ElementCountMismatch { .. }));
     assert_eq!(provider.calls.get(), 0);
 }
 

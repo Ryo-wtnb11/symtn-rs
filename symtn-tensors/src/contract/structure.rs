@@ -22,6 +22,20 @@ impl TensorContractAxisPlan {
         Self::compile_unobserved(lhs_rank, rhs_rank, dst_rank, axes)
     }
 
+    /// [`Self::compile`] for a destination of the open rank, the remaining
+    /// lhs axes then the remaining rhs axes.
+    pub(super) fn compile_open(
+        lhs_rank: usize,
+        rhs_rank: usize,
+        axes: TensorContractSpec<'_>,
+    ) -> Result<Self, OperationError> {
+        // Why saturating: more contracted axes than the rank is an invalid
+        // axis set, which `compile` reports before it reads `dst_rank`.
+        let open = lhs_rank.saturating_sub(axes.lhs_contracting_axes().len())
+            + rhs_rank.saturating_sub(axes.rhs_contracting_axes().len());
+        Self::compile(lhs_rank, rhs_rank, open, axes)
+    }
+
     /// [`Self::compile`] without the test compile count, for the debug
     /// re-check of a plan production already compiled.
     pub(super) fn compile_unobserved(
