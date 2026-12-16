@@ -20,4 +20,4 @@ pub(crate) use plan::{
     prepare_tensorcontract_fusion_plan_dyn_prelowered_canonical,
     prepare_tensorcontract_fusion_plan_dyn_raw_canonical,
 };
-pub(crate) use twist::{contract_twist_factor, external_axis_is_dual, uniform_contract_twist};
+pub(crate) use twist::{contract_twist_factor, contracted_legs_twist, uniform_contract_twist};

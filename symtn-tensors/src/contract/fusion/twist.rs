@@ -1,4 +1,4 @@
-use symtn_core::{FusionTreeHomSpace, FusionTreeKey, OrientedFusionTreeHomSpace, SectorId};
+use symtn_core::{FusionTreeKey, OrientedFusionTreeHomSpace, SectorId};
 
 use crate::{DenseBlockScalar, OperationError};
 
@@ -17,14 +17,7 @@ pub(crate) fn contract_twist_factor<C: DenseBlockScalar, E: From<OperationError>
     }
     let mut factor = C::one();
     for (position, &axis) in rhs_contracting_axes.iter().enumerate() {
-        if rhs
-            .external_axis_is_dual(axis)
-            .ok_or_else(|| OperationError::InvalidAxisSet {
-                tensor: "rhs",
-                axes: vec![axis],
-                rank: rhs.rank(),
-            })?
-        {
+        if rhs_axis_is_dual(rhs, axis)? {
             factor = factor * theta(rhs_core_codomain.uncoupled()[position])?;
         }
     }
@@ -53,15 +46,34 @@ pub(crate) fn uniform_contract_twist<'t, C: DenseBlockScalar, E: From<OperationE
     Ok(Some(alpha))
 }
 
-pub(crate) fn external_axis_is_dual(
-    homspace: &FusionTreeHomSpace,
+/// Whether the core-right contracted legs `rhs_contracting_axes` of `rhs`
+/// carry TensorKit's fermionic supertrace twist: the rule can twist
+/// (`twist_possible`) and one of them is dual (`blas_contract!`,
+/// `tensoroperations.jl:398-410` @cfaa073).
+pub(crate) fn contracted_legs_twist(
+    twist_possible: bool,
+    rhs: OrientedFusionTreeHomSpace<'_>,
+    rhs_contracting_axes: &[usize],
+) -> Result<bool, OperationError> {
+    if !twist_possible {
+        return Ok(false);
+    }
+    for &axis in rhs_contracting_axes {
+        if rhs_axis_is_dual(rhs, axis)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn rhs_axis_is_dual(
+    rhs: OrientedFusionTreeHomSpace<'_>,
     axis: usize,
 ) -> Result<bool, OperationError> {
-    homspace
-        .external_axis_is_dual(axis)
+    rhs.external_axis_is_dual(axis)
         .ok_or_else(|| OperationError::InvalidAxisSet {
             tensor: "rhs",
             axes: vec![axis],
-            rank: homspace.rank(),
+            rank: rhs.rank(),
         })
 }

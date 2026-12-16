@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use symtn_core::{
     BlockStructure, FusionSpaceAdmission, FusionTreeHomSpace, FusionTreePairOrientation,
-    MultiplicityFreeRigidSymbols,
+    MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace,
 };
 
 use crate::mode::PlanningAlgebra;
@@ -23,7 +23,7 @@ use symtn_operations::{TreeTransformStructure, TreeTransformSubset};
 use super::context::PlanTarget;
 use super::dynamic_space::{DynamicFusionMapSpace, FusionOperand};
 use super::fusion::{
-    contracted_axis_order_candidates, external_axis_is_dual,
+    contracted_axis_order_candidates, contracted_legs_twist,
     min_dynamic_tree_materialized_elements, FusionContractOrientation, CACHED_ORIENTATIONS,
 };
 use super::fusion_block::{
@@ -441,7 +441,10 @@ pub(crate) fn try_zero_copy_contract_candidates<'a, T, E>(
         TensorContractSpec<'_>,
         FusionContractOrientation,
     ) -> Result<Option<T>, E>,
-) -> Result<Option<T>, E> {
+) -> Result<Option<T>, E>
+where
+    E: From<OperationError>,
+{
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CandidateWalk);
     let (lhs_axes, rhs_axes) = (axes.lhs_contracting_axes(), axes.rhs_contracting_axes());
@@ -482,10 +485,7 @@ pub(crate) fn try_zero_copy_contract_candidates<'a, T, E>(
             {
                 continue;
             }
-            let twisted = fermionic
-                && core_rhs_axes
-                    .iter()
-                    .any(|&axis| right.external_axis_is_dual(axis) == Some(true));
+            let twisted = contracted_legs_twist(fermionic, right, core_rhs_axes)?;
             if twisted && !twist_consumable {
                 continue;
             }
@@ -702,19 +702,11 @@ fn validated_rhs_contract_requires_twist<M, R>(
 where
     M: PlanningAlgebra<R>,
 {
-    if !M::contract_twist_possible(validated.rule(), authority)? {
-        return Ok(false);
-    }
-    Ok(validated
-        .rhs_contracting_axes()
-        .iter()
-        .copied()
-        .any(|axis| {
-            validated
-                .rhs_homspace()
-                .external_axis_is_dual(axis)
-                .expect("core preflight validated every rhs contraction axis")
-        }))
+    Ok(contracted_legs_twist(
+        M::contract_twist_possible(validated.rule(), authority)?,
+        validated.rhs_homspace(),
+        validated.rhs_contracting_axes(),
+    )?)
 }
 
 pub(crate) fn rhs_contract_homspace_requires_twist<R>(
@@ -725,7 +717,11 @@ pub(crate) fn rhs_contract_homspace_requires_twist<R>(
 where
     R: MultiplicityFreeRigidSymbols,
 {
-    rhs_contract_axes_require_twist(rule, rhs, axes.rhs_contracting_axes())
+    contracted_legs_twist(
+        rule.braiding_style() == symtn_core::BraidingStyleKind::Fermionic,
+        OrientedFusionTreeHomSpace::new(rhs, FusionTreePairOrientation::Direct),
+        axes.rhs_contracting_axes(),
+    )
 }
 
 /// The permute a TensorKit `copyC` (`blas_contract!`,
@@ -939,34 +935,11 @@ pub(crate) fn contract_axes_require_twist<M, R>(
 where
     M: PlanningAlgebra<R>,
 {
-    if !M::contract_twist_possible(rule, authority)? {
-        return Ok(false);
-    }
-    for &axis in rhs_contracting_axes {
-        if external_axis_is_dual(homspace, axis)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn rhs_contract_axes_require_twist<R>(
-    rule: &R,
-    rhs: &FusionTreeHomSpace,
-    rhs_contracting_axes: &[usize],
-) -> Result<bool, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-{
-    if rule.braiding_style() != symtn_core::BraidingStyleKind::Fermionic {
-        return Ok(false);
-    }
-    for &axis in rhs_contracting_axes {
-        if external_axis_is_dual(rhs, axis)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(contracted_legs_twist(
+        M::contract_twist_possible(rule, authority)?,
+        OrientedFusionTreeHomSpace::new(homspace, FusionTreePairOrientation::Direct),
+        rhs_contracting_axes,
+    )?)
 }
 
 #[cfg(test)]
