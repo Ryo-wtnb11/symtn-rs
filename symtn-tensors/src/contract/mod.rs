@@ -64,8 +64,6 @@ mod scratch;
 mod storage_contract_tests;
 mod structure;
 
-#[cfg(test)]
-pub(crate) use backend::tensorcontract_structure_with_dense_executor_raw;
 pub use backend::TensorContractBackend;
 #[cfg(test)]
 pub(crate) use backend::TensorContractWorkspace;
@@ -99,10 +97,6 @@ pub(crate) use fusion::{
     select_complete_tensorcontract_fusion_plan,
 };
 pub use structure::TensorContractBlockSpec;
-#[cfg(test)]
-pub(crate) use structure::TensorContractDenseRouteKind;
-#[cfg(test)]
-pub(crate) use structure::TensorContractStructure;
 
 #[cfg(test)]
 pub(crate) use dynamic_space::encoded_layout_primer;

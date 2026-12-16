@@ -43,9 +43,9 @@ pub use adjoint::{
 pub use admission::{admit_braiding, admit_checked_generic_pair};
 pub use bound_tensor::BoundDynamicTensorRef;
 #[cfg(test)]
-pub(crate) use contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
+pub(crate) use contract::contracted_fusion_tree_basis_matches;
 #[cfg(test)]
-pub(crate) use contract::{contracted_fusion_tree_basis_matches, TensorContractDenseRouteKind};
+pub(crate) use contract::tensorcontract_fusion_dyn_prelowered_direct_on_storage;
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use contract::{
@@ -71,9 +71,7 @@ pub use contract::{CopyCRoute, CoreRoute, PreparedCheckedGenericRoot};
 #[doc(hidden)]
 pub use contract::{FusionSource, LazyAdjointSpace};
 #[cfg(test)]
-pub(crate) use contract::{
-    PreparedCheckedGenericDynamicSpace, TensorContractStructure, TensorContractWorkspace,
-};
+pub(crate) use contract::{PreparedCheckedGenericDynamicSpace, TensorContractWorkspace};
 #[doc(hidden)]
 pub use mode::ContractRequest;
 #[doc(hidden)]

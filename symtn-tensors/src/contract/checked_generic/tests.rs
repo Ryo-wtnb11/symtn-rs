@@ -9,7 +9,6 @@ use symtn_core::{
 
 use super::*;
 use crate::contract::backend::TensorContractBackend;
-use crate::contract::structure::TensorContractStructure;
 use crate::DenseTreeTransformOperations;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -267,23 +266,6 @@ struct FailingBackend {
 
 impl TensorContractBackend<f64, f64> for FailingBackend {
     type Workspace = <DenseTreeTransformOperations as TensorContractBackend<f64, f64>>::Workspace;
-
-    fn tensorcontract_structure_into_raw(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _workspace: &mut Self::Workspace,
-        _structure: &TensorContractStructure<f64>,
-        _dst_structure: &Arc<BlockStructure>,
-        _lhs_structure: &Arc<BlockStructure>,
-        _rhs_structure: &Arc<BlockStructure>,
-        _dst_data: &mut [f64],
-        _lhs_data: &[f64],
-        _rhs_data: &[f64],
-        _alpha: f64,
-        _beta: f64,
-    ) -> Result<(), OperationError> {
-        unreachable!("the route executor runs rank-2 GEMM jobs only")
-    }
 
     /// Every job counts and fails like one GEMM: identity batches run one
     /// job at a time; a lazy adjoint's parent, read through its `MatrixOp`,

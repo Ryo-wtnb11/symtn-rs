@@ -254,7 +254,7 @@ where
     /// lhs/rhs/destination scratch, the `copyC` temporary, the fusion-core
     /// replay bookkeeping, the tree-transform workspaces (the tree
     /// context's and one per contraction stage, coefficient packs included),
-    /// the planning scratch and the contract workspace. The dense executors'
+    /// and the planning scratch. The dense executors'
     /// staging is reported by the executors themselves.
     #[doc(hidden)]
     pub fn retained_bytes(&self) -> usize {
@@ -268,7 +268,6 @@ where
                     .saturating_mul(std::mem::size_of::<D>()),
                 self.fusion_block_workspace.retained_bytes(),
                 self.tree_context.planning_retained_bytes(),
-                self.contract_workspace.retained_bytes(),
             ])
             .fold(0, usize::saturating_add)
     }

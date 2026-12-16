@@ -1,25 +1,18 @@
 use num_traits::One;
+use std::marker::PhantomData;
 use std::mem::MaybeUninit;
-use std::sync::Arc;
-use symtn_core::{BlockStructure, Placement};
+use symtn_core::Placement;
 use symtn_dense::Engine;
 use symtn_dense::{DenseExecutor, DenseView, DenseViewMut};
 use symtn_operations::fusion_replay::{MatrixOp, Rank2GemmBatchJob};
 
-use crate::host_scratch::HostScratchBuffer;
 use symtn_operations::fusion_replay::Rank2Gemm;
 
 use super::fusion_block::{BackendRank2Gemm, ZeroThenInto};
-use symtn_operations::{scale_raw_strided_kernel_trusted, tensoradd_raw_strided_kernel};
 
 use crate::{
     ConjugateValue, DenseBlockScalar, DenseTreeTransformOperations, OperationError,
     RecouplingCoefficientAction, ReportsPlacement,
-};
-
-use super::structure::{
-    TensorContractDenseRouteOrder, TensorContractDescriptor, TensorContractDescriptorTerm,
-    TensorContractStructure,
 };
 
 /// Tensor-contraction execution contract over host-accessible data.
@@ -32,25 +25,6 @@ where
     C: Copy + One,
 {
     type Workspace;
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the raw backend trait keeps three structure/data pairs, workspace, and alpha/beta explicit"
-    )]
-    fn tensorcontract_structure_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        structure: &TensorContractStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        lhs_structure: &Arc<BlockStructure>,
-        rhs_structure: &Arc<BlockStructure>,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>;
 
     /// Batched accumulate-form rank-2 GEMM addressed by element offsets into
     /// shared column-major buffers (see [`Rank2GemmBatchJob`]): each job's
@@ -107,59 +81,14 @@ where
     }
 }
 
-/// Host scratch/replay workspace backed by `Vec<T>`.
-///
-/// Raw contraction replay using this workspace operates on host slices. Device
-/// execution should use a separate device workspace instead of hiding device
-/// storage behind this type.
+/// The Host contraction workspace. The Host batch GEMM keeps no scratch of
+/// its own, so this carries only the scalar type the backend is bound to.
 #[derive(Clone, Debug)]
-pub struct TensorContractWorkspace<T> {
-    output: HostScratchBuffer<T>,
-    zero_strides: Vec<isize>,
-}
+pub struct TensorContractWorkspace<T>(PhantomData<T>);
 
 impl<T> Default for TensorContractWorkspace<T> {
     fn default() -> Self {
-        Self {
-            output: HostScratchBuffer::default(),
-            zero_strides: Vec::new(),
-        }
-    }
-}
-
-impl<T> TensorContractWorkspace<T> {
-    #[inline]
-    pub fn placement(&self) -> Placement {
-        Placement::Host
-    }
-
-    #[inline]
-    pub fn is_host_workspace(&self) -> bool {
-        self.placement() == Placement::Host
-    }
-
-    #[inline]
-    pub fn output_len(&self) -> usize {
-        self.output.len()
-    }
-
-    /// Bytes of the output and zero-stride buffers' capacity.
-    pub fn retained_bytes(&self) -> usize {
-        self.output
-            .capacity()
-            .saturating_mul(std::mem::size_of::<T>())
-            .saturating_add(
-                self.zero_strides
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<isize>()),
-            )
-    }
-
-    fn prepare_output(&mut self, len: usize, zero: T)
-    where
-        T: Clone,
-    {
-        self.output.resize_filled(len, zero);
+        Self(PhantomData)
     }
 }
 
@@ -177,36 +106,6 @@ where
     C: Copy + One,
 {
     type Workspace = TensorContractWorkspace<D>;
-
-    fn tensorcontract_structure_into_raw(
-        &mut self,
-        engine: &mut dyn Engine,
-        workspace: &mut Self::Workspace,
-        structure: &TensorContractStructure<C>,
-        dst_structure: &Arc<BlockStructure>,
-        lhs_structure: &Arc<BlockStructure>,
-        rhs_structure: &Arc<BlockStructure>,
-        dst_data: &mut [D],
-        lhs_data: &[D],
-        rhs_data: &[D],
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError> {
-        tensorcontract_structure_with_dense_executor_raw(
-            engine,
-            self.dense_mut(),
-            workspace,
-            structure,
-            dst_structure,
-            lhs_structure,
-            rhs_structure,
-            dst_data,
-            lhs_data,
-            rhs_data,
-            alpha,
-            beta,
-        )
-    }
 
     fn matmul_rank2_batch_axpby_into_raw(
         &mut self,
@@ -313,169 +212,6 @@ pub(super) fn with_flat_batch_views<D: DenseBlockScalar>(
         0,
     ));
     batch(output, lhs, rhs).map_err(OperationError::Dense)
-}
-
-/// Replays a prepared tensor contraction structure on host slices.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn tensorcontract_structure_with_dense_executor_raw<E, D, C>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    workspace: &mut TensorContractWorkspace<D>,
-    structure: &TensorContractStructure<C>,
-    dst_structure: &Arc<BlockStructure>,
-    lhs_structure: &Arc<BlockStructure>,
-    rhs_structure: &Arc<BlockStructure>,
-    dst_data: &mut [D],
-    lhs_data: &[D],
-    rhs_data: &[D],
-    alpha: D,
-    beta: D,
-) -> Result<(), OperationError>
-where
-    E: DenseExecutor,
-    D: DenseBlockScalar + RecouplingCoefficientAction<C>,
-    C: Copy + One,
-{
-    structure.validate_replay_structures(dst_structure, lhs_structure, rhs_structure)?;
-    validate_contract_replay_storage_len(dst_structure, dst_data.len())?;
-    validate_contract_replay_storage_len(lhs_structure, lhs_data.len())?;
-    validate_contract_replay_storage_len(rhs_structure, rhs_data.len())?;
-    scale_inactive_contract_destinations(structure, dst_data, beta)?;
-    let descriptor = structure.descriptor();
-    for term in descriptor.terms() {
-        workspace.prepare_output(term.workspace_len, D::zero());
-        tensorcontract_descriptor_term_with_output_scratch(
-            engine,
-            dense,
-            &mut workspace.zero_strides,
-            descriptor,
-            term,
-            dst_data,
-            workspace.output.as_mut_slice(),
-            lhs_data,
-            rhs_data,
-            alpha,
-            beta,
-        )?;
-    }
-    Ok(())
-}
-
-fn validate_contract_replay_storage_len(
-    structure: &BlockStructure,
-    actual: usize,
-) -> Result<(), OperationError> {
-    let expected = structure.required_len();
-    if actual != expected {
-        return Err(OperationError::ElementCountMismatch { expected, actual });
-    }
-    Ok(())
-}
-
-fn scale_inactive_contract_destinations<D, C>(
-    structure: &TensorContractStructure<C>,
-    dst_data: &mut [D],
-    beta: D,
-) -> Result<(), OperationError>
-where
-    D: DenseBlockScalar,
-    C: Copy + One,
-{
-    if beta == D::one() {
-        return Ok(());
-    }
-    for layout in structure.inactive_destination_scale_blocks() {
-        scale_raw_strided_kernel_trusted(
-            dst_data,
-            &layout.block.shape,
-            &layout.block.strides,
-            layout.block.offset,
-            beta,
-        )?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn tensorcontract_descriptor_term_with_output_scratch<E, D, C>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    zero_strides: &mut Vec<isize>,
-    descriptor: &TensorContractDescriptor<C>,
-    term: &TensorContractDescriptorTerm<C>,
-    dst_data: &mut [D],
-    output_scratch: &mut [D],
-    lhs_data: &[D],
-    rhs_data: &[D],
-    alpha: D,
-    beta: D,
-) -> Result<(), OperationError>
-where
-    E: DenseExecutor,
-    D: DenseBlockScalar + RecouplingCoefficientAction<C>,
-    C: Copy + One,
-{
-    // Conjugation is carried by `descriptor.dot_config()` (dot-operand order)
-    // and folded into the dense kernel, so conjugated and non-conjugated
-    // contractions share this single GEMM path — no scalar-loop fallback.
-    let logical_lhs = DenseView::new(
-        lhs_data,
-        descriptor.lhs_shape(term),
-        descriptor.lhs_strides(term),
-        term.lhs_offset,
-    )
-    .map_err(OperationError::Dense)?;
-    let logical_rhs = DenseView::new(
-        rhs_data,
-        descriptor.rhs_shape(term),
-        descriptor.rhs_strides(term),
-        term.rhs_offset,
-    )
-    .map_err(OperationError::Dense)?;
-    let (lhs, rhs) = match descriptor.dense_route_order() {
-        TensorContractDenseRouteOrder::LhsRhs => {
-            (D::dense_read(logical_lhs), D::dense_read(logical_rhs))
-        }
-        TensorContractDenseRouteOrder::RhsLhs => {
-            (D::dense_read(logical_rhs), D::dense_read(logical_lhs))
-        }
-    };
-    let output = D::dense_write(
-        DenseViewMut::new(
-            output_scratch,
-            descriptor.output_shape(term),
-            descriptor.output_strides(term),
-            0,
-        )
-        .map_err(OperationError::Dense)?,
-    );
-    let term_alpha = alpha.scale_by_coefficient(term.coefficient);
-    // A zero `alpha` never forms `A * B`, as BLAS `gemm` and TensorKit's
-    // `mul!` do not. The skip only saves cost: the zero arm of the
-    // add below already contributes an exact zero whatever the
-    // scratch holds.
-    if !term_alpha.is_zero() {
-        dense
-            .dot_general_into(engine, output, lhs, rhs, descriptor.dot_config())
-            .map_err(OperationError::Dense)?;
-    }
-    let term_beta = if term.apply_beta { beta } else { D::one() };
-    symtn_operations::host_pool::with_exec(engine, |exec| {
-        tensoradd_raw_strided_kernel(
-            exec,
-            zero_strides,
-            dst_data,
-            output_scratch,
-            descriptor.scatter_shape(term),
-            descriptor.dst_strides(term),
-            descriptor.workspace_strides(term),
-            term.dst_offset,
-            0,
-            false,
-            term_alpha,
-            term_beta,
-        )
-    })
 }
 
 #[cfg(test)]

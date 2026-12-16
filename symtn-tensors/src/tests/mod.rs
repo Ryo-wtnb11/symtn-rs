@@ -270,74 +270,6 @@ where
     )
 }
 
-/// Dense (non-fusion) contraction through the compiled structure on the
-/// default executor, for fixtures that pin contraction semantics.
-pub(crate) fn dense_contract_into<D>(
-    dst: &mut TestTensor<D>,
-    lhs: &TestTensor<D>,
-    rhs: &TestTensor<D>,
-    axes: TensorContractSpec<'_>,
-    conjugate: (bool, bool),
-    alpha: D,
-    beta: D,
-) -> Result<(), OperationError>
-where
-    D: DenseBlockScalar + RecouplingCoefficientAction<f64>,
-{
-    let structure = TensorContractStructure::compile_structures(
-        dst.structure(),
-        lhs.structure(),
-        rhs.structure(),
-        axes,
-        conjugate,
-    )?;
-    replay_contract_structure_into(
-        &mut DenseTreeTransformOperations::default_executor(),
-        &mut TensorContractWorkspace::default(),
-        &structure,
-        dst,
-        lhs,
-        rhs,
-        alpha,
-        beta,
-    )
-}
-
-/// Replays a compiled dense contraction structure on fixtures
-/// through the backend's raw (rank-free) entry.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn replay_contract_structure_into<B, D, C>(
-    backend: &mut B,
-    workspace: &mut B::Workspace,
-    structure: &TensorContractStructure<C>,
-    dst: &mut TestTensor<D>,
-    lhs: &TestTensor<D>,
-    rhs: &TestTensor<D>,
-    alpha: D,
-    beta: D,
-) -> Result<(), OperationError>
-where
-    B: TensorContractBackend<D, C>,
-    D: DenseBlockScalar + RecouplingCoefficientAction<C>,
-    C: Copy + num_traits::One,
-{
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let dst_structure = std::sync::Arc::clone(dst.structure());
-    backend.tensorcontract_structure_into_raw(
-        engine,
-        workspace,
-        structure,
-        &dst_structure,
-        lhs.structure(),
-        rhs.structure(),
-        dst.data_mut(),
-        lhs.data(),
-        rhs.data(),
-        alpha,
-        beta,
-    )
-}
-
 /// Replays a compiled tree transform on fixtures through the
 /// backend's raw (rank-free) entry.
 #[allow(clippy::too_many_arguments)]
@@ -665,7 +597,7 @@ use symtn_core::{
     MultiplicityFreeRigidSymbols, MultiplicityIndex, Placement, ProductFusionRule, SectorId,
     SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep, ZNFusionRule,
 };
-use symtn_dense::{DenseDotConfig, DenseError, DenseExecutor, DenseRead, DenseWrite, MatrixOp};
+use symtn_dense::{DenseError, DenseExecutor, DenseRead, DenseWrite, MatrixOp};
 
 /// The single destination of a permutation that is structurally one-to-one.
 ///
@@ -1765,66 +1697,6 @@ fn assert_tree_multi_keyed_dtype<T>(
     assert_eq!(workspace.destination_len(), 4);
 }
 
-fn assert_tensorcontract_scalar_dtype<D>(lhs_value: D, rhs_value: D, fill: D, expected: D)
-where
-    D: DenseBlockScalar + RecouplingCoefficientAction<f64> + Clone + Debug,
-{
-    let lhs_space = vec![1, 1];
-    let rhs_space = vec![1, 1];
-    let dst_space = vec![1, 1];
-    let lhs = TestTensor::<D>::from_vec(vec![lhs_value], lhs_space).unwrap();
-    let rhs = TestTensor::<D>::from_vec(vec![rhs_value], rhs_space).unwrap();
-    let mut dst = TestTensor::<D>::filled(fill, dst_space).unwrap();
-
-    dense_contract_into(
-        &mut dst,
-        &lhs,
-        &rhs,
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (false, false),
-        D::one() + D::one(),
-        D::one() + D::one() + D::one(),
-    )
-    .unwrap();
-
-    assert_eq!(dst.data(), &[expected]);
-}
-
-fn assert_weighted_tensorcontract_scalar_dtype<D>(lhs_value: D, rhs_value: D, fill: D, expected: D)
-where
-    D: DenseBlockScalar + RecouplingCoefficientAction<f64> + Clone + Debug,
-{
-    let lhs_space = vec![1, 1];
-    let rhs_space = vec![1, 1];
-    let dst_space = vec![1, 1];
-    let lhs = TestTensor::<D>::from_vec(vec![lhs_value], lhs_space).unwrap();
-    let rhs = TestTensor::<D>::from_vec(vec![rhs_value], rhs_space).unwrap();
-    let mut dst = TestTensor::<D>::from_vec(vec![fill], dst_space).unwrap();
-    let structure = TensorContractStructure::compile_structures_with_block_specs(
-        dst.structure(),
-        lhs.structure(),
-        rhs.structure(),
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (false, false),
-        &[TensorContractBlockSpec::with_coefficient(0, 0, 0, 0.5)],
-    )
-    .unwrap();
-
-    replay_contract_structure_into(
-        &mut DenseTreeTransformOperations::default_executor(),
-        &mut TensorContractWorkspace::default(),
-        &structure,
-        &mut dst,
-        &lhs,
-        &rhs,
-        D::one() + D::one(),
-        D::one() + D::one() + D::one(),
-    )
-    .unwrap();
-
-    assert_eq!(dst.data(), &[expected]);
-}
-
 #[derive(Default)]
 struct CountingDenseExecutor {
     gemm_jobs: usize,
@@ -1888,115 +1760,11 @@ impl DenseExecutor for CountingDenseExecutor {
     }
 }
 
-#[derive(Default)]
-struct ContractLayoutCheckingDenseExecutor {
-    dot_general_into_calls: usize,
-}
-
-impl DenseExecutor for ContractLayoutCheckingDenseExecutor {
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.dot_general_into_calls += 1;
-        assert_eq!(
-            config,
-            &DenseDotConfig::new(vec![1], vec![1], Vec::new(), Vec::new())
-        );
-        let (mut output, lhs, rhs) = match (output, lhs, rhs) {
-            (DenseWrite::F64(output), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
-                (output, lhs, rhs)
-            }
-            _ => panic!("layout-checking executor only covers f64"),
-        };
-
-        if lhs.shape() == [2, 3] {
-            assert_eq!(lhs.strides(), &[1, 2]);
-            assert_eq!(lhs.offset(), 0);
-            assert_eq!(rhs.shape(), &[4, 3]);
-            assert_eq!(rhs.strides(), &[1, 4]);
-            assert_eq!(rhs.offset(), 0);
-            assert_eq!(output.shape(), &[2, 4]);
-            assert_eq!(output.strides(), &[1, 2]);
-            assert_eq!(output.offset(), 0);
-            output
-                .data_mut()
-                .copy_from_slice(&[115.0, 148.0, 124.0, 160.0, 133.0, 172.0, 142.0, 184.0]);
-        } else {
-            assert_eq!(lhs.shape(), &[4, 3]);
-            assert_eq!(lhs.strides(), &[1, 4]);
-            assert_eq!(lhs.offset(), 0);
-            assert_eq!(rhs.shape(), &[2, 3]);
-            assert_eq!(rhs.strides(), &[1, 2]);
-            assert_eq!(rhs.offset(), 0);
-            assert_eq!(output.shape(), &[4, 2]);
-            assert_eq!(output.strides(), &[1, 4]);
-            assert_eq!(output.offset(), 0);
-            output
-                .data_mut()
-                .copy_from_slice(&[115.0, 124.0, 133.0, 142.0, 148.0, 160.0, 172.0, 184.0]);
-        }
-        Ok(())
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _jobs: &[symtn_dense::DenseGemmBatchJob],
-        _runs: &[usize],
-        _ops: [symtn_dense::MatrixOp; 2],
-        _alpha: symtn_dense::DenseScalar,
-        _beta: symtn_dense::DenseScalar,
-    ) -> Result<(), DenseError> {
-        panic!("descriptor contraction goes through dot_general_into")
-    }
-}
-
-#[derive(Default)]
-struct PanicDenseExecutor;
-
-impl DenseExecutor for PanicDenseExecutor {
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        panic!("replay structure mismatch must be rejected before dense execution")
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _jobs: &[symtn_dense::DenseGemmBatchJob],
-        _runs: &[usize],
-        _ops: [symtn_dense::MatrixOp; 2],
-        _alpha: symtn_dense::DenseScalar,
-        _beta: symtn_dense::DenseScalar,
-    ) -> Result<(), DenseError> {
-        panic!("replay structure mismatch must be rejected before dense execution")
-    }
-}
-
 mod adjoint_memo;
 
 mod logical_homspace;
 
 mod alternating_bicharacter;
-
-mod contract_dense;
 
 mod contract_fusion;
 
