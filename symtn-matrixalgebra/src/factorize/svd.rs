@@ -192,11 +192,7 @@ where
         // For an SVD/eigh factor's sole bond leg the two coincide, but scaling a
         // general tensor leg (diagonal-aware `contract`) is only correct per
         // leg charge.
-        let leg_charge = if bond_axis < nout {
-            tree.codomain_tree().uncoupled()[bond_axis]
-        } else {
-            tree.domain_tree().uncoupled()[bond_axis - nout]
-        };
+        let leg_charge = leg_charge(tree, nout, bond_axis);
         // Absent charge => this leg slice is structurally zero for the spectrum;
         // nothing to scale (as `diagonal_bond_data` skips a sector the spectrum lacks).
         let Some(&entry) = spectrum_by_sector.get(&leg_charge) else {
@@ -229,6 +225,16 @@ where
         }
     }
     Ok(())
+}
+
+/// The uncoupled charge of `tree` on tensor axis `axis`, codomain axes
+/// first.
+fn leg_charge(tree: &FusionTreePairKey, nout: usize, axis: usize) -> SectorId {
+    if axis < nout {
+        tree.codomain_tree().uncoupled()[axis]
+    } else {
+        tree.domain_tree().uncoupled()[axis - nout]
+    }
 }
 
 /// `dst = beta · dst + alpha · scale_axis(src)`, where `scale_axis` is
@@ -281,17 +287,11 @@ where
             .map_err(OperationError::from_core_preserving_context)?;
         let shape = block.shape();
         let strides = block.strides();
-        // The same per-leg-charge lookup as `scale_axis_by_spectrum_mapped`.
         let scaled = match block.key() {
             BlockKey::FusionTree(tree) if !shape.is_empty() => {
                 let bond_axis = axis.unwrap_or(shape.len() - 1);
-                let leg_charge = if bond_axis < nout {
-                    tree.codomain_tree().uncoupled()[bond_axis]
-                } else {
-                    tree.domain_tree().uncoupled()[bond_axis - nout]
-                };
                 spectrum_by_sector
-                    .get(&leg_charge)
+                    .get(&leg_charge(tree, nout, bond_axis))
                     .map(|&entry| spectrum_values(entry, shape[bond_axis]))
                     .transpose()?
                     .map(|values| (bond_axis, values))
