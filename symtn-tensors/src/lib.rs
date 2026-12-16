@@ -70,7 +70,7 @@ pub use contract::{TensorContractBackend, TensorContractFusionExecutionContext};
 #[doc(hidden)]
 pub use mode::ContractRequest;
 #[doc(hidden)]
-pub use mode::{CoefficientAlgebra, PivotalCoefficientAlgebra, RigidCoefficientAlgebra};
+pub use mode::{CoefficientAlgebra, RigidCoefficientAlgebra};
 #[doc(hidden)]
 pub use oriented_elementwise::{
     fusion_scatter_add_assign, oriented_fusion_add_owned, oriented_fusion_axpby_into,
@@ -108,22 +108,22 @@ pub use tensortrace::tensortrace_fusion_structure_into_on_cuda;
 #[cfg(all(test, feature = "cgc-gen"))]
 pub(crate) use tensortrace::{
     tensortrace_checked_generic_in, tensortrace_fusion_dyn_owned_generic_checked,
+    tensortrace_fusion_dyn_preflight_generic_checked,
 };
 pub use tensortrace::{
-    tensortrace_checked_generic_with, tensortrace_fusion_dyn_preflight_checked,
-    tensortrace_fusion_dyn_preflight_generic_checked, tensortrace_fusion_structure_into_host,
+    tensortrace_checked_generic_with, tensortrace_fusion_structure_into_host,
     tensortrace_fusion_structure_owned_host, tensortrace_into_checked_generic_with,
     tensortrace_into_multiplicity_free_with, tensortrace_multiplicity_free_with,
     tensortrace_stage_checked_generic, tensortrace_stage_multiplicity_free,
-    TensorTraceFusionStructure, TracePreflight, TraceSubset,
+    TensorTraceFusionStructure, TraceSubset,
 };
 #[cfg(test)]
 pub(crate) use tensortrace::{tensortrace_fusion_dyn_into, tensortrace_fusion_dyn_owned};
 #[cfg(test)]
 pub(crate) use tensortrace::{
     tensortrace_fusion_dyn_into_checked, tensortrace_fusion_dyn_owned_checked,
-    tensortrace_fusion_dyn_structure_into_raw, tensortrace_fusion_dyn_structure_owned,
-    tensortrace_multiplicity_free_in, TensorTraceStage,
+    tensortrace_fusion_dyn_preflight_checked, tensortrace_fusion_dyn_structure_into_raw,
+    tensortrace_fusion_dyn_structure_owned, tensortrace_multiplicity_free_in, TensorTraceStage,
 };
 pub use tree_context::{StagedTreeTransform, StructureOutcome, TreeTransformExecutionContext};
 #[cfg(test)]

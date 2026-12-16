@@ -297,6 +297,7 @@ impl CheckedPendingCoefficients {
     }
 
     /// Call only after the destination commit succeeded.
+    #[cfg(test)]
     pub(crate) fn flush(self) {
         self.flush_committed(&[]);
     }

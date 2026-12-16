@@ -20,8 +20,6 @@ where
         let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
         symtn_tensors::tensortrace_multiplicity_free_with(
             stage,
-            space,
-            axes,
             read,
             |structure, compact, nout| {
                 S::trace_owned(
@@ -92,24 +90,18 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
         let space = &source.storage_body().space;
         let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
-        symtn_tensors::tensortrace_checked_generic_with(
-            stage,
-            space,
-            axes,
-            read,
-            |structure, compact, nout| {
-                S::trace_owned(
-                    engines,
-                    EXEC,
-                    structure,
-                    nout,
-                    compact,
-                    source,
-                    D::from_real(1.0),
-                )
-                .map_err(checked_generic_exec_error)
-            },
-        )
+        symtn_tensors::tensortrace_checked_generic_with(stage, read, |structure, compact, nout| {
+            S::trace_owned(
+                engines,
+                EXEC,
+                structure,
+                nout,
+                compact,
+                source,
+                D::from_real(1.0),
+            )
+            .map_err(checked_generic_exec_error)
+        })
     }
 
     fn trace_into<S: TraceExec<R, D>>(

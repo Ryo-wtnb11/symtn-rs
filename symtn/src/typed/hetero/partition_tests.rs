@@ -714,8 +714,6 @@ where
     let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout).unwrap();
     let (_, (trace, nout)) = symtn_tensors::tensortrace_multiplicity_free_with(
         stage,
-        space,
-        axes,
         |_| None::<D>,
         |trace, _, nout| Ok::<_, OperationError>((trace.clone(), nout)),
     )

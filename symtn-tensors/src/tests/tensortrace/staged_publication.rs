@@ -82,13 +82,11 @@ fn raw_execution_failure_does_not_publish() {
     let error = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| None,
         || {
             payloads.set(payloads.get() + 1);
             vec![1.0; 16]
         },
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap_err();
@@ -115,10 +113,8 @@ fn pivotal_failure_precedes_payload_and_raw_execution() {
     let error = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| None,
         || panic!("payload after pivotal failure"),
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap_err();
@@ -129,49 +125,6 @@ fn pivotal_failure_precedes_payload_and_raw_execution() {
     TRACE_TEST_FAIL_TWIST.set(false);
     assert_unpublished();
     assert_eq!(crate::probe::take_trace_column_activity().publications, 0);
-}
-
-#[test]
-fn destination_error_precedes_pivotal_and_payload() {
-    if !isolated("destination_error_precedes_pivotal_and_payload") {
-        return;
-    }
-    let src = source();
-    clear_structure_caches();
-    // A stage whose source is another binding is compiled as against a
-    // committed destination, so its `dst` comparison runs.
-    let other = src.clone();
-    let wrong_dst = crate::TensorTraceStage {
-        destination: src
-            .prepare_final_homspace_generic_with_checked(
-                src.provider(),
-                FusionTreeHomSpace::new(FusionProductSpace::new([]), FusionProductSpace::new([])),
-            )
-            .unwrap(),
-        src: &other,
-        axes: TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
-    };
-    TRACE_TEST_FAIL_TWIST.set(true);
-    TRACE_TEST_TWIST_CALLS.set(0);
-    let error = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
-        strided_kernel::Exec::serial(),
-        wrong_dst,
-        &src,
-        |_| None,
-        || panic!("payload after destination failure"),
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
-        1.0,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        crate::CheckedGenericPlanError::Operation(OperationError::StructureMismatch {
-            tensor: "dst"
-        })
-    ));
-    assert_eq!(TRACE_TEST_TWIST_CALLS.get(), 0);
-    TRACE_TEST_FAIL_TWIST.set(false);
-    assert_unpublished();
 }
 
 #[test]
@@ -204,13 +157,11 @@ fn success_uses_independent_partial_trace_and_commits_after_execution() {
     let (out, data) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| panic!("read asked for a non-scalar destination"),
         || {
             calls.set(calls.get() + 1);
             &payload[..]
         },
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         num_complex::Complex64::new(1.0, 0.0),
     )
     .unwrap();
@@ -239,10 +190,8 @@ fn admission_runs_before_payload_and_again_after_execution() {
     let early = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| None,
         || panic!("payload before admission"),
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap_err();
@@ -258,13 +207,11 @@ fn admission_runs_before_payload_and_again_after_execution() {
     let late = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| None,
         || {
             TRACE_TEST_WRONG_STYLE.set(true);
             vec![1.0; 16]
         },
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap_err();
@@ -290,10 +237,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let (winner, _) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         stage(&src),
-        &src,
         |_| None,
         || vec![1.0; 16],
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap();
@@ -307,10 +252,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let failed = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         stage(&src),
-        &src,
         |_| None,
         || vec![1.0; 16],
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     );
     assert!(failed.is_err());
@@ -318,10 +261,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let (again, _) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         stage(&src),
-        &src,
         |_| None,
         || vec![1.0; 16],
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap();
@@ -336,10 +277,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let (out, data) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         staged,
-        &src,
         |_| None,
         || vec![1.0; 16],
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap();
@@ -355,10 +294,8 @@ fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
     let (_, data) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         staged_miss,
-        &src,
         |_| None,
         || vec![1.0; 16],
-        TensorTraceAxisSpec::new(&[0, 2], &[1], &[3]),
         1.0,
     )
     .unwrap();
@@ -397,13 +334,11 @@ fn read_answers_a_scalar_destination_in_the_same_transaction() {
     let (out, data) = tensortrace_checked_generic_in::<_, f64, Vec<f64>>(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |structure| {
             terms.set(structure.terms().len());
             Some(3.0)
         },
         || panic!("payload read after a read"),
-        axes,
         2.0,
     )
     .unwrap();
@@ -418,10 +353,8 @@ fn read_answers_a_scalar_destination_in_the_same_transaction() {
     let (_, data) = tensortrace_checked_generic_in(
         strided_kernel::Exec::serial(),
         dst,
-        &src,
         |_| panic!("read asked for a conjugated source"),
         || vec![1.0, 0.0, 0.0, 1.0],
-        conjugated,
         2.0,
     )
     .unwrap();
