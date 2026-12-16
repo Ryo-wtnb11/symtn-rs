@@ -13,10 +13,8 @@ use symtn_core::{
 };
 
 #[cfg(test)]
-use super::metadata::checked_metadata_operation_error;
-#[cfg(test)]
 use super::metadata::PreparedLayoutKeys;
-use super::metadata::{LayoutBuildCapability, LayoutKeyBuilder};
+use super::metadata::{checked_metadata_operation_error, LayoutBuildCapability, LayoutKeyBuilder};
 #[cfg(any(test, feature = "testing"))]
 use super::validate_generic_provider_style;
 use super::{
@@ -720,17 +718,7 @@ where
             output_axes,
             codomain_rank.unwrap_or(lhs_open_rank),
         )
-        .map_err(|error| match error {
-            symtn_core::CheckedFusionSpaceError::Core(error) => {
-                OperationError::from_core_preserving_context(*error)
-            }
-            symtn_core::CheckedFusionSpaceError::FusionAlgebra(error) => {
-                OperationError::FusionAlgebra(error)
-            }
-            _ => OperationError::InvalidArgument {
-                message: "unknown checked fusion metadata error",
-            },
-        })?;
+        .map_err(checked_metadata_operation_error)?;
         lhs_authority.derive_from_final_homspace(homspace)
     }
 
