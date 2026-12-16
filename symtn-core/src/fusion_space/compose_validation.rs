@@ -1,12 +1,5 @@
 use super::*;
 
-pub(super) fn dual_sector_leg<R>(rule: &R, leg: &SectorLeg) -> SectorLeg
-where
-    R: FusionRule,
-{
-    leg.dual(rule)
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tensorcontract_descriptor<'a>(
     lhs: OrientedFusionTreeHomSpace<'a>,

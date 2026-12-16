@@ -386,6 +386,9 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
         descriptor.try_materialize_generic(rule)
     }
 
+    /// External leg of flat axis `axis` (TensorKit's `space(t, i)`
+    /// convention, homspace.jl:60-62): output legs verbatim, input legs
+    /// dualized; `None` when `axis >= self.rank()`.
     #[doc(hidden)]
     pub fn external_axis_leg<R>(self, rule: &R, axis: usize) -> Option<SectorLeg>
     where

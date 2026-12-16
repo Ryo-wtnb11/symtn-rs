@@ -788,16 +788,17 @@ pub(super) fn reference_select<R: FusionRule>(
     codomain_axes: &[usize],
     domain_axes: &[usize],
 ) -> FusionTreeHomSpace {
+    let oriented = OrientedFusionTreeHomSpace::new(homspace, FusionTreePairOrientation::Direct);
     FusionTreeHomSpace::new(
         FusionProductSpace::new(
             codomain_axes
                 .iter()
-                .map(|&axis| homspace.external_axis_leg(rule, axis)),
+                .map(|&axis| oriented.external_axis_leg(rule, axis).unwrap()),
         ),
         FusionProductSpace::new(
             domain_axes
                 .iter()
-                .map(|&axis| homspace.external_axis_leg(rule, axis).dual(rule)),
+                .map(|&axis| oriented.external_axis_leg(rule, axis).unwrap().dual(rule)),
         ),
     )
 }

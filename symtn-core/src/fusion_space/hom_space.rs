@@ -372,8 +372,7 @@ impl FusionTreeHomSpace {
     where
         R: FusionRule,
     {
-        let descriptor = self.select_descriptor(codomain_axes, domain_axes)?;
-        Ok(descriptor.materialize(rule))
+        self.direct().select(rule, codomain_axes, domain_axes)
     }
 
     /// Checked sibling of [`Self::select`] for finite or encoded fusion
@@ -387,8 +386,8 @@ impl FusionTreeHomSpace {
     where
         R: CheckedFusionAlgebra,
     {
-        let descriptor = self.select_descriptor(codomain_axes, domain_axes)?;
-        descriptor.try_materialize(rule).map_err(Into::into)
+        self.direct()
+            .try_select_checked(rule, codomain_axes, domain_axes)
     }
 
     pub fn permute<R>(
@@ -422,8 +421,7 @@ impl FusionTreeHomSpace {
         axes.extend_from_slice(codomain_axes);
         axes.extend_from_slice(domain_axes);
         validate_permutation_inline(&axes, self.rank())?;
-        let descriptor = self.select_descriptor(codomain_axes, domain_axes)?;
-        descriptor.try_materialize(rule).map_err(Into::into)
+        self.try_select_checked(rule, codomain_axes, domain_axes)
     }
 
     /// Checked Generic sibling of [`Self::permute`] that uses the provider's
@@ -442,24 +440,12 @@ impl FusionTreeHomSpace {
         axes.extend_from_slice(codomain_axes);
         axes.extend_from_slice(domain_axes);
         validate_permutation_inline(&axes, self.rank())?;
-        let descriptor = self.select_descriptor(codomain_axes, domain_axes)?;
-        descriptor.try_materialize_generic(rule)
+        self.direct()
+            .try_select_generic_checked(rule, codomain_axes, domain_axes)
     }
 
-    fn select_descriptor<'a>(
-        &'a self,
-        codomain_axes: &[usize],
-        domain_axes: &[usize],
-    ) -> Result<HomSpaceDescriptor<'a>, CoreError> {
-        validate_axis_selection(codomain_axes, domain_axes, self.rank())?;
-        Ok(HomSpaceDescriptor::new(
-            codomain_axes
-                .iter()
-                .map(|&axis| self.external_axis_leg_view(axis)),
-            domain_axes
-                .iter()
-                .map(|&axis| self.external_axis_leg_view(axis).toggled()),
-        ))
+    fn direct(&self) -> OrientedFusionTreeHomSpace<'_> {
+        OrientedFusionTreeHomSpace::new(self, FusionTreePairOrientation::Direct)
     }
 
     pub fn compose<R>(rule: &R, lhs: &Self, rhs: &Self) -> Result<Self, CoreError>
@@ -1640,40 +1626,12 @@ impl FusionTreeHomSpace {
             .map(SectorStructure::into_fusion_tree_groups)
     }
 
-    /// External leg view of flat axis `axis` (TensorKit's `space(t, i)`
-    /// convention, homspace.jl:60-62): codomain legs verbatim, domain legs
-    /// dualized. Degeneracies are carried along, keyed by the external
-    /// (placement-invariant) sector labels.
-    pub fn external_axis_leg<R>(&self, rule: &R, axis: usize) -> SectorLeg
-    where
-        R: FusionRule,
-    {
-        if axis < self.codomain().len() {
-            self.codomain().legs()[axis].clone()
-        } else {
-            dual_sector_leg(rule, &self.domain().legs()[axis - self.codomain().len()])
-        }
-    }
-
-    fn external_axis_leg_view(&self, axis: usize) -> OrientedLegView<'_> {
-        if axis < self.codomain().len() {
-            OrientedLegView::borrowed(&self.codomain().legs()[axis])
-        } else {
-            OrientedLegView::borrowed(&self.domain().legs()[axis - self.codomain().len()]).toggled()
-        }
-    }
-
     /// Returns the duality flag in the external-axis convention. Why not read
     /// a domain leg verbatim: external domain axes are duals of their stored
-    /// hom-space legs, matching [`Self::external_axis_leg`].
+    /// hom-space legs, matching
+    /// [`OrientedFusionTreeHomSpace::external_axis_leg`] at `Direct`.
     pub fn external_axis_is_dual(&self, axis: usize) -> Option<bool> {
-        if axis < self.codomain().len() {
-            Some(self.codomain().legs()[axis].is_dual())
-        } else if axis < self.rank() {
-            Some(!self.domain().legs()[axis - self.codomain().len()].is_dual())
-        } else {
-            None
-        }
+        self.direct().external_axis_is_dual(axis)
     }
 }
 
