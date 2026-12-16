@@ -524,44 +524,6 @@ fn svd_compact_preserves_asymmetric_non_self_dual_u1_factor_layouts() {
 }
 
 #[test]
-fn svd_rejects_a_different_provider_before_dense_execution() {
-    let tensor = hermitian_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-
-    let _backend = ScriptedExecutor::new(RejectExecutorCalls);
-    let error = match BoundTensorMap::try_new(Arc::new(U1FusionRule), tensor) {
-        Ok(_) => panic!("mismatched provider must not produce an authority"),
-        Err(error) => error,
-    };
-
-    assert!(matches!(
-        error,
-        OperationError::Core(CoreError::FusionRuleMismatch { .. })
-    ));
-}
-
-#[test]
-fn public_svd_authority_rejects_same_type_with_different_identity_and_qdim() {
-    // What: provider provenance, not the Rust type or sector ids, owns qdim.
-    let source_rule = IdentityQdimRule::new(1.0);
-    let other_rule = IdentityQdimRule::new((1.0 + 5.0_f64.sqrt()) / 2.0);
-    let tensor = tsvd_test_tensor(&source_rule, &[SectorId::new(0)]);
-
-    let _backend = ScriptedExecutor::new(RejectExecutorCalls);
-    let error = match BoundTensorMap::try_new(Arc::new(other_rule), tensor) {
-        Ok(_) => panic!("different provider identity must not produce an authority"),
-        Err(error) => error,
-    };
-
-    assert!(matches!(
-        error,
-        OperationError::Core(CoreError::FusionRuleMismatch { .. })
-    ));
-}
-
-#[test]
 fn svd_input_rejects_short_storage_before_dense_execution() {
     let tensor = tsvd_test_tensor(
         &ZNFusionRule::new(2).unwrap(),

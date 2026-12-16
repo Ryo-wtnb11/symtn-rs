@@ -482,9 +482,7 @@ fn checked_native_full_svd_stages_before_unchanged_provider_admission() {
     });
     let checked = bind_to_spy(&source, &provider);
     let input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
-    let Some(mut dense) = NativeFullSvdSpy::new() else {
-        return;
-    };
+    let mut dense = NativeFullSvdSpy::new();
 
     let full = svd_full_dyn_checked_generic(engine, &mut dense, &input).unwrap();
 

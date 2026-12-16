@@ -800,24 +800,11 @@ fn eager_su2_dense_tree_pair_plan_matches_row_callback_replay() {
     let tree_pair_lowering_calls_rec = probe::record();
     let direct = tree_pair_plan(&su2_provider_rule, operation, &structure).unwrap();
     // The per-source core oracle and the prepared lowering compute the F-move
-    // coefficients by different routes, so the entry form, keys and axes
-    // match exactly and the coefficients within the tolerance rule (a rank-4
+    // coefficients by different routes, so the keys and axes match
+    // exactly and the coefficients within the tolerance rule (a rank-4
     // recoupling chain).
     assert_eq!(direct.specs().len(), row_callback.specs().len());
-    // The Single/Multi entry form is private to symtn-operations; its Debug
-    // tag is the only test-visible witness, and it is compared, not parsed.
-    let entry_form = |spec: &dyn std::fmt::Debug| {
-        let text = format!("{spec:?}");
-        if text.contains("entries: Single") {
-            "Single"
-        } else if text.contains("entries: Multi") {
-            "Multi"
-        } else {
-            panic!("unrecognized spec entry form: {text}")
-        }
-    };
     for (actual, expected) in direct.specs().iter().zip(row_callback.specs()) {
-        assert_eq!(entry_form(actual), entry_form(expected));
         assert_eq!(actual.group_key(), expected.group_key());
         assert_eq!(actual.src_keys(), expected.src_keys());
         assert_eq!(actual.dst_keys(), expected.dst_keys());

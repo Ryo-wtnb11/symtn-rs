@@ -445,8 +445,8 @@ impl Observer for NativeFullSvdSpy {
 }
 
 impl NativeFullSvdSpy {
-    pub(super) fn new() -> Option<ScriptedExecutor<Self>> {
-        Some(ScriptedExecutor::new(Self))
+    pub(super) fn new() -> ScriptedExecutor<Self> {
+        ScriptedExecutor::new(Self)
     }
 }
 
@@ -470,8 +470,8 @@ impl Observer for FailSecondOwnedFullSvd {
 }
 
 impl FailSecondOwnedFullSvd {
-    pub(super) fn new() -> Option<ScriptedExecutor<Self>> {
-        Some(ScriptedExecutor::new(Self))
+    pub(super) fn new() -> ScriptedExecutor<Self> {
+        ScriptedExecutor::new(Self)
     }
 }
 
