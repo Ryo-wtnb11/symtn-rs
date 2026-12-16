@@ -125,7 +125,7 @@ fn svd_full_gives_square_unitaries_and_reconstructs() {
     let mut us =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; us_space.required_len()], us_space)
             .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         &mut context,
         &rule,

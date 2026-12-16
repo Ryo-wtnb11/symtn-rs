@@ -24,7 +24,7 @@ fn prepared_tensorcontract_fusion_route_replays_like_the_eager_entry() {
     let mut dst_prepared =
         TestTensor::from_vec_with_fusion_space(vec![10.0_f64, 20.0], space.clone()).unwrap();
     let axes = TensorContractSpec::with_default_output_order(&[1], &[0]);
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
 
     let prepared =
         fixture_prepare_contract(&mut context, &rule, &dst_prepared, &lhs, &rhs, axes).unwrap();

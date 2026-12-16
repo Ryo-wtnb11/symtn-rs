@@ -12,7 +12,7 @@ use crate::tree_transform::TreeTransformPlanning;
 use crate::DenseTreeTransformOperations;
 use crate::{
     DenseBlockScalar, OperationError, TreeTransformOperation, TreeTransformOperationKind,
-    TreeTransformRuleCacheKey, TreeTransformStructure,
+    TreeTransformStructure,
 };
 #[cfg(test)]
 use crate::{DenseRecouplingScalar, RecouplingCoefficientAction, TreeTransformBackend};

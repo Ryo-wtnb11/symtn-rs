@@ -5,14 +5,13 @@ use symtn_core::{
     CanonicalUnitFusionRule, CategoricalScalar, CheckedFusionAlgebra, CheckedFusionSpaceError,
     CheckedGenericFusion, CheckedGenericRigidSymbols, CheckedGenericStructureError,
     CheckedGenericSymbolError, CoreError, FusionProductSpace, FusionTreeHomSpace,
-    FusionTreePairKey, MultiplicityFreeRigidSymbols, MultiplicityIndex, RuleIdentity,
+    FusionTreePairKey, MultiplicityFreeRigidSymbols, MultiplicityIndex,
 };
 use symtn_matrixalgebra::SectorSpectrum;
 use symtn_operations::TreeTransformBlock;
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, BoundDynamicTensorRef, RecouplingCoefficientAction,
-    TreeTransformOperation, TreeTransformOperationKind, TreeTransformRuleCacheKey,
-    TreeTransformStructure,
+    TreeTransformOperation, TreeTransformOperationKind, TreeTransformStructure,
 };
 
 use crate::error::Error;
@@ -352,10 +351,7 @@ pub(crate) fn tensorproduct_owned_multiplicity_free<R, D, C>(
     rhs: BoundDynamicTensorRef<'_, R, D>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), symtn_tensors::OperationError>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = C>
-        + CheckedFusionAlgebra
-        + CanonicalUnitFusionRule
-        + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = C> + CheckedFusionAlgebra + CanonicalUnitFusionRule,
     C: CategoricalScalar,
     D: ScalarOps + RecouplingCoefficientAction<C>,
 {

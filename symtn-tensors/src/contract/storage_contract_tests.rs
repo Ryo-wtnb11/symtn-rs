@@ -29,10 +29,10 @@ use crate::tests::su2_leg;
 use crate::tree_context::TreeTransformExecutionContext;
 use crate::{
     BoundDynamicFusionMapSpace, DenseRecouplingScalar, DenseTreeTransformOperations, FusionOperand,
-    RecouplingCoefficientAction, RuleIdentity,
+    RecouplingCoefficientAction,
 };
 
-type Context<D> = crate::TensorContractFusionExecutionContext<D, RuleIdentity>;
+type Context<D> = crate::TensorContractFusionExecutionContext<D>;
 
 fn space<R: MultiplicityFreeRigidSymbols<Scalar = f64>>(
     provider: &Arc<R>,
@@ -961,8 +961,7 @@ fn forced_artifact<R, D>(
     rhs: &[D],
 ) -> (DynamicTreeExecutionArtifact<f64>, Vec<D>, Vec<usize>)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -971,7 +970,7 @@ where
     let plan =
         crate::contract::prepare_tensorcontract_fusion_plan_dyn_raw_with_axis_order_and_orientation(rule, dst.space(), crate::FusionOperand::direct(case.lhs.space()), crate::FusionOperand::direct(case.rhs.space()), case.axes(), candidate, orientation)
         .unwrap();
-    let mut tree_context: TreeTransformExecutionContext<D, RuleIdentity, f64, _> =
+    let mut tree_context: TreeTransformExecutionContext<D, f64, _> =
         TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     let artifact =
         compile_dynamic_tree_execution_artifact::<symtn_core::MultiplicityFreeAdmissionMode, _>(
@@ -1267,8 +1266,7 @@ where
 /// production answer every forced artifact must reproduce.
 fn eager_host<R, D>(case: &Case<R>, lhs: &[D], rhs: &[D]) -> Vec<D>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -1306,8 +1304,7 @@ where
 /// twisted, and whether any twisted core-right transform had a Multi block.
 fn check_destination_scales<R>(case: &Case<R>, what: &str) -> ([bool; 2], bool)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let lhs = host_data(case.lhs.space(), 1);
     let rhs = host_data(case.rhs.space(), 2);
@@ -1457,8 +1454,7 @@ fn a_scale_list_that_varies_within_one_multi_block_is_an_internal_error() {
 /// already copied (or on the smaller one) and adds no materialization.
 fn check_twist_role<R>(role: RoleCase, case: &Case<R>, what: &str) -> (usize, usize)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = case.lhs.provider();
@@ -1525,9 +1521,8 @@ where
         "{what}"
     );
 
-    let mut tree_context = TreeTransformExecutionContext::<f64, RuleIdentity>::new(
-        DenseTreeTransformOperations::default_executor(),
-    );
+    let mut tree_context =
+        TreeTransformExecutionContext::<f64>::new(DenseTreeTransformOperations::default_executor());
     let mut replayed = vec![0.0; dst.space().required_len()];
     super::dynamic::execute_dynamic_tree_execution_artifact(
         engine,
@@ -2212,8 +2207,7 @@ mod device {
             orientation: FusionContractOrientation,
         ) -> (Vec<D>, Vec<D>, bool, bool)
         where
-            R: MultiplicityFreeRigidSymbols<Scalar = f64>
-                + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+            R: MultiplicityFreeRigidSymbols<Scalar = f64>,
         {
             let (device, host, borrowed, _) = self.run_twisted(case, candidate, orientation);
             (device, host, borrowed.0, borrowed.1)
@@ -2227,8 +2221,7 @@ mod device {
             orientation: FusionContractOrientation,
         ) -> (Vec<D>, Vec<D>, (bool, bool), bool)
         where
-            R: MultiplicityFreeRigidSymbols<Scalar = f64>
-                + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+            R: MultiplicityFreeRigidSymbols<Scalar = f64>,
         {
             let dst = case.dst();
             let lhs = data::<D>(case.lhs.space(), 1);
@@ -2298,8 +2291,7 @@ mod device {
 
     fn every_candidate_and_orientation<R, D>(case: &Case<R>, what: &str) -> (bool, bool)
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64>
-            + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
         D: Payload,
     {
         let mut replay = Replay::<D>::new();
@@ -2401,8 +2393,7 @@ mod device {
 
     fn every_fermionic_candidate_and_orientation<R, D>(case: &Case<R>, what: &str)
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64>
-            + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
         D: Payload,
     {
         let mut replay = Replay::<D>::new();
@@ -2496,8 +2487,7 @@ fn planner_route<R>(
     (lhs_axes, rhs_axes, output): (&[usize], &[usize], &[usize]),
 ) -> RouteKind
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::tree_transform::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let resolution = Context::<f64>::default()
@@ -2520,8 +2510,7 @@ fn host_eager_route<R>(
     (lhs_axes, rhs_axes, output): (&[usize], &[usize], &[usize]),
 ) -> RouteKind
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::tree_transform::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let lhs_data = host_data(lhs.storage_space(), 3);
@@ -2553,8 +2542,7 @@ where
 
 fn owned_routes<R>(case: &Case<R>) -> (RouteKind, RouteKind)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::tree_transform::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let dst = case.dst();
     let lhs = (&case.lhs, FusionOperand::direct(case.lhs.space()));

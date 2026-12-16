@@ -53,8 +53,7 @@ fn eager_into<R>(
     mut out: Vec<f64>,
 ) -> Vec<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     context
@@ -83,9 +82,7 @@ fn checked_product<R>(
     rhs: &[f64],
 ) -> Vec<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_core::PhysicalFusionBasis<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::PhysicalFusionBasis<Scalar = f64>,
 {
     let dst = case.dst();
     let len = dst.space().required_len();
@@ -112,9 +109,7 @@ where
 
 fn check_accumulation<R>(name: &str, case: &Case<R>, route: RouteKind, poison_lhs: bool)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_core::PhysicalFusionBasis<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::PhysicalFusionBasis<Scalar = f64>,
 {
     check_accumulation_with(name, case, route, poison_lhs, checked_product);
 }
@@ -130,8 +125,7 @@ fn check_accumulation_with<R>(
     poison_lhs: bool,
     checked_product: impl Fn(&mut Context<f64>, &Case<R>, &[f64], &[f64]) -> Vec<f64>,
 ) where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let len = case.dst().space().required_len();
     let lhs = exact_data(case.lhs.space().required_len(), 1);
@@ -307,8 +301,7 @@ fn eager_host_routes_accumulate_alpha_times_product_plus_beta_times_destination(
 /// executor).
 fn member_resolution<R>(case: &Case<R>) -> crate::contract::StorageContractResolution<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     Context::<f64>::default()
@@ -524,9 +517,7 @@ fn fermionic_core_members_match_the_hand_twisted_product() {
 
 fn check_member_oracle<R>(name: &str, case: &Case<R>)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_core::PhysicalFusionBasis<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::PhysicalFusionBasis<Scalar = f64>,
 {
     let resolution = member_resolution(case);
     assert!(!resolution.is_dynamic_tree(), "{name}");

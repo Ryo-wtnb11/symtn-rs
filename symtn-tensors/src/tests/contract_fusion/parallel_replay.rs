@@ -11,8 +11,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
     let su2_provider_rule = su2_rule();
     fn run_case<R>(rule: &R, sectors: &[SectorId], degeneracy: usize)
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
-        R::Key: Clone + Eq + std::hash::Hash,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let leg = || SectorLeg::new(sectors.iter().map(|&sector| (sector, degeneracy)), false);
@@ -69,7 +68,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
         let dst_len = dst_space().required_len();
         let mut serial_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; dst_len], dst_space()).unwrap();
-        let mut serial_context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+        let mut serial_context = TensorContractFusionExecutionContext::<f64>::default();
         context_contract_into(
             engine,
             &mut serial_context,
@@ -86,7 +85,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
 
         let mut parallel_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; dst_len], dst_space()).unwrap();
-        let mut parallel_context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+        let mut parallel_context = TensorContractFusionExecutionContext::<f64>::default();
         let parallel_engine = &mut symtn_operations::host_pool::eager_test_engine(4);
         // Two runs: cold (structure compile + replay) and warm (replay only).
         for _ in 0..2 {
@@ -192,7 +191,7 @@ fn tensorcontract_fusion_parallel_replay_keeps_fermion_twist_reference() {
     let parallel_engine = &mut symtn_operations::host_pool::eager_test_engine(4);
     context_contract_into(
         parallel_engine,
-        &mut TensorContractFusionExecutionContext::<f64, RuleIdentity>::new(
+        &mut TensorContractFusionExecutionContext::<f64>::new(
             DenseTreeTransformOperations::default_executor(),
             backend,
         ),

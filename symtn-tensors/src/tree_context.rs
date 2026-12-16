@@ -1,6 +1,4 @@
 use core::ops::{Add, Mul};
-use std::hash::Hash;
-use std::marker::PhantomData;
 use std::sync::Arc;
 use symtn_dense::Engine;
 
@@ -9,14 +7,13 @@ use num_traits::Zero;
 use symtn_core::Placement;
 use symtn_core::{
     BlockStructure, CheckedGenericAdmissionMode, CheckedGenericRigidSymbols,
-    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols, RuleIdentity,
+    MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
 };
 
 use crate::contract::{BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionSource};
 use crate::mode::{PlanningAlgebra, StagedTransform, TreeStructureSource};
 use crate::tree_transform::{
     CheckedGenericPlanError, TreeTransformOperation, TreeTransformPlanning,
-    TreeTransformRuleCacheKey,
 };
 #[cfg(any(test, feature = "testing"))]
 use crate::TreeTransformReplayProfile;
@@ -75,7 +72,7 @@ where
 }
 
 #[derive(Debug)]
-pub struct TreeTransformExecutionContext<D, RuleKey, C = D, B = DenseTreeTransformOperations>
+pub struct TreeTransformExecutionContext<D, C = D, B = DenseTreeTransformOperations>
 where
     D: TreeTransformScalar,
     C: Copy,
@@ -84,10 +81,9 @@ where
     backend: B,
     workspace: B::Workspace,
     planning: TreeTransformPlanning,
-    rule_key: PhantomData<fn() -> RuleKey>,
 }
 
-impl<D, RuleKey, C, B> TreeTransformExecutionContext<D, RuleKey, C, B>
+impl<D, C, B> TreeTransformExecutionContext<D, C, B>
 where
     D: TreeTransformScalar,
     C: Copy,
@@ -100,7 +96,6 @@ where
             backend,
             workspace,
             planning: TreeTransformPlanning::default(),
-            rule_key: PhantomData,
         }
     }
 
@@ -136,13 +131,7 @@ where
     }
 }
 
-impl<D, C>
-    TreeTransformExecutionContext<
-        D,
-        RuleIdentity,
-        C,
-        DenseTreeTransformOperations<DefaultDenseExecutor>,
-    >
+impl<D, C> TreeTransformExecutionContext<D, C, DenseTreeTransformOperations<DefaultDenseExecutor>>
 where
     D: crate::DenseRecouplingScalar + RecouplingCoefficientAction<C> + crate::ConjugateValue,
     C: 'static + Copy + Clone + Add<Output = C> + Mul<Output = C> + Zero + Send + Sync,
@@ -161,7 +150,7 @@ where
         alpha: D,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         self.tree_transform_owned_in::<MultiplicityFreeAdmissionMode, R>(
             engine,
@@ -189,7 +178,7 @@ where
         operation: &TreeTransformOperation,
     ) -> Result<StagedTreeTransform<'a, R, BoundDynamicFusionMapSpace<R>, C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         let resolved = self.stage_resolve::<MultiplicityFreeAdmissionMode, R>(
             engine, source, src_len, operation,
@@ -218,7 +207,7 @@ where
         dst_space: &'a DynamicFusionMapSpace,
     ) -> Result<StagedTreeTransform<'a, R, BoundDynamicFusionMapSpace<R>, C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         let resolved = self.stage_into_in::<MultiplicityFreeAdmissionMode, R, OperationError>(
             engine, source, src_len, operation, dst_space,
@@ -247,7 +236,7 @@ where
         dense_source: impl FnOnce() -> Result<Vec<D>, OperationError>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, StructureOutcome<T, D>), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         self.tree_transform_structure_in::<MultiplicityFreeAdmissionMode, R, T>(
             engine,
@@ -554,7 +543,7 @@ impl<R, S, C> StagedTreeTransform<'_, R, S, C> {
 
 impl<R> StagedTreeTransform<'_, R, BoundDynamicFusionMapSpace<R>, R::Scalar>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar:
         'static + Copy + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + Send + Sync,
 {
@@ -601,13 +590,7 @@ where
     }
 }
 
-impl<D>
-    TreeTransformExecutionContext<
-        D,
-        RuleIdentity,
-        f64,
-        DenseTreeTransformOperations<DefaultDenseExecutor>,
-    >
+impl<D> TreeTransformExecutionContext<D, f64, DenseTreeTransformOperations<DefaultDenseExecutor>>
 where
     D: crate::DenseRecouplingScalar + RecouplingCoefficientAction<f64> + crate::ConjugateValue,
 {
@@ -728,7 +711,7 @@ where
     }
 }
 
-impl<D, RuleKey, C, B> TreeTransformExecutionContext<D, RuleKey, C, B>
+impl<D, C, B> TreeTransformExecutionContext<D, C, B>
 where
     D: TreeTransformScalar,
     C: Copy,
@@ -754,11 +737,10 @@ where
     }
 }
 
-impl<D, RuleKey, C, B> TreeTransformExecutionContext<D, RuleKey, C, B>
+impl<D, C, B> TreeTransformExecutionContext<D, C, B>
 where
     D: TreeTransformScalar,
     C: Copy,
-    RuleKey: Clone + Eq + Hash,
     B: TreeTransformBackend<D, C>,
     B::Workspace: Default,
 {
@@ -767,11 +749,10 @@ where
     }
 }
 
-impl<D, RuleKey, C, B> Default for TreeTransformExecutionContext<D, RuleKey, C, B>
+impl<D, C, B> Default for TreeTransformExecutionContext<D, C, B>
 where
     D: TreeTransformScalar,
     C: Copy,
-    RuleKey: Clone + Eq + Hash,
     B: TreeTransformBackend<D, C> + Default,
     B::Workspace: Default,
 {
@@ -780,11 +761,10 @@ where
     }
 }
 
-impl<D, RuleKey, C, B> TreeTransformExecutionContext<D, RuleKey, C, B>
+impl<D, C, B> TreeTransformExecutionContext<D, C, B>
 where
     D: TreeTransformScalar,
     C: 'static + Copy + Clone + Add<Output = C> + Mul<Output = C> + Zero + Send + Sync,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     B: TreeTransformBackend<D, C>,
 {
     #[cfg(test)]
@@ -802,7 +782,7 @@ where
         beta: D,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         let structure = self.tree_structure(
             engine,
@@ -844,7 +824,7 @@ where
         alpha: D,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: RecouplingCoefficientAction<C>,
     {
         self.compile_and_replay_overwrite(
@@ -882,7 +862,7 @@ where
         src: TreeStructureSource<'_>,
     ) -> Result<TreeTransformStructure<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
     {
         <MultiplicityFreeAdmissionMode as PlanningAlgebra<R>>::tree_structure(
             engine,

@@ -62,7 +62,6 @@ use crate::tree_transform::{
 use crate::{
     adjoint_bound_space_dyn, adjoint_bound_space_dyn_generic_checked, BoundDynamicFusionMapSpace,
     CheckedGenericPlanError, DenseBlockScalar, OperationError, TreeTransformOperation,
-    TreeTransformRuleCacheKey,
 };
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::fusion_replay::MatrixOp;
@@ -597,7 +596,7 @@ impl<T> MultiplicityFreePlanningScalar for T where
 
 impl<R> PlanningAlgebra<R> for MultiplicityFreeAdmissionMode
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     type Scalar = R::Scalar;
@@ -950,7 +949,7 @@ where
 
 impl<R> ContractStaging<R> for MultiplicityFreeAdmissionMode
 where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     /// The destination, derived and published by staging.

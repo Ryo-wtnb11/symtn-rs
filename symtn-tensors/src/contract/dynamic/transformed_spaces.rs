@@ -46,7 +46,7 @@ pub(crate) fn compile_transformed_source<R>(
     layout_primer: LayoutKeyBuilder<R>,
 ) -> Result<DynamicFusionTransformedSourceEntry<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     if source_conjugate {
@@ -93,7 +93,7 @@ pub(super) fn compile_transformed_source_oriented<R>(
     layout_primer: LayoutKeyBuilder<R>,
 ) -> Result<DynamicFusionTransformedSourceEntry<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     let space = source.transformed_space(rule, operation, layout_primer)?;
@@ -134,7 +134,7 @@ pub(crate) fn compile_core_dst<R>(
     layout_primer: LayoutKeyBuilder<R>,
 ) -> Result<DynamicFusionCoreDstEntry<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     let space = DynamicFusionMapSpace::core_dst_with_primer(rule, lhs, rhs, plan, layout_primer)?;

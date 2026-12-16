@@ -247,7 +247,7 @@ pub(crate) fn compile_prelowered_dynamic_tree_execution_artifact<R>(
     rhs: &FusionOperandLayout<'_>,
 ) -> Result<DynamicTreeExecutionArtifact<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar + MultiplicityFreePlanningScalar,
 {
     debug_assert_eq!(
@@ -341,7 +341,7 @@ pub(super) fn compile_prelowered_source_transform<R>(
     layout_primer: LayoutKeyBuilder<R>,
 ) -> Result<DynamicFusionTransformedSourceEntry<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     if source.is_direct() {

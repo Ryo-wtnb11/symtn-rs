@@ -9,7 +9,7 @@ use symtn_core::{
 };
 use symtn_tensors::{
     try_compile_storage_contract_core_route, BoundDynamicFusionMapSpace, CoreRoute, FusionOperand,
-    OutputAxisOrder, RuleIdentity, StorageContractResolution, TensorContractFusionExecutionContext,
+    OutputAxisOrder, StorageContractResolution, TensorContractFusionExecutionContext,
     TensorContractSpec,
 };
 
@@ -73,8 +73,8 @@ fn space_of(
 
 /// Completed transformers and composed coefficients both come from the
 /// process-global caches, so every context is configured alike.
-fn runtime_like_context() -> TensorContractFusionExecutionContext<f64, RuleIdentity> {
-    TensorContractFusionExecutionContext::<f64, RuleIdentity>::default()
+fn runtime_like_context() -> TensorContractFusionExecutionContext<f64> {
+    TensorContractFusionExecutionContext::<f64>::default()
 }
 
 fn completed_transformers() -> symtn_core::StructureCacheInfo {
@@ -89,7 +89,7 @@ fn coefficient_groups() -> symtn_core::StructureCacheInfo {
 /// `DynamicTree` artifact (the planner's `CopyC` rung is not measured here).
 fn storage_ladder(
     engine: &mut dyn Engine,
-    context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
+    context: &mut TensorContractFusionExecutionContext<f64>,
     dst: &Space,
     lhs: FusionOperand<'_>,
     rhs: FusionOperand<'_>,

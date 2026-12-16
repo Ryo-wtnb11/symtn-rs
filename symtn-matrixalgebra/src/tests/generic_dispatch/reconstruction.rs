@@ -39,7 +39,7 @@ fn scale_vt_rows_by_singular_values(vt: &mut TestTensor<f64>, singular_values: &
 
 fn run_tsvd_reconstruction_case<R>(rule: &R, sectors: &[SectorId])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + Clone,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let degeneracy = 2usize;
@@ -88,7 +88,7 @@ where
         tensor.fusion_space().clone(),
     )
     .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         &mut context,
         rule,
@@ -183,7 +183,7 @@ fn assert_matrix_product(
 /// return factors of the sector's own shape that recompose the input.
 fn assert_factors_keep_sector<R>(rule: R, sector: SectorId)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + Clone,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let matrix = |rows: usize, cols: usize, data: Vec<f64>| {
@@ -369,7 +369,7 @@ fn tsvd_singular_tensor_composes_u_s_vt() {
     .unwrap();
     let s_tensor = svd.s.clone();
 
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let mut u_s = TestTensor::<f64>::from_vec_with_fusion_space(
         vec![0.0; svd.u.data().len()],
         svd.u.fusion_space().clone(),

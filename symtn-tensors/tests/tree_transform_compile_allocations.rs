@@ -12,8 +12,8 @@ use symtn_core::{
     MultiplicityIndex, SectorId, SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep,
 };
 use symtn_tensors::{
-    BoundDynamicFusionMapSpace, RuleIdentity, TreeTransformBlockSpec,
-    TreeTransformExecutionContext, TreeTransformOperation, TreeTransformStructure,
+    BoundDynamicFusionMapSpace, TreeTransformBlockSpec, TreeTransformExecutionContext,
+    TreeTransformOperation, TreeTransformStructure,
 };
 
 /// The canonical all-codomain space of `legs`, bound to `rule`: the source
@@ -31,13 +31,12 @@ fn bound_source<R: MultiplicityFreeRigidSymbols>(
 /// the completed-transformer resolution.
 fn stage<R>(
     engine: &mut dyn Engine,
-    context: &mut TreeTransformExecutionContext<f64, RuleIdentity>,
+    context: &mut TreeTransformExecutionContext<f64>,
     source: &BoundDynamicFusionMapSpace<R>,
     operation: &TreeTransformOperation,
 ) -> TreeTransformStructure<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_tensors::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let src_len = source.space().required_len();
     context
@@ -189,7 +188,7 @@ fn rank_129_second_exact_warm_staging_resolves_without_allocation_or_provider_wo
         (0..129).map(|_| SectorLeg::new([(vacuum, 1)], false)),
     );
     let operation = TreeTransformOperation::permute(0..129, []);
-    let mut context = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     let cold = stage(engine, &mut context, &source, &operation);
     assert!(calls.load(Ordering::Relaxed) > 0);
 
@@ -238,15 +237,14 @@ fn cold_resolution_allocations<R>(
     operation: &TreeTransformOperation,
 ) -> (u64, u64, u64)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_tensors::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     symtn_core::clear_structure_caches();
     counting_alloc::start();
     std::hint::black_box(derive(source, operation));
     let derivation = counting_alloc::stop();
     symtn_core::clear_structure_caches();
-    let mut context = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     counting_alloc::start();
     let structure = stage(engine, &mut context, source, operation);
     let staged = counting_alloc::stop();
@@ -401,7 +399,7 @@ fn unique_cache_three_misses_reuse_the_context_tree_pair_scratch() {
         .unwrap();
     let parent_len = parent.space().required_len();
     let operation = TreeTransformOperation::permute([5, 4, 3], [2, 1, 0]);
-    let mut miss = |context: &mut TreeTransformExecutionContext<f64, RuleIdentity>, lazy: bool| {
+    let mut miss = |context: &mut TreeTransformExecutionContext<f64>, lazy: bool| {
         symtn_core::clear_structure_caches();
         let source = if lazy {
             symtn_tensors::FusionSource::Adjoint(&adjoint)

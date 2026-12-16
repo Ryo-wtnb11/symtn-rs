@@ -10,7 +10,7 @@ use symtn_core::{
     U1FusionRule, U1Irrep,
 };
 use symtn_tensors::{
-    tree_transform_subset, BoundDynamicFusionMapSpace, RegionDevices, RuleIdentity,
+    tree_transform_subset, BoundDynamicFusionMapSpace, RegionDevices,
     TreeTransformExecutionContext, TreeTransformOperation, TreeTransformStructure,
 };
 
@@ -41,7 +41,7 @@ fn stage(engine: &mut dyn Engine) -> (TreeTransformStructure<f64>, usize, usize)
         ),
     )
     .unwrap();
-    let mut context = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     let staged = context
         .stage_tree_transform_multiplicity_free_in(
             engine,

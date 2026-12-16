@@ -69,8 +69,7 @@ fn lazy_adjoint_contract() {
 
 fn lazy_adjoint_matrix_contract<R>(rule: &R, conjugate: (bool, bool)) -> Vec<Complex64>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
     Complex64: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
@@ -194,7 +193,7 @@ fn tensorproduct_fusion_lowers_lhs_adjoint_through_source_transform() {
     assert_eq!(dst.data(), &[Complex64::new(5.0, -5.0)]);
 
     dst.data_mut().copy_from_slice(&[Complex64::new(0.0, 0.0)]);
-    let mut context = TensorContractFusionExecutionContext::<Complex64, _>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     context_contract_into(
         engine,
         &mut context,
@@ -273,7 +272,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(rhs_space, Arc::clone(&provider))
             .unwrap();
     let mut oracle = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
-    let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
+    let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64>::default();
     ctx.tensorcontract_prelowered_into(
         engine,
         &dst_bound,
@@ -292,7 +291,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
     let rhs_operand = crate::FusionOperand::direct(rhs_bound.space());
     let axes = || TensorContractSpec::new(&[1], &[0], crate::OutputAxisOrder::identity());
     for pass in 0..2 {
-        let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
+        let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64>::default();
         let fusion_operand_projection_prepares_rec = probe::record();
         for _ in 0..2 {
             let mut fold = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];

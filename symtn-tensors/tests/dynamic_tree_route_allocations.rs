@@ -23,12 +23,12 @@ use symtn_core::{
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, FusionOperand, HostContractMembersWorkspace, OutputAxisOrder,
-    RuleIdentity, TensorContractFusionExecutionContext, TreeTransformRuleCacheKey,
+    TensorContractFusionExecutionContext,
 };
 
 use crate::counting_alloc;
 
-type Context = TensorContractFusionExecutionContext<f64, RuleIdentity>;
+type Context = TensorContractFusionExecutionContext<f64>;
 
 struct Case<R> {
     lhs: BoundDynamicFusionMapSpace<R>,
@@ -130,7 +130,7 @@ fn plan_builds() -> u64 {
 
 fn row<R>(engine: &mut dyn Engine, case: &Case<R>) -> Row
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let dst = BoundDynamicFusionMapSpace::contracted_multiplicity_free_ordered(
         &case.lhs,

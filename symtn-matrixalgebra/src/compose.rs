@@ -3,14 +3,12 @@
 //! polar write each coupled sector by one dense GEMM, and their tests
 //! check them against this independent recomposition.
 
-use std::hash::Hash;
 use std::sync::Arc;
 use symtn_dense::Engine;
 
 use symtn_core::MultiplicityFreeRigidSymbols;
 use symtn_tensors::{
     ContractDestinationInit, FusionOperand, OperationError, TensorContractFusionExecutionContext,
-    TreeTransformRuleCacheKey,
 };
 
 use crate::factorize::{BoundDynFactor, FactorScalar, TestTensor};
@@ -18,17 +16,16 @@ use crate::factorize::{BoundDynFactor, FactorScalar, TestTensor};
 /// `lhs * rhs` of provider-bound factors by fusion contraction. The
 /// destination is created from the operands' shared provider and remains
 /// bound to that exact allocation.
-pub(crate) fn compose_bound_dyn<RuleKey, BT, BC, R, D>(
+pub(crate) fn compose_bound_dyn<BT, BC, R, D>(
     engine: &mut dyn Engine,
-    context: &mut TensorContractFusionExecutionContext<D, RuleKey, BT, BC>,
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC>,
     lhs: &BoundDynFactor<R, D>,
     rhs: &BoundDynFactor<R, D>,
 ) -> Result<BoundDynFactor<R, D>, OperationError>
 where
-    RuleKey: Clone + Eq + Hash + Send + Sync + 'static,
     BT: symtn_tensors::TreeTransformBackend<D, f64>,
     BC: symtn_tensors::TensorContractBackend<D, f64>,
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey<Key = RuleKey>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: FactorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     let lhs_space = lhs.space();
@@ -64,20 +61,17 @@ where
 }
 
 /// [`compose_bound_dyn`] over unbound test operands, binding both to `rule`.
-pub(crate) fn compose<RuleKey, BT, BC, R, D>(
+pub(crate) fn compose<BT, BC, R, D>(
     engine: &mut dyn Engine,
-    context: &mut TensorContractFusionExecutionContext<D, RuleKey, BT, BC>,
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC>,
     rule: &R,
     lhs: &TestTensor<D>,
     rhs: &TestTensor<D>,
 ) -> Result<TestTensor<D>, OperationError>
 where
-    RuleKey: Clone + Eq + Hash + Send + Sync + 'static,
     BT: symtn_tensors::TreeTransformBackend<D, f64>,
     BC: symtn_tensors::TensorContractBackend<D, f64>,
-    R: Clone
-        + MultiplicityFreeRigidSymbols<Scalar = f64>
-        + TreeTransformRuleCacheKey<Key = RuleKey>,
+    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: FactorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     let provider = Arc::new(rule.clone());

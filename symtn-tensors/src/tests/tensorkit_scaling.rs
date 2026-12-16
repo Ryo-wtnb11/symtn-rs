@@ -130,9 +130,7 @@ where
 /// `permute!` and `trace_permute!` with `α = 0` over a non-finite source.
 fn check_zero_alpha<R, D>(label: &str, provider: Arc<R>, sectors: &[SectorId])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_core::CheckedFusionAlgebra
-        + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
     D: Payload + DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -144,7 +142,7 @@ where
     let dst = src.transformed_multiplicity_free(&operation).unwrap();
     let dst_len = dst.space().required_len();
     let initial: Vec<D> = cycle(&DESTINATION, dst_len);
-    let mut context = TreeTransformExecutionContext::<D, R::Key, f64>::default();
+    let mut context = TreeTransformExecutionContext::<D, f64>::default();
     for beta in [1.0, 0.0, 2.0] {
         let mut got = initial.clone();
         context
@@ -332,7 +330,7 @@ where
 ///   (`Core` over the lazy adjoint `A†`).
 fn check_zero_scale_contraction<R, D>(label: &str, provider: Arc<R>, sectors: &[SectorId])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: Payload + DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -365,7 +363,7 @@ where
         // With `conjugate` the lhs is `A`'s lazy adjoint, whose legs the axes index.
         let lhs_axes = [dst_axis];
         let axes = TensorContractSpec::with_default_output_order(&lhs_axes, &[0]);
-        let mut context = TensorContractFusionExecutionContext::<D, R::Key>::default();
+        let mut context = TensorContractFusionExecutionContext::<D>::default();
         let mut contract = |dst_data: &mut [D], lhs_data: &[D], alpha: f64, beta: f64| {
             context
                 .tensorcontract_prelowered_into(

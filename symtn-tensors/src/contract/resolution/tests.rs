@@ -99,7 +99,7 @@ mod warm_compile_counts {
 
     use crate::contract::{BoundDynamicFusionMapSpace, FusionOperand};
     use crate::probe::{self, Event};
-    use crate::{ContractDestinationInit, RuleIdentity, TensorContractFusionExecutionContext};
+    use crate::{ContractDestinationInit, TensorContractFusionExecutionContext};
 
     type Space = BoundDynamicFusionMapSpace<U1FusionRule>;
 
@@ -161,7 +161,7 @@ mod warm_compile_counts {
         let provider = Arc::new(U1FusionRule);
         let lhs = space(&provider, 2, 1);
         let matrix = space(&provider, 1, 1);
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let lhs_data = vec![1.0; lhs.space().required_len()];
         let matrix_data = vec![0.5; matrix.space().required_len()];
         for output in [[0usize, 1, 2], [1, 0, 2]] {
@@ -240,7 +240,7 @@ mod warm_compile_counts {
         )
         .unwrap();
         let axes = TensorContractSpec::with_default_output_order(&[2, 3], &[0, 1]);
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let lhs_data = vec![1.0; lhs.space().required_len()];
         let square_data = vec![0.5; square.space().required_len()];
         let mut dst_data = vec![0.0; dst.space().required_len()];

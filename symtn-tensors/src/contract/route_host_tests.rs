@@ -65,8 +65,7 @@ fn dynamic_tree_fixtures() -> (Vec<(&'static str, Case<U1FusionRule>)>, Case<Fer
 
 fn planned_resolution<R>(case: &Case<R>) -> crate::contract::StorageContractResolution<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     Context::<f64>::default()
@@ -112,8 +111,7 @@ pub(super) fn run_members(
 /// compares each member with the contraction of its own operands.
 fn check_members<R>(name: &str, case: &Case<R>, mut check: impl FnMut(&[f64], &[f64], &[f64], &str))
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let resolution = planned_resolution(case);
     let crate::contract::resolution::ContractRoute::DynamicTree(artifact) = &resolution.route
@@ -262,8 +260,7 @@ fn a_warm_one_member_replay_converts_no_coefficient_pack() {
     };
     fn check<R>(case: &Case<R>, what: &str)
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64>
-            + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     {
         let resolution = planned_resolution(case);
         let crate::contract::resolution::ContractRoute::DynamicTree(artifact) = &resolution.route
@@ -303,8 +300,7 @@ fn a_warm_eager_contraction_converts_no_coefficient_pack() {
     }
     fn check<R>(case: &Case<R>, what: &str)
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = f64>
-            + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+        R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     {
         let engine = &mut symtn_dense::CpuEngine::serial();
         let resolution = planned_resolution(case);

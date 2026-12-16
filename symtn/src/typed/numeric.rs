@@ -10,9 +10,7 @@ impl ScalarOps for f64 {
 
     const CONJUGATION_IS_IDENTITY: bool = true;
 
-    fn ctx_of<Key: Clone + Eq + Hash + Send + Sync + 'static>(
-        ctxs: &mut Ctxs<Key>,
-    ) -> Result<&mut Ctx<Self, Key>, Error> {
+    fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error> {
         Ok(ctxs.f64_lane())
     }
 
@@ -167,9 +165,7 @@ impl ScalarOps for num_complex::Complex64 {
 
     const CONJUGATION_IS_IDENTITY: bool = false;
 
-    fn ctx_of<Key: Clone + Eq + Hash + Send + Sync + 'static>(
-        ctxs: &mut Ctxs<Key>,
-    ) -> Result<&mut Ctx<Self, Key>, Error> {
+    fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error> {
         Ok(ctxs.c64_lane())
     }
 
@@ -201,9 +197,7 @@ impl ScalarOps for f32 {
 
     const CONJUGATION_IS_IDENTITY: bool = true;
 
-    fn ctx_of<Key: Clone + Eq + Hash + Send + Sync + 'static>(
-        ctxs: &mut Ctxs<Key>,
-    ) -> Result<&mut Ctx<Self, Key>, Error> {
+    fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error> {
         Ok(ctxs.f32_lane())
     }
 
@@ -231,9 +225,7 @@ impl ScalarOps for num_complex::Complex32 {
 
     const CONJUGATION_IS_IDENTITY: bool = false;
 
-    fn ctx_of<Key: Clone + Eq + Hash + Send + Sync + 'static>(
-        ctxs: &mut Ctxs<Key>,
-    ) -> Result<&mut Ctx<Self, Key>, Error> {
+    fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error> {
         Ok(ctxs.c32_lane())
     }
 

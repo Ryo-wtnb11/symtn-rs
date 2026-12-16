@@ -39,7 +39,7 @@ fn tensorcontract_fusion_block_replay_scales_inactive_dst_blocks_once() {
     let alpha = 2.0;
     let beta = 3.0;
 
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut context,
@@ -111,7 +111,7 @@ fn self_dual_conjugate_source_scales_inactive_block_like_eager_adjoint_oracle() 
     )
     .unwrap();
     let mut oracle = vec![initial[0]];
-    crate::TensorContractFusionExecutionContext::<Complex64, _>::default()
+    crate::TensorContractFusionExecutionContext::<Complex64>::default()
         .tensorcontract_prelowered_into(
             engine,
             &oracle_dst_bound,
@@ -134,7 +134,7 @@ fn self_dual_conjugate_source_scales_inactive_block_like_eager_adjoint_oracle() 
     let mut actual =
         TestTensor::<Complex64>::from_vec_with_fusion_space(initial, dst_space).unwrap();
     let axes = TensorContractSpec::with_default_output_order(&[1], &[0]);
-    let mut context = TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     for _ in 0..2 {
         actual
             .data_mut()

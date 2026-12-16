@@ -25,7 +25,7 @@ pub(crate) fn tensorcontract_fusion_dynamic_plan_into_with<BT, BC, R, D>(
 where
     BT: TreeTransformBackend<D, R::Scalar>,
     BC: TensorContractBackend<D, R::Scalar>,
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar + MultiplicityFreePlanningScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {

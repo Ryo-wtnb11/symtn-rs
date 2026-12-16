@@ -1293,20 +1293,19 @@ fn sun_adjoint_checked_bound_round_trips() {
         )];
         operations.extend((0..=3).map(|target| (repartition(2, target), repartition(target, 2))));
         for (forward, backward) in operations {
-            let (moved, moved_data) =
-                crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
-                    .tree_transform_owned_checked_generic_in(
-                        engine,
-                        crate::FusionSource::Direct(&source),
-                        &source_data,
-                        &forward,
-                        1.0,
-                    )
-                    .unwrap();
+            let (moved, moved_data) = crate::TreeTransformExecutionContext::<f64, f64>::default()
+                .tree_transform_owned_checked_generic_in(
+                    engine,
+                    crate::FusionSource::Direct(&source),
+                    &source_data,
+                    &forward,
+                    1.0,
+                )
+                .unwrap();
             assert!(Arc::ptr_eq(moved.provider_arc(), &provider));
             assert_eq!(moved_data.len(), moved.space().required_len());
             let (round_trip, round_trip_data) =
-                crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+                crate::TreeTransformExecutionContext::<f64, f64>::default()
                     .tree_transform_owned_checked_generic_in(
                         engine,
                         crate::FusionSource::Direct(&moved),
@@ -1359,7 +1358,7 @@ fn warm_checked_generic_transform_of_an_evicted_source_makes_no_admission_query(
     let data = vec![1.0; source.space().required_len()];
     let operation = TreeTransformOperation::permute([0, 2, 3], [1, 4]);
     let mut transform = || {
-        crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+        crate::TreeTransformExecutionContext::<f64, f64>::default()
             .tree_transform_owned_checked_generic_in(
                 engine,
                 crate::FusionSource::Direct(&source),

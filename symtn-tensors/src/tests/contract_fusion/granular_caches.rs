@@ -24,7 +24,7 @@ fn tensorcontract_fusion_granular_caches_handle_output_axes() {
     let initial_dst = vec![2.0, -1.0, 4.0, -3.0];
     let alpha = -1.5;
     let beta = 0.25;
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
 
     for output_axes in [[0usize, 1usize], [1usize, 0usize]] {
         let axes = TensorContractSpec::new(
@@ -92,7 +92,7 @@ fn tensorcontract_fusion_granular_caches_distinguish_source_conjugation() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rule = su2_rule();
-    let mut context = TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     let alpha = Complex64::new(-1.5, 0.25);
     let beta = Complex64::new(0.25, -0.125);
     let initial_dst = vec![

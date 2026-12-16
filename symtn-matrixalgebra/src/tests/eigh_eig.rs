@@ -766,7 +766,7 @@ fn eigh_full_satisfies_the_eigen_equation() {
 
 fn assert_eigh_reconstructs_rule<R>(rule: &R, sectors: &[SectorId])
 where
-    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = hermitian_test_tensor(rule, sectors);
@@ -926,7 +926,7 @@ fn eig_full_satisfies_the_eigen_equation_for_real_input() {
     )
     .unwrap();
 
-    let mut context = TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     let mut tv = TestTensor::<Complex64>::from_vec_with_fusion_space(
         vec![Complex64::new(0.0, 0.0); eig.v.data().len()],
         eig.v.fusion_space().clone(),

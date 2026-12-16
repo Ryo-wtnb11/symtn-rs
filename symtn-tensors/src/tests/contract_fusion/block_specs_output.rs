@@ -340,7 +340,7 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
 
     let mut context_dst =
         TestTensor::<f64>::from_vec_with_fusion_space(initial_dst_for_context, dst_space).unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut context,
@@ -394,8 +394,7 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         context_dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut automatic_context =
-        TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut automatic_context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut automatic_context,
@@ -423,7 +422,7 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         context_dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut no_cache_context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut no_cache_context = TensorContractFusionExecutionContext::<f64>::default();
     for _ in 0..2 {
         context_contract_into(
             engine,
@@ -462,8 +461,7 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         context_dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut warm_policy_context =
-        TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut warm_policy_context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut warm_policy_context,
@@ -484,7 +482,7 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         context_dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut lru_context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut lru_context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut lru_context,

@@ -12,7 +12,7 @@ use symtn_core::{
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand, OutputAxisOrder,
-    TensorContractFusionExecutionContext, TreeTransformRuleCacheKey,
+    TensorContractFusionExecutionContext,
 };
 
 use crate::counting_alloc;
@@ -25,10 +25,7 @@ fn warm_conjugated_contract<R>(
     legs: &[(SectorId, usize)],
 ) -> (usize, usize)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + CheckedFusionAlgebra
-        + TreeTransformRuleCacheKey,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
 {
     let rule = Arc::new(rule);
     let space = || {
@@ -55,7 +52,7 @@ where
     let lhs_data: Vec<f64> = (0..len).map(|i| i as f64 * 0.25 - 1.0).collect();
     let rhs_data: Vec<f64> = (0..len).map(|i| 2.0 - i as f64 * 0.5).collect();
     let mut out = vec![0.0; dst.space().required_len()];
-    let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let (lhs_operand, rhs_operand) = (
         FusionOperand::adjoint(lhs.space()),
         FusionOperand::direct(rhs.space()),

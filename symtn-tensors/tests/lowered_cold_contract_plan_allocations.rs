@@ -19,7 +19,7 @@ use symtn_core::{
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand, OutputAxisOrder,
-    RuleIdentity, TensorContractFusionExecutionContext, TensorContractSpec,
+    TensorContractFusionExecutionContext, TensorContractSpec,
 };
 
 use crate::counting_alloc;
@@ -179,35 +179,33 @@ fn run_route(engine: &mut dyn Engine) -> RouteRun {
     reset_all_caches();
     let fixture = contract_fixture();
     let axes = || TensorContractSpec::new(&[0], &[2], OutputAxisOrder::from_axes(&[2, 0, 3, 1]));
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let mut output = vec![0.0; fixture.dst.space().required_len()];
     // Plan then Host replay is the production route this guard pins.
-    let mut run =
-        |output: &mut [f64],
-         context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>| {
-            let resolution = context
-                .plan_contract(
-                    engine,
-                    &fixture.dst,
-                    FusionOperand::direct(fixture.lhs.space()),
-                    FusionOperand::direct(fixture.rhs.space()),
-                    axes().lhs_contracting_axes(),
-                    axes().rhs_contracting_axes(),
-                    &[2, 0, 3, 1],
-                )
-                .unwrap();
-            context
-                .execute_contract_resolution_host(
-                    engine,
-                    &resolution,
-                    (fixture.dst.space().structure(), output),
-                    (fixture.lhs.space().structure(), &fixture.lhs_data),
-                    (fixture.rhs.space().structure(), &fixture.rhs_data),
-                    1.0,
-                    ContractDestinationInit::Axpby(0.0),
-                )
-                .unwrap();
-        };
+    let mut run = |output: &mut [f64], context: &mut TensorContractFusionExecutionContext<f64>| {
+        let resolution = context
+            .plan_contract(
+                engine,
+                &fixture.dst,
+                FusionOperand::direct(fixture.lhs.space()),
+                FusionOperand::direct(fixture.rhs.space()),
+                axes().lhs_contracting_axes(),
+                axes().rhs_contracting_axes(),
+                &[2, 0, 3, 1],
+            )
+            .unwrap();
+        context
+            .execute_contract_resolution_host(
+                engine,
+                &resolution,
+                (fixture.dst.space().structure(), output),
+                (fixture.lhs.space().structure(), &fixture.lhs_data),
+                (fixture.rhs.space().structure(), &fixture.rhs_data),
+                1.0,
+                ContractDestinationInit::Axpby(0.0),
+            )
+            .unwrap();
+    };
     let completed = || {
         let info = symtn_core::structure_cache_info(
             symtn_core::StructureCacheKind::CompletedTreeTransformer,

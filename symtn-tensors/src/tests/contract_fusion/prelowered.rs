@@ -66,7 +66,7 @@ fn prelowered_storage_layouts_and_execution_paths_match_oracle() {
     let swapped_axes =
         || TensorContractSpec::new(&[1], &[0], crate::OutputAxisOrder::from_axes(&[1, 0]));
     symtn_core::clear_structure_caches();
-    let mut route_context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut route_context = TensorContractFusionExecutionContext::<f64>::default();
     let mut ordinary_swapped = vec![0.0; swapped_dst_bound.space().required_len()];
     route_context
         .tensorcontract_prelowered_into(
@@ -108,30 +108,29 @@ fn prelowered_storage_layouts_and_execution_paths_match_oracle() {
     // transpose of the identity-order column-major oracle below.
     assert_eq!(artifact_output, [0.0, 6.5, 2.0, 13.5]);
 
-    let mut execute_prelowered =
-        |context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
-         lhs: crate::FusionOperand<'_>,
-         lhs_data: &[f64]| {
-            let mut output = vec![0.0; dst.required_len()];
-            context
-                .tensorcontract_prelowered_into(
-                    engine,
-                    &dst_bound,
-                    &mut output,
-                    lhs,
-                    lhs_data,
-                    rhs_operand,
-                    &rhs_data,
-                    prelowered_axes(),
-                    1.0,
-                    crate::ContractDestinationInit::Axpby(0.0),
-                )
-                .unwrap();
-            output
-        };
+    let mut execute_prelowered = |context: &mut TensorContractFusionExecutionContext<f64>,
+                                  lhs: crate::FusionOperand<'_>,
+                                  lhs_data: &[f64]| {
+        let mut output = vec![0.0; dst.required_len()];
+        context
+            .tensorcontract_prelowered_into(
+                engine,
+                &dst_bound,
+                &mut output,
+                lhs,
+                lhs_data,
+                rhs_operand,
+                &rhs_data,
+                prelowered_axes(),
+                1.0,
+                crate::ContractDestinationInit::Axpby(0.0),
+            )
+            .unwrap();
+        output
+    };
 
     symtn_core::clear_structure_caches();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     assert_eq!(
         execute_prelowered(&mut context, canonical_operand, &canonical_data),
         oracle
@@ -143,12 +142,12 @@ fn prelowered_storage_layouts_and_execution_paths_match_oracle() {
     );
 
     symtn_core::clear_structure_caches();
-    let mut publisher = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut publisher = TensorContractFusionExecutionContext::<f64>::default();
     assert_eq!(
         execute_prelowered(&mut publisher, canonical_operand, &canonical_data),
         oracle
     );
-    let mut consumer = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut consumer = TensorContractFusionExecutionContext::<f64>::default();
     // What: execution is independent of state built by another context.
     assert_eq!(
         execute_prelowered(&mut consumer, canonical_operand, &canonical_data),
@@ -156,8 +155,7 @@ fn prelowered_storage_layouts_and_execution_paths_match_oracle() {
     );
 
     symtn_core::clear_structure_caches();
-    let mut namespace_context =
-        TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut namespace_context = TensorContractFusionExecutionContext::<f64>::default();
     let mut ordinary = vec![0.0; dst.required_len()];
     namespace_context
         .tensorcontract_prelowered_into(
@@ -215,7 +213,7 @@ fn tensorcontract_fusion_prelowered_uniform_fermion_twist_takes_the_scaled_core_
     let rhs_bound =
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(rhs_space, Arc::clone(&provider))
             .unwrap();
-    let mut context = crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
+    let mut context = crate::TensorContractFusionExecutionContext::<Complex64>::default();
     let mut eager = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
     context
         .tensorcontract_prelowered_into(
@@ -250,8 +248,7 @@ fn tensorcontract_fusion_prelowered_uniform_fermion_twist_takes_the_scaled_core_
 
     assert_eq!(lazy, eager);
 
-    let mut no_cache_context =
-        crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
+    let mut no_cache_context = crate::TensorContractFusionExecutionContext::<Complex64>::default();
     let mut no_cache_lazy = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
     no_cache_context
         .tensorcontract_prelowered_into(
@@ -297,7 +294,6 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
 
     type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
     type TripleRule = ProductFusionRule<Fz2U1Rule, Su2Rule>;
-    type TripleRuleKey = <TripleRule as TreeTransformRuleCacheKey>::Key;
 
     let rule = TripleRule::try_new(
         Fz2U1Rule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap(),
@@ -384,8 +380,7 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
         symtn_core::clear_structure_caches();
         symtn_core::clear_structure_caches();
         let mut encoded = vec![0.0; encoded_dst.space().required_len()];
-        let mut encoded_context =
-            TensorContractFusionExecutionContext::<f64, TripleRuleKey>::default();
+        let mut encoded_context = TensorContractFusionExecutionContext::<f64>::default();
         encoded_context
             .tensorcontract_prelowered_into(
                 engine,
@@ -404,8 +399,7 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
         symtn_core::clear_structure_caches();
         symtn_core::clear_structure_caches();
         let mut lowered = vec![0.0; lowered_dst.space().required_len()];
-        let mut lowered_context =
-            TensorContractFusionExecutionContext::<f64, TripleRuleKey>::default();
+        let mut lowered_context = TensorContractFusionExecutionContext::<f64>::default();
         lowered_context
             .tensorcontract_prelowered_into(
                 engine,
@@ -481,7 +475,7 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
     symtn_core::clear_structure_caches();
     symtn_core::clear_structure_caches();
     let mut eager = vec![0.0; lazy_dst.space().required_len()];
-    let mut eager_context = TensorContractFusionExecutionContext::<f64, TripleRuleKey>::default();
+    let mut eager_context = TensorContractFusionExecutionContext::<f64>::default();
     eager_context
         .tensorcontract_prelowered_into(
             engine,
@@ -505,8 +499,7 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
         symtn_core::clear_structure_caches();
         symtn_core::clear_structure_caches();
         let mut encoded_lazy = vec![0.0; encoded_lazy_dst.space().required_len()];
-        let mut encoded_lazy_context =
-            TensorContractFusionExecutionContext::<f64, TripleRuleKey>::default();
+        let mut encoded_lazy_context = TensorContractFusionExecutionContext::<f64>::default();
         encoded_lazy_context
             .tensorcontract_prelowered_into(
                 engine,
@@ -531,24 +524,22 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
         symtn_core::clear_structure_caches();
         symtn_core::clear_structure_caches();
         let mut lazy = vec![0.0; lazy_dst.space().required_len()];
-        let mut lazy_context =
-            TensorContractFusionExecutionContext::<f64, TripleRuleKey>::default();
-        let mut execute_lazy =
-            |context: &mut TensorContractFusionExecutionContext<f64, TripleRuleKey>,
-             output: &mut [f64]| {
-                context.tensorcontract_prelowered_into(
-                    engine,
-                    &lazy_dst,
-                    output,
-                    FusionOperand::adjoint(lowered_lhs.space()),
-                    &lhs_data,
-                    FusionOperand::direct(lowered_rhs.space()),
-                    &rhs_data,
-                    lazy_axes,
-                    1.0,
-                    crate::ContractDestinationInit::Axpby(0.0),
-                )
-            };
+        let mut lazy_context = TensorContractFusionExecutionContext::<f64>::default();
+        let mut execute_lazy = |context: &mut TensorContractFusionExecutionContext<f64>,
+                                output: &mut [f64]| {
+            context.tensorcontract_prelowered_into(
+                engine,
+                &lazy_dst,
+                output,
+                FusionOperand::adjoint(lowered_lhs.space()),
+                &lhs_data,
+                FusionOperand::direct(lowered_rhs.space()),
+                &rhs_data,
+                lazy_axes,
+                1.0,
+                crate::ContractDestinationInit::Axpby(0.0),
+            )
+        };
         execute_lazy(&mut lazy_context, &mut lazy).unwrap();
         numerics::assert_slices_close(
             "lowered lazy adjoint vs eager adjoint oracle",

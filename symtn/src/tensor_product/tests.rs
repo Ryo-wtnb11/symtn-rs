@@ -577,7 +577,7 @@ fn external_provider_permute_transposes_block() {
     let source_data = vec![1.0, 2.0, 3.0, 4.0];
 
     let expected_destination = source.transformed_multiplicity_free(&operation).unwrap();
-    let mut context = Ctx::<f64, RuleIdentity>::default();
+    let mut context = Ctx::<f64>::default();
     let (actual_destination, actual_data) = context
         .tree_context_mut()
         .tree_transform_owned_multiplicity_free_in(engine, &source, &source_data, &operation, 1.0)
@@ -615,7 +615,7 @@ fn external_multiplicity_free_provider_contracts_direct_with_output_order() {
         7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0,
     ];
 
-    let mut context = Ctx::<f64, RuleIdentity>::default();
+    let mut context = Ctx::<f64>::default();
     let destination = BoundDynamicFusionMapSpace::contracted_multiplicity_free_ordered(
         &lhs,
         &rhs,

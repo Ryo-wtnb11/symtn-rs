@@ -1,4 +1,3 @@
-use crate::su2::su2_rule;
 use std::sync::Arc;
 use symtn_core::{
     BraidingStyleKind, CoreError, FusionRule, FusionStyleKind, FusionTreeHomSpace,
@@ -7,7 +6,7 @@ use symtn_core::{
 };
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand,
-    TensorContractFusionExecutionContext, TensorContractSpec, TreeTransformRuleCacheKey,
+    TensorContractFusionExecutionContext, TensorContractSpec,
 };
 use symtn_tensors::{OperationError, ValidatedDynamicFusionLayout};
 
@@ -15,12 +14,6 @@ use symtn_tensors::{OperationError, ValidatedDynamicFusionLayout};
 struct SymbolOnlyRule {
     identity: RuleIdentity,
     symbol: f64,
-}
-
-#[test]
-fn su2_tree_transform_key_contains_the_rule_identity() {
-    let rule = su2_rule();
-    assert_eq!(rule.tree_transform_rule_cache_key(), rule.rule_identity());
 }
 
 impl SymbolOnlyRule {
@@ -132,8 +125,7 @@ fn scalar_contract_error<R>(
     axes: TensorContractSpec<'_>,
 ) -> OperationError
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + Clone,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let bound = (|| {
@@ -147,7 +139,7 @@ where
         Ok(bound) => bound,
         Err(error) => return error,
     };
-    TensorContractFusionExecutionContext::<f64, R::Key>::default()
+    TensorContractFusionExecutionContext::<f64>::default()
         .plan_contract(
             engine,
             &dst,
@@ -209,7 +201,7 @@ fn fusion_contract_bound_same_rule_matches_on_direct_and_fallback_routes() {
     ] {
         let mut dst = [7.0];
         let rhs_operand = FusionOperand::direct(rhs.space());
-        let mut context = TensorContractFusionExecutionContext::<f64, _>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let resolution = context
             .plan_contract(engine, &dst_space, lhs_operand, rhs_operand, &[], &[], &[])
             .unwrap();
