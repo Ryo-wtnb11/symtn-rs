@@ -204,10 +204,6 @@ fn rank_129_second_exact_warm_staging_resolves_without_allocation_or_provider_wo
     let derivation_calls = calls.load(Ordering::Relaxed);
     std::hint::black_box(derived);
 
-    eprintln!(
-        "rank-129 warm staging: {} allocations, derivation alone {}",
-        staged.calls, derivation.calls
-    );
     // What: on an exact warm hit the staging's structure resolution — the
     // runtime-rank operation cloned into the completed-transformer lookup key
     // and the cached core bound to the caller's structures — adds no
@@ -428,7 +424,6 @@ fn unique_cache_three_misses_reuse_the_context_tree_pair_scratch() {
         let first = miss(&mut context, lazy);
         let second = miss(&mut context, lazy);
         let third = miss(&mut context, lazy);
-        eprintln!("lazy={lazy}: misses {first}, {second}, {third}");
         assert_eq!(first, second + SCRATCH_BUFFERS, "lazy={lazy}");
         assert_eq!(second, third, "lazy={lazy}");
     }

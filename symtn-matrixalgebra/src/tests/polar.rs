@@ -235,11 +235,12 @@ fn polar_second_sector_failure_leaves_the_source_unchanged() {
     let tensor = canonical;
     let before = tensor.data().to_vec();
     let input = bound_tensor(Arc::new(U1FusionRule), &tensor);
+    let fail_at = 2;
     for left in [true, false] {
         let mut dense = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
         dense.script.fail(
             &[Op::Svd, Op::SvdInto],
-            Some(2),
+            Some(fail_at),
             "svd_into",
             "injected second-sector failure",
         );
@@ -250,7 +251,7 @@ fn polar_second_sector_failure_leaves_the_source_unchanged() {
             right_polar(engine, &mut dense, &input.as_ref()).map(drop)
         };
         assert!(matches!(result, Err(OperationError::Dense(_))));
-        assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), 2);
+        assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdInto]), fail_at);
         assert_eq!(tensor.data(), before);
         // The canonical input is read in place; no SVD factor is laid out.
         assert_eq!(compact_svd_copy_rec.compact_svd_copy(), Default::default());

@@ -13,8 +13,6 @@ use symtn_tensors::{
     TensorContractFusionExecutionContext, TreeTransformRuleCacheKey,
 };
 
-use crate::counting_alloc;
-
 const WORKLOADS: [([usize; 2], [usize; 2], [usize; 4]); 3] = [
     ([2, 3], [0, 1], [0, 1, 2, 3]),
     ([3, 2], [0, 1], [0, 1, 2, 3]),
@@ -43,8 +41,9 @@ fn product_sectors() -> Vec<SectorId> {
 
 /// Warm context replays of a structurally prepared resolution equal its first
 /// (cold) replay, which is the planned eager contraction. Structural
-/// preparation does not include numerical preparation: this path prepares the dense backend's grouped GEMM plans per
-/// call, so its allocations are reported, not gated. The numerical no-rebuild
+/// preparation does not include numerical preparation: this path prepares the
+/// dense backend's grouped GEMM plans per call, so its allocations are not
+/// gated. The numerical no-rebuild
 /// contract belongs to the caller-owned member workspace
 /// (`HostContractMembersWorkspace`, gated through `ContractPlan` and
 /// `ComposePlan` in symtn's `prepared_member1_core_reuse`).
@@ -127,16 +126,9 @@ where
         for _ in 0..2 {
             replay(&mut context, &mut actual).unwrap();
         }
-        counting_alloc::start();
-        let result = replay(&mut context, &mut actual);
-        let allocs = counting_alloc::stop();
-        result.unwrap();
+        replay(&mut context, &mut actual).unwrap();
 
-        assert_eq!(actual, expected);
-        eprintln!(
-            "axes={lhs_axes:?}/{output_axes:?}: warm replay {} calls, {} B",
-            allocs.calls, allocs.bytes
-        );
+        assert_eq!(actual, expected, "axes={lhs_axes:?}/{output_axes:?}");
     }
 }
 

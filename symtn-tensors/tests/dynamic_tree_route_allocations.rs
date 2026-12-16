@@ -273,7 +273,6 @@ fn dynamic_tree_route_allocations_follow_their_contracts() {
     ];
     for (name, row) in fixtures {
         let (small, large) = (row(engine, 1), row(engine, 2));
-        eprintln!("{name}: small {small:?}\n{name}: large {large:?}");
         assert!(large.blocks > small.blocks, "{name}: premise");
         for row in [small, large] {
             // What: warm member replays allocate nothing; no warm call

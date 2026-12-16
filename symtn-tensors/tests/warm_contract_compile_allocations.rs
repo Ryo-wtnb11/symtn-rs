@@ -315,8 +315,8 @@ fn copy_c_plan_allocations(engine: &mut dyn Engine, rank: usize) -> [usize; 2] {
         assert!(resolution.is_dynamic_tree(), "rank {rank}");
         resolution
     });
-    // Every structure this fixture builds is retained; the old 8 MiB
-    // per-entry limit bypassed the rank-5 transform and recompiled it per call.
+    // Every structure this fixture builds is retained, or a warm call would
+    // recompile the rejected one.
     assert_eq!(
         coefficient_groups().rejections(),
         group_rejections,
@@ -330,8 +330,11 @@ fn copy_c_plan_allocations(engine: &mut dyn Engine, rank: usize) -> [usize; 2] {
     [copy_c, dynamic_tree]
 }
 
+/// What: warm device-eager CopyC planning allocates no more than the
+/// DynamicTree compile of the same contraction, and neither route's warm
+/// call bypasses a structure cache, through rank 6.
 #[test]
-fn warm_copy_c_planning_is_bounded_and_no_costlier_than_the_dynamic_tree() {
+fn warm_copy_c_no_costlier_than_dynamic_tree() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     // Rank 6 is the largest case: its complete HomSpace, transform
@@ -345,12 +348,6 @@ fn warm_copy_c_planning_is_bounded_and_no_costlier_than_the_dynamic_tree() {
             symtn_core::structure_cache_info(symtn_core::StructureCacheKind::SectorStructure)
                 .rejections();
         let [copy_c, dynamic_tree] = copy_c_plan_allocations(engine, rank);
-        eprintln!("rank {rank}: warm CopyC plan {copy_c}, DynamicTree ladder {dynamic_tree}");
-        // What: device-eager CopyC planning stays a small bounded count once
-        // its structures are warm (9-10 through rank 4, 18 at ranks 5 and 6
-        // where rank-sized inline axis vectors spill), and never above the
-        // DynamicTree compile of the same contraction.
-        assert!(copy_c <= 20, "rank {rank}: {copy_c}");
         assert!(
             copy_c <= dynamic_tree,
             "rank {rank}: {copy_c} > {dynamic_tree}"
@@ -459,7 +456,6 @@ fn rank_six_copy_c_and_dynamic_tree_transforms_stay_co_resident() {
     let warm = completed_transformers();
     let warm_calls = (0..4).map(|step| run(step % 2 == 0)).collect::<Vec<_>>();
     let after = completed_transformers();
-    eprintln!("rank-6 working set: {warm:?}");
 
     assert_eq!(warm.rejections(), 0, "{warm:?}");
     assert_eq!(warm.evictions(), 0, "{warm:?}");

@@ -175,7 +175,10 @@ fn assert_checked_generic_eigh_pairs_through_owned_entry<D: crate::factorize::Fa
         eigh_full_dyn_checked_generic(engine, &mut dense, &input, HermitianTol::DEFAULT).unwrap();
 
     assert_eq!(dense.counts().eigh_into, 0);
-    assert_eq!(eigh_pairs_rec.checked_eigh_pairs().len(), 2);
+    assert_eq!(
+        eigh_pairs_rec.checked_eigh_pairs().len(),
+        nonempty_sectors(checked.space())
+    );
     assert_eq!(dense.counts().eigh, full.eigenvalues().len());
     assert!(Arc::ptr_eq(full.v().space().provider_arc(), &provider));
 }

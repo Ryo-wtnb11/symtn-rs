@@ -5,6 +5,20 @@ use super::*;
 #[cfg(test)]
 use crate::su2::su2_rule;
 
+/// Matrix products of one [13/13] Padé evaluation: `B^2`, `B^4`, `B^6`, the
+/// two `B^6 (...)` products and the outer `B (...)` of `U` (Higham, "The
+/// Scaling and Squaring Method for the Matrix Exponential Revisited", SIAM J.
+/// Matrix Anal. Appl. 26(4), 2005, Table 2.2: `pi_13 = 6`).
+const PADE13_PRODUCTS: usize = 6;
+
+/// The squarings scaling and squaring adds for a block of 1-norm `norm`:
+/// `s = max(0, ceil(log2(norm / theta_13)))`, `theta_13` from Higham 2005,
+/// Table 2.3.
+fn pade13_squarings(norm: f64) -> usize {
+    const THETA_13: f64 = 5.371_920_351_148_152;
+    (norm / THETA_13).log2().ceil().max(0.0) as usize
+}
+
 #[test]
 fn dense_only_matrix_function_refuses_adjoint_and_diagonal_before_leasing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -259,7 +273,10 @@ fn solve_left_uses_one_direct_solve_per_sector_for_rectangular_rhs() {
     numerics::assert_slices_close("even", &even.3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 2);
     assert_eq!((odd.1, odd.2), (1, 2));
     numerics::assert_slices_close("odd", &odd.3, &[7.0, 8.0], 1);
-    assert_eq!(dense.counts().solve, 2);
+    assert_eq!(
+        dense.counts().solve,
+        nonempty_sectors(divisor.space().space())
+    );
     // What: the backend wrote the first final sector in the returned payload;
     // no owned solution twin followed by a full-result copy can satisfy this
     // pointer identity.
@@ -848,7 +865,7 @@ fn inv_preserves_genuinely_complex_nonhermitian_sector_values() {
     }
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().solve),
-        (1, 1)
+        (1, nonempty_sectors(tensor.fusion_space()))
     );
 }
 
@@ -897,7 +914,7 @@ fn inv_dyn_reverses_isomorphic_spaces_with_different_tree_ranks() {
     }
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().solve),
-        (1, 1)
+        (1, nonempty_sectors(tensor.fusion_space()))
     );
 }
 
@@ -1885,9 +1902,16 @@ fn exp_sector_work_scales_with_the_sector_count_and_the_scaling_count() {
         2 * two_spy.counts().matmul_batch
     );
 
-    // ||A||_1 = 36 for this block, so s = ceil(log2(36 / theta_13)) = 3 and the
-    // squaring loop adds exactly three GEMMs on top of the six.
-    let scaled = u1_block_endomorphism(&[(0, 3, exp_oracle_block::<f64>(0, 3, 16.0))]);
+    // The squaring loop adds one GEMM per squaring on top of the Padé
+    // evaluation's; balancing leaves this block's squaring count unchanged.
+    let order = 3;
+    let block = exp_oracle_block::<f64>(0, order, 16.0);
+    let norm = block
+        .chunks(order)
+        .map(|column| column.iter().map(|v| v.abs()).sum::<f64>())
+        .fold(0.0, f64::max);
+    assert!(pade13_squarings(norm) > 0);
+    let scaled = u1_block_endomorphism(&[(0, order, block)]);
     let mut scaled_spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
     exp(
         engine,
@@ -1895,7 +1919,10 @@ fn exp_sector_work_scales_with_the_sector_count_and_the_scaling_count() {
         &bound_tensor_ref!(Arc::new(U1FusionRule), &scaled),
     )
     .unwrap();
-    assert_eq!(scaled_spy.counts().matmul_batch, 9);
+    assert_eq!(
+        scaled_spy.counts().matmul_batch,
+        PADE13_PRODUCTS + pade13_squarings(norm)
+    );
     assert_eq!(scaled_spy.counts().solve, 1);
 }
 
@@ -1922,8 +1949,8 @@ fn exp_balances_a_badly_scaled_block_before_the_pade_evaluation() {
 
     assert_eq!(
         spy.counts().matmul_batch,
-        6,
-        "the balanced block is below theta_13: six GEMMs, no squaring"
+        PADE13_PRODUCTS,
+        "the balanced block is below theta_13: no squaring"
     );
     let cosh = 1.0_f64.cosh();
     let sinh = 1.0_f64.sinh();
@@ -2375,7 +2402,8 @@ fn exp_publishes_nothing_when_a_later_sector_fails() {
     // tensor and does not touch the input's storage.
     let tensor = exp_oracle_tensor::<f64>(1.0);
     let before = tensor.data().to_vec();
-    let mut spy = matrix_function_spy(Some(2));
+    let fail_at = 2;
+    let mut spy = matrix_function_spy(Some(fail_at));
 
     let error = exp(
         engine,
@@ -2396,7 +2424,7 @@ fn exp_publishes_nothing_when_a_later_sector_fails() {
     );
     assert_eq!(
         spy.counts().solve,
-        2,
+        fail_at,
         "the failing sector must have been tried"
     );
     assert_eq!(tensor.data(), &before[..], "input storage was mutated");
@@ -2544,15 +2572,16 @@ fn exp_of_a_general_endomorphism_runs_one_solve_per_sector_and_no_eigh() {
         0,
         "the general arm must not eigendecompose"
     );
+    let sectors = nonempty_sectors(tensor.fusion_space());
     assert_eq!(
         spy.counts().solve,
-        2,
+        sectors,
         "one solve per nonempty coupled sector"
     );
     assert_eq!(
         spy.counts().matmul_batch,
-        12,
-        "six GEMMs per sector at s = 0"
+        PADE13_PRODUCTS * sectors,
+        "one Padé evaluation per sector at s = 0"
     );
 }
 

@@ -16,6 +16,20 @@ where
         .map_err(OperationError::from_core_preserving_context)
 }
 
+/// The coupled sectors of `space` that hold entries: a per-sector dense
+/// kernel runs once on each.
+pub(super) fn nonempty_sectors(space: &DynamicFusionMapSpace) -> usize {
+    let nout = space.homspace().codomain().legs().len();
+    space
+        .structure()
+        .coupled_sector_regions(nout)
+        .unwrap()
+        .unwrap()
+        .iter()
+        .filter(|region| !region.range().is_empty())
+        .count()
+}
+
 pub(super) fn bound_tensor<R, D>(provider: Arc<R>, tensor: &TestTensor<D>) -> BoundTensorMap<R, D>
 where
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,

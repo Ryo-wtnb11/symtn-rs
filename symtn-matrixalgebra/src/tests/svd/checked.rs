@@ -11,7 +11,10 @@ where
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let Svd { u, s, vh } = svd_compact_dyn_checked_generic(engine, &mut dense, &input).unwrap();
 
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
+    assert_eq!(
+        dense.counts().of(&[Op::Svd, Op::SvdFullOwned]),
+        nonempty_sectors(space.space())
+    );
     assert_eq!(dense.counts().svd_into, 0);
     assert_eq!(dense.counts().svd_vals, 0);
     assert!(Arc::ptr_eq(u.space().provider_arc(), &provider));
@@ -219,7 +222,10 @@ fn checked_generic_full_svd_keeps_the_provider_and_emits_the_unmatched_coupled_s
     let input = BoundDynamicTensorRef::try_new(&checked, &data).unwrap();
     let mut dense = ScriptedExecutor::<CountingDense>::default();
     let full = svd_full_dyn_checked_generic(engine, &mut dense, &input).unwrap();
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 1);
+    assert_eq!(
+        dense.counts().of(&[Op::Svd, Op::SvdFullOwned]),
+        nonempty_sectors(checked.space())
+    );
     assert!(Arc::ptr_eq(
         full.u().space().provider_arc(),
         &checked_provider
@@ -275,9 +281,10 @@ fn assert_checked_compact_svd_owned_entry_stages<D: crate::factorize::FactorScal
     svd_compact_dyn_checked_generic(engine, &mut dense, &input).unwrap();
     let stage = svd_stage_rec.checked_svd_stages();
 
+    let sectors = nonempty_sectors(space.space());
     assert_eq!(dense.counts().svd_into, 0);
-    assert_eq!(dense.counts().svd, 2);
-    assert_eq!(stage.len(), 2);
+    assert_eq!(dense.counts().svd, sectors);
+    assert_eq!(stage.len(), sectors);
     assert_eq!(stage, super::compact::staged_svd_factors(&svd_stage_rec));
     assert!(stage.iter().all(|&(u, vt)| u != 0 && vt != 0 && u != vt));
 }
@@ -376,7 +383,10 @@ fn assert_checked_full_svd_builder_failure(fail_at: usize) {
     ));
     assert_eq!(input.data(), before);
     assert!(Arc::ptr_eq(input.space().provider_arc(), &provider));
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
+    assert_eq!(
+        dense.counts().of(&[Op::Svd, Op::SvdFullOwned]),
+        nonempty_sectors(checked.space())
+    );
     assert_eq!(dense.counts().qr, 0, "the full SVD needs no completion QR");
 }
 
@@ -490,7 +500,7 @@ fn checked_native_full_svd_stages_before_unchanged_provider_admission() {
     // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
-        (1, 2)
+        (1, nonempty_sectors(checked.space()))
     );
     let (steps, ..) = full_svd_provider_steps();
     assert_eq!(provider.calls.get(), steps.iter().sum::<usize>());
@@ -548,8 +558,9 @@ fn assert_checked_pinv_reads_the_owned_svd_outputs_at_final_gemm<
     let result = pinv_direct_into_dyn(engine, &mut dense, &input, output, 0.0).unwrap();
 
     assert_eq!(dense.counts().svd_into, 0);
-    assert_eq!(dense.counts().svd, 2);
-    assert_eq!(dense.output_ptrs.len(), 2);
+    let sectors = nonempty_sectors(source.space());
+    assert_eq!(dense.counts().svd, sectors);
+    assert_eq!(dense.output_ptrs.len(), sectors);
     // The reconstruction GEMMs read the owned batch's factors in place:
     // `S^+ Vh` and `U` are the executor's own `(U, Vh)` outputs, with no
     // destination batch and no payload copy in between.
@@ -792,7 +803,10 @@ fn checked_generic_svd_compact_preserves_a_diagonal_s_fold_failure() {
             if call == first_s_fold
     ));
     assert_eq!(failing_provider.single_leg_folds.get(), first_s_fold);
-    assert_eq!(dense.counts().of(&[Op::Svd, Op::SvdFullOwned]), 2);
+    assert_eq!(
+        dense.counts().of(&[Op::Svd, Op::SvdFullOwned]),
+        nonempty_sectors(failing_space.space())
+    );
     assert_eq!(dense.counts().svd_into, 0);
     assert_eq!(dense.counts().svd_vals, 0);
     assert_eq!(input.data(), before);
@@ -912,7 +926,6 @@ fn elementwise_compact_admission_allocates_nothing_and_queries_no_provider() {
             OperationError::InvalidArgument { message }
         )) if message.contains("length")
     ));
-    eprintln!("admission (calls, bytes, provider queries): {report:?}");
     for (name, calls, bytes, queries) in report {
         assert_eq!((calls, bytes, queries), (0, 0, 0), "{name}");
     }

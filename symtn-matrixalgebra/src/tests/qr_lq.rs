@@ -1132,9 +1132,6 @@ fn checked_compact_lq_adds_no_per_sector_allocation_over_the_multiplicity_free_r
     fn check<D: FactorScalar>() {
         let few = checked_lq_excess_calls::<D>(1);
         let many = checked_lq_excess_calls::<D>(2);
-        eprintln!(
-            "checked - MF LQ warm calls (eager, lazy): 5 sectors {few:?}, 9 sectors {many:?}"
-        );
         for (few, many) in few.into_iter().zip(many) {
             assert!(many <= few, "5 sectors {few}, 9 sectors {many}");
         }
