@@ -1,9 +1,14 @@
-//! The measurement protocol `settle-rounds/2` shared by the hetero benches:
+//! The measurement protocol `settle-rounds/3` shared by the hetero benches:
 //! every timed window starts from the same defined state, the steady state
 //! of the timed call's own repeated load on caches that only that call
 //! filled.
 //!
-//! - **Prime**, once per process before the first row: [`prime`] settles a
+//! - **One row per process.** [`run_row`] runs once per process; a bench
+//!   selects its row with `--row` and the runner loops over rows. Why not
+//!   several rows in one process: process state that no hook clears (the
+//!   heap, the engine's extension stores) moved a row by about 4 % with its
+//!   position in the process, and a fresh process is the only reset of it.
+//! - **Prime**, once per process before the row: [`prime`] settles a
 //!   fixed U(1) permute on the CPU engine. Its first movement region
 //!   calibrates the engine's movement constants, so no measured call does.
 //! - **Cold phase**, per cell in rule order: clear the caches
@@ -16,6 +21,9 @@
 //! - Per cell: `median_us` is the median of the round medians, `min_us` the
 //!   minimum over all rounds, `reps` the total; `round_lo_us`/`round_hi_us`
 //!   are the smallest and largest round median; bytes are per warm call.
+//!   Diagnostics ([`DIAGNOSTICS`], [`diagnostics`]): the round medians in
+//!   round order and the minor page faults of each round's window (Linux
+//!   `/proc/self/stat`; empty where that file does not exist).
 //!
 //! To settle is to run the call back to back, untimed, for [`SETTLE`] and
 //! at least [`SETTLE_MIN_CALLS`] calls. Why the call's own load and not an
@@ -42,7 +50,10 @@
 
 use std::{
     hint::black_box,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -50,7 +61,7 @@ use symtn::expert::{machine_profile_status, MachineProfileStatus, MachineProfile
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
 
-pub const PROTOCOL: &str = "settle-rounds/2";
+pub const PROTOCOL: &str = "settle-rounds/3";
 pub const SETTLE: Duration = Duration::from_millis(1000);
 pub const SETTLE_MIN_CALLS: usize = 3;
 pub const ROUNDS: usize = 3;
@@ -108,6 +119,8 @@ pub struct Stats {
     pub reps: usize,
     pub round_lo_us: f64,
     pub round_hi_us: f64,
+    /// The round medians in round order.
+    pub rounds_us: Vec<f64>,
 }
 
 /// One cell's result: the cold call and the warm statistics per column.
@@ -116,6 +129,37 @@ pub struct Cell {
     pub columns: Vec<Stats>,
     /// `[h2d, d2h]` bytes per warm call.
     pub bytes: [u64; 2],
+    /// Minor page faults of each round's window, in round order.
+    pub minflt: Vec<Option<u64>>,
+}
+
+/// The diagnostic CSV columns, appended after a bench's own columns.
+pub const DIAGNOSTICS: &str = "round1_us,round2_us,round3_us,minflt1,minflt2,minflt3";
+const _: () = assert!(ROUNDS == 3, "DIAGNOSTICS names three rounds");
+
+/// `stats`'s round medians and `cell`'s window faults as [`DIAGNOSTICS`]
+/// fields, with a leading comma.
+pub fn diagnostics(stats: &Stats, cell: &Cell) -> String {
+    let mut out = String::new();
+    for us in &stats.rounds_us {
+        out += &format!(",{us:.1}");
+    }
+    for faults in &cell.minflt {
+        out += &faults.map_or(",".into(), |n| format!(",{n}"));
+    }
+    out
+}
+
+/// This process's minor page faults so far: field 10 of `/proc/self/stat`,
+/// counted after the parenthesised command name, which may hold spaces.
+fn minflt() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(7)?
+        .parse()
+        .ok()
 }
 
 /// Times `op` followed by `barrier`; the output is dropped after the clock
@@ -182,18 +226,27 @@ pub fn affinity_cpus() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
-/// The first CSV comment line.
-pub fn header(order: RuleOrder, movement: &str, affinity_cpus: usize) -> String {
+/// The first CSV comment line; `row` is the process's one row.
+pub fn header(order: RuleOrder, movement: &str, affinity_cpus: usize, row: &str) -> String {
     format!(
         "# protocol={PROTOCOL} settle_ms={} settle_min_calls={SETTLE_MIN_CALLS} rounds={ROUNDS} \
-         rule_order={} movement={movement} affinity_cpus={affinity_cpus}",
+         rule_order={} movement={movement} affinity_cpus={affinity_cpus} row={row}",
         SETTLE.as_millis(),
         order.name(),
     )
 }
 
+static ROW_RAN: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process has run its row; a bench whose `--row` matched
+/// nothing refuses to exit cleanly.
+pub fn row_ran() -> bool {
+    ROW_RAN.load(Ordering::Relaxed)
+}
+
 /// One row: the cold phase, then [`ROUNDS`] warm rounds, cells in `order`.
-/// Results are in the input order of `cells`.
+/// Results are in the input order of `cells`. Panics on a second row in the
+/// process.
 pub fn run_row<C>(
     ctx: &mut C,
     limits: &Limits,
@@ -201,6 +254,10 @@ pub fn run_row<C>(
     order: RuleOrder,
     cells: &mut [Call<'_, C>],
 ) -> Vec<Cell> {
+    assert!(
+        !ROW_RAN.swap(true, Ordering::Relaxed),
+        "{PROTOCOL} measures one row per process"
+    );
     let n = cells.len();
     let sequence: Vec<usize> = match order {
         RuleOrder::Forward => (0..n).collect(),
@@ -219,12 +276,14 @@ pub fn run_row<C>(
     // `rounds[i][r][column]`: the samples of cell `i` in round `r`.
     let mut rounds: Vec<Vec<Vec<Vec<f64>>>> = vec![Vec::with_capacity(ROUNDS); n];
     let mut moved = vec![[0u64; 2]; n];
+    let mut faults = vec![Vec::with_capacity(ROUNDS); n];
     for _ in 0..ROUNDS {
         for &i in &sequence {
             let mut samples = vec![Vec::with_capacity(limits.max_reps); cold[i].len()];
             (hooks.clear)(ctx);
             settle(ctx, &mut cells[i], &mut out);
             (hooks.window_start)();
+            let faults_before = minflt();
             let window = Instant::now();
             let mut reps = 0;
             while reps < limits.min_reps
@@ -237,7 +296,9 @@ pub fn run_row<C>(
                 }
                 reps += 1;
             }
+            let faults_after = minflt();
             let [h2d, d2h] = (hooks.window_end)();
+            faults[i].push(faults_before.zip(faults_after).map(|(a, b)| b - a));
             moved[i][0] += h2d;
             moved[i][1] += d2h;
             rounds[i].push(samples);
@@ -246,7 +307,8 @@ pub fn run_row<C>(
     cold.into_iter()
         .zip(rounds)
         .zip(moved)
-        .map(|((cold_us, mut rounds), moved)| {
+        .zip(faults)
+        .map(|(((cold_us, mut rounds), moved), minflt)| {
             let columns = (0..cold_us.len())
                 .map(|c| stats(rounds.iter_mut().map(|round| &mut round[c])))
                 .collect::<Vec<_>>();
@@ -255,6 +317,7 @@ pub fn run_row<C>(
                 cold_us,
                 columns,
                 bytes: moved.map(|b| b / reps),
+                minflt,
             }
         })
         .collect()
@@ -269,8 +332,10 @@ fn stats<'a>(rounds: impl Iterator<Item = &'a mut Vec<f64>>) -> Stats {
         min_us = min_us.min(samples[0]);
         reps += samples.len();
     }
+    let rounds_us = medians.clone();
     medians.sort_by(f64::total_cmp);
     Stats {
+        rounds_us,
         median_us: medians[medians.len() / 2],
         min_us,
         reps,

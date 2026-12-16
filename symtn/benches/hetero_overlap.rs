@@ -14,7 +14,9 @@
 //!
 //! Measurement protocol: `tests/support/bench_protocol.rs` (a row is one op
 //! of one fixture; its cells are the modes; each clear drops the structure
-//! caches, and the cold call is the `<mode>_cold` row). `--min-reps`,
+//! caches, and the cold call is the `<mode>_cold` row). `--row
+//! OP:SYM:STRUCTURE:DTYPE` (as the CSV columns, e.g. `scale:u1:few-large:f64`)
+//! or `--row barrier` selects the process's one row. `--min-reps`,
 //! `--max-reps` and `--budget-ms` bound one round's window; `--rule-order
 //! reverse` (validation only) reverses the modes of a row. Fixture
 //! construction and placement stay outside every timed region.
@@ -38,7 +40,9 @@ use symtn_core as sector_types;
 use std::hint::black_box;
 use std::{sync::Arc, time::Duration};
 
-use bench_protocol::{run_row, timed, Call, Cell, Hooks, Limits, RuleOrder, Stats, ROUNDS};
+use bench_protocol::{
+    diagnostics, run_row, timed, Call, Cell, Hooks, Limits, RuleOrder, Stats, ROUNDS,
+};
 
 use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
@@ -56,6 +60,8 @@ struct Config {
     /// `(blocks, degeneracy)` per structure.
     few_large: (usize, usize),
     many_small: (usize, usize),
+    /// `OP:SYM:STRUCTURE:DTYPE`, or `barrier`.
+    row: String,
     limits: Limits,
     rule_order: RuleOrder,
 }
@@ -70,6 +76,7 @@ fn parse_config() -> Config {
         threads: 1,
         few_large: (4, 512),
         many_small: (128, 32),
+        row: String::new(),
         limits: Limits {
             min_reps: 3,
             max_reps: 30,
@@ -90,9 +97,11 @@ fn parse_config() -> Config {
             "--max-reps" => config.limits.max_reps = value.parse().unwrap(),
             "--budget-ms" => config.limits.budget = Duration::from_millis(value.parse().unwrap()),
             "--rule-order" => config.rule_order = RuleOrder::parse(&value),
+            "--row" => config.row = value,
             _ => panic!("unknown flag {flag}"),
         }
     }
+    assert!(!config.row.is_empty(), "--row is required");
     let limits = &config.limits;
     assert!(limits.min_reps >= 1 && limits.max_reps >= limits.min_reps);
     let cpus = bench_protocol::affinity_cpus();
@@ -192,8 +201,22 @@ struct Row {
     threads: usize,
 }
 
+/// The diagnostic fields of a row that has no window of its own.
+const NO_DIAGNOSTICS: &str = ",,,,,";
+
 impl Row {
-    fn emit(&self, mode: &str, stats: &Stats) {
+    fn label(&self) -> String {
+        let Row {
+            op,
+            sym,
+            structure,
+            dtype,
+            ..
+        } = self;
+        format!("{op}:{sym}:{structure}:{dtype}")
+    }
+
+    fn emit(&self, mode: &str, stats: &Stats, diagnostics: &str) {
         let Row {
             op,
             sym,
@@ -202,7 +225,7 @@ impl Row {
             threads,
         } = self;
         println!(
-            "{op},{sym},{structure},{dtype},{mode},{threads},{:.1},{:.1},{},{:.1},{:.1}",
+            "{op},{sym},{structure},{dtype},{mode},{threads},{:.1},{:.1},{},{:.1},{:.1}{diagnostics}",
             stats.median_us, stats.min_us, stats.reps, stats.round_lo_us, stats.round_hi_us
         );
     }
@@ -216,9 +239,11 @@ impl Row {
             reps: 1,
             round_lo_us: cold_us,
             round_hi_us: cold_us,
+            rounds_us: Vec::new(),
         };
-        self.emit(&format!("{mode}_cold"), &cold);
-        self.emit(mode, &cell.columns[0]);
+        self.emit(&format!("{mode}_cold"), &cold, NO_DIAGNOSTICS);
+        let warm = &cell.columns[0];
+        self.emit(mode, warm, &diagnostics(warm, cell));
     }
 }
 
@@ -282,66 +307,72 @@ macro_rules! map_set {
 macro_rules! op_rows {
     ($ctx:ident, $config:ident, $row:expr, $op:literal, $set:ident, |$t:ident, $e:ident| $body:expr) => {{
         let row = Row { op: $op, ..$row };
-        let mut cells: Vec<Call<'_, Ctx>> = vec![
-            Box::new(|c, out| out.push(timed(c, |c| on!(c, $set, host, |$t, $e| $body), |_| {}))),
-            Box::new(|c, out| {
-                out.push(timed(
-                    c,
-                    |c| on!(c, $set, host_part, |$t, $e| $body),
-                    |_| {},
-                ))
-            }),
-        ];
-        #[cfg(feature = "cuda")]
-        cells.extend([
-            Box::new(|c: &mut Ctx, out: &mut Vec<f64>| {
-                out.push(timed(
-                    c,
-                    |c| on!(c, $set, gpu, |$t, $e| $body),
-                    Ctx::barrier,
-                ))
-            }) as Call<'_, Ctx>,
-            Box::new(|c, out| {
-                out.push(timed(
-                    c,
-                    |c| on!(c, $set, gpu_part, |$t, $e| $body),
-                    Ctx::barrier,
-                ))
-            }),
-            Box::new(|c, out| {
-                out.push(timed(
-                    c,
-                    |c| on!(c, $set, mixed, |$t, $e| $body),
-                    Ctx::barrier,
-                ))
-            }),
-        ]);
-        let measured = run_row(
-            $ctx,
-            &$config.limits,
-            &HOOKS,
-            $config.rule_order,
-            &mut cells,
-        );
-        drop(cells);
-        row.emit_measured("host", &measured[0]);
-        row.emit_measured("host_part", &measured[1]);
-        #[cfg(feature = "cuda")]
-        {
-            row.emit_measured("gpu", &measured[2]);
-            row.emit_measured("gpu_part", &measured[3]);
-            let (host_part, gpu_part) = (&measured[1].columns[0], &measured[3].columns[0]);
-            row.emit(
-                "ideal",
-                &Stats {
-                    median_us: host_part.median_us.max(gpu_part.median_us),
-                    min_us: host_part.min_us.max(gpu_part.min_us),
-                    reps: host_part.reps.min(gpu_part.reps),
-                    round_lo_us: host_part.round_lo_us.max(gpu_part.round_lo_us),
-                    round_hi_us: host_part.round_hi_us.max(gpu_part.round_hi_us),
-                },
+        if row.label() == $config.row {
+            let mut cells: Vec<Call<'_, Ctx>> = vec![
+                Box::new(|c, out| {
+                    out.push(timed(c, |c| on!(c, $set, host, |$t, $e| $body), |_| {}))
+                }),
+                Box::new(|c, out| {
+                    out.push(timed(
+                        c,
+                        |c| on!(c, $set, host_part, |$t, $e| $body),
+                        |_| {},
+                    ))
+                }),
+            ];
+            #[cfg(feature = "cuda")]
+            cells.extend([
+                Box::new(|c: &mut Ctx, out: &mut Vec<f64>| {
+                    out.push(timed(
+                        c,
+                        |c| on!(c, $set, gpu, |$t, $e| $body),
+                        Ctx::barrier,
+                    ))
+                }) as Call<'_, Ctx>,
+                Box::new(|c, out| {
+                    out.push(timed(
+                        c,
+                        |c| on!(c, $set, gpu_part, |$t, $e| $body),
+                        Ctx::barrier,
+                    ))
+                }),
+                Box::new(|c, out| {
+                    out.push(timed(
+                        c,
+                        |c| on!(c, $set, mixed, |$t, $e| $body),
+                        Ctx::barrier,
+                    ))
+                }),
+            ]);
+            let measured = run_row(
+                $ctx,
+                &$config.limits,
+                &HOOKS,
+                $config.rule_order,
+                &mut cells,
             );
-            row.emit_measured("mixed", &measured[4]);
+            drop(cells);
+            row.emit_measured("host", &measured[0]);
+            row.emit_measured("host_part", &measured[1]);
+            #[cfg(feature = "cuda")]
+            {
+                row.emit_measured("gpu", &measured[2]);
+                row.emit_measured("gpu_part", &measured[3]);
+                let (host_part, gpu_part) = (&measured[1].columns[0], &measured[3].columns[0]);
+                row.emit(
+                    "ideal",
+                    &Stats {
+                        median_us: host_part.median_us.max(gpu_part.median_us),
+                        min_us: host_part.min_us.max(gpu_part.min_us),
+                        reps: host_part.reps.min(gpu_part.reps),
+                        round_lo_us: host_part.round_lo_us.max(gpu_part.round_lo_us),
+                        round_hi_us: host_part.round_hi_us.max(gpu_part.round_hi_us),
+                        rounds_us: Vec::new(),
+                    },
+                    NO_DIAGNOSTICS,
+                );
+                row.emit_measured("mixed", &measured[4]);
+            }
         }
     }};
 }
@@ -359,69 +390,72 @@ macro_rules! hermitian {
 /// Every op of one `(sym, structure, dtype)` fixture.
 macro_rules! case {
     ($ctx:ident, $config:ident, $sym:literal, $rule:expr, $sector:expr, $structure:expr, $shape:expr, $scalar:ty, $dtype:literal) => {{
-        let (blocks, deg) = $shape;
-        let runtime = Runtime::new();
-        let rule = Arc::new($rule);
-        let all: Vec<_> = (0..blocks).map($sector).collect();
-        let space = |sectors: &[_]| {
-            GradedSpace::try_new(
-                Arc::clone(&rule),
-                sectors.iter().map(|sector| (Clone::clone(sector), deg)),
-            )
-            .unwrap()
-        };
-        let tensor = |cpu: &mut CpuEngine, sectors: &[_], seed| {
-            let w = space(sectors);
-            TensorMap::<_, $scalar>::rand_with_seed(cpu, &runtime, [&w], [&w], seed).unwrap()
-        };
-        let cpu = $ctx.cpu();
-        let full = tensor(cpu, &all, 7);
-        // The split by block index, in the block order placement sees.
-        let order: Vec<_> = full.blocks().unwrap().map(|(sector, _)| sector).collect();
-        let host_sectors: Vec<_> = order.iter().step_by(2).cloned().collect();
-        let gpu_sectors: Vec<_> = order.iter().skip(1).step_by(2).cloned().collect();
-        let host_part = tensor(cpu, &host_sectors, 8);
-        let gpu_part = tensor(cpu, &gpu_sectors, 9);
-        let full_h = hermitian!(&mut *cpu, &full, $scalar);
-        let host_part_h = hermitian!(&mut *cpu, &host_part, $scalar);
-        let gpu_part_h = hermitian!(&mut *cpu, &gpu_part, $scalar);
+        let suffix = format!(":{}:{}:{}", $sym, $structure, $dtype);
+        if $config.row.ends_with(&suffix) {
+            let (blocks, deg) = $shape;
+            let runtime = Runtime::new();
+            let rule = Arc::new($rule);
+            let all: Vec<_> = (0..blocks).map($sector).collect();
+            let space = |sectors: &[_]| {
+                GradedSpace::try_new(
+                    Arc::clone(&rule),
+                    sectors.iter().map(|sector| (Clone::clone(sector), deg)),
+                )
+                .unwrap()
+            };
+            let tensor = |cpu: &mut CpuEngine, sectors: &[_], seed| {
+                let w = space(sectors);
+                TensorMap::<_, $scalar>::rand_with_seed(cpu, &runtime, [&w], [&w], seed).unwrap()
+            };
+            let cpu = $ctx.cpu();
+            let full = tensor(cpu, &all, 7);
+            // The split by block index, in the block order placement sees.
+            let order: Vec<_> = full.blocks().unwrap().map(|(sector, _)| sector).collect();
+            let host_sectors: Vec<_> = order.iter().step_by(2).cloned().collect();
+            let gpu_sectors: Vec<_> = order.iter().skip(1).step_by(2).cloned().collect();
+            let host_part = tensor(cpu, &host_sectors, 8);
+            let gpu_part = tensor(cpu, &gpu_sectors, 9);
+            let full_h = hermitian!(&mut *cpu, &full, $scalar);
+            let host_part_h = hermitian!(&mut *cpu, &host_part, $scalar);
+            let gpu_part_h = hermitian!(&mut *cpu, &gpu_part, $scalar);
 
-        let plain = make_set!($ctx, full, host_part, gpu_part);
-        let herm = make_set!($ctx, full_h, host_part_h, gpu_part_h);
-        let adjoint = map_set!($ctx, plain, |t, e| t.adjoint(e).unwrap());
+            let plain = make_set!($ctx, full, host_part, gpu_part);
+            let herm = make_set!($ctx, full_h, host_part_h, gpu_part_h);
+            let adjoint = map_set!($ctx, plain, |t, e| t.adjoint(e).unwrap());
 
-        let row = Row {
-            op: "",
-            sym: $sym,
-            structure: $structure,
-            dtype: $dtype,
-            threads: $config.threads,
-        };
-        let (alpha, beta) = (<$scalar>::from(1.5), <$scalar>::from(-0.5));
-        op_rows!($ctx, $config, row, "scale", plain, |t, e| t
-            .scale(e, alpha)
-            .unwrap());
-        op_rows!($ctx, $config, row, "axpby", plain, |t, e| t
-            .axpby(e, alpha, t, beta)
-            .unwrap());
-        op_rows!($ctx, $config, row, "inner", plain, |t, e| t
-            .inner(e, t)
-            .unwrap());
-        op_rows!($ctx, $config, row, "twist", plain, |t, e| t
-            .twist(e, &[0], Direction::Forward)
-            .unwrap());
-        op_rows!($ctx, $config, row, "materialize", adjoint, |t, e| t
-            .materialize(e)
-            .unwrap());
-        op_rows!($ctx, $config, row, "qr_compact", plain, |t, e| t
-            .qr_compact(e, &[0], &[1])
-            .unwrap());
-        op_rows!($ctx, $config, row, "svd_compact", plain, |t, e| t
-            .svd_compact(e, &[0], &[1])
-            .unwrap());
-        op_rows!($ctx, $config, row, "eigh_full", herm, |t, e| t
-            .eigh_full(e, &[0], &[1], HermitianTol::DEFAULT)
-            .unwrap());
+            let row = Row {
+                op: "",
+                sym: $sym,
+                structure: $structure,
+                dtype: $dtype,
+                threads: $config.threads,
+            };
+            let (alpha, beta) = (<$scalar>::from(1.5), <$scalar>::from(-0.5));
+            op_rows!($ctx, $config, row, "scale", plain, |t, e| t
+                .scale(e, alpha)
+                .unwrap());
+            op_rows!($ctx, $config, row, "axpby", plain, |t, e| t
+                .axpby(e, alpha, t, beta)
+                .unwrap());
+            op_rows!($ctx, $config, row, "inner", plain, |t, e| t
+                .inner(e, t)
+                .unwrap());
+            op_rows!($ctx, $config, row, "twist", plain, |t, e| t
+                .twist(e, &[0], Direction::Forward)
+                .unwrap());
+            op_rows!($ctx, $config, row, "materialize", adjoint, |t, e| t
+                .materialize(e)
+                .unwrap());
+            op_rows!($ctx, $config, row, "qr_compact", plain, |t, e| t
+                .qr_compact(e, &[0], &[1])
+                .unwrap());
+            op_rows!($ctx, $config, row, "svd_compact", plain, |t, e| t
+                .svd_compact(e, &[0], &[1])
+                .unwrap());
+            op_rows!($ctx, $config, row, "eigh_full", herm, |t, e| t
+                .eigh_full(e, &[0], &[1], HermitianTol::DEFAULT)
+                .unwrap());
+        }
     }};
 }
 
@@ -461,7 +495,12 @@ fn main() {
     let movement = bench_protocol::movement(ctx.cpu());
     println!(
         "{}",
-        bench_protocol::header(config.rule_order, movement, bench_protocol::affinity_cpus())
+        bench_protocol::header(
+            config.rule_order,
+            movement,
+            bench_protocol::affinity_cpus(),
+            &config.row,
+        )
     );
     println!(
         "# hetero_overlap: cpu_threads={} provider=cpu-faer cuda={} build={} \
@@ -482,9 +521,12 @@ fn main() {
         config.limits.budget.as_millis(),
     );
     println!("# split: even block index on Host, odd on CUDA ordinal 0; ideal = max(host_part, gpu_part)");
-    println!("op,sym,structure,dtype,mode,threads,median_us,min_us,reps,round_lo_us,round_hi_us");
+    println!(
+        "op,sym,structure,dtype,mode,threads,median_us,min_us,reps,round_lo_us,round_hi_us,{}",
+        bench_protocol::DIAGNOSTICS
+    );
     #[cfg(feature = "cuda")]
-    {
+    if config.row == "barrier" {
         let mut cells: Vec<Call<'_, Ctx>> =
             vec![Box::new(|c, out| out.push(timed(c, Ctx::barrier, |_| {})))];
         let measured = run_row(ctx, &config.limits, &HOOKS, config.rule_order, &mut cells);
@@ -547,4 +589,9 @@ fn main() {
             "c64"
         );
     }
+    assert!(
+        bench_protocol::row_ran(),
+        "--row {} matches no row",
+        config.row
+    );
 }

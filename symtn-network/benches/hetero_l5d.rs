@@ -31,9 +31,11 @@
 //! fixture; its cells are every rule on the full fixture and on its
 //! degeneracy-1 twin; each clear drops the structure caches and the plan
 //! cache with its idle workspaces).
-//! `--min-reps`, `--max-reps` and `--budget-ms` bound one round's window;
-//! `--rule-order reverse` (validation only) reverses the cells of a row.
-//! Rows run in `--workloads` order. H2D/D2H bytes are per warm call. A
+//! `--row WORKLOAD:D` (`heff-u1`, `heff-su2` or `peps-fz2u1`; `D` or `χ`)
+//! selects the process's one row. `--min-reps`, `--max-reps` and
+//! `--budget-ms` bound one round's window; `--rule-order reverse`
+//! (validation only) reverses the cells of a row. H2D/D2H bytes are per
+//! warm call. A
 //! CUDA or Mixed call is followed inside the timed region by a completion
 //! barrier on each GPU it uses (`norm` of a one-element tensor on that
 //! engine, as `symtn/benches/hetero_overlap.rs`).
@@ -47,8 +49,8 @@
 //! The route planner alone is not reachable from outside the crates.
 //!
 //! Timings are evidence, never a CI gate. Run on a CUDA host with
-//! `cargo bench -p symtn-network --bench hetero_l5d --features cuda`;
-//! `--gpus 0` runs the `vec` and `mixed-all-host` rows without a device.
+//! `cargo bench -p symtn-network --bench hetero_l5d --features cuda --
+//! --row heff-u1:64`; `--gpus 0` runs the `vec` and `mixed-all-host` rows without a device.
 
 #[path = "../../tests/support/bench_protocol.rs"]
 mod bench_protocol;
@@ -58,7 +60,7 @@ use symtn_core as sector_types;
 
 use std::{hint::black_box, sync::Arc, time::Duration};
 
-use bench_protocol::{run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
+use bench_protocol::{diagnostics, run_row, timed, Call, Hooks, Limits, RuleOrder, ROUNDS};
 
 use su2::{su2_irrep, su2_rule};
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
@@ -77,24 +79,17 @@ type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 struct Config {
     threads: usize,
     gpus: usize,
-    heff_d: Vec<usize>,
-    peps_chi: Vec<usize>,
-    workloads: Vec<String>,
+    /// The workload and its `D` (`χ` for `peps`).
+    row: (String, usize),
     limits: Limits,
     rule_order: RuleOrder,
-}
-
-fn parse_list(raw: &str) -> Vec<usize> {
-    raw.split(',').map(|x| x.parse().unwrap()).collect()
 }
 
 fn parse_config() -> Config {
     let mut config = Config {
         threads: 1,
         gpus: 1,
-        heff_d: vec![64, 128, 256, 512, 1024],
-        peps_chi: vec![16, 32, 64, 128],
-        workloads: vec!["heff-u1".into(), "heff-su2".into(), "peps-fz2u1".into()],
+        row: (String::new(), 0),
         limits: Limits {
             min_reps: 5,
             max_reps: 50,
@@ -110,9 +105,10 @@ fn parse_config() -> Config {
         match flag.as_str() {
             "--threads" => config.threads = value.parse().unwrap(),
             "--gpus" => config.gpus = value.parse().unwrap(),
-            "--heff-d" => config.heff_d = parse_list(&value),
-            "--peps-chi" => config.peps_chi = parse_list(&value),
-            "--workloads" => config.workloads = value.split(',').map(String::from).collect(),
+            "--row" => {
+                let (workload, d) = value.split_once(':').expect("--row is WORKLOAD:D");
+                config.row = (workload.into(), d.parse().unwrap());
+            }
             "--min-reps" => config.limits.min_reps = value.parse().unwrap(),
             "--max-reps" => config.limits.max_reps = value.parse().unwrap(),
             "--budget-ms" => config.limits.budget = Duration::from_millis(value.parse().unwrap()),
@@ -129,6 +125,7 @@ fn parse_config() -> Config {
         config.threads
     );
     assert!(config.gpus <= 2, "--gpus is 0, 1 or 2");
+    assert!(!config.row.0.is_empty(), "--row WORKLOAD:D is required");
     config
 }
 
@@ -384,7 +381,7 @@ macro_rules! workload {
             let (warm, plan) = (&pair[0], &pair[1]);
             let stats = &warm.columns[0];
             println!(
-                "{},{},{},{label},{},{:.1},{:.1},{:.1},{},{},{},{:.1},{:.1},{:.1}",
+                "{},{},{},{label},{},{:.1},{:.1},{:.1},{},{},{},{:.1},{:.1},{:.1}{}",
                 $name,
                 $sym,
                 $d,
@@ -398,6 +395,7 @@ macro_rules! workload {
                 plan.columns[0].median_us,
                 stats.round_lo_us,
                 stats.round_hi_us,
+                diagnostics(stats, warm),
             );
         }
     }};
@@ -535,13 +533,19 @@ fn main() {
     bench_protocol::prime(ctx.hx.cpu_mut());
     ctx.barrier(config.gpus);
     let movement = bench_protocol::movement(ctx.hx.cpu_mut());
+    let (workload, d) = (config.row.0.as_str(), config.row.1);
     println!(
         "{}",
-        bench_protocol::header(config.rule_order, movement, bench_protocol::affinity_cpus())
+        bench_protocol::header(
+            config.rule_order,
+            movement,
+            bench_protocol::affinity_cpus(),
+            &format!("{workload}:{d}"),
+        )
     );
     println!(
         "# hetero_l5d: cpu_threads={} provider=cpu-faer dtype=f64 gpus={} build={} \
-         heff_d={:?} peps_chi={:?} min_reps={} max_reps={} budget_ms={}",
+         min_reps={} max_reps={} budget_ms={}",
         config.threads,
         config.gpus,
         if cfg!(debug_assertions) {
@@ -549,8 +553,6 @@ fn main() {
         } else {
             "release"
         },
-        config.heff_d,
-        config.peps_chi,
         config.limits.min_reps,
         config.limits.max_reps,
         config.limits.budget.as_millis(),
@@ -558,19 +560,18 @@ fn main() {
     println!("# plan_us = warm median of the same rule at degeneracy 1; bytes per warm call");
     println!(
         "workload,sym,D,rule,threads,cold_us,median_us,min_us,reps,h2d_bytes,d2h_bytes,plan_us,\
-         round_lo_us,round_hi_us"
+         round_lo_us,round_hi_us,{}",
+        bench_protocol::DIAGNOSTICS
     );
-    for workload in &config.workloads {
-        match workload.as_str() {
-            "heff-u1" => heff_u1(ctx, config),
-            "heff-su2" => heff_su2(ctx, config),
-            "peps-fz2u1" => peps_fz2u1(ctx, config),
-            other => panic!("unknown workload {other}"),
-        }
+    match workload {
+        "heff-u1" => heff_u1(ctx, config, d),
+        "heff-su2" => heff_su2(ctx, config, d),
+        "peps-fz2u1" => peps_fz2u1(ctx, config, d),
+        other => panic!("unknown workload {other}"),
     }
 }
 
-fn heff_u1(ctx: &mut Ctx, config: &Config) {
+fn heff_u1(ctx: &mut Ctx, config: &Config, d: usize) {
     let rule = Arc::new(U1FusionRule);
     let space =
         |pairs: Vec<(U1Irrep, usize)>| GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap();
@@ -578,24 +579,22 @@ fn heff_u1(ctx: &mut Ctx, config: &Config) {
     let p = space(vec![(q(1), 1), (q(-1), 1)]);
     let w = space(vec![(q(0), 3), (q(2), 1), (q(-2), 1)]);
     let labels: Vec<_> = (-4..=4).map(|x| (x, q(x))).collect();
-    for &d in &config.heff_d {
-        let full = heff_tensors(ctx, &space(spread(&labels, d, false)), &p, &w);
-        let unit = heff_tensors(ctx, &space(spread(&labels, d, true)), &p, &w);
-        workload!(
-            ctx,
-            config,
-            "heff",
-            "u1",
-            d,
-            heff_network(),
-            [0, 1, 1, 2, 3],
-            full,
-            unit
-        );
-    }
+    let full = heff_tensors(ctx, &space(spread(&labels, d, false)), &p, &w);
+    let unit = heff_tensors(ctx, &space(spread(&labels, d, true)), &p, &w);
+    workload!(
+        ctx,
+        config,
+        "heff",
+        "u1",
+        d,
+        heff_network(),
+        [0, 1, 1, 2, 3],
+        full,
+        unit
+    );
 }
 
-fn heff_su2(ctx: &mut Ctx, config: &Config) {
+fn heff_su2(ctx: &mut Ctx, config: &Config, d: usize) {
     let rule = Arc::new(su2_rule());
     let space = |pairs: Vec<(symtn::sector::LieIrrep, usize)>| {
         GradedSpace::try_new(Arc::clone(&rule), pairs).unwrap()
@@ -603,24 +602,22 @@ fn heff_su2(ctx: &mut Ctx, config: &Config) {
     let p = space(vec![(su2_irrep(1), 1)]);
     let w = space(vec![(su2_irrep(0), 2), (su2_irrep(2), 1)]);
     let labels: Vec<_> = (0..=6).map(|x| (x, su2_irrep(x as usize))).collect();
-    for &d in &config.heff_d {
-        let full = heff_tensors(ctx, &space(spread(&labels, d, false)), &p, &w);
-        let unit = heff_tensors(ctx, &space(spread(&labels, d, true)), &p, &w);
-        workload!(
-            ctx,
-            config,
-            "heff",
-            "su2",
-            d,
-            heff_network(),
-            [0, 1, 1, 2, 3],
-            full,
-            unit
-        );
-    }
+    let full = heff_tensors(ctx, &space(spread(&labels, d, false)), &p, &w);
+    let unit = heff_tensors(ctx, &space(spread(&labels, d, true)), &p, &w);
+    workload!(
+        ctx,
+        config,
+        "heff",
+        "su2",
+        d,
+        heff_network(),
+        [0, 1, 1, 2, 3],
+        full,
+        unit
+    );
 }
 
-fn peps_fz2u1(ctx: &mut Ctx, config: &Config) {
+fn peps_fz2u1(ctx: &mut Ctx, config: &Config, chi: usize) {
     let rule = Arc::new(Fz2U1::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap());
     let s = |x: i32| {
         ProductSector::new(
@@ -637,31 +634,29 @@ fn peps_fz2u1(ctx: &mut Ctx, config: &Config) {
     };
     let p = space(vec![(s(0), 1), (s(1), 1)]);
     let labels: Vec<_> = (-3..=3).map(|x| (x, s(x))).collect();
-    for &chi in &config.peps_chi {
-        let tensors = |unit: bool, ctx: &mut Ctx| {
-            let x = space(spread(&labels, chi, unit));
-            let vp = space(vec![
-                (s(0), if unit { 1 } else { 2 }),
-                (s(1), 1),
-                (s(-1), 1),
-            ]);
-            let (cpu, rt) = (ctx.hx.cpu_mut(), &ctx.runtime);
-            vec![
-                TensorMap::rand(cpu, rt, &[&x, &vp], &[&vp, &x], 5),
-                TensorMap::rand(cpu, rt, &[&vp, &vp, &p], &[&vp, &vp], 6),
-            ]
-        };
-        let (full, unit) = (tensors(false, ctx), tensors(true, ctx));
-        workload!(
-            ctx,
-            config,
-            "peps",
-            "fz2u1",
-            chi,
-            peps_network(),
-            [0, 1, 1],
-            full,
-            unit
-        );
-    }
+    let tensors = |unit: bool, ctx: &mut Ctx| {
+        let x = space(spread(&labels, chi, unit));
+        let vp = space(vec![
+            (s(0), if unit { 1 } else { 2 }),
+            (s(1), 1),
+            (s(-1), 1),
+        ]);
+        let (cpu, rt) = (ctx.hx.cpu_mut(), &ctx.runtime);
+        vec![
+            TensorMap::rand(cpu, rt, &[&x, &vp], &[&vp, &x], 5),
+            TensorMap::rand(cpu, rt, &[&vp, &vp, &p], &[&vp, &vp], 6),
+        ]
+    };
+    let (full, unit) = (tensors(false, ctx), tensors(true, ctx));
+    workload!(
+        ctx,
+        config,
+        "peps",
+        "fz2u1",
+        chi,
+        peps_network(),
+        [0, 1, 1],
+        full,
+        unit
+    );
 }
