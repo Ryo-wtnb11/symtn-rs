@@ -9,7 +9,10 @@ use symtn_network::{
 // restore with `from_text`, so a change to these strings is a format change
 // that needs a new header version, not a refactor. The chain a-b-c-d contracts
 // (0, 1) -> 3 with labels a c, then 3 with 2 -> 4 with labels a d, each step
-// line reading `lhs rhs result cost "labels"`; slicing the internal label c of
+// line reading `lhs rhs result cost "labels"`. The explicit active-pair path
+// keeps its written lhs/rhs (`step 2 3 4`); label order and greedy orient each
+// pair by the earliest written operand (`step 3 2 4`), which also removes the
+// intermediate's orientation permute from the costs; slicing the internal label c of
 // extent 8 yields 8 slices, each `slice <kind> "label"`.
 const DENSE_PATH: &str =
     "symtn-contract-plan-v2\ntensor_count 3\noutput \"a\" \"d\"\nstep 0 1 3 32 \"a\" \"c\"\nstep 2 3 4 50 \"a\" \"d\"\n";
@@ -61,7 +64,7 @@ fn plan_producers_write_the_versioned_text_format() {
         ContractionPlan::from_steps(&ir, label_steps)
             .unwrap()
             .to_text(),
-        DENSE_PATH
+        DENSE_GREEDY
     );
 
     let greedy_steps = GreedyDenseOptimizer.optimize(&ir, &cost).unwrap();

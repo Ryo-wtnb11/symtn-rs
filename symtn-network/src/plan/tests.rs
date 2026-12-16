@@ -20,6 +20,7 @@ fn dense_active_pair_path_charges_intermediate_orientation_cost() {
         &ir,
         &[ActivePair::new(0, 1), ActivePair::new(1, 0)],
         &cost,
+        PairOrientation::AsGiven,
     )
     .unwrap();
     let plan = ContractionPlan::from_steps(&ir, steps).unwrap();

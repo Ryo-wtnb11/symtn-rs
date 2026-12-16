@@ -1,6 +1,6 @@
 use super::*;
 use crate::ir::test_ir;
-use crate::plan::dense_steps_from_active_pair_path;
+use crate::plan::{dense_steps_from_active_pair_path, PairOrientation};
 use crate::{ActivePair, DenseTensorInfo};
 
 #[test]
@@ -31,7 +31,7 @@ fn chain_abc(
     let path = vec![ActivePair::new(0, 1), ActivePair::new(0, 1)];
     let plan = ContractionPlan::from_steps(
         &ir,
-        dense_steps_from_active_pair_path(&ir, &path, &cost).unwrap(),
+        dense_steps_from_active_pair_path(&ir, &path, &cost, PairOrientation::AsGiven).unwrap(),
     )
     .unwrap();
     (ir, plan, cost)
