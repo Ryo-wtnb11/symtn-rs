@@ -821,8 +821,7 @@ pub(super) fn scale_strided_block<D: ScalarOps>(
             if extent <= 1 {
                 Ok(0)
             } else {
-                isize::try_from(stride)
-                    .map_err(|_| symtn_operations::OperationError::StrideOverflow { value: stride })
+                symtn_operations::strided::stride_to_isize(stride)
             }
         })
         .collect::<Result<SmallVec<[isize; 8]>, _>>()?;

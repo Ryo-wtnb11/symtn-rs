@@ -4,8 +4,9 @@ use std::sync::Arc;
 use symtn_core::{validate_block_storage_injective, BlockStructure, CoreError};
 use symtn_dense::DenseGemmBatchJob;
 
+use crate::host_scalar_kernels::strided_extrema;
 use crate::kernel_adapter::{normalize_fused_layout, BakedFusedLayout, FusedLayoutScratch};
-use crate::strided::offset_to_isize;
+use crate::strided::{offset_to_isize, stride_to_isize};
 use crate::structure_identity::validate_structure_identity;
 use crate::transform_plan::{
     ResolvedTreeTransformBlockSpec, TreeTransformBlockSpec, TreeTransformKeyBlockSpec,

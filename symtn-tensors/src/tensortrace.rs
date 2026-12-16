@@ -16,7 +16,7 @@ use crate::contract::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, PreparedCheckedGenericDynamicSpace,
 };
 use crate::lowering::lower_tensortrace_source_adjoint_axes_dyn;
-use crate::strided::offset_to_isize;
+use crate::strided::{offset_to_isize, stride_to_isize};
 use crate::tree_transform::{
     lookup_trace, publish_staged_trace, CheckedGenericPlanError, CheckedPendingCoefficients,
     TraceKeyRef, TraceSplit, TransformerMode,
@@ -2619,8 +2619,4 @@ fn mark_axes(
             axes: axes.to_vec(),
             rank,
         })
-}
-
-fn stride_to_isize(stride: usize) -> Result<isize, OperationError> {
-    isize::try_from(stride).map_err(|_| OperationError::StrideOverflow { value: stride })
 }

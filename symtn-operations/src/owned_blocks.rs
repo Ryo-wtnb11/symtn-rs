@@ -20,6 +20,7 @@ use std::borrow::Cow;
 use symtn_core::{AllRegions, BlockRef, BlockStructure, RegionSubset};
 
 use crate::owned_overwrite_buffer::initialize_owned;
+use crate::strided::offset_to_isize;
 use crate::{CheckedBlockLayout, ConjugateValue, OperationError};
 
 enum Storage<'a, D> {
@@ -222,8 +223,8 @@ where
             Some(member) if axis == rank => Ok((member.destination_stride, member.source_stride)),
             _ => Ok((strides[axis], source_stride(axis)?)),
         })?;
-        let dst_offset = checked_offset(destination_offset)?;
-        let src_offset = checked_offset(source_offset)?;
+        let dst_offset = offset_to_isize(destination_offset)?;
+        let src_offset = offset_to_isize(source_offset)?;
         match &mut self.storage {
             Storage::Uninit(dst) => self
                 .layout
@@ -270,9 +271,9 @@ where
             let (first, second) = if swap { (r, l) } else { (l, r) };
             Ok((strides[axis], first, second))
         })?;
-        let dst_offset = checked_offset(self.offset)?;
-        let lhs_offset = checked_offset(lhs_offset)?;
-        let rhs_offset = checked_offset(rhs_offset)?;
+        let dst_offset = offset_to_isize(self.offset)?;
+        let lhs_offset = offset_to_isize(lhs_offset)?;
+        let rhs_offset = offset_to_isize(rhs_offset)?;
         let single = match (alpha.is_zero(), beta.is_zero()) {
             (false, false) => None,
             (false, true) => Some((lhs, lhs_offset, lhs_conjugate, alpha)),
@@ -351,7 +352,7 @@ where
                 self.layout.copy_uninit(
                     dst,
                     &[D::zero()],
-                    checked_offset(self.offset)?,
+                    offset_to_isize(self.offset)?,
                     0,
                     false,
                     D::one(),
@@ -374,10 +375,6 @@ fn block_shape(shape: &[usize], member_axis: Option<MemberAxis>) -> Cow<'_, [usi
         None => Cow::Borrowed(shape),
         Some(member) => Cow::Owned([shape, &[member.members]].concat()),
     }
-}
-
-fn checked_offset(offset: usize) -> Result<isize, OperationError> {
-    isize::try_from(offset).map_err(|_| OperationError::OffsetOverflow { value: offset })
 }
 
 /// One axis of an order-preserving gather or scatter: `None` is the whole

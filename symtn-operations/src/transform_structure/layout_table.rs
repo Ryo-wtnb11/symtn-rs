@@ -155,18 +155,9 @@ impl TreeTransformLayoutTable {
     /// replay split's cut.
     pub(crate) fn destination_lo(&self, entry_index: usize) -> Result<isize, OperationError> {
         let role = self.role(entry_index)?;
-        let mut lo = self.entries[entry_index].offset;
-        for (&extent, &stride) in role.dims().iter().zip(role.dst_strides()) {
-            if stride < 0 {
-                let span = isize::try_from(extent.saturating_sub(1))
-                    .ok()
-                    .and_then(|extent| extent.checked_mul(stride))
-                    .ok_or(OperationError::ElementCountOverflow)?;
-                lo = lo
-                    .checked_add(span)
-                    .ok_or(OperationError::ElementCountOverflow)?;
-            }
-        }
+        let offset = self.entries[entry_index].offset;
+        let strides = role.dst_strides();
+        let (lo, _) = strided_extrema((offset, offset), role.dims(), |axis| Ok(strides[axis]))?;
         Ok(lo)
     }
 
@@ -643,17 +634,13 @@ impl RawLayoutTable {
         // are representable here so baking them cannot overflow.
         let mut packed_stride = 1usize;
         for index in 0..rank {
-            isize::try_from(packed_stride).map_err(|_| OperationError::StrideOverflow {
-                value: packed_stride,
-            })?;
+            stride_to_isize(packed_stride)?;
             packed_stride = packed_stride
                 .checked_mul(shape[axis(index)])
                 .ok_or(OperationError::ElementCountOverflow)?;
         }
         for index in 0..rank {
-            let stride = strides[axis(index)];
-            isize::try_from(stride)
-                .map_err(|_| OperationError::StrideOverflow { value: stride })?;
+            stride_to_isize(strides[axis(index)])?;
         }
         let offset = offset_to_isize(offset)?;
         for index in 0..rank {

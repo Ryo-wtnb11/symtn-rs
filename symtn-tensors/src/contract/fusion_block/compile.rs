@@ -584,11 +584,7 @@ impl FusionBlockMatrixGroupBuilder {
                 let matrix_stride = stride
                     .checked_mul(self.row_offsets.extent())
                     .ok_or(OperationError::ElementCountOverflow)?;
-                matrix_strides.push(isize::try_from(matrix_stride).map_err(|_| {
-                    OperationError::StrideOverflow {
-                        value: matrix_stride,
-                    }
-                })?);
+                matrix_strides.push(stride_to_isize(matrix_stride)?);
             }
             let matrix_offset = col
                 .offset
@@ -668,11 +664,7 @@ impl FusionBlockMatrixGroupBuilder {
                 let matrix_stride = stride
                     .checked_mul(self.row_offsets.extent())
                     .ok_or(OperationError::ElementCountOverflow)?;
-                matrix_strides.push(isize::try_from(matrix_stride).map_err(|_| {
-                    OperationError::StrideOverflow {
-                        value: matrix_stride,
-                    }
-                })?);
+                matrix_strides.push(stride_to_isize(matrix_stride)?);
             }
             let matrix_offset = col
                 .offset

@@ -15,7 +15,7 @@ use symtn_core::{HostReadableStorage, HostWritableStorage};
 
 use crate::strided::{
     column_major_strides_isize, column_major_strides_usize, element_count, offset_to_isize,
-    strides_to_isize,
+    stride_to_isize, strides_to_isize,
 };
 use crate::{DenseBlockScalar, OperationError, RecouplingCoefficientAction};
 #[cfg(test)]

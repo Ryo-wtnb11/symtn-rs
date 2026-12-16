@@ -4,7 +4,9 @@ use core::ops::{Add, Mul};
 use num_traits::{One, Zero};
 use symtn_core::BlockStructure;
 
+use crate::host_scalar_kernels::validate_trace_source_bounds;
 use crate::owned_overwrite_buffer::initialize_owned;
+use crate::strided::offset_to_isize;
 use crate::{ConjugateValue, OperationError, RecouplingCoefficientAction, TransformScale};
 
 const OWNED_TRACE_TILE_ELEMENTS: usize = 256;
@@ -221,7 +223,7 @@ where
                     self.producer_offsets[block_index]..self.producer_offsets[block_index + 1];
                 for &producer_index in &self.producer_indices[producer_range] {
                     let term = (self.term_at)(producer_index);
-                    let src_offset = isize::try_from(
+                    let src_offset = offset_to_isize(
                         self.src_structure
                             .block(term.src_block)
                             .expect("owned trace source block was preflighted")
@@ -370,68 +372,22 @@ fn validate_term<C>(
             actual: output_len,
         });
     }
-    let trace_len = crate::strided::element_count(term.trace_shape)?;
-    if output_len == 0 || trace_len == 0 {
+    crate::strided::element_count(term.trace_shape)?;
+    if output_len == 0 {
         return Ok(());
     }
-    let src_offset =
-        isize::try_from(src_block.offset()).map_err(|_| OperationError::OffsetOverflow {
-            value: src_block.offset(),
-        })?;
-    let (output_min, output_max) =
-        strided_bounds(src_offset, term.output_shape, term.src_output_strides)?;
-    if output_min < 0 {
-        return Err(OperationError::OffsetOverflow { value: usize::MAX });
-    }
-    let _ = usize::try_from(output_max)
-        .map_err(|_| OperationError::OffsetOverflow { value: usize::MAX })?;
-    let (trace_min, trace_max) = strided_bounds(0, term.trace_shape, term.src_trace_strides)?;
-    let source_min = output_min
-        .checked_add(trace_min)
-        .ok_or(OperationError::ElementCountOverflow)?;
-    let source_max = output_max
-        .checked_add(trace_max)
-        .ok_or(OperationError::ElementCountOverflow)?;
-    let source_min = usize::try_from(source_min)
-        .map_err(|_| OperationError::OffsetOverflow { value: usize::MAX })?;
-    let source_max = usize::try_from(source_max)
-        .map_err(|_| OperationError::OffsetOverflow { value: usize::MAX })?;
-    if source_min >= src_len || source_max >= src_len {
-        return Err(OperationError::OffsetOverflow { value: source_max });
-    }
-    Ok(())
+    validate_trace_source_bounds(
+        src_len,
+        offset_to_isize(src_block.offset())?,
+        term.output_shape,
+        term.src_output_strides,
+        term.trace_shape,
+        term.src_trace_strides,
+    )
 }
 
 fn element_count_infallible(shape: &[usize]) -> usize {
     shape.iter().copied().product()
-}
-
-fn strided_bounds(
-    offset: isize,
-    shape: &[usize],
-    strides: &[isize],
-) -> Result<(isize, isize), OperationError> {
-    let mut min = offset;
-    let mut max = offset;
-    for (&dim, &stride) in shape.iter().zip(strides) {
-        if dim <= 1 {
-            continue;
-        }
-        let extent = isize::try_from(dim - 1).map_err(|_| OperationError::ElementCountOverflow)?;
-        let span = stride
-            .checked_mul(extent)
-            .ok_or(OperationError::ElementCountOverflow)?;
-        if span < 0 {
-            min = min
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
-        } else {
-            max = max
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
-        }
-    }
-    Ok((min, max))
 }
 
 fn strided_offset(

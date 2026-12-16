@@ -7,16 +7,13 @@ use symtn_core::{
 };
 use symtn_operations::{
     bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece,
-    overwrite_owned_blocks, overwrite_owned_member_blocks, AxisRuns, BlockOverwrite,
-    ConjugateValue, OperationError, RecouplingCoefficientAction, StridedHostKernelAdapter,
-    WideScalar,
+    overwrite_owned_blocks, overwrite_owned_member_blocks, validate_raw_strided_bounds, AxisRuns,
+    BlockOverwrite, ConjugateValue, OperationError, RecouplingCoefficientAction,
+    StridedHostKernelAdapter, WideScalar,
 };
 
+use crate::strided::{offset_to_isize, stride_to_isize};
 use crate::FusionOperand;
-
-fn checked_offset(offset: usize) -> Result<isize, OperationError> {
-    isize::try_from(offset).map_err(|_| OperationError::OffsetOverflow { value: offset })
-}
 
 fn validate_logical_block_shape(
     operand: FusionOperand<'_>,
@@ -287,29 +284,7 @@ fn preflight_scatter_bounds(
             .checked_mul(extent)
             .ok_or_else(|| OperationError::ElementCountOverflow)
     })?;
-    if shape.contains(&0) {
-        return Ok(());
-    }
-    let maximum = shape
-        .iter()
-        .zip(strides)
-        .try_fold(offset, |maximum, (&extent, &stride)| {
-            let steps =
-                isize::try_from(extent - 1).map_err(|_| OperationError::ElementCountOverflow)?;
-            maximum
-                .checked_add(
-                    stride
-                        .checked_mul(steps)
-                        .ok_or_else(|| OperationError::ElementCountOverflow)?,
-                )
-                .ok_or_else(|| OperationError::ElementCountOverflow)
-        })?;
-    let maximum = usize::try_from(maximum)
-        .map_err(|_| OperationError::OffsetOverflow { value: usize::MAX })?;
-    if maximum >= len {
-        return Err(OperationError::OffsetOverflow { value: maximum });
-    }
-    Ok(())
+    validate_raw_strided_bounds(len, shape, strides, offset)
 }
 
 /// One block of a scatter: one stride record for the block and its per-axis
@@ -426,20 +401,13 @@ where
         let destination_strides = destination_block
             .strides()
             .iter()
-            .map(|&stride| {
-                isize::try_from(stride)
-                    .map_err(|_| OperationError::StrideOverflow { value: stride })
-            })
+            .map(|&stride| stride_to_isize(stride))
             .collect::<Result<Vec<_>, _>>()?;
         let source_strides = (0..destination.rank())
-            .map(|axis| {
-                let stride = storage_block.strides()[source.storage_axis(axis)?];
-                isize::try_from(stride)
-                    .map_err(|_| OperationError::StrideOverflow { value: stride })
-            })
+            .map(|axis| stride_to_isize(storage_block.strides()[source.storage_axis(axis)?]))
             .collect::<Result<Vec<_>, _>>()?;
-        let destination_offset = checked_offset(destination_block.offset())?;
-        let source_offset = checked_offset(storage_block.offset())?;
+        let destination_offset = offset_to_isize(destination_block.offset())?;
+        let source_offset = offset_to_isize(storage_block.offset())?;
         // Strides are non-negative, so the pieces' destination envelope is
         // the block origin up to every axis' last selected position.
         let envelope: SmallVec<[usize; 8]> = block_runs
@@ -671,20 +639,17 @@ where
             .block(source.storage_block_index(logical_key)?)?;
         let (piece, source_offset) =
             locate_piece(source_data, storage_block, "oriented axpby source piece")?;
-        let signed = |stride: usize| {
-            isize::try_from(stride).map_err(|_| OperationError::StrideOverflow { value: stride })
-        };
         let destination_strides = destination_block
             .strides()
             .iter()
-            .map(|&stride| signed(stride))
+            .map(|&stride| stride_to_isize(stride))
             .collect::<Result<Vec<_>, _>>()?;
         let source_strides = (0..destination_block.shape().len())
-            .map(|axis| signed(storage_block.strides()[source.storage_axis(axis)?]))
+            .map(|axis| stride_to_isize(storage_block.strides()[source.storage_axis(axis)?]))
             .collect::<Result<Vec<_>, _>>()?;
         validate_logical_block_shape(source, destination_block.shape(), storage_block.shape())?;
-        let destination_offset = checked_offset(destination_offset)?;
-        let source_offset = checked_offset(source_offset)?;
+        let destination_offset = offset_to_isize(destination_offset)?;
+        let source_offset = offset_to_isize(source_offset)?;
         preflight_scatter_bounds(
             destination_data.len(),
             destination_block.shape(),
@@ -822,8 +787,8 @@ where
             logical_block.shape(),
             lhs_stride,
             rhs_stride,
-            checked_offset(lhs_block.offset())?,
-            checked_offset(rhs_block.offset())?,
+            offset_to_isize(lhs_block.offset())?,
+            offset_to_isize(rhs_block.offset())?,
             !lhs.storage_conjugate(),
             rhs.storage_conjugate(),
         )?;
