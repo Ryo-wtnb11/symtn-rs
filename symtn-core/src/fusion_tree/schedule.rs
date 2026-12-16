@@ -19,7 +19,7 @@ use super::*;
 
 /// Direction of one repartition bend.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Bend {
+pub(crate) enum Bend {
     /// Move the last domain leg to the codomain (`bendleft`).
     Left,
     /// Move the last codomain leg to the domain (`bendright`).
@@ -141,7 +141,7 @@ impl<S: CategoricalScalar> TreePairTerms<S> for (FusionTreePairKey, S) {
 
 /// Bend legs between codomain and domain until the codomain has `target`
 /// legs (TensorKit `repartition`, `duality_manipulations.jl:460-505`).
-pub(super) fn repartition_loop<T, E>(
+pub(crate) fn repartition_loop<T, E>(
     mut current: T,
     mut codomain_rank: usize,
     target: usize,
@@ -225,7 +225,7 @@ pub(super) fn transpose_cycles(
     }
 }
 
-pub(super) fn run_cycles<T, E>(
+pub(crate) fn run_cycles<T, E>(
     mut current: T,
     cycles: Option<(PreparedCycleDirection, usize)>,
     mut cycle: impl FnMut(T, PreparedCycleDirection) -> Result<T, E>,

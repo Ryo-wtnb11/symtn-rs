@@ -293,7 +293,7 @@ impl PreparedTreePairPlan<'_> {
 pub struct PreparedTreePairOperation<'operation> {
     source_codomain_rank: usize,
     source_domain_rank: usize,
-    pub(super) target_codomain_rank: usize,
+    pub(crate) target_codomain_rank: usize,
     requires_symmetric_braiding: bool,
     family: PreparedTreePairFamily,
     pub(crate) plan: PreparedTreePairPlan<'operation>,
