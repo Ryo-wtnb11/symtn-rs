@@ -744,7 +744,10 @@ fn host_shared_admission_failures_keep_the_host_category() {
     // A task error passes through unchanged, as the Host returns it.
     for error in [
         OperationError::EmptyTransformBlock,
-        OperationError::BlockCountMismatch { dst: 1, src: 2 },
+        OperationError::CoefficientCountMismatch {
+            expected: 1,
+            actual: 2,
+        },
     ] {
         assert_eq!(
             OperationError::from(TreeTransformAdmissionError::Task(error.clone())),

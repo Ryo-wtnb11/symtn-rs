@@ -204,7 +204,6 @@ pub fn symtn_operations::fusion_replay::StorageGemm::matmul_range_into(&mut self
 pub fn symtn_operations::fusion_replay::StorageGemm::matmul_range_with_ops_scaled_into(&mut self, &mut DDst, usize, &DLhs, usize, &DRhs, usize, usize, usize, usize, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp, D) -> core::result::Result<(), symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::StorageGemm::supports_matmul_with_ops_scaled(&self, symtn_dense::executor::MatrixOp, symtn_dense::executor::MatrixOp) -> bool
 pub fn symtn_operations::fusion_replay::direct_group_matrix_offset_generic<C>(&[symtn_operations::fusion_replay::FusionSubblockMatrixLayout<C>], bool) -> core::option::Option<usize> where C: core::marker::Copy + core::cmp::PartialEq + num_traits::identities::One
-pub fn symtn_operations::fusion_replay::direct_slice<T>(&[T], usize, usize, usize) -> core::result::Result<&[T], symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::direct_slice_mut<T>(&mut [T], usize, usize, usize) -> core::result::Result<&mut [T], symtn_operations::OperationError>
 pub fn symtn_operations::fusion_replay::fusion_scale_block_layouts_excluding(&symtn_core::block_structure::structure::BlockStructure, &std::collections::hash::set::HashSet<usize>) -> core::result::Result<alloc::vec::Vec<symtn_operations::fusion_replay::FusionScaleBlockLayout>, symtn_operations::OperationError>
 pub type symtn_operations::fusion_replay::Rank2GemmBatchJob = symtn_dense::executor::DenseGemmBatchJob
@@ -376,10 +375,8 @@ pub fn symtn_operations::strided::column_major_strides_usize(&[usize]) -> core::
 pub fn symtn_operations::strided::element_count(&[usize]) -> core::result::Result<usize, symtn_operations::OperationError>
 pub fn symtn_operations::strided::error(strided_view::StridedError) -> symtn_operations::OperationError
 pub fn symtn_operations::strided::offset_to_isize(usize) -> core::result::Result<isize, symtn_operations::OperationError>
-pub fn symtn_operations::strided::read<'a, T>(symtn_core::block_view::BlockView<'a, T>) -> core::result::Result<strided_view::view::StridedView<'a, T>, symtn_operations::OperationError>
 pub fn symtn_operations::strided::stride_to_isize(usize) -> core::result::Result<isize, symtn_operations::OperationError>
 pub fn symtn_operations::strided::strides_to_isize(&[usize]) -> core::result::Result<alloc::vec::Vec<isize>, symtn_operations::OperationError>
-pub fn symtn_operations::strided::write<'a, T>(symtn_core::block_view::BlockViewMut<'a, T>) -> core::result::Result<strided_view::view::StridedViewMut<'a, T>, symtn_operations::OperationError>
 pub mod symtn_operations::structure_identity
 pub fn symtn_operations::structure_identity::validate_structure_identity(&'static str, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<(), symtn_operations::OperationError>
 pub mod symtn_operations::transform_plan
@@ -717,9 +714,6 @@ impl<D: core::fmt::Debug> core::fmt::Debug for symtn_operations::fusion_replay::
 pub fn symtn_operations::fusion_replay::ContractDestinationInit<D>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl<D: core::marker::Copy> core::marker::Copy for symtn_operations::fusion_replay::ContractDestinationInit<D>
 #[non_exhaustive] pub enum symtn_operations::OperationError
-pub symtn_operations::OperationError::BlockCountMismatch
-pub symtn_operations::OperationError::BlockCountMismatch::dst: usize
-pub symtn_operations::OperationError::BlockCountMismatch::src: usize
 pub symtn_operations::OperationError::BlockIndexOutOfBounds
 pub symtn_operations::OperationError::BlockIndexOutOfBounds::count: usize
 pub symtn_operations::OperationError::BlockIndexOutOfBounds::index: usize

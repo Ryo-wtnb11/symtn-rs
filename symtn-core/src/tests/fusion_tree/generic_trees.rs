@@ -257,8 +257,13 @@ fn frozen_generic_enumeration_shares_one_arena() {
     let rule = ToyOmRule;
     let a = SectorId::new(ToyOmRule::A);
     let c = SectorId::new(ToyOmRule::C);
-    let trees =
-        collect_generic_fusion_trees_for_coupled(&rule, &[a, a], &[false, false], &[a, a], c);
+    let trees = collect_generic_fusion_trees_for_coupled_frozen(
+        &rule,
+        &[a, a],
+        &[false, false],
+        &[a, a],
+        c,
+    );
     assert!(trees.len() > 1);
     assert!(trees
         .windows(2)

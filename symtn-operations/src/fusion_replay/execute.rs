@@ -560,22 +560,3 @@ impl<C> FusionBlockContractPlan<C> {
         Ok(())
     }
 }
-
-/// Checked shared `rows x cols` column-major matrix slice at `base`; the
-/// bounds-checking counterpart of the batch-job offset addressing.
-pub fn direct_slice<T>(
-    data: &[T],
-    base: usize,
-    rows: usize,
-    cols: usize,
-) -> Result<&[T], OperationError> {
-    let len = direct_matrix_len(rows, cols)?;
-    let end = base
-        .checked_add(len)
-        .ok_or_else(|| OperationError::ElementCountOverflow)?;
-    data.get(base..end)
-        .ok_or_else(|| OperationError::ElementCountMismatch {
-            expected: end,
-            actual: data.len(),
-        })
-}

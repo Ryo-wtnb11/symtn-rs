@@ -72,20 +72,6 @@ pub trait TensorStorage<T> {
     }
 }
 
-/// Storage-backed scratch allocation matching the source storage placement.
-///
-/// This is the TensorKit `similar(data, len)` boundary in symtn-owned terms.
-/// Implementations should allocate temporary storage with the same placement as
-/// `self`; host storage returns host buffers, and future device storage should
-/// return device-resident buffers.
-pub trait SimilarStorage<T>: TensorStorage<T> {
-    type Similar: TensorStorage<T>;
-
-    fn similar_filled(&self, len: usize, value: T) -> Self::Similar
-    where
-        T: Clone;
-}
-
 pub trait HostReadableStorage<T>: TensorStorage<T> {
     fn as_slice(&self) -> &[T];
 }
@@ -103,18 +89,6 @@ impl<T> TensorStorage<T> for Vec<T> {
     #[inline]
     fn placement(&self) -> Placement {
         Placement::Host
-    }
-}
-
-impl<T> SimilarStorage<T> for Vec<T> {
-    type Similar = Vec<T>;
-
-    #[inline]
-    fn similar_filled(&self, len: usize, value: T) -> Self::Similar
-    where
-        T: Clone,
-    {
-        vec![value; len]
     }
 }
 

@@ -561,7 +561,6 @@ pub struct symtn_core::BlockStructure
 impl symtn_core::BlockStructure
 pub fn symtn_core::BlockStructure::block(&self, usize) -> core::result::Result<symtn_core::BlockRef<'_>, symtn_core::CoreError>
 pub fn symtn_core::BlockStructure::block_count(&self) -> usize
-pub fn symtn_core::BlockStructure::canonicalize_shared(alloc::sync::Arc<Self>) -> alloc::sync::Arc<Self>
 pub fn symtn_core::BlockStructure::charged_retained_bytes(&self) -> usize
 pub fn symtn_core::BlockStructure::content_id(&self) -> usize
 pub fn symtn_core::BlockStructure::content_key(&self) -> alloc::sync::Arc<symtn_core::BlockStructureContent>
@@ -1402,12 +1401,6 @@ pub fn symtn_core::PartRegions<'_>::held_len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::len(&self, usize) -> usize
 pub fn symtn_core::PartRegions<'_>::locate_block(&self, &symtn_core::BlockKey, usize) -> core::option::Option<usize>
 pub fn symtn_core::PartRegions<'_>::locate_region(&self, usize, usize) -> core::option::Option<usize>
-pub trait symtn_core::SimilarStorage<T>: symtn_core::TensorStorage<T>
-pub type symtn_core::SimilarStorage::Similar: symtn_core::TensorStorage<T>
-pub fn symtn_core::SimilarStorage::similar_filled(&self, usize, T) -> Self::Similar where T: core::clone::Clone
-impl<T> symtn_core::SimilarStorage<T> for alloc::vec::Vec<T>
-pub type alloc::vec::Vec<T>::Similar = alloc::vec::Vec<T>
-pub fn alloc::vec::Vec<T>::similar_filled(&self, usize, T) -> Self::Similar where T: core::clone::Clone
 pub trait symtn_core::TensorStorage<T>
 pub fn symtn_core::TensorStorage::is_empty(&self) -> bool
 pub fn symtn_core::TensorStorage::len(&self) -> usize

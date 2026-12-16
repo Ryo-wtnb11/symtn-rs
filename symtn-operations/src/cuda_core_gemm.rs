@@ -532,11 +532,6 @@ impl CudaCoreGemmTables {
             .saturating_add(self.entry_host_bytes)
     }
 
-    /// Prepared core GEMM states currently held.
-    pub fn prepared_plans(&self) -> usize {
-        self.entries.len()
-    }
-
     /// The state this cache holds for `plan`'s content, `D` and the context's
     /// engine, prepared (and its table uploaded) on the first request and
     /// shared with every later one.
