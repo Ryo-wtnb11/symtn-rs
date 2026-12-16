@@ -199,26 +199,7 @@ impl<C: Clone> TensorTraceFusionStructure<C> {
                 ..fusion.clone()
             });
         }
-        for block in 0..dst_structure.block_count() {
-            let block = dst_structure.block(block)?;
-            let layout_start = restricted.destination_shape.len();
-            restricted
-                .destination_shape
-                .extend_from_slice(block.shape());
-            for &stride in block.strides() {
-                restricted
-                    .destination_strides
-                    .push(stride_to_isize(stride)?);
-            }
-            restricted
-                .destination_layouts
-                .push(TensorTraceDestinationLayout {
-                    layout_start,
-                    rank: block.shape().len(),
-                    offset: offset_to_isize(block.offset())?,
-                });
-        }
-        restricted.compile_destination_producer_partition(dst_structure.block_count())?;
+        restricted.compile_destination_layouts(&dst_structure)?;
         let core = &self.core;
         Ok(TraceSubset {
             trace: Self {
