@@ -21,7 +21,6 @@ use contract_cases::{
 use num_complex::Complex64;
 use std::hint::black_box;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use symtn::expert::{cuda_transfer_stats, CudaTransferStats};
 use symtn::sector::{
     FermionParityFusionRule, FermionParityIrrep, ProductSector, U1FusionRule, U1Irrep,
@@ -634,7 +633,6 @@ use crate::counting_alloc;
 
 #[derive(Clone, Copy)]
 struct Observation {
-    elapsed: Duration,
     host_calls: usize,
     host_bytes: usize,
     cuda: CudaTransferStats,
@@ -644,19 +642,17 @@ impl std::fmt::Display for Observation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "host_elapsed={:?}/{} alloc/{} bytes/{:?}",
-            self.elapsed, self.host_calls, self.host_bytes, self.cuda
+            "{} alloc/{} bytes/{:?}",
+            self.host_calls, self.host_bytes, self.cuda
         )
     }
 }
 
 fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
-    let ((value, elapsed, before, after), host) = counting_alloc::measure(|| {
+    let ((value, before, after), host) = counting_alloc::measure(|| {
         let before = cuda_transfer_stats();
-        let start = Instant::now();
         let value = run();
-        let elapsed = start.elapsed();
-        (value, elapsed, before, cuda_transfer_stats())
+        (value, before, cuda_transfer_stats())
     });
     let (host_calls, host_bytes) = (host.calls as usize, host.bytes as usize);
     let cuda = CudaTransferStats {
@@ -677,7 +673,6 @@ fn observe<T>(run: impl FnOnce() -> T) -> (T, Observation) {
     (
         value,
         Observation {
-            elapsed,
             host_calls,
             host_bytes,
             cuda,
@@ -1418,8 +1413,8 @@ fn copy_c_nonzero_single_public_admission() {
                     }
                 });
                 eprintln!(
-                    "CopyC {} swapped={} B={count} cold_into_host_submission={:?} warm_into_host_submission={:?} eager_member_loop_host_submission={:?} cold_into_allocs={}/{} warm_into_allocs={}/{} eager_allocs={}/{} cold_into_cuda={:?} warm_into_cuda={:?} eager_cuda={:?} retained_into_workspace_bytes={}",
-                    D::NAME, lhs_axes == [0, 1], into.elapsed, warm_into.elapsed, eager.elapsed,
+                    "CopyC {} swapped={} B={count} cold_into_allocs={}/{} warm_into_allocs={}/{} eager_allocs={}/{} cold_into_cuda={:?} warm_into_cuda={:?} eager_cuda={:?} retained_into_workspace_bytes={}",
+                    D::NAME, lhs_axes == [0, 1],
                     into.host_calls, into.host_bytes, warm_into.host_calls, warm_into.host_bytes,
                     eager.host_calls, eager.host_bytes, into.cuda, warm_into.cuda, eager.cuda,
                     other.retained_bytes(),
