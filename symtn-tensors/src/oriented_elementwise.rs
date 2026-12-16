@@ -767,13 +767,11 @@ where
             .map_err(OperationError::from)?;
         let lhs_stride = |axis| {
             let storage_axis = lhs.storage_axis(axis)?;
-            isize::try_from(lhs_block.strides()[storage_axis])
-                .map_err(|_| OperationError::ElementCountOverflow)
+            stride_to_isize(lhs_block.strides()[storage_axis])
         };
         let rhs_stride = |axis| {
             let storage_axis = rhs.storage_axis(axis)?;
-            isize::try_from(rhs_block.strides()[storage_axis])
-                .map_err(|_| OperationError::ElementCountOverflow)
+            stride_to_isize(rhs_block.strides()[storage_axis])
         };
         let partial = bilinear_raw_strided_kernel_mapped(
             lhs_data,
