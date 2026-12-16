@@ -1173,21 +1173,3 @@ pub(crate) fn oplus_sector_legs(lhs: &SectorLeg, rhs: &SectorLeg) -> Result<Sect
     sectors.sort_by_key(|(sector, _)| *sector);
     Ok(SectorLeg::new(sectors, lhs.is_dual()))
 }
-
-/// Fuses sector content, including fusion multiplicities, in sector-id order.
-pub(super) fn fuse_sector_content<E>(
-    left: &[(SectorId, usize)],
-    right: &[(SectorId, usize)],
-    channels: impl Fn(SectorId, SectorId) -> Result<symtn_core::SectorVec, E>,
-    nsymbol: impl Fn(SectorId, SectorId, SectorId) -> Result<usize, E>,
-) -> Result<Vec<(SectorId, usize)>, E> {
-    let mut out = std::collections::BTreeMap::<SectorId, usize>::new();
-    for &(a, deg_a) in left {
-        for &(b, deg_b) in right {
-            for c in channels(a, b)? {
-                *out.entry(c).or_insert(0) += nsymbol(a, b, c)? * deg_a * deg_b;
-            }
-        }
-    }
-    Ok(out.into_iter().collect())
-}

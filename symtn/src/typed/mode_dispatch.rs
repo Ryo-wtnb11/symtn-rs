@@ -176,32 +176,17 @@ where
         symtn_core::FusionRule::sector_order_key(provider, sector)
     }
 
-    fn coupled_block_dimension(
+    fn coupled_block_dimensions(
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-        coupled: SectorId,
-    ) -> Result<usize, Self::FacadeError> {
-        Ok(product
-            .coupled_sector_block_dimensions(provider)?
-            .get(&coupled)
-            .copied()
-            .unwrap_or(0))
-    }
-
-    fn fuse_sector_content(
-        _: ExecToken,
-        provider: &R,
-        left: &[(SectorId, usize)],
-        right: &[(SectorId, usize)],
-    ) -> Result<Vec<(SectorId, usize)>, Self::FacadeError> {
-        fuse_sector_content(
-            left,
-            right,
-            |a, b| CheckedFusionAlgebra::try_fusion_channels(provider, a, b),
-            |a, b, c| CheckedFusionAlgebra::try_nsymbol(provider, a, b, c),
-        )
-        .map_err(Into::into)
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
+        product
+            .try_coupled_sector_block_dimensions(provider)
+            .map_err(|error| match error {
+                CheckedGenericStructureError::Provider(error) => error.into(),
+                CheckedGenericStructureError::Core(error) => error.into(),
+            })
     }
 }
 
@@ -294,35 +279,14 @@ where
         CheckedGenericFusion::sector_order_key(provider, sector)
     }
 
-    fn coupled_block_dimension(
+    fn coupled_block_dimensions(
         _: ExecToken,
         provider: &R,
         product: &FusionProductSpace,
-        coupled: SectorId,
-    ) -> Result<usize, Self::FacadeError> {
-        Ok(
-            symtn_matrixalgebra::seam::coupled_sector_block_dimensions_generic_checked(
-                product, provider,
-            )?
-            .get(&coupled)
-            .copied()
-            .unwrap_or(0),
-        )
-    }
-
-    fn fuse_sector_content(
-        _: ExecToken,
-        provider: &R,
-        left: &[(SectorId, usize)],
-        right: &[(SectorId, usize)],
-    ) -> Result<Vec<(SectorId, usize)>, Self::FacadeError> {
-        fuse_sector_content(
-            left,
-            right,
-            |a, b| CheckedGenericFusion::try_fusion_channels(provider, a, b),
-            |a, b, c| CheckedGenericFusion::try_nsymbol(provider, a, b, c),
-        )
-        .map_err(|error| <Self as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error))
+    ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
+        product
+            .coupled_sector_block_dimensions_checked(provider)
+            .map_err(GenericTensorError::Structure)
     }
 }
 

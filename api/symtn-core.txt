@@ -813,6 +813,7 @@ pub fn symtn_core::FusionProductSpace::is_empty(&self) -> bool
 pub fn symtn_core::FusionProductSpace::legs(&self) -> &[symtn_core::SectorLeg]
 pub fn symtn_core::FusionProductSpace::len(&self) -> usize
 pub fn symtn_core::FusionProductSpace::new<Legs>(Legs) -> Self where Legs: core::iter::traits::collect::IntoIterator<Item = symtn_core::SectorLeg>
+pub fn symtn_core::FusionProductSpace::try_coupled_sector_block_dimensions<R>(&self, &R) -> core::result::Result<alloc::collections::btree::map::BTreeMap<symtn_sectors::SectorId, usize>, symtn_core::CheckedGenericStructureError<symtn_sectors::algebra::FusionAlgebraError>> where R: symtn_sectors::algebra::CheckedFusionAlgebra
 impl core::clone::Clone for symtn_core::FusionProductSpace
 pub fn symtn_core::FusionProductSpace::clone(&self) -> symtn_core::FusionProductSpace
 impl core::cmp::Eq for symtn_core::FusionProductSpace
