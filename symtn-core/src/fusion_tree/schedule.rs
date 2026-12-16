@@ -11,6 +11,9 @@
 //! `repartition` :460-505, `cycleclockwise` :401, `cycleanticlockwise` :431,
 //! `transpose` :518; `braiding_manipulations.jl` `fsbraid` :302-331), with the
 //! fusion-style branch inside each move's coefficient.
+//!
+//! TensorKit coordinates (`*.jl:line`, and a bare `:line` in the file last
+//! named) refer to `src/fusiontrees/` of TensorKit 0.17.1.
 
 use super::*;
 

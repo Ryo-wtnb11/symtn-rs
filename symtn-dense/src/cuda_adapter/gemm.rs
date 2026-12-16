@@ -19,8 +19,9 @@
 //!
 //! `unsafe` code here is confined to the handle (its creation in
 //! `CublasHandle::create`, its configuration, its destruction in `Drop`, its
-//! `Send`/`Sync` impls) and the submissions (`submit`, `submit_scale`), each
-//! documented with the invariant that makes it sound.
+//! `Send`/`Sync` impls), the submissions (`submit`, `submit_scale`) and the
+//! device zero fill (`fill_zero`, `cuMemsetD8Async`), each documented with
+//! the invariant that makes it sound.
 
 use std::mem::MaybeUninit;
 

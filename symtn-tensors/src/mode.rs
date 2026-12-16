@@ -21,7 +21,7 @@
 //! [`PlanningAlgebra`] holds the two planning steps. Why a sibling
 //! rather than methods of `RigidCoefficientAlgebra`: the multiplicity-free
 //! planner runs for any `R::Scalar` (for example `Complex64` rules), while
-//! the multiplicity-free `PivotalCoefficientAlgebra` impl above is
+//! the multiplicity-free `PivotalCoefficientAlgebra` impl below is
 //! `Scalar = f64`. Relaxing it would widen the trace dispatch that forwards
 //! to it to complex-scalar rules, which have no symmetric braiding.
 //! `CoefficientAlgebra` is scalar-generic (the adjoint space is metadata

@@ -36,8 +36,8 @@ cuda = ["symtn-dense/cuda"]
 [dev-dependencies]
 symtn-operations = { path = ".", default-features = false, features = ["testing"] }
 # Microbench for the non-contiguous strided-combine regime. Informational,
-# not a pass/fail gate (shared CI runners are too noisy); the real gate is the
-# size_of canary in host_scalar_kernels.rs. Only pulled in for `cargo bench`.
+# not a pass/fail gate (shared CI runners are too noisy). Only pulled in for
+# `cargo bench`.
 criterion = { version = "0.5", default-features = false }
 
 [[bench]]

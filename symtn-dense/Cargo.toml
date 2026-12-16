@@ -42,7 +42,7 @@ num-complex = "0.4"
 # The structure-cache wrapper and registry (budget, stats, reset,
 # single-flight) behind the block GEMM kernel's geometry-plan cache.
 symtn-core = { version = "0.1.1", path = "../symtn-core" }
-# The native block kernel's GEMM plans and factorizations (#2337, #2430).
+# The native block kernel's GEMM plans and factorizations.
 # Pinned to the versions tenferro-cpu 0.13.0 / tenferro-linalg 0.13.0 resolve,
 # so `Exec`, `Plan` and the batch vocabulary are the engine's own types;
 # tlinalg is the version tenferro-linalg links.

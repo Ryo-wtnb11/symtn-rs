@@ -220,9 +220,9 @@ where
     debug_assert!(
         validate_adjoint_source_structure(rule, space.homspace(), space.structure()).is_ok()
     );
-    // Uncached build: the eager adjoint (SVD/eigh consumers) is a separate,
-    // out-of-scope path from the cached lazy `adjoint_space_dyn`,
-    // and routing it here keeps the replay-cache-key bound off matrix algebra.
+    // Uncached build: the eager adjoint (SVD/eigh consumers) does not go
+    // through the cached lazy `adjoint_space_dyn`, which keeps the
+    // replay-cache-key bound off matrix algebra.
     let adjoint_space = build_adjoint_target_space_with_primer(rule, space.homspace(), primer)?;
     let result = materialize_adjoint_data_dyn(space, &adjoint_space, data, AllRegions, AllRegions)?;
     Ok((adjoint_space, result))

@@ -572,7 +572,7 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
             let budget = bound * bound;
             let values: usize = spectra.iter().map(|spectrum| spectrum.values.len()).sum();
             let slack = 1.0 + (values + 5) as f64 * f64::EPSILON;
-            // In range, the historical unscaled comparison. Out of range,
+            // In range, the plain unscaled comparison. Out of range,
             // `BudgetUnits` compares in exact power-of-two units
             // instead: unscaled, `budget` or `limit` is `Inf` near 1e154
             // (`Inf > Inf` never stops the scan, so everything is discarded),
@@ -1050,7 +1050,7 @@ fn power_of_two_floor(value: f64) -> f64 {
 /// `sqrt(Σ weight · Σ value²)` over the values `(sector, position)` for
 /// which `summed` holds, finite whenever the result is representable.
 ///
-/// The in-range pass is the historical unscaled sum, in stored order within a
+/// The in-range pass is the plain unscaled sum, in stored order within a
 /// sector. Out of range, the scale is the power-of-two floor of the largest
 /// value summed — a maximum over every summed value, since a sector's values
 /// may come in any order — so the result is exactly

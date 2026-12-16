@@ -6,8 +6,7 @@
 //!
 //! No timing assertion here: shared CI runners are too noisy for a pass/fail
 //! latency gate (same rationale as benches/fusion_tree_key.rs in symtn-core).
-//! The gate is this bench compiling and running, plus the `size_of` canary
-//! `offset_error_result_stays_small` in host_scalar_kernels.rs.
+//! The gate is this bench compiling and running.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use symtn_operations::tensoradd_raw_strided_kernel;

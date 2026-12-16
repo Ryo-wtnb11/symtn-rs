@@ -533,8 +533,8 @@ pub fn take_generic_block_step_counts() -> GenericBlockStepCounts {
 
 /// Apply one move to the whole current basis (TensorKit `U = U_tmp * U` on a
 /// `FusionTreeBlock`): the move runs once per distinct basis row, in row
-/// order, before any coefficient is spread. That step-major visit order is the
-/// approved checked first-error order. Destination rows are numbered
+/// order, before any coefficient is spread, so a failing checked move reports
+/// the error of the earliest basis row. Destination rows are numbered
 /// by first appearance over `(row, move output)`, as in
 /// [`compose_block_terms`]; each source column then accumulates
 /// `step · source` over its own entries in their stored order.

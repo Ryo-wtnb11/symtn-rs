@@ -1,3 +1,6 @@
+//! TensorKit coordinates (`*.jl:line`, and a bare `:line` in the file last
+//! named) refer to `src/fusiontrees/` of TensorKit 0.17.1.
+
 use super::*;
 
 // ======================================================================

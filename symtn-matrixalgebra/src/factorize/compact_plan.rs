@@ -47,7 +47,7 @@ impl CompactFactorRoute {
 /// `docs/design.md#factorization`.
 ///
 /// Why not `Arc` the plan or its source half: nothing shares it beyond the
-/// one call that builds it, so the wrappers were two heap allocations per
+/// one call that builds it, so the wrappers would be two heap allocations per
 /// call with no owner to serve.
 #[derive(Debug)]
 pub struct CompactFactorPlan {

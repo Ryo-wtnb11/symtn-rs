@@ -11,10 +11,9 @@ use super::*;
 /// four-way interleave; in the pack writer it is a loop versioned on a unit
 /// source stride (dead here) whose general stride runs one element per
 /// taken branch. The four-wide form fixes four strided loads per iteration,
-/// but its group setup and call cost short runs about a nanosecond each
-/// (measured on Apple M4 Max), and on x86_64 it cost them up to about 1.2
-/// times the plain loop's time. Each caller proof therefore names its form
-/// per target ([`span`]: always [`UnitDstWalk::Plain`];
+/// but its group setup and call make short runs slower than the plain loop,
+/// by a margin that differs per target. Each caller proof therefore names its
+/// form per target ([`span`]: always [`UnitDstWalk::Plain`];
 /// [`span_injective_dst`]: [`INJECTIVE_UNIT_DST_WALK`]).
 #[derive(Clone, Copy)]
 pub(super) enum UnitDstWalk {

@@ -21,8 +21,6 @@ use crate::fusion_replay::StorageGemm;
 use crate::OperationError;
 
 /// Flat device buffer of payload `D` usable as replay storage.
-///
-/// The default `D = f64` keeps the historical `CudaStorage` spelling valid.
 pub struct CudaStorage<D: CudaScalar = f64>(pub CudaDenseStorage, PhantomData<D>);
 
 impl<D: CudaScalar> std::fmt::Debug for CudaStorage<D> {

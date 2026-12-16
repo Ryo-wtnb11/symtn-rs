@@ -2,9 +2,9 @@
 //! counts, read through [`record`], and the one reset-hook slot.
 //!
 //! Process-global statistics (`StructureCache` hits and misses, the reset
-//! epoch) are not probes and stay with their owners. The composer step
-//! counts are the one measurement a sibling crate reads, so they stay
-//! available under the `testing` feature.
+//! epoch) are not probes and stay with their owners. The Generic block
+//! composer's step counts are exported under the `testing` feature through
+//! `take_generic_block_step_counts`.
 
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use steps::*;

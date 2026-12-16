@@ -583,9 +583,9 @@ where
             .with_gauge(FactorGauge::PositiveDiagonal))
         })
         .collect::<Result<Vec<_>, OperationError>>()?;
-    // One executor scope around the batch, as compact LQ has always run:
-    // the scope's own admission and its refusal take precedence over the
-    // batch's outcome.
+    // One executor scope around the batch, as compact LQ runs: the scope's
+    // own admission and its refusal take precedence over the batch's
+    // outcome.
     in_linalg_scope(engine, dense, |dense, engine| {
         factorize_into_solver_first(engine, dense, op, &inputs, &mut dests, |_, _| Ok(()))
     })

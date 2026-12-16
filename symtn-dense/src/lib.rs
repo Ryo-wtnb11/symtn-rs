@@ -1,15 +1,16 @@
 // Denied, not forbidden, for two exemptions: symtn's own CUDA resources (the
 // kernel modules and launches of `cuda_adapter::nvrtc_module` and its kernels,
-// and the cuBLAS handle of `cuda_adapter::gemm`) and, in tests, the counting
-// allocator in `tests::counting_alloc`.
+// the driver calls of `cuda_adapter::raw_session`, and the cuBLAS handle,
+// submissions and device zero fill of `cuda_adapter::gemm`) and, in tests,
+// the counting allocator in `tests::counting_alloc`.
 #![deny(unsafe_code)]
 
 //! Dense block execution boundary for symtn.
 //!
 //! Symmetric tensor algorithms lower to this crate through symtn-owned storage
 //! views and executors. The storage placement determines the execution path:
-//! host views use host kernels, and future device views should use device
-//! kernels without exposing concrete runtimes to TensorMap-level code.
+//! host views use host kernels, and device views use the CUDA kernels of
+//! `cuda_adapter` without exposing concrete runtimes to TensorMap-level code.
 
 mod dot;
 mod dtype;

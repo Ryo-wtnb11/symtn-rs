@@ -192,10 +192,11 @@ pub(crate) enum TransformerMode {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum TreeTransformScope {
     TreePair,
-    /// A trace's lowered terms (cache 4 only; cache 3 never keys it). The
-    /// open codomain rank is keyed because the `(p…, q…)` operation alone
-    /// does not fix where the lowering splits: `[a, b] ← [c, d]` permutes a
-    /// 0-, 1- and 2-pair trace alike.
+    /// A trace's lowered terms (composed-coefficient cache only; the
+    /// completed-transformer cache never keys it). The open codomain rank is
+    /// keyed because the `(p…, q…)` operation alone does not fix where the
+    /// lowering splits: `[a, b] ← [c, d]` permutes a 0-, 1- and 2-pair trace
+    /// alike.
     TraceTerms {
         open_codomain_rank: usize,
     },
@@ -969,9 +970,10 @@ where
 }
 
 /// What a context's multiplicity-free resolution needs besides the global
-/// owners (caches 3 and 4): the Unique compile's tree-pair scratch, reused
-/// across cache-3 misses. The compile's parallelism is the caller engine's
-/// token, passed per resolution.
+/// owners (the completed-transformer and composed-coefficient caches): the
+/// Unique compile's tree-pair scratch, reused across completed-transformer
+/// misses. The compile's parallelism is the caller engine's token, passed per
+/// resolution.
 ///
 /// Why a plain field rather than a `RefCell` behind `&self`: the context
 /// already plans through `&mut`, and a cell would make the planning `!Sync`.

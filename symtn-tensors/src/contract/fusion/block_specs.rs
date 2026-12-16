@@ -195,8 +195,8 @@ where
                 return Err(OperationError::StructureMismatch { tensor: "dst" });
             }
             // The sorted, exact-key block lookup below already reports a
-            // missing dst key. A prior `fusion_tree_keys_from_external_sectors`
-            // + `contains` membership test is redundant — dst's structure
+            // missing dst key. A `fusion_tree_keys_from_external_sectors`
+            // + `contains` membership test would be redundant — dst's structure
             // blocks are exactly the homspace's valid fusion trees, so
             // `find_block_index_by_fusion_tree_pair` is `Some` iff the key is a
             // valid output tree — and it costs an uncached fusion-tree

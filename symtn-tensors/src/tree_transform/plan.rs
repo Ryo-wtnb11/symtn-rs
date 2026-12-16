@@ -653,8 +653,8 @@ where
         .map(ComposedPlan::into_owned)
 }
 
-/// As `build_tree_pair_transform_group_plan_validated_with_threads`, reusing
-/// cached source groups. Unique fusion never reuses one: it is `NoCache`, as
+/// Builds the validated tree-pair transform group plan, reusing cached
+/// source groups. Unique fusion never reuses one: it is `NoCache`, as
 /// TensorKit's `fsbraid`/`fstranspose` (and QSpace's abelian skip), since its
 /// per-block rebuild allocates nothing ([`compile_unique_tree_pair_structure`]).
 fn build_tree_pair_transform_group_plan_validated_reusing<R>(
@@ -681,13 +681,14 @@ where
     }
 }
 
-/// The Unique tree-pair transformer of a cache-3 miss, uncached as TensorKit's
-/// `NoCache` `fsbraid`/`fstranspose` (`braiding_manipulations.jl:338-339`,
-/// `duality_manipulations.jl:566-569`) under its `AbelianTreeTransformer`
-/// (`treetransformers.jl:10-12`): each source block moves on one reused
-/// scratch, its destination is found by view, and the spec stores block
-/// indices, so the compile allocates nothing per block at any rank.
-/// `scratch` is the execution context's, reused across compiles.
+/// The Unique tree-pair transformer of a completed-transformer miss, uncached
+/// as TensorKit's `NoCache` `fsbraid`/`fstranspose`
+/// (`braiding_manipulations.jl:338-339`, `duality_manipulations.jl:566-569`)
+/// under its `AbelianTreeTransformer` (`treetransformers.jl:10-12`): each
+/// source block moves on one reused scratch, its destination is found by view,
+/// and the spec stores block indices, so the compile allocates nothing per
+/// block at any rank. `scratch` is the execution context's, reused across
+/// compiles.
 ///
 /// Specs follow the source groups, as the cached builder emitted them.
 pub(crate) fn compile_unique_tree_pair_structure<R>(
@@ -2134,8 +2135,8 @@ where
 /// Compile a checked Generic permute, braid, or planar transpose plan.
 ///
 /// The complete source structure is admitted before the first rigidity or F/R
-/// lookup. A failure returns no plan. This standalone entry is uncached: it
-/// neither reads nor publishes the composed-coefficient cache.
+/// lookup. A failure returns no plan. This standalone test builder is
+/// uncached: it neither reads nor publishes the composed-coefficient cache.
 ///
 /// Each source group is composed as one whole block, step by step (TensorKit
 /// `GenericTreeTransformer`, `treetransformers.jl:53-114` at `cfaa073e`). The
@@ -2170,8 +2171,8 @@ where
 
 /// The cached checked producer: the source groups the composed-coefficient
 /// cache misses are built, in index order, and staged on `reuse`. Why not
-/// the standalone entry above: erased entries need `'static + Send + Sync`
-/// coefficients, which that public API does not require.
+/// the standalone builder above: erased entries need `'static + Send + Sync`
+/// coefficients, which that builder does not require.
 pub(crate) fn build_checked_generic_tree_pair_transform_group_plan_validated<P>(
     operation: TreeTransformOperation,
     source_proof: &CheckedGenericTreePairPreflight<'_, '_, P>,

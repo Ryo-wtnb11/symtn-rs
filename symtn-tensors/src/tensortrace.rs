@@ -225,9 +225,9 @@ impl<C> TensorTraceFusionStructure<C> {
         })
     }
 
-    /// The compile `tensortrace_fusion_dyn_owned_checked` runs, returned
-    /// instead of executed, so a device executor replays exactly the Host's
-    /// terms, coefficients and strides.
+    /// The checked multiplicity-free trace compile, returned instead of
+    /// executed, so a device executor replays exactly the Host's terms,
+    /// coefficients and strides.
     pub(crate) fn compile_fusion_dyn_checked<R>(
         dst: &BoundDynamicFusionMapSpace<R>,
         src: &BoundDynamicFusionMapSpace<R>,
@@ -354,8 +354,8 @@ impl<C> TensorTraceFusionStructure<C> {
             &TensorTraceAxisPlan,
         ) -> Result<TraceAdmission, OperationError>,
     {
-        // Captured before any cache-4 lookup: a reset during the compile
-        // leaves its built groups unpublished.
+        // Captured before any composed-coefficient cache lookup: a reset
+        // during the compile leaves its built groups unpublished.
         let epoch = symtn_core::core_reset_epoch();
         crate::admission::admit_braiding(crate::BraidingOp::Trace, rule.braiding_style())?;
         let axis_plan =
@@ -1103,12 +1103,12 @@ where
     trace_preflight::<CheckedGenericAdmissionMode, R>(src, axes, dst_nout)
 }
 
-/// The checked Generic trace terms and descriptor
-/// `tensortrace_fusion_dyn_owned_generic_checked` executes: the structural
-/// half of a checked Generic trace, before any payload is read.
+/// The checked Generic trace terms and descriptor: the structural half of a
+/// checked Generic trace, before any payload is read.
 ///
-/// Its permutation groups built on a cache-4 miss are staged into `pending`;
-/// the caller flushes them once its whole call succeeded.
+/// Its permutation groups built on a composed-coefficient cache miss are
+/// staged into `pending`; the caller flushes them once its whole call
+/// succeeded.
 pub(crate) fn compile_fusion_dyn_generic_checked<R>(
     dst_space: &BoundDynamicFusionMapSpace<R>,
     src_space: &BoundDynamicFusionMapSpace<R>,
@@ -1223,9 +1223,9 @@ where
     Ok(structure)
 }
 
-/// The destination steps of the one owned trace (`tensortrace_owned_in`):
-/// multiplicity-free derives and publishes its destination when it
-/// stages; checked Generic prepares it and commits after execution.
+/// The destination steps of a staged trace: multiplicity-free derives and
+/// publishes its destination when it stages; checked Generic prepares it and
+/// commits after execution.
 ///
 /// Why a sibling of [`crate::PivotalCoefficientAlgebra`] and not more
 /// methods on it: the checked stage and pending coefficients are
@@ -1635,7 +1635,7 @@ where
 }
 
 /// Stages a checked Generic trace destination, prepared and unpublished;
-/// [`tensortrace_checked_generic_in`] commits it after execution.
+/// [`tensortrace_checked_generic_with`] commits it after execution.
 #[doc(hidden)]
 pub fn tensortrace_stage_checked_generic<'a, R>(
     src: &'a BoundDynamicFusionMapSpace<R>,
@@ -1803,10 +1803,7 @@ where
     )
 }
 
-/// Checked Generic trace lowering through the existing strided executor.
-///
-/// This is a lower-layer seam only; typed dispatch can adopt it once the
-/// Generic output-space admission is part of the facade contract.
+/// Checked Generic trace lowering through the strided executor (test entry).
 #[doc(hidden)]
 #[cfg(test)]
 pub(crate) fn tensortrace_fusion_dyn_owned_generic_checked<R, D>(
@@ -2093,9 +2090,9 @@ where
     )
 }
 
-/// Checked lowered dynamic trace. Built-in lowered rules should use this
-/// entry point when typed machine-boundary errors are required; the unchecked
-/// wrapper above is available to custom fusion rules.
+/// Checked lowered dynamic trace (test entry): typed machine-boundary errors
+/// for built-in lowered rules, where [`tensortrace_fusion_dyn_into`] keeps the
+/// unchecked bound for custom fusion rules.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 pub(crate) fn tensortrace_fusion_dyn_into_checked<R, D>(
@@ -2397,8 +2394,6 @@ where
         + Send
         + Sync,
 {
-    // Why: a public executor must not replay terms compiled for other spaces;
-    // the pointer-equality fast path keeps compiled-in-place callers free.
     replay_fusion_trace_host(
         exec,
         structure,
@@ -2502,9 +2497,9 @@ where
     trace_preflight::<MultiplicityFreeAdmissionMode, R>(src, axes, dst_nout)
 }
 
-/// Checked lowered trace entry point. The unchecked dynamic API intentionally
-/// keeps its `MultiplicityFreeRigidSymbols` bound for custom rules; lowered
-/// built-in callers use this wrapper to validate metadata before compilation.
+/// Checked lowered trace (test entry): validates metadata before compilation,
+/// where the unchecked dynamic API keeps its `MultiplicityFreeRigidSymbols`
+/// bound for custom rules.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
 pub(crate) fn tensortrace_fusion_dyn_into_checked_raw<R, D>(

@@ -791,8 +791,8 @@ where
     B: TreeTransformBackend<D, C>,
 {
     /// Dynamic-rank tree transform (permute / braid / transpose): operates
-    /// on raw slices plus their block structures, through this context's
-    /// structure-compile cache. `dst_data` must be
+    /// on raw slices plus their block structures, through the process-global
+    /// completed-transformer cache. `dst_data` must be
     /// zero-filled (or carry the `beta`-scaled accumuland) and sized for
     /// `dst_structure.required_len()`.
     #[allow(clippy::too_many_arguments)]

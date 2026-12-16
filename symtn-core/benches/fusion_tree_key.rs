@@ -3,7 +3,7 @@
 //! the categorical label one required by `ZNFusionRule`. No timing assertion
 //! is used because shared CI runners are too noisy for a pass/fail latency
 //! gate. The gate is this bench compiling and running plus the `size_of`
-//! canary in `src/tests.rs`.
+//! bound in `src/tests/fusion_tree/tree_key.rs`.
 
 use std::hash::{Hash, Hasher};
 

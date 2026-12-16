@@ -1,3 +1,6 @@
+//! TensorKit coordinates (`*.jl:line`, and a bare `:line` in the file last
+//! named) refer to `src/fusiontrees/` of TensorKit 0.17.1.
+
 use super::*;
 
 pub(crate) fn multiplicity_free_repartition_terms<R>(
@@ -368,7 +371,7 @@ where
 /// the "copy of bendright through (f₂,f₁) => conj(coeff)" note at :146-147):
 /// swap codomain/domain, run `bendright`, swap back, and conjugate every
 /// coefficient. Structurally identical to the mult-free
-/// [`multiplicity_free_bendleft_tree_pair`] :2439-2460.
+/// [`multiplicity_free_bendleft_tree_pair`].
 #[cfg(test)]
 pub(crate) fn generic_bendleft_tree_pair<R>(
     rule: &R,
@@ -415,7 +418,7 @@ where
 /// generated function unrolls `|N|` `bendleft`/`bendright` steps and composes
 /// their coefficient matrices (`U = Utmp * U`), which is exactly this
 /// accumulate-and-compose loop. Structural twin of
-/// [`multiplicity_free_repartition_tree_pair`] :794-827.
+/// [`multiplicity_free_repartition_tree_pair`].
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
 #[cfg(test)]

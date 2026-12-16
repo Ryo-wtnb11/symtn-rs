@@ -1,6 +1,6 @@
 #![cfg_attr(not(test), forbid(unsafe_code))]
-// Tests only: the counting allocator in `tests::allocation_bytes` is the one
-// exemption; `forbid` could not be relaxed for it.
+// Tests only: the counting allocator installed in `tests::null_space` is the
+// one exemption; `forbid` could not be relaxed for it.
 #![cfg_attr(test, deny(unsafe_code))]
 
 //! MatrixAlgebraKit-style factorizations for symtn fusion tensors.
@@ -68,9 +68,9 @@ pub mod seam {
     pub use crate::truncation::rescaled_power_norm;
 }
 
-// The unit tests drive the typed const-generic wrappers, which have no
-// consumer outside them (nor does `scale_axis_by_spectrum` outside this
-// crate), and reach the seam through `use crate::*`.
+// The unit tests drive the typed wrappers, which have no consumer outside
+// them (nor does `scale_axis_by_spectrum` outside this crate), and reach the
+// seam through `use crate::*`.
 #[cfg(test)]
 use factorize::eig_full_dyn;
 #[cfg(test)]

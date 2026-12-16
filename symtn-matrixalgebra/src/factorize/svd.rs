@@ -137,9 +137,10 @@ where
     scale_axis_by_spectrum_mapped(space, data, axis, spectrum, D::from_real)
 }
 
-/// Value-generic sibling of `scale_axis_by_spectrum`. Why not convert the
-/// spectrum before this call: a complex spectrum cannot pass through the
-/// real-only `SectorSpectrum` alias without losing its imaginary component.
+/// Scales one axis of `data` by a per-sector spectrum whose values are mapped
+/// to the payload type. Why not convert the spectrum before this call: a
+/// complex spectrum cannot pass through the real-only `SectorSpectrum` alias
+/// without losing its imaginary component.
 pub fn scale_axis_by_spectrum_mapped<D, V>(
     space: &DynamicFusionMapSpace,
     data: &mut [D],
@@ -478,10 +479,9 @@ where
 }
 
 /// The compact-SVD factors without materializing the diagonal `S`:
-/// `(U, Vh, spectrum)`. The shared core of every SVD entry point.
-/// `svd_compact_dyn` wraps this and adds the dense `S` as a tensor for callers
-/// that want it; polar and the matrix-function paths scale by the spectrum
-/// directly (TensorKit `DiagonalTensorMap` `rmul!`) and never build `S`.
+/// `(U, Vh, spectrum)`. The shared core of every SVD entry point; polar and
+/// the matrix-function paths scale by the spectrum directly (TensorKit
+/// `DiagonalTensorMap` `rmul!`) and never build `S`.
 pub type SvdFactorsDyn<R, D> = (
     BoundDynFactor<R, D>,
     BoundDynFactor<R, D>,

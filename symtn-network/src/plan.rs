@@ -75,20 +75,7 @@ fn parse_escaped_label(text: &str) -> Option<(String, &str)> {
 /// - cotengra path provider:
 ///   <https://github.com/jcmgray/cotengra>
 ///
-/// ```text
-/// use symtn_network::*;
-///
-/// let ir = NetworkIR::from_labels(vec![vec!["a".into(), "b".into()], vec!["b".into(), "c".into()], vec!["c".into(), "d".into()]], vec!["a".into(), "d".into()])?;
-/// let infos = vec![
-///     DenseTensorInfo::new(vec![2, 3]),
-///     DenseTensorInfo::new(vec![3, 4]),
-///     DenseTensorInfo::new(vec![4, 5]),
-/// ];
-/// let cost = DenseCostModel::from_network(&ir, &infos)?;
-/// let path = vec![ActivePair::new(0, 1), ActivePair::new(0, 1)];
-/// let plan = ContractionPlan::from_active_pair_path(&ir, &path, &cost)?;
-/// assert_eq!(plan.active_pair_path()?, path);
-/// ```
+/// [`ContractionPlan::from_active_pair_path`] shows a path in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ActivePair {
     lhs_position: usize,
@@ -97,8 +84,11 @@ pub struct ActivePair {
 
 /// Orient an external planner's unordered active pairs by written expression
 /// order while preserving its contraction tree. External einsum planners use
-/// pair positions only to select a tree edge; symtn additionally assigns
-/// fermionic and orientation semantics to lhs/rhs. The public explicit path
+/// pair positions only to select a tree edge. Orientation does not change the
+/// value: each step is a typed pairwise contraction followed by the
+/// schedule's output permutation, and fermionic tensors are parity-even, so
+/// swapping operands introduces no sign. It decides only the emitted plan
+/// text, the intermediate layout and the cost. The public explicit path
 /// constructor intentionally does not call this helper.
 #[cfg(feature = "omeco")]
 pub(crate) fn orient_unordered_active_pairs(
@@ -147,7 +137,7 @@ impl ActivePair {
 /// contraction steps. It is independent of tensor values, but it assumes the same
 /// expression structure and compatible dimensions when executed.
 ///
-/// ```text
+/// ```
 /// use symtn_network::*;
 ///
 /// let ir = NetworkIR::from_labels(vec![vec!["a".into(), "b".into()], vec!["b".into(), "c".into()]], vec!["a".into(), "c".into()])?;
@@ -161,6 +151,7 @@ impl ActivePair {
 /// let text = plan.to_text();
 /// let restored = ContractionPlan::from_text(&text)?;
 /// assert_eq!(plan.active_pair_path()?, restored.active_pair_path()?);
+/// # Ok::<(), symtn_network::ContractError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractionPlan {
@@ -170,7 +161,7 @@ pub struct ContractionPlan {
 }
 
 impl ContractionPlan {
-    /// Construct a plan for an already parsed network and its contraction steps.
+    /// Construct a plan for a network IR and its contraction steps.
     ///
     /// In addition to the topology checks in `validate`, this
     /// path knows each input tensor's leg labels (from `ir`) and therefore
@@ -195,8 +186,8 @@ impl ContractionPlan {
     ///
     /// This is how an order searched outside symtn enters: run cotengra (or
     /// any planner) in the application and pass its path here. Each pair is
-    /// taken as written, `(lhs, rhs)`; lhs/rhs order sets the fermionic and
-    /// orientation semantics of the step.
+    /// taken as written, `(lhs, rhs)`; the order sets the plan text, the
+    /// intermediate layout and the cost of the step, not its value.
     ///
     /// ```python
     /// import cotengra as ctg
@@ -426,7 +417,7 @@ impl ContractionPlan {
                 ))
             })?;
 
-            // Mirror execute_plan: a label shared by both operands is contracted
+            // Mirror `compile_schedule`: a label shared by both operands is contracted
             // away; every other (open) leg survives, in lhs-then-rhs flat order.
             // This `expected` order is what the executor itself tracks for this
             // result, so it (not the declared order) feeds later steps.

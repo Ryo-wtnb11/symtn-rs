@@ -58,8 +58,9 @@ struct ActiveTensor {
     id: TensorId,
     labels: Vec<TemporaryLabel>,
     /// Earliest written operand represented by this subtree. Pair selection
-    /// uses active-list positions, but contraction orientation must preserve
-    /// the expression's left-to-right factor order after results are appended.
+    /// uses active-list positions; orienting each step by it keeps the plan
+    /// text and intermediate layouts in the expression's left-to-right factor
+    /// order after results are appended. The value does not depend on it.
     first_input: usize,
 }
 
@@ -127,9 +128,9 @@ fn greedy_order(ir: &NetworkIR, cost_model: &DenseCostModel) -> Result<Vec<Contr
 /// Optimizer interface for dense-shape contraction plans.
 ///
 /// Implement this trait to plug in a custom order search while reusing symtn's
-/// parser, plan validation, and executors.
+/// label lowering, plan validation, and executors.
 ///
-/// ```text
+/// ```
 /// use symtn_network::*;
 ///
 /// let ir = NetworkIR::from_labels(vec![vec!["a".into(), "b".into()], vec!["b".into(), "c".into()]], vec!["a".into(), "c".into()])?;
@@ -141,6 +142,7 @@ fn greedy_order(ir: &NetworkIR, cost_model: &DenseCostModel) -> Result<Vec<Contr
 /// let steps = GreedyDenseOptimizer.optimize(&ir, &cost)?;
 /// let plan = ContractionPlan::from_steps(&ir, steps)?;
 /// assert_eq!(plan.active_pair_path()?, vec![ActivePair::new(0, 1)]);
+/// # Ok::<(), symtn_network::ContractError>(())
 /// ```
 pub trait DenseContractionOptimizer {
     fn optimize(&self, ir: &NetworkIR, cost_model: &DenseCostModel)
@@ -211,7 +213,7 @@ impl DenseContractionOptimizer for GreedyDenseOptimizer {
 /// See crate-level design references for the index-notation and path-ordering
 /// APIs that motivated this boundary.
 ///
-/// ```text
+/// ```
 /// use symtn_network::*;
 ///
 /// let ir = NetworkIR::from_labels(vec![vec!["a".into(), "b".into()], vec!["b".into(), "c".into()], vec!["c".into(), "d".into()]], vec!["a".into(), "d".into()])?;
@@ -228,6 +230,7 @@ impl DenseContractionOptimizer for GreedyDenseOptimizer {
 /// let steps = DenseContractionOptimizer::optimize(&optimizer, &ir, &cost)?;
 /// let plan = ContractionPlan::from_steps(&ir, steps)?;
 /// assert_eq!(plan.active_pair_path()?.len(), 2);
+/// # Ok::<(), symtn_network::ContractError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelOrderDenseOptimizer {

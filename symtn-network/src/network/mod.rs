@@ -1,8 +1,7 @@
-//! Typed Host contraction of a labeled tensor network.
+//! Typed contraction of a labeled tensor network.
 //!
-//! This is the execution half rewritten for the current user layer: the
-//! planner ([`NetworkIR`], [`DenseCostModel`], [`ContractionPlan`]) is pure
-//! structure, and each planned pairwise step lowers to
+//! The planner ([`NetworkIR`], [`DenseCostModel`], [`ContractionPlan`]) is
+//! pure structure, and each planned pairwise step lowers to
 //! typed contraction plus orientation/final permutation calls.
 //! [`Network::contract`] runs the same typed schedule through the Runtime's
 //! plan cache.
@@ -54,22 +53,18 @@ mod schedule;
 #[cfg(test)]
 mod typed_replay_tests;
 
-// Every split-out file is a sibling submodule of `network`, not a
-// standalone crate: re-export each child's items here (at their own,
-// unwidened visibility) so `use super::*;` in any sibling, including the
-// two test modules, resolves them exactly as when they were all one file.
-// The crate's actual public surface is unchanged: only the names in the
-// explicit `pub use` block below were reachable outside this crate before
-// the split (via `symtn_network::network::{...}` in lib.rs), and they keep
-// that exact path.
+// Every child file is a sibling submodule of `network`: re-export each
+// child's items here (at their own, unwidened visibility) so `use super::*;`
+// in any sibling, including the two test modules, resolves them. Only the
+// names in the explicit `pub use` block below are reachable outside this
+// crate (via `symtn_network::network::{...}` in lib.rs).
 use execute::*;
 use preflight::*;
 use schedule::*;
 
-// `NetworkModeDispatch` was directly in this module before the split and
-// `crate::plancache` names it at `crate::network::NetworkModeDispatch`;
-// plancache is not a descendant of `network`, so it needs a crate-visible
-// (not just intra-`network`) path back to it.
+// `crate::plancache` names `crate::network::NetworkModeDispatch`; plancache
+// is not a descendant of `network`, so it needs a crate-visible (not just
+// intra-`network`) path to it.
 pub(crate) use dispatch::NetworkModeDispatch;
 
 pub use eager::NetworkOperand;
