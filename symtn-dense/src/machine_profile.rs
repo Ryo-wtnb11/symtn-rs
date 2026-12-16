@@ -19,11 +19,10 @@
 //! skipped.
 //!
 //! Internal and unstable despite being public, except
-//! [`machine_profile_status`] and [`MachineProfileStatus`]: the calibration
-//! command in `symtn` writes entries through it.
+//! [`machine_profile_status`] and [`MachineProfileStatus`]. symtn reads the
+//! file and never writes it.
 
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -163,13 +162,6 @@ impl Entry {
         }
         Ok(())
     }
-
-    fn same_key(&self, key: &[(&str, String)]) -> bool {
-        self.key.len() == key.len()
-            && key
-                .iter()
-                .all(|(name, value)| field(&self.key, name) == Some(value.as_str()))
-    }
 }
 
 fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -181,7 +173,7 @@ fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
 
 #[derive(Clone, Debug)]
 struct Parsed {
-    /// The line of its `[entry]` header; 0 for an inserted entry.
+    /// The line of its `[entry]` header.
     line: usize,
     entry: Entry,
     malformed: Option<String>,
@@ -271,60 +263,6 @@ impl MachineProfile {
             .iter()
             .filter(|parsed| parsed.malformed.is_none())
             .map(|parsed| &parsed.entry)
-    }
-
-    /// Adds `entry` as the newest, replacing an entry of the same table and
-    /// key and dropping malformed entries and the oldest past
-    /// [`MAX_ENTRIES`].
-    pub fn insert(&mut self, entry: Entry) {
-        let key: Vec<(&str, String)> = entry
-            .key
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.clone()))
-            .collect();
-        self.entries.retain(|parsed| {
-            parsed.malformed.is_none()
-                && !(parsed.entry.table == entry.table && parsed.entry.same_key(&key))
-        });
-        self.entries.push(Parsed {
-            line: 0,
-            entry,
-            malformed: None,
-        });
-        let excess = self.entries.len().saturating_sub(MAX_ENTRIES);
-        self.entries.drain(..excess);
-    }
-
-    /// The file text of the well-formed entries.
-    pub fn render(&self) -> String {
-        let mut text = String::from("# symtn machine profile, written by symtn-calibrate\n");
-        for entry in self.entries() {
-            let _ = write!(
-                text,
-                "\n[entry]\ntable = {}\nmodel = {}\n",
-                entry.table, entry.model
-            );
-            for (name, value) in &entry.key {
-                let _ = writeln!(text, "key {name} = {value}");
-            }
-            for (name, value) in &entry.values {
-                let _ = writeln!(text, "value {name} = {value}");
-            }
-        }
-        text
-    }
-
-    /// Writes [`Self::render`] to `path` through a temporary file and a
-    /// rename, so a concurrent reader sees the old file or the new one.
-    pub fn write(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(directory) = path.parent() {
-            std::fs::create_dir_all(directory)?;
-        }
-        let temporary = path.with_extension(format!("tmp{}", std::process::id()));
-        std::fs::write(&temporary, self.render())?;
-        std::fs::rename(&temporary, path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&temporary);
-        })
     }
 
     /// The newest well-formed entry of `table` at `model` whose key is
@@ -478,14 +416,6 @@ fn numbers(text: &str) -> Result<Vec<f64>, String> {
         .collect()
 }
 
-fn join(numbers: impl IntoIterator<Item = f64>) -> String {
-    numbers
-        .into_iter()
-        .map(|x| x.to_string())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 pub use tables::*;
 
 mod tables {
@@ -590,26 +520,6 @@ mod tables {
             && cpu.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Auto
     }
 
-    /// The value of one payload's small-factor constants: the 13 fields in
-    /// declaration order.
-    pub fn small_factor_value(costs: &CudaSmallFactorCosts) -> String {
-        join([
-            costs.launch_ns,
-            costs.job_ns,
-            costs.step_ns,
-            costs.task_ns,
-            costs.chunk_ns,
-            costs.ctas_per_sm as f64,
-            costs.block_ns,
-            costs.column_ns,
-            costs.flop_ns,
-            costs.sweeps,
-            costs.sweeps_per_doubling,
-            costs.tail_ns,
-            costs.rect_column_ns,
-        ])
-    }
-
     fn decode_small_factor(text: &str) -> Result<CudaSmallFactorCosts, String> {
         let values: [f64; 13] = numbers(text)?
             .try_into()
@@ -691,23 +601,6 @@ mod tables {
     }
 
     impl MovementEntry {
-        /// The entry's value fields.
-        pub fn values(&self) -> Vec<(String, String)> {
-            let fields = [
-                ("a", join(self.a)),
-                ("run", join(self.run.into_iter().flatten())),
-                ("element", join(self.element.into_iter().flatten())),
-                ("bandwidth", join(self.bandwidth.iter().copied())),
-                ("bandwidth_bytes", self.bandwidth_bytes.to_string()),
-                ("item_dispatch", join(self.item_dispatch.iter().copied())),
-                ("plan_dispatch", join(self.plan_dispatch.iter().copied())),
-            ];
-            fields
-                .into_iter()
-                .map(|(name, value)| (name.to_string(), value))
-                .collect()
-        }
-
         /// The physical row checks of the online fit (`a >= 0`, `r >= 0`,
         /// `e > 0`, all finite), rows of `budget + 1` widths, prices that
         /// are not negative (NaN: unmeasured) and positive bandwidths.
@@ -781,4 +674,4 @@ mod tables {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

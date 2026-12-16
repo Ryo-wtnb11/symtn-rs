@@ -77,10 +77,6 @@ pub mod lanes;
 pub mod machine_profile;
 #[cfg(test)]
 mod probe;
-// The fit and gate of a device's small-factor split constants from measured
-// rows, which the calibration command runs.
-#[doc(hidden)]
-pub mod small_factor_fit;
 mod tenferro_adapter;
 #[cfg(test)]
 mod tests;
@@ -160,9 +156,9 @@ pub use cuda_adapter::{
     cuda_copy_region_into, cuda_eigh_region, cuda_gemm_region_batched_into, cuda_gemm_region_into,
     cuda_gemm_region_with_ops_into, cuda_hermitian_regions, cuda_matmul_region_into,
     cuda_qr_region, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
-    cuda_region_zero, cuda_svd_region, cuda_transfer_stats, merge_cuda_transfer_stats,
-    reset_cuda_transfer_stats, CudaDenseContext, CudaDenseStorage, CudaRealScalar, CudaRegionBeta,
-    CudaRegionCoefficient, CudaScalar, CudaScalarOperands, CudaTransferStats,
+    cuda_svd_region, cuda_transfer_stats, merge_cuda_transfer_stats, reset_cuda_transfer_stats,
+    CudaDenseContext, CudaDenseStorage, CudaRealScalar, CudaRegionBeta, CudaRegionCoefficient,
+    CudaScalar, CudaScalarOperands, CudaTransferStats,
 };
 #[cfg(feature = "cuda")]
 pub use cuda_region::CudaRegion;

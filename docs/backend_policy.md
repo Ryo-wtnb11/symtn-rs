@@ -1017,8 +1017,8 @@ matches, else from the built-in A100 table.
 The machine profile is one text file of per-machine constants:
 `$SYMTN_MACHINE_PROFILE` (the value `off` disables it), else
 `$XDG_CONFIG_HOME/symtn/machine-profile`, else
-`~/.config/symtn/machine-profile`. It is parsed once per process and holds
-at most 64 entries, each a table's constants for one identity and model
+`~/.config/symtn/machine-profile`. symtn reads it and never writes it. It
+is parsed once per process and holds at most 64 entries, each a table's constants for one identity and model
 version: a GPU's name, compute capability, SM count, shared memory per SM
 and driver version (tenferro exposes no cuSOLVER version), or a host's
 kernel class, CPU brand (Linux with a cpuinfo `model name`, so not most ARM

@@ -54,7 +54,7 @@ pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
     cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_member_elements,
     cuda_gather_members, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
-    cuda_region_zero, CudaRegionBeta, CudaRegionCoefficient,
+    CudaRegionBeta, CudaRegionCoefficient,
 };
 pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{
@@ -355,7 +355,8 @@ fn record(update: impl FnOnce(&mut CudaTransferStats)) {
 /// - `solver_calls`: cuSOLVER region calls (SVD, QR, EIGH); a block the
 ///   small-factor kernel solves is not one.
 /// - `copy_calls`: copies and gathers that move data unchanged, including the
-///   copy route of [`cuda_region_axpby`], every [`cuda_region_zero`] and the
+///   copy route of [`cuda_region_axpby`], the zero-`beta` fill of
+///   [`cuda_region_scale`] and the
 ///   zero fill of a single region GEMM at `alpha = 0`, `beta = 0`.
 /// - `elementwise_calls`: in-place elementwise submissions, the multiply route
 ///   of [`cuda_region_axpby`] and the `beta` scale of a single region GEMM at

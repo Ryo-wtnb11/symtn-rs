@@ -77,7 +77,7 @@ mod tree;
 pub use cost::{DenseCostModel, DenseTensorInfo};
 pub use error::{ContractError, Result};
 pub use ir::{HyperEdge, NetworkIR, TensorNode};
-pub use labels::{LabelOccurrence, TemporaryLabel, TensorAxis, TensorId};
+pub use labels::{TemporaryLabel, TensorAxis, TensorId};
 pub use network::{
     Network, NetworkExecutionWorkspace, NetworkOperand, PlannedNetwork, SymmetricSliceStats,
 };
@@ -90,8 +90,7 @@ pub mod omeco {
 #[cfg(feature = "omeco")]
 pub use omeco_optimizer::OmecoOptimizer;
 pub use optimizer::{
-    ContractionStep, DenseContractionOptimizer, DensePlanCostReport, GreedyDenseOptimizer,
-    LabelOrderDenseOptimizer,
+    ContractionStep, DenseContractionOptimizer, GreedyDenseOptimizer, LabelOrderDenseOptimizer,
 };
 pub use plan::{ActivePair, ContractionPlan};
 pub use plancache::{

@@ -69,13 +69,9 @@ pub symtn_network::ContractionTree::Pair::result: symtn_network::TensorId
 pub symtn_network::ContractionTree::Pair::result_labels: alloc::vec::Vec<symtn_network::TemporaryLabel>
 pub symtn_network::ContractionTree::Pair::rhs: alloc::boxed::Box<symtn_network::ContractionTree>
 impl symtn_network::ContractionTree
-pub fn symtn_network::ContractionTree::children(&self) -> core::option::Option<(&symtn_network::ContractionTree, &symtn_network::ContractionTree)>
 pub fn symtn_network::ContractionTree::cost(&self) -> usize
 pub fn symtn_network::ContractionTree::from_steps(usize, &[symtn_network::ContractionStep]) -> symtn_network::Result<Self>
-pub fn symtn_network::ContractionTree::is_leaf(&self) -> bool
 pub fn symtn_network::ContractionTree::leaf(symtn_network::TensorId) -> Self
-pub fn symtn_network::ContractionTree::leaf_count(&self) -> usize
-pub fn symtn_network::ContractionTree::leaves(&self) -> alloc::vec::Vec<symtn_network::TensorId>
 pub fn symtn_network::ContractionTree::result(&self) -> symtn_network::TensorId
 pub fn symtn_network::ContractionTree::result_labels(&self) -> &[symtn_network::TemporaryLabel]
 pub fn symtn_network::ContractionTree::total_cost(&self) -> usize
@@ -179,7 +175,6 @@ impl core::marker::StructuralPartialEq for symtn_network::ActivePair
 pub struct symtn_network::ContractionPlan
 impl symtn_network::ContractionPlan
 pub fn symtn_network::ContractionPlan::active_pair_path(&self) -> symtn_network::Result<alloc::vec::Vec<symtn_network::ActivePair>>
-pub fn symtn_network::ContractionPlan::dense_cost_report(&self, &symtn_network::NetworkIR, &symtn_network::DenseCostModel) -> symtn_network::Result<symtn_network::DensePlanCostReport>
 pub fn symtn_network::ContractionPlan::from_active_pair_path(&symtn_network::NetworkIR, &[symtn_network::ActivePair], &symtn_network::DenseCostModel) -> symtn_network::Result<Self>
 pub fn symtn_network::ContractionPlan::from_steps(&symtn_network::NetworkIR, alloc::vec::Vec<symtn_network::ContractionStep>) -> symtn_network::Result<Self>
 pub fn symtn_network::ContractionPlan::from_text(&str) -> symtn_network::Result<Self>
@@ -243,11 +238,9 @@ impl core::marker::StructuralPartialEq for symtn_network::DegeneracyRange
 pub struct symtn_network::DenseCostModel
 impl symtn_network::DenseCostModel
 pub fn symtn_network::DenseCostModel::dim(&self, &symtn_network::TemporaryLabel) -> core::option::Option<usize>
-pub fn symtn_network::DenseCostModel::edge_dim(&self, &symtn_network::HyperEdge) -> usize
 pub fn symtn_network::DenseCostModel::from_network(&symtn_network::NetworkIR, &[symtn_network::DenseTensorInfo]) -> symtn_network::Result<Self>
 pub fn symtn_network::DenseCostModel::pair_cost(&self, &[symtn_network::TemporaryLabel], &[symtn_network::TemporaryLabel]) -> usize
 pub fn symtn_network::DenseCostModel::tensor_size(&self, &[symtn_network::TemporaryLabel]) -> usize
-pub fn symtn_network::DenseCostModel::with_unit_dims(&self, &[symtn_network::TemporaryLabel]) -> symtn_network::DenseCostModel
 impl core::clone::Clone for symtn_network::DenseCostModel
 pub fn symtn_network::DenseCostModel::clone(&self) -> symtn_network::DenseCostModel
 impl core::cmp::Eq for symtn_network::DenseCostModel
@@ -257,21 +250,6 @@ pub fn symtn_network::DenseCostModel::eq(&self, &symtn_network::DenseCostModel) 
 impl core::fmt::Debug for symtn_network::DenseCostModel
 pub fn symtn_network::DenseCostModel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_network::DenseCostModel
-pub struct symtn_network::DensePlanCostReport
-impl symtn_network::DensePlanCostReport
-pub fn symtn_network::DensePlanCostReport::greedy_cost(&self) -> usize
-pub fn symtn_network::DensePlanCostReport::is_suboptimal(&self) -> bool
-pub fn symtn_network::DensePlanCostReport::new(usize, usize) -> Self
-pub fn symtn_network::DensePlanCostReport::plan_cost(&self) -> usize
-impl core::clone::Clone for symtn_network::DensePlanCostReport
-pub fn symtn_network::DensePlanCostReport::clone(&self) -> symtn_network::DensePlanCostReport
-impl core::cmp::Eq for symtn_network::DensePlanCostReport
-pub fn symtn_network::DensePlanCostReport::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_network::DensePlanCostReport
-pub fn symtn_network::DensePlanCostReport::eq(&self, &symtn_network::DensePlanCostReport) -> bool
-impl core::fmt::Debug for symtn_network::DensePlanCostReport
-pub fn symtn_network::DensePlanCostReport::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_network::DensePlanCostReport
 pub struct symtn_network::DenseTensorInfo
 impl symtn_network::DenseTensorInfo
 pub fn symtn_network::DenseTensorInfo::new(alloc::vec::Vec<usize>) -> Self
@@ -318,22 +296,6 @@ pub fn symtn_network::HyperEdge::eq(&self, &symtn_network::HyperEdge) -> bool
 impl core::fmt::Debug for symtn_network::HyperEdge
 pub fn symtn_network::HyperEdge::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::StructuralPartialEq for symtn_network::HyperEdge
-pub struct symtn_network::LabelOccurrence
-impl symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::axis(&self) -> symtn_network::TensorAxis
-pub fn symtn_network::LabelOccurrence::label(&self) -> &symtn_network::TemporaryLabel
-pub fn symtn_network::LabelOccurrence::new(symtn_network::TemporaryLabel, symtn_network::TensorAxis) -> Self
-impl core::clone::Clone for symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::clone(&self) -> symtn_network::LabelOccurrence
-impl core::cmp::Eq for symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::eq(&self, &symtn_network::LabelOccurrence) -> bool
-impl core::fmt::Debug for symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::hash::Hash for symtn_network::LabelOccurrence
-pub fn symtn_network::LabelOccurrence::hash<__H: core::hash::Hasher>(&self, &mut __H)
-impl core::marker::StructuralPartialEq for symtn_network::LabelOccurrence
 pub struct symtn_network::LabelOrderDenseOptimizer
 impl symtn_network::LabelOrderDenseOptimizer
 pub fn symtn_network::LabelOrderDenseOptimizer::new(alloc::vec::Vec<symtn_network::TemporaryLabel>) -> Self
@@ -367,7 +329,6 @@ impl symtn_network::NetworkIR
 pub fn symtn_network::NetworkIR::edge(&self, &symtn_network::TemporaryLabel) -> core::option::Option<&symtn_network::HyperEdge>
 pub fn symtn_network::NetworkIR::edges(&self) -> &[symtn_network::HyperEdge]
 pub fn symtn_network::NetworkIR::from_labels(alloc::vec::Vec<alloc::vec::Vec<symtn_network::TemporaryLabel>>, alloc::vec::Vec<symtn_network::TemporaryLabel>) -> symtn_network::Result<Self>
-pub fn symtn_network::NetworkIR::labels_for_tensor(&self, symtn_network::TensorId) -> symtn_network::Result<&[symtn_network::TemporaryLabel]>
 pub fn symtn_network::NetworkIR::output_labels(&self) -> &[symtn_network::TemporaryLabel]
 pub fn symtn_network::NetworkIR::output_rank(&self) -> usize
 pub fn symtn_network::NetworkIR::tensor(&self, symtn_network::TensorId) -> symtn_network::Result<&symtn_network::TensorNode>
@@ -455,11 +416,9 @@ pub fn symtn_network::SlicePlan::is_empty(&self) -> bool
 pub fn symtn_network::SlicePlan::nslices(&self) -> u128
 pub fn symtn_network::SlicePlan::per_slice_flops(&self) -> f64
 pub fn symtn_network::SlicePlan::sliced_indices(&self) -> &[symtn_network::TemporaryLabel]
-pub fn symtn_network::SlicePlan::sliced_kinds(&self) -> &[symtn_network::SliceKind]
 pub fn symtn_network::SlicePlan::sliced_width(&self) -> usize
 pub fn symtn_network::SlicePlan::sliced_with_kinds(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&symtn_network::TemporaryLabel, symtn_network::SliceKind)>
 pub fn symtn_network::SlicePlan::to_text(&self) -> alloc::string::String
-pub fn symtn_network::SlicePlan::total_flops(&self) -> f64
 pub fn symtn_network::SlicePlan::unsliced_width(&self) -> usize
 impl core::clone::Clone for symtn_network::SlicePlan
 pub fn symtn_network::SlicePlan::clone(&self) -> symtn_network::SlicePlan

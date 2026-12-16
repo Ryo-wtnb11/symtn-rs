@@ -259,55 +259,6 @@ impl DenseContractionOptimizer for LabelOrderDenseOptimizer {
     }
 }
 
-/// Cost comparison between a dense plan and symtn's dense greedy baseline.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DensePlanCostReport {
-    plan_cost: usize,
-    greedy_cost: usize,
-}
-
-impl DensePlanCostReport {
-    /// Construct a report from precomputed cost totals.
-    pub fn new(plan_cost: usize, greedy_cost: usize) -> Self {
-        Self {
-            plan_cost,
-            greedy_cost,
-        }
-    }
-
-    /// Total estimated cost of the inspected plan.
-    pub fn plan_cost(&self) -> usize {
-        self.plan_cost
-    }
-
-    /// Total estimated cost of the greedy baseline.
-    pub fn greedy_cost(&self) -> usize {
-        self.greedy_cost
-    }
-
-    /// Return true when the inspected plan is more expensive than greedy.
-    pub fn is_suboptimal(&self) -> bool {
-        self.plan_cost > self.greedy_cost
-    }
-}
-
-/// Compare a supplied dense plan with the greedy baseline using saturating totals.
-pub fn dense_plan_cost_report(
-    steps: &[ContractionStep],
-    ir: &NetworkIR,
-    cost_model: &DenseCostModel,
-) -> Result<DensePlanCostReport> {
-    let plan_cost = steps
-        .iter()
-        .map(ContractionStep::cost)
-        .fold(0, usize::saturating_add);
-    let greedy_cost = greedy_order(ir, cost_model)?
-        .iter()
-        .map(ContractionStep::cost)
-        .fold(0, usize::saturating_add);
-    Ok(DensePlanCostReport::new(plan_cost, greedy_cost))
-}
-
 pub fn dense_order_from_labels(
     ir: &NetworkIR,
     cost_model: &DenseCostModel,

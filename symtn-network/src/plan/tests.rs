@@ -88,40 +88,6 @@ fn aggregate_costs_saturate_and_preserve_exact_totals() {
     assert_eq!(leaf.tree().unwrap().total_cost(), 0);
 }
 
-#[test]
-fn dense_cost_report_saturates_supplied_and_greedy_totals() {
-    let ir = test_ir(&[&["a", "b"], &["b", "c"], &["c", "d"]], &["a", "d"]);
-    let small = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-        ],
-    )
-    .unwrap();
-    let supplied = ContractionPlan::from_steps(&ir, chain_steps(usize::MAX, 1)).unwrap();
-    let report = supplied.dense_cost_report(&ir, &small).unwrap();
-    assert_eq!(report.plan_cost(), usize::MAX);
-    assert!(report.greedy_cost() < usize::MAX);
-    assert!(report.is_suboptimal());
-
-    let overflow = DenseCostModel::from_network(
-        &ir,
-        &[
-            DenseTensorInfo::new(vec![usize::MAX, 2]),
-            DenseTensorInfo::new(vec![2, 2]),
-            DenseTensorInfo::new(vec![2, usize::MAX]),
-        ],
-    )
-    .unwrap();
-    let cheap = ContractionPlan::from_steps(&ir, chain_steps(1, 2)).unwrap();
-    let report = cheap.dense_cost_report(&ir, &overflow).unwrap();
-    assert_eq!(report.plan_cost(), 3);
-    assert_eq!(report.greedy_cost(), usize::MAX);
-    assert!(!report.is_suboptimal());
-}
-
 /// A permuted *intermediate* order is harmless (executor re-derives order);
 /// the multiset of legs is what matters.
 #[test]

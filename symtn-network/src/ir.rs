@@ -202,10 +202,6 @@ impl NetworkIR {
     pub fn output_rank(&self) -> usize {
         self.output_labels.len()
     }
-
-    pub fn labels_for_tensor(&self, id: TensorId) -> Result<&[TemporaryLabel]> {
-        Ok(self.tensor(id)?.labels())
-    }
 }
 
 fn validate_unique_output_labels(labels: &[TemporaryLabel]) -> Result<()> {

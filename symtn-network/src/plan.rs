@@ -4,9 +4,7 @@ use crate::cost::DenseCostModel;
 use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorId};
-use crate::optimizer::{
-    charge_dense_orientation_costs, dense_plan_cost_report, ContractionStep, DensePlanCostReport,
-};
+use crate::optimizer::{charge_dense_orientation_costs, ContractionStep};
 use crate::stepflow::{declared_step_labels, pair_result_labels};
 use crate::tree::ContractionTree;
 
@@ -256,27 +254,6 @@ impl ContractionPlan {
             .fold(0, usize::saturating_add)
     }
 
-    /// Compare this dense plan against symtn's greedy dense baseline.
-    pub fn dense_cost_report(
-        &self,
-        ir: &NetworkIR,
-        cost_model: &DenseCostModel,
-    ) -> Result<DensePlanCostReport> {
-        if self.tensor_count != ir.tensors().len() {
-            return Err(ContractError::InvalidContractionPlan(format!(
-                "plan tensor count {} does not match network tensor count {}",
-                self.tensor_count,
-                ir.tensors().len()
-            )));
-        }
-        if self.output_labels != ir.output_labels() {
-            return Err(ContractError::InvalidContractionPlan(
-                "plan output labels do not match network output labels".to_string(),
-            ));
-        }
-        dense_plan_cost_report(&self.steps, ir, cost_model)
-    }
-
     /// Serialize the plan to a compact text format.
     ///
     /// The text is intended for cache files controlled by the application. It is
@@ -384,8 +361,8 @@ impl ContractionPlan {
     /// in lhs-then-rhs order. A hand-built plan that declares a different
     /// `result_labels` would silently compute the wrong network.
     ///
-    /// This mirrors that derivation (the `result_labels` block there) and
-    /// rejects any step whose declared labels disagree. `input_labels` supplies
+    /// Both derive the result legs through the same `pair_result_labels`; this
+    /// rejects any step whose declared labels disagree with it. `input_labels` supplies
     /// the leg labels of each original input tensor (id `0..tensor_count`);
     /// intermediate operands' labels are looked up from earlier steps.
     pub fn validate_step_result_labels(&self, input_labels: &[Vec<TemporaryLabel>]) -> Result<()> {
@@ -417,8 +394,8 @@ impl ContractionPlan {
                 ))
             })?;
 
-            // Mirror `compile_schedule`: a label shared by both operands is contracted
-            // away; every other (open) leg survives, in lhs-then-rhs flat order.
+            // The schedule compiler's derivation: a label shared by both operands is
+            // contracted away; every other (open) leg survives, in lhs-then-rhs order.
             // This `expected` order is what the executor itself tracks for this
             // result, so it (not the declared order) feeds later steps.
             let expected = pair_result_labels(ll, rl);
