@@ -196,7 +196,7 @@ where
 /// Checked-Generic left null space.
 ///
 /// Structural dimensions are validated before dense work. All QRs are then
-/// staged before the bond is admitted and scattered by the shared checked
+/// staged before the bond is admitted and published by the shared checked
 /// factor builder.
 pub(crate) fn left_null_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,

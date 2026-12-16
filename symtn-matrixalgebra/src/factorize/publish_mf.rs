@@ -155,11 +155,10 @@ where
         | (FactorSide::Left, FactorPlacement::Adjoint) => FactorSide::Right,
     };
     let staged = authority.stage(output_hom)?;
-    let mut routes = matricizations
+    let sources = matricizations
         .iter()
-        .map(|matrix| (matrix.sector(), None))
-        .collect::<FxHashMap<SectorId, Option<usize>>>();
-    let mut validated_placements = None;
+        .map(SectorGeometry::sector)
+        .collect::<FxHashSet<SectorId>>();
     let space = authority.commit(staged, |structure| {
         let placements = PlacementIndex::new(matricizations, &[source_trees]);
         for block in structure.blocks() {
@@ -171,11 +170,10 @@ where
                 FactorSide::Right => key.domain_tree(),
             };
             let sector = coupled_of(tree);
-            if routes.contains_key(&sector) {
+            if sources.contains(&sector) {
                 placements.placement(sector, source_trees, tree)?;
             }
         }
-        validated_placements = Some(placements);
         Ok(())
     })?;
     let required_len = space.space().required_len();
@@ -185,19 +183,18 @@ where
         FactorSide::Right => crate::probe::Event::RightFactorBufferBuilds,
     });
     for index in 0..pairs.len() {
-        let route =
-            routes
-                .get_mut(&pairs.pair(index).sector)
-                .ok_or(OperationError::SpaceMismatch {
-                    message: "factor sector absent from the source tensor",
-                })?;
-        *route = Some(index);
+        if !sources.contains(&pairs.pair(index).sector) {
+            return Err(OperationError::SpaceMismatch {
+                message: "factor sector absent from the source tensor",
+            }
+            .into());
+        }
     }
     let (nout, nin) = match side {
         FactorSide::Left => (space.space().nout(), 1),
         FactorSide::Right => (1, space.space().nin()),
     };
-    if let Some(identities) = one_sided_factor_output_plan(
+    let identities = one_sided_factor_output_plan(
         space.space().structure(),
         matricizations,
         pairs,
@@ -205,89 +202,9 @@ where
         required_len,
         side,
         source_trees,
-    ) {
-        let data = pairs.take_side(side, &identities, required_len);
-        return Ok(BoundDynFactor::from_bound(space, data, nout, nin)?);
-    }
-    #[cfg(test)]
-    crate::probe::hit(crate::probe::Event::OneSidedFallbackPublications);
-    let mut data = vec![D::zero(); required_len];
-    let mut missing_offsets = FxHashMap::<SectorId, usize>::default();
-    let placements = validated_placements
-        .unwrap_or_else(|| PlacementIndex::new(matricizations, &[source_trees]));
-    let structure = space.space().structure();
-    for index in 0..structure.block_count() {
-        let block = structure
-            .block(index)
-            .map_err(OperationError::from_core_preserving_context)?;
-        let BlockKey::FusionTree(key) = block.key() else {
-            continue;
-        };
-        let (sector, matrix_axis) = match side {
-            FactorSide::Left => (coupled_of(key.codomain_tree()), block.shape().len() - 1),
-            FactorSide::Right => (coupled_of(key.domain_tree()), 0),
-        };
-        if let Some(&route) = routes.get(&sector) {
-            let pair = pairs.pair(route.ok_or(OperationError::SpaceMismatch {
-                message: "factor rank absent for a populated source sector",
-            })?);
-            let tree = match side {
-                FactorSide::Left => key.codomain_tree(),
-                FactorSide::Right => key.domain_tree(),
-            };
-            let side_offset = placements.placement(sector, source_trees, tree)?.0;
-            let (factor, factor_rows) = match side {
-                FactorSide::Left => (pair.left, pair.left_rows),
-                FactorSide::Right => (pair.right, pair.right_leading),
-            };
-            scatter_matrix_block(
-                &mut data,
-                block.shape(),
-                block.strides(),
-                block.offset(),
-                matrix_axis,
-                side,
-                factor,
-                factor_rows,
-                side_offset,
-            );
-            continue;
-        }
-        let dimension = *dimensions
-            .get(&sector)
-            .ok_or(OperationError::SpaceMismatch {
-                message: "factor sector absent from the source tensor",
-            })?;
-        let side_offset = missing_offsets.entry(sector).or_default();
-        let extent = block
-            .shape()
-            .iter()
-            .enumerate()
-            .filter(|&(axis, _)| axis != matrix_axis)
-            .try_fold(1usize, |acc, (_, &value)| acc.checked_mul(value))
-            .ok_or(OperationError::ElementCountOverflow)?;
-        let side_end = side_offset
-            .checked_add(extent)
-            .ok_or(OperationError::ElementCountOverflow)?;
-        if side_end > dimension {
-            return Err(OperationError::ElementCountMismatch {
-                expected: dimension,
-                actual: side_end,
-            }
-            .into());
-        }
-        scatter_identity_matrix_block(
-            &mut data,
-            block.shape(),
-            block.strides(),
-            block.offset(),
-            matrix_axis,
-            dimension,
-            *side_offset,
-            extent,
-        )?;
-        *side_offset = side_end;
-    }
+    )
+    .ok_or(NON_CANONICAL_FACTOR_OUTPUT)?;
+    let data = pairs.take_side(side, &identities, required_len);
     Ok(BoundDynFactor::from_bound(space, data, nout, nin)?)
 }
 
@@ -410,72 +327,5 @@ impl<'a> PlacementIndex<'a> {
                     FactorSide::Right => "factor domain tree absent from the source matricization",
                 },
             })
-    }
-}
-
-/// Output block indices of one factor side grouped by the coupled sector of
-/// that side's tree, in structure order within a sector. Built once per
-/// publication call next to [`PlacementIndex`] and dropped at return, so a
-/// paired publication over `G_s` matricizations visits `B + F` output blocks
-/// per side (one grouping pass plus the scattered blocks) instead of
-/// `G_s * B`; the cost is one `16 * B`-byte allocation per side per call,
-/// paid also for `G_s = 1`.
-///
-/// Why not one structure-major pass routing each output block to its
-/// matricization: the compact SVD and EIGH consumers scatter each sector
-/// from the batch's packed transient in sector order, as that sector is
-/// delivered (or, on the solver-first adjoint SVD route, once the batch has
-/// succeeded), so a sector's scatter error keeps its place in the error
-/// order between the solves; a structure-major pass would need every
-/// sector first and would change which missing-tree error fires first when
-/// two sectors are defective. Why not a
-/// symtn-core accessor: nothing exposes the coupled grouping
-/// (`sorted_indices` is uncoupled-major and the coupled ranges known at
-/// layout time are dropped at `BlockStructure`).
-pub(super) struct SectorBlockGroups {
-    /// `(coupled sector, block index)` sorted by sector; the stable sort keeps
-    /// ascending structure order within a sector.
-    pub(super) entries: Vec<(SectorId, usize)>,
-}
-
-impl SectorBlockGroups {
-    pub(super) fn new(
-        structure: &BlockStructure,
-        side: FactorSide,
-    ) -> Result<Self, OperationError> {
-        let mut entries = Vec::with_capacity(structure.block_count());
-        for index in 0..structure.block_count() {
-            let block = structure
-                .block(index)
-                .map_err(OperationError::from_core_preserving_context)?;
-            let BlockKey::FusionTree(key) = block.key() else {
-                continue;
-            };
-            let tree = match side {
-                FactorSide::Left => key.codomain_tree(),
-                FactorSide::Right => key.domain_tree(),
-            };
-            entries.push((coupled_of(tree), index));
-        }
-        entries.sort_by_key(|&(sector, _)| sector);
-        #[cfg(test)]
-        {
-            use crate::probe::Event;
-            let (grouped, built) = match side {
-                FactorSide::Left => (Event::LeftGrouped, Event::LeftGroupsBuilt),
-                FactorSide::Right => (Event::RightGrouped, Event::RightGroupsBuilt),
-            };
-            crate::probe::add(grouped, structure.block_count());
-            crate::probe::hit(built);
-        }
-        Ok(Self { entries })
-    }
-
-    pub(super) fn blocks(&self, sector: SectorId) -> impl Iterator<Item = usize> + '_ {
-        let start = self.entries.partition_point(|&(s, _)| s < sector);
-        self.entries[start..]
-            .iter()
-            .take_while(move |&&(s, _)| s == sector)
-            .map(|&(_, index)| index)
     }
 }

@@ -126,6 +126,18 @@ pub(super) fn checked_extent(shape: &[usize]) -> Option<usize> {
     symtn_core::checked_product(shape).ok()
 }
 
+/// A factor whose staged geometry does not prove the canonical output layout.
+///
+/// Why an internal error, not a scatter into the committed layout: the source
+/// regions are their space's canonical coupled-sector layout
+/// ([`input_regions`]), every factorization stages one column-major factor
+/// per region in that order (left `rows x bond`, right `bond x cols`), and the
+/// factor space is the canonical layout of the same legs, so a failed proof
+/// is a broken invariant of this crate rather than an input to republish.
+pub(super) const NON_CANONICAL_FACTOR_OUTPUT: OperationError = OperationError::Internal {
+    message: "factor output is not the canonical layout of its source regions",
+};
+
 pub(super) fn factor_output_is_canonical<D, M: SectorGeometry>(
     structure: &BlockStructure,
     matricizations: &[M],
@@ -287,8 +299,8 @@ pub(super) fn factor_block_is_canonical(
 
 /// Identity-completed sector (bond states but no source matricization): its
 /// output blocks, in output order, must tile a column-major `bond x bond`
-/// identity at `output_offset`, with the output tree order as the side basis
-/// exactly as the scatter fallback numbers it. A sector with no output blocks
+/// identity at `output_offset`, with the output tree order as the side
+/// basis. A sector with no output blocks
 /// on this side (e.g. the right factor of a codomain-only full-QR sector)
 /// publishes nothing. Returns the next offset and whether an identity is due.
 pub(super) fn identity_sector_output_is_canonical(
@@ -352,7 +364,7 @@ pub(super) struct IdentitySegment {
 /// as full rank); a bond-only sector must pass
 /// [`identity_sector_output_is_canonical`]. The whole admitted output must be
 /// exhausted and every pair consumed, so unordered, duplicate or extraneous
-/// records return `None` and keep the scatter fallback. `source_trees`
+/// records return `None` ([`NON_CANONICAL_FACTOR_OUTPUT`]). `source_trees`
 /// selects the matricization side whose trees index the selected factor
 /// (columns for adjoint placement).
 ///
@@ -903,45 +915,12 @@ where
             right_len,
             FactorSide::Right,
         );
-    let (left_data, right_data) = if canonical {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::PairCanonicalPublications);
-        pairs.into_concatenated(left_len, right_len)
-    } else {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::PairFallbackPublications);
-        let mut left_data = vec![D::zero(); left_len];
-        let mut right_data = vec![D::zero(); right_len];
-        let index = PlacementIndex::new(matricizations, &[FactorSide::Left, FactorSide::Right]);
-        let left_groups = SectorBlockGroups::new(left.space().structure(), FactorSide::Left)
-            .map_err(CheckedGenericFactorPlanError::from)?;
-        let right_groups = SectorBlockGroups::new(right.space().structure(), FactorSide::Right)
-            .map_err(CheckedGenericFactorPlanError::from)?;
-        for (pair_index, matrix) in matricizations.iter().take(pairs.len()).enumerate() {
-            let pair = pairs.pair(pair_index);
-            scatter_left_sector_blocks_generic(
-                left.space(),
-                &mut left_data,
-                matrix,
-                &index,
-                &left_groups,
-                pair.left,
-                pair.left_rows,
-            )
-            .map_err(CheckedGenericFactorPlanError::from)?;
-            scatter_right_sector_blocks_generic(
-                right.space(),
-                &mut right_data,
-                matrix,
-                &index,
-                &right_groups,
-                pair.right,
-                pair.right_leading,
-            )
-            .map_err(CheckedGenericFactorPlanError::from)?;
-        }
-        (left_data, right_data)
-    };
+    if !canonical {
+        return Err(NON_CANONICAL_FACTOR_OUTPUT.into());
+    }
+    #[cfg(test)]
+    crate::probe::hit(crate::probe::Event::PairCanonicalPublications);
+    let (left_data, right_data) = pairs.into_concatenated(left_len, right_len);
     let left_nout = left.space().nout();
     let right_nin = right.space().nin();
     Ok((
@@ -995,108 +974,6 @@ where
         side,
         FactorPlacement::AsComputed,
     )
-}
-
-/// Scatters the left factor's per-sector blocks into `left_space`'s
-/// fusion-tree layout under checked Generic fusion.
-pub(super) fn scatter_left_sector_blocks_generic<D, M>(
-    left_space: &DynamicFusionMapSpace,
-    left_data: &mut [D],
-    matrix: &M,
-    index: &PlacementIndex<'_>,
-    groups: &SectorBlockGroups,
-    factor: &[D],
-    factor_rows: usize,
-) -> Result<(), OperationError>
-where
-    D: FactorScalar,
-    M: SectorGeometry,
-{
-    let left_structure = Arc::clone(left_space.structure());
-    for block_index in groups.blocks(matrix.sector()) {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::LeftVisits);
-        let block = left_structure
-            .block(block_index)
-            .map_err(OperationError::from_core_preserving_context)?;
-        let BlockKey::FusionTree(key) = block.key() else {
-            continue;
-        };
-        debug_assert_eq!(coupled_of_generic(key.codomain_tree()), matrix.sector());
-        let (row_offset, _) =
-            index.placement(matrix.sector(), FactorSide::Left, key.codomain_tree())?;
-        #[cfg(test)]
-        {
-            crate::probe::hit(crate::probe::Event::PairLeftScatterCalls);
-            crate::probe::add(
-                crate::probe::Event::PairLeftScatteredElements,
-                checked_extent(block.shape()).expect("admitted block extent is finite"),
-            );
-        }
-        scatter_matrix_block(
-            left_data,
-            block.shape(),
-            block.strides(),
-            block.offset(),
-            block.shape().len() - 1,
-            FactorSide::Left,
-            factor,
-            factor_rows,
-            row_offset,
-        );
-    }
-    Ok(())
-}
-
-/// Scatters the right factor's per-sector blocks into `right_space`'s
-/// fusion-tree layout under checked Generic fusion.
-pub(super) fn scatter_right_sector_blocks_generic<D, M>(
-    right_space: &DynamicFusionMapSpace,
-    right_data: &mut [D],
-    matrix: &M,
-    index: &PlacementIndex<'_>,
-    groups: &SectorBlockGroups,
-    factor: &[D],
-    factor_rows: usize,
-) -> Result<(), OperationError>
-where
-    D: FactorScalar,
-    M: SectorGeometry,
-{
-    let right_structure = Arc::clone(right_space.structure());
-    for block_index in groups.blocks(matrix.sector()) {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::RightVisits);
-        let block = right_structure
-            .block(block_index)
-            .map_err(OperationError::from_core_preserving_context)?;
-        let BlockKey::FusionTree(key) = block.key() else {
-            continue;
-        };
-        debug_assert_eq!(coupled_of_generic(key.domain_tree()), matrix.sector());
-        let (col_offset, _) =
-            index.placement(matrix.sector(), FactorSide::Right, key.domain_tree())?;
-        #[cfg(test)]
-        {
-            crate::probe::hit(crate::probe::Event::PairRightScatterCalls);
-            crate::probe::add(
-                crate::probe::Event::PairRightScatteredElements,
-                checked_extent(block.shape()).expect("admitted block extent is finite"),
-            );
-        }
-        scatter_matrix_block(
-            right_data,
-            block.shape(),
-            block.strides(),
-            block.offset(),
-            0,
-            FactorSide::Right,
-            factor,
-            factor_rows,
-            col_offset,
-        );
-    }
-    Ok(())
 }
 
 /// Why not the paired builder: its bond holds only sectors that carry a

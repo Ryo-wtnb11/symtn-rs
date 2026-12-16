@@ -198,8 +198,8 @@ mod sealed {
 ///   malformed placement fails before any bound space exists;
 /// - `MfAuthority`'s `stage` is the cached `derive_from_final_homspace`,
 ///   which has already published the layout, so its `commit` skips
-///   `pre_commit`; the scatter validates placements lazily and the canonical
-///   fast path does no placement hashing.
+///   `pre_commit`; the canonical-layout proof checks every placement
+///   without placement hashing.
 ///
 /// Why not one `factor_space(source, hom)` call:
 /// publishing before validation would reorder the checked error precedence,

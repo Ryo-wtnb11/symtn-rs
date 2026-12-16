@@ -39,17 +39,9 @@ fn checked_generic_pair_publication_reuses_one_sector_owners() {
     let blocks = left.space().space().structure().block_count()
         + right.space().space().structure().block_count();
     assert_eq!(probe.canonical_publications, 1);
-    assert_eq!(probe.fallback_publications, 0);
     assert_eq!((probe.left_owner_reused, probe.right_owner_reused), (1, 1));
     assert_eq!(
         (probe.left_appended_elements, probe.right_appended_elements),
-        (0, 0)
-    );
-    assert_eq!(
-        (
-            probe.left_scattered_elements,
-            probe.right_scattered_elements
-        ),
         (0, 0)
     );
     // The checked route validates each staged key once (one cursor event per
@@ -151,30 +143,18 @@ fn staged_generic_pair_callers_publish_canonical_owned_payloads() {
     full_calls += 1;
 
     // Full QR/LQ publish each side through the side-aware builder.
-    let one_sided = one_sided_rec.one_sided_publication();
     assert_eq!(
-        (
-            one_sided.canonical_publications,
-            one_sided.fallback_publications
-        ),
-        (2 * full_calls, 0)
+        one_sided_rec.one_sided_publication().canonical_publications,
+        2 * full_calls
     );
     let probe = generic_pair_rec.generic_pair_publication();
     assert_eq!(probe.canonical_publications, compact_calls);
-    assert_eq!(probe.fallback_publications, 0);
     assert_eq!(
         (probe.left_owner_reused, probe.right_owner_reused),
         (compact_calls, compact_calls)
     );
     assert_eq!(
         (probe.left_appended_elements, probe.right_appended_elements),
-        (0, 0)
-    );
-    assert_eq!(
-        (
-            probe.left_scattered_elements,
-            probe.right_scattered_elements
-        ),
         (0, 0)
     );
 }
@@ -214,17 +194,12 @@ where
     let (compact_calls, full_calls) = (3, 2);
 
     // Full QR/LQ publish each side through the side-aware builder.
-    let one_sided = one_sided_rec.one_sided_publication();
     assert_eq!(
-        (
-            one_sided.canonical_publications,
-            one_sided.fallback_publications
-        ),
-        (2 * full_calls, 0)
+        one_sided_rec.one_sided_publication().canonical_publications,
+        2 * full_calls
     );
     let probe = generic_pair_rec.generic_pair_publication();
     assert_eq!(probe.canonical_publications, compact_calls);
-    assert_eq!(probe.fallback_publications, 0);
     // Each compact factorization writes its sectors once into one buffer
     // per side, which the canonical publication keeps as it is.
     assert_eq!(
@@ -233,13 +208,6 @@ where
     );
     assert_eq!(
         (probe.left_appended_elements, probe.right_appended_elements),
-        (0, 0)
-    );
-    assert_eq!(
-        (
-            probe.left_scattered_elements,
-            probe.right_scattered_elements
-        ),
         (0, 0)
     );
     assert!(Arc::ptr_eq(qr.q.space().provider_arc(), &provider));

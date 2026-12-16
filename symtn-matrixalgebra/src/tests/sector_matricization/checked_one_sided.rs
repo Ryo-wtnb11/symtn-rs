@@ -4,7 +4,7 @@ use super::*;
 /// coupled sector 1 has 14 trees per side and sector 0 has 6, counting
 /// inner lines and vertices, so F_c = T_c per sector (unit degeneracies).
 #[test]
-fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
+fn checked_one_sided_many_tree_publication_indexes_each_tree_once() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
         let rule = ToyGenericRule::<0>;
         let provider = Arc::new(InfallibleGeneric::new(&rule));
@@ -72,31 +72,6 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
                 }
             );
 
-            // Fallback: the single prevalidation table is reused (rather than
-            // one table per sector, G_s = 2), so lookups double without a
-            // rebuild, and its hashes stay below the per-sector route's
-            // 2 * sum_c (rows_c * cols_c) key comparisons.
-            let mut reversed = fresh();
-            reversed.reverse();
-            let mut pairs = staged(&reversed);
-            let (data, probe, index) = build(&reversed, &mut pairs);
-            assert_eq!(probe.fallback_publications, 1);
-            assert_eq!(data, reference);
-            assert_eq!(
-                index,
-                PlacementIndexProbe {
-                    index_builds: 1,
-                    indexed_sides: matrices.len(),
-                    indexed_trees: trees,
-                    lookups: 2 * trees,
-                }
-            );
-            let per_sector_comparisons = matrices
-                .iter()
-                .map(|m| 2 * m.row_trees.len() * m.col_trees.len())
-                .sum::<usize>();
-            assert!(index.indexed_trees + index.lookups < per_sector_comparisons);
-
             // Identity-only sector after (keep 0) and before (keep 1) the
             // populated sector: only the populated sector is indexed.
             let lens = matrices
@@ -114,10 +89,7 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
                     .map(|pair| selected_of(pair, side).clone())
                     .collect::<Vec<_>>();
                 let (data, probe, index) = build(&kept, &mut pairs);
-                assert_eq!(
-                    (probe.canonical_publications, probe.fallback_publications),
-                    (1, 0)
-                );
+                assert_eq!(probe.canonical_publications, 1);
                 assert_eq!(
                     index,
                     PlacementIndexProbe {
@@ -161,107 +133,51 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
 }
 
 #[test]
-fn checked_one_sided_placement_preserves_both_sides_and_tree_orders() {
+fn checked_one_sided_placement_preserves_both_sides() {
     let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
 
-    for reverse in [false, true] {
-        let (homspace, matrix, pair) = vertex_tree_factor_fixture(reverse);
-        for side in [FactorSide::Left, FactorSide::Right] {
-            let (_, _, mut staged) = vertex_tree_factor_fixture(reverse);
-            let factor = build_bound_factor_generic_checked(
-                &provider,
-                &homspace,
-                std::slice::from_ref(&matrix),
-                std::slice::from_mut(&mut staged),
-                &dimensions,
-                side,
-            )
-            .unwrap();
-            let expected = match (side, reverse) {
-                (FactorSide::Left, false) => pair.left.clone(),
-                (FactorSide::Right, false) => pair.right.clone(),
-                (FactorSide::Left, true) => vec![
-                    pair.left[2],
-                    pair.left[3],
-                    pair.left[0],
-                    pair.left[1],
-                    pair.left[6],
-                    pair.left[7],
-                    pair.left[4],
-                    pair.left[5],
-                ],
-                (FactorSide::Right, true) => vec![
-                    pair.right[6],
-                    pair.right[7],
-                    pair.right[8],
-                    pair.right[9],
-                    pair.right[10],
-                    pair.right[11],
-                    pair.right[0],
-                    pair.right[1],
-                    pair.right[2],
-                    pair.right[3],
-                    pair.right[4],
-                    pair.right[5],
-                ],
-            };
-            assert_eq!(factor.data(), expected);
-            assert!(Arc::ptr_eq(factor.space().provider_arc(), &provider));
-            let selected_vertices = (0..factor.space().space().structure().block_count())
-                .map(|index| factor.space().space().structure().block(index).unwrap())
-                .map(|block| match block.key() {
-                    BlockKey::FusionTree(key) => match side {
-                        FactorSide::Left => key.codomain_tree().vertices()[0].get(),
-                        FactorSide::Right => key.domain_tree().vertices()[0].get(),
-                    },
-                    _ => unreachable!("checked factor has fusion-tree keys"),
-                })
-                .collect::<Vec<_>>();
-            assert_eq!(selected_vertices, [1, 2]);
-        }
+    let (homspace, matrix, pair) = vertex_tree_factor_fixture();
+    for side in [FactorSide::Left, FactorSide::Right] {
+        let (_, _, mut staged) = vertex_tree_factor_fixture();
+        let factor = build_bound_factor_generic_checked(
+            &provider,
+            &homspace,
+            std::slice::from_ref(&matrix),
+            std::slice::from_mut(&mut staged),
+            &dimensions,
+            side,
+        )
+        .unwrap();
+        let expected = match side {
+            FactorSide::Left => &pair.left,
+            FactorSide::Right => &pair.right,
+        };
+        assert_eq!(factor.data(), expected);
+        assert!(Arc::ptr_eq(factor.space().provider_arc(), &provider));
+        let selected_vertices = (0..factor.space().space().structure().block_count())
+            .map(|index| factor.space().space().structure().block(index).unwrap())
+            .map(|block| match block.key() {
+                BlockKey::FusionTree(key) => match side {
+                    FactorSide::Left => key.codomain_tree().vertices()[0].get(),
+                    FactorSide::Right => key.domain_tree().vertices()[0].get(),
+                },
+                _ => unreachable!("checked factor has fusion-tree keys"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(selected_vertices, [1, 2]);
     }
 }
 
 #[test]
-fn checked_one_sided_reports_missing_pairs_and_full_trees() {
+fn checked_one_sided_reports_missing_trees() {
     let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
-    let (homspace, matrix, _) = vertex_tree_factor_fixture(false);
+    let (homspace, _, _) = vertex_tree_factor_fixture();
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
     for side in [FactorSide::Left, FactorSide::Right] {
-        let placement_index_rec = crate::probe::record();
-        let error = build_bound_factor_generic_checked::<_, Complex64, _, _>(
-            &provider,
-            &homspace,
-            std::slice::from_ref(&matrix),
-            &mut [],
-            &dimensions,
-            side,
-        )
-        .unwrap_err();
-        assert!(matches!(
-            error,
-            CheckedGenericFactorPlanError::Operation(OperationError::SpaceMismatch {
-                message: "factor rank absent for a populated source sector"
-            })
-        ));
-        // Prevalidation indexed the sole sector and looked up both keys;
-        // the fallback rejected the missing pair before its own lookup.
-        assert_eq!(
-            placement_index_rec.placement_index(),
-            PlacementIndexProbe {
-                index_builds: 1,
-                indexed_sides: 1,
-                indexed_trees: 2,
-                lookups: 2,
-            }
-        );
-    }
-
-    for side in [FactorSide::Left, FactorSide::Right] {
-        let (_, mut wrong, mut pair) = vertex_tree_factor_fixture(false);
+        let (_, mut wrong, mut pair) = vertex_tree_factor_fixture();
         match side {
             FactorSide::Left => wrong.row_trees[0].0 = wrong.row_trees[1].0.clone(),
             FactorSide::Right => wrong.col_trees[0].0 = wrong.col_trees[1].0.clone(),
@@ -339,10 +255,7 @@ fn checked_one_sided_canonical_transfer_across_sectors_and_extra_pairs() {
         )
         .unwrap();
         let probe = one_sided_rec.one_sided_publication();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
+        assert_eq!(probe.canonical_publications, 1);
         assert_eq!(probe.appended_elements, selected[1].len());
         // All-populated input allocates no plan, as the boolean proof did.
         assert_eq!(probe.plan_bytes, 0);
@@ -391,58 +304,46 @@ fn checked_one_sided_canonical_transfer_across_sectors_and_extra_pairs() {
                 message: "factor sector absent from the source tensor"
             })
         ));
-        let probe = one_sided_rec.one_sided_publication();
         assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (0, 0)
+            one_sided_rec.one_sided_publication().canonical_publications,
+            0
         );
         assert_buffers_intact(&pairs, side);
     }
 }
 
 #[test]
-fn checked_one_sided_vertex_trees_transfer_sole_owner_or_fall_back() {
+fn checked_one_sided_vertex_trees_transfer_sole_owner() {
     let rule = ToyGenericRule::<0>;
     let provider = Arc::new(InfallibleGeneric::new(&rule));
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
-    for reverse in [false, true] {
-        for side in [FactorSide::Left, FactorSide::Right] {
-            let (homspace, matrix, mut pair) = vertex_tree_factor_fixture(reverse);
-            let (_, _, reference) = vertex_tree_factor_fixture(reverse);
-            let selected_ptr = selected_of(&pair, side).as_ptr();
-            let one_sided_rec = crate::probe::record();
-            let factor = build_bound_factor_generic_checked(
-                &provider,
-                &homspace,
-                std::slice::from_ref(&matrix),
-                std::slice::from_mut(&mut pair),
-                &dimensions,
-                side,
-            )
-            .unwrap();
-            let probe = one_sided_rec.one_sided_publication();
-            assert_eq!(opposite_of(&pair, side), opposite_of(&reference, side));
-            if reverse {
-                assert_eq!(
-                    (probe.canonical_publications, probe.fallback_publications),
-                    (0, 1)
-                );
-                assert_eq!(selected_of(&pair, side), selected_of(&reference, side));
-            } else {
-                assert_eq!(
-                    (
-                        probe.canonical_publications,
-                        probe.fallback_publications,
-                        probe.owner_reused,
-                        probe.appended_elements,
-                    ),
-                    (1, 0, 1, 0)
-                );
-                assert!(std::ptr::eq(selected_ptr, factor.data().as_ptr()));
-                assert!(selected_of(&pair, side).is_empty());
-                assert_eq!(factor.data(), selected_of(&reference, side));
-            }
-        }
+    for side in [FactorSide::Left, FactorSide::Right] {
+        let (homspace, matrix, mut pair) = vertex_tree_factor_fixture();
+        let (_, _, reference) = vertex_tree_factor_fixture();
+        let selected_ptr = selected_of(&pair, side).as_ptr();
+        let one_sided_rec = crate::probe::record();
+        let factor = build_bound_factor_generic_checked(
+            &provider,
+            &homspace,
+            std::slice::from_ref(&matrix),
+            std::slice::from_mut(&mut pair),
+            &dimensions,
+            side,
+        )
+        .unwrap();
+        let probe = one_sided_rec.one_sided_publication();
+        assert_eq!(opposite_of(&pair, side), opposite_of(&reference, side));
+        assert_eq!(
+            (
+                probe.canonical_publications,
+                probe.owner_reused,
+                probe.appended_elements,
+            ),
+            (1, 1, 0)
+        );
+        assert!(std::ptr::eq(selected_ptr, factor.data().as_ptr()));
+        assert!(selected_of(&pair, side).is_empty());
+        assert_eq!(factor.data(), selected_of(&reference, side));
     }
 }
 
@@ -520,48 +421,46 @@ fn checked_one_sided_enumerates_the_output_layout_once() {
     // would issue that identical sequence twice), and the committed
     // block order equals the enumerated key order.
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
-    for reverse in [false, true] {
-        for side in [FactorSide::Left, FactorSide::Right] {
-            let (homspace, matrix, mut pair) = vertex_tree_factor_fixture(reverse);
-            let recorder = Arc::new(RecordingGeneric::new());
-            let factor = build_bound_factor_generic_checked(
-                &recorder,
-                &homspace,
-                std::slice::from_ref(&matrix),
-                std::slice::from_mut(&mut pair),
-                &dimensions,
-                side,
-            )
-            .unwrap();
-            let once = recorder.log();
+    for side in [FactorSide::Left, FactorSide::Right] {
+        let (homspace, matrix, mut pair) = vertex_tree_factor_fixture();
+        let recorder = Arc::new(RecordingGeneric::new());
+        let factor = build_bound_factor_generic_checked(
+            &recorder,
+            &homspace,
+            std::slice::from_ref(&matrix),
+            std::slice::from_mut(&mut pair),
+            &dimensions,
+            side,
+        )
+        .unwrap();
+        let once = recorder.log();
 
-            let former = Arc::new(RecordingGeneric::new());
-            let output_hom = one_sided_output_hom(&homspace, &dimensions, side);
-            let keys = output_hom
-                .fusion_tree_keys_generic_checked(former.as_ref())
-                .unwrap();
-            let expected = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-                Arc::clone(&former),
-                output_hom,
-            )
+        let former = Arc::new(RecordingGeneric::new());
+        let output_hom = one_sided_output_hom(&homspace, &dimensions, side);
+        let keys = output_hom
+            .fusion_tree_keys_generic_checked(former.as_ref())
             .unwrap();
-            let twice = former.log();
-            assert_eq!(twice.len(), 2 * once.len());
-            assert_eq!(&twice[..once.len()], once.as_slice());
-            assert_eq!(&twice[once.len()..], once.as_slice());
+        let expected = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
+            Arc::clone(&former),
+            output_hom,
+        )
+        .unwrap();
+        let twice = former.log();
+        assert_eq!(twice.len(), 2 * once.len());
+        assert_eq!(&twice[..once.len()], once.as_slice());
+        assert_eq!(&twice[once.len()..], once.as_slice());
 
-            let block_keys = block_rows(factor.space().space().structure())
-                .into_iter()
-                .map(|(key, ..)| key)
-                .collect::<Vec<_>>();
-            let key_order = keys.into_iter().map(BlockKey::from).collect::<Vec<_>>();
-            assert_eq!(block_keys, key_order);
-            assert_eq!(
-                block_rows(factor.space().space().structure()),
-                block_rows(expected.space().structure())
-            );
-            assert!(Arc::ptr_eq(factor.space().provider_arc(), &recorder));
-        }
+        let block_keys = block_rows(factor.space().space().structure())
+            .into_iter()
+            .map(|(key, ..)| key)
+            .collect::<Vec<_>>();
+        let key_order = keys.into_iter().map(BlockKey::from).collect::<Vec<_>>();
+        assert_eq!(block_keys, key_order);
+        assert_eq!(
+            block_rows(factor.space().space().structure()),
+            block_rows(expected.space().structure())
+        );
+        assert!(Arc::ptr_eq(factor.space().provider_arc(), &recorder));
     }
 }
 
@@ -573,8 +472,8 @@ fn checked_one_sided_placement_error_precedes_bound_space() {
     // publication exists; the staged factor buffers stay untouched.
     let dimensions = BTreeMap::from([(SectorId::new(1), 2)]);
     for side in [FactorSide::Left, FactorSide::Right] {
-        let (homspace, mut matrix, mut pair) = vertex_tree_factor_fixture(false);
-        let (_, _, reference) = vertex_tree_factor_fixture(false);
+        let (homspace, mut matrix, mut pair) = vertex_tree_factor_fixture();
+        let (_, _, reference) = vertex_tree_factor_fixture();
         let single_enumeration = {
             let probe = RecordingGeneric::new();
             one_sided_output_hom(&homspace, &dimensions, side)
@@ -609,10 +508,9 @@ fn checked_one_sided_placement_error_precedes_bound_space() {
             ) if message == expected_message
         ));
         assert_eq!(recorder.log(), single_enumeration);
-        let probe = one_sided_rec.one_sided_publication();
         assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (0, 0)
+            one_sided_rec.one_sided_publication().canonical_publications,
+            0
         );
         let index = placement_index_rec.placement_index();
         assert_eq!(

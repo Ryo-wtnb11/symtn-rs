@@ -97,14 +97,7 @@ fn checked_generic_facade_layouts_take_the_direct_region_path() {
         // in the facade input's order, so the per-call route proof publishes
         // every factor in place: no pack in, no scatter out.
         let publication = generic_pair_rec.generic_pair_publication();
-        assert_eq!(
-            (
-                publication.canonical_publications,
-                publication.fallback_publications
-            ),
-            (3, 0),
-            "{publication:?}"
-        );
+        assert_eq!(publication.canonical_publications, 3, "{publication:?}");
         svd_vals_dyn_checked_generic(&mut dense, &input).unwrap();
         if endomorphism {
             let hermitian_input = BoundDynamicTensorRef::try_new(&space, &hermitian).unwrap();
