@@ -388,7 +388,7 @@ where
             right: Vec::new(),
         });
     }
-    let mut right = vec![D::zero(); basis.len()];
+    let mut right = zeroed_payload::<D>(basis.len());
     for (block, pair) in blocks.iter().zip(&pairs) {
         let (long, short) = extents(block);
         let range = pair.right.clone();

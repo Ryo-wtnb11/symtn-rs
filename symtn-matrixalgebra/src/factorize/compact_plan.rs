@@ -386,8 +386,8 @@ where
         "canonical factor tree order differs from the source's"
     );
     if !preserved {
-        return Err(OperationError::InvalidArgument {
-            message: "internal compact factor layout invariant violated (factor tree order differs from the source's); please report this",
+        return Err(OperationError::Internal {
+            message: "compact factor tree order differs from the source's",
         });
     }
     Ok(plan)

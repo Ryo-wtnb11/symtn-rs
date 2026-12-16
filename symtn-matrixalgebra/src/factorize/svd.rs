@@ -1009,8 +1009,8 @@ where
                 pair.is_some(),
                 "adjoint factor regions do not transpose the source"
             );
-            let (li, ri) = pair.ok_or(OperationError::InvalidArgument {
-                message: "internal adjoint SVD layout invariant violated (factor trees do not transpose the source); please report this",
+            let (li, ri) = pair.ok_or(OperationError::Internal {
+                message: "adjoint SVD factor trees do not transpose the source",
             })?;
             routes.push((left[li].range(), right[ri].range()));
         }

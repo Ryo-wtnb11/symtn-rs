@@ -813,8 +813,8 @@ fn adjoint_parent_regions(
 ) -> Result<ParentRegions, OperationError> {
     let mismatch = || {
         debug_assert!(false, "lazy adjoint regions do not transpose the parent's");
-        OperationError::InvalidArgument {
-            message: "internal lazy adjoint layout invariant violated (regions do not transpose the parent's); please report this",
+        OperationError::Internal {
+            message: "lazy adjoint regions do not transpose the parent's",
         }
     };
     let regions = input_regions(parent, parent_nout)?;

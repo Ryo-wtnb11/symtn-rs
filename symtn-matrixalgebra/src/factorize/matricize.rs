@@ -278,8 +278,8 @@ pub(super) fn input_regions(
 ) -> Result<Arc<[CoupledSectorRegion]>, OperationError> {
     let regions = checked_sector_regions(structure, nout)?;
     debug_assert!(regions.is_some(), "dynamic space layout is not canonical");
-    regions.ok_or(OperationError::InvalidArgument {
-        message: "internal layout invariant violated (not a coupled-sector matrix layout); please report this",
+    regions.ok_or(OperationError::Internal {
+        message: "dynamic space layout is not a coupled-sector matrix layout",
     })
 }
 
@@ -393,11 +393,11 @@ impl EndomorphismFamily {
     /// broken layout invariant.
     const fn stacking(self) -> &'static str {
         match self {
-            Self::EighFull => "internal eigh_full layout invariant violated (row/column tree stacking differs); please report this",
-            Self::EighVals => "internal eigh_vals layout invariant violated (row/column tree stacking differs); please report this",
-            Self::EigFull => "internal eig_full layout invariant violated (row/column tree stacking differs); please report this",
-            Self::EigVals => "internal eig_vals layout invariant violated (row/column tree stacking differs); please report this",
-            Self::Exp => "internal exp layout invariant violated (row/column tree stacking differs); please report this",
+            Self::EighFull => "eigh_full row/column tree stacking differs",
+            Self::EighVals => "eigh_vals row/column tree stacking differs",
+            Self::EigFull => "eig_full row/column tree stacking differs",
+            Self::EigVals => "eig_vals row/column tree stacking differs",
+            Self::Exp => "exp row/column tree stacking differs",
         }
     }
 
@@ -470,7 +470,7 @@ pub(super) fn validate_endomorphism_tree_stacking<M: SectorGeometry>(
     if endomorphism_tree_stacking_is_identical(matrices) {
         Ok(())
     } else {
-        Err(OperationError::InvalidArgument {
+        Err(OperationError::Internal {
             message: family.stacking(),
         })
     }
