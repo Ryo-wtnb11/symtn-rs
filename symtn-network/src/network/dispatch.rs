@@ -7,13 +7,11 @@ mod mode_sealed {
     impl Sealed for symtn::sector::CheckedGenericAdmissionMode {}
 }
 
-/// Internal network policy selected by the provider's admission mode and the
-/// operand payload storage.
+/// Internal network policy selected by the provider's admission mode.
 ///
-/// `S` defaults to Host `Vec<D>`, so `NetworkModeDispatch<R, D>` keeps
-/// naming the Host policy. A second instantiation per storage carries the
-/// device policy: which primitives exist there, whether destinations may be
-/// reused, and how an idle workspace is parked.
+/// `S` is the operand payload storage and defaults to Host `Vec<D>`. Each
+/// mode has one implementation for every storage, so Host and device
+/// operands share its primitives, destination reuse and workspace parking.
 #[doc(hidden)]
 pub trait NetworkModeDispatch<R, D, S = Vec<D>>:
     mode_sealed::Sealed

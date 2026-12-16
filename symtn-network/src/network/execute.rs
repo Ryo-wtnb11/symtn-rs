@@ -54,9 +54,8 @@ pub struct CompiledStep {
 /// final tensor leaves the workspace in both modes.
 ///
 /// `S` is the operand payload storage and defaults to Host `Vec<D>`. A device
-/// storage uses the same ownership, parking, quarantine and budget model; what
-/// may be reused is decided per `(mode, storage)` by the mode dispatch's
-/// `REUSE_DESTINATIONS`.
+/// storage uses the same ownership, parking, quarantine, reuse and budget
+/// model.
 ///
 /// A sliced plan ([`PlannedNetwork::slices`]) is metered against the
 /// workspace's payload ceiling ([`Self::with_payload_ceiling`], unbounded by

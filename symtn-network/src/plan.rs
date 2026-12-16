@@ -361,8 +361,8 @@ impl ContractionPlan {
     /// in lhs-then-rhs order. A hand-built plan that declares a different
     /// `result_labels` would silently compute the wrong network.
     ///
-    /// This mirrors that derivation (the `result_labels` block there) and
-    /// rejects any step whose declared labels disagree. `input_labels` supplies
+    /// Both derive the result legs through the same `pair_result_labels`; this
+    /// rejects any step whose declared labels disagree with it. `input_labels` supplies
     /// the leg labels of each original input tensor (id `0..tensor_count`);
     /// intermediate operands' labels are looked up from earlier steps.
     pub fn validate_step_result_labels(&self, input_labels: &[Vec<TemporaryLabel>]) -> Result<()> {
@@ -394,8 +394,8 @@ impl ContractionPlan {
                 ))
             })?;
 
-            // Mirror `compile_schedule`: a label shared by both operands is contracted
-            // away; every other (open) leg survives, in lhs-then-rhs flat order.
+            // The schedule compiler's derivation: a label shared by both operands is
+            // contracted away; every other (open) leg survives, in lhs-then-rhs order.
             // This `expected` order is what the executor itself tracks for this
             // result, so it (not the declared order) feeds later steps.
             let expected = pair_result_labels(ll, rl);
