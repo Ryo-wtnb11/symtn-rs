@@ -220,6 +220,29 @@ where
     validate_composed_leg(&lhs, &rhs, axes).map_err(Into::into)
 }
 
+/// [`validate_contracted_leg`] for a provider reached only through its
+/// `identity` and sector dual: each leg is `(stored leg, read dualized)`, a
+/// dualized leg is materialized through its storage's dual map, filled by
+/// `dual_of` once per `identity`, and `not_injective` reports the smallest
+/// sector two sectors dualize onto.
+#[doc(hidden)]
+pub fn validate_contracted_leg_by<E>(
+    lhs_domain: (&SectorLeg, bool),
+    rhs_codomain: (&SectorLeg, bool),
+    axes: (usize, usize),
+    identity: &RuleIdentity,
+    mut dual_of: impl FnMut(SectorId) -> Result<SectorId, E>,
+    not_injective: impl Fn(SectorId) -> E,
+) -> Result<(), E>
+where
+    E: From<CoreError>,
+{
+    let view = |(source, dualize)| OrientedLegView { source, dualize };
+    validate_contracted_leg(view(lhs_domain), view(rhs_codomain), axes, |view| {
+        view.source.dual_by(identity, &mut dual_of, &not_injective)
+    })
+}
+
 pub(crate) fn validate_oriented_composed_leg<R>(
     rule: &R,
     lhs_domain: OrientedLegView<'_>,

@@ -12,6 +12,7 @@ mod product_space;
 mod unit_layout;
 
 pub use admission::*;
+pub use compose_validation::validate_contracted_leg_by;
 pub(crate) use compose_validation::*;
 pub(crate) use coupled_block_specs::*;
 pub use hom_space::*;

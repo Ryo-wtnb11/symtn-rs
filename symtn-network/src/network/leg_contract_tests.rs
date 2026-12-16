@@ -9,15 +9,18 @@ use symtn::sector::{
 use symtn::typed::FusionAlgebraError;
 use symtn::typed::GradedSpace;
 
-/// A faulty rule whose dual is not an involution: `a* = b* = c`,
-/// `c* = a`, `d* = b`. `{a, b}` and `{c, d}` then pass a one-way sector
-/// match in both directions although `{a, b}` has no dual leg.
+/// A faulty rule whose dual is not injective: `a* = b* = c`, `c* = a`,
+/// `d* = b`.
 struct CollapsingDual;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 struct Label(usize);
 
 const DUAL: [usize; 4] = [2, 2, 0, 1];
+
+thread_local! {
+    static DUAL_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 impl symtn_core::testing::Provider for CollapsingDual {}
 
@@ -68,6 +71,7 @@ impl FusionRule for CollapsingDual {
 
 impl CheckedFusionAlgebra for CollapsingDual {
     fn try_dual_sector(&self, sector: SectorId) -> Result<SectorId, FusionAlgebraError> {
+        DUAL_QUERIES.with(|queries| queries.set(queries.get() + 1));
         Ok(SectorId::new(DUAL[sector.id()]))
     }
     fn try_fusion_channels(
@@ -97,25 +101,54 @@ impl SectorCodec for CollapsingDual {
     }
 }
 
-/// The allocation-free leg comparison enforces the dual
-/// round trip, so a non-involutive provider is rejected with
-/// `GradedSpace::dual`'s own error rather than accepted.
+/// A dual that collapses two sectors of a contracted leg is rejected with
+/// `GradedSpace::dual`'s own error rather than read as a mismatch.
 #[test]
-fn a_non_involutive_dual_is_rejected_like_space_dual() {
+fn a_non_injective_dual_is_rejected_like_space_dual() {
     let leg = |sectors: [usize; 2], dual: bool| {
         SectorLeg::try_new(sectors.map(|sector| (SectorId::new(sector), 2)), dual).unwrap()
     };
-    // `{a, b}` against `{c, d}` of the opposite flag: every sector of either
-    // side has its dual on the other, so only the round trip rejects.
+    // `{a, b}` against `{c, d}` of the opposite flag: `a* = b* = c`.
     let (from, into) = (leg([0, 1], false), leg([2, 3], true));
     let oracle = GradedSpace::try_new(Arc::new(CollapsingDual), [(Label(0), 2), (Label(1), 2)])
         .unwrap()
         .dual()
         .unwrap_err()
         .to_string();
-    let error = super::legs_contract(&CollapsingDual, (&from, false), (&into, false))
-        .unwrap_err()
-        .to_string();
+    let error = symtn::typed::__network::network_legs_contract(
+        &CollapsingDual,
+        &FusionRule::rule_identity(&CollapsingDual),
+        (&from, false),
+        (&into, false),
+    )
+    .unwrap_err()
+    .to_string();
     assert_eq!(error, oracle);
     assert!(error.contains("dual map is not injective"), "{error}");
+}
+
+/// The leg rule fills a leg storage's dual map once per rule identity: the
+/// first check asks one dual per sector, a repeated check asks none.
+#[test]
+fn a_repeated_leg_check_asks_no_duals() {
+    let leg = |sectors: [usize; 2], dual: bool| {
+        SectorLeg::try_new(sectors.map(|sector| (SectorId::new(sector), 2)), dual).unwrap()
+    };
+    // `{c, d}* = {a, b}`, on which the dual is injective.
+    let (stored, partner) = (leg([2, 3], true), leg([0, 1], false));
+    let identity = FusionRule::rule_identity(&CollapsingDual);
+    let queries = || {
+        let before = DUAL_QUERIES.with(std::cell::Cell::get);
+        let contracts = symtn::typed::__network::network_legs_contract(
+            &CollapsingDual,
+            &identity,
+            (&stored, false),
+            (&partner, false),
+        )
+        .unwrap();
+        assert!(contracts);
+        DUAL_QUERIES.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(queries(), 2);
+    assert_eq!(queries(), 0);
 }

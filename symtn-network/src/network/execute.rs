@@ -787,6 +787,7 @@ impl PlannedNetwork {
                         tensors,
                         &self.conj,
                         &self.schedule.contracted_input_pairs,
+                        &rule_identity,
                     )?;
                 }
                 Some(

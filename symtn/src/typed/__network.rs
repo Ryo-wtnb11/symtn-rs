@@ -7,6 +7,7 @@
 //! [`TensorMap`], [`Runtime`] and [`GradedSpace`].
 
 use super::*;
+use crate::sector::RuleIdentity;
 
 pub use super::network_seam::NetworkDegeneracyRestriction;
 pub use super::tensor_repr::{NetworkPayloadStorage, NetworkReuseClass, RuntimeDetachedTensorMap};
@@ -188,12 +189,57 @@ pub fn network_sector_leg<R>(space: &GradedSpace<R>) -> &SectorLeg {
     space.network_sector_leg()
 }
 
-/// The provider's dual of `sector`, its error as the facade error.
-pub fn network_dual_sector<R>(provider: &R, sector: SectorId) -> Result<SectorId, FacadeError<R>>
+/// Whether two lowered legs, each `(stored leg, read as its dual)`, may be
+/// contracted: the second must be the dual of the first, decided by
+/// symtn-core's contracted-leg rule, so a warm dual map under `identity`
+/// (the provider's rule identity) asks the provider nothing. `Ok(false)` is a
+/// leg mismatch; a provider error, or a dual that is not injective on a leg
+/// (`GradedSpace::dual`'s error), is returned as the facade error.
+pub fn network_legs_contract<R>(
+    provider: &R,
+    identity: &RuleIdentity,
+    (lhs, lhs_dualised): (&SectorLeg, bool),
+    rhs: (&SectorLeg, bool),
+) -> Result<bool, FacadeError<R>>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorModeDispatch<R>,
 {
-    TypedSectorAdmission::try_dual_id(provider, sector)
-        .map_err(|error| <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error))
+    enum LegError<E> {
+        Mismatch,
+        Facade(E),
+    }
+    impl<E> From<CoreError> for LegError<E> {
+        fn from(_: CoreError) -> Self {
+            Self::Mismatch
+        }
+    }
+    // The core rule compares the first leg's domain view, its dual, with the
+    // second. The axes only name a `CoreError`, which is read as a mismatch.
+    let checked = symtn_core::validate_contracted_leg_by(
+        (lhs, !lhs_dualised),
+        rhs,
+        (0, 0),
+        identity,
+        |sector| {
+            TypedSectorAdmission::try_dual_id(provider, sector).map_err(|error| {
+                LegError::Facade(<R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(
+                    EXEC, error,
+                ))
+            })
+        },
+        |sector| {
+            LegError::Facade(
+                Error::InvalidArgument(format!(
+                    "dual map is not injective: sector {sector:?} appears multiple times"
+                ))
+                .into(),
+            )
+        },
+    );
+    match checked {
+        Ok(()) => Ok(true),
+        Err(LegError::Mismatch) => Ok(false),
+        Err(LegError::Facade(error)) => Err(error),
+    }
 }
