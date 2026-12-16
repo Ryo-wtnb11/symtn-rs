@@ -52,7 +52,8 @@ impl DotTable {
     /// whether given buffers cover it is checked per call from `lhs_end` and
     /// `rhs_end`.
     pub(crate) fn build(blocks: &[(usize, usize, usize, usize)]) -> Result<Self, DenseError> {
-        let word = |value: usize| i64::try_from(value).map_err(|_| DenseError::OutOfBounds);
+        let word =
+            |value: usize| crate::cuda_table_words::word(value).ok_or(DenseError::OutOfBounds);
         let end =
             |offset: usize, len: usize| offset.checked_add(len).ok_or(DenseError::OutOfBounds);
         let mut job_words = Vec::new();

@@ -51,6 +51,8 @@ mod cuda_gemm_table;
 mod cuda_region;
 // Layout metadata only, as `cuda_move_table`.
 mod cuda_small_factor_table;
+// The checked word and region arithmetic every CUDA table shares.
+mod cuda_table_words;
 mod block_kernel {
     pub(crate) mod gemm;
     // The one lane driver, cost function and block-op trait every native

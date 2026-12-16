@@ -207,7 +207,7 @@ pub struct CudaSmallFactorTableHost {
 }
 
 fn word(value: usize) -> Result<i64, CudaSmallFactorTableError> {
-    i64::try_from(value).map_err(|_| CudaSmallFactorTableError::Overflow)
+    crate::cuda_table_words::word(value).ok_or(CudaSmallFactorTableError::Overflow)
 }
 
 /// `[start, end)` of a compact `len`-element range at `offset`.
