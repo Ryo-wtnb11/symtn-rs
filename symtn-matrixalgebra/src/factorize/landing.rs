@@ -23,15 +23,14 @@ pub(super) fn compile_sector_landings<M: SectorGeometry>(
     rows: FactorSide,
     cols: FactorSide,
 ) -> Result<Vec<SectorLanding>, OperationError> {
-    let output_by_sector = sector_region_index_map(output)?;
-    let mut used = vec![false; output.len()];
+    let output_by_sector = SectorRegionIndex::new(output)?;
     let mut landings = Vec::with_capacity(source.len());
     for matrix in source {
-        let index = output_by_sector.get(&matrix.sector()).copied().ok_or(
-            OperationError::SpaceMismatch {
+        let index = output_by_sector
+            .get(matrix.sector())
+            .ok_or(OperationError::SpaceMismatch {
                 message: "factor output is missing a source coupled sector",
-            },
-        )?;
+            })?;
         let region = &output[index];
         if region.rows() != side_dimension(matrix, rows)
             || region.cols() != side_dimension(matrix, cols)
@@ -48,10 +47,12 @@ pub(super) fn compile_sector_landings<M: SectorGeometry>(
                 message: "factor output tree basis differs from the source coupled sector",
             });
         }
-        used[index] = true;
         landings.push(SectorLanding { output: index });
     }
-    if used.iter().any(|used| !used) {
+    // Why a count and not per-region `used` flags: source tables are
+    // coupled-sector regions, one per sector, and the index is injective, so
+    // each landing names a distinct output region.
+    if landings.len() != output.len() {
         return Err(OperationError::SpaceMismatch {
             message: "factor output contains a coupled sector absent from the source",
         });

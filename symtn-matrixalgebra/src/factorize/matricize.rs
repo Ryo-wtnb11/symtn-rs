@@ -192,27 +192,6 @@ pub(super) fn coupled_of(tree: &FusionTreeKey) -> SectorId {
     tree.coupled()
 }
 
-pub(super) fn matricization_map<M: SectorGeometry>(
-    matricizations: &[M],
-) -> FxHashMap<SectorId, &M> {
-    matricizations
-        .iter()
-        .map(|matrix| (matrix.sector(), matrix))
-        .collect()
-}
-
-pub(super) fn matricization_of<'a, M>(
-    matricizations: &FxHashMap<SectorId, &'a M>,
-    sector: SectorId,
-) -> Result<&'a M, OperationError> {
-    matricizations
-        .get(&sector)
-        .copied()
-        .ok_or(OperationError::SpaceMismatch {
-            message: "factor tree references a coupled sector absent from the source tensor",
-        })
-}
-
 pub(super) fn validate_dense_shape(
     actual: &[usize],
     expected: &[usize],

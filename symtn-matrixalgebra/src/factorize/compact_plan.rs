@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::Cell;
 
 /// One source coupled-sector region's route to its two compact factor
 /// regions. A zero-rank region has neither factor region.
@@ -616,20 +617,6 @@ pub(super) fn region_sector(region: &CoupledSectorRegion) -> SectorId {
     region.coupled()
 }
 
-pub(super) fn sector_region_index_map(
-    regions: &[CoupledSectorRegion],
-) -> Result<FxHashMap<SectorId, usize>, OperationError> {
-    let mut by_sector = FxHashMap::with_capacity_and_hasher(regions.len(), Default::default());
-    for (index, region) in regions.iter().enumerate() {
-        if by_sector.insert(region_sector(region), index).is_some() {
-            return Err(OperationError::Internal {
-                message: "coupled-sector region description contains a duplicate sector",
-            });
-        }
-    }
-    Ok(by_sector)
-}
-
 /// Proves that a compact diagonal spectrum exactly covers aligned square
 /// source regions and returns the sole sector lookup used by its caller.
 /// Region labels are unique because callers pass `checked_sector_regions` output.
@@ -660,40 +647,70 @@ pub(super) fn aligned_diagonal_spectrum_by_sector<'a, D>(
     Ok(by_sector)
 }
 
-/// Sector -> region index lookup over one factor's region table.
+/// Sector -> region index lookup over one sector-keyed table: factor regions,
+/// output regions, or source matricizations.
 ///
-/// Canonical factor layouts list their regions strictly sorted by coupled
-/// sector (a structural invariant of the derived layout, checked here in
-/// O(G)), so a binary search serves without building a map. Expert region
-/// tables that are not sorted keep the hash-map path, which also reports the
-/// duplicate-sector error.
-pub(super) enum SectorRegionIndex<'a> {
-    Sorted(&'a [CoupledSectorRegion]),
+/// Canonical layouts list their regions strictly sorted by coupled sector (a
+/// structural invariant of the derived layout, checked here in O(G)), so a
+/// binary search serves without building a map. Expert region tables that are
+/// not sorted keep the hash-map path, which also reports the duplicate-sector
+/// error.
+pub(super) enum SectorRegionIndex<'a, M> {
+    // Why a cursor and not only the binary search: every caller queries the
+    // sectors of another canonical table in sector order, so the next region
+    // is the hit and a lookup stays O(1), as the hash map's was.
+    Sorted { regions: &'a [M], next: Cell<usize> },
     Map(FxHashMap<SectorId, usize>),
 }
 
-impl<'a> SectorRegionIndex<'a> {
-    pub(super) fn new(regions: &'a [CoupledSectorRegion]) -> Result<Self, OperationError> {
+impl<'a, M: SectorGeometry> SectorRegionIndex<'a, M> {
+    pub(super) fn new(regions: &'a [M]) -> Result<Self, OperationError> {
         if regions
             .windows(2)
-            .all(|pair| region_sector(&pair[0]) < region_sector(&pair[1]))
+            .all(|pair| pair[0].sector() < pair[1].sector())
         {
-            Ok(Self::Sorted(regions))
-        } else {
-            sector_region_index_map(regions).map(Self::Map)
+            return Ok(Self::Sorted {
+                regions,
+                next: Cell::new(0),
+            });
         }
+        let mut by_sector = FxHashMap::with_capacity_and_hasher(regions.len(), Default::default());
+        for (index, region) in regions.iter().enumerate() {
+            if by_sector.insert(region.sector(), index).is_some() {
+                return Err(OperationError::Internal {
+                    message: "coupled-sector region description contains a duplicate sector",
+                });
+            }
+        }
+        Ok(Self::Map(by_sector))
     }
 
+    /// Queries in ascending sector order are O(1), any other order
+    /// O(log G); the result is correct in every order.
     pub(super) fn get(&self, sector: SectorId) -> Option<usize> {
         match self {
-            Self::Sorted(regions) => regions.binary_search_by_key(&sector, region_sector).ok(),
+            Self::Sorted { regions, next } => {
+                let hint = next.get();
+                let index = if regions
+                    .get(hint)
+                    .is_some_and(|region| region.sector() == sector)
+                {
+                    hint
+                } else {
+                    regions
+                        .binary_search_by_key(&sector, SectorGeometry::sector)
+                        .ok()?
+                };
+                next.set(index + 1);
+                Some(index)
+            }
             Self::Map(map) => map.get(&sector).copied(),
         }
     }
 }
 
 pub(super) fn sector_region_index_of(
-    regions: &SectorRegionIndex<'_>,
+    regions: &SectorRegionIndex<'_, CoupledSectorRegion>,
     sector: SectorId,
     side: &'static str,
 ) -> Result<usize, OperationError> {

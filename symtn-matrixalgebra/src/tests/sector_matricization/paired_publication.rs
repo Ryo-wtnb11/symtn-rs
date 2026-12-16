@@ -117,11 +117,7 @@ fn generic_pair_fallback_validation_indexes_each_sector_once() {
     ] {
         let generic_pair_rec = crate::probe::record();
         let placement_index_rec = crate::probe::record();
-        let mut matrix_by_sector = None;
-        assert!(
-            validate_generic_factor_keys(keys, side, None, &matrices, &mut matrix_by_sector)
-                .unwrap()
-        );
+        assert!(validate_generic_factor_keys(keys, side, None, &matrices).unwrap());
         let probe = generic_pair_rec.generic_pair_publication();
         let lookups = match side {
             FactorSide::Left => probe.fallback_row_lookups,
@@ -334,14 +330,12 @@ fn generic_pair_canonical_validation_scales_linearly_in_sectors_and_trees() {
             .collect::<Vec<_>>();
 
         let generic_pair_rec = crate::probe::record();
-        let mut matrix_by_sector = None;
         let mut left_cursor = FactorTreeCursor::new(&matrices, &ranks);
         assert!(validate_generic_factor_keys(
             &left_keys,
             FactorSide::Left,
             Some(&mut left_cursor),
             &matrices,
-            &mut matrix_by_sector,
         )
         .unwrap());
         let mut right_cursor = FactorTreeCursor::new(&matrices, &ranks);
@@ -350,7 +344,6 @@ fn generic_pair_canonical_validation_scales_linearly_in_sectors_and_trees() {
             FactorSide::Right,
             Some(&mut right_cursor),
             &matrices,
-            &mut matrix_by_sector,
         )
         .unwrap());
         assert!(factor_output_is_canonical(
