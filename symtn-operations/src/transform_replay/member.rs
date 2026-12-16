@@ -147,18 +147,14 @@ where
     destinations.clear();
     destinations.reserve(plan.jobs().len());
     for (block_index, job) in plan.entries() {
-        let &TreeTransformBlock::Multi {
+        let MultiBlock {
             dst_layout_start,
             dst_count,
             src_layout_start,
             src_count,
             element_count,
             coefficient_start,
-            ..
-        } = recoupling_multi_block(task, block_index)?
-        else {
-            unreachable!()
-        };
+        } = recoupling_multi_block(task.blocks(), block_index)?;
         if (job.rows, job.contracted, job.cols) != (element_count, src_count, dst_count) {
             return Err(OperationError::InvalidArgument {
                 message: "member transform job geometry mismatch",
@@ -484,15 +480,12 @@ where
             single += 1;
         }
         for (block_index, job) in self.plan.entries() {
-            let &TreeTransformBlock::Multi {
+            let MultiBlock {
                 src_layout_start,
                 src_count,
                 element_count,
                 ..
-            } = multi_block(self.parts.blocks, block_index)?
-            else {
-                unreachable!()
-            };
+            } = recoupling_multi_block(self.parts.blocks, block_index)?;
             for column in 0..src_count {
                 let entry = src_layout_start + column;
                 let role = layouts.role(entry)?;
@@ -541,15 +534,12 @@ where
             .ok_or(OperationError::ElementCountOverflow)?;
         let mut column_index = self.singles;
         for (block_index, job) in self.plan.entries() {
-            let &TreeTransformBlock::Multi {
+            let MultiBlock {
                 dst_layout_start,
                 dst_count,
                 element_count,
                 ..
-            } = multi_block(self.parts.blocks, block_index)?
-            else {
-                unreachable!()
-            };
+            } = recoupling_multi_block(self.parts.blocks, block_index)?;
             for column in 0..dst_count {
                 let entry = dst_layout_start + column;
                 let role = layouts.role(entry)?;
@@ -577,19 +567,6 @@ where
             }
         }
         Ok(())
-    }
-}
-
-/// The Multi block `index` of `blocks`.
-fn multi_block(
-    blocks: &[TreeTransformBlock],
-    index: usize,
-) -> Result<&TreeTransformBlock, OperationError> {
-    match blocks.get(index) {
-        Some(block @ TreeTransformBlock::Multi { .. }) => Ok(block),
-        _ => Err(OperationError::InvalidArgument {
-            message: "tree transform recoupling plan references a single block",
-        }),
     }
 }
 
@@ -625,14 +602,11 @@ where
     }
     let singles = out.len();
     for (block_index, _) in task.recoupling_plan().entries() {
-        let &TreeTransformBlock::Multi {
+        let MultiBlock {
             dst_layout_start,
             dst_count,
             ..
-        } = recoupling_multi_block(task, block_index)?
-        else {
-            unreachable!()
-        };
+        } = recoupling_multi_block(task.blocks(), block_index)?;
         for column in 0..dst_count {
             out.push(alpha.at(layouts.entry(dst_layout_start + column).offset));
         }

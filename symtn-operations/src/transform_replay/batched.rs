@@ -212,17 +212,14 @@ where
     workspace.prepare_packed_destination(destination_len, D::zero());
 
     for (block_index, job) in recoupling_plan.entries() {
-        let TreeTransformBlock::Multi {
+        let MultiBlock {
             dst_layout_start,
             dst_count,
             src_layout_start,
             src_count,
             element_count,
             ..
-        } = *recoupling_multi_block(task, block_index)?
-        else {
-            unreachable!("recoupling_multi_block only returns Multi blocks");
-        };
+        } = recoupling_multi_block(task.blocks(), block_index)?;
         let source_len = element_count * src_count;
         let destination_len = element_count * dst_count;
         let start = profile.as_ref().map(|_| std::time::Instant::now());
