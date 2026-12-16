@@ -1,4 +1,5 @@
 use super::*;
+use crate::host_scalar_kernels::strided_extrema;
 
 fn checked_len<D>(len: usize) -> Result<isize, OperationError> {
     core::alloc::Layout::array::<D>(len).map_err(|_| OperationError::ElementCountOverflow)?;
@@ -19,22 +20,7 @@ fn checked_view(
     if shape.contains(&0) {
         return Ok(());
     }
-    let (mut lo, mut hi) = (offset, offset);
-    for (&extent, &stride) in shape.iter().zip(strides) {
-        let span = isize::try_from(extent - 1)
-            .map_err(|_| OperationError::ElementCountOverflow)?
-            .checked_mul(stride)
-            .ok_or(OperationError::ElementCountOverflow)?;
-        if span < 0 {
-            lo = lo
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
-        } else {
-            hi = hi
-                .checked_add(span)
-                .ok_or(OperationError::ElementCountOverflow)?;
-        }
-    }
+    let (lo, hi) = strided_extrema((offset, offset), shape, |axis| Ok(strides[axis]))?;
     if lo < 0 || hi >= checked_len::<u8>(member_len)? {
         return Err(OperationError::InvalidArgument {
             message: "member transform layout exceeds its member",

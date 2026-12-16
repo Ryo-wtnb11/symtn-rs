@@ -192,8 +192,22 @@ where
     if shape.contains(&0) {
         return Ok(());
     }
-    let mut min_offset = offset;
-    let mut max_offset = offset;
+    let (min_offset, max_offset) = strided_extrema((offset, offset), shape, stride)?;
+    validate_reachable_bounds(len, min_offset, max_offset)
+}
+
+/// Extends `(min, max)` by the lowest and highest offset a strided traversal
+/// of `shape` reaches. An axis of extent 0 or 1 moves nothing and its stride
+/// is not read; whether an empty view touches memory at all is the caller's
+/// question.
+pub(crate) fn strided_extrema<F>(
+    (mut min_offset, mut max_offset): (isize, isize),
+    shape: &[usize],
+    stride: F,
+) -> Result<(isize, isize), OperationError>
+where
+    F: Fn(usize) -> Result<isize, OperationError>,
+{
     for (axis, &dim) in shape.iter().enumerate() {
         if dim <= 1 {
             continue;
@@ -201,25 +215,47 @@ where
         let dim = isize::try_from(dim - 1).map_err(|_| OperationError::ElementCountOverflow)?;
         let end = stride(axis)?
             .checked_mul(dim)
-            .ok_or_else(|| OperationError::ElementCountOverflow)?;
+            .ok_or(OperationError::ElementCountOverflow)?;
         if end >= 0 {
             max_offset = max_offset
                 .checked_add(end)
-                .ok_or_else(|| OperationError::ElementCountOverflow)?;
+                .ok_or(OperationError::ElementCountOverflow)?;
         } else {
             min_offset = min_offset
                 .checked_add(end)
-                .ok_or_else(|| OperationError::ElementCountOverflow)?;
+                .ok_or(OperationError::ElementCountOverflow)?;
         }
     }
-    if min_offset < 0 {
+    Ok((min_offset, max_offset))
+}
+
+/// Source bound of a strided trace of a nonempty output: every output
+/// position lies at or above offset 0 and, when the trace is nonempty, every
+/// output position plus every trace position lies below `src_len`.
+///
+/// Why check the output side of an empty trace: the trace writers still form
+/// the per-output source base with unchecked arithmetic.
+pub(crate) fn validate_trace_source_bounds(
+    src_len: usize,
+    src_offset: isize,
+    output_shape: &[usize],
+    src_output_strides: &[isize],
+    trace_shape: &[usize],
+    src_trace_strides: &[isize],
+) -> Result<(), OperationError> {
+    let (src_min, src_max) = strided_extrema((src_offset, src_offset), output_shape, |axis| {
+        Ok(src_output_strides[axis])
+    })?;
+    if src_min < 0 {
         return Err(OperationError::OffsetOverflow { value: usize::MAX });
     }
-    let max_offset = checked_offset_to_index(max_offset)?;
-    if max_offset >= len {
-        return Err(OperationError::OffsetOverflow { value: max_offset });
+    if trace_shape.contains(&0) {
+        return Ok(());
     }
-    Ok(())
+    let (src_min, src_max) = strided_extrema((src_min, src_max), trace_shape, |axis| {
+        Ok(src_trace_strides[axis])
+    })?;
+    validate_reachable_bounds(src_len, src_min, src_max)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -543,18 +579,15 @@ fn validate_tensortrace_raw_layout(
         return Ok((output_len, trace_len));
     }
 
-    let (dst_min, dst_max) = checked_strided_extrema(dst_offset, output_shape, dst_strides)?;
-    validate_reachable_bounds(dst_len, dst_min, dst_max)?;
-
-    let (src_min, src_max) = checked_strided_extrema(src_offset, output_shape, src_output_strides)?;
-    if src_min < 0 {
-        return Err(OperationError::OffsetOverflow { value: usize::MAX });
-    }
-    if trace_len != 0 {
-        let (src_min, src_max) =
-            checked_strided_extrema_from(src_min, src_max, trace_shape, src_trace_strides)?;
-        validate_reachable_bounds(src_len, src_min, src_max)?;
-    }
+    validate_raw_strided_bounds(dst_len, output_shape, dst_strides, dst_offset)?;
+    validate_trace_source_bounds(
+        src_len,
+        src_offset,
+        output_shape,
+        src_output_strides,
+        trace_shape,
+        src_trace_strides,
+    )?;
     Ok((output_len, trace_len))
 }
 
@@ -566,39 +599,6 @@ fn validate_rank(shape: &[usize], strides: &[isize]) -> Result<(), OperationErro
         });
     }
     Ok(())
-}
-
-fn checked_strided_extrema(
-    offset: isize,
-    shape: &[usize],
-    strides: &[isize],
-) -> Result<(isize, isize), OperationError> {
-    checked_strided_extrema_from(offset, offset, shape, strides)
-}
-
-fn checked_strided_extrema_from(
-    mut min_offset: isize,
-    mut max_offset: isize,
-    shape: &[usize],
-    strides: &[isize],
-) -> Result<(isize, isize), OperationError> {
-    for (&dim, &stride) in shape.iter().zip(strides.iter()) {
-        let coordinate =
-            isize::try_from(dim - 1).map_err(|_| OperationError::ElementCountOverflow)?;
-        let end = coordinate
-            .checked_mul(stride)
-            .ok_or_else(|| OperationError::ElementCountOverflow)?;
-        if end >= 0 {
-            max_offset = max_offset
-                .checked_add(end)
-                .ok_or_else(|| OperationError::ElementCountOverflow)?;
-        } else {
-            min_offset = min_offset
-                .checked_add(end)
-                .ok_or_else(|| OperationError::ElementCountOverflow)?;
-        }
-    }
-    Ok((min_offset, max_offset))
 }
 
 fn validate_reachable_bounds(
@@ -631,18 +631,15 @@ fn validate_raw_strided_views<T>(
     Ok(())
 }
 
-pub(crate) fn validate_raw_strided_bounds(
+#[doc(hidden)]
+pub fn validate_raw_strided_bounds(
     len: usize,
     shape: &[usize],
     strides: &[isize],
     offset: isize,
 ) -> Result<(), OperationError> {
     validate_rank(shape, strides)?;
-    if shape.contains(&0) {
-        return Ok(());
-    }
-    let (min_offset, max_offset) = checked_strided_extrema(offset, shape, strides)?;
-    validate_reachable_bounds(len, min_offset, max_offset)
+    validate_raw_strided_bounds_mapped(len, shape, |axis| Ok(strides[axis]), offset)
 }
 
 fn raw_strided_scale_loop<T>(

@@ -211,3 +211,58 @@ fn zero_alpha_and_per_element_alpha_follow_tensorkit() {
     let got = owned_trace(&src, [1.0, 1.0, 1.0], 0.5);
     assert_eq!(got[0], 1e308);
 }
+
+/// What: an empty trace still bounds the source output positions, since the
+/// writer forms each output's source base before the (empty) trace loop:
+/// offset `0 + 1 * (-1)` is below the buffer, and `2 * isize::MAX`
+/// overflows.
+#[test]
+fn empty_trace_still_bounds_source_output_positions() {
+    let block = |shape: Vec<usize>, strides| {
+        BlockStructure::from_blocks_with_rank(
+            2,
+            vec![BlockSpec::with_key(sector_key(1), shape, strides, 0).unwrap()],
+        )
+        .unwrap()
+    };
+    let dst = block(vec![2, 1], vec![1, 2]);
+    let src = block(vec![2, 2], vec![1, 2]);
+    let trace = |output_stride: isize| {
+        let output_strides = [output_stride, 0];
+        try_tensortrace_owned_raw(
+            &dst,
+            1,
+            &src,
+            &[0.0f64; 4],
+            false,
+            1,
+            &[0],
+            &[0, 1],
+            |_| OwnedTraceTerm::new(0, 0, &[2, 1], &[0], &output_strides, &[1], 1.0),
+            1.0,
+        )
+    };
+    assert_eq!(trace(1).unwrap(), Some(vec![0.0, 0.0]));
+    assert!(matches!(
+        trace(-1),
+        Err(OperationError::OffsetOverflow { value: usize::MAX })
+    ));
+    let dst = block(vec![3, 1], vec![1, 3]);
+    let src = block(vec![3, 1], vec![1, 3]);
+    let output_strides = [isize::MAX, 0];
+    assert!(matches!(
+        try_tensortrace_owned_raw(
+            &dst,
+            1,
+            &src,
+            &[0.0f64; 3],
+            false,
+            1,
+            &[0],
+            &[0, 1],
+            |_| OwnedTraceTerm::new(0, 0, &[3, 1], &[0], &output_strides, &[1], 1.0),
+            1.0,
+        ),
+        Err(OperationError::ElementCountOverflow)
+    ));
+}

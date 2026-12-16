@@ -85,7 +85,8 @@ pub use host_scalar_kernels::{
 };
 #[doc(hidden)]
 pub use host_scalar_kernels::{
-    bilinear_raw_strided_kernel_mapped, tensortrace_raw_strided_kernel_add_with_coefficient_trusted,
+    bilinear_raw_strided_kernel_mapped,
+    tensortrace_raw_strided_kernel_add_with_coefficient_trusted, validate_raw_strided_bounds,
 };
 pub use kernel_adapter::{BakedFusedLayout, HostKernelAdapter, StridedHostKernelAdapter};
 pub use placement::ReportsPlacement;
