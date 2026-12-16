@@ -77,7 +77,6 @@ pub(super) fn validate_generic_factor_keys<'a, 'k, M: SectorGeometry>(
     side: FactorSide,
     mut cursor: Option<&mut FactorTreeCursor<'_, M>>,
     matricizations: &'a [M],
-    matrix_by_sector: &mut Option<FxHashMap<SectorId, &'a M>>,
 ) -> Result<bool, OperationError> {
     let mut ordered = true;
     let mut index: Option<PlacementIndex<'a>> = None;
@@ -99,13 +98,19 @@ pub(super) fn validate_generic_factor_keys<'a, 'k, M: SectorGeometry>(
                 FactorSide::Left => crate::probe::Event::PairFallbackRowLookups,
                 FactorSide::Right => crate::probe::Event::PairFallbackColLookups,
             });
-            let matrix_by_sector =
-                matrix_by_sector.get_or_insert_with(|| matricization_map(matricizations));
             let sector = coupled_of_generic(tree);
-            matricization_of(matrix_by_sector, sector)?;
-            index
-                .get_or_insert_with(|| PlacementIndex::new(matricizations, &[side]))
-                .placement(sector, side, tree)?;
+            let index = index.get_or_insert_with(|| PlacementIndex::new(matricizations, &[side]));
+            if let Err(missing_tree) = index.placement(sector, side, tree) {
+                // Why the sector lookup only on failure: the placement index is
+                // keyed by sector, so a found placement proves the sector.
+                return Err(match SectorRegionIndex::new(matricizations)?.get(sector) {
+                    Some(_) => missing_tree,
+                    None => OperationError::SpaceMismatch {
+                        message:
+                            "factor tree references a coupled sector absent from the source tensor",
+                    },
+                });
+            }
         }
         if let Some(aligned) = aligned {
             ordered &= aligned;
@@ -844,7 +849,6 @@ where
             }
         })
         .collect::<Vec<_>>();
-    let mut matrix_by_sector = None;
     let new_leg = SectorLeg::new(ranks.iter().map(|rank| (rank.sector, rank.kept)), false);
     // One provider-backed enumeration per side serves both the ordered key
     // validation and the committed space; the left side completes before the
@@ -862,7 +866,6 @@ where
             FactorSide::Left,
             Some(&mut cursor),
             matricizations,
-            &mut matrix_by_sector,
         )?;
         Ok(())
     })?;
@@ -879,7 +882,6 @@ where
             FactorSide::Right,
             Some(&mut cursor),
             matricizations,
-            &mut matrix_by_sector,
         )?;
         Ok(())
     })?;

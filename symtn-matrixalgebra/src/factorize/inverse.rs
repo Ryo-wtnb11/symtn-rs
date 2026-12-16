@@ -581,25 +581,21 @@ pub(super) fn compile_solve_left_region_routes(
     rhs_len: usize,
     output_len: usize,
 ) -> Result<Vec<SolveLeftSectorRoute>, OperationError> {
-    let divisor_by_sector = sector_region_index_map(divisor)?;
-    let rhs_by_sector = sector_region_index_map(rhs)?;
+    let divisor_by_sector = SectorRegionIndex::new(divisor)?;
+    let rhs_by_sector = SectorRegionIndex::new(rhs)?;
     let mut routes = Vec::with_capacity(output.len());
     for (output_index, output_region) in output.iter().enumerate() {
         let sector = output_region.coupled();
-        let divisor_index =
-            divisor_by_sector
-                .get(&sector)
-                .copied()
-                .ok_or(OperationError::SpaceMismatch {
-                    message: "solve divisor is missing an output coupled sector",
-                })?;
-        let rhs_index =
-            rhs_by_sector
-                .get(&sector)
-                .copied()
-                .ok_or(OperationError::SpaceMismatch {
-                    message: "solve right-hand side is missing an output coupled sector",
-                })?;
+        let divisor_index = divisor_by_sector
+            .get(sector)
+            .ok_or(OperationError::SpaceMismatch {
+                message: "solve divisor is missing an output coupled sector",
+            })?;
+        let rhs_index = rhs_by_sector
+            .get(sector)
+            .ok_or(OperationError::SpaceMismatch {
+                message: "solve right-hand side is missing an output coupled sector",
+            })?;
         let divisor_region = &divisor[divisor_index];
         let rhs_region = &rhs[rhs_index];
         if divisor_region.rows() != divisor_region.cols()
@@ -628,7 +624,7 @@ pub(super) fn compile_solve_left_region_routes(
             output: output_index,
         });
     }
-    if rhs_by_sector.len() != routes.len() {
+    if rhs.len() != routes.len() {
         return Err(OperationError::SpaceMismatch {
             message: "solve right-hand side contains a sector absent from the output",
         });
