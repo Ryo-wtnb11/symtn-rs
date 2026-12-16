@@ -1,480 +1,145 @@
 use super::*;
 use crate::probe::{self, Event};
 
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
+/// A lazy-adjoint operand of a rank-(1,1) contraction equals the TensorKit
+/// result for every conjugate flag pair, under bosonic Z2 and fermion parity.
+///
+/// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!` with
+/// 1-based pA=((2,), (1,)), pB=((1,), (2,)) for an lhs adjoint,
+/// pA=((1,), (2,)), pB=((2,), (1,)) for an rhs adjoint and
+/// pA=((2,), (1,)), pB=((2,), (1,)) for both; TensorKit gives the same data
+/// under both rules for this fixture.
 #[test]
-fn tensorcontract_fusion_lhs_adjoint_uses_degeneracy_matrix_contract() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
-    let lhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let rhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let lhs_adjoint_hom = crate::FusionOperand::adjoint(&lhs_space).logical_homspace();
-    let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_adjoint_hom,
-        rhs_space.homspace(),
-        &[1],
-        &[0],
-        &[0, 1],
-        1,
-    )
-    .unwrap();
-    let dst_space = z2_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
-        ],
-        lhs_space,
-    )
-    .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
-        ],
-        rhs_space,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
-    fusion_contract_into(
-        engine,
-        &rule,
-        &mut dst,
-        &lhs,
-        &rhs, // TensorKit 1-based pA=((2,), (1,)), pB=((1,), (2,)).
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (true, false),
-        Complex64::one(),
-        Complex64::zero(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(16.0, -33.0),
-            Complex64::new(44.0, -8.0),
-            Complex64::new(35.0, -15.0),
-            Complex64::new(41.0, 24.0),
-            Complex64::new(6.0, -13.0),
-            Complex64::new(-3.0, -4.0),
-            Complex64::new(18.0, 10.0),
-            Complex64::new(-10.0, 4.0),
-        ]
-    );
+fn lazy_adjoint_contract() {
+    let c = Complex64::new;
+    let cases = [
+        (
+            (true, false),
+            [
+                c(16.0, -33.0),
+                c(44.0, -8.0),
+                c(35.0, -15.0),
+                c(41.0, 24.0),
+                c(6.0, -13.0),
+                c(-3.0, -4.0),
+                c(18.0, 10.0),
+                c(-10.0, 4.0),
+            ],
+        ),
+        (
+            (false, true),
+            [
+                c(14.0, -1.0),
+                c(34.0, 6.0),
+                c(17.0, -1.0),
+                c(43.0, 10.0),
+                c(4.0, 3.0),
+                c(14.0, -6.0),
+                c(-10.0, 14.0),
+                c(-8.0, 6.0),
+            ],
+        ),
+        (
+            (true, true),
+            [
+                c(23.0, -18.0),
+                c(33.0, 11.0),
+                c(31.0, -25.0),
+                c(44.0, 15.0),
+                c(-6.0, -15.0),
+                c(1.0, -4.0),
+                c(13.0, 7.0),
+                c(-5.0, -11.0),
+            ],
+        ),
+    ];
+    for (conjugate, expected) in cases {
+        assert_eq!(
+            lazy_adjoint_matrix_contract(&ZNFusionRule::new(2).unwrap(), conjugate),
+            expected,
+            "Z2 {conjugate:?}"
+        );
+        assert_eq!(
+            lazy_adjoint_matrix_contract(&FermionParityFusionRule::new(), conjugate),
+            expected,
+            "fermion parity {conjugate:?}"
+        );
+    }
 }
 
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
-#[test]
-fn tensorcontract_fusion_fermion_lhs_adjoint_uses_degeneracy_matrix_contract() {
+fn lazy_adjoint_matrix_contract<R>(rule: &R, conjugate: (bool, bool)) -> Vec<Complex64>
+where
+    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R::Scalar: DenseBlockScalar,
+    Complex64: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
+{
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = FermionParityFusionRule::new();
-    let lhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let rhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let lhs_adjoint_hom = crate::FusionOperand::adjoint(&lhs_space).logical_homspace();
+    let space = |hom| DynamicFusionMapSpace::from_final_homspace(rule, hom).unwrap();
+    let lhs_space = space(z2_matrix_homspace());
+    let rhs_space = space(z2_matrix_homspace());
+    let operand_hom = |space, adjoint| {
+        if adjoint {
+            crate::FusionOperand::adjoint(space)
+        } else {
+            crate::FusionOperand::direct(space)
+        }
+        .logical_homspace()
+    };
     let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_adjoint_hom,
-        rhs_space.homspace(),
+        rule,
+        operand_hom(&lhs_space, conjugate.0),
+        operand_hom(&rhs_space, conjugate.1),
         &[1],
         &[0],
         &[0, 1],
         1,
     )
     .unwrap();
-    let dst_space = fermion_parity_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
+    let c = Complex64::new;
+    let lhs = TestTensor::from_vec_with_fusion_space(
         vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
+            c(1.0, 1.0),
+            c(3.0, 2.0),
+            c(2.0, -1.0),
+            c(4.0, -1.0),
+            c(-1.0, 2.0),
+            c(2.0, -2.0),
+            c(0.0, 3.0),
+            c(-3.0, 1.0),
         ],
         lhs_space,
     )
     .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
+    let rhs = TestTensor::from_vec_with_fusion_space(
         vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
+            c(5.0, -2.0),
+            c(7.0, -4.0),
+            c(6.0, 1.0),
+            c(8.0, 2.0),
+            c(4.0, 1.0),
+            c(1.0, -3.0),
+            c(-2.0, 2.0),
+            c(5.0, -1.0),
         ],
         rhs_space,
     )
     .unwrap();
     let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
+        TestTensor::from_vec_with_fusion_space(vec![Complex64::zero(); 8], space(dst_hom)).unwrap();
     fusion_contract_into(
         engine,
-        &rule,
-        &mut dst,
-        &lhs,
-        &rhs, // TensorKit 1-based pA=((2,), (1,)), pB=((1,), (2,)).
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (true, false),
-        Complex64::one(),
-        Complex64::zero(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(16.0, -33.0),
-            Complex64::new(44.0, -8.0),
-            Complex64::new(35.0, -15.0),
-            Complex64::new(41.0, 24.0),
-            Complex64::new(6.0, -13.0),
-            Complex64::new(-3.0, -4.0),
-            Complex64::new(18.0, 10.0),
-            Complex64::new(-10.0, 4.0),
-        ]
-    );
-}
-
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
-#[test]
-fn tensorcontract_fusion_rhs_adjoint_uses_degeneracy_matrix_contract() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
-    let lhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let rhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let rhs_adjoint_hom = crate::FusionOperand::adjoint(&rhs_space).logical_homspace();
-    let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_space.homspace(),
-        rhs_adjoint_hom,
-        &[1],
-        &[0],
-        &[0, 1],
-        1,
-    )
-    .unwrap();
-    let dst_space = z2_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
-        ],
-        lhs_space,
-    )
-    .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
-        ],
-        rhs_space,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
-    fusion_contract_into(
-        engine,
-        &rule,
+        rule,
         &mut dst,
         &lhs,
         &rhs,
         TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (false, true),
+        conjugate,
         Complex64::one(),
         Complex64::zero(),
     )
     .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(14.0, -1.0),
-            Complex64::new(34.0, 6.0),
-            Complex64::new(17.0, -1.0),
-            Complex64::new(43.0, 10.0),
-            Complex64::new(4.0, 3.0),
-            Complex64::new(14.0, -6.0),
-            Complex64::new(-10.0, 14.0),
-            Complex64::new(-8.0, 6.0),
-        ]
-    );
-}
-
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
-#[test]
-fn tensorcontract_fusion_fermion_rhs_adjoint_uses_degeneracy_matrix_contract() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = FermionParityFusionRule::new();
-    let lhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let rhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let rhs_adjoint_hom = crate::FusionOperand::adjoint(&rhs_space).logical_homspace();
-    let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_space.homspace(),
-        rhs_adjoint_hom,
-        &[1],
-        &[0],
-        &[0, 1],
-        1,
-    )
-    .unwrap();
-    let dst_space = fermion_parity_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
-        ],
-        lhs_space,
-    )
-    .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
-        ],
-        rhs_space,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
-    fusion_contract_into(
-        engine,
-        &rule,
-        &mut dst,
-        &lhs,
-        &rhs, // TensorKit 1-based pA=((1,), (2,)), pB=((2,), (1,)).
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (false, true),
-        Complex64::one(),
-        Complex64::zero(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(14.0, -1.0),
-            Complex64::new(34.0, 6.0),
-            Complex64::new(17.0, -1.0),
-            Complex64::new(43.0, 10.0),
-            Complex64::new(4.0, 3.0),
-            Complex64::new(14.0, -6.0),
-            Complex64::new(-10.0, 14.0),
-            Complex64::new(-8.0, 6.0),
-        ]
-    );
-}
-
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
-#[test]
-fn tensorcontract_fusion_both_adjoint_uses_degeneracy_matrix_contract() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = ZNFusionRule::new(2).unwrap();
-    let lhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let rhs_space = z2_matrix_space_with_homspace(z2_matrix_homspace());
-    let lhs_adjoint_hom = crate::FusionOperand::adjoint(&lhs_space).logical_homspace();
-    let rhs_adjoint_hom = crate::FusionOperand::adjoint(&rhs_space).logical_homspace();
-    let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_adjoint_hom,
-        rhs_adjoint_hom,
-        &[1],
-        &[0],
-        &[0, 1],
-        1,
-    )
-    .unwrap();
-    let dst_space = z2_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
-        ],
-        lhs_space,
-    )
-    .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
-        ],
-        rhs_space,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
-    fusion_contract_into(
-        engine,
-        &rule,
-        &mut dst,
-        &lhs,
-        &rhs,
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (true, true),
-        Complex64::one(),
-        Complex64::zero(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(23.0, -18.0),
-            Complex64::new(33.0, 11.0),
-            Complex64::new(31.0, -25.0),
-            Complex64::new(44.0, 15.0),
-            Complex64::new(-6.0, -15.0),
-            Complex64::new(1.0, -4.0),
-            Complex64::new(13.0, 7.0),
-            Complex64::new(-5.0, -11.0),
-        ]
-    );
-}
-
-// Expected data checked against TensorKit 0.17.1 `TO.tensorcontract!`.
-#[test]
-fn tensorcontract_fusion_fermion_both_adjoint_uses_degeneracy_matrix_contract() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let rule = FermionParityFusionRule::new();
-    let lhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let rhs_space = fermion_parity_matrix_space_with_homspace(fermion_parity_matrix_homspace());
-    let lhs_adjoint_hom = crate::FusionOperand::adjoint(&lhs_space).logical_homspace();
-    let rhs_adjoint_hom = crate::FusionOperand::adjoint(&rhs_space).logical_homspace();
-    let dst_hom = FusionTreeHomSpace::tensorcontract_homspace(
-        &rule,
-        lhs_adjoint_hom,
-        rhs_adjoint_hom,
-        &[1],
-        &[0],
-        &[0, 1],
-        1,
-    )
-    .unwrap();
-    let dst_space = fermion_parity_matrix_space_with_homspace(dst_hom);
-    let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(1.0, 1.0),
-            Complex64::new(3.0, 2.0),
-            Complex64::new(2.0, -1.0),
-            Complex64::new(4.0, -1.0),
-            Complex64::new(-1.0, 2.0),
-            Complex64::new(2.0, -2.0),
-            Complex64::new(0.0, 3.0),
-            Complex64::new(-3.0, 1.0),
-        ],
-        lhs_space,
-    )
-    .unwrap();
-    let rhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![
-            Complex64::new(5.0, -2.0),
-            Complex64::new(7.0, -4.0),
-            Complex64::new(6.0, 1.0),
-            Complex64::new(8.0, 2.0),
-            Complex64::new(4.0, 1.0),
-            Complex64::new(1.0, -3.0),
-            Complex64::new(-2.0, 2.0),
-            Complex64::new(5.0, -1.0),
-        ],
-        rhs_space,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<Complex64>::from_vec_with_fusion_space(vec![Complex64::zero(); 8], dst_space)
-            .unwrap();
-
-    fusion_contract_into(
-        engine,
-        &rule,
-        &mut dst,
-        &lhs,
-        &rhs, // TensorKit 1-based pA=((2,), (1,)), pB=((2,), (1,)).
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-        (true, true),
-        Complex64::one(),
-        Complex64::zero(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        dst.data(),
-        &[
-            Complex64::new(23.0, -18.0),
-            Complex64::new(33.0, 11.0),
-            Complex64::new(31.0, -25.0),
-            Complex64::new(44.0, 15.0),
-            Complex64::new(-6.0, -15.0),
-            Complex64::new(1.0, -4.0),
-            Complex64::new(13.0, 7.0),
-            Complex64::new(-5.0, -11.0),
-        ]
-    );
+    dst.data().to_vec()
 }
 
 #[test]

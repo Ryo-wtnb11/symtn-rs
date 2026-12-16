@@ -1213,7 +1213,7 @@ fn generic_dense_block_plan_matches_per_source_oracle_matrix() {
 
 #[cfg(feature = "cgc-gen")]
 #[test]
-fn racah_generated_sun_adjoint_checked_bound_round_trips() {
+fn sun_adjoint_checked_bound_round_trips() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     use symtn_sectors::{CheckedGenericAdmissionMode, LieGroupFusionRule};
 

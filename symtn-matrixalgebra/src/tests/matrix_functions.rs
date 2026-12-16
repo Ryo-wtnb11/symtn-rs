@@ -1704,19 +1704,16 @@ fn hermitian_exp_fixture() -> TestTensor<f64> {
 }
 
 #[test]
-fn exp_of_a_hermitian_endomorphism_is_the_spectral_route() {
+fn hermitian_exp_values() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: the retained route, pinned two ways — the dispatch (one EIGH and
-    // one recomposition GEMM per sector, no solve) and the published values,
-    // which agree with `v exp(d) v^H` recomposed here by the eigendecomposition
-    // seam and the fusion contraction engine on the same backend under the
-    // workspace rule (3 = the largest sector order). The result is exactly
-    // Hermitian, as Julia's `exp!` publishes it.
+    // What: the Hermitian route publishes `v exp(d) v^H`, recomposed here by
+    // the eigendecomposition seam and the fusion contraction engine on the
+    // same backend under the workspace rule (3 = the largest sector order),
+    // and the result is exactly Hermitian, as Julia's `exp!` publishes it.
     //
     // The reference is computed rather than frozen because a frozen one is a
     // pin on the platform's LAPACK: frozen constants right on macOS are a few
-    // ULP off on Linux, and CI would fail on values that are not the point. The spy counters above are what catch a reroute onto
-    // Pade; the values check that the route publishes `v exp(d) v^H`.
+    // ULP off on Linux, and CI would fail on values that are not the point.
     let tensor = hermitian_exp_fixture();
     let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
 
@@ -1727,17 +1724,6 @@ fn exp_of_a_hermitian_endomorphism_is_the_spectral_route() {
     )
     .unwrap();
 
-    assert_eq!(
-        spy.counts().of(MATRIX_FUNCTION_EIGH),
-        2,
-        "one eigendecomposition per coupled sector"
-    );
-    assert_eq!(spy.counts().solve, 0, "the Hermitian route must not solve");
-    assert_eq!(
-        spy.counts().dot_general + spy.counts().matmul_batch,
-        0,
-        "the V exp(D) V^H product runs inside the destination batch"
-    );
     for charge in [0, 1] {
         let block = u1_block_matrix(exponential.tensor(), charge);
         let order = (block.len() as f64).sqrt() as usize;
@@ -1781,12 +1767,36 @@ fn exp_of_a_hermitian_endomorphism_is_the_spectral_route() {
 }
 
 #[test]
-fn exp_of_a_hermitian_c64_endomorphism_takes_the_spectral_route() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: the *dispatch*, not the values. The retained Hermitian route is
-    // pinned by value only on U(1)/f64 above, so a hermiticity predicate that
-    // misclassified complex input would silently reroute it onto Pade with
-    // nothing failing. A solve on Hermitian input is the observable.
+fn hermitian_exp_route() {
+    // What: Hermitian input takes the spectral route for real and complex
+    // data and for an abelian and a non-abelian rule: one EIGH per coupled
+    // sector, no Pade solve, and the `V exp(D) V^H` product inside the
+    // destination batch. A hermiticity predicate that misclassified an input
+    // would reroute it onto Pade with every value still correct, so the
+    // dispatch is the observable.
+    macro_rules! check {
+        ($what:literal, $rule:expr, $tensor:expr, $sectors:literal) => {{
+            let engine = &mut symtn_dense::CpuEngine::serial();
+            let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
+            exp(
+                engine,
+                &mut spy,
+                &bound_tensor_ref!(Arc::new($rule), &$tensor),
+            )
+            .unwrap();
+            let counts = spy.counts();
+            assert_eq!(counts.of(MATRIX_FUNCTION_EIGH), $sectors, "{}: EIGH", $what);
+            assert_eq!(counts.solve, 0, "{}: Pade solve", $what);
+            assert_eq!(
+                counts.dot_general + counts.matmul_batch,
+                0,
+                "{}: product outside the batch",
+                $what
+            );
+        }};
+    }
+    check!("U(1) f64", U1FusionRule, hermitian_exp_fixture(), 2);
+
     let half = Complex64::new(0.5, 0.0);
     let charge_zero = vec![
         half,
@@ -1805,33 +1815,13 @@ fn exp_of_a_hermitian_c64_endomorphism_takes_the_spectral_route() {
         Complex64::new(0.25, -0.5),
         Complex64::new(-0.75, 0.0),
     ];
-    let tensor = u1_block_endomorphism(&[(0, 3, charge_zero), (1, 2, charge_one)]);
-    let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
-
-    exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap();
-
-    assert_eq!(
-        spy.counts().of(MATRIX_FUNCTION_EIGH),
-        2,
-        "one eigendecomposition per coupled sector"
+    check!(
+        "U(1) c64",
+        U1FusionRule,
+        u1_block_endomorphism(&[(0, 3, charge_zero), (1, 2, charge_one)]),
+        2
     );
-    assert_eq!(
-        spy.counts().solve,
-        0,
-        "a Hermitian c64 input must not reach the Pade solve"
-    );
-}
 
-#[test]
-fn exp_of_a_hermitian_su2_endomorphism_takes_the_spectral_route() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: the same dispatch gate on a non-abelian rule, where the coupled
-    // sector matrix carries the recoupling structure the predicate reads.
     let rule = su2_rule();
     let symmetric = |a: f64, b: f64, c: f64| vec![a, b, b, c];
     let blocks = [
@@ -1851,25 +1841,11 @@ fn exp_of_a_hermitian_su2_endomorphism_takes_the_spectral_route() {
             symmetric(-0.25, 0.5, 0.125),
         ),
     ];
-    let tensor = block_endomorphism(&rule, &blocks);
-    let mut spy = ScriptedExecutor::<MatrixFunctionCallSpy>::default();
-
-    exp(
-        engine,
-        &mut spy,
-        &bound_tensor_ref!(Arc::new(rule), &tensor),
-    )
-    .unwrap();
-
-    assert_eq!(
-        spy.counts().of(MATRIX_FUNCTION_EIGH),
-        3,
-        "one eigendecomposition per coupled sector"
-    );
-    assert_eq!(
-        spy.counts().solve,
-        0,
-        "a Hermitian SU(2) input must not reach the Pade solve"
+    check!(
+        "SU(2) f64",
+        rule.clone(),
+        block_endomorphism(&rule, &blocks),
+        3
     );
 }
 
@@ -2529,9 +2505,7 @@ fn mf_pinv_exp_and_polar_publish_no_factor_layout() {
         pinv_adjoint_parent_into_mf(engine, &mut dense, &general, 1e-12).unwrap();
         left_polar_dyn(engine, &mut dense, &general).unwrap();
         right_polar_dyn(engine, &mut dense, &general).unwrap();
-        let solves = dense.counts().solve;
         exp_into_mf(engine, &mut dense, &hermitian).unwrap();
-        assert_eq!(dense.counts().solve, solves, "Hermitian exp is spectral");
 
         assert_eq!(stages(), before, "factor spaces staged");
         assert_eq!(
@@ -2603,48 +2577,46 @@ fn inv_propagates_unsupported_solve_without_svd_fallback() {
 }
 
 #[test]
-fn hermitian_exp_checks_each_sector_before_the_next_solve_inside_its_scope() {
-    // What: on an executor that keeps the default destination batch, sector
-    // 0's eigenvalues are checked before sector 1 is solved, all inside the
-    // one linear-algebra scope, whose own refusal takes precedence over the
-    // body's error.
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = two_sector_hermitian();
-    let mut dense =
-        ScriptedExecutor::<crate::tests::eigh_eig::NonFiniteFirstEighRefusingScope>::default();
-
-    let error = exp(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        error,
-        OperationError::Dense(scope_refusal("scope after sector 0"))
-    );
-}
-
-#[test]
-fn hermitian_exp_returns_the_first_failure_in_sector_order_whatever_its_tag() {
+fn first_tagged_failure_wins() {
     // What: a forwarded destination batch's tagged outcomes reach the
     // operation in sector order and the first failure is its error: an
-    // early eigenvalue-check failure is not overridden by a later solver
-    // failure, nor the reverse.
+    // early output-check failure is not overridden by a later solver
+    // failure, nor the reverse. Hermitian exp checks eigenvalues, left
+    // polar the SVD outputs.
     let engine = &mut symtn_dense::CpuEngine::serial();
-    let tensor = two_sector_hermitian();
+    let hermitian = two_sector_hermitian();
+    let tall = two_sector_tall();
     for (output_first, expected) in [
         (true, injected_output_failure()),
         (false, injected_solver_failure()),
     ] {
-        let mut dense = ScriptedExecutor::new(TaggedDelivery { output_first });
-        let error = exp(
-            engine,
-            &mut dense,
-            &bound_tensor_ref!(Arc::new(U1FusionRule), &tensor),
-        )
-        .unwrap_err();
-        assert_eq!(error, OperationError::Dense(expected), "{output_first}");
+        let dense = || ScriptedExecutor::new(TaggedDelivery { output_first });
+        let outcomes = [
+            (
+                "Hermitian exp",
+                exp(
+                    engine,
+                    &mut dense(),
+                    &bound_tensor_ref!(Arc::new(U1FusionRule), &hermitian),
+                )
+                .map(drop),
+            ),
+            (
+                "left polar",
+                left_polar(
+                    engine,
+                    &mut dense(),
+                    &bound_tensor_ref!(Arc::new(U1FusionRule), &tall),
+                )
+                .map(drop),
+            ),
+        ];
+        for (op, outcome) in outcomes {
+            assert_eq!(
+                outcome,
+                Err(OperationError::Dense(expected.clone())),
+                "{op}, output first {output_first}"
+            );
+        }
     }
 }

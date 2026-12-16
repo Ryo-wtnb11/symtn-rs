@@ -157,23 +157,6 @@ fn tsvd_fusion_reconstructs_product_rule_tensor() {
     run_tsvd_reconstruction_case(&rule, &sectors);
 }
 
-fn u1_lowest_label_matrix(rows: usize, cols: usize) -> TestTensor<f64> {
-    let rule = U1FusionRule;
-    let minimum = SectorId::from(U1Irrep::new(i32::MIN + 1).unwrap());
-    let homspace = FusionTreeHomSpace::new(
-        FusionProductSpace::new([SectorLeg::new([(minimum, rows)], false)]),
-        FusionProductSpace::new([SectorLeg::new([(minimum, cols)], false)]),
-    );
-    let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
-    TestTensor::from_vec_with_fusion_space(
-        (0..rows * cols)
-            .map(|index| ((index * 7 + 3) % 17) as f64 - 5.0)
-            .collect(),
-        space,
-    )
-    .unwrap()
-}
-
 fn assert_matrix_product(
     expected: &[f64],
     rows: usize,
@@ -196,73 +179,17 @@ fn assert_matrix_product(
     }
 }
 
-#[test]
-fn compact_factors_do_not_relabel_the_lowest_u1_sector() {
+/// Compact SVD, QR, LQ and full EIGH of a one-sector matrix at `sector`
+/// return factors of the sector's own shape that recompose the input.
+fn assert_factors_keep_sector<R>(rule: R, sector: SectorId)
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
+{
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: compact SVD, QR, and LQ return correctly oriented factors at the lowest U(1) label.
-    let rule = U1FusionRule;
-    let tensor = u1_lowest_label_matrix(3, 2);
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-
-    let svd = svd_compact(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(rule), &tensor),
-    )
-    .unwrap();
-    assert_eq!(svd.u.tensor().dims(), &[3, 2]);
-    assert_eq!(svd.s.tensor().dims(), &[2, 2]);
-    assert_eq!(svd.vh.tensor().dims(), &[2, 2]);
-    let singular = &svd.singular_values[0].values;
-    let mut scaled_vh = svd.vh.data().to_vec();
-    for col in 0..2 {
-        for row in 0..2 {
-            scaled_vh[row + 2 * col] *= singular[row];
-        }
-    }
-    assert_matrix_product(tensor.data(), 3, 2, 2, svd.u.data(), &scaled_vh);
-
-    let Qr { q, r } = qr_compact(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(rule), &tensor),
-    )
-    .unwrap();
-    assert_eq!(q.tensor().dims(), &[3, 2]);
-    assert_eq!(r.tensor().dims(), &[2, 2]);
-    assert_matrix_product(tensor.data(), 3, 2, 2, q.data(), r.data());
-
-    let Lq { l, q } = lq_compact(
-        engine,
-        &mut dense,
-        &bound_tensor_ref!(Arc::new(rule), &tensor),
-    )
-    .unwrap();
-    assert_eq!(l.tensor().dims(), &[3, 2]);
-    assert_eq!(q.tensor().dims(), &[2, 2]);
-    assert_matrix_product(tensor.data(), 3, 2, 2, l.data(), q.data());
-}
-
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn compact_factorizations_do_not_relabel_product_lowest_u1_sectors() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: product-sector factors inherit the no-relabel contract for compact SVD, QR, LQ, and full EIGH.
-    let rule = symtn_core::ProductFusionRule::<_, _>::try_new(
-        FermionParityFusionRule::new(),
-        U1FusionRule,
-    )
-    .unwrap();
-    let minimum = rule
-        .try_encode_component_ids(
-            SectorId::new(1),
-            SectorId::from(U1Irrep::new(i32::MIN + 1).unwrap()),
-        )
-        .unwrap();
     let matrix = |rows: usize, cols: usize, data: Vec<f64>| {
         let homspace = FusionTreeHomSpace::new(
-            FusionProductSpace::new([SectorLeg::new([(minimum, rows)], false)]),
-            FusionProductSpace::new([SectorLeg::new([(minimum, cols)], false)]),
+            FusionProductSpace::new([SectorLeg::new([(sector, rows)], false)]),
+            FusionProductSpace::new([SectorLeg::new([(sector, cols)], false)]),
         );
         let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
         TestTensor::from_vec_with_fusion_space(data, space).unwrap()
@@ -279,6 +206,14 @@ fn compact_factorizations_do_not_relabel_product_lowest_u1_sectors() {
     assert_eq!(svd.u.tensor().dims(), &[3, 2]);
     assert_eq!(svd.s.tensor().dims(), &[2, 2]);
     assert_eq!(svd.vh.tensor().dims(), &[2, 2]);
+    let singular = &svd.singular_values[0].values;
+    let mut scaled_vh = svd.vh.data().to_vec();
+    for col in 0..2 {
+        for row in 0..2 {
+            scaled_vh[row + 2 * col] *= singular[row];
+        }
+    }
+    assert_matrix_product(rectangular.data(), 3, 2, 2, svd.u.data(), &scaled_vh);
 
     let Qr { q, r } = qr_compact(
         engine,
@@ -319,6 +254,29 @@ fn compact_factorizations_do_not_relabel_product_lowest_u1_sectors() {
             let rhs = result.v.data()[row + 2 * col] * value;
             assert!((lhs - rhs).abs() < 1e-10);
         }
+    }
+}
+
+#[test]
+fn lowest_u1_sector_not_relabelled() {
+    // What: compact SVD, QR, LQ and full EIGH keep the lowest U(1) label,
+    // alone and as a product component, instead of wrapping it into another
+    // sector.
+    let minimum = SectorId::from(U1Irrep::new(i32::MIN + 1).unwrap());
+    assert_factors_keep_sector(U1FusionRule, minimum);
+
+    // The product codec cannot represent this pair in a 32-bit id.
+    #[cfg(target_pointer_width = "64")]
+    {
+        let rule = symtn_core::ProductFusionRule::<_, _>::try_new(
+            FermionParityFusionRule::new(),
+            U1FusionRule,
+        )
+        .unwrap();
+        let minimum = rule
+            .try_encode_component_ids(SectorId::new(1), minimum)
+            .unwrap();
+        assert_factors_keep_sector(rule, minimum);
     }
 }
 

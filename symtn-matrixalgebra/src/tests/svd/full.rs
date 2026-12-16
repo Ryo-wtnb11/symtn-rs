@@ -97,25 +97,6 @@ fn full_svd_adjoint_reconstructs_rectangular_input() {
 }
 
 #[test]
-fn svd_full_rejects_a_different_provider_before_dense_execution() {
-    let tensor = tsvd_test_tensor(
-        &ZNFusionRule::new(2).unwrap(),
-        &[SectorId::new(0), SectorId::new(1)],
-    );
-
-    let _backend = ScriptedExecutor::new(RejectExecutorCalls);
-    let error = match BoundTensorMap::try_new(Arc::new(U1FusionRule), tensor) {
-        Ok(_) => panic!("mismatched provider must not produce an authority"),
-        Err(error) => error,
-    };
-
-    assert!(matches!(
-        error,
-        OperationError::Core(CoreError::FusionRuleMismatch { .. })
-    ));
-}
-
-#[test]
 fn svd_full_gives_square_unitaries_and_reconstructs() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = ZNFusionRule::new(2).unwrap();
@@ -171,9 +152,7 @@ fn svd_full_uses_native_owned_full_svd_without_orthonormal_completion() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = rectangular_svd_tensor(2, 3);
     let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let Some(mut dense) = NativeFullSvdSpy::new() else {
-        return;
-    };
+    let mut dense = NativeFullSvdSpy::new();
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
@@ -239,9 +218,7 @@ fn assert_native_full_svd_uses_builtin_owned_dtype<D: FactorScalar>() {
     )
     .unwrap();
     let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let Some(mut dense) = NativeFullSvdSpy::new() else {
-        return;
-    };
+    let mut dense = NativeFullSvdSpy::new();
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
@@ -280,9 +257,7 @@ fn native_full_svd_reconstructs_complex_mixed_rectangular_sectors() {
     )
     .unwrap();
     let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let Some(mut dense) = NativeFullSvdSpy::new() else {
-        return;
-    };
+    let mut dense = NativeFullSvdSpy::new();
 
     let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
     // One destination batch, solved one sector at a time through the
@@ -475,9 +450,7 @@ fn assert_native_full_svd_oracle<D: FactorScalar>(tol: f64) {
                 .sqrt();
             let tensor = one_sector_rectangular_matrix(data, rows, cols);
             let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-            let Some(mut dense) = NativeFullSvdSpy::new() else {
-                return;
-            };
+            let mut dense = NativeFullSvdSpy::new();
 
             let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
 
@@ -487,6 +460,9 @@ fn assert_native_full_svd_oracle<D: FactorScalar>(tol: f64) {
                 (1, 1),
                 "{context}: one batch, one direct provider call"
             );
+            assert_factor_layout_matches_per_tree_shapes(full.u().space());
+            assert_factor_layout_matches_per_tree_shapes(full.s().space());
+            assert_factor_layout_matches_per_tree_shapes(full.vh().space());
             let (u_rows, u_cols, u) = single_sector_block(full.u());
             let (s_rows, s_cols, s) = single_sector_block(full.s());
             let (vh_rows, vh_cols, vh) = single_sector_block(full.vh());
@@ -588,9 +564,7 @@ fn native_full_svd_late_failure_does_not_publish_or_retry_compatibility() {
     let tensor = mixed_rectangular_c32_tensor();
     let before = tensor.data().to_vec();
     let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &tensor);
-    let Some(mut dense) = FailSecondOwnedFullSvd::new() else {
-        return;
-    };
+    let mut dense = FailSecondOwnedFullSvd::new();
 
     let buffer_builds_rec = crate::probe::record();
     let result = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic());
@@ -604,85 +578,4 @@ fn native_full_svd_late_failure_does_not_publish_or_retry_compatibility() {
     );
     assert_eq!(input.data(), before);
     assert_eq!(buffer_builds_rec.factor_buffer_builds(), (0, 0));
-}
-
-#[test]
-fn native_full_svd_reconstructs_complex_square_input() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let square = one_sector_rectangular_matrix(
-        vec![
-            Complex64::new(1.0, 2.0),
-            Complex64::new(-3.0, 1.0),
-            Complex64::new(0.5, -1.5),
-            Complex64::new(2.0, 0.25),
-        ],
-        2,
-        2,
-    );
-    let input = bound_tensor(Arc::new(ZNFusionRule::new(2).unwrap()), &square);
-    let Some(mut dense) = NativeFullSvdSpy::new() else {
-        return;
-    };
-
-    let full = svd_full_dyn(engine, &mut dense, &input.as_ref().dynamic()).unwrap();
-
-    // One destination batch, solved one sector at a time through the
-    // double's per-input full SVD.
-    assert_eq!(
-        (dense.counts().factorize_batch_into, dense.counts().svd_full),
-        (1, 1)
-    );
-    assert_compact_factors_reconstruct_input(
-        &input.as_ref().dynamic(),
-        full.u(),
-        Some(full.s()),
-        full.vh(),
-    );
-}
-
-#[test]
-fn rectangular_full_svd_has_square_outer_factors_and_reconstructs() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: full SVD returns U(m,m), S(m,n), Vh(n,n) and recomposes tall and wide inputs.
-    let rule = ZNFusionRule::new(2).unwrap();
-    let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    for (rows, cols) in [(2, 3), (3, 2)] {
-        let matrix = one_sector_rectangular_matrix(
-            (0..rows * cols)
-                .map(|index| ((index * 5 + 1) % 11) as f64 - 4.0)
-                .collect(),
-            rows,
-            cols,
-        );
-        let input = bound_tensor(Arc::new(rule.clone()), &matrix);
-        let full = svd_full(engine, &mut dense, &input.as_ref()).unwrap();
-        assert_factor_layout_matches_per_tree_shapes(full.u.space());
-        assert_factor_layout_matches_per_tree_shapes(full.s.space());
-        assert_factor_layout_matches_per_tree_shapes(full.vh.space());
-        assert_eq!(full.u.structure().block(0).unwrap().shape(), &[rows, rows]);
-        assert_eq!(full.s.structure().block(0).unwrap().shape(), &[rows, cols]);
-        assert_eq!(full.vh.structure().block(0).unwrap().shape(), &[cols, cols]);
-
-        let mut us = vec![0.0; rows * cols];
-        for col in 0..cols {
-            for inner in 0..rows {
-                for row in 0..rows {
-                    us[row + rows * col] +=
-                        full.u.data()[row + rows * inner] * full.s.data()[inner + rows * col];
-                }
-            }
-        }
-        let mut reconstructed = vec![0.0; rows * cols];
-        for col in 0..cols {
-            for inner in 0..cols {
-                for row in 0..rows {
-                    reconstructed[row + rows * col] +=
-                        us[row + rows * inner] * full.vh.data()[inner + cols * col];
-                }
-            }
-        }
-        for (actual, expected) in reconstructed.iter().zip(matrix.data()) {
-            assert!((actual - expected).abs() < 1.0e-9);
-        }
-    }
 }

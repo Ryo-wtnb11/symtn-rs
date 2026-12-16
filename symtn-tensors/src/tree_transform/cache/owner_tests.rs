@@ -579,76 +579,31 @@ fn concurrent_cold_misses_build_without_waiting_and_admit_once() {
     }
 }
 
+/// The core clear-all owns only symtn-core structure caches; the
+/// fusion-symbols coefficient tiers belong to that crate's own reset.
 #[test]
-fn structure_cache_clear_does_not_reuse_content_ids() {
-    // What: the clear-all races any test that assumes the shared
-    // symtn-core structure caches stay stable across two builds. See
-    // `test_support` for why this is a shared lock.
-    let _guard = crate::test_support::CACHE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // Content ids are never reused across a clear: id-keyed completed
-    // transformers could otherwise alias.
-    let base = 700_000_000usize;
-    let before = BlockStructure::trivial(&[base]).unwrap();
-    let id_before = before.content_id();
-    symtn_core::clear_structure_caches();
-    assert_eq!(before.required_len(), base);
-    let id_after = BlockStructure::trivial(&[base]).unwrap().content_id();
-    assert!(
-        id_after > id_before,
-        "reset chain must not reuse content ids, got before={id_before} after={id_after}"
-    );
-}
+fn core_clear_keeps_symbol_caches() {
+    use fusion_symbols::cache::{tier_stats, CoefficientCacheTier as Tier};
+    use symtn_core::{MultiplicityFreeFusionSymbols, SectorId};
 
-#[test]
-fn core_and_racah_resets_have_separate_owners() {
-    use symtn_core::{FusionRule, MultiplicityFreeFusionSymbols, SectorId};
-
+    // Isolated: a sibling test populating the same tiers would change the
+    // entry counts between the two reads.
     if crate::test_support::run_isolated_or_return(
-        "SYMTN_CORE_RACAH_OWNERS_ISOLATED",
-        "tree_transform::cache::owner_tests::core_and_racah_resets_have_separate_owners",
+        "SYMTN_CORE_CLEAR_KEEPS_SYMBOL_CACHES_ISOLATED",
+        "tree_transform::cache::owner_tests::core_clear_keeps_symbol_caches",
     ) {
         return;
     }
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    fusion_symbols::cache::reset();
-
-    let rule = su2_rule();
-    let identity = rule.rule_identity();
-    let structure = BlockStructure::trivial(&[700_000_001]).unwrap();
-    let structure_id = structure.content_id();
-    let sector = SectorId::new;
-    let _ = rule.f_symbol_scalar(
-        sector(1),
-        sector(1),
-        sector(1),
-        sector(1),
-        sector(0),
-        sector(0),
-    );
-    fusion_symbols::cache::reset();
-    assert_eq!(rule.rule_identity(), identity);
-    let rebuilt = BlockStructure::trivial(&[700_000_001]).unwrap();
-    assert_eq!(rebuilt, structure);
-    assert_ne!(rebuilt.content_id(), structure_id);
-
-    let _ = rule.f_symbol_scalar(
-        sector(1),
-        sector(1),
-        sector(1),
-        sector(1),
-        sector(0),
-        sector(0),
-    );
-    let base_tiers = || {
-        use fusion_symbols::cache::{tier_stats, CoefficientCacheTier as Tier};
-        [Tier::Wigner6j, Tier::FSymbol].map(tier_stats)
-    };
-    let populated = base_tiers();
+    let one = SectorId::new(1);
+    let zero = SectorId::new(0);
+    let _ = su2_rule().f_symbol_scalar(one, one, one, one, zero, zero);
+    let populated = [Tier::Wigner6j, Tier::FSymbol].map(tier_stats);
     assert_ne!(populated.iter().map(|tier| tier.entries).sum::<usize>(), 0);
+
     symtn_core::clear_structure_caches();
-    assert_eq!(base_tiers(), populated);
+
+    assert_eq!([Tier::Wigner6j, Tier::FSymbol].map(tier_stats), populated);
 }

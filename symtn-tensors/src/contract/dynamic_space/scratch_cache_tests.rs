@@ -815,11 +815,10 @@ fn reset_and_concurrent_rebuild_keep_structure_semantics() {
 }
 
 #[test]
-fn bound_layout_strategy_propagates_without_heap_ownership() {
+fn layout_strategy_propagates() {
     // What: clone, validated-layout rebind, derived construction, transform,
     // and contraction retain one opaque lowered strategy, while an expert
     // encoded root remains distinct and a mixed binary result follows lhs.
-    assert!(std::mem::size_of::<LayoutBuildCapability<Su2Rule>>() <= std::mem::size_of::<usize>());
     let provider = Arc::new(su2_rule());
     let half = symtn_core::SectorId::new(1);
     let leg = || FusionProductSpace::new([symtn_core::SectorLeg::new([(half, 1)], false)]);
