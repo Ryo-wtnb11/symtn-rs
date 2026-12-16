@@ -367,7 +367,7 @@ where
     E: From<Error>,
 {
     let regions = sector_regions(structure, nout)?;
-    if len != structure.required_len().map_err(Error::from)? {
+    if len != structure.required_len() {
         return Err(internal_layout_error(
             "coupled-sector regions do not cover the scalar buffers",
         )
@@ -426,7 +426,7 @@ where
     E: From<Error>,
 {
     let regions = sector_regions(structure, nout)?;
-    let required_len = structure.required_len().map_err(Error::from)?;
+    let required_len = structure.required_len();
     if a.len() != required_len || b.len() != required_len {
         return Err(internal_layout_error(
             "coupled-sector regions do not cover the scalar buffers",
@@ -610,7 +610,7 @@ where
     E: From<Error>,
 {
     let regions = sector_regions(structure, nout)?;
-    if data.len() != structure.required_len().map_err(Error::from)? {
+    if data.len() != structure.required_len() {
         return Err(
             internal_layout_error("coupled-sector regions do not cover the scalar buffer").into(),
         );

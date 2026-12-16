@@ -314,10 +314,7 @@ fn assert_direct_leg_degeneracy_structure_matches_reference<R>(
         .unwrap();
     assert_eq!(actual, expected);
     assert_ne!(actual.content_id(), expected.content_id());
-    assert_eq!(
-        actual.required_len().unwrap(),
-        expected.required_len().unwrap()
-    );
+    assert_eq!(actual.required_len(), expected.required_len());
 }
 
 fn assert_coupled_grid_layout_matches_key_reconstruction<R>(rule: &R, homspace: &FusionTreeHomSpace)
@@ -360,7 +357,7 @@ where
     assert_eq!(direct_parts.1, *reconstructed_parts.degeneracy_structure());
     assert_eq!(
         direct_parts.1.required_len().unwrap(),
-        reconstructed_parts.required_len().unwrap()
+        reconstructed_parts.required_len()
     );
 }
 
@@ -431,7 +428,7 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     let rank_one_block = rank_one
         .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
         .unwrap();
-    assert_eq!(rank_one_block.required_len().unwrap(), 5);
+    assert_eq!(rank_one_block.required_len(), 5);
     assert_eq!(rank_one_block.block(0).unwrap().shape(), &[5]);
     assert_eq!(rank_one_block.block(0).unwrap().strides(), &[1]);
     assert_eq!(rank_one_block.block(0).unwrap().offset(), 0);
@@ -443,7 +440,7 @@ fn direct_leg_degeneracy_layout_matches_reference_for_supported_rules() {
     let rank_one_domain_block = rank_one_domain
         .coupled_subblock_structure_from_leg_degeneracies(&U1FusionRule)
         .unwrap();
-    assert_eq!(rank_one_domain_block.required_len().unwrap(), 7);
+    assert_eq!(rank_one_domain_block.required_len(), 7);
     assert_eq!(rank_one_domain_block.block(0).unwrap().shape(), &[7]);
     assert_eq!(rank_one_domain_block.block(0).unwrap().strides(), &[1]);
     assert_eq!(rank_one_domain_block.block(0).unwrap().offset(), 0);

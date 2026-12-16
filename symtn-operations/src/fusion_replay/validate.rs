@@ -87,15 +87,9 @@ where
         dst_structure,
         "fusion block contraction destination layouts overlap",
     )?;
-    let dst_len = dst_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-    let lhs_len = lhs_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-    let rhs_len = rhs_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let dst_len = dst_structure.required_len();
+    let lhs_len = lhs_structure.required_len();
+    let rhs_len = rhs_structure.required_len();
     let mut active_dst_blocks = vec![false; dst_structure.block_count()];
     for group in groups {
         validate_group_shape(group)?;

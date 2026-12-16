@@ -132,7 +132,7 @@ impl PhysicalOverwriteProof {
     ) -> Result<Option<Self>, OperationError> {
         structure.validate_replay_structures(dst_structure, src_structure)?;
         validate_replay_storage_len(src_structure, src_len)?;
-        let required_len = dst_structure.required_len()?;
+        let required_len = dst_structure.required_len();
         if structure.physical_overwrite_len() != Some(required_len) || nout > dst_structure.rank() {
             return Ok(None);
         }

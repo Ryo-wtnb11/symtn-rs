@@ -28,7 +28,7 @@ pub fn fixture(
     specs.push(TreeTransformBlockSpec::single(2 * groups, 2 * groups, -2.0));
     let transform =
         TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-    let source = (0..structure.required_len().unwrap())
+    let source = (0..structure.required_len())
         .map(|value| value as f64 * 0.25)
         .collect();
     (structure, transform, source)

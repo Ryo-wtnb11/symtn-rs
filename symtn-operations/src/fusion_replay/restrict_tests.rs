@@ -433,9 +433,9 @@ fn check_partitioned<D: Scalar>() {
     for adjoint in [false, true] {
         for scaled in [false, true] {
             let fx = fixture(adjoint, scaled);
-            let lhs = payload::<D>(fx.lhs.required_len().unwrap(), 1);
-            let rhs = payload::<D>(fx.rhs.required_len().unwrap(), 2);
-            let dst_len = fx.dst.required_len().unwrap();
+            let lhs = payload::<D>(fx.lhs.required_len(), 1);
+            let rhs = payload::<D>(fx.rhs.required_len(), 2);
+            let dst_len = fx.dst.required_len();
             for mode in [Mode::Owned, Mode::Zeroed, Mode::Axpby] {
                 let dst = match mode {
                     Mode::Axpby => payload::<D>(dst_len, 3),

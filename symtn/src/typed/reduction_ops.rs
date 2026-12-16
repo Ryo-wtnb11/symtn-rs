@@ -653,7 +653,7 @@ where
             ),
         };
         if logical_structure.block_count() != spectrum.len()
-            || data_structure.required_len().map_err(Error::from)? != data.len()
+            || data_structure.required_len() != data.len()
         {
             return Err(spectra_disagree().into());
         }

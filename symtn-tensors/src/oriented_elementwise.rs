@@ -368,7 +368,7 @@ where
         + Send
         + Sync,
 {
-    if destination_data.len() != destination.required_len()?
+    if destination_data.len() != destination.required_len()
         || source_data.len() != source.storage_space().required_len()?
         || destination.rank() != logical_source.rank()
         || runs.len() != destination.rank()
@@ -645,7 +645,7 @@ where
     O: RegionSubset,
     S: RegionSubset,
 {
-    if destination_data.len() != out.len(destination.required_len()?) {
+    if destination_data.len() != out.len(destination.required_len()) {
         return Err(OperationError::StructureMismatch {
             tensor: "oriented axpby storage",
         });

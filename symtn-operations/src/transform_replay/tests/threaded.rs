@@ -827,7 +827,7 @@ fn interleaved_coupled_matrices_replay_the_dense_oracle() {
     let honors = DefaultDenseExecutor::new().honors_forced_batch_policy();
     for mats in [inact, hetero] {
         let (structure, transform, specs) = coupled_matrices(&mats);
-        let len = structure.required_len().unwrap();
+        let len = structure.required_len();
         let source = (0..len).map(|v| v as f64 * 0.5 - 3.0).collect::<Vec<_>>();
         let initial = (0..len).map(|v| 1.0 - v as f64).collect::<Vec<_>>();
         let overwrite = coupled_matrices_expected(&structure, &specs, &source, &initial, None);
@@ -1069,7 +1069,7 @@ fn canonical_interleaved_runs_replay_the_dense_oracle() {
         "the inactive trees split"
     );
 
-    let len = structure.required_len().unwrap();
+    let len = structure.required_len();
     let source = (0..len).map(|v| v as f64 * 0.5 - 3.0).collect::<Vec<_>>();
     let initial = (0..len).map(|v| 1.0 - v as f64).collect::<Vec<_>>();
     let csource = source

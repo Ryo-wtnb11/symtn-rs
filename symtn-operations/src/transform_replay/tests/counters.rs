@@ -38,10 +38,10 @@ fn overwrite_counts(
     dst: &Arc<BlockStructure>,
     src: &Arc<BlockStructure>,
 ) -> Counts {
-    let source = (0..src.required_len().unwrap())
+    let source = (0..src.required_len())
         .map(|v| v as f64 + 1.0)
         .collect::<Vec<_>>();
-    let mut out = vec![f64::NAN; dst.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.required_len()];
     let watch = gate_counts::watch();
     tree_transform_structure_overwrite_with_structural_recoupling_raw(
         engine,
@@ -101,7 +101,7 @@ fn a_never_paying_engine_scans_no_gate_whatever_the_group_count() {
 #[test]
 fn movement_that_cannot_fork_takes_no_token() {
     let (structure, transform) = planned_groups(8);
-    let len = structure.required_len().unwrap();
+    let len = structure.required_len();
     let source = (0..2 * len).map(|v| v as f64).collect::<Vec<_>>();
     let observed = |engine: &mut CpuEngine, op: &dyn Fn(&mut CpuEngine)| {
         crate::host_pool::take_host_pool_observations();
@@ -160,7 +160,7 @@ fn movement_that_cannot_fork_takes_no_token() {
 fn the_engine_view_and_the_token_share_one_decision() {
     use crate::probe::{take, Event};
     let (structure, transform) = planned_groups(8);
-    let source = (0..structure.required_len().unwrap())
+    let source = (0..structure.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
     for (ns, warm_prepares) in [(0, 1), (1_000_000_000, 0)] {
@@ -209,12 +209,10 @@ fn a_replay_without_a_token_writes_what_width_one_writes() {
         D: DenseRecouplingScalar + RecouplingCoefficientAction<f64> + ConjugateValue,
     {
         let (dst, src, transform) = super::threaded::joint_fixture();
-        let source = (0..src.required_len().unwrap())
-            .map(&value)
-            .collect::<Vec<_>>();
+        let source = (0..src.required_len()).map(&value).collect::<Vec<_>>();
         for beta in [None, Some(half)] {
             let run = |engine: &mut CpuEngine| {
-                let mut out = (0..dst.required_len().unwrap())
+                let mut out = (0..dst.required_len())
                     .map(|i| value(i + 100))
                     .collect::<Vec<_>>();
                 let (kernels, dense, workspace) = (
@@ -362,7 +360,7 @@ fn each_chunk_is_one_grouped_submission() {
         .collect::<Vec<_>>();
     let transform =
         TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-    let source = (0..structure.required_len().unwrap())
+    let source = (0..structure.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
     let mut out = vec![f64::NAN; source.len()];
@@ -419,10 +417,10 @@ fn a_wide_member_batch_is_one_member_strided_submission() {
                     })
                 })
                 .collect::<Vec<_>>();
-            let source = (0..members * src.required_len().unwrap())
+            let source = (0..members * src.required_len())
                 .map(|v| v as f64 + 1.0)
                 .collect::<Vec<_>>();
-            let mut out = vec![f64::NAN; members * dst.required_len().unwrap()];
+            let mut out = vec![f64::NAN; members * dst.required_len()];
             let mut dense = Batches::default();
             tree_transform_members_raw(
                 &mut if cheap {
@@ -489,7 +487,7 @@ fn try_overwrite(
     transform: &TreeTransformStructure<f64>,
     structure: &Arc<BlockStructure>,
 ) -> Result<Vec<f64>, OperationError> {
-    let source = (0..structure.required_len().unwrap())
+    let source = (0..structure.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
     let mut out = vec![f64::NAN; source.len()];
@@ -692,10 +690,10 @@ fn overwritten(
     dst: &Arc<BlockStructure>,
     src: &Arc<BlockStructure>,
 ) -> Vec<f64> {
-    let source = (0..src.required_len().unwrap())
+    let source = (0..src.required_len())
         .map(|v| v as f64 + 1.0)
         .collect::<Vec<_>>();
-    let mut out = vec![f64::NAN; dst.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.required_len()];
     tree_transform_structure_overwrite_with_structural_recoupling_raw(
         engine,
         &mut StridedHostKernelAdapter::default(),
@@ -734,10 +732,10 @@ fn inactive_fills_keep_a_dominant_single_correct() {
     let m = 8300;
     let (dst, src, transform, coefficients) = singles_then_inactive(m, false, 4);
     let mut engine = flat_engine(4, 100, CpuBatchStrategy::Auto);
-    let source = (0..src.required_len().unwrap())
+    let source = (0..src.required_len())
         .map(|v| v as f64 + 1.0)
         .collect::<Vec<_>>();
-    let mut out = vec![f64::NAN; dst.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.required_len()];
     let mut workspace = TreeTransformWorkspace::default();
     tree_transform_structure_overwrite_with_structural_recoupling_raw(
         &mut engine,
@@ -801,10 +799,10 @@ fn forced_chunks_preserve_empty_groups_and_inactive_values() {
         .map(|chunk| span(chunk, |job| (job.dst_offset, job.rows * job.cols)))
         .max()
         .unwrap();
-    let source = (0..src.required_len().unwrap())
+    let source = (0..src.required_len())
         .map(|v| v as f64 + 1.0)
         .collect::<Vec<_>>();
-    let mut out = vec![f64::NAN; dst.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.required_len()];
     let mut workspace = TreeTransformWorkspace::default();
     let mut dense = Batches::default();
     tree_transform_structure_overwrite_with_structural_recoupling_raw(

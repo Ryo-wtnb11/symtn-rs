@@ -1451,7 +1451,7 @@ fn assert_multitree_source<D: HarnessScalar>(
 ) {
     let structure = input.space().space().structure();
     assert_eq!(structure.block_count(), sector_count.pow(3));
-    assert_eq!(input.data().len(), structure.required_len().unwrap());
+    assert_eq!(input.data().len(), structure.required_len());
     let mut visited = vec![false; sector_count.pow(3)];
     let dimension = sector_count * degeneracy;
     for index in 0..structure.block_count() {

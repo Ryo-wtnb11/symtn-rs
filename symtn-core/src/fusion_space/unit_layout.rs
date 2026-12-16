@@ -302,7 +302,7 @@ fn validate_unit_layout_correspondence_after_preflight(
         || !slice_matches_without(larger_side.legs(), smaller_side.legs(), local_position)
         || smaller_other != larger_other
         || smaller_structure.block_count() != larger_structure.block_count()
-        || smaller_structure.required_len()? != larger_structure.required_len()?
+        || smaller_structure.required_len() != larger_structure.required_len()
     {
         return Err(CoreError::UnitLayoutCorrespondence);
     }

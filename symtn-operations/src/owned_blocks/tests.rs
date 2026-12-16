@@ -271,7 +271,7 @@ fn coupled_with(top: usize) -> std::sync::Arc<BlockStructure> {
 #[test]
 fn coupled_sector_blocks_skip_the_fill_and_match_the_zero_fill_sequence_bitwise() {
     let structure = coupled();
-    let len = structure.required_len().unwrap();
+    let len = structure.required_len();
     assert!((0..structure.block_count()).any(|index| {
         let block = structure.block(index).unwrap();
         block.element_count().unwrap() > 0 && !is_compact(block.shape(), block.strides())
@@ -614,7 +614,7 @@ fn a_part_skips_the_fill_only_when_its_held_blocks_tile_it() {
     let source = values()
         .into_iter()
         .cycle()
-        .take(structure.required_len().unwrap())
+        .take(structure.required_len())
         .collect::<Vec<_>>();
     let mut starts = vec![None; regions.len()];
     let mut expected = Vec::new();
@@ -663,10 +663,7 @@ fn a_part_skips_the_fill_only_when_its_held_blocks_tile_it() {
         foreign_len += region.range().len();
     }
     let outside = symtn_core::PartRegions::new(&foreign, &foreign_starts, foreign_len).unwrap();
-    assert!(
-        !subset_blocks_tile_storage(&structure, outside, structure.required_len().unwrap())
-            .unwrap()
-    );
+    assert!(!subset_blocks_tile_storage(&structure, outside, structure.required_len()).unwrap());
     let (_, prefills) = write(outside);
     assert_eq!(prefills, foreign_len);
 }

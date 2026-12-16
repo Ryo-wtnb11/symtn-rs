@@ -28,7 +28,7 @@ fn block_view_rejects_out_of_bounds_layout() {
 fn trivial_structure_is_one_column_major_block() {
     let structure = BlockStructure::trivial(&[2, 3, 4]).unwrap();
 
-    assert_eq!(structure.required_len().unwrap(), 24);
+    assert_eq!(structure.required_len(), 24);
     assert_eq!(structure.block_count(), 1);
     let block = structure.only_block().unwrap();
     assert_eq!(block.key(), &BlockKey::trivial());
@@ -71,7 +71,7 @@ fn fusion_tree_block_view_mut_updates_selected_storage() {
 fn packed_block_structure_places_blocks_contiguously() {
     let structure = BlockStructure::packed_column_major(2, [vec![2, 3], vec![1, 4]]).unwrap();
 
-    assert_eq!(structure.required_len().unwrap(), 10);
+    assert_eq!(structure.required_len(), 10);
     assert_eq!(structure.rank(), 2);
     let first = structure.block(0).unwrap();
     assert_eq!(first.shape(), &[2, 3]);

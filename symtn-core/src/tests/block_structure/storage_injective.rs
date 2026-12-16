@@ -107,7 +107,7 @@ fn general_block_structure_retains_aliasing_read_view_contract() {
         BlockSpec::with_key(BlockKey::ordinal(1), vec![2], vec![1], 0).unwrap(),
     ])
     .unwrap();
-    assert_eq!(structure.required_len().unwrap(), 2);
+    assert_eq!(structure.required_len(), 2);
 }
 
 fn assert_expert_storage_admission_for_rule<R>(rule: &R, sector: SectorId)

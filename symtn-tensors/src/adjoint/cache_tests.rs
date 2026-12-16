@@ -152,10 +152,7 @@ fn assert_complete_structure_eq(actual: &BlockStructure, expected: &BlockStructu
     assert_eq!(actual, expected);
     assert_eq!(actual.rank(), expected.rank());
     assert_eq!(actual.block_count(), expected.block_count());
-    assert_eq!(
-        actual.required_len().unwrap(),
-        expected.required_len().unwrap()
-    );
+    assert_eq!(actual.required_len(), expected.required_len());
     for index in 0..expected.block_count() {
         let actual = actual.block(index).unwrap();
         let expected = expected.block(index).unwrap();
@@ -173,7 +170,7 @@ fn adjoint_data_oracle(
 ) -> Vec<Complex64> {
     let nout = source.nout();
     let nin = source.nin();
-    let mut result = vec![Complex64::new(0.0, 0.0); target.required_len().unwrap()];
+    let mut result = vec![Complex64::new(0.0, 0.0); target.required_len()];
     for index in 0..target.block_count() {
         let target_block = target.block(index).unwrap();
         let BlockKey::FusionTree(target_key) = target_block.key() else {
@@ -423,7 +420,7 @@ fn generic_adjoint_final_homspace_matches_reconstructed_layout() {
 fn eager_adjoint_accepts_exact_storage() {
     // What: the eager adjoint keeps its ordinary exact-storage path.
     let exact = u1_tensor();
-    let expected = exact.structure().required_len().unwrap();
+    let expected = exact.structure().required_len();
     OUTPUT_ZERO_CALLS.with(|calls| calls.set(0));
     let output = exact.adjoint(&U1FusionRule).unwrap();
     assert_eq!(output.data().len(), expected);

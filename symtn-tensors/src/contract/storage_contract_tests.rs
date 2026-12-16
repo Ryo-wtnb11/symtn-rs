@@ -817,8 +817,8 @@ fn rank_five_su2_member_transform_matches_physical_permutation_and_ordinary_repl
     let transformed_bound =
         BoundDynamicFusionMapSpace::from_derived_like(&case.lhs, transformed_space.clone())
             .unwrap();
-    let source_len = src_structure.required_len().unwrap();
-    let destination_len = dst_structure.required_len().unwrap();
+    let source_len = src_structure.required_len();
+    let destination_len = dst_structure.required_len();
     let source = [
         host_data(case.lhs.space(), 11),
         host_data(case.lhs.space(), 19),

@@ -85,7 +85,7 @@ fn canonical_coupled_grid_matches_literal_u1_sector_matrices() {
         assert_eq!(block.strides(), strides);
         assert_eq!(block.offset(), *offset);
     }
-    assert_eq!(structure.required_len().unwrap(), 19527);
+    assert_eq!(structure.required_len(), 19527);
 
     let regions = structure.coupled_sector_regions(2).unwrap().unwrap();
     assert_eq!(regions.len(), 3);
@@ -176,7 +176,7 @@ fn canonical_su2_innerline_grid_matches_literal_sector_matrices() {
         }
         assert_eq!(block.offset(), offset);
     }
-    assert_eq!(structure.required_len().unwrap(), 150150);
+    assert_eq!(structure.required_len(), 150150);
     let regions = structure.coupled_sector_regions(3).unwrap().unwrap();
     assert_eq!(regions.len(), 2);
     assert_eq!(
@@ -991,7 +991,7 @@ fn block_structure_separates_sector_and_degeneracy_data() {
         structure.degeneracy_structure().block(1).unwrap().offset(),
         6
     );
-    assert_eq!(structure.required_len().unwrap(), 12);
+    assert_eq!(structure.required_len(), 12);
 }
 
 #[test]

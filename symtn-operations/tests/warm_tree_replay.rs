@@ -145,8 +145,8 @@ fn warm_parallel_tree_replay_allocates_nothing() {
     let small = fixture(8, 8);
     let large = fixture(16, 16);
     let mut destinations = [
-        vec![0.0; small.0.required_len().unwrap()],
-        vec![0.0; large.0.required_len().unwrap()],
+        vec![0.0; small.0.required_len()],
+        vec![0.0; large.0.required_len()],
     ];
     let mut call = |which: usize| {
         let (structure, transform, source) = if which == 0 { &small } else { &large };
@@ -181,8 +181,8 @@ fn warm_parallel_tree_replay_allocates_nothing() {
     let mut custom = DenseTreeTransformOperations::new(Forwarding::default());
     let mut workspace = TreeTransformWorkspace::default();
     let mut destinations = [
-        vec![0.0; small.0.required_len().unwrap()],
-        vec![0.0; large.0.required_len().unwrap()],
+        vec![0.0; small.0.required_len()],
+        vec![0.0; large.0.required_len()],
     ];
     let mut call = |auto: &mut dyn Engine, which: usize| {
         let (structure, transform, source) = if which == 0 { &small } else { &large };
@@ -224,10 +224,7 @@ fn warm_parallel_tree_replay_allocates_nothing() {
         .iter()
         .map(|&((structure, _, source), members)| {
             let source = source.repeat(members);
-            (
-                vec![0.0; members * structure.required_len().unwrap()],
-                source,
-            )
+            (vec![0.0; members * structure.required_len()], source)
         })
         .collect::<Vec<_>>();
     let mut members = |which: usize| {
@@ -269,7 +266,7 @@ fn warm_parallel_tree_replay_allocates_nothing() {
     let mut buffers = inactive
         .iter()
         .map(|(structure, _)| {
-            let len = structure.required_len().unwrap();
+            let len = structure.required_len();
             (vec![1.0; len], vec![0.0; len])
         })
         .collect::<Vec<_>>();
@@ -308,7 +305,7 @@ fn warm_parallel_tree_replay_allocates_nothing() {
     let sources = multi
         .iter()
         .map(|(structure, _)| {
-            (0..structure.required_len().unwrap())
+            (0..structure.required_len())
                 .map(|at| (at / span + 1) as f64)
                 .collect::<Vec<_>>()
         })

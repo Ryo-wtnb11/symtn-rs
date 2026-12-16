@@ -156,7 +156,7 @@ fn incomplete_coupled_grid_declines_before_output_allocation() {
         .coupled_sector_regions(2)
         .unwrap()
         .is_none());
-    let source = vec![1.0; source_structure.required_len().unwrap()];
+    let source = vec![1.0; source_structure.required_len()];
     let producer_offsets = vec![0; destination_structure.block_count() + 1];
     counting_alloc::start();
     let output = try_tensortrace_owned_raw::<f64, f64, _>(

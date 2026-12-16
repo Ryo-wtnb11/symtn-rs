@@ -160,11 +160,9 @@ impl CatCopyPlan {
             });
         }
         let source_lengths = sources.map(|source| match source {
-            CatOperandData::Dense(values) => Ok(values.len()),
+            CatOperandData::Dense(values) => values.len(),
             CatOperandData::Diagonal { structure, .. } => structure.required_len(),
         });
-        let [lhs_len, rhs_len] = source_lengths;
-        let source_lengths = [lhs_len?, rhs_len?];
         for source in &sources {
             let CatOperandData::Diagonal {
                 structure,
@@ -427,7 +425,7 @@ pub(crate) fn compile_cat_plan(
         }
     }
     Ok(CatCopyPlan {
-        required_len: destination.required_len()?,
+        required_len: destination.required_len(),
         copies,
         side,
     })
@@ -978,7 +976,7 @@ pub(crate) fn check_flip_layout_identity(
     if new_structure.block_count() != old_structure.block_count() {
         return Err(internal_layout_error("flip changed the block count"));
     }
-    if new_structure.required_len()? != old_structure.required_len()? {
+    if new_structure.required_len() != old_structure.required_len() {
         return Err(internal_layout_error(
             "flip changed the required payload length",
         ));

@@ -74,8 +74,8 @@ where
     }
     offset_to_isize(members)?;
     task.validate_structures(dst_structure, src_structure)?;
-    let dst_member = dst_structure.required_len()?;
-    let src_member = src_structure.required_len()?;
+    let dst_member = dst_structure.required_len();
+    let src_member = src_structure.required_len();
     task.validate_lengths(dst_member, src_member)?;
     for (actual, per_member) in [(dst_len, dst_member), (src_len, src_member)] {
         let expected = per_member
@@ -722,7 +722,7 @@ where
     // then makes one dense submission for every member, as the provider's
     // batch entry expects, instead of one per member and group.
     let plan = task.recoupling_plan();
-    let dst_len = dst_structure.required_len()?;
+    let dst_len = dst_structure.required_len();
     let packed_src_len = plan.source_len() * members;
     let packed_dst_len = plan.destination_len() * members;
     workspace.prepare_packed_buffers(packed_src_len, packed_dst_len, D::zero());
@@ -742,7 +742,7 @@ where
         workspace.member_scratch.push(MemberScratch::default());
     }
     let strides = [
-        offset_to_isize(src_structure.required_len()?)?,
+        offset_to_isize(src_structure.required_len())?,
         offset_to_isize(dst_len)?,
         offset_to_isize(plan.source_len())?,
         offset_to_isize(plan.destination_len())?,

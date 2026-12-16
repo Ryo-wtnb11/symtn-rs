@@ -22,7 +22,7 @@ fn overwrite_members<E: DenseExecutor>(
     members: usize,
     scales: &[(usize, f64)],
 ) -> Result<Vec<f64>, OperationError> {
-    let mut out = vec![f64::NAN; members * dst.required_len().unwrap()];
+    let mut out = vec![f64::NAN; members * dst.required_len()];
     tree_transform_members_raw(
         engine,
         &mut StridedHostKernelAdapter::default(),
@@ -88,7 +88,7 @@ fn members_equal_the_single_member_replay_of_each_member() {
         (expected - actual).abs() <= 8.0 * f64::EPSILON * expected.abs().max(1.0)
     };
     for (transform, dst, src, moved, scales) in cases {
-        let (dst_len, src_len) = (dst.required_len().unwrap(), src.required_len().unwrap());
+        let (dst_len, src_len) = (dst.required_len(), src.required_len());
         for members in [2, 3] {
             let source = (0..members * src_len)
                 .map(|v| v as f64 * 0.375 - 7.0)
@@ -158,9 +158,9 @@ fn members_equal_the_single_member_replay_of_each_member() {
 #[test]
 fn every_element_of_every_member_is_written_once() {
     let (blocks, dst, src, transform) = interleaved_blocks(true);
-    let len = dst.required_len().unwrap();
+    let len = dst.required_len();
     let members = 2;
-    let source = (0..members * src.required_len().unwrap())
+    let source = (0..members * src.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
     let mut addressed = vec![0u32; len];
@@ -239,7 +239,7 @@ fn member_failures_follow_the_plan_job_outer_member_inner_order() {
     // Member 0's lone group (block 2) and member 1's first interleaved
     // group (block 0).
     let (first, second) = (3, 1 + 10);
-    let src_len = src.required_len().unwrap();
+    let src_len = src.required_len();
     let source = (0..2 * src_len)
         .map(|at| (at / src_len) as f64 * MEMBER_SPAN + (at % src_len) as f64 + 1.0)
         .collect::<Vec<_>>();
@@ -304,10 +304,10 @@ fn member_scales_are_resolved_once_per_role() {
             continue;
         }
         for members in [2, 5, 8] {
-            let source = (0..members * src.required_len().unwrap())
+            let source = (0..members * src.required_len())
                 .map(|v| v as f64)
                 .collect::<Vec<_>>();
-            let mut out = vec![f64::NAN; members * dst.required_len().unwrap()];
+            let mut out = vec![f64::NAN; members * dst.required_len()];
             let watch = crate::transform_replay::alpha_lookups::watch(scales.as_ptr() as usize);
             tree_transform_members_raw(
                 &mut engine(4, strategy),
@@ -383,8 +383,8 @@ fn four_singles<C: Copy>(c: C) -> (Arc<BlockStructure>, TreeTransformStructure<C
 fn a_failing_member_range_move_stops_the_batch_before_its_gemm() {
     let (layout, dst, src, transform) = interleaved_blocks(true);
     let members = 4;
-    let len = dst.required_len().unwrap();
-    let source = (0..members * src.required_len().unwrap())
+    let len = dst.required_len();
+    let source = (0..members * src.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
     let mut engine = flat_engine(4, 1, CpuBatchStrategy::Auto);
@@ -465,7 +465,7 @@ fn a_failing_member_range_move_stops_the_batch_before_its_gemm() {
 fn a_member_range_panic_breaks_the_engine() {
     let (structure, transform) = four_singles(Panicking(2.0));
     let members = 4;
-    let len = structure.required_len().unwrap();
+    let len = structure.required_len();
     let mut engine = flat_engine(4, 1, CpuBatchStrategy::Auto);
     let mut workspace = TreeTransformWorkspace::default();
     let run =

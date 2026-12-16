@@ -519,7 +519,7 @@ pub(super) fn prepare<D: crate::ZeroBytes>(buffer: &mut HostScratchBuffer<D>, le
 }
 
 fn member_len<D>(structure: &Arc<BlockStructure>, members: usize) -> Result<usize, OperationError> {
-    stack_len::<D>(structure.required_len()?, members)
+    stack_len::<D>(structure.required_len(), members)
 }
 
 /// `members` stacked buffers of `len` elements each.

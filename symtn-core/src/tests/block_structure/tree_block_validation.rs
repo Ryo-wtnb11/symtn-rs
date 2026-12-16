@@ -31,15 +31,15 @@ fn coupled_layout_embeds_subblocks_into_sector_matrices() {
         coupled_structure.block_count()
     );
     assert_eq!(
-        packed_structure.required_len().unwrap(),
-        coupled_structure.required_len().unwrap()
+        packed_structure.required_len(),
+        coupled_structure.required_len()
     );
 
     // Two coupled sectors (even/odd), each with two codomain and two
     // domain trees of subblock row dim 6 and column dim 6: sector matrices
     // are 12 x 12.
     let matrix_rows = 12usize;
-    let mut covered = vec![false; coupled_structure.required_len().unwrap()];
+    let mut covered = vec![false; coupled_structure.required_len()];
     for index in 0..coupled_structure.block_count() {
         let packed_block = packed_structure.block(index).unwrap();
         let coupled_block = coupled_structure.block(index).unwrap();

@@ -18,7 +18,7 @@ pub(crate) struct TestTensor<D> {
 #[cfg(test)]
 impl<D> TestTensor<D> {
     pub(crate) fn from_dyn(data: Vec<D>, space: DynamicFusionMapSpace) -> Result<Self, CoreError> {
-        let required = space.structure().required_len()?;
+        let required = space.structure().required_len();
         if data.len() != required {
             return Err(CoreError::DimensionMismatch {
                 expected: required,
