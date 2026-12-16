@@ -853,3 +853,19 @@ fn checked_mf_complete_epoch_precedes_provider_and_homspace_derivation() {
         );
     }
 }
+
+#[test]
+fn direct_external_axis_leg_is_codomain_first_with_dualized_domain_and_rejects_out_of_range() {
+    let codomain = SectorLeg::new([(u1(1), 2), (u1(-2), 1)], false);
+    let hom = FusionTreeHomSpace::new(
+        FusionProductSpace::new([codomain.clone()]),
+        FusionProductSpace::new([SectorLeg::new([(u1(3), 1)], false)]),
+    );
+    let direct = OrientedFusionTreeHomSpace::new(&hom, FusionTreePairOrientation::Direct);
+    assert_eq!(direct.external_axis_leg(&U1FusionRule, 0), Some(codomain));
+    assert_eq!(
+        direct.external_axis_leg(&U1FusionRule, 1),
+        Some(SectorLeg::new([(u1(-3), 1)], true))
+    );
+    assert_eq!(direct.external_axis_leg(&U1FusionRule, 2), None);
+}
