@@ -393,19 +393,10 @@ fn profile_entry_prices_split() {
         ..CudaSmallFactorCosts::SM80_SVD[1]
     };
     let key = device_key(&mut CudaDenseContext::new(&mut engine).unwrap()).unwrap();
-    let mut profile = machine_profile::MachineProfile::default();
-    profile.insert(machine_profile::Entry {
-        table: machine_profile::SMALL_FACTOR_TABLES[2].to_string(),
-        model: machine_profile::SMALL_FACTOR_MODELS[2],
-        key: key
-            .into_iter()
-            .map(|(name, value)| (name.to_string(), value))
-            .collect(),
-        values: vec![(
-            "f64".to_string(),
-            machine_profile::small_factor_value(&fitted),
-        )],
-    });
+    let profile = machine_profile::MachineProfile::parse(
+        "",
+        &machine_profile::tests::svd_text(machine_profile::SMALL_FACTOR_MODELS[2], &key, &fitted),
+    );
     machine_profile::set_machine_profile(&mut engine, Some(profile));
     let mut ctx = CudaDenseContext::new(&mut engine).unwrap();
     assert_eq!(

@@ -1613,28 +1613,24 @@ fn serial_engine_keeps_no_calibration_entry() {
 /// A profile holding `budget`'s movement entry: setup 9 ns on both rows,
 /// `D_item` and `D_plan` of 250 ns at every width.
 fn profile_with_movement(budget: usize) -> machine_profile::MachineProfile {
-    let constants = machine_profile::MovementEntry {
-        a: [9.0, 9.0],
-        run: [[1.0; 3]; 2],
-        element: [[0.1; 3]; 2],
-        bandwidth: vec![4.0; budget + 1],
-        bandwidth_bytes: 8_388_608.0,
-        item_dispatch: vec![250.0; budget + 1],
-        plan_dispatch: vec![250.0; budget + 1],
-    };
-    let mut entry = machine_profile::Entry {
-        table: machine_profile::MOVEMENT_TABLE.to_string(),
-        model: machine_profile::MOVEMENT_MODEL,
-        key: machine_profile::cpu_key(budget)
-            .into_iter()
-            .map(|(name, value)| (name.to_string(), value))
-            .collect(),
-        values: Vec::new(),
-    };
-    entry.values = constants.values();
-    let mut profile = machine_profile::MachineProfile::default();
-    profile.insert(entry);
-    profile
+    let widths = |price: &str| vec![price; budget + 1].join(" ");
+    let mut text = format!(
+        "[entry]\ntable = {}\nmodel = {}\n",
+        machine_profile::MOVEMENT_TABLE,
+        machine_profile::MOVEMENT_MODEL
+    );
+    for (name, value) in machine_profile::cpu_key(budget) {
+        text += &format!("key {name} = {value}\n");
+    }
+    text += &format!(
+        "value a = 9 9\nvalue run = 1 1 1 1 1 1\nvalue element = 0.1 0.1 0.1 0.1 0.1 0.1\n\
+         value bandwidth = {}\nvalue bandwidth_bytes = 8388608\n\
+         value item_dispatch = {}\nvalue plan_dispatch = {}\n",
+        widths("4"),
+        widths("250"),
+        widths("250")
+    );
+    machine_profile::MachineProfile::parse("", &text)
 }
 
 /// A matching profile entry replaces the online calibration: the engine

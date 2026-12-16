@@ -802,9 +802,9 @@ impl CudaSmallFactorCosts {
     /// submissions were most of that `job_ns` on both routes. The admission
     /// is now a fixed per-call cost, the same on both routes, so it no
     /// longer separates them. The constants are kept unrefitted because the
-    /// table still passes gate (b) of `small_factor_fit::judge` (the
-    /// chosen route's loss against the better one, geometric mean over the
-    /// input classes, within 1.05) with the one-launch admission: qg1
+    /// table still passes the route gate (the chosen route's loss against
+    /// the better one, geometric mean over the input classes, within 1.05)
+    /// with the one-launch admission: qg1
     /// A100-SXM4-40GB, 2026-12-15, 688 rows (`reviews/gpu-op-scheduling/g1/
     /// eigh-gate`), worst shape 1.0008 (f64), every dtype `KeptBuiltIn`.
     /// Other device classes use these constants until they are measured.

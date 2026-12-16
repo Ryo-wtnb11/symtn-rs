@@ -77,10 +77,6 @@ pub mod lanes;
 pub mod machine_profile;
 #[cfg(test)]
 mod probe;
-// The fit and gate of a device's small-factor split constants from measured
-// rows, which the calibration command runs.
-#[doc(hidden)]
-pub mod small_factor_fit;
 mod tenferro_adapter;
 #[cfg(test)]
 mod tests;

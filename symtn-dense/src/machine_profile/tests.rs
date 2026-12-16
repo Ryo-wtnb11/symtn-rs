@@ -6,27 +6,56 @@ fn a100() -> Vec<(&'static str, String)> {
     gpu_key("NVIDIA A100-SXM4-40GB", (8, 0), 108, 167_936, 12_040)
 }
 
-fn entry(table: &str, model: u32, key: &[(&str, String)], values: &[(&str, &str)]) -> Entry {
-    Entry {
-        table: table.to_string(),
-        model,
-        key: key
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.clone()))
-            .collect(),
-        values: values
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect(),
+/// The file text of one entry.
+fn entry_text(
+    table: &str,
+    model: u32,
+    key: &[(&str, String)],
+    values: &[(&str, String)],
+) -> String {
+    let mut text = format!("[entry]\ntable = {table}\nmodel = {model}\n");
+    for (name, value) in key {
+        text += &format!("key {name} = {value}\n");
     }
+    for (name, value) in values {
+        text += &format!("value {name} = {value}\n");
+    }
+    text
 }
 
-fn svd_entry(model: u32, key: &[(&str, String)], f64_costs: &CudaSmallFactorCosts) -> Entry {
-    entry(
+/// The value of one payload's small-factor constants: the 13 fields in
+/// declaration order.
+fn costs_text(costs: &CudaSmallFactorCosts) -> String {
+    [
+        costs.launch_ns,
+        costs.job_ns,
+        costs.step_ns,
+        costs.task_ns,
+        costs.chunk_ns,
+        costs.ctas_per_sm as f64,
+        costs.block_ns,
+        costs.column_ns,
+        costs.flop_ns,
+        costs.sweeps,
+        costs.sweeps_per_doubling,
+        costs.tail_ns,
+        costs.rect_column_ns,
+    ]
+    .map(|x| x.to_string())
+    .join(" ")
+}
+
+/// The file text of an SVD entry holding `f64_costs` as the `f64` payload.
+pub(crate) fn svd_text(
+    model: u32,
+    key: &[(&str, String)],
+    f64_costs: &CudaSmallFactorCosts,
+) -> String {
+    entry_text(
         SMALL_FACTOR_TABLES[2],
         model,
         key,
-        &[("f64", &small_factor_value(f64_costs))],
+        &[("f64", costs_text(f64_costs))],
     )
 }
 
@@ -57,30 +86,47 @@ fn movement(budget: usize) -> MovementEntry {
     }
 }
 
-fn movement_profile(path: &str, budget: usize, values: &MovementEntry) -> MachineProfile {
-    let mut profile = MachineProfile::parse(path, "");
-    let mut stored = entry(MOVEMENT_TABLE, MOVEMENT_MODEL, &cpu_key(budget), &[]);
-    stored.values = values.values();
-    profile.insert(stored);
-    profile
+fn movement_text(budget: usize, values: &MovementEntry) -> String {
+    let join = |numbers: &[f64]| {
+        numbers
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    entry_text(
+        MOVEMENT_TABLE,
+        MOVEMENT_MODEL,
+        &cpu_key(budget),
+        &[
+            ("a", join(&values.a)),
+            ("run", join(values.run.as_flattened())),
+            ("element", join(values.element.as_flattened())),
+            ("bandwidth", join(&values.bandwidth)),
+            ("bandwidth_bytes", values.bandwidth_bytes.to_string()),
+            ("item_dispatch", join(&values.item_dispatch)),
+            ("plan_dispatch", join(&values.plan_dispatch)),
+        ],
+    )
 }
 
-/// The entries and their decoded constants survive a write and a read of
-/// the file, NaN and fractional prices included.
+fn movement_profile(path: &str, budget: usize, values: &MovementEntry) -> MachineProfile {
+    MachineProfile::parse(path, &movement_text(budget, values))
+}
+
+/// A profile file's entries decode from disk, NaN and fractional prices
+/// included.
 #[test]
-fn file_round_trip() {
+fn file_read() {
     let directory = std::env::temp_dir().join(format!("symtn-profile-{}", std::process::id()));
     let path = directory.join("machine-profile");
-    let mut profile = movement_profile("", 2, &movement(2));
-    profile.insert(svd_entry(SMALL_FACTOR_MODELS[2], &a100(), &fitted()));
-    profile.write(&path).unwrap();
+    std::fs::create_dir_all(&directory).unwrap();
+    let text =
+        movement_text(2, &movement(2)) + &svd_text(SMALL_FACTOR_MODELS[2], &a100(), &fitted());
+    std::fs::write(&path, text).unwrap();
     let read = MachineProfile::read(&path);
     std::fs::remove_dir_all(&directory).unwrap();
 
-    assert_eq!(
-        read.entries().collect::<Vec<_>>(),
-        profile.entries().collect::<Vec<_>>()
-    );
     let tables = small_factor_tables(&read, &a100());
     assert_eq!(tables[2][1].1, Some(fitted()));
     let (_, constants) = movement_entry(&read, 2);
@@ -95,7 +141,7 @@ fn file_round_trip() {
 /// entries still match.
 #[test]
 fn malformed_entry_ignored() {
-    let svd = small_factor_value(&fitted());
+    let svd = costs_text(&fitted());
     let key: String = a100()
         .iter()
         .map(|(name, value)| format!("key {name} = {value}\n"))
@@ -123,8 +169,8 @@ fn key_mismatch_reasons() {
     for field in 0..here.len() {
         let mut there = here.clone();
         there[field].1.push('9');
-        let mut profile = MachineProfile::default();
-        profile.insert(svd_entry(SMALL_FACTOR_MODELS[2], &there, &fitted()));
+        let profile =
+            MachineProfile::parse("", &svd_text(SMALL_FACTOR_MODELS[2], &there, &fitted()));
         let (status, costs) = &small_factor_tables(&profile, &here)[2][1];
         assert_eq!(costs, &None);
         let expected = format!("`{}` is `{}` there", there[field].0, there[field].1);
@@ -139,8 +185,10 @@ fn key_mismatch_reasons() {
 /// every stored entry stale.
 #[test]
 fn model_version_bump_invalidates() {
-    let mut profile = MachineProfile::default();
-    profile.insert(svd_entry(SMALL_FACTOR_MODELS[2] + 1, &a100(), &fitted()));
+    let profile = MachineProfile::parse(
+        "",
+        &svd_text(SMALL_FACTOR_MODELS[2] + 1, &a100(), &fitted()),
+    );
     let (status, costs) = &small_factor_tables(&profile, &a100())[2][1];
     assert_eq!(costs, &None);
     assert!(
@@ -153,8 +201,10 @@ fn model_version_bump_invalidates() {
 /// and table stays on the built-in prices.
 #[test]
 fn entry_replaces_builtin_slot() {
-    let mut profile = MachineProfile::parse("profile", "");
-    profile.insert(svd_entry(SMALL_FACTOR_MODELS[2], &a100(), &fitted()));
+    let profile = MachineProfile::parse(
+        "profile",
+        &svd_text(SMALL_FACTOR_MODELS[2], &a100(), &fitted()),
+    );
     let tables = small_factor_tables(&profile, &a100());
     assert_eq!(
         tables[2][1],
@@ -169,16 +219,14 @@ fn entry_replaces_builtin_slot() {
     assert_eq!(tables[0][1], (MachineProfileStatus::BuiltIn, None));
 }
 
-/// Past [`MAX_ENTRIES`] the oldest entry is dropped, and rewriting a key
-/// replaces its entry rather than adding one.
+/// Past [`MAX_ENTRIES`] the oldest entry of the file is dropped.
 #[test]
 fn oldest_entry_dropped_past_cap() {
-    let mut profile = MachineProfile::default();
     let key = |device: usize| gpu_key(&format!("gpu {device}"), (8, 0), 108, 167_936, 12_040);
-    for device in 0..=MAX_ENTRIES {
-        profile.insert(svd_entry(1, &key(device), &fitted()));
-    }
-    profile.insert(svd_entry(1, &key(MAX_ENTRIES), &fitted()));
+    let text: String = (0..=MAX_ENTRIES)
+        .map(|device| svd_text(1, &key(device), &fitted()))
+        .collect();
+    let profile = MachineProfile::parse("", &text);
     assert_eq!(profile.entries().count(), MAX_ENTRIES);
     assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, &key(0)).is_err());
     assert!(profile.find(SMALL_FACTOR_TABLES[2], 1, &key(1)).is_ok());
@@ -269,8 +317,7 @@ fn out_of_range_ctas_ignored() {
             ctas_per_sm: ctas,
             ..fitted()
         };
-        let mut profile = MachineProfile::default();
-        profile.insert(svd_entry(SMALL_FACTOR_MODELS[2], &a100(), &costs));
+        let profile = MachineProfile::parse("", &svd_text(SMALL_FACTOR_MODELS[2], &a100(), &costs));
         let (status, costs) = &small_factor_tables(&profile, &a100())[2][1];
         assert_eq!(costs, &None);
         assert!(
