@@ -287,3 +287,9 @@ pub(crate) fn test_ir(inputs: &[&[&str]], output: &[&str]) -> NetworkIR {
     NetworkIR::from_labels(inputs.iter().map(|l| labels(l)).collect(), labels(output))
         .expect("valid test network")
 }
+
+/// The temporary label `s`, for planner unit tests.
+#[cfg(test)]
+pub(crate) fn label(s: &str) -> TemporaryLabel {
+    TemporaryLabel::new(s)
+}

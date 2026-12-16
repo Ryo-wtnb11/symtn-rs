@@ -1,11 +1,7 @@
 use super::*;
 use crate::cost::DenseTensorInfo;
-use crate::ir::test_ir;
+use crate::ir::{label, test_ir};
 use crate::optimizer::{DenseContractionOptimizer, GreedyDenseOptimizer};
-
-fn label(s: &str) -> TemporaryLabel {
-    TemporaryLabel::new(s)
-}
 
 #[test]
 fn dense_active_pair_path_charges_intermediate_orientation_cost() {
