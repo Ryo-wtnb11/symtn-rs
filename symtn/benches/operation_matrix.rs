@@ -898,7 +898,7 @@ fn fill_checked_layout_data<D: HarnessScalar>(
     space: &BoundDynamicFusionMapSpace<LayoutGenericRule>,
 ) -> Vec<D> {
     let structure = space.space().structure();
-    let mut data = vec![D::zero(); space.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); space.space().required_len()];
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
         let sector = block.key().as_fusion_tree_pair().unwrap().coupled();
@@ -1399,7 +1399,7 @@ fn fill_multitree_eig_data<D: HarnessScalar>(
     let structure = space.space().structure();
     assert_eq!(structure.block_count(), sector_count.pow(3));
     let dimension = sector_count * degeneracy;
-    let mut data = vec![D::zero(); space.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); space.space().required_len()];
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
         let key = block.key().as_fusion_tree_pair().unwrap();

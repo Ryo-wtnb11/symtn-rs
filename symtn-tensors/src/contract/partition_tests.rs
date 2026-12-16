@@ -384,9 +384,9 @@ where
         )
         .unwrap();
     assert_eq!(kind(&resolution), route, "{name}");
-    let lhs_data = data(lhs_stored.space().required_len().unwrap(), 1);
-    let rhs_data = data(rhs_stored.space().required_len().unwrap(), 3);
-    let mut whole = vec![0.0; dst.space().required_len().unwrap()];
+    let lhs_data = data(lhs_stored.space().required_len(), 1);
+    let rhs_data = data(rhs_stored.space().required_len(), 3);
+    let mut whole = vec![0.0; dst.space().required_len()];
     Context::<f64>::default()
         .tensorcontract_prelowered_into(
             engine,
@@ -481,7 +481,7 @@ fn multiplicity_core() {
         )
         .unwrap()
     });
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let (lhs, rhs) = (data(len, 1), data(len, 3));
     let mut whole = vec![0.0; len];
     plan.execute_raw_zeroed(

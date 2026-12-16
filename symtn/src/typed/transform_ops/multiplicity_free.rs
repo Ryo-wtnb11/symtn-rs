@@ -108,7 +108,7 @@ where
     }
     let operation = operation()?;
     let destination_space = destination.logical_space().space().clone();
-    let source_len = transform_source_len(source.storage_body())?;
+    let source_len = transform_source_len(source.storage_body());
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {
         let staged = D::lane(lease.context())?
             .tree_context_mut()
@@ -172,7 +172,7 @@ where
     let body = tensor
         .owned_body()
         .ok_or_else(|| internal_layout_error("multiplicity-free transform input is owned"))?;
-    let src_len = transform_source_len(body)?;
+    let src_len = transform_source_len(body);
     #[cfg(test)]
     super::probe::hit(super::probe::Event::TreeTransformSeamCall);
     crate::typed::with_context_lease::<S, _>(engines, |engines, lease| {

@@ -174,20 +174,20 @@ fn forced_orientations_match_asymmetric_u1_reduced_block_oracle() {
     let rhs_space = DynamicFusionMapSpace::from_final_homspace(&rule, rhs_hom).unwrap();
     let dst_space = DynamicFusionMapSpace::from_final_homspace(&rule, dst_hom).unwrap();
     let lhs = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..lhs_space.required_len().unwrap())
+        (0..lhs_space.required_len())
             .map(|index| index as f64 * 0.125 - 2.0)
             .collect(),
         lhs_space,
     )
     .unwrap();
     let rhs = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..rhs_space.required_len().unwrap())
+        (0..rhs_space.required_len())
             .map(|index| 1.5 - index as f64 * 0.0625)
             .collect(),
         rhs_space,
     )
     .unwrap();
-    let initial = (0..dst_space.required_len().unwrap())
+    let initial = (0..dst_space.required_len())
         .map(|index| index as f64 * 0.25 + 0.5)
         .collect::<Vec<_>>();
     let alpha = 1.25;
@@ -376,20 +376,20 @@ fn reverse_winner_is_independent_of_first_cached_consumer() {
     let rhs_space = space([11, 13, 3, 2]);
     let dst_space = space([11, 13, 5, 7]);
     let lhs = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..lhs_space.required_len().unwrap())
+        (0..lhs_space.required_len())
             .map(|index| index as f64 * 0.125 - 3.0)
             .collect(),
         lhs_space,
     )
     .unwrap();
     let rhs = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..rhs_space.required_len().unwrap())
+        (0..rhs_space.required_len())
             .map(|index| 2.0 - index as f64 * 0.03125)
             .collect(),
         rhs_space,
     )
     .unwrap();
-    let initial = (0..dst_space.required_len().unwrap())
+    let initial = (0..dst_space.required_len())
         .map(|index| index as f64 * 0.0625 - 1.0)
         .collect::<Vec<_>>();
     let alpha = 1.25;
@@ -864,9 +864,9 @@ fn crossed_axis_selection_preserves_asymmetric_fz2_u1_su2_result() {
     let lhs_space = build_space([1, 1, 2, 3]);
     let rhs_space = build_space([3, 2, 4, 5]);
     let dst_space = build_space([1, 1, 4, 5]);
-    let lhs_len = lhs_space.required_len().unwrap();
-    let rhs_len = rhs_space.required_len().unwrap();
-    let dst_len = dst_space.required_len().unwrap();
+    let lhs_len = lhs_space.required_len();
+    let rhs_len = rhs_space.required_len();
+    let dst_len = dst_space.required_len();
     let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
         (0..lhs_len)
             .map(|index| Complex64::new(index as f64 + 0.5, -0.25))

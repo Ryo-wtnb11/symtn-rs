@@ -432,7 +432,7 @@ fn compact_divisor_solve_lands_on_the_documented_spaces() {
 
     // An owned dense rhs; values name their block and cell.
     let structure = canonical.space().structure();
-    let mut data = vec![f64::NAN; canonical.space().required_len().unwrap()];
+    let mut data = vec![f64::NAN; canonical.space().required_len()];
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
         let (offset, shape) = (block.offset(), block.shape().to_vec());

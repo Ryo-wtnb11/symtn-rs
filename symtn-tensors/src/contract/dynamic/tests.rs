@@ -109,13 +109,13 @@ fn run_nan_poisoned_destination_case(
         )
         .unwrap();
     let core_dst = artifact.core_dst.as_ref().unwrap();
-    let core_len = core_dst.space.required_len().unwrap();
+    let core_len = core_dst.space.required_len();
     let inactive = artifact.block_plan.inactive_destination_regions().len();
     assert!(inactive > 0, "fixture must include an inactive core block");
-    let lhs_data = (0..lhs.space().required_len().unwrap())
+    let lhs_data = (0..lhs.space().required_len())
         .map(|index| (index as f64 * 0.37 + 0.1).sin())
         .collect::<Vec<_>>();
-    let rhs_data = (0..rhs.space().required_len().unwrap())
+    let rhs_data = (0..rhs.space().required_len())
         .map(|index| (index as f64 * 0.23 + 0.2).cos())
         .collect::<Vec<_>>();
     let mut execute =
@@ -139,7 +139,7 @@ fn run_nan_poisoned_destination_case(
             )
             .unwrap();
         };
-    let mut expected = vec![0.0; dst.space().required_len().unwrap()];
+    let mut expected = vec![0.0; dst.space().required_len()];
     execute(
         &mut tree_context,
         &mut DynamicFusionScratchWorkspace::default(),

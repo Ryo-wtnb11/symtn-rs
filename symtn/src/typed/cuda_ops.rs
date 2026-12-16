@@ -235,7 +235,7 @@ where
             if let Some(family) = endomorphism {
                 family.require_endomorphism(source_space.homspace())?;
             }
-            let required_len = source_space.required_len()?;
+            let required_len = source_space.required_len();
             // Region admission precedes the placement preflight; the plan
             // reads the same cached regions.
             let regions = sector_regions(source_space.structure(), source_space.nout())?;
@@ -290,7 +290,7 @@ where
             middle_space.space().structure(),
             middle_space.space().nout(),
         )?;
-        let middle_len = middle_space.space().required_len()?;
+        let middle_len = middle_space.space().required_len();
         let (left_data, middle_data, right_data) = {
             let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
             let cuda = &mut *lease;
@@ -368,7 +368,7 @@ where
             cuda_require_hermitian::<D>(cuda, source, plan, hermitian_tol)?;
         }
 
-        let diagonal_len = middle_space.space().required_len()?;
+        let diagonal_len = middle_space.space().required_len();
         let middle_regions = sector_regions(
             middle_space.space().structure(),
             middle_space.space().nout(),
@@ -518,7 +518,7 @@ pub(crate) fn cuda_eigh_full_regions<D: CudaFactorizationPayload>(
 ) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
     let diagonal_len = middle_len;
     let mut diagonal_data = CudaStorage::zeros(cuda, diagonal_len)?;
-    let mut vector_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
+    let mut vector_data = CudaStorage::zeros(cuda, plan.left_len())?;
     // The small blocks in one launch first, then every other block by
     // its own cuSOLVER `syevd`.
     let (kernel, launch) = small_eigh_routes::<D>(
@@ -753,10 +753,10 @@ pub(crate) fn cuda_svd_compact_regions<D: CudaFactorizationPayload>(
     middle_len: usize,
 ) -> Result<(CudaStorage<D>, CudaStorage<D>, CudaStorage<D>), RegionError> {
     let diagonals = validate_cuda_svd_middle_regions(plan, middle_regions)?;
-    let mut left_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
+    let mut left_data = CudaStorage::zeros(cuda, plan.left_len())?;
     #[cfg(test)]
     probe::hit(probe::Event::CudaSvdZeroOutput);
-    let mut right_data = CudaStorage::zeros(cuda, plan.right_len()?)?;
+    let mut right_data = CudaStorage::zeros(cuda, plan.right_len())?;
     #[cfg(test)]
     probe::hit(probe::Event::CudaSvdZeroOutput);
     // Every value of the zeroed outputs then arrives by a device copy.
@@ -879,10 +879,10 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     source: &CudaStorage<D>,
     plan: &CompactFactorPlan,
 ) -> Result<(CudaStorage<D>, CudaStorage<D>), RegionError> {
-    let mut left_data = CudaStorage::zeros(cuda, plan.left_len()?)?;
+    let mut left_data = CudaStorage::zeros(cuda, plan.left_len())?;
     #[cfg(test)]
     probe::hit(probe::Event::CudaQrZeroOutput);
-    let mut right_data = CudaStorage::zeros(cuda, plan.right_len()?)?;
+    let mut right_data = CudaStorage::zeros(cuda, plan.right_len())?;
     #[cfg(test)]
     probe::hit(probe::Event::CudaQrZeroOutput);
     let routes: Vec<_> = executed_routes(plan).collect();

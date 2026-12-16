@@ -49,7 +49,7 @@ where
         FusionProductSpace::new([leg(), leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(rule, homspace).unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     let tensor = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len)
             .map(|index| ((index * 7 + 3) % 23) as f64 * 0.5 - 5.0)

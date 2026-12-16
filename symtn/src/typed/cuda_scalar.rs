@@ -214,7 +214,7 @@ where
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        let required_len = t.logical_space().space().required_len()?;
+        let required_len = t.logical_space().space().required_len();
         let source = t.direct_cuda_storage("zeros_like")?;
         let output = t.cuda_zeros_owned(engines, required_len, source)?;
         Ok(t.with_owned_cuda_storage(output))
@@ -227,7 +227,7 @@ where
         alpha: D,
         y: Option<(&TensorMap<R, D, Self>, D)>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        let required_len = x.logical_space().space().required_len()?;
+        let required_len = x.logical_space().space().required_len();
         let operation = if y.is_some() { "axpby" } else { "scale" };
         // Every representation takes one body, as TensorKit's
         // blockwise `add!`: each nonzero-coefficient operand is read in its

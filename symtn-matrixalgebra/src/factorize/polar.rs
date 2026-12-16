@@ -331,14 +331,8 @@ where
             message: "polar requires coupled-sector P storage",
         },
     )?;
-    let w_len = w_space
-        .space()
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
-    let p_len = p_space
-        .space()
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let w_len = w_space.space().required_len();
+    let p_len = p_space.space().required_len();
     let (w_landings, p_landings) = {
         let geometry: &[CoupledSectorRegion] = &matrices.regions;
         {

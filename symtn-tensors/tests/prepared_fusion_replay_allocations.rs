@@ -72,10 +72,10 @@ where
         |hom: FusionTreeHomSpace| DynamicFusionMapSpace::from_final_homspace(rule, hom).unwrap();
     let lhs_space = space(homspace());
     let rhs_space = space(homspace());
-    let lhs_data: Vec<f64> = (0..lhs_space.required_len().unwrap())
+    let lhs_data: Vec<f64> = (0..lhs_space.required_len())
         .map(|index| index as f64 * 0.25 - 2.0)
         .collect();
-    let rhs_data: Vec<f64> = (0..rhs_space.required_len().unwrap())
+    let rhs_data: Vec<f64> = (0..rhs_space.required_len())
         .map(|index| index as f64 * 0.5 - 3.0)
         .collect();
     let (lhs_bound, rhs_bound) = (bind(&lhs_space), bind(&rhs_space));
@@ -92,7 +92,7 @@ where
         )
         .unwrap();
         let dst_space = space(dst_hom);
-        let mut expected = vec![0.0; dst_space.required_len().unwrap()];
+        let mut expected = vec![0.0; dst_space.required_len()];
         let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
         let dst_bound = bind(&dst_space);
         let dst_structure = Arc::clone(dst_space.structure());

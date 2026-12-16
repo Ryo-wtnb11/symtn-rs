@@ -107,10 +107,7 @@ pub(super) fn assert_factor_layout_matches_per_tree_shapes<R>(
     let canonical_space = canonical.space();
     assert_eq!(actual_space.nout(), canonical_space.nout());
     assert_eq!(actual_space.nin(), canonical_space.nin());
-    assert_eq!(
-        actual_space.required_len().unwrap(),
-        canonical_space.required_len().unwrap()
-    );
+    assert_eq!(actual_space.required_len(), canonical_space.required_len());
     assert_eq!(actual_space.structure().block_count(), shapes.len());
     assert_eq!(
         actual_space.structure().block_count(),
@@ -275,7 +272,7 @@ pub(super) fn mixed_rectangular_tensor(
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
     TestTensor::from_vec_with_fusion_space(
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| ((index * 7 + 3) % 17) as f64 - 6.0)
             .collect(),
         space,
@@ -311,7 +308,7 @@ pub(super) fn mixed_rectangular_c32_tensor() -> TestTensor<Complex32> {
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
     TestTensor::from_vec_with_fusion_space(
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| {
                 Complex32::new(
                     ((index * 7 + 2) % 17) as f32 - 6.0,
@@ -335,7 +332,7 @@ where
         FusionProductSpace::new([leg(), leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(rule, homspace).unwrap();
-    let len = space.required_len().unwrap();
+    let len = space.required_len();
     TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len)
             .map(|index| ((index * 11 + 5) % 29) as f64 * 0.25 - 3.0)

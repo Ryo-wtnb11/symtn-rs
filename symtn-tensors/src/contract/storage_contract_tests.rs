@@ -289,9 +289,9 @@ fn dynamic_artifact_replays_host_members() {
         .test_lhs_transform()
         .0
         .has_pack_gemm_scatter_blocks());
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
-    let member_len = destination.space().required_len().unwrap();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
+    let member_len = destination.space().required_len();
     let mut workspace = super::HostContractMembersWorkspace::default();
     let mut independent = super::HostContractMembersWorkspace::default();
     let mut first_bytes = 0;
@@ -455,9 +455,9 @@ fn dynamic_artifact_complex_members_match_eager() {
         panic!("fixture must select DynamicTree");
     };
     let mut workspace = super::HostContractMembersWorkspace::default();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
-    let dst_len = destination.space().required_len().unwrap();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
+    let dst_len = destination.space().required_len();
     for members in [1, 2, 17] {
         let values = |space, base| {
             (0..members)
@@ -520,9 +520,9 @@ fn dynamic_artifact_overwrites_inactive_u1_members() {
     let super::resolution::ContractRoute::DynamicTree(artifact) = resolution.route else {
         panic!("fixture must select DynamicTree");
     };
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
-    let dst_len = destination.space().required_len().unwrap();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
+    let dst_len = destination.space().required_len();
     let lhs = [
         host_data(case.lhs.space(), 2),
         host_data(case.lhs.space(), 5),
@@ -587,9 +587,9 @@ fn try_replay_members_checked(
 ) -> Result<usize, symtn_operations::OperationError> {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let destination = case.dst();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
-    let dst_len = destination.space().required_len().unwrap();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
+    let dst_len = destination.space().required_len();
     let lhs = (0..members)
         .flat_map(|i| host_data(case.lhs.space(), salt + 2 * i))
         .collect::<Vec<_>>();
@@ -740,7 +740,7 @@ fn dynamic_artifact_rejects_malformed_twisted_members_before_writes() {
             .find(|artifact| artifact.requires_source_twist())
             .expect("fermionic fixture needs a twisted artifact");
     let destination = case.dst();
-    let mut dst = vec![f64::NAN; 2 * destination.space().required_len().unwrap()];
+    let mut dst = vec![f64::NAN; 2 * destination.space().required_len()];
     let lhs = [lhs_one.as_slice(), lhs_one.as_slice()].concat();
     let rhs = rhs_one;
     let before = dst.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
@@ -998,7 +998,7 @@ where
             case.rhs.space().structure(),
         )
         .unwrap();
-    let mut host = vec![D::zero(); dst.space().required_len().unwrap()];
+    let mut host = vec![D::zero(); dst.space().required_len()];
     execute_dynamic_tree_execution_artifact(
         engine,
         &mut tree_context,
@@ -1245,7 +1245,7 @@ fn fermionic_su2_cases() -> Vec<(&'static str, Case<FermionSu2>)> {
 }
 
 fn host_data(space: &crate::DynamicFusionMapSpace, salt: usize) -> Vec<f64> {
-    (0..space.required_len().unwrap())
+    (0..space.required_len())
         .map(|index| ((index * 7 + salt) as f64 * 0.37 + 0.1).sin())
         .collect()
 }
@@ -1284,7 +1284,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let dst = case.dst();
-    let mut out = vec![D::zero(); dst.space().required_len().unwrap()];
+    let mut out = vec![D::zero(); dst.space().required_len()];
     Context::<D>::default()
         .tensorcontract_prelowered_into(
             engine,
@@ -1474,8 +1474,8 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = case.lhs.provider();
     let dst = case.dst();
-    let e_a = case.lhs.space().required_len().unwrap();
-    let e_b = case.rhs.space().required_len().unwrap();
+    let e_a = case.lhs.space().required_len();
+    let e_b = case.rhs.space().required_len();
     if matches!(role, RoleCase::Canonical | RoleCase::BothCopied) {
         assert!(e_a < e_b, "{what}: A must be the smaller operand");
     }
@@ -1539,7 +1539,7 @@ where
     let mut tree_context = TreeTransformExecutionContext::<f64, RuleIdentity>::new(
         DenseTreeTransformOperations::default_executor(),
     );
-    let mut replayed = vec![0.0; dst.space().required_len().unwrap()];
+    let mut replayed = vec![0.0; dst.space().required_len()];
     super::dynamic::execute_dynamic_tree_execution_artifact(
         engine,
         &mut tree_context,
@@ -1712,7 +1712,7 @@ fn a_canonical_nonuniform_twist_leaves_the_device_core_route_for_dynamic_tree() 
 
     let lhs_data = host_data(case.lhs.space(), 1);
     let rhs_data = host_data(case.rhs.space(), 2);
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     let error = crate::tensorcontract_fusion_dyn_prelowered_direct_on_storage(
         &mut RejectingGemm,
         &dst,
@@ -1877,9 +1877,9 @@ fn a_self_dual_core_form_lazy_contraction_is_host_copy_c_and_storage_dynamic_tre
         .unwrap();
         let axes =
             TensorContractSpec::new(&lhs_axes, &rhs_axes, OutputAxisOrder::from_axes(&output));
-        let lhs_data = vec![0.5; lhs_operand.storage_space().required_len().unwrap()];
-        let rhs_data = vec![0.25; rhs_operand.storage_space().required_len().unwrap()];
-        let mut out = vec![0.0; dst.space().required_len().unwrap()];
+        let lhs_data = vec![0.5; lhs_operand.storage_space().required_len()];
+        let rhs_data = vec![0.25; rhs_operand.storage_space().required_len()];
+        let mut out = vec![0.0; dst.space().required_len()];
         let mut context = Context::<f64>::default();
         context
             .tensorcontract_prelowered_into(
@@ -2176,7 +2176,7 @@ mod device {
     }
 
     fn data<D: Payload>(space: &crate::DynamicFusionMapSpace, salt: usize) -> Vec<D> {
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| D::fill(index * 7 + salt))
             .collect()
     }
@@ -2272,7 +2272,7 @@ mod device {
             let ctx = &mut CudaDenseContext::new(&mut self.engine).unwrap();
             let lhs = CudaStorage::<D>::upload(ctx, lhs).unwrap();
             let rhs = CudaStorage::<D>::upload(ctx, rhs).unwrap();
-            let len = dst.space().required_len().unwrap();
+            let len = dst.space().required_len();
             let mut results = Vec::new();
             for (fill, init) in [
                 (D::ZERO, crate::ContractDestinationInit::Zeroed),
@@ -2537,7 +2537,7 @@ where
     let engine = &mut symtn_dense::CpuEngine::serial();
     let lhs_data = host_data(lhs.storage_space(), 3);
     let rhs_data = host_data(rhs.storage_space(), 4);
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     let mut context = Context::<f64>::default();
     context
         .tensorcontract_prelowered_into(

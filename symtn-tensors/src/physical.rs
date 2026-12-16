@@ -663,7 +663,7 @@ where
             .ok_or(OperationError::ElementCountOverflow)?;
     }
 
-    let required_len = raw.required_len()?;
+    let required_len = raw.required_len();
     let structure = raw.structure();
     let mut embedding_indices = HashMap::<FusionTreeKey, usize>::new();
     let mut embeddings = Vec::new();

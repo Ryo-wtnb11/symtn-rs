@@ -85,7 +85,7 @@ fn single_precision_svd_and_eig_work_end_to_end() {
         DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap()
     };
     let f32_space = space();
-    let len = f32_space.required_len().unwrap();
+    let len = f32_space.required_len();
     let tensor_f32 = TestTensor::<f32>::from_vec_with_fusion_space(
         (0..len)
             .map(|i| ((i * 7 + 3) % 23) as f32 * 0.5 - 5.0)
@@ -155,7 +155,7 @@ fn single_precision_svd_and_eig_work_end_to_end() {
 
     // Complex32 general eigendecomposition returns Complex32 factors.
     let c32_space = space();
-    let len = c32_space.required_len().unwrap();
+    let len = c32_space.required_len();
     let tensor_c32 = TestTensor::<Complex32>::from_vec_with_fusion_space(
         (0..len)
             .map(|i| {

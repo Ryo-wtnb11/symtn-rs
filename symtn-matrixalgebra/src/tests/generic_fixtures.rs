@@ -191,7 +191,7 @@ pub(super) fn generic_factorization_input(
     );
     let space =
         BoundDynamicFusionMapSpace::from_final_homspace_generic(provider, homspace).unwrap();
-    let data = (0..space.space().required_len().unwrap())
+    let data = (0..space.space().required_len())
         .map(|index| 1.0 + index as f64 / 8.0)
         .collect();
     (space, data)
@@ -355,7 +355,7 @@ where
         homspace,
     )
     .unwrap();
-    let mut data = vec![D::zero(); space.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); space.space().required_len()];
     for index in 0..space.space().structure().block_count() {
         let block = space.space().structure().block(index).unwrap();
         let BlockKey::FusionTree(key) = block.key() else {
@@ -407,7 +407,7 @@ where
         identity: RuleIdentity::new_unique::<LateGenericSpy>(),
     });
     let checked = bind_to_spy(&source, &provider);
-    let mut data = vec![D::zero(); checked.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); checked.space().required_len()];
     let structure = checked.space().structure();
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
@@ -459,7 +459,7 @@ where
         identity: RuleIdentity::new_unique::<LateGenericSpy>(),
     });
     let checked = bind_to_spy(&source, &provider);
-    let mut data = vec![D::zero(); checked.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); checked.space().required_len()];
     let structure = checked.space().structure();
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
@@ -548,7 +548,7 @@ pub(super) fn generic_values_endomorphism_input() -> (
         .coupled_sector_regions(2)
         .unwrap()
         .unwrap();
-    let mut hermitian = vec![Complex64::zero(); space.space().required_len().unwrap()];
+    let mut hermitian = vec![Complex64::zero(); space.space().required_len()];
     let mut general = hermitian.clone();
     for region in regions.iter() {
         let (hermitian_matrix, general_matrix): (&[Complex64], &[Complex64]) =
@@ -616,7 +616,7 @@ pub(super) fn su3_checked_input<D: FactorScalar>(
     // `0.36 / n`: the Gershgorin discs (radius < 0.36) are disjoint, so every
     // square sector has distinct eigenvalues and is diagonalizable by
     // construction, independent of the dense provider.
-    let mut data = vec![D::zero(); space.space().required_len().unwrap()];
+    let mut data = vec![D::zero(); space.space().required_len()];
     let regions = space
         .space()
         .structure()

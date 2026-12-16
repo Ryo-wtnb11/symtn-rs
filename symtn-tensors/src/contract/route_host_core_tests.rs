@@ -91,7 +91,7 @@ where
         + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
 {
     let dst = case.dst();
-    let len = dst.space().required_len().unwrap();
+    let len = dst.space().required_len();
     let product = eager_into(
         context,
         case,
@@ -136,10 +136,10 @@ fn check_accumulation_with<R>(
     R: MultiplicityFreeRigidSymbols<Scalar = f64>
         + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
 {
-    let len = case.dst().space().required_len().unwrap();
-    let lhs = exact_data(case.lhs.space().required_len().unwrap(), 1);
+    let len = case.dst().space().required_len();
+    let lhs = exact_data(case.lhs.space().required_len(), 1);
     // Nonzero, so a NaN lhs entry reaches every output it is multiplied into.
-    let rhs = exact_data(case.rhs.space().required_len().unwrap(), 3)
+    let rhs = exact_data(case.rhs.space().required_len(), 3)
         .into_iter()
         .map(|value| value + 3.0)
         .collect::<Vec<_>>();
@@ -274,7 +274,7 @@ fn eager_host_routes_accumulate_alpha_times_product_plus_beta_times_destination(
         RouteKind::DynamicTree,
         true,
         |context, case, lhs, rhs| {
-            let len = case.dst().space().required_len().unwrap();
+            let len = case.dst().space().required_len();
             eager_into(
                 context,
                 case,
@@ -440,7 +440,7 @@ fn fermionic_core_oracle(case: &Case<FermionU1>, lhs: &[f64], rhs: &[f64]) -> Ve
     let (a, b) = (case.lhs.space().structure(), case.rhs.space().structure());
     let dst = case.dst();
     let c = dst.space().structure();
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     for index in 0..c.block_count() {
         let block = c.block(index).unwrap();
         let key = tree(block.key());
@@ -486,9 +486,9 @@ fn fermionic_core_members_match_the_hand_twisted_product() {
     // sectors both occur.
     let case = fermionic_core_fixture();
     let resolution = member_resolution(&case);
-    let len = case.dst().space().required_len().unwrap();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
+    let len = case.dst().space().required_len();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
     let mut workspace = crate::contract::HostContractMembersWorkspace::default();
     for members in [1, 2, 17, 1, 2] {
         let lhs = exact_data(lhs_len * members, 1 + members);
@@ -534,9 +534,9 @@ where
     let resolution = member_resolution(case);
     assert!(!resolution.is_dynamic_tree(), "{name}");
     let dst = case.dst();
-    let len = dst.space().required_len().unwrap();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
+    let len = dst.space().required_len();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
     let mut workspace = crate::contract::HostContractMembersWorkspace::default();
     for members in [1, 2, 17, 1, 2] {
         let lhs = (0..members)
@@ -613,9 +613,9 @@ fn a_failed_copy_c_member_replay_refills_its_temporary_on_retry() {
     assert_eq!(route, RouteKind::CopyC);
     let resolution = member_resolution(&case);
     let dst = case.dst();
-    let len = dst.space().required_len().unwrap();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
+    let len = dst.space().required_len();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
     let mut workspace = crate::contract::HostContractMembersWorkspace::default();
     let fills = |members: usize, poison: bool, workspace: &mut _| {
         let lhs = (0..members)
@@ -729,9 +729,9 @@ fn zeroed_member_replays_skip_the_fills_of_a_born_zero_destination() {
             name.starts_with("dynamicTree"),
             "{name}"
         );
-        let len = case.dst().space().required_len().unwrap();
-        let lhs_len = case.lhs.space().required_len().unwrap();
-        let rhs_len = case.rhs.space().required_len().unwrap();
+        let len = case.dst().space().required_len();
+        let lhs_len = case.lhs.space().required_len();
+        let rhs_len = case.rhs.space().required_len();
         let mut zeroed = crate::contract::HostContractMembersWorkspace::default();
         let mut axpby = crate::contract::HostContractMembersWorkspace::default();
         let counters = |workspace: &crate::contract::HostContractMembersWorkspace<f64>| {

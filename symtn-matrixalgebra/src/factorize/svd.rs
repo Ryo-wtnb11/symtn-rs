@@ -85,9 +85,7 @@ where
 {
     let spectrum_by_sector: FxHashMap<SectorId, &SectorSpectrum<V>> =
         spectrum.iter().map(|entry| (entry.sector, entry)).collect();
-    let len = space
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let len = space.required_len();
     let mut data = vec![D::zero(); len];
     let structure = Arc::clone(space.structure());
     for index in 0..structure.block_count() {
@@ -512,8 +510,8 @@ where
         &plan.routes,
         plan.left_regions.len(),
         plan.right_regions.len(),
-        plan.left_layout.required_len()?,
-        plan.right_layout.required_len()?,
+        plan.left_layout.required_len(),
+        plan.right_layout.required_len(),
         &bond.by_sector,
     )?;
     let u = BoundDynFactor::from_bound(
@@ -1015,8 +1013,8 @@ where
         placement,
         adjoint_regions.as_deref(),
         [
-            left_space.space().required_len()?,
-            right_space.space().required_len()?,
+            left_space.space().required_len(),
+            right_space.space().required_len(),
         ],
     )?;
     let u = BoundDynFactor::from_bound(
@@ -1066,7 +1064,7 @@ where
         plan,
         FactorPlacement::AsComputed,
         None,
-        [plan.left_len()?, plan.right_len()?],
+        [plan.left_len(), plan.right_len()],
     )
 }
 
@@ -1691,10 +1689,7 @@ where
         FusionProductSpace::new([col_leg]),
     );
     let space = authority.output_space(homspace)?;
-    let len = space
-        .space()
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let len = space.space().required_len();
     let mut data = vec![D::zero(); len];
     let structure = Arc::clone(space.space().structure());
     let spectrum_by_sector: FxHashMap<SectorId, &SectorSpectrum> =

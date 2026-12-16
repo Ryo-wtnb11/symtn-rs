@@ -198,7 +198,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = square(provider, leg, leg);
-    let len = space.space().required_len().unwrap();
+    let len = space.space().required_len();
     let (lhs_data, rhs_data) = (data(len, 1), data(len, 2));
     let mut context = Context::default();
     for (name, lhs_lazy, rhs_lazy, lhs_axes, rhs_axes, output, orientation) in PROBES {
@@ -349,16 +349,13 @@ fn asymmetric_owned_candidate_reaches_swapped_storage_core() {
     assert!(route.is_swapped_core());
     let jobs = assert_one_batch_submission(
         &route,
-        dst.space().required_len().unwrap(),
-        lhs.space().required_len().unwrap(),
-        rhs.space().required_len().unwrap(),
+        dst.space().required_len(),
+        lhs.space().required_len(),
+        rhs.space().required_len(),
         true,
     );
     assert_eq!(jobs, 2);
-    assert_ne!(
-        lhs.space().required_len().unwrap(),
-        rhs.space().required_len().unwrap()
-    );
+    assert_ne!(lhs.space().required_len(), rhs.space().required_len());
 }
 
 #[test]
@@ -392,7 +389,7 @@ fn a_uniform_fermionic_twist_resolves_the_sorted_contraction_to_the_candidate_co
     let rhs = square(&rule, &v_dual, &v);
     let dst = square(&rule, &v, &v);
     let axes = TensorContractSpec::new(&[3, 2], &[1, 0], OutputAxisOrder::identity());
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     let mut context = Context::default();
     context
         .tensorcontract_prelowered_into(
@@ -400,9 +397,9 @@ fn a_uniform_fermionic_twist_resolves_the_sorted_contraction_to_the_candidate_co
             &dst,
             &mut out,
             crate::FusionOperand::direct(lhs.space()),
-            &data(lhs.space().required_len().unwrap(), 3),
+            &data(lhs.space().required_len(), 3),
             crate::FusionOperand::direct(rhs.space()),
-            &data(rhs.space().required_len().unwrap(), 4),
+            &data(rhs.space().required_len(), 4),
             axes,
             1.0,
             crate::ContractDestinationInit::Axpby(0.0),

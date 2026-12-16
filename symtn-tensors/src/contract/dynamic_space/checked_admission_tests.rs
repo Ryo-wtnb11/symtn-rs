@@ -341,10 +341,7 @@ fn checked_final_root_builds_the_hand_enumerated_multi_block_layout() {
         FusionSpaceAdmission::Complete(_)
     ));
     assert_eq!(block_rows(checked.space()), expected);
-    assert_eq!(
-        checked.space().required_len().unwrap(),
-        packed_len(&expected)
-    );
+    assert_eq!(checked.space().required_len(), packed_len(&expected));
 
     clear_structure_caches();
     let checked = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free_checked(
@@ -367,7 +364,7 @@ fn checked_final_root_builds_the_hand_enumerated_multi_block_layout() {
     let mut expected = vec![row(0), row(2)];
     expected.sort();
     assert_eq!(block_rows(checked.space()), expected);
-    assert_eq!(checked.space().required_len().unwrap(), 32);
+    assert_eq!(checked.space().required_len(), 32);
 }
 
 #[test]
@@ -486,10 +483,7 @@ fn checked_bound_space_permute_and_contract_build_hand_enumerated_layouts() {
         &[(second, true), (first, true)],
     );
     assert_eq!(block_rows(permuted.space()), expected);
-    assert_eq!(
-        permuted.space().required_len().unwrap(),
-        packed_len(&expected)
-    );
+    assert_eq!(permuted.space().required_len(), packed_len(&expected));
 
     // The outer product keeps every lhs axis in the codomain and every rhs
     // axis in the domain. A leg crossing the split is dualized (TensorKit
@@ -503,7 +497,7 @@ fn checked_bound_space_permute_and_contract_build_hand_enumerated_layouts() {
     let expected = xor_rows(&[plain, plain].concat(), &[dual, dual].concat());
     assert_eq!(expected.len(), 128);
     assert_eq!(block_rows(outer.space()), expected);
-    assert_eq!(outer.space().required_len().unwrap(), packed_len(&expected));
+    assert_eq!(outer.space().required_len(), packed_len(&expected));
 }
 
 #[test]

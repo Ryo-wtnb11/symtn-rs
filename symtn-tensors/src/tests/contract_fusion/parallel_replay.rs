@@ -29,14 +29,14 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
         let lhs_space = space(homspace());
         let rhs_space = space(homspace());
         let lhs = TestTensor::<f64>::from_vec_with_fusion_space(
-            (0..lhs_space.required_len().unwrap())
+            (0..lhs_space.required_len())
                 .map(|index| (index % 17) as f64 * 0.25 - 2.0)
                 .collect(),
             lhs_space,
         )
         .unwrap();
         let rhs = TestTensor::<f64>::from_vec_with_fusion_space(
-            (0..rhs_space.required_len().unwrap())
+            (0..rhs_space.required_len())
                 .map(|index| (index % 13) as f64 * 0.5 - 3.0)
                 .collect(),
             rhs_space,
@@ -66,7 +66,7 @@ fn tensorcontract_fusion_parallel_transform_replay_matches_serial() {
             OutputAxisOrder::from_axes(&output_axes),
         );
 
-        let dst_len = dst_space().required_len().unwrap();
+        let dst_len = dst_space().required_len();
         let mut serial_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; dst_len], dst_space()).unwrap();
         let mut serial_context = TensorContractFusionExecutionContext::<f64, R::Key>::default();

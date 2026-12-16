@@ -79,7 +79,7 @@ impl ValidatedDynamicFusionLayout {
     ///
     /// Why not expose the raw space: executors only need allocation length;
     /// structural access would let consumers rebuild a second authority.
-    pub fn required_len(&self) -> Result<usize, CoreError> {
+    pub fn required_len(&self) -> usize {
         self.0.required_len()
     }
 }

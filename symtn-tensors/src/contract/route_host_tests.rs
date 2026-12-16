@@ -124,9 +124,9 @@ where
         panic!("{name}: fixture must plan DynamicTree");
     };
     let dst = case.dst();
-    let len = dst.space().required_len().unwrap();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
+    let len = dst.space().required_len();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
     let mut workspace = crate::contract::HostContractMembersWorkspace::default();
     for (call, members) in [1, 2, 1].into_iter().enumerate() {
         let lhs = (0..members)
@@ -189,7 +189,7 @@ fn dynamic_tree_member_replays_match_each_members_contraction() {
             }
         });
     }
-    let len = fermionic.dst().space().required_len().unwrap();
+    let len = fermionic.dst().space().required_len();
     check_members("fermionic twisted", &fermionic, |member, lhs, rhs, what| {
         let mut eager = vec![0.0; len];
         Context::<f64>::default()
@@ -227,7 +227,7 @@ where
     let dst = case.dst();
     let lhs = host_data(case.lhs.space(), 3).repeat(members);
     let rhs = host_data(case.rhs.space(), 5).repeat(members);
-    let mut out = vec![f64::NAN; members * dst.space().required_len().unwrap()];
+    let mut out = vec![f64::NAN; members * dst.space().required_len()];
     run_members(
         artifact,
         dst.space().structure(),
@@ -318,9 +318,9 @@ fn a_warm_eager_contraction_converts_no_coefficient_pack() {
         assert!(artifact.test_has_core_dst(), "{what}");
         assert_eq!(artifact.borrowed_sources(), (false, false), "{what}");
         let dst = case.dst();
-        let len = dst.space().required_len().unwrap();
-        let lhs = exact_data(case.lhs.space().required_len().unwrap(), 1);
-        let rhs = exact_data(case.rhs.space().required_len().unwrap(), 3);
+        let len = dst.space().required_len();
+        let lhs = exact_data(case.lhs.space().required_len(), 1);
+        let rhs = exact_data(case.rhs.space().required_len(), 3);
         // Values are checked by oracle elsewhere; here every warm replay must
         // give the cold replay's bits.
         let expected = std::cell::RefCell::new(None::<Vec<u64>>);
@@ -439,7 +439,7 @@ fn member_replays_need_a_member_stage_and_a_core_slot_before_writes() {
     let (_, case, _) = overwrite_cases().pop().unwrap();
     let artifact = members_artifact(&case);
     let dst = case.dst();
-    let len = dst.space().required_len().unwrap();
+    let len = dst.space().required_len();
     let lhs = host_data(case.lhs.space(), 3).repeat(2);
     let rhs = host_data(case.rhs.space(), 5).repeat(2);
     let mut tree_backend = DenseTreeTransformOperations::default();

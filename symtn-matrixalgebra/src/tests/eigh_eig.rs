@@ -55,7 +55,7 @@ fn checked_generic_eigh_provider_failure_leaves_input_unchanged_and_success_keep
         homspace,
     )
     .unwrap();
-    let data = vec![0.0; source.space().required_len().unwrap()];
+    let data = vec![0.0; source.space().required_len()];
 
     let failing = Arc::new(LateGenericSpy {
         rule: FactorGenericRule,
@@ -109,7 +109,7 @@ fn checked_generic_eigh_late_dense_failure_publishes_no_factors() {
         homspace,
     )
     .unwrap();
-    let data = vec![0.0; source.space().required_len().unwrap()];
+    let data = vec![0.0; source.space().required_len()];
     let provider = Arc::new(LateGenericSpy {
         rule: FactorGenericRule,
         fail_at: usize::MAX,
@@ -159,7 +159,7 @@ fn assert_checked_generic_eigh_pairs_through_owned_entry<D: crate::factorize::Fa
         homspace,
     )
     .unwrap();
-    let data = vec![D::zero(); source.space().required_len().unwrap()];
+    let data = vec![D::zero(); source.space().required_len()];
     let provider = Arc::new(LateGenericSpy {
         rule: FactorGenericRule,
         fail_at: usize::MAX,
@@ -345,7 +345,7 @@ fn checked_generic_eig_provider_failure_leaves_input_unchanged() {
         homspace,
     )
     .unwrap();
-    let data = vec![0.0; source.space().required_len().unwrap()];
+    let data = vec![0.0; source.space().required_len()];
     let failing = Arc::new(LateGenericSpy {
         rule: FactorGenericRule,
         fail_at: 1,

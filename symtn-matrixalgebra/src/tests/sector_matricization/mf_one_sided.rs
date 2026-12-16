@@ -648,7 +648,7 @@ where
     );
     let authority =
         BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(rule, homspace).unwrap();
-    let data = vec![D::zero(); authority.space().required_len().unwrap()];
+    let data = vec![D::zero(); authority.space().required_len()];
     let matrices = sector_matricizations(authority.space().structure(), &data, 2).unwrap();
     (authority, matrices)
 }
@@ -1169,7 +1169,7 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = u1_mps_side_only_space();
-    let data = (0..space.space().required_len().unwrap())
+    let data = (0..space.space().required_len())
         .map(&values)
         .collect::<Vec<_>>();
     let input = BoundDynamicTensorRef::try_new(&space, &data).unwrap();

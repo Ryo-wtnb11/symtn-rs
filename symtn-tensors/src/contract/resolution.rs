@@ -856,7 +856,7 @@ where
     } else {
         return None;
     };
-    let output_len = dst.required_len().ok()?;
+    let output_len = dst.required_len();
     let complete = [
         dst.admission(),
         lhs.storage_space().admission(),
@@ -904,8 +904,7 @@ where
     let operand_len = lhs
         .storage_space()
         .required_len()
-        .ok()?
-        .min(rhs.storage_space().required_len().ok()?);
+        .min(rhs.storage_space().required_len());
     let identity_output = output_axes.iter().copied().eq(0..open) && dst.nout() == lhs_open;
     let copy_c = match (order, output_len.cmp(&operand_len)) {
         (FusionContractOrientation::LhsRhs, Ordering::Less | Ordering::Equal)

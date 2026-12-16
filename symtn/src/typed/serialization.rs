@@ -933,11 +933,7 @@ where
         ));
     };
     let space = body.space.space();
-    if space
-        .required_len()
-        .map_err(|error| EncodeError::InvalidState(format!("invalid admitted layout: {error}")))?
-        != data.len()
-    {
+    if space.required_len() != data.len() {
         return Err(EncodeError::InvalidState(
             "dense storage length does not match admitted layout".to_string(),
         ));
@@ -1504,10 +1500,7 @@ where
         structure.block_count(),
         limits.max_blocks,
     )?;
-    let required = space
-        .space()
-        .required_len()
-        .map_err(|error| DecodeError::InvalidFormat(error.to_string()))?;
+    let required = space.space().required_len();
     check_limit("admitted dense elements", required, limits.max_elements)?;
     let mut supplied = HashMap::with_capacity(blocks.len());
     for block in blocks {

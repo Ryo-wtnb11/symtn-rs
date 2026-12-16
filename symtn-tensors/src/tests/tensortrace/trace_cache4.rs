@@ -43,7 +43,7 @@ where
     .unwrap();
     let parent = src.space().structure();
     let structure = adjoint.space().structure();
-    let mut out = vec![T::default(); adjoint.space().required_len().unwrap()];
+    let mut out = vec![T::default(); adjoint.space().required_len()];
     for index in 0..structure.block_count() {
         let block = structure.block(index).unwrap();
         let key = expect_tree_key(block.key());
@@ -148,7 +148,7 @@ fn check_mf_trace<R>(
     let axes = TensorTraceAxisSpec::new_with_conjugation(output, lhs, rhs, conjugate);
     let nout = output.len().min(1);
     let trace = MfTrace::new(Arc::clone(&provider), hom, axes, nout);
-    let len = trace.src.space().required_len().unwrap();
+    let len = trace.src.space().required_len();
     let real_data = (0..len).map(real).collect::<Vec<_>>();
     let complex_data = (0..len).map(complex).collect::<Vec<_>>();
     // A conjugating spec names the stored tensor's axes; the trace acts on
@@ -191,7 +191,7 @@ fn check_mf_trace<R>(
         nout,
     );
     assert!(!oracle.is_empty(), "{name}");
-    let dst_len = trace.dst.space().required_len().unwrap();
+    let dst_len = trace.dst.space().required_len();
     let (dst, src) = (trace.dst.space().structure(), logical.space().structure());
     let axes_triple = (&output[..], &lhs[..], &rhs[..]);
     let want_real = trace_data_oracle(&oracle, dst, dst_len, src, &real_logical, axes_triple);
@@ -778,7 +778,7 @@ fn present_zero_entry_propagates_nan_warm_as_cold() {
         .expect("fixture keeps a present zero entry");
     let src_structure = trace.src.space().structure();
     let block = src_structure.block(zero.src_block()).unwrap();
-    let mut data = (0..trace.src.space().required_len().unwrap())
+    let mut data = (0..trace.src.space().required_len())
         .map(real)
         .collect::<Vec<_>>();
     data[block.offset()..block.storage_end_exclusive().unwrap()].fill(f64::NAN);

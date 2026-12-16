@@ -140,9 +140,9 @@ where
         OutputAxisOrder::from_axes(&case.output_axes),
     )
     .unwrap();
-    let lhs_len = case.lhs.space().required_len().unwrap();
-    let rhs_len = case.rhs.space().required_len().unwrap();
-    let dst_len = dst.space().required_len().unwrap();
+    let lhs_len = case.lhs.space().required_len();
+    let rhs_len = case.rhs.space().required_len();
+    let dst_len = dst.space().required_len();
     let data = |len: usize, salt: f64| -> Vec<f64> {
         (0..len).map(|i| (i as f64 * 0.37 + salt).sin()).collect()
     };

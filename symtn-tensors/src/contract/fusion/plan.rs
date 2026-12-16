@@ -1024,27 +1024,6 @@ where
     )
 }
 
-// Why not resolve every length eagerly: identity-borrowed storage never uses
-// that count and must not gain an overflow/error from an unused route.
-#[derive(Clone, Copy)]
-enum CandidateRequiredLen<'a> {
-    #[cfg(test)]
-    Known(usize),
-    Space(&'a DynamicFusionMapSpace),
-}
-
-impl CandidateRequiredLen<'_> {
-    fn get(&self) -> Result<usize, OperationError> {
-        match self {
-            #[cfg(test)]
-            Self::Known(len) => Ok(*len),
-            Self::Space(space) => space
-                .required_len()
-                .map_err(OperationError::from_core_preserving_context),
-        }
-    }
-}
-
 /// Whether the fermionic contraction twist goes on the physical lhs (else the
 /// physical rhs), given which operands the layout alone already copies: the
 /// copied one when exactly one is, otherwise the smaller core operand, the
@@ -1079,13 +1058,13 @@ pub(crate) fn contract_twist_on_physical_lhs(
     Ok(twist_core_left != reverse)
 }
 
-struct FusionContractMaterializationInputs<'a> {
+struct FusionContractMaterializationInputs {
     lhs_exact_identity_borrowable: bool,
     rhs_exact_identity_borrowable: bool,
     core_right_requires_twist: bool,
-    lhs_required_len: CandidateRequiredLen<'a>,
-    rhs_required_len: CandidateRequiredLen<'a>,
-    output_required_len: CandidateRequiredLen<'a>,
+    lhs_required_len: usize,
+    rhs_required_len: usize,
+    output_required_len: usize,
 }
 
 /// The orientation, conjugation, and output-identity facts one candidate's
@@ -1122,7 +1101,7 @@ impl CandidateRoute {
 fn fusion_contract_candidate_facts(
     axis_order: ContractAxisOrderCandidate,
     plan: CandidateRoute,
-    inputs: FusionContractMaterializationInputs<'_>,
+    inputs: FusionContractMaterializationInputs,
 ) -> Result<FusionContractCandidateFacts, OperationError> {
     let reverse = plan.orientation == FusionContractOrientation::RhsLhs;
     let twist_lhs = inputs
@@ -1132,12 +1111,7 @@ fn fusion_contract_candidate_facts(
                 reverse,
                 !inputs.lhs_exact_identity_borrowable,
                 !inputs.rhs_exact_identity_borrowable,
-                || {
-                    Ok((
-                        inputs.lhs_required_len.get()?,
-                        inputs.rhs_required_len.get()?,
-                    ))
-                },
+                || Ok((inputs.lhs_required_len, inputs.rhs_required_len)),
             )
         })
         .transpose()?;
@@ -1146,18 +1120,18 @@ fn fusion_contract_candidate_facts(
     let lhs_materialized_elements = if inputs.lhs_exact_identity_borrowable && !lhs_requires_twist {
         0
     } else {
-        inputs.lhs_required_len.get()?
+        inputs.lhs_required_len
     };
     let rhs_materialized_elements = if inputs.rhs_exact_identity_borrowable && !rhs_requires_twist {
         0
     } else {
-        inputs.rhs_required_len.get()?
+        inputs.rhs_required_len
     };
     let output_exact_identity = plan.output_exact_identity;
     let output_materialized_elements = if output_exact_identity {
         0
     } else {
-        inputs.output_required_len.get()?
+        inputs.output_required_len
     };
     let total_materialized_elements = lhs_materialized_elements
         .checked_add(rhs_materialized_elements)
@@ -1370,9 +1344,9 @@ where
             lhs_exact_identity_borrowable,
             rhs_exact_identity_borrowable,
             core_right_requires_twist,
-            lhs_required_len: CandidateRequiredLen::Space(lhs.storage_space()),
-            rhs_required_len: CandidateRequiredLen::Space(rhs.storage_space()),
-            output_required_len: CandidateRequiredLen::Space(dst),
+            lhs_required_len: lhs.storage_space().required_len(),
+            rhs_required_len: rhs.storage_space().required_len(),
+            output_required_len: dst.required_len(),
         },
     )?)
 }
@@ -1448,9 +1422,9 @@ where
             lhs_exact_identity_borrowable,
             rhs_exact_identity_borrowable,
             core_right_requires_twist,
-            lhs_required_len: CandidateRequiredLen::Known(lhs_core.required_len),
-            rhs_required_len: CandidateRequiredLen::Known(rhs_core.required_len),
-            output_required_len: CandidateRequiredLen::Space(dst),
+            lhs_required_len: lhs_core.required_len,
+            rhs_required_len: rhs_core.required_len,
+            output_required_len: dst.required_len(),
         },
     )?;
     Ok(ScoredFusionContractCandidate { facts })

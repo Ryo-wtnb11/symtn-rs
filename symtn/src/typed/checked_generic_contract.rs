@@ -632,8 +632,8 @@ where
 {
     let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
     let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-        (lhs_source, transform_source_len(lhs.storage_body())?),
-        (rhs_source, transform_source_len(rhs.storage_body())?),
+        (lhs_source, transform_source_len(lhs.storage_body())),
+        (rhs_source, transform_source_len(rhs.storage_body())),
         request,
     )?;
     let core = staged.try_core()?;
@@ -719,8 +719,8 @@ where
     let output_axes = spec.output_axes();
     let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
     let mut staged = symtn_tensors::StagedContract::multiplicity_free(
-        (lhs_source, transform_source_len(lhs.storage_body())?),
-        (rhs_source, transform_source_len(rhs.storage_body())?),
+        (lhs_source, transform_source_len(lhs.storage_body())),
+        (rhs_source, transform_source_len(rhs.storage_body())),
         contract_request(spec, &output_axes, planar),
     )?;
     staged.require_destination(destination.logical_space().space())?;

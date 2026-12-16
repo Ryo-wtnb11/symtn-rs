@@ -124,12 +124,12 @@ fn assert_non_core_form_su2_adjoint_prepared_plan_matches_reference_sequence(
         TestTensor::<Complex64>::from_vec_with_fusion_space(initial_dst.clone(), dst_space.clone())
             .unwrap();
     let mut lhs_core = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![Complex64::zero(); lhs_core_space.required_len().unwrap()],
+        vec![Complex64::zero(); lhs_core_space.required_len()],
         lhs_core_space.clone(),
     )
     .unwrap();
     let mut rhs_core = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![Complex64::zero(); rhs_core_space.required_len().unwrap()],
+        vec![Complex64::zero(); rhs_core_space.required_len()],
         rhs_core_space.clone(),
     )
     .unwrap();
@@ -411,17 +411,17 @@ fn tensorcontract_fusion_product_non_core_form_absorbs_explicit_transform() {
     )
     .unwrap();
     let mut lhs_core = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![Complex64::new(0.0, 0.0); lhs_core_space.required_len().unwrap()],
+        vec![Complex64::new(0.0, 0.0); lhs_core_space.required_len()],
         lhs_core_space,
     )
     .unwrap();
     let mut rhs_core = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![Complex64::new(0.0, 0.0); rhs_core_space.required_len().unwrap()],
+        vec![Complex64::new(0.0, 0.0); rhs_core_space.required_len()],
         rhs_core_space,
     )
     .unwrap();
     let mut core_dst = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        vec![Complex64::new(0.0, 0.0); core_dst_space.required_len().unwrap()],
+        vec![Complex64::new(0.0, 0.0); core_dst_space.required_len()],
         core_dst_space,
     )
     .unwrap();

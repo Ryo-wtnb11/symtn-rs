@@ -378,7 +378,7 @@ fn nonidentity_output_is_one_checked_score_component() {
         TensorContractSpec::new(&[2, 3], &[1, 0], OutputAxisOrder::from_axes(&[1, 0, 3, 2])),
     )
     .unwrap();
-    let dst_elements = dst.required_len().unwrap();
+    let dst_elements = dst.required_len();
 
     assert_eq!(facts.len(), 4);
     for candidate in facts {

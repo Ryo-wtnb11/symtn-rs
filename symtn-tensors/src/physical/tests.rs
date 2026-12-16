@@ -411,7 +411,7 @@ fn rank_zero_and_disjoint_dense_data_are_handled() {
         ),
     )
     .unwrap();
-    assert_eq!(disjoint.space().required_len().unwrap(), 0);
+    assert_eq!(disjoint.space().required_len(), 0);
     assert!(project_physical_host(&disjoint, &[1, 1], &[7.0])
         .unwrap()
         .is_empty());

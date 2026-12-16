@@ -301,16 +301,11 @@ fn source_borrowing(
         });
     }
     let reverse = plan.orientation() == FusionContractOrientation::RhsLhs;
-    let required_len = |space: &DynamicFusionMapSpace| {
-        space
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)
-    };
     let twist_lhs = contract_twist_on_physical_lhs(
         reverse,
         !lhs_layout_borrowable,
         !rhs_layout_borrowable,
-        || Ok((required_len(lhs_core)?, required_len(rhs_core)?)),
+        || Ok((lhs_core.required_len(), rhs_core.required_len())),
     )?;
     Ok(SourceBorrowing {
         lhs_borrowed: lhs_layout_borrowable && !twist_lhs,

@@ -96,10 +96,10 @@ fn folded_part_warm() {
     let sites = stages.core_sites(&at, &at, None).unwrap();
     let (transform, core, _) = stages.output().unwrap();
     let dst_at = alternate(region_count(&dst));
-    let operand: Vec<f64> = (0..square.space().required_len().unwrap())
+    let operand: Vec<f64> = (0..square.space().required_len())
         .map(|index| (index as f64 * 0.37).sin())
         .collect();
-    let mut out = vec![0.0; dst.space().required_len().unwrap()];
+    let mut out = vec![0.0; dst.space().required_len()];
     // The whole route sizes the CopyC temporary to the full core; each part's
     // core part is a sub-range of it, so a part reusing that temporary
     // retains nothing more.

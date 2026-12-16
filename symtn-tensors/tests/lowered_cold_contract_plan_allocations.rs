@@ -157,10 +157,10 @@ fn contract_fixture() -> ContractFixture {
         OutputAxisOrder::from_axes(&[2, 0, 3, 1]),
     )
     .unwrap();
-    let lhs_data = (0..lhs.space().required_len().unwrap())
+    let lhs_data = (0..lhs.space().required_len())
         .map(|index| index as f64 + 1.0)
         .collect::<Vec<_>>();
-    let rhs_data = (0..rhs.space().required_len().unwrap())
+    let rhs_data = (0..rhs.space().required_len())
         .map(|index| 0.5 * index as f64 - 2.0)
         .collect::<Vec<_>>();
     ContractFixture {
@@ -187,7 +187,7 @@ fn run_route(engine: &mut dyn Engine) -> RouteRun {
     let fixture = contract_fixture();
     let axes = || TensorContractSpec::new(&[0], &[2], OutputAxisOrder::from_axes(&[2, 0, 3, 1]));
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
-    let mut output = vec![0.0; fixture.dst.space().required_len().unwrap()];
+    let mut output = vec![0.0; fixture.dst.space().required_len()];
     // The plain entry is the production route and the one this guard pins.
     let mut run =
         |output: &mut [f64],

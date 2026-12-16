@@ -217,7 +217,7 @@ where
         if matches!(placement, Placement::Cuda(_)) {
             resolution.admit_cuda_members()?;
         }
-        let member_len = space.space().required_len()?;
+        let member_len = space.space().required_len();
         Ok(Self {
             runtime: lhs.runtime.clone(),
             lhs: lhs.signature.clone(),

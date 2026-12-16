@@ -311,7 +311,7 @@ impl<R, D, S> StackedTensorMap<R, D, S> {
         Ok(StackedTensorMap {
             runtime: self.runtime.clone(),
             signature: StructureSignature::of_space(&space, storage.placement(), &self.runtime),
-            member_len: space.space().required_len()?,
+            member_len: space.space().required_len(),
             space,
             storage,
             members: self.members,
@@ -384,7 +384,7 @@ where
             })
             .collect::<Result<Vec<_>, _>>()?;
         let space = first.logical_space().clone();
-        let member_len = space.space().required_len()?;
+        let member_len = space.space().required_len();
         let total = member_len.checked_mul(members.len()).ok_or_else(|| {
             Error::InvalidArgument("stacked payload length overflows usize".into())
         })?;

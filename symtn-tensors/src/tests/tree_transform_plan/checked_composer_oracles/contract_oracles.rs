@@ -67,7 +67,7 @@ fn space(
 }
 
 fn payload<D: Value>(space: &Bound, seed: f64) -> Vec<D> {
-    (0..space.space().required_len().unwrap())
+    (0..space.space().required_len())
         .map(|index| D::make(index, seed))
         .collect()
 }

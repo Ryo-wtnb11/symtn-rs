@@ -326,10 +326,7 @@ where
     {
         // Why the logical length: the caller holds a compact payload whose
         // dense image has exactly this length, and replays only that image.
-        let src_len = logical
-            .space()
-            .required_len()
-            .map_err(OperationError::from)?;
+        let src_len = logical.space().required_len();
         let resolved =
             self.stage_resolve::<M, R>(engine, FusionSource::Direct(logical), src_len, operation)?;
         let outcome = match read(&resolved.structure, &resolved.preview) {

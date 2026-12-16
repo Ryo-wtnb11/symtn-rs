@@ -162,8 +162,8 @@ mod warm_compile_counts {
         let lhs = space(&provider, 2, 1);
         let matrix = space(&provider, 1, 1);
         let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
-        let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-        let matrix_data = vec![0.5; matrix.space().required_len().unwrap()];
+        let lhs_data = vec![1.0; lhs.space().required_len()];
+        let matrix_data = vec![0.5; matrix.space().required_len()];
         for output in [[0usize, 1, 2], [1, 0, 2]] {
             let axes = TensorContractSpec::new(&[0], &[1], OutputAxisOrder::from_axes(&output));
             let dst = Space::contracted_multiplicity_free_ordered(
@@ -174,7 +174,7 @@ mod warm_compile_counts {
                 OutputAxisOrder::from_axes(&output),
             )
             .unwrap();
-            let mut dst_data = vec![0.0; dst.space().required_len().unwrap()];
+            let mut dst_data = vec![0.0; dst.space().required_len()];
             let host = warm_counts(|| {
                 context
                     .tensorcontract_prelowered_into(
@@ -241,9 +241,9 @@ mod warm_compile_counts {
         .unwrap();
         let axes = TensorContractSpec::with_default_output_order(&[2, 3], &[0, 1]);
         let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
-        let lhs_data = vec![1.0; lhs.space().required_len().unwrap()];
-        let square_data = vec![0.5; square.space().required_len().unwrap()];
-        let mut dst_data = vec![0.0; dst.space().required_len().unwrap()];
+        let lhs_data = vec![1.0; lhs.space().required_len()];
+        let square_data = vec![0.5; square.space().required_len()];
+        let mut dst_data = vec![0.0; dst.space().required_len()];
         let counts = warm_counts(|| {
             context
                 .tensorcontract_prelowered_into(

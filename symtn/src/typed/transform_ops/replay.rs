@@ -405,11 +405,11 @@ impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {
 /// diagonal stages its dense image.
 pub(in crate::typed) fn transform_source_len<R, D, S: TensorStorage<D>>(
     body: &TypedTensorBody<R, D, S>,
-) -> Result<usize, Error> {
-    Ok(match body.data.as_ref() {
+) -> usize {
+    match body.data.as_ref() {
         TypedData::Dense(data) => TensorStorage::len(data),
-        TypedData::Diagonal(_) => body.space.space().required_len()?,
-    })
+        TypedData::Diagonal(_) => body.space.space().required_len(),
+    }
 }
 
 /// The source of a transform `_into` as its storage kernel replays it,

@@ -418,9 +418,8 @@ fn fibonacci_complex_lane_reuses_nonreal_structural_plan() {
 
     let source_structure = Arc::clone(source.space().structure());
     let destination_structure = Arc::clone(destination.space().structure());
-    let source_data = vec![Complex64::new(1.0, 0.0); source.space().required_len().unwrap()];
-    let mut destination_data =
-        vec![Complex64::new(0.0, 0.0); destination.space().required_len().unwrap()];
+    let source_data = vec![Complex64::new(1.0, 0.0); source.space().required_len()];
+    let mut destination_data = vec![Complex64::new(0.0, 0.0); destination.space().required_len()];
     let mut lease = crate::runtime::ContextLease::new();
     let context = lease
         .context()

@@ -34,7 +34,7 @@ where
     .ok_or(OperationError::Internal {
         message: "inverse derived output requires canonical coupled-sector storage",
     })?;
-    let output_len = output_space.space().required_len()?;
+    let output_len = output_space.space().required_len();
     let matrices =
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
     let (_, blocks) = sector_blocks(&matrices)?;
@@ -292,7 +292,7 @@ where
     .ok_or(OperationError::Internal {
         message: "pinv requires coupled-sector output storage",
     })?;
-    let output_len = output_space.space().required_len()?;
+    let output_len = output_space.space().required_len();
     // The one finite-input stage, before the provider: a provider's SVD
     // may refuse a nonfinite input or return NaN singular values, so only this
     // check gives every provider the compact route's kind.
@@ -490,7 +490,7 @@ where
     .ok_or(OperationError::Internal {
         message: "solve derived output requires canonical coupled-sector storage",
     })?;
-    let output_len = output_space.space().required_len()?;
+    let output_len = output_space.space().required_len();
     let routes = compile_solve_left_region_routes(
         &divisor_regions,
         &rhs_regions,
@@ -746,7 +746,7 @@ fn square_sector_routes<'a, R, D: FactorScalar>(
     .ok_or(OperationError::Internal {
         message: "matrix function output requires canonical coupled-sector storage",
     })?;
-    let output_len = output_space.space().required_len()?;
+    let output_len = output_space.space().required_len();
     let matrices =
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
     // Why stacking and not only tree identity, as `inv` needs: `f(P_R A

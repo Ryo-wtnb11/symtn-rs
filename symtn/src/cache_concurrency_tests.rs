@@ -75,7 +75,7 @@ fn resolve(
         .stage_tree_transform_multiplicity_free_in(
             engine,
             symtn_tensors::FusionSource::Direct(source),
-            source.space().required_len().unwrap(),
+            source.space().required_len(),
             &operation(),
         )
         .unwrap()
@@ -203,7 +203,7 @@ fn cache_concurrency_ambient_pool_without_a_runtime() {
         let source = fixture(&runtime);
         let groups = source_groups(&source);
         let source = source.test_bound_space().clone();
-        let src_len = source.space().required_len().unwrap();
+        let src_len = source.space().required_len();
         crate::cache::clear();
         let before = admissions();
         // Standalone contexts on Rayon's global pool, each task on its own

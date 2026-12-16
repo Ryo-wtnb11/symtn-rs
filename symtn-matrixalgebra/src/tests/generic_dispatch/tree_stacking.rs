@@ -79,7 +79,7 @@ fn checked_generic_facade_layouts_take_the_direct_region_path() {
                 .all(|trees| trees.windows(2).all(|pair| pair[0].tree() < pair[1].tree()))
         });
         unordered_fixtures += usize::from(!ord_ordered);
-        let (hermitian, general) = region_payloads(&regions, space.space().required_len().unwrap());
+        let (hermitian, general) = region_payloads(&regions, space.space().required_len());
         let input = BoundDynamicTensorRef::try_new(&space, &general).unwrap();
         let mut dense = symtn_dense::DefaultDenseExecutor::new();
 

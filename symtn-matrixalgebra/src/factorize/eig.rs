@@ -260,7 +260,7 @@ where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    let v_len = plan.left_len()?;
+    let v_len = plan.left_len();
     let max_n = plan
         .source_regions
         .iter()
@@ -336,7 +336,7 @@ where
     let plan = compact_factor_plan(authority)?;
     let by_sector = &bond.by_sector;
     let v_space = authority.rebind_validated(&plan.left_layout)?;
-    let mut v_data = vec![D::zero(); plan.left_layout.required_len()?];
+    let mut v_data = vec![D::zero(); plan.left_layout.required_len()];
     let mut eigenvalues = Vec::with_capacity(plan.routes.len());
     for route in plan.routes.iter().copied() {
         let entry = by_sector[&route.sector];
@@ -572,7 +572,7 @@ where
     let plan = compact_factor_plan(authority)?;
     let by_sector = &bond.by_sector;
     let v_space = authority.rebind_validated(&plan.left_layout)?;
-    let mut v_data = vec![<D::Eig as num_traits::Zero>::zero(); plan.left_layout.required_len()?];
+    let mut v_data = vec![<D::Eig as num_traits::Zero>::zero(); plan.left_layout.required_len()];
     let mut eigenvalues = Vec::with_capacity(plan.routes.len());
     for route in plan.routes.iter().copied() {
         let entry = by_sector[&route.sector];

@@ -1038,8 +1038,8 @@ where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
-    let mut left_data = zeroed_payload::<D>(plan.left_len()?);
-    let mut right_data = zeroed_payload::<D>(plan.right_len()?);
+    let mut left_data = zeroed_payload::<D>(plan.left_len());
+    let mut right_data = zeroed_payload::<D>(plan.right_len());
     let routes = plan.executed_routes().collect::<Vec<_>>();
     let blocks = routes
         .iter()
@@ -1144,8 +1144,8 @@ where
     debug_assert_eq!(plan.source_layout, input_space.validated_layout());
     let left_space = input_space.rebind_validated(&plan.left_layout)?;
     let right_space = input_space.rebind_validated(&plan.right_layout)?;
-    let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len()?);
-    let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len()?);
+    let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len());
+    let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len());
     let routes = plan
         .routes
         .iter()

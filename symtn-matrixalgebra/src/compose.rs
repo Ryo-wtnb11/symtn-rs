@@ -44,13 +44,7 @@ where
     let dst_space = symtn_tensors::BoundDynamicFusionMapSpace::contracted_multiplicity_free(
         lhs_space, rhs_space, &lhs_axes, &rhs_axes,
     )?;
-    let mut dst_data = vec![
-        D::zero();
-        dst_space
-            .space()
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?
-    ];
+    let mut dst_data = vec![D::zero(); dst_space.space().required_len()];
     let output_axes: Vec<usize> = (0..dst_space.space().rank()).collect();
     context.tensorcontract_planned_into(
         engine,

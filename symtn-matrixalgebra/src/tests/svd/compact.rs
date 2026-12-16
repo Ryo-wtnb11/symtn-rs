@@ -256,7 +256,7 @@ fn compact_svd_c64_reconstructs_mixed_tall_and_wide_sectors_without_copies() {
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
     let tensor = TestTensor::<Complex64>::from_vec_with_fusion_space(
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| {
                 Complex64::new(
                     ((index * 7 + 2) % 17) as f64 - 6.0,
@@ -455,7 +455,7 @@ fn svd_compact_preserves_asymmetric_non_self_dual_u1_factor_layouts() {
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
     let tensor = TestTensor::<f64>::from_vec_with_fusion_space(
-        (0..space.required_len().unwrap())
+        (0..space.required_len())
             .map(|index| ((index * 7 + 3) % 17) as f64 - 6.0)
             .collect(),
         space,

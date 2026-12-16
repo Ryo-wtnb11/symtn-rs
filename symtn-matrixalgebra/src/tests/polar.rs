@@ -283,7 +283,7 @@ fn su2_polar_input<D: FactorScalar>(
         FusionTreeHomSpace::new(short, long)
     };
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, homspace).unwrap();
-    let data = (0..space.required_len().unwrap())
+    let data = (0..space.required_len())
         .map(|index| {
             value(
                 ((index * 11 + 5) % 29) as f64 * 0.25 - 3.0,

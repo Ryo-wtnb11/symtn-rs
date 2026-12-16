@@ -135,12 +135,12 @@ where
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let src = legs(&provider, sectors);
-    let src_data: Vec<D> = cycle(&SOURCE, src.space().required_len().unwrap());
+    let src_data: Vec<D> = cycle(&SOURCE, src.space().required_len());
     let alpha = D::from_real(0.0);
 
     let operation = TreeTransformOperation::permute([0, 2], [1]);
     let dst = src.transformed_multiplicity_free(&operation).unwrap();
-    let dst_len = dst.space().required_len().unwrap();
+    let dst_len = dst.space().required_len();
     let initial: Vec<D> = cycle(&DESTINATION, dst_len);
     let mut context = TreeTransformExecutionContext::<D, R::Key, f64>::default();
     for beta in [1.0, 0.0, 2.0] {
@@ -173,7 +173,7 @@ where
         ),
     );
     let axes = TensorTraceAxisSpec::new(&[0], &[1], &[2]);
-    let trace_len = trace_dst.space().required_len().unwrap();
+    let trace_len = trace_dst.space().required_len();
     let initial: Vec<D> = cycle(&DESTINATION, trace_len);
     for beta in [1.0, 0.0] {
         let mut got = initial.clone();
@@ -383,9 +383,9 @@ where
         let dst =
             BoundDynamicFusionMapSpace::contracted_multiplicity_free(&lhs, &rhs, &[dst_axis], &[0])
                 .unwrap();
-        let lhs_len = lhs.space().required_len().unwrap();
-        let rhs_data: Vec<D> = cycle(&FINITE, rhs.space().required_len().unwrap());
-        let dst_len = dst.space().required_len().unwrap();
+        let lhs_len = lhs.space().required_len();
+        let rhs_data: Vec<D> = cycle(&FINITE, rhs.space().required_len());
+        let dst_len = dst.space().required_len();
         let initial: Vec<D> = cycle(&DESTINATION, dst_len);
         // With `conjugate` the lhs is `A`'s lazy adjoint, whose legs the axes index.
         let lhs_axes = [dst_axis];

@@ -359,7 +359,7 @@ struct OracleScratch<D> {
 
 impl<D: Clone + num_traits::Zero> OracleScratch<D> {
     fn zeroed(space: Arc<DynamicFusionMapSpace>) -> Result<Self, OperationError> {
-        let len = space.required_len()?;
+        let len = space.required_len();
         Ok(Self {
             space,
             data: vec![D::zero(); len],

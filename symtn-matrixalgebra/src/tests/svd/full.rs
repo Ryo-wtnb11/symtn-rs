@@ -48,8 +48,8 @@ fn full_svd_publishes_owned_factors_without_scatter_in_both_orientations() {
         (2, 0)
     );
     assert_eq!(
-        direct.u().space().space().required_len().unwrap(),
-        adjoint.u().space().space().required_len().unwrap()
+        direct.u().space().space().required_len(),
+        adjoint.u().space().space().required_len()
     );
 }
 
@@ -64,9 +64,9 @@ fn full_svd_adjoint_builds_only_the_final_factor_buffers() {
     let output = svd_full_adjoint_dyn(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
 
     assert_eq!(buffer_builds_rec.factor_buffer_builds(), (1, 1));
-    assert_eq!(output.u().space().space().required_len().unwrap(), 9);
-    assert_eq!(output.s().space().space().required_len().unwrap(), 6);
-    assert_eq!(output.vh().space().space().required_len().unwrap(), 4);
+    assert_eq!(output.u().space().space().required_len(), 9);
+    assert_eq!(output.s().space().space().required_len(), 6);
+    assert_eq!(output.vh().space().space().required_len(), 4);
 }
 
 #[test]
@@ -147,11 +147,9 @@ fn svd_full_gives_square_unitaries_and_reconstructs() {
     )
     .unwrap();
     let us_space = DynamicFusionMapSpace::from_final_homspace(&rule, us_hom).unwrap();
-    let mut us = TestTensor::<f64>::from_vec_with_fusion_space(
-        vec![0.0; us_space.required_len().unwrap()],
-        us_space,
-    )
-    .unwrap();
+    let mut us =
+        TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; us_space.required_len()], us_space)
+            .unwrap();
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     context_contract_into(
         &mut context,

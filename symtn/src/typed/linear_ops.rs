@@ -855,7 +855,7 @@ where
 {
     destination_precheck(destination, input)?;
     require_destination_space(destination.logical_space().space(), expected)?;
-    destination_postcheck(destination, expected.required_len()?)
+    destination_postcheck(destination, expected.required_len())
 }
 
 /// The destination checks before its space: owned dense storage, then no
@@ -908,7 +908,7 @@ where
 {
     destination_postcheck(
         destination,
-        destination.logical_space().space().required_len()?,
+        destination.logical_space().space().required_len(),
     )?;
     let TypedTensorRepr::Owned(body) = &mut destination.repr else {
         return Err(internal_layout_error("ordinary destination checked above"));

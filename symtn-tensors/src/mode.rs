@@ -756,7 +756,7 @@ where
         src_len: usize,
         operation: &TreeTransformOperation,
     ) -> Result<StagedTransform<BoundDynamicFusionMapSpace<R>, ()>, OperationError> {
-        let expected = source.storage().space().required_len()?;
+        let expected = source.storage().space().required_len();
         if src_len != expected {
             return Err(OperationError::ElementCountMismatch {
                 expected,
@@ -1073,7 +1073,7 @@ where
                 }
             }
         };
-        let len = destination.space().required_len()?;
+        let len = destination.space().required_len();
         Ok(StagedContraction {
             authority: destination.layout_primer(),
             stage: destination,
@@ -1284,7 +1284,7 @@ where
         let source = logical.space();
         let storage_source = fusion_source.storage().space();
         let provider = logical.provider();
-        let expected = storage_source.required_len()?;
+        let expected = storage_source.required_len();
         if src_len != expected {
             return Err(OperationError::ElementCountMismatch {
                 expected,

@@ -577,7 +577,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
     let rhs_fusion = fusion();
     let lhs_space = lhs_fusion.clone();
     let rhs_space = rhs_fusion.clone();
-    let len = lhs_space.required_len().unwrap();
+    let len = lhs_space.required_len();
     let mk = |seed: f64| {
         (0..len)
             .map(|i| Complex64::new(seed + i as f64, 1.0 + (i % 3) as f64 - seed))
@@ -607,7 +607,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
     let rhs_bound =
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(rhs_space, Arc::clone(&provider))
             .unwrap();
-    let mut oracle = vec![Complex64::new(0.0, 0.0); dst_space.required_len().unwrap()];
+    let mut oracle = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
     let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
     ctx.tensorcontract_prelowered_into(
         engine,
@@ -630,7 +630,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
         let mut ctx = crate::TensorContractFusionExecutionContext::<Complex64, _>::default();
         let fusion_operand_projection_prepares_rec = probe::record();
         for _ in 0..2 {
-            let mut fold = vec![Complex64::new(0.0, 0.0); dst_space.required_len().unwrap()];
+            let mut fold = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
             ctx.tensorcontract_prelowered_into(
                 engine,
                 &dst_bound,
@@ -656,8 +656,7 @@ fn tensorcontract_fusion_u1_lhs_adjoint_matches_eager_conjugate_transpose() {
             assert!(max < 1e-10, "fold vs eager oracle: max diff {max}");
         }
         if pass == 0 {
-            let mut folded_again =
-                vec![Complex64::new(0.0, 0.0); dst_space.required_len().unwrap()];
+            let mut folded_again = vec![Complex64::new(0.0, 0.0); dst_space.required_len()];
             ctx.tensorcontract_prelowered_into(
                 engine,
                 &dst_bound,

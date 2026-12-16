@@ -883,12 +883,8 @@ where
         )?;
         Ok(())
     })?;
-    let left_len = left.space().required_len().map_err(|e| {
-        CheckedGenericFactorPlanError::Operation(OperationError::from_core_preserving_context(e))
-    })?;
-    let right_len = right.space().required_len().map_err(|e| {
-        CheckedGenericFactorPlanError::Operation(OperationError::from_core_preserving_context(e))
-    })?;
+    let left_len = left.space().required_len();
+    let right_len = right.space().required_len();
     let canonical = left_ordered
         && right_ordered
         && factor_output_is_canonical(

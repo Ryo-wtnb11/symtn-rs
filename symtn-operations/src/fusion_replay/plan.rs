@@ -207,7 +207,7 @@ where
         let direct_batch = compile_group_execution(&groups)?;
         let direct_batch_alpha = vec![C::one(); direct_batch.len()];
         let direct_batch_runs = strided_batch_runs(&direct_batch);
-        let lens = structure_lens([&dst_structure, &lhs_structure, &rhs_structure])?;
+        let lens = structure_lens([&dst_structure, &lhs_structure, &rhs_structure]);
         Self {
             dst_structure,
             lhs_structure,
@@ -382,7 +382,7 @@ where
             Arc::clone(dst_structure),
             Arc::clone(lhs_storage_structure),
             Arc::clone(rhs_storage_structure),
-            structure_lens([dst_structure, lhs_storage_structure, rhs_storage_structure])?,
+            structure_lens([dst_structure, lhs_storage_structure, rhs_storage_structure]),
             inactive_dst_scale_blocks,
             direct_batch,
             lhs_op,
@@ -451,8 +451,8 @@ pub fn fusion_scale_block_layouts_excluding(
 }
 
 /// `[dst, lhs, rhs]` structures' `required_len`.
-fn structure_lens(structures: [&Arc<BlockStructure>; 3]) -> Result<[usize; 3], OperationError> {
-    Ok(structures.map(|structure| structure.required_len()))
+fn structure_lens(structures: [&Arc<BlockStructure>; 3]) -> [usize; 3] {
+    structures.map(|structure| structure.required_len())
 }
 
 fn sorted_coupled_regions(

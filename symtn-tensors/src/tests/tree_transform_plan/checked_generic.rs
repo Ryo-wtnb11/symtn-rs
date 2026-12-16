@@ -4,7 +4,7 @@ use crate::probe::{self, Event};
 #[test]
 fn checked_generic_shared_provider_builds_identical_plans_concurrently() {
     let raw = dense_generic_dynamic_space();
-    let data = (0..raw.required_len().unwrap())
+    let data = (0..raw.required_len())
         .map(|index| index as f64)
         .collect::<Vec<_>>();
     let provider = Arc::new(SynchronizedCheckedGeneric::new());
@@ -72,7 +72,7 @@ fn checked_generic_runtime_reuses_completed_structure_after_checked_admission() 
         raw.homspace().clone(),
     )
     .unwrap();
-    let data = (0..source.space().required_len().unwrap())
+    let data = (0..source.space().required_len())
         .map(|index| index as f64 + 1.0)
         .collect::<Vec<_>>();
     let operation = TreeTransformOperation::braid([0, 2], [1], [0, 1], [2]);
@@ -166,7 +166,7 @@ fn checked_generic_adjoint_storage_matches_literal_dense_braid() {
     let lazy =
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
-    let parent_data = (0..parent.space().required_len().unwrap())
+    let parent_data = (0..parent.space().required_len())
         .map(|index| Complex64::new(index as f64 + 1.0, 0.25 - index as f64))
         .collect::<Vec<_>>();
     let operation = TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]);
@@ -215,7 +215,7 @@ fn checked_generic_adjoint_failures_do_not_consume_or_publish_cache_entries() {
     let lazy =
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
-    let data = vec![1.0; parent.space().required_len().unwrap()];
+    let data = vec![1.0; parent.space().required_len()];
     let operation = TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]);
     let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default();
     owner_activity();
@@ -275,7 +275,7 @@ fn checked_generic_direct_transform_does_not_prepare_fusion_operand_projection()
         dense_generic_dynamic_space().homspace().clone(),
     )
     .unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let fusion_operand_projection_prepares_rec = probe::record();
 
     crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
@@ -313,7 +313,7 @@ fn checked_generic_adjoint_storage_handles_empty_layouts() {
     let lazy =
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
-    assert_eq!(parent.space().required_len().unwrap(), 0);
+    assert_eq!(parent.space().required_len(), 0);
     let mut context =
         crate::TreeTransformExecutionContext::<Complex64, RuleIdentity, f64>::default();
 
@@ -350,7 +350,7 @@ fn checked_generic_commit_failure_publishes_no_composed_coefficients() {
         dense_generic_dynamic_space().homspace().clone(),
     )
     .unwrap();
-    let data = vec![1.0; source.space().required_len().unwrap()];
+    let data = vec![1.0; source.space().required_len()];
     let operation = TreeTransformOperation::braid([0, 2], [1], [0, 1], [2]);
     let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity>::default();
     crate::probe::take_coefficient_group_activity();
@@ -418,7 +418,7 @@ fn checked_generic_adjoint_late_provider_failure_does_not_publish_cache() {
     let lazy =
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
-    let data = vec![1.0; parent.space().required_len().unwrap()];
+    let data = vec![1.0; parent.space().required_len()];
     let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default();
     owner_activity();
     provider.calls.set([0; CheckedPlanCall::COUNT]);
@@ -474,7 +474,7 @@ fn checked_generic_owned_failure_does_not_publish_destination_state() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rule = DenseGenericRule;
     let src_space = dense_generic_dynamic_space();
-    let src_data = vec![1.0; src_space.required_len().unwrap()];
+    let src_data = vec![1.0; src_space.required_len()];
     let source_before = src_space.clone();
     let data_before = src_data.clone();
     let operation = TreeTransformOperation::braid([0, 2], [1], [0, 1], [2]);
@@ -626,7 +626,7 @@ fn checked_generic_owned_failure_does_not_publish_destination_state() {
         dense_homspace,
     )
     .unwrap();
-    let dense_data = vec![1.0; dense_space.space().required_len().unwrap()];
+    let dense_data = vec![1.0; dense_space.space().required_len()];
     provider.calls.set([0; CheckedPlanCall::COUNT]);
     let layout_before = structure_cache_info(StructureCacheKind::SectorStructure);
     let complete_before = structure_cache_info(StructureCacheKind::DegeneracyStructure);

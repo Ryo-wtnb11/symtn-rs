@@ -719,7 +719,7 @@ pub(crate) fn apply_fill<S: ScalarOps>(
     space: &DynamicFusionMapSpace,
     fill: Fill<'_, S>,
 ) -> Result<Vec<S>, Error> {
-    let len = space.required_len()?;
+    let len = space.required_len();
     let mut data = placed_zeros(engines, len, || vec![S::from_real(0.0); len])?;
     match fill {
         Fill::Zeros => {}

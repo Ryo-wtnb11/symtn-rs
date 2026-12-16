@@ -1166,7 +1166,7 @@ where
         0,
     )
     .unwrap();
-    let len = logical.required_len().unwrap();
+    let len = logical.required_len();
     let items =
         super::super::cuda_transfer::adjoint_move_items(&lowering.copies, len, D::IS_COMPLEX)
             .unwrap();

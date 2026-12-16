@@ -146,12 +146,12 @@ impl symtn_matrixalgebra::seam::CompactFactorPlan
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::bond_space<M, R>(&self, &symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, <M as symtn_matrixalgebra::seam::FactorMode>::Error> where M: symtn_matrixalgebra::seam::FactorMode<R>
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::executed_routes(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&symtn_matrixalgebra::seam::CompactFactorRoute, usize, usize)>
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::global_region(&self, usize) -> usize
-pub fn symtn_matrixalgebra::seam::CompactFactorPlan::left_len(&self) -> core::result::Result<usize, symtn_operations::error::OperationError>
+pub fn symtn_matrixalgebra::seam::CompactFactorPlan::left_len(&self) -> usize
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::left_preserves_trees(&self, &symtn_matrixalgebra::seam::CompactFactorRoute) -> bool
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::left_regions(&self) -> &alloc::sync::Arc<[symtn_core::block_structure::content::CoupledSectorRegion]>
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::left_space<R>(&self, &symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, symtn_operations::error::OperationError>
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::restrict<S: symtn_core::block_structure::region_subset::RegionSubset>(&self, S, S, S) -> core::result::Result<Self, symtn_operations::error::OperationError>
-pub fn symtn_matrixalgebra::seam::CompactFactorPlan::right_len(&self) -> core::result::Result<usize, symtn_operations::error::OperationError>
+pub fn symtn_matrixalgebra::seam::CompactFactorPlan::right_len(&self) -> usize
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::right_preserves_trees(&self, &symtn_matrixalgebra::seam::CompactFactorRoute) -> bool
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::right_regions(&self) -> &[symtn_core::block_structure::content::CoupledSectorRegion]
 pub fn symtn_matrixalgebra::seam::CompactFactorPlan::right_space<R>(&self, &symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>) -> core::result::Result<symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, symtn_operations::error::OperationError>
