@@ -519,14 +519,18 @@ pub(super) fn prepare<D: crate::ZeroBytes>(buffer: &mut HostScratchBuffer<D>, le
 }
 
 fn member_len<D>(structure: &Arc<BlockStructure>, members: usize) -> Result<usize, OperationError> {
-    stack_len::<D>(structure.required_len(), members)
+    host_stack_len::<D>(structure.required_len(), members)
 }
 
 /// `members` stacked buffers of `len` elements each.
-fn stack_len<D>(len: usize, members: usize) -> Result<usize, OperationError> {
-    let total = len
-        .checked_mul(members)
-        .ok_or(OperationError::ElementCountOverflow)?;
+pub(super) fn stack_len(len: usize, members: usize) -> Result<usize, OperationError> {
+    len.checked_mul(members)
+        .ok_or(OperationError::ElementCountOverflow)
+}
+
+/// [`stack_len`] for a host allocation of `D`, which also bounds the bytes.
+fn host_stack_len<D>(len: usize, members: usize) -> Result<usize, OperationError> {
+    let total = stack_len(len, members)?;
     core::alloc::Layout::array::<D>(total).map_err(|_| OperationError::ElementCountOverflow)?;
     Ok(total)
 }
@@ -813,9 +817,9 @@ where
         .map_or(core_dst_structure, |(_, core)| core);
     let plan = route.plan;
     let [core_dst_len, lhs_core_len, rhs_core_len] = route.core_lens();
-    let core_dst_len = stack_len::<D>(core_dst_len, members)?;
-    let lhs_core_len = stack_len::<D>(lhs_core_len, members)?;
-    let rhs_core_len = stack_len::<D>(rhs_core_len, members)?;
+    let core_dst_len = host_stack_len::<D>(core_dst_len, members)?;
+    let lhs_core_len = host_stack_len::<D>(lhs_core_len, members)?;
+    let rhs_core_len = host_stack_len::<D>(rhs_core_len, members)?;
     let (core_alpha, output_alpha) = if route.output_alpha {
         (D::one(), alpha)
     } else {

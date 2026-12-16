@@ -53,7 +53,7 @@ use symtn_operations::{
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
 use super::resolution::{ContractRoute, StorageContractResolution, PART_IS_PLANNED_WHOLE};
-use super::route_host::{RouteView, SourceStage, Stage};
+use super::route_host::{stack_len, RouteView, SourceStage, Stage};
 use crate::{
     ContractDestinationInit, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
     TreeTransformStructure,
@@ -755,12 +755,6 @@ fn admit_member_call(members: usize) -> Result<(), OperationError> {
         });
     }
     Ok(())
-}
-
-fn stack_len(member_len: usize, members: usize) -> Result<usize, OperationError> {
-    member_len
-        .checked_mul(members)
-        .ok_or(OperationError::ElementCountOverflow)
 }
 
 /// How a stacked GEMM addresses `B` members: member lengths of the core
