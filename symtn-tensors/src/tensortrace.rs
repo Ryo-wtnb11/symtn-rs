@@ -7,13 +7,13 @@ use symtn_core::{
     split_fusion_tree_into, BlockKey, BlockStructure, CheckedFusionAlgebra,
     CheckedFusionSpaceError, CheckedGenericFusion, CheckedGenericPivotal,
     CheckedGenericSymbolError, FusionRule, FusionStyleKind, FusionTreeHomSpace, FusionTreePairKey,
-    FusionTreePairOrientation, FusionTreePairRef, FusionTreeRef, MultiplicityFreeRigidSymbols,
-    OrientedFusionTreeHomSpace, PreparedTreePairOperation, SectorLeg, TreeScratch,
-    UniqueTreePairScratch,
+    FusionTreePairRef, FusionTreeRef, MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace,
+    PreparedTreePairOperation, SectorLeg, TreeScratch, UniqueTreePairScratch,
 };
 
 use crate::contract::{
-    BoundDynamicFusionMapSpace, DynamicFusionMapSpace, PreparedCheckedGenericDynamicSpace,
+    BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand,
+    PreparedCheckedGenericDynamicSpace,
 };
 use crate::lowering::lower_tensortrace_source_adjoint_axes_dyn;
 use crate::strided::{offset_to_isize, stride_to_isize};
@@ -41,84 +41,6 @@ pub use cuda::tensortrace_fusion_structure_into_on_cuda;
 use pipeline::{build_trace_terms, trace_preflight};
 pub use restrict::TraceSubset;
 use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
-
-#[derive(Clone, Copy)]
-struct OrientedTraceSource<'a> {
-    structure: &'a Arc<BlockStructure>,
-    orientation: FusionTreePairOrientation,
-    storage_nout: usize,
-    storage_nin: usize,
-}
-
-impl<'a> OrientedTraceSource<'a> {
-    fn new(
-        structure: &'a Arc<BlockStructure>,
-        storage_nout: usize,
-        storage_nin: usize,
-        orientation: FusionTreePairOrientation,
-    ) -> Self {
-        Self {
-            structure,
-            orientation,
-            storage_nout,
-            storage_nin,
-        }
-    }
-
-    fn logical_axis_to_storage(self, axis: usize) -> usize {
-        match self.orientation {
-            FusionTreePairOrientation::Direct => axis,
-            FusionTreePairOrientation::Adjoint => {
-                if axis < self.storage_nin {
-                    self.storage_nout + axis
-                } else {
-                    axis - self.storage_nin
-                }
-            }
-        }
-    }
-
-    fn source_key(self, index: usize) -> Result<FusionTreePairKey, OperationError> {
-        let block = self.structure.block(index)?;
-        let BlockKey::FusionTree(key) = block.key() else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index,
-            });
-        };
-        Ok(match self.orientation {
-            FusionTreePairOrientation::Direct => key.clone(),
-            FusionTreePairOrientation::Adjoint => {
-                FusionTreePairKey::pair(key.domain_tree().clone(), key.codomain_tree().clone())
-            }
-        })
-    }
-
-    /// Block `index`'s stored key (no orientation applied).
-    fn storage_key(self, index: usize) -> Result<&'a FusionTreePairKey, OperationError> {
-        let block = self.structure.block(index)?;
-        let BlockKey::FusionTree(key) = block.key() else {
-            return Err(OperationError::ExpectedFusionTreeBlock {
-                tensor: "src",
-                index,
-            });
-        };
-        Ok(key)
-    }
-
-    fn validate_source_keys(self) -> Result<(), OperationError> {
-        for index in 0..self.structure.block_count() {
-            let block = self.structure.block(index)?;
-            if !matches!(block.key(), BlockKey::FusionTree(_)) {
-                return Err(OperationError::ExpectedFusionTreeBlock {
-                    tensor: "src",
-                    index,
-                });
-            }
-        }
-        Ok(())
-    }
-}
 
 /// A compiled fusion-aware trace whose valid terms retain global source order.
 ///
@@ -206,7 +128,7 @@ impl<C> TensorTraceFusionStructure<C> {
     fn compile_planned<R>(
         rule: &R,
         dst_structure: Arc<BlockStructure>,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
         dst_codomain_rank: usize,
         axis_plan: &TensorTraceAxisPlan,
     ) -> Result<Self, OperationError>
@@ -261,12 +183,12 @@ impl<C> TensorTraceFusionStructure<C> {
     fn bind(
         core: Arc<TraceCore<C>>,
         dst_structure: Arc<BlockStructure>,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
     ) -> Self {
         Self {
             core,
             dst_structure,
-            src_structure: Arc::clone(src.structure),
+            src_structure: Arc::clone(src.storage_space().structure()),
             cached: true,
         }
     }
@@ -279,7 +201,7 @@ impl<C> TensorTraceFusionStructure<C> {
         axis_plan: &TensorTraceAxisPlan,
         terms: Vec<TensorTraceFusionStructureTerm<C>>,
         dst_structure: Arc<BlockStructure>,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
     ) -> Result<Self, OperationError> {
         let descriptor = TensorTraceDescriptor::compile_oriented(
             axis_plan,
@@ -296,7 +218,7 @@ impl<C> TensorTraceFusionStructure<C> {
             core: Arc::new(TraceCore {
                 identity: Arc::new(()),
                 dst_rank: dst_structure.rank(),
-                src_rank: src.structure.rank(),
+                src_rank: src.storage_space().structure().rank(),
                 output_axes: axis_plan.output_axes.clone(),
                 trace_lhs_axes: axis_plan.trace_lhs_axes.clone(),
                 trace_rhs_axes: axis_plan.trace_rhs_axes.clone(),
@@ -304,7 +226,7 @@ impl<C> TensorTraceFusionStructure<C> {
                 descriptor,
             }),
             dst_structure,
-            src_structure: Arc::clone(src.structure),
+            src_structure: Arc::clone(src.storage_space().structure()),
             cached: false,
         })
     }
@@ -525,14 +447,18 @@ impl TensorTraceDescriptor {
         axis_plan: &TensorTraceAxisPlan,
         terms: I,
         dst_structure: &BlockStructure,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
     ) -> Result<Self, OperationError>
     where
         I: ExactSizeIterator<Item = (usize, usize)>,
     {
-        Self::compile_with_source_axis_map(axis_plan, terms, dst_structure, src.structure, |axis| {
-            src.logical_axis_to_storage(axis)
-        })
+        Self::compile_with_source_axis_map(
+            axis_plan,
+            terms,
+            dst_structure,
+            src.storage_space().structure(),
+            |axis| src.storage_axis(axis),
+        )
     }
 
     fn compile_with_source_axis_map<F, I>(
@@ -543,7 +469,7 @@ impl TensorTraceDescriptor {
         source_axis: F,
     ) -> Result<Self, OperationError>
     where
-        F: Fn(usize) -> usize,
+        F: Fn(usize) -> Result<usize, OperationError>,
         I: ExactSizeIterator<Item = (usize, usize)>,
     {
         let mut descriptor = Self {
@@ -587,15 +513,15 @@ impl TensorTraceDescriptor {
             let src_block = src_structure.block(src_block_index)?;
             let output_layout_start = descriptor.output_shape.len();
             for (dst_axis, &src_axis) in axis_plan.output_axes.iter().enumerate() {
-                let src_axis = source_axis(src_axis);
+                let src_axis = source_axis(src_axis)?;
                 let dst_dim = dst_block.shape()[dst_axis];
                 let src_dim = src_block.shape()[src_axis];
                 if dst_dim != src_dim {
                     let src_shape = axis_plan
                         .output_axes
                         .iter()
-                        .map(|&axis| src_block.shape()[source_axis(axis)])
-                        .collect::<Vec<_>>();
+                        .map(|&axis| Ok(src_block.shape()[source_axis(axis)?]))
+                        .collect::<Result<Vec<_>, OperationError>>()?;
                     return Err(OperationError::ShapeMismatch {
                         dst: dst_block.shape().to_vec(),
                         src: src_shape,
@@ -616,8 +542,8 @@ impl TensorTraceDescriptor {
                 .iter()
                 .zip(axis_plan.trace_rhs_axes.iter())
             {
-                let lhs_axis = source_axis(lhs_axis);
-                let rhs_axis = source_axis(rhs_axis);
+                let lhs_axis = source_axis(lhs_axis)?;
+                let rhs_axis = source_axis(rhs_axis)?;
                 let lhs_dim = src_block.shape()[lhs_axis];
                 let rhs_dim = src_block.shape()[rhs_axis];
                 if lhs_dim != rhs_dim {
@@ -747,7 +673,7 @@ struct CompletedTrace {
 impl CompletedTrace {
     fn new(
         axis_plan: &TensorTraceAxisPlan,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
         dst_codomain_rank: usize,
     ) -> Self {
         let (front, back) = axis_plan.output_axes.split_at(dst_codomain_rank);
@@ -765,8 +691,8 @@ impl CompletedTrace {
             split: TraceSplit {
                 open_codomain_rank: dst_codomain_rank,
                 pairs: axis_plan.trace_lhs_axes.len(),
-                storage_nout: src.storage_nout,
-                storage_nin: src.storage_nin,
+                storage_nout: src.storage_space().nout(),
+                storage_nin: src.storage_space().nin(),
             },
         }
     }
@@ -776,7 +702,7 @@ impl CompletedTrace {
         identity: &'a RuleIdentity,
         mode: TransformerMode,
         dst: &'a BlockStructure,
-        src: OrientedTraceSource<'a>,
+        src: FusionOperand<'a>,
     ) -> TraceKeyRef<'a> {
         TraceKeyRef {
             rule: identity,
@@ -784,10 +710,10 @@ impl CompletedTrace {
             coefficient: TypeId::of::<C>(),
             codomain_permutation: &self.codomain_permutation,
             domain_permutation: &self.domain_permutation,
-            orientation: src.orientation,
+            orientation: src.orientation(),
             split: self.split,
             dst,
-            src: src.structure,
+            src: src.storage_space().structure(),
         }
     }
 
@@ -799,7 +725,7 @@ impl CompletedTrace {
         identity: &RuleIdentity,
         mode: TransformerMode,
         structure: &TensorTraceFusionStructure<C>,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
     ) -> Option<(
         crate::tree_transform::CompletedTransformerKey,
         Arc<dyn std::any::Any + Send + Sync>,
@@ -819,7 +745,7 @@ impl CompletedTrace {
         identity: &RuleIdentity,
         mode: TransformerMode,
         structure: &TensorTraceFusionStructure<C>,
-        src: OrientedTraceSource<'_>,
+        src: FusionOperand<'_>,
     ) -> (
         crate::tree_transform::CompletedTransformerKey,
         Arc<dyn std::any::Any + Send + Sync>,
@@ -833,7 +759,7 @@ impl CompletedTrace {
                 Arc::clone(&structure.core),
                 structure
                     .core
-                    .charged_bytes(&structure.dst_structure, src.structure),
+                    .charged_bytes(&structure.dst_structure, src.storage_space().structure()),
             )
     }
 }
@@ -847,6 +773,16 @@ pub(crate) struct TensorTraceAxisPlan {
 }
 
 impl TensorTraceAxisPlan {
+    /// `space` as this plan's source: a lazy adjoint when the plan traces
+    /// the conjugated source.
+    fn source<'a>(&self, space: &'a DynamicFusionMapSpace) -> FusionOperand<'a> {
+        if self.source_conjugate {
+            FusionOperand::adjoint(space)
+        } else {
+            FusionOperand::direct(space)
+        }
+    }
+
     fn compile(
         src_rank: usize,
         dst_rank: usize,
@@ -969,17 +905,7 @@ where
     R: CheckedGenericPivotal,
     R::Scalar: Copy + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
-    let orientation = if axis_plan.source_conjugate {
-        FusionTreePairOrientation::Adjoint
-    } else {
-        FusionTreePairOrientation::Direct
-    };
-    let source = OrientedTraceSource::new(
-        src_space.space().structure(),
-        src_space.space().nout(),
-        src_space.space().nin(),
-        orientation,
-    );
+    let source = axis_plan.source(src_space.space());
     let identity = src_space.provider().rule_identity();
     let completed = CompletedTrace::new(axis_plan, source, dst_nout);
     let key = completed.key::<R::Scalar>(
@@ -1015,7 +941,7 @@ where
             source,
         ),
         Arc::clone(&structure.dst_structure),
-        Arc::clone(source.structure),
+        Arc::clone(source.storage_space().structure()),
     );
     Ok(structure)
 }
@@ -1340,18 +1266,8 @@ pub struct TensorTraceStage<'a, R, S> {
 }
 
 impl<R, S> TensorTraceStage<'_, R, S> {
-    fn oriented_source(&self) -> OrientedTraceSource<'_> {
-        let src = self.src.space();
-        OrientedTraceSource::new(
-            src.structure(),
-            src.nout(),
-            src.nin(),
-            if self.axis_plan.source_conjugate {
-                FusionTreePairOrientation::Adjoint
-            } else {
-                FusionTreePairOrientation::Direct
-            },
-        )
+    fn oriented_source(&self) -> FusionOperand<'_> {
+        self.axis_plan.source(self.src.space())
     }
 }
 
