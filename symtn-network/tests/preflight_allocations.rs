@@ -78,10 +78,16 @@ fn a_warm_network_contract_allocates_no_more_than_its_replay() {
     }
     let (by_replay, output) = allocations(|| planned.execute(engine, &[&a, &b], &mut workspace));
     drop(output.unwrap());
-    let (by_contract, output) = allocations(|| network.contract(engine, &[&a, &b]));
-    drop(output.unwrap());
-    eprintln!("warm call: replay {by_replay}, Network::contract {by_contract} allocation calls");
-    assert!(by_contract <= by_replay, "{by_contract} > {by_replay}");
+    // Every warm call, not one: a bookkeeping structure that grows every few
+    // lease/return cycles would pass a single sample by position.
+    for call in 0..20 {
+        let (by_contract, output) = allocations(|| network.contract(engine, &[&a, &b]));
+        drop(output.unwrap());
+        assert!(
+            by_contract <= by_replay,
+            "warm call {call}: {by_contract} > {by_replay}"
+        );
+    }
 
     // A `conj` operand: the preflight reads its legs through the reversed
     // written/lowered axis map, still without allocating. `conj(b)` is
