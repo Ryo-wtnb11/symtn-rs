@@ -38,5 +38,5 @@ pub(crate) use plan::{
 };
 pub use plan::{
     CheckedGenericPlanError, TreeTransformBlockSpec, TreeTransformGroupBlockSpec,
-    TreeTransformGroupPlan, TreeTransformKeyBlockSpec,
+    TreeTransformGroupPlan,
 };

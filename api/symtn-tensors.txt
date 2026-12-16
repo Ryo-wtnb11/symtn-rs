@@ -19,7 +19,6 @@ pub use symtn_tensors::TreeTransformBackend
 pub use symtn_tensors::TreeTransformBlockSpec
 pub use symtn_tensors::TreeTransformGroupBlockSpec
 pub use symtn_tensors::TreeTransformGroupPlan
-pub use symtn_tensors::TreeTransformKeyBlockSpec
 pub use symtn_tensors::TreeTransformOperation
 pub use symtn_tensors::TreeTransformOperationKind
 pub use symtn_tensors::TreeTransformScalar

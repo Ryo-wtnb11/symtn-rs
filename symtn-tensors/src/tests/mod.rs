@@ -3,6 +3,7 @@ use crate::contract::FusionContractPlan;
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use symtn_dense::Engine;
+use symtn_operations::TreeTransformKeyBlockSpec;
 
 mod test_tensor;
 pub(crate) use test_tensor::TestTensor;

@@ -436,22 +436,6 @@ impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::transfo
 pub fn symtn_operations::transform_plan::TreeTransformGroupPlan<T>::eq(&self, &Self) -> bool
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::transform_plan::TreeTransformGroupPlan<T>
 pub fn symtn_operations::transform_plan::TreeTransformGroupPlan<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-impl<T> symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::dst_keys(&self) -> &[symtn_core::block_structure::block_key::BlockKey]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::multi<DstKeys, SrcKeys, KDst, KSrc>(DstKeys, SrcKeys, alloc::vec::Vec<T>) -> Self where DstKeys: core::iter::traits::collect::IntoIterator<Item = KDst>, SrcKeys: core::iter::traits::collect::IntoIterator<Item = KSrc>, KDst: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>, KSrc: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::recoupling_coefficients_dst_src(&self) -> &[T]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::single<KDst, KSrc>(KDst, KSrc, T) -> Self where KDst: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>, KSrc: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::source_axes(&self) -> core::option::Option<&[usize]>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::src_keys(&self) -> &[symtn_core::block_structure::block_key::BlockKey]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::with_source_axes<I>(self, I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = usize>
-impl<T: core::clone::Clone> core::clone::Clone for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::clone(&self) -> symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::eq(&self, &symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_operations::transform_plan::TreeTransformSpecGroup<T>
 impl<T> symtn_operations::transform_plan::TreeTransformSpecGroup<T>
 pub fn symtn_operations::transform_plan::TreeTransformSpecGroup<T>::new(alloc::vec::Vec<symtn_operations::transform_plan::TreeTransformGroupBlockSpec<T>>) -> Self
@@ -593,7 +577,6 @@ pub fn symtn_operations::TreeTransformStructure<T>::storage_conjugate(&self) -> 
 pub fn symtn_operations::TreeTransformStructure<T>::validate_replay_structures(&self, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<(), symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_indexed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures_with_storage_conjugation(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
@@ -1142,22 +1125,6 @@ impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::transfo
 pub fn symtn_operations::transform_plan::TreeTransformGroupPlan<T>::eq(&self, &Self) -> bool
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::transform_plan::TreeTransformGroupPlan<T>
 pub fn symtn_operations::transform_plan::TreeTransformGroupPlan<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub struct symtn_operations::TreeTransformKeyBlockSpec<T>
-impl<T> symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::dst_keys(&self) -> &[symtn_core::block_structure::block_key::BlockKey]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::multi<DstKeys, SrcKeys, KDst, KSrc>(DstKeys, SrcKeys, alloc::vec::Vec<T>) -> Self where DstKeys: core::iter::traits::collect::IntoIterator<Item = KDst>, SrcKeys: core::iter::traits::collect::IntoIterator<Item = KSrc>, KDst: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>, KSrc: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::recoupling_coefficients_dst_src(&self) -> &[T]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::single<KDst, KSrc>(KDst, KSrc, T) -> Self where KDst: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>, KSrc: core::convert::Into<symtn_core::block_structure::block_key::BlockKey>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::source_axes(&self) -> core::option::Option<&[usize]>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::src_keys(&self) -> &[symtn_core::block_structure::block_key::BlockKey]
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::with_source_axes<I>(self, I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = usize>
-impl<T: core::clone::Clone> core::clone::Clone for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::clone(&self) -> symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::eq(&self, &symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>
-pub fn symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_operations::TreeTransformLayout
 pub symtn_operations::TreeTransformLayout::element_count: usize
 pub symtn_operations::TreeTransformLayout::offset: isize
@@ -1272,7 +1239,6 @@ pub fn symtn_operations::TreeTransformStructure<T>::storage_conjugate(&self) -> 
 pub fn symtn_operations::TreeTransformStructure<T>::validate_replay_structures(&self, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>) -> core::result::Result<(), symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_indexed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
-pub fn symtn_operations::TreeTransformStructure<T>::compile_keyed_shared_structures(alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>, &[symtn_operations::transform_plan::TreeTransformKeyBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>]) -> core::result::Result<Self, symtn_operations::OperationError>
 pub fn symtn_operations::TreeTransformStructure<T>::compile_structures_with_storage_conjugation(&symtn_core::block_structure::structure::BlockStructure, &symtn_core::block_structure::structure::BlockStructure, &[symtn_operations::transform_plan::TreeTransformBlockSpec<T>], bool) -> core::result::Result<Self, symtn_operations::OperationError>
 impl<T: core::marker::Copy> symtn_operations::TreeTransformStructure<T>

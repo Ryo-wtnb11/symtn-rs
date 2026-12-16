@@ -49,7 +49,6 @@ impl OrientedGroup<'_> {
 
 pub use symtn_operations::transform_plan::{
     TreeTransformBlockSpec, TreeTransformGroupBlockSpec, TreeTransformGroupPlan,
-    TreeTransformKeyBlockSpec,
 };
 
 /// Error from fallible Generic-fusion plan compilation.

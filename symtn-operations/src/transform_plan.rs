@@ -335,12 +335,14 @@ impl<T> TreeTransformBlockSpec<T> {
 /// This is the namespace-neutral entry point for Dense, Opaque, and
 /// FusionTree block labels. Categorical grouped recoupling uses
 /// [`TreeTransformGroupBlockSpec`] instead.
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeTransformKeyBlockSpec<T> {
     entries: SpecEntries<BlockKey, T>,
     source_axes: Option<Arc<[usize]>>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl<T> TreeTransformKeyBlockSpec<T> {
     pub fn single<KDst, KSrc>(dst_key: KDst, src_key: KSrc, coefficient: T) -> Self
     where
@@ -409,6 +411,7 @@ impl<T> TreeTransformKeyBlockSpec<T> {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl<T> TreeTransformKeyBlockSpec<T> {
     pub(crate) fn resolve(
         &self,
@@ -428,9 +431,7 @@ impl<T> TreeTransformKeyBlockSpec<T> {
 
 /// Categorical grouped-recoupling descriptor.
 ///
-/// Source and destination identities are fusion-tree pairs. Use
-/// [`TreeTransformKeyBlockSpec`] when replay must address arbitrary Dense or
-/// Opaque application labels.
+/// Source and destination identities are fusion-tree pairs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeTransformGroupBlockSpec<T> {
     entries: SpecEntries<FusionTreePairKey, T>,
