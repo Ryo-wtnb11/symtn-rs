@@ -92,192 +92,7 @@ fn unique_tree_transform_plan_builder_defers_explicit_no_braiding_to_crossing_lo
 }
 
 #[test]
-fn unique_all_codomain_braid_plan_builder_lowers_codomain_single_tree() {
-    let src_key = all_codomain_fusion_tree_test_key([1, 1], 0, [false, true], [], [1]);
-    let expected_dst_key = all_codomain_fusion_tree_test_key([1, 1], 0, [true, false], [], [1]);
-    let src_tree = expect_tree_key(&src_key);
-    let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
-
-    let plan = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueAnyonicRule,
-        TreeTransformOperation::braid([1, 0], Vec::<usize>::new(), [0, 1], Vec::<usize>::new()),
-        &src_structure,
-    )
-    .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(&plan.specs()[0].group_key(), &src_tree.group_key());
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
-    assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
-    );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[-2.0]);
-}
-
-#[test]
-fn unique_all_codomain_permute_plan_builder_lowers_symmetric_permutation() {
-    let src_key = all_codomain_fusion_tree_test_key([1, 1], 0, [false, true], [], [1]);
-    let expected_dst_key = all_codomain_fusion_tree_test_key([1, 1], 0, [true, false], [], [1]);
-    let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
-
-    let plan = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueZ2Rule,
-        TreeTransformOperation::permute([1, 0], Vec::<usize>::new()),
-        &src_structure,
-    )
-    .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
-    assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
-    );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[1.0]);
-}
-
-#[test]
-fn unique_all_codomain_plan_builder_rejects_domain_operation_scope() {
-    let src_key = all_codomain_fusion_tree_test_key([1, 1], 0, [false, false], [], [1]);
-    let src_structure = packed_fixture_structure(2, [(src_key, vec![1, 1])]).unwrap();
-    let operation = TreeTransformOperation::braid([1, 0], [0], [0, 1], [0]);
-
-    let err = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueZ2Rule,
-        operation.clone(),
-        &src_structure,
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        err,
-        OperationError::UnsupportedTreeTransformScope {
-            operation: Box::new(operation),
-            message: "all-codomain UniqueFusion lowering requires an empty domain operation",
-        }
-    );
-}
-
-#[test]
-fn unique_all_codomain_plan_builder_accepts_explicit_vacuum_empty_domain() {
-    let src_key = BlockKey::from(FusionTreePairKey::pair(
-        FusionTreeKey::try_from_sector_ids_for_rule(
-            &UniqueZ2Rule,
-            [1, 1],
-            0,
-            [false, false],
-            [],
-            [1],
-        )
-        .unwrap(),
-        empty_fusion_tree_with_coupled(0),
-    ));
-    let expected_dst_key = BlockKey::from(FusionTreePairKey::pair(
-        FusionTreeKey::try_from_sector_ids_for_rule(
-            &UniqueZ2Rule,
-            [1, 1],
-            0,
-            [false, false],
-            [],
-            [1],
-        )
-        .unwrap(),
-        empty_fusion_tree_with_coupled(0),
-    ));
-    let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
-
-    let plan = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueZ2Rule,
-        TreeTransformOperation::permute([1, 0], Vec::<usize>::new()),
-        &src_structure,
-    )
-    .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
-    assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
-    );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[1.0]);
-}
-
-#[test]
-fn unique_all_codomain_plan_builder_rejects_explicit_nonvacuum_empty_domain() {
-    let src_key = BlockKey::from(
-        FusionTreePairKey::try_pair_from_sector_ids(
-            [1, 0],
-            [],
-            1,
-            [false, false],
-            [],
-            [],
-            [],
-            [1],
-            [],
-        )
-        .unwrap(),
-    );
-    let src_structure = packed_fixture_structure(2, [(src_key, vec![1, 1])]).unwrap();
-
-    let err = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueZ2Rule,
-        TreeTransformOperation::permute([1, 0], Vec::<usize>::new()),
-        &src_structure,
-    )
-    .unwrap_err();
-
-    // What: the current all-codomain facade diagnoses its operation scope
-    // before the core categorical boundary admits the raw source.
-    assert_eq!(
-        err,
-        OperationError::ExpectedAllCodomainFusionTree { index: 0 }
-    );
-}
-
-#[test]
-fn unique_all_codomain_plan_builder_rejects_nonempty_domain_tree() {
-    let src_key = fusion_tree_test_key([1, 0], [1], 1, [false, false], [false]);
-    let src_structure = packed_fixture_structure(3, [(src_key, vec![1, 1, 1])]).unwrap();
-
-    let err = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueZ2Rule,
-        TreeTransformOperation::permute([1, 0], Vec::<usize>::new()),
-        &src_structure,
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        err,
-        OperationError::ExpectedAllCodomainFusionTree { index: 0 }
-    );
-}
-
-#[test]
-fn unique_all_codomain_permute_plan_builder_rejects_nonsymmetric_braiding() {
-    let src_key = all_codomain_fusion_tree_test_key([1, 1], 0, [false, false], [], [1]);
-    let src_structure = packed_fixture_structure(2, [(src_key, vec![1, 1])]).unwrap();
-    let operation = TreeTransformOperation::permute([1, 0], Vec::<usize>::new());
-
-    let err = build_unique_all_codomain_tree_transform_group_plan(
-        &UniqueAnyonicRule,
-        operation.clone(),
-        &src_structure,
-    )
-    .unwrap_err();
-
-    assert_eq!(
-        err,
-        OperationError::UnsupportedBraidingStyle {
-            operation: Box::new(operation),
-            style: BraidingStyleKind::Anyonic,
-        }
-    );
-}
-
-#[test]
-fn unique_tree_pair_plan_builder_lowers_domain_only_permutation() {
+fn unique_domain_only_permutation() {
     let src_key = BlockKey::from(
         FusionTreePairKey::try_pair_from_sector_ids(
             [1],
@@ -306,28 +121,22 @@ fn unique_tree_pair_plan_builder_lowers_domain_only_permutation() {
         )
         .unwrap(),
     );
-    let src_tree = expect_tree_key(&src_key);
-    let src_structure = packed_fixture_structure(3, [(src_key.clone(), vec![1, 1, 1])]).unwrap();
-
-    let plan = build_unique_tree_pair_transform_group_plan(
-        &UniqueZ2Rule,
-        TreeTransformOperation::permute([0], [2, 1]),
-        &src_structure,
-    )
-    .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(&plan.specs()[0].group_key(), &src_tree.group_key());
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
+    // What: the production Unique compile moves the source block onto the
+    // expected destination with the expected scalar.
     assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
+        unique_move_coefficient(
+            &UniqueZ2Rule,
+            &TreeTransformOperation::permute([0], [2, 1]),
+            expect_tree_key(&expected_dst_key),
+            expect_tree_key(&src_key),
+        )
+        .unwrap(),
+        1.0
     );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[1.0]);
 }
 
 #[test]
-fn unique_tree_pair_plan_builder_lowers_codomain_domain_crossing_braid() {
+fn unique_codomain_domain_crossing_braid() {
     let src_key = BlockKey::from(
         FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [true], [], [], [], [])
             .unwrap(),
@@ -336,49 +145,43 @@ fn unique_tree_pair_plan_builder_lowers_codomain_domain_crossing_braid() {
         FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [true], [], [], [], [])
             .unwrap(),
     );
-    let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
-
-    let plan = build_unique_tree_pair_transform_group_plan(
-        &UniqueAnyonicRule,
-        TreeTransformOperation::braid([1], [0], [0], [1]),
-        &src_structure,
-    )
-    .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
+    // What: the production Unique compile moves the source block onto the
+    // expected destination with the expected scalar.
     assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
+        unique_move_coefficient(
+            &UniqueAnyonicRule,
+            &TreeTransformOperation::braid([1], [0], [0], [1]),
+            expect_tree_key(&expected_dst_key),
+            expect_tree_key(&src_key),
+        )
+        .unwrap(),
+        -2.0
     );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[-2.0]);
 }
 
 #[test]
-fn unique_tree_pair_plan_builder_lowers_cyclic_transpose() {
+fn unique_cyclic_transpose() {
     let src_key = BlockKey::from(
         FusionTreePairKey::try_pair_from_sector_ids([1], [1], 1, [false], [true], [], [], [], [])
             .unwrap(),
     );
     let expected_dst_key = src_key.clone();
-    let src_structure = packed_fixture_structure(2, [(src_key.clone(), vec![1, 1])]).unwrap();
-    let operation = TreeTransformOperation::transpose([1], [0]);
-
-    let plan =
-        build_unique_tree_pair_transform_group_plan(&UniqueZ2Rule, operation, &src_structure)
-            .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
+    // What: the production Unique compile moves the source block onto the
+    // expected destination with the expected scalar.
     assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
+        unique_move_coefficient(
+            &UniqueZ2Rule,
+            &TreeTransformOperation::transpose([1], [0]),
+            expect_tree_key(&expected_dst_key),
+            expect_tree_key(&src_key),
+        )
+        .unwrap(),
+        1.0
     );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[1.0]);
 }
 
 #[test]
-fn unique_tree_pair_plan_builder_lowers_rank_four_cyclic_transpose() {
+fn unique_rank_four_cyclic_transpose() {
     let src_key = BlockKey::from(
         FusionTreePairKey::try_pair_from_sector_ids(
             [1, 0],
@@ -407,20 +210,18 @@ fn unique_tree_pair_plan_builder_lowers_rank_four_cyclic_transpose() {
         )
         .unwrap(),
     );
-    let src_structure = packed_fixture_structure(4, [(src_key.clone(), vec![1, 1, 1, 1])]).unwrap();
-    let operation = TreeTransformOperation::transpose([2, 0], [3, 1]);
-
-    let plan =
-        build_unique_tree_pair_transform_group_plan(&UniqueZ2Rule, operation, &src_structure)
-            .unwrap();
-
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].src_keys(), &[expect_tree_key(&src_key)]);
+    // What: the production Unique compile moves the source block onto the
+    // expected destination with the expected scalar.
     assert_eq!(
-        plan.specs()[0].dst_keys(),
-        &[expect_tree_key(&expected_dst_key)]
+        unique_move_coefficient(
+            &UniqueZ2Rule,
+            &TreeTransformOperation::transpose([2, 0], [3, 1]),
+            expect_tree_key(&expected_dst_key),
+            expect_tree_key(&src_key),
+        )
+        .unwrap(),
+        1.0
     );
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[1.0]);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -577,31 +378,26 @@ fn unique_production_domain_fermion_crossing_matches_tensorkit_oracle() {
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
         FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [true], [], []).unwrap(),
     );
-    let source_structure =
-        packed_fixture_structure(2, [(BlockKey::from(source.clone()), vec![1, 1])]).unwrap();
-
-    let plan = build_unique_tree_pair_transform_group_plan(
-        &rule,
-        TreeTransformOperation::braid([1], [0], [0], [1]),
-        &source_structure,
-    )
-    .unwrap();
-
     // What: moving one odd domain leg across one odd codomain leg carries the
     // exact TensorKit fermionic sign, rather than a self-consistency result.
     // Closed form: the odd-odd exchange sign -1; checked against TensorKit
     // 0.17.0 (cfaa073) and 0.17.1.
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].dst_keys(), &[source]);
-    assert_eq!(plan.specs()[0].recoupling_coefficients_dst_src(), &[-1.0]);
+    assert_eq!(
+        unique_move_coefficient(
+            &rule,
+            &TreeTransformOperation::braid([1], [0], [0], [1]),
+            source.clone(),
+            source,
+        )
+        .unwrap(),
+        -1.0
+    );
 }
 
 #[test]
 fn unique_production_complex_artin_and_inverse_match_tensorkit_oracle() {
     let rule = TensorKitZ4Element2Rule;
     let source = tensor_kit_z4_rank_three_pair();
-    let source_structure =
-        packed_fixture_structure(4, [(BlockKey::from(source.clone()), vec![1; 4])]).unwrap();
     let expected = FusionTreePairKey::pair(
         FusionTreeKey::try_new_for_rule(
             &rule,
@@ -619,10 +415,11 @@ fn unique_production_complex_artin_and_inverse_match_tensorkit_oracle() {
         ([0, 1, 2], Complex64::new(0.0, -1.0)),
         ([0, 2, 1], Complex64::new(0.0, 1.0)),
     ] {
-        let plan = build_unique_tree_pair_transform_group_plan(
+        let coefficient = unique_move_coefficient(
             &rule,
-            TreeTransformOperation::braid([0, 2, 1], [3], codomain_levels, [3]),
-            &source_structure,
+            &TreeTransformOperation::braid([0, 2, 1], [3], codomain_levels, [3]),
+            expected.clone(),
+            source.clone(),
         )
         .unwrap();
 
@@ -631,12 +428,7 @@ fn unique_production_complex_artin_and_inverse_match_tensorkit_oracle() {
         // Closed form: R(2,3) = exp(2πi p·2·3/N²) = exp(3πi/2) = -i for
         // N = 4, p = 2 (the F ratio is 1), and +i for the inverse; checked
         // against TensorKit 0.17.0 (cfaa073) and 0.17.1.
-        assert_eq!(plan.specs().len(), 1);
-        assert_eq!(plan.specs()[0].dst_keys(), std::slice::from_ref(&expected));
-        assert_complex_oracle(
-            plan.specs()[0].recoupling_coefficients_dst_src()[0],
-            expected_coefficient,
-        );
+        assert_complex_oracle(coefficient, expected_coefficient);
     }
 }
 
@@ -683,13 +475,11 @@ fn unique_production_pivotal_transpose_matches_tensorkit_oracle() {
         )
         .unwrap(),
     );
-    let source_structure =
-        packed_fixture_structure(3, [(BlockKey::from(source), vec![1; 3])]).unwrap();
-
-    let plan = build_unique_tree_pair_transform_group_plan(
+    let coefficient = unique_move_coefficient(
         &rule,
-        TreeTransformOperation::transpose([1, 2], [0]),
-        &source_structure,
+        &TreeTransformOperation::transpose([1, 2], [0]),
+        expected,
+        source,
     )
     .unwrap();
 
@@ -697,12 +487,7 @@ fn unique_production_pivotal_transpose_matches_tensorkit_oracle() {
     // cyclic transpose with TensorKit's exact destination dual flags.
     // Closed form: fs(1) = ω(1, 3, 1) = exp(iπ·2p·1·4/N²) = -1 for N = 4,
     // p = 2; checked against TensorKit 0.17.0 (cfaa073) and 0.17.1.
-    assert_eq!(plan.specs().len(), 1);
-    assert_eq!(plan.specs()[0].dst_keys(), &[expected]);
-    assert_complex_oracle(
-        plan.specs()[0].recoupling_coefficients_dst_src()[0],
-        Complex64::new(-1.0, 0.0),
-    );
+    assert_complex_oracle(coefficient, Complex64::new(-1.0, 0.0));
 }
 
 fn unique_rank_three_tree_pair<R>(rule: &R, left: SectorId, right: SectorId) -> FusionTreePairKey
@@ -724,6 +509,26 @@ where
     )
 }
 
+/// The production `Unique` compile of `operation` from `src` onto `dst`.
+fn unique_structure<R>(
+    rule: &R,
+    operation: &TreeTransformOperation,
+    dst: &BlockStructure,
+    src: &BlockStructure,
+) -> Result<symtn_operations::TreeTransformStructure<f64>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
+{
+    crate::tree_transform::TreeTransformPlanning::default().compile_tree_pair_uncached(
+        &mut symtn_dense::CpuEngine::serial(),
+        rule,
+        operation,
+        &Arc::new(dst.clone()),
+        &Arc::new(src.clone()),
+        false,
+    )
+}
+
 fn assert_unique_and_generic_plan_are_identical<R>(
     rule: &R,
     source: FusionTreePairKey,
@@ -734,42 +539,26 @@ fn assert_unique_and_generic_plan_are_identical<R>(
     let rank = source.codomain_tree().uncoupled().len() + source.domain_tree().uncoupled().len();
     let source_structure =
         packed_fixture_structure(rank, [(BlockKey::from(source), vec![1; rank])]).unwrap();
-    let specialized =
-        build_unique_tree_pair_transform_group_plan(rule, operation.clone(), &source_structure)
-            .unwrap();
-    let generic = build_multiplicity_free_tree_pair_transform_group_plan(
-        rule,
-        operation.clone(),
-        &source_structure,
-    )
-    .unwrap();
-    let standard =
-        build_tree_pair_transform_group_plan(rule, operation, &source_structure).unwrap();
-
-    // What: the production Unique lowering is the exact one-term form of the
-    // explicit multiplicity-free algorithm, including key and coefficient
-    // ordering, and is the branch selected by the standard builder.
-    assert_eq!(specialized, generic);
-    assert_eq!(standard, specialized);
-    assert_eq!(specialized.specs().len(), 1);
-    assert_eq!(specialized.specs()[0].src_keys().len(), 1);
-    assert_eq!(specialized.specs()[0].dst_keys().len(), 1);
+    let generic = tree_pair_plan(rule, operation.clone(), &source_structure).unwrap();
+    assert_eq!(generic.specs().len(), 1);
+    assert_eq!(generic.specs()[0].src_keys().len(), 1);
+    assert_eq!(generic.specs()[0].dst_keys().len(), 1);
 
     let destination_structure = packed_fixture_structure(
         rank,
-        [(specialized.specs()[0].dst_keys()[0].clone(), vec![1; rank])],
+        [(generic.specs()[0].dst_keys()[0].clone(), vec![1; rank])],
     )
     .unwrap();
-    let specialized_replay = specialized
-        .compile_structures(&destination_structure, &source_structure)
-        .unwrap();
-    let generic_replay = generic
-        .compile_structures(&destination_structure, &source_structure)
-        .unwrap();
 
-    // What: specialized and explicit generic plans compile to identical raw
-    // replay blocks, layouts, coefficients, schedules, and structure guards.
-    assert_eq!(specialized_replay, generic_replay);
+    // What: the production Unique compile is the exact one-term form of the
+    // explicit multiplicity-free algorithm: identical raw replay blocks,
+    // layouts, coefficients, schedules, and structure guards.
+    assert_eq!(
+        unique_structure(rule, &operation, &destination_structure, &source_structure).unwrap(),
+        generic
+            .compile_structures(&destination_structure, &source_structure)
+            .unwrap()
+    );
 }
 
 #[test]
@@ -923,69 +712,6 @@ fn unique_production_lowering_matches_generic_at_rank_zero_and_one() {
     );
 }
 
-#[test]
-fn unique_all_codomain_production_lowering_matches_generic_replay_exactly() {
-    let source = FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
-            [SectorId::new(1), SectorId::new(1)],
-            ZNFusionRule::new(2).unwrap().vacuum(),
-            [false, true],
-            [],
-            [MultiplicityIndex::ONE],
-        )
-        .unwrap(),
-        FusionTreeKey::try_new_for_rule(
-            &ZNFusionRule::new(2).unwrap(),
-            [],
-            ZNFusionRule::new(2).unwrap().vacuum(),
-            [],
-            [],
-            [],
-        )
-        .unwrap(),
-    );
-    let source_structure =
-        packed_fixture_structure(2, [(BlockKey::from(source), vec![1; 2])]).unwrap();
-    let operation = TreeTransformOperation::permute([1, 0], []);
-    let specialized = build_unique_all_codomain_tree_transform_group_plan(
-        &ZNFusionRule::new(2).unwrap(),
-        operation.clone(),
-        &source_structure,
-    )
-    .unwrap();
-    let generic = build_multiplicity_free_all_codomain_tree_transform_group_plan(
-        &ZNFusionRule::new(2).unwrap(),
-        operation.clone(),
-        &source_structure,
-    )
-    .unwrap();
-    let standard = build_all_codomain_tree_transform_group_plan(
-        &ZNFusionRule::new(2).unwrap(),
-        operation,
-        &source_structure,
-    )
-    .unwrap();
-
-    // What: all-codomain dispatch lowers the same key, phase, and raw replay
-    // descriptor as the explicit multiplicity-free algorithm.
-    assert_eq!(specialized, generic);
-    assert_eq!(standard, specialized);
-    let destination_structure = packed_fixture_structure(
-        2,
-        [(specialized.specs()[0].dst_keys()[0].clone(), vec![1; 2])],
-    )
-    .unwrap();
-    assert_eq!(
-        specialized
-            .compile_structures(&destination_structure, &source_structure)
-            .unwrap(),
-        generic
-            .compile_structures(&destination_structure, &source_structure)
-            .unwrap()
-    );
-}
-
 fn assert_unique_and_generic_error_are_identical<R>(
     rule: &R,
     source_structure: &BlockStructure,
@@ -994,11 +720,8 @@ fn assert_unique_and_generic_error_are_identical<R>(
     R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let specialized =
-        build_unique_tree_pair_transform_group_plan(rule, operation.clone(), source_structure)
-            .unwrap_err();
-    let generic =
-        build_multiplicity_free_tree_pair_transform_group_plan(rule, operation, source_structure)
-            .unwrap_err();
+        unique_structure(rule, &operation, source_structure, source_structure).unwrap_err();
+    let generic = tree_pair_plan(rule, operation, source_structure).unwrap_err();
     assert_eq!(specialized, generic);
 }
 
@@ -1041,62 +764,6 @@ fn unique_production_lowering_preserves_generic_error_precedence() {
     );
 }
 
-fn z2_two_leg_pair_with_empty_domain(uncoupled: [SectorId; 2]) -> FusionTreePairKey {
-    let rule = ZNFusionRule::new(2).unwrap();
-    let coupled = rule.fusion_channels(uncoupled[0], uncoupled[1])[0];
-    FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(
-            &rule,
-            uncoupled,
-            coupled,
-            [false, false],
-            [],
-            [MultiplicityIndex::ONE],
-        )
-        .unwrap(),
-        FusionTreeKey::try_new_for_rule(&rule, [], rule.vacuum(), [], [], []).unwrap(),
-    )
-}
-
-#[test]
-fn unique_production_valid_groups_are_singleton_and_preserve_source_order() {
-    let rule = ZNFusionRule::new(2).unwrap();
-    let odd = SectorId::new(1);
-    let group_a = z2_two_leg_pair_with_empty_domain([odd, odd]);
-    let group_b = z2_two_leg_pair_with_empty_domain([SectorId::new(0), SectorId::new(0)]);
-    let split_group = FusionTreePairKey::pair(
-        FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
-        FusionTreeKey::try_new_for_rule(&rule, [odd], odd, [false], [], []).unwrap(),
-    );
-    let source_order = [group_a, group_b, split_group];
-    let source_structure =
-        packed_fixture_structure(2, source_order.iter().cloned().map(|key| (key, vec![1, 1])))
-            .unwrap();
-    // What: canonical UniqueFusion admits exactly one tree for each external
-    // group, so an interleaved same-group fixture is not constructible.
-    assert!(source_structure
-        .fusion_tree_groups()
-        .iter()
-        .all(|group| group.block_indices().len() == 1));
-
-    let plan = build_tree_pair_transform_group_plan(
-        &rule,
-        TreeTransformOperation::permute([0], [1]),
-        &source_structure,
-    )
-    .unwrap();
-
-    // What: the Unique/Abelian transformer emits one spec per canonical source
-    // block in raw source order.
-    assert_eq!(
-        plan.specs()
-            .iter()
-            .map(|spec| spec.src_keys()[0].clone())
-            .collect::<Vec<_>>(),
-        source_order
-    );
-}
-
 #[test]
 fn unique_production_prepares_each_distinct_source_split() {
     let rule = ZNFusionRule::new(2).unwrap();
@@ -1123,24 +790,24 @@ fn unique_production_prepares_each_distinct_source_split() {
         packed_fixture_structure(2, source_order.iter().cloned().map(|key| (key, vec![1, 1])))
             .unwrap();
     let operation = TreeTransformOperation::permute([1], [0]);
-
-    let specialized =
-        build_tree_pair_transform_group_plan(&rule, operation.clone(), &source_structure).unwrap();
-    let generic =
-        build_multiplicity_free_tree_pair_transform_group_plan(&rule, operation, &source_structure)
-            .unwrap();
-
-    // What: one nontrivial operation-local inverse table is interpreted
-    // against both source splits, preserving the generic destination,
-    // coefficient, and raw source order under the prepared Unique path.
-    assert_eq!(specialized, generic);
-    assert_eq!(
-        specialized
+    let generic = tree_pair_plan(&rule, operation.clone(), &source_structure).unwrap();
+    let destination_structure = packed_fixture_structure(
+        2,
+        generic
             .specs()
             .iter()
-            .map(|spec| spec.src_keys()[0].clone())
-            .collect::<Vec<_>>(),
-        source_order
+            .map(|spec| (spec.dst_keys()[0].clone(), vec![1, 1])),
+    )
+    .unwrap();
+
+    // What: one nontrivial operation-local inverse table is interpreted
+    // against both source splits, preserving the generic destination and
+    // coefficient under the prepared Unique path.
+    assert_eq!(
+        unique_structure(&rule, &operation, &destination_structure, &source_structure).unwrap(),
+        generic
+            .compile_structures(&destination_structure, &source_structure)
+            .unwrap()
     );
 }
 
@@ -1153,17 +820,10 @@ fn unique_production_preserves_generic_noncategorical_error_precedence() {
     for structure in [&dense, &opaque] {
         // What: Unique and general multiplicity-free builders both report
         // malformed syntax before either noncategorical namespace.
-        assert_eq!(
-            build_tree_pair_transform_group_plan(
-                &ZNFusionRule::new(2).unwrap(),
-                malformed.clone(),
-                structure,
-            ),
-            build_multiplicity_free_tree_pair_transform_group_plan(
-                &ZNFusionRule::new(2).unwrap(),
-                malformed.clone(),
-                structure,
-            ),
+        assert_unique_and_generic_error_are_identical(
+            &ZNFusionRule::new(2).unwrap(),
+            structure,
+            malformed.clone(),
         );
     }
 }

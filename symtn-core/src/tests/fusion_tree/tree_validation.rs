@@ -427,7 +427,11 @@ fn unique_proof_hook_rechecks_style_and_prepared_source_rank() {
         PreparedTreePairOperation::prepare_transpose(2, 0, &[0, 1], &[]).unwrap();
     assert_eq!(
         simple_proof
-            .execute_unique_rigid_for_block_index(0, &rank_two_identity, &mut Default::default())
+            .execute_unique_rigid_for_block_index_into(
+                0,
+                &rank_two_identity,
+                &mut Default::default()
+            )
             .unwrap_err(),
         CoreError::UnsupportedFusionStyle {
             expected: FusionStyleKind::Unique,
@@ -454,7 +458,11 @@ fn unique_proof_hook_rechecks_style_and_prepared_source_rank() {
     let rank_one_identity = PreparedTreePairOperation::prepare_transpose(1, 0, &[0], &[]).unwrap();
     assert_eq!(
         unique_proof
-            .execute_unique_rigid_for_block_index(0, &rank_one_identity, &mut Default::default())
+            .execute_unique_rigid_for_block_index_into(
+                0,
+                &rank_one_identity,
+                &mut Default::default()
+            )
             .unwrap_err(),
         CoreError::DimensionMismatch {
             expected: 1,

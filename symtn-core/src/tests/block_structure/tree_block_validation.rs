@@ -999,23 +999,6 @@ fn fusion_tree_block_structure_proof_indexes_only_its_bound_structure() {
 }
 
 #[test]
-fn validated_per_index_permute_preserves_planar_braiding_rejection_before_index_lookup() {
-    let structure = BlockStructure::empty(0);
-    let proof =
-        LocallyValidatedFusionTreeBlockStructure::try_new(&PlanarZ2Rule, &structure).unwrap();
-
-    // What: a proof-consuming per-index call observes the symmetric-
-    // braiding boundary before attempting to read its requested block.
-    assert_eq!(
-        proof.permute_codomain_rows_for_block_index(0, &[]),
-        Err(CoreError::UnsupportedBraidingStyle {
-            expected: "symmetric braiding",
-            actual: BraidingStyleKind::NoBraiding,
-        })
-    );
-}
-
-#[test]
 fn multiplicity_free_per_block_seam_rejects_misreported_style_under_identity_plan() {
     let rule = MisreportedGenericMultiplicityFreeRule;
     let vacuum = rule.vacuum();

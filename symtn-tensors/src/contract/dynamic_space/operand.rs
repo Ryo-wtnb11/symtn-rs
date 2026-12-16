@@ -167,56 +167,6 @@ impl<'a> FusionOperandLayout<'a> {
         self.operand.storage_space().rank()
     }
 
-    #[inline]
-    pub(crate) fn logical_block_count(&self) -> usize {
-        match &self.projection {
-            FusionOperandProjection::Direct => self.storage_space().structure().block_count(),
-            FusionOperandProjection::Adjoint { logical_keys, .. } => logical_keys.len(),
-        }
-    }
-
-    pub(crate) fn logical_key(
-        &self,
-        logical_index: usize,
-    ) -> Result<&FusionTreePairKey, OperationError> {
-        match &self.projection {
-            FusionOperandProjection::Direct => {
-                match self.storage_space().structure().block(logical_index)?.key() {
-                    BlockKey::FusionTree(key) => Ok(key),
-                    _ => Err(OperationError::StructureMismatch {
-                        tensor: "direct fusion operand",
-                    }),
-                }
-            }
-            FusionOperandProjection::Adjoint { logical_keys, .. } => logical_keys
-                .get(logical_index)
-                .ok_or_else(|| OperationError::BlockIndexOutOfBounds {
-                    tensor: "logical src",
-                    index: logical_index,
-                    count: logical_keys.len(),
-                }),
-        }
-    }
-
-    #[inline]
-    pub(crate) fn storage_index(&self, logical_index: usize) -> Result<usize, OperationError> {
-        match &self.projection {
-            FusionOperandProjection::Direct => {
-                self.storage_space().structure().block(logical_index)?;
-                Ok(logical_index)
-            }
-            FusionOperandProjection::Adjoint { logical_keys, .. } => self
-                .adjoint_storage_indices()?
-                .get(logical_index)
-                .copied()
-                .ok_or_else(|| OperationError::BlockIndexOutOfBounds {
-                    tensor: "logical src",
-                    index: logical_index,
-                    count: logical_keys.len(),
-                }),
-        }
-    }
-
     /// The parent storage index of each logical key, in logical order.
     ///
     /// Canonical preparation proves the parent-key bijection; storage-ordered

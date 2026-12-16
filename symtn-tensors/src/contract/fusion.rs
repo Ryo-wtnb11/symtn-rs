@@ -1,5 +1,5 @@
-mod block_specs;
 mod plan;
+mod twist;
 pub(crate) use plan::contracted_axis_order_candidates;
 #[cfg(test)]
 pub(crate) use plan::ContractAxisOrderCandidate;
@@ -15,16 +15,9 @@ pub(crate) use plan::{
     FusionContractCandidateFacts,
 };
 
-#[cfg(test)]
-pub(crate) use block_specs::contracted_fusion_tree_basis_matches;
-pub use block_specs::tensorcontract_fusion_block_specs;
-pub(crate) use block_specs::{
-    contract_twist_factor, external_axis_is_dual, uniform_contract_twist,
-};
-#[cfg(test)]
-pub(crate) use plan::prepare_tensorcontract_fusion_plan_dyn_raw;
-pub use plan::{prepare_tensorcontract_fusion_plan_dyn, FusionContractPlan};
+pub(crate) use plan::FusionContractPlan;
 pub(crate) use plan::{
     prepare_tensorcontract_fusion_plan_dyn_prelowered_canonical,
     prepare_tensorcontract_fusion_plan_dyn_raw_canonical,
 };
+pub(crate) use twist::{contract_twist_factor, external_axis_is_dual, uniform_contract_twist};

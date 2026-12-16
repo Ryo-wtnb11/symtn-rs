@@ -1020,13 +1020,12 @@ fn fz2_lowered_transform_and_contract_build_hand_keys_and_mixed_plans_agree() {
     assert_eq!(blocks(lowered_dst.space()), expected(false));
     let output = (0..lowered_dst.space().rank()).collect::<Vec<_>>();
     let plan = |rhs: &BoundDynamicFusionMapSpace<_>| {
-        crate::prepare_tensorcontract_fusion_plan_dyn(
-            &lowered_dst,
+        crate::contract::prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
+            lowered_dst.provider(),
+            lowered_dst.space(),
             crate::FusionOperand::direct(lowered.space()),
             crate::FusionOperand::direct(rhs.space()),
-            &[1],
-            &[0],
-            &output,
+            crate::TensorContractSpec::new(&[1], &[0], crate::OutputAxisOrder::from_axes(&output)),
         )
         .unwrap()
     };

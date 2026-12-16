@@ -507,44 +507,9 @@ mod multiplicity_free_projection {
         },
     }
 
-    pub(crate) struct TreeBatch<'rule, R> {
-        rule: &'rule R,
-        keys: SmallVec<[FusionTreeKey; 8]>,
-    }
-
     pub(crate) struct PairBatch<'rule, R> {
         rule: &'rule R,
         keys: SmallVec<[FusionTreePairKey; 8]>,
-    }
-
-    impl<'rule, R> TreeBatch<'rule, R>
-    where
-        R: FusionRule,
-    {
-        pub(crate) fn from_locally_validated<'structure, I>(
-            proof: &LocallyValidatedFusionTreeBlockStructure<'rule, 'structure, R>,
-            indices: I,
-        ) -> Result<Self, CoreError>
-        where
-            I: IntoIterator<Item = usize>,
-        {
-            let keys = indices
-                .into_iter()
-                .map(|index| {
-                    proof
-                        .required_fusion_tree_pair_key(index)
-                        .map(|key| key.codomain_tree().clone())
-                })
-                .collect::<Result<SmallVec<_>, _>>()?;
-            Ok(Self {
-                rule: proof.rule,
-                keys,
-            })
-        }
-
-        pub(crate) fn parts(&self) -> (&R, &[FusionTreeKey]) {
-            (self.rule, &self.keys)
-        }
     }
 
     impl<'rule, R> PairBatch<'rule, R>
@@ -585,6 +550,7 @@ mod multiplicity_free_projection {
             Ok(Self { keys: trees })
         }
 
+        #[cfg(any(test, feature = "testing"))]
         pub(crate) fn from_validated<R>(
             rule: &R,
             trees: &'a [FusionTreeKey],
@@ -765,7 +731,7 @@ mod multiplicity_free_projection {
 pub(crate) use multiplicity_free_projection::{
     Pair as ValidatedMultiplicityFreeTreePair, PairBatch as ValidatedMultiplicityFreePairBatch,
     Pairs as MultiplicityFreePairProjection, Tree as ValidatedMultiplicityFreeTree,
-    TreeBatch as ValidatedMultiplicityFreeTreeBatch, Trees as MultiplicityFreeTreeProjection,
+    Trees as MultiplicityFreeTreeProjection,
 };
 
 type MultiplicityFreeArtinTerms<S> = SmallVec<[(MultiplicityFreeTreeLocal, S); 2]>;
@@ -842,6 +808,7 @@ impl MultiplicityFreeTreeFrame {
 
     /// Every tree of `locals` over these externals, in one arena; tree `i`
     /// is row `i`.
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn materialize_all<'a>(
         &self,
         locals: impl ExactSizeIterator<Item = &'a MultiplicityFreeTreeLocal> + Clone,

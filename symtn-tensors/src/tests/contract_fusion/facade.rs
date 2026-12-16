@@ -312,7 +312,7 @@ fn tensor_contract_fusion_execution_context_reports_host_placement() {
 }
 
 #[test]
-fn tensorcontract_fusion_block_specs_enumerate_z2_compose_blocks_and_replays() {
+fn z2_compose_replays() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
@@ -347,22 +347,6 @@ fn tensorcontract_fusion_block_specs_enumerate_z2_compose_blocks_and_replays() {
     let rhs = TestTensor::<f64>::from_vec_with_fusion_space(vec![5.0, 7.0], rhs_space).unwrap();
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], dst_space).unwrap();
-
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-    )
-    .unwrap();
-    assert_eq!(
-        specs,
-        vec![
-            TensorContractBlockSpec::new(0, 0, 0),
-            TensorContractBlockSpec::new(1, 1, 1),
-        ]
-    );
 
     fusion_contract_into(
         engine,

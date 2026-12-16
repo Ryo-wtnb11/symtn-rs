@@ -8,9 +8,9 @@ use symtn_core::{
     FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg, U1FusionRule, U1Irrep,
 };
 use symtn_tensors::{
-    prepare_tensorcontract_fusion_plan_dyn, try_compile_storage_contract_core_route,
-    BoundDynamicFusionMapSpace, FusionOperand, OutputAxisOrder, RuleIdentity,
-    StorageContractResolution, TensorContractFusionExecutionContext, TensorContractSpec,
+    try_compile_storage_contract_core_route, BoundDynamicFusionMapSpace, FusionOperand,
+    OutputAxisOrder, RuleIdentity, StorageContractResolution, TensorContractFusionExecutionContext,
+    TensorContractSpec,
 };
 
 use crate::counting_alloc;
@@ -110,7 +110,7 @@ fn storage_ladder(
 /// three ways: the canonical Core route, the same contraction with its two
 /// leading open axes swapped (a DynamicTree route whose source and output
 /// transforms keep every leg on its side), and the plan alone.
-fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: usize) -> [usize; 3] {
+fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: usize) -> [usize; 2] {
     let provider = Arc::new(U1FusionRule);
     let lhs = space(&provider, codomain, domain);
     let square = space(&provider, domain, domain);
@@ -166,18 +166,7 @@ fn warm_compile_allocations(engine: &mut dyn Engine, codomain: usize, domain: us
         assert!(resolution.is_dynamic_tree());
         resolution
     });
-    let plan = warm_allocations(|| {
-        prepare_tensorcontract_fusion_plan_dyn(
-            &dst,
-            FusionOperand::direct(lhs.space()),
-            FusionOperand::direct(square.space()),
-            &lhs_domain,
-            &square_codomain,
-            &swapped,
-        )
-        .unwrap()
-    });
-    [core, dynamic_tree, plan]
+    [core, dynamic_tree]
 }
 
 #[test]
@@ -188,13 +177,13 @@ fn warm_contract_compile_allocations_do_not_scale_with_rank() {
     let counts =
         shapes.map(|(codomain, domain)| warm_compile_allocations(engine, codomain, domain));
     // What: the same allocation count of each route at every rank from 3 to
-    // 7: per-call objects (plans, `Arc`s, permuted HomSpaces, the artifact),
+    // 7: per-call objects (`Arc`s, permuted HomSpaces, the artifact),
     // never rank-sized buffers. An empty twist list is an empty scale list
     // and allocates nothing; the layout lookup key borrows the
     // HomSpace content.
     assert!(
         counts.iter().all(|count| *count == counts[0]),
-        "[core, dynamic tree, plan] per rank 3..=7: {counts:?}"
+        "[core, dynamic tree] per rank 3..=7: {counts:?}"
     );
 }
 

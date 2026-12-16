@@ -19,7 +19,7 @@ fn tree_pair_plan_builder_handles_su2_one_by_one_domain_crossing() {
     let dst_structure =
         packed_fixture_structure(2, [(expected_dst_key.clone(), vec![1, 1])]).unwrap();
 
-    let plan = build_tree_pair_transform_group_plan(
+    let plan = tree_pair_plan(
         &su2_provider_rule,
         TreeTransformOperation::permute([1], [0]),
         &src_structure,
@@ -130,12 +130,14 @@ fn tree_pair_operation_key_uses_tensorkit_global_source_axes() {
         )
         .unwrap(),
     );
-    let src_structure = packed_fixture_structure(3, [(src_key, vec![1, 1, 1])]).unwrap();
+    let rule = ZNFusionRule::new(2).unwrap();
+    let src_tree = expect_tree_key(&src_key);
 
-    let local_domain_identity = build_tree_pair_transform_group_plan(
-        &ZNFusionRule::new(2).unwrap(),
-        TreeTransformOperation::permute([1, 0], [0]),
-        &src_structure,
+    let local_domain_identity = unique_move_coefficient(
+        &rule,
+        &TreeTransformOperation::permute([1, 0], [0]),
+        src_tree.clone(),
+        src_tree.clone(),
     )
     .unwrap_err();
     assert_eq!(
@@ -146,10 +148,12 @@ fn tree_pair_operation_key_uses_tensorkit_global_source_axes() {
         }
     );
 
-    build_tree_pair_transform_group_plan(
-        &ZNFusionRule::new(2).unwrap(),
-        TreeTransformOperation::permute([1, 0], [2]),
-        &src_structure,
+    let (dst_tree, _) = single_permuted_tree_pair(&rule, &src_tree, &[1, 0], &[2]);
+    unique_move_coefficient(
+        &rule,
+        &TreeTransformOperation::permute([1, 0], [2]),
+        dst_tree,
+        src_tree,
     )
     .unwrap();
 }
@@ -200,16 +204,13 @@ fn unique_tree_pair_reuses_completed_transformers_with_complete_storage_keys() {
 
     let dst_structure = Arc::new(dst.structure().clone());
     let src_structure = Arc::new(src.structure().clone());
-    let direct_plan = build_tree_pair_transform_group_plan(
-        &rule,
-        TreeTransformOperation::permute([0, 2], [1]),
-        &src_structure,
-    )
-    .unwrap();
-    let direct = direct_plan
-        .compile_shared_structures_with_storage_conjugation(
-            Arc::clone(&dst_structure),
-            Arc::clone(&src_structure),
+    let direct = crate::tree_transform::TreeTransformPlanning::default()
+        .compile_tree_pair_uncached(
+            &mut symtn_dense::CpuEngine::serial(),
+            &rule,
+            &TreeTransformOperation::permute([0, 2], [1]),
+            &dst_structure,
+            &src_structure,
             true,
         )
         .unwrap();
@@ -430,7 +431,7 @@ fn multiplicity_free_product_tree_pair_plan_builder_handles_fz2_u1_su2_blocks() 
     let src_structure = src_space.structure();
     let dst_structure = dst_space.structure();
 
-    let plan = build_tree_pair_transform_group_plan(
+    let plan = tree_pair_plan(
         &rule,
         TreeTransformOperation::permute([1, 0], [2]),
         src_structure,
@@ -461,8 +462,7 @@ fn eager_product_tree_pair_plan_bypasses_row_callback_assembly() {
     .unwrap();
 
     let tree_pair_lowering_calls_rec = probe::record();
-    let direct =
-        build_tree_pair_transform_group_plan(&rule, operation, src_space.structure()).unwrap();
+    let direct = tree_pair_plan(&rule, operation, src_space.structure()).unwrap();
 
     // What: the eager Simple builder reproduces the per-row assembler's plan while
     // consuming one core ordered map per whole group instead of rebuilding
@@ -798,8 +798,7 @@ fn eager_su2_dense_tree_pair_plan_matches_row_callback_replay() {
     .unwrap();
 
     let tree_pair_lowering_calls_rec = probe::record();
-    let direct =
-        build_tree_pair_transform_group_plan(&su2_provider_rule, operation, &structure).unwrap();
+    let direct = tree_pair_plan(&su2_provider_rule, operation, &structure).unwrap();
     // The per-source core oracle and the prepared lowering compute the F-move
     // coefficients by different routes, so the entry form, keys and axes
     // match exactly and the coefficients within the tolerance rule (a rank-4
@@ -939,8 +938,7 @@ fn tree_pair_transform_public_helper_executes_product_fz2_u1_su2_blocks() {
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![1.0, 2.0], dst_space.clone()).unwrap();
     let initial_dst = dst.data().to_vec();
-    let plan =
-        build_tree_pair_transform_group_plan(&rule, operation.clone(), src.structure()).unwrap();
+    let plan = tree_pair_plan(&rule, operation.clone(), src.structure()).unwrap();
     assert!((single_transform_coefficient_for_coupled(&plan, c0) - 1.0).abs() < 1.0e-12);
     assert!((single_transform_coefficient_for_coupled(&plan, c1) + 1.0).abs() < 1.0e-12);
     let mut expected = initial_dst
@@ -1152,8 +1150,7 @@ fn tree_pair_transform_public_helper_executes_product_with_complex_data() {
     )
     .unwrap();
     let initial_dst = dst.data().to_vec();
-    let plan =
-        build_tree_pair_transform_group_plan(&rule, operation.clone(), src.structure()).unwrap();
+    let plan = tree_pair_plan(&rule, operation.clone(), src.structure()).unwrap();
     assert!((single_transform_coefficient_for_coupled(&plan, c0) - 1.0).abs() < 1.0e-12);
     assert!((single_transform_coefficient_for_coupled(&plan, c1) + 1.0).abs() < 1.0e-12);
     let alpha = Complex64::new(2.0, 0.0);
@@ -1187,8 +1184,7 @@ fn tree_transform_structure_replays_product_without_recompiling() {
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space.clone()).unwrap();
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![1.0, 2.0], dst_space.clone()).unwrap();
-    let plan =
-        build_tree_pair_transform_group_plan(&rule, operation.clone(), src.structure()).unwrap();
+    let plan = tree_pair_plan(&rule, operation.clone(), src.structure()).unwrap();
     let structure = uncached_tree_pair_structure(&rule, operation, &dst, &src).unwrap();
     let mut backend = DenseTreeTransformOperations::default();
     let mut workspace = TreeTransformWorkspace::default();
@@ -1365,7 +1361,7 @@ fn product_resolution_compiles_distinct_degeneracy_shapes() {
     assert_ne!(small.layouts(), large.layouts());
 
     let structure = resolve(&dst, &src);
-    let plan = build_tree_pair_transform_group_plan(
+    let plan = tree_pair_plan(
         &rule,
         TreeTransformOperation::permute([1, 0], [2]),
         src.structure(),
@@ -1415,8 +1411,7 @@ fn tree_transform_execution_context_replays_product_tree_pair_transforms() {
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space.clone()).unwrap();
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![1.0, 2.0], dst_space.clone()).unwrap();
-    let plan =
-        build_tree_pair_transform_group_plan(&rule, operation.clone(), src.structure()).unwrap();
+    let plan = tree_pair_plan(&rule, operation.clone(), src.structure()).unwrap();
     let mut context = TreeTransformExecutionContext::<f64, RuleKey>::default();
     let expected_first = expected_single_tree_pair_replay(
         &plan,
@@ -1552,8 +1547,7 @@ macro_rules! assert_rank5_compact_transpose_replays_like_per_pair {
             packed_fixture_structure(5, sources.iter().cloned().map(|key| (key, vec![2usize; 5])))
                 .unwrap();
         let operation = TreeTransformOperation::transpose(codomain_permutation, domain_permutation);
-        let compact =
-            build_tree_pair_transform_group_plan(rule, operation.clone(), &src_structure).unwrap();
+        let compact = tree_pair_plan(rule, operation.clone(), &src_structure).unwrap();
         let per_pair = build_tree_transform_group_plan(rule, operation, &src_structure, |source| {
             symtn_core::testing::multiplicity_free_transpose_tree_pair(
                 rule,

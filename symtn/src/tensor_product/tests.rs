@@ -556,8 +556,11 @@ fn compact_braid_declines_coefficients_outside_the_payload_dtype() {
     .is_none());
 }
 
+/// An external multiplicity-free provider's owned permute of a trivial-sector
+/// `V ← V` block is its transpose (unit coefficient), on the destination the
+/// space-level transform derives.
 #[test]
-fn external_multiplicity_free_provider_matches_direct_transform() {
+fn external_provider_permute_transposes_block() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let provider = Arc::new(ExternalZ2::<0>);
     let leg = SectorLeg::new([(SectorId::new(0), 2)], false);
@@ -570,26 +573,10 @@ fn external_multiplicity_free_provider_matches_direct_transform() {
     )
     .unwrap();
     let operation = TreeTransformOperation::permute([1], [0]);
+    // Column-major `[[1, 3], [2, 4]]`.
     let source_data = vec![1.0, 2.0, 3.0, 4.0];
 
     let expected_destination = source.transformed_multiplicity_free(&operation).unwrap();
-    let mut expected_data = vec![0.0; expected_destination.space().required_len()];
-    let mut direct = Ctx::<f64, RuleIdentity>::default();
-    direct
-        .tree_context_mut()
-        .tree_transform_dyn_into(
-            engine,
-            provider.as_ref(),
-            operation.clone(),
-            expected_destination.space().structure(),
-            source.space().structure(),
-            &mut expected_data,
-            &source_data,
-            1.0,
-            0.0,
-        )
-        .unwrap();
-
     let mut context = Ctx::<f64, RuleIdentity>::default();
     let (actual_destination, actual_data) = context
         .tree_context_mut()
@@ -597,7 +584,7 @@ fn external_multiplicity_free_provider_matches_direct_transform() {
         .unwrap();
 
     assert_eq!(actual_destination.space(), expected_destination.space());
-    assert_eq!(actual_data, expected_data);
+    assert_eq!(actual_data, [1.0, 3.0, 2.0, 4.0]);
 }
 
 #[test]

@@ -234,7 +234,7 @@ fn su2_two_by_two_f_move_uses_one_completed_structure_miss_compiler() {
 }
 
 #[test]
-fn all_codomain_plan_compiles_distinct_degeneracy_shapes() {
+fn codomain_braid_compiles_distinct_degeneracy_shapes() {
     let su2_provider_rule = su2_rule();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let src_key0 = all_codomain_fusion_tree_test_key_for_rule(
@@ -291,7 +291,7 @@ fn all_codomain_plan_compiles_distinct_degeneracy_shapes() {
     .unwrap();
     let operation = TreeTransformOperation::braid([0, 2, 1, 3], [], [0, 1, 2, 3], []);
     let resolve = |dst: &TestTensor<f64>, src: &TestTensor<f64>| {
-        uncached_all_codomain_structure(&su2_provider_rule, operation.clone(), dst, src).unwrap()
+        uncached_tree_pair_structure(&su2_provider_rule, operation.clone(), dst, src).unwrap()
     };
 
     let small = resolve(&dst, &src);
@@ -320,7 +320,7 @@ fn all_codomain_plan_compiles_distinct_degeneracy_shapes() {
 }
 
 #[test]
-fn all_codomain_plan_replays_su2_recoupling() {
+fn codomain_braid_replays_su2_recoupling() {
     let su2_provider_rule = su2_rule();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let src_key0 = all_codomain_fusion_tree_test_key_for_rule(
@@ -358,7 +358,7 @@ fn all_codomain_plan_replays_su2_recoupling() {
         TestTensor::<f64>::from_vec_with_structure(vec![0.0, 0.0], space, block_structure).unwrap();
     let operation = TreeTransformOperation::braid([0, 2, 1, 3], [], [0, 1, 2, 3], []);
     let structure =
-        uncached_all_codomain_structure(&su2_provider_rule, operation, &dst, &src).unwrap();
+        uncached_tree_pair_structure(&su2_provider_rule, operation, &dst, &src).unwrap();
     let mut backend = DenseTreeTransformOperations::default();
     let mut workspace = TreeTransformWorkspace::default();
 
@@ -394,77 +394,4 @@ fn all_codomain_plan_replays_su2_recoupling() {
     let c = 0.866_025_403_784_438_6;
     assert!((dst.data()[0] - (-1.0 + 2.0 * (0.5 * 3.0 + c * -4.0))).abs() < 1.0e-12);
     assert!((dst.data()[1] - (-2.0 + 2.0 * (c * 3.0 - 0.5 * -4.0))).abs() < 1.0e-12);
-}
-
-#[test]
-fn tree_pair_and_all_codomain_transforms_agree_on_an_all_codomain_source() {
-    let su2_provider_rule = su2_rule();
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let src_key0 = all_codomain_fusion_tree_test_key_for_rule(
-        &su2_provider_rule,
-        [1, 1, 1, 1],
-        0,
-        [false, false, false, false],
-        [0, 1],
-        [1, 1, 1],
-    );
-    let src_key1 = all_codomain_fusion_tree_test_key_for_rule(
-        &su2_provider_rule,
-        [1, 1, 1, 1],
-        0,
-        [false, false, false, false],
-        [2, 1],
-        [1, 1, 1],
-    );
-    let block_structure = packed_fixture_structure(
-        4,
-        [
-            (src_key0.clone(), vec![1, 1, 1, 1]),
-            (src_key1.clone(), vec![1, 1, 1, 1]),
-        ],
-    )
-    .unwrap();
-    let space = vec![1, 1, 1, 1];
-    let src = TestTensor::<f64>::from_vec_with_structure(
-        vec![10.0, 20.0],
-        space.clone(),
-        block_structure.clone(),
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<f64>::from_vec_with_structure(vec![0.0, 0.0], space, block_structure).unwrap();
-    let operation = TreeTransformOperation::braid([0, 2, 1, 3], [], [0, 1, 2, 3], []);
-    let mut context = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
-
-    context_tree_transform_into(
-        &mut context,
-        &su2_provider_rule,
-        operation.clone(),
-        &mut dst,
-        &src,
-        1.0,
-        0.0,
-    )
-    .unwrap();
-    let tree_pair = dst.data().to_vec();
-
-    dst.data_mut().copy_from_slice(&[0.0, 0.0]);
-    let structure =
-        uncached_all_codomain_structure(&su2_provider_rule, operation, &dst, &src).unwrap();
-    replay_into(
-        engine,
-        &mut DenseTreeTransformOperations::default(),
-        &mut TreeTransformWorkspace::default(),
-        &structure,
-        &mut dst,
-        &src,
-        1.0,
-        0.0,
-    )
-    .unwrap();
-
-    // What: the tree-pair and all-codomain lowerings agree here.
-    assert_eq!(tree_pair, dst.data());
-    assert!((dst.data()[0] - 22.320_508_075_688_77).abs() < 1.0e-12);
-    assert!((dst.data()[1] + 1.339_745_962_155_612_7).abs() < 1.0e-12);
 }

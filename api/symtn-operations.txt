@@ -741,8 +741,6 @@ pub symtn_operations::OperationError::ElementCountMismatch::actual: usize
 pub symtn_operations::OperationError::ElementCountMismatch::expected: usize
 pub symtn_operations::OperationError::ElementCountOverflow
 pub symtn_operations::OperationError::EmptyTransformBlock
-pub symtn_operations::OperationError::ExpectedAllCodomainFusionTree
-pub symtn_operations::OperationError::ExpectedAllCodomainFusionTree::index: usize
 pub symtn_operations::OperationError::ExpectedFusionTreeBlock
 pub symtn_operations::OperationError::ExpectedFusionTreeBlock::index: usize
 pub symtn_operations::OperationError::ExpectedFusionTreeBlock::tensor: &'static str
@@ -796,9 +794,6 @@ pub symtn_operations::OperationError::UnsupportedDeviceTreeTransform::message: &
 pub symtn_operations::OperationError::UnsupportedFusionStyle
 pub symtn_operations::OperationError::UnsupportedFusionStyle::operation: alloc::boxed::Box<symtn_operations::TreeTransformOperation>
 pub symtn_operations::OperationError::UnsupportedFusionStyle::style: symtn_sectors::FusionStyleKind
-pub symtn_operations::OperationError::UnsupportedTreeTransformScope
-pub symtn_operations::OperationError::UnsupportedTreeTransformScope::message: &'static str
-pub symtn_operations::OperationError::UnsupportedTreeTransformScope::operation: alloc::boxed::Box<symtn_operations::TreeTransformOperation>
 impl symtn_operations::OperationError
 pub fn symtn_operations::OperationError::from_core_preserving_context(symtn_core::error::CoreError) -> Self
 impl core::clone::Clone for symtn_operations::OperationError

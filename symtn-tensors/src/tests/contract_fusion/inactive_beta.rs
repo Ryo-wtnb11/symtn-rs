@@ -39,16 +39,6 @@ fn tensorcontract_fusion_block_replay_scales_inactive_dst_blocks_once() {
     let alpha = 2.0;
     let beta = 3.0;
 
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        axes,
-    )
-    .unwrap();
-    assert_eq!(specs, vec![TensorContractBlockSpec::new(0, 0, 0)]);
-
     let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
     context_contract_into(
         engine,

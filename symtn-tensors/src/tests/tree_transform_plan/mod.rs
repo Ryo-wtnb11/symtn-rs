@@ -53,6 +53,72 @@ where
     )
 }
 
+/// The grouped multiplicity-free tree-pair plan a cache miss builds for a
+/// `Simple` rule, without coefficient-group reuse. A `Unique` rule never
+/// builds one: it compiles per block ([`unique_move_coefficient`]).
+fn tree_pair_plan<R>(
+    rule: &R,
+    operation: TreeTransformOperation,
+    src: &BlockStructure,
+) -> Result<TreeTransformGroupPlan<R::Scalar>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: Clone
+        + core::ops::Add<Output = R::Scalar>
+        + core::ops::Mul<Output = R::Scalar>
+        + num_traits::Zero
+        + Send
+        + Sync
+        + 'static,
+{
+    let proof = crate::tree_transform::validate_multiplicity_free_tree_pair_preflight(
+        rule, &operation, src,
+    )?;
+    crate::tree_transform::build_tree_pair_transform_group_plan_validated_with_threads(
+        &proof,
+        operation,
+        &mut symtn_dense::CpuEngine::serial(),
+    )
+}
+
+/// The scalar the production `Unique` compile assigns the one-block
+/// `source` moved by `operation` onto the one-block `destination`; the
+/// compile fails unless `destination` is the pair the move lands on.
+fn unique_move_coefficient<R>(
+    rule: &R,
+    operation: &TreeTransformOperation,
+    destination: FusionTreePairKey,
+    source: FusionTreePairKey,
+) -> Result<R::Scalar, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols,
+    R::Scalar: Copy
+        + core::ops::Add<Output = R::Scalar>
+        + core::ops::Mul<Output = R::Scalar>
+        + num_traits::Zero
+        + Send
+        + Sync
+        + 'static,
+{
+    let one_block = |key: FusionTreePairKey| {
+        let rank = key.codomain_tree().uncoupled().len() + key.domain_tree().uncoupled().len();
+        Arc::new(packed_fixture_structure(rank, [(BlockKey::from(key), vec![1; rank])]).unwrap())
+    };
+    let structure = crate::tree_transform::TreeTransformPlanning::default()
+        .compile_tree_pair_uncached(
+            &mut symtn_dense::CpuEngine::serial(),
+            rule,
+            operation,
+            &one_block(destination),
+            &one_block(source),
+            false,
+        )?;
+    assert_eq!(structure.blocks().len(), 1);
+    Ok(structure
+        .single_coefficient(0)
+        .expect("a Unique move is one Single block"))
+}
+
 /// Whether two handles share one replay core (one cache entry).
 fn same_core<T>(
     left: &symtn_operations::TreeTransformStructure<T>,

@@ -1,7 +1,6 @@
 use super::{
     contracted_axis_order_candidates, prepare_tensorcontract_fusion_candidate_facts_dyn_raw,
     prepare_tensorcontract_fusion_plan_dyn_prelowered_canonical,
-    prepare_tensorcontract_fusion_plan_dyn_raw,
     prepare_tensorcontract_fusion_plan_dyn_raw_canonical,
     prepare_tensorcontract_fusion_plan_dyn_raw_with_axis_order_and_orientation,
     FusionContractOrientation,
@@ -59,7 +58,7 @@ fn selected_contract_axes(
             rhs_dimensions[3],
         ],
     );
-    let plan = prepare_tensorcontract_fusion_plan_dyn_raw(
+    let plan = prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
         &rule,
         &dst,
         crate::FusionOperand::direct(&lhs),

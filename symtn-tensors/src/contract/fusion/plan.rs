@@ -8,8 +8,8 @@ use symtn_operations::{AxisVec, OutputAxisOrder, TensorContractSpec, TensorContr
 #[cfg(test)]
 use super::super::dynamic_space::TransformedLayoutProbe;
 use super::super::dynamic_space::{
-    encoded_layout_primer, BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand,
-    FusionOperandLayout, LayoutKeyBuilder, MetadataOutput, MetadataRequest,
+    encoded_layout_primer, DynamicFusionMapSpace, FusionOperand, FusionOperandLayout,
+    LayoutKeyBuilder, MetadataOutput, MetadataRequest,
 };
 use super::super::structure::TensorContractAxisPlan;
 
@@ -49,7 +49,6 @@ pub enum FusionContractOrientation {
     RhsLhs,
 }
 
-const FORWARD_ORIENTATIONS: [FusionContractOrientation; 1] = [FusionContractOrientation::LhsRhs];
 /// TensorKit `contract!` tie order: A·B (m1, m2) before B·A (m3, m4).
 pub(crate) const CACHED_ORIENTATIONS: [FusionContractOrientation; 2] = [
     FusionContractOrientation::LhsRhs,
@@ -406,7 +405,7 @@ fn output_permutation_is_identity(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct FusionContractPlan {
+pub(crate) struct FusionContractPlan {
     orientation: FusionContractOrientation,
     lhs_transform: TreeTransformOperation,
     rhs_transform: TreeTransformOperation,
@@ -523,60 +522,6 @@ impl FusionContractPlan {
     pub(crate) fn rhs_source_conjugate(&self) -> bool {
         self.rhs_source_conjugate
     }
-}
-
-/// The fusion contraction plan of `dst = contract(lhs, rhs)`, the planning
-/// step of [`TensorContractFusionExecutionContext::tensorcontract_planned_into`]
-/// with the same operand convention: a [`FusionOperand::adjoint`] operand is
-/// the lazy adjoint of its storage space, and its axes index the adjoint's
-/// legs, as in TensorKit's planned `contract!`, which receives `A'` after
-/// `tensorcontract!` has lowered `conjA`.
-///
-/// [`TensorContractFusionExecutionContext::tensorcontract_planned_into`]:
-///     crate::TensorContractFusionExecutionContext::tensorcontract_planned_into
-pub fn prepare_tensorcontract_fusion_plan_dyn<R>(
-    dst: &BoundDynamicFusionMapSpace<R>,
-    lhs: FusionOperand<'_>,
-    rhs: FusionOperand<'_>,
-    lhs_axes: &[usize],
-    rhs_axes: &[usize],
-    output_axes: &[usize],
-) -> Result<FusionContractPlan, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
-{
-    // Why not accept a separate rule: the bound destination is the semantic
-    // authority, as in the eager entry. The raw core still checks every
-    // operand space against it without re-enumerating any fusion-tree grid.
-    prepare_tensorcontract_fusion_plan_dyn_raw(
-        dst.provider(),
-        dst.space(),
-        lhs,
-        rhs,
-        TensorContractSpec::new(lhs_axes, rhs_axes, OutputAxisOrder::from_axes(output_axes)),
-    )
-}
-
-pub(crate) fn prepare_tensorcontract_fusion_plan_dyn_raw<R>(
-    rule: &R,
-    dst: &DynamicFusionMapSpace,
-    lhs: FusionOperand<'_>,
-    rhs: FusionOperand<'_>,
-    axes: TensorContractSpec<'_>,
-) -> Result<FusionContractPlan, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
-{
-    prepare_tensorcontract_fusion_plan_dyn_raw_with_orientations(
-        rule,
-        dst,
-        lhs,
-        rhs,
-        axes,
-        &FORWARD_ORIENTATIONS,
-    )
 }
 
 pub(crate) fn prepare_tensorcontract_fusion_plan_dyn_raw_canonical<R>(

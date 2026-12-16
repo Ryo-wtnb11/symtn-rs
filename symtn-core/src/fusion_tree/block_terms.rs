@@ -285,6 +285,7 @@ impl<S> DenseColumns<S> {
 
     /// Per source, its `(destination(row), coefficient)` entries in row
     /// order. Each owned source row is allocated once at its exact length.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn source_rows<D: Clone>(
         &self,
         mut destination: impl FnMut(usize) -> D,
@@ -392,11 +393,13 @@ where
     Ok((next_basis, next_columns))
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(crate) struct CompactMultiplicityFreeTreeBasis {
     pub(super) frame: MultiplicityFreeTreeFrame,
     pub(super) locals: Vec<MultiplicityFreeTreeLocal>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl CompactMultiplicityFreeTreeBasis {
     pub(crate) fn from_group<R>(
         group: ValidatedFusionTreeBlockGroup<'_, R>,

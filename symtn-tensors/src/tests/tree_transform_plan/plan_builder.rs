@@ -615,12 +615,7 @@ fn su2_first_pair_braid_lowers_nonidentity_monomial_group_to_singles() {
             .unwrap();
     let operation = TreeTransformOperation::braid([1, 0, 2, 3], [], [0, 1, 2, 3], []);
 
-    let plan = build_all_codomain_tree_transform_group_plan(
-        &su2_provider_rule,
-        operation.clone(),
-        &structure,
-    )
-    .unwrap();
+    let plan = tree_pair_plan(&su2_provider_rule, operation.clone(), &structure).unwrap();
 
     assert_eq!(plan.specs().len(), keys.len());
     for ((spec, key), expected_coefficient) in plan.specs().iter().zip(&keys).zip([-1.0, 1.0]) {
@@ -637,13 +632,7 @@ fn su2_first_pair_braid_lowers_nonidentity_monomial_group_to_singles() {
         .unwrap()
         .has_pack_gemm_scatter_blocks());
 
-    let serial =
-        crate::tree_transform::build_multiplicity_free_all_codomain_tree_transform_group_plan(
-            &su2_provider_rule,
-            operation.clone(),
-            &structure,
-        )
-        .unwrap();
+    let serial = tree_pair_plan(&su2_provider_rule, operation.clone(), &structure).unwrap();
 
     // What: direct replay honors alpha/beta and overwrite on strided blocks
     // without touching storage padding or allocating pack/GEMM/scatter jobs.
@@ -765,7 +754,7 @@ fn nested_fz2_u1_su2_first_pair_braid_preserves_product_phases_in_singles() {
         packed_fixture_structure(4, keys.iter().cloned().map(|key| (key, vec![1usize; 4])))
             .unwrap();
 
-    let plan = build_all_codomain_tree_transform_group_plan(
+    let plan = tree_pair_plan(
         &rule,
         TreeTransformOperation::braid([1, 0, 2, 3], [], [0, 1, 2, 3], []),
         &structure,
@@ -817,9 +806,7 @@ fn multiplicity_free_su2_plan_builder_creates_generic_recoupling_block() {
     .unwrap();
     let operation = TreeTransformOperation::braid([0, 2, 1, 3], [], [0, 1, 2, 3], []);
 
-    let plan =
-        build_all_codomain_tree_transform_group_plan(&su2_provider_rule, operation, &src_structure)
-            .unwrap();
+    let plan = tree_pair_plan(&su2_provider_rule, operation, &src_structure).unwrap();
 
     assert_eq!(plan.specs().len(), 1);
     let spec = &plan.specs()[0];
@@ -1194,7 +1181,7 @@ fn parallel_plan_compile_matches_serial_plan() {
 }
 
 #[test]
-fn all_codomain_repeated_axis_is_an_invalid_permutation() {
+fn repeated_axis_is_an_invalid_permutation() {
     let su2_provider_rule = su2_rule();
     let keys = [1, 2].map(|sector| {
         FusionTreePairKey::pair(
@@ -1213,11 +1200,7 @@ fn all_codomain_repeated_axis_is_an_invalid_permutation() {
     let structure =
         packed_fixture_structure(2, keys.into_iter().map(|key| (key, vec![1, 1]))).unwrap();
     let invalid_operation = TreeTransformOperation::braid([0, 0], [], [0, 1], []);
-    let result = build_all_codomain_tree_transform_group_plan(
-        &su2_provider_rule,
-        invalid_operation,
-        &structure,
-    );
+    let result = tree_pair_plan(&su2_provider_rule, invalid_operation, &structure);
     assert!(matches!(
         result,
         Err(OperationError::InvalidPermutation { rank: 2, .. })
@@ -1352,7 +1335,7 @@ fn identity_group_plan_lowers_each_su2_tree_to_a_direct_single() {
         .unwrap()
         .has_pack_gemm_scatter_blocks());
 
-    let transpose = build_tree_pair_transform_group_plan(
+    let transpose = tree_pair_plan(
         &su2_provider_rule,
         TreeTransformOperation::transpose([0, 1, 2, 3], []),
         &structure,
@@ -1367,11 +1350,6 @@ fn identity_group_plan_lowers_each_su2_tree_to_a_direct_single() {
         .compile_structures(&structure, &structure)
         .unwrap()
         .has_pack_gemm_scatter_blocks());
-
-    let all_codomain =
-        build_all_codomain_tree_transform_group_plan(&su2_provider_rule, operation, &structure)
-            .unwrap();
-    assert_eq!(all_codomain, serial);
 
     let tensor_space = vec![1, 1, 1, 1];
     let src = TestTensor::<f64>::from_vec_with_structure(
@@ -1445,28 +1423,17 @@ fn same_split_transpose_is_direct_for_real_tree_pairs_but_split_change_is_not() 
         .unwrap(),
     );
     let fz2_key = fz2_source;
-    let fz2_structure = packed_fixture_structure(3, [(fz2_key.clone(), vec![1, 1, 1])]).unwrap();
     let exact = TreeTransformOperation::transpose([0, 1], [2]);
-    let fz2_plan = build_tree_pair_transform_group_plan(
-        &FermionParityFusionRule::new(),
-        exact.clone(),
-        &fz2_structure,
-    )
-    .unwrap();
-    assert_eq!(fz2_plan.specs().len(), 1);
     assert_eq!(
-        fz2_plan.specs()[0].src_keys(),
-        std::slice::from_ref(&fz2_key)
+        unique_move_coefficient(
+            &FermionParityFusionRule::new(),
+            &exact,
+            fz2_key.clone(),
+            fz2_key
+        )
+        .unwrap(),
+        1.0
     );
-    assert_eq!(fz2_plan.specs()[0].dst_keys(), &[fz2_key]);
-    assert_eq!(
-        fz2_plan.specs()[0].recoupling_coefficients_dst_src(),
-        &[1.0]
-    );
-    assert!(!fz2_plan
-        .compile_structures(&fz2_structure, &fz2_structure)
-        .unwrap()
-        .has_pack_gemm_scatter_blocks());
 
     let one = symtn_core::SectorId::new(2);
     let su2_source = FusionTreePairKey::pair(
@@ -1492,8 +1459,7 @@ fn same_split_transpose_is_direct_for_real_tree_pairs_but_split_change_is_not() 
 
     let su2_key = su2_source;
     let su2_structure = packed_fixture_structure(3, [(su2_key.clone(), vec![1, 1, 1])]).unwrap();
-    let su2_plan =
-        build_tree_pair_transform_group_plan(&su2_provider_rule, exact, &su2_structure).unwrap();
+    let su2_plan = tree_pair_plan(&su2_provider_rule, exact, &su2_structure).unwrap();
     assert_eq!(
         su2_plan.specs()[0].src_keys(),
         std::slice::from_ref(&su2_key)
@@ -1533,9 +1499,7 @@ fn same_split_transpose_is_direct_for_real_tree_pairs_but_split_change_is_not() 
     .unwrap();
     let split_change = TreeTransformOperation::transpose([3, 0, 1], [2]);
     assert!(!split_change.is_identity_for(3, 1));
-    let control =
-        build_tree_pair_transform_group_plan(&su2_provider_rule, split_change, &control_src)
-            .unwrap();
+    let control = tree_pair_plan(&su2_provider_rule, split_change, &control_src).unwrap();
     assert_eq!(control.specs()[0].src_keys().len(), control_keys.len());
     let dst_structure = packed_fixture_structure(
         4,

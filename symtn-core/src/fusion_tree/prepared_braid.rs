@@ -1080,20 +1080,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
         validate_fusion_tree_pair_for_rule(rule, tree_pair)
     }
 
-    pub(crate) fn execute_unique_rigid_proven<R>(
-        &self,
-        validated: ValidatedFusionTreePair<'_, R>,
-        scratch: &mut UniqueTreePairScratch,
-    ) -> Result<(FusionTreePairKey, R::Scalar), CoreError>
-    where
-        R: MultiplicityFreeRigidSymbols,
-        R::Scalar: Clone + Mul<Output = R::Scalar>,
-    {
-        self.admit_unique_rigid_proven(&validated)?;
-        self.execute_unique_rigid_validated(validated, scratch)
-    }
-
-    /// [`Self::execute_unique_rigid_proven`] with the destination left in
+    /// The Unique move of a proven pair, with the destination left in
     /// `scratch`, as [`Self::execute_unique_rigid_into`] leaves it.
     pub(crate) fn execute_unique_rigid_proven_into<R>(
         &self,

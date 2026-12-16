@@ -37,7 +37,6 @@ pub(crate) use fusion::FusionContractOrientation;
 #[cfg(test)]
 pub(crate) use fusion::{
     prepare_tensorcontract_fusion_candidate_facts_dyn_raw,
-    prepare_tensorcontract_fusion_plan_dyn_raw,
     prepare_tensorcontract_fusion_plan_dyn_raw_with_axis_order_and_orientation,
     FusionContractCandidateFacts,
 };
@@ -64,8 +63,6 @@ mod scratch;
 mod storage_contract_tests;
 mod structure;
 
-#[cfg(test)]
-pub(crate) use backend::tensorcontract_structure_with_dense_executor_raw;
 pub use backend::TensorContractBackend;
 #[cfg(test)]
 pub(crate) use backend::TensorContractWorkspace;
@@ -88,21 +85,12 @@ pub use dynamic_space::{
     LazyAdjointSpace, PreparedCheckedGenericDynamicSpace, PreparedCheckedGenericRoot,
     ValidatedDynamicFusionLayout,
 };
-#[cfg(test)]
-pub(crate) use fusion::contracted_fusion_tree_basis_matches;
 pub(crate) use fusion::uniform_contract_twist;
-pub use fusion::{
-    prepare_tensorcontract_fusion_plan_dyn, tensorcontract_fusion_block_specs, FusionContractPlan,
-};
+pub(crate) use fusion::FusionContractPlan;
 pub(crate) use fusion::{
     prepare_tensorcontract_fusion_plan_dyn_raw_canonical,
     select_complete_tensorcontract_fusion_plan,
 };
-pub use structure::TensorContractBlockSpec;
-#[cfg(test)]
-pub(crate) use structure::TensorContractDenseRouteKind;
-#[cfg(test)]
-pub(crate) use structure::TensorContractStructure;
 
 #[cfg(test)]
 pub(crate) use dynamic_space::encoded_layout_primer;

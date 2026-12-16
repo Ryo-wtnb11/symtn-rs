@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy)]
 pub(crate) struct ValidatedFusionTreeBlockGroup<'a, R> {
     rule: &'a R,
@@ -22,6 +23,7 @@ where
     validate_fusion_tree_block_group_proven(rule, src_keys)
 }
 
+#[cfg(any(test, feature = "testing"))]
 fn validate_fusion_tree_block_group_proven<'a, R>(
     rule: &'a R,
     src_keys: &'a [FusionTreeKey],
@@ -53,33 +55,6 @@ where
         rank: reference.uncoupled().len(),
         projection,
     }))
-}
-
-#[allow(clippy::type_complexity)]
-pub(crate) fn multiplicity_free_braid_tree_block_proven<R>(
-    batch: ValidatedMultiplicityFreeTreeBatch<'_, R>,
-    permutation: &[usize],
-    levels: &[usize],
-) -> Result<Vec<Vec<(FusionTreeKey, R::Scalar)>>, CoreError>
-where
-    R: MultiplicityFreeFusionSymbols,
-    R::Scalar: Clone + Add<Output = R::Scalar> + Mul<Output = R::Scalar>,
-{
-    let (rule, src_keys) = batch.parts();
-    let Some(first) = src_keys.first() else {
-        return Ok(Vec::new());
-    };
-    let rank = first.uncoupled().len();
-    if levels.len() != rank {
-        return Err(CoreError::DimensionMismatch {
-            expected: rank,
-            actual: levels.len(),
-        });
-    }
-    let prepared = PreparedTreeBraid::new(permutation, levels, rank)?;
-    let group = validate_fusion_tree_block_group_proven(rule, src_keys)?
-        .expect("nonempty proven source block produces a group proof");
-    multiplicity_free_braid_tree_block_validated(group, prepared)
 }
 
 /// Apply one braid to every source tree in an all-codomain block.
@@ -121,6 +96,7 @@ where
     multiplicity_free_braid_tree_block_validated(group, prepared)
 }
 
+#[cfg(any(test, feature = "testing"))]
 #[allow(clippy::type_complexity)]
 fn multiplicity_free_braid_tree_block_validated<R>(
     group: ValidatedFusionTreeBlockGroup<'_, R>,
