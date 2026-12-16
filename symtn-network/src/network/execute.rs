@@ -357,7 +357,7 @@ where
     fn drop_foreign_device_state(&mut self, engines: &mut symtn::typed::Engines<'_>)
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
@@ -524,7 +524,7 @@ pub(super) fn cuda_operand_admission<R, D>(
 ) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, CudaStorage<D>>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: CudaPayload,
 {
     __network::cuda_engine_device(engines, tensors)?;
@@ -540,14 +540,14 @@ pub(super) fn device_preflight<R, D, S>(
 ) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
     if tensors.is_empty() {
         return Err(invalid("network execution requires at least one operand").into());
     }
-    let braiding = <R::Mode as NetworkModeDispatch<R, D, S>>::braiding_style(tensors[0].provider());
+    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(tensors[0].provider());
     Ok(device_operand_admission(
         contracts,
         braiding,
@@ -620,7 +620,7 @@ impl PlannedNetwork {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
@@ -650,7 +650,7 @@ impl PlannedNetwork {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
@@ -677,7 +677,7 @@ impl PlannedNetwork {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
@@ -693,7 +693,7 @@ impl PlannedNetwork {
     ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
@@ -716,7 +716,7 @@ impl PlannedNetwork {
     ) -> std::result::Result<TensorMap<R, D, S>, MeteredNetworkError<FacadeError<R>>>
     where
         R: TypedSectorAdmission,
-        R::Mode: NetworkModeDispatch<R, D, S>,
+        R::Mode: NetworkModeDispatch<R, D>,
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {

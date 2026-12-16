@@ -203,14 +203,14 @@ pub(super) fn admit_network_braiding<R, D, S>(
 ) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
+    R::Mode: NetworkModeDispatch<R, D>,
     D: TensorScalar,
     S: NetworkPayloadStorage<D>,
 {
     let Some(first) = tensors.first().filter(|_| contracts) else {
         return Ok(());
     };
-    let braiding = <R::Mode as NetworkModeDispatch<R, D, S>>::braiding_style(first.provider());
+    let braiding = <R::Mode as NetworkModeDispatch<R, D>>::braiding_style(first.provider());
     symtn::typed::admit_braiding(symtn::typed::BraidingOp::Contraction, braiding)
         .map_err(|error| FacadeError::<R>::from(Error::from(error)))
 }
