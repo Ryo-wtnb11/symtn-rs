@@ -4,7 +4,8 @@ use crate::cost::DenseCostModel;
 use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorId};
-use crate::stepflow::{consumers, declared_step_labels, pair_result_labels, planned_label_orders};
+use crate::plan::{input_active_tensors, push_active_step, PairOrientation};
+use crate::stepflow::{consumers, pair_result_labels, planned_label_orders};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContractionStep {
@@ -53,32 +54,12 @@ impl ContractionStep {
     }
 }
 
-#[derive(Debug, Clone)]
-struct ActiveTensor {
-    id: TensorId,
-    labels: Vec<TemporaryLabel>,
-    /// Earliest written operand represented by this subtree. Pair selection
-    /// uses active-list positions; orienting each step by it keeps the plan
-    /// text and intermediate layouts in the expression's left-to-right factor
-    /// order after results are appended. The value does not depend on it.
-    first_input: usize,
-}
-
 fn greedy_order(ir: &NetworkIR, cost_model: &DenseCostModel) -> Result<Vec<ContractionStep>> {
     if ir.tensors().len() < 2 {
         return Err(ContractError::NotEnoughTensors);
     }
 
-    let mut active = ir
-        .tensors()
-        .iter()
-        .enumerate()
-        .map(|(first_input, tensor)| ActiveTensor {
-            id: tensor.id(),
-            labels: tensor.labels().to_vec(),
-            first_input,
-        })
-        .collect::<Vec<_>>();
+    let mut active = input_active_tensors(ir);
     let mut steps = Vec::new();
 
     while active.len() > 1 {
@@ -94,31 +75,16 @@ fn greedy_order(ir: &NetworkIR, cost_model: &DenseCostModel) -> Result<Vec<Contr
             }
         }
 
-        let (lhs_index, rhs_index, cost) = best.ok_or(ContractError::NotEnoughTensors)?;
-        let mut rhs = active.remove(rhs_index);
-        let mut lhs = active.remove(lhs_index);
-        if rhs.first_input < lhs.first_input {
-            std::mem::swap(&mut lhs, &mut rhs);
-        }
-        let result_labels = declared_step_labels(
-            &lhs.labels,
-            &rhs.labels,
-            active.is_empty(),
-            ir.output_labels(),
-        );
-        let result_id = TensorId::new(ir.tensors().len() + steps.len());
-        steps.push(ContractionStep::new(
-            lhs.id,
-            rhs.id,
-            result_id,
-            cost,
-            result_labels.clone(),
-        ));
-        active.push(ActiveTensor {
-            id: result_id,
-            labels: result_labels,
-            first_input: lhs.first_input.min(rhs.first_input),
-        });
+        let (lhs_index, rhs_index, _) = best.ok_or(ContractError::NotEnoughTensors)?;
+        push_active_step(
+            ir,
+            cost_model,
+            &mut active,
+            &mut steps,
+            lhs_index,
+            rhs_index,
+            PairOrientation::WrittenOrder,
+        )?;
     }
 
     charge_dense_orientation_costs(ir, cost_model, &mut steps)?;
@@ -270,16 +236,7 @@ pub fn dense_order_from_labels(
 
     validate_explicit_order_labels(ir, order)?;
 
-    let mut active = ir
-        .tensors()
-        .iter()
-        .enumerate()
-        .map(|(first_input, tensor)| ActiveTensor {
-            id: tensor.id(),
-            labels: tensor.labels().to_vec(),
-            first_input,
-        })
-        .collect::<Vec<_>>();
+    let mut active = input_active_tensors(ir);
     let mut steps = Vec::new();
 
     let mut remaining_order = order.to_vec();
@@ -310,26 +267,28 @@ pub fn dense_order_from_labels(
             .cloned()
             .collect::<BTreeSet<_>>();
         remaining_order.retain(|candidate| !shared_order_labels.contains(candidate));
-        push_dense_active_contraction_step(
+        push_active_step(
             ir,
             cost_model,
             &mut active,
             &mut steps,
             lhs_index,
             rhs_index,
+            PairOrientation::WrittenOrder,
         )?;
     }
 
     while active.len() > 1 {
         let rhs_index = active.len() - 1;
         let lhs_index = active.len() - 2;
-        push_dense_active_contraction_step(
+        push_active_step(
             ir,
             cost_model,
             &mut active,
             &mut steps,
             lhs_index,
             rhs_index,
+            PairOrientation::WrittenOrder,
         )?;
     }
 
@@ -462,46 +421,6 @@ pub(crate) fn next_use_axes(
             .collect();
         (contracted_axes, open_axes)
     }
-}
-
-fn push_dense_active_contraction_step(
-    ir: &NetworkIR,
-    cost_model: &DenseCostModel,
-    active: &mut Vec<ActiveTensor>,
-    steps: &mut Vec<ContractionStep>,
-    lhs_index: usize,
-    rhs_index: usize,
-) -> Result<()> {
-    if lhs_index >= rhs_index || rhs_index >= active.len() {
-        return Err(ContractError::InvalidContractionPlan(format!(
-            "invalid active pair ({lhs_index}, {rhs_index}) for {} active tensors",
-            active.len()
-        )));
-    }
-
-    let rhs = active.remove(rhs_index);
-    let lhs = active.remove(lhs_index);
-    let result_labels = declared_step_labels(
-        &lhs.labels,
-        &rhs.labels,
-        active.is_empty(),
-        ir.output_labels(),
-    );
-    let cost = cost_model.pair_cost(&lhs.labels, &rhs.labels);
-    let result_id = TensorId::new(ir.tensors().len() + steps.len());
-    steps.push(ContractionStep::new(
-        lhs.id,
-        rhs.id,
-        result_id,
-        cost,
-        result_labels.clone(),
-    ));
-    active.push(ActiveTensor {
-        id: result_id,
-        labels: result_labels,
-        first_input: lhs.first_input.min(rhs.first_input),
-    });
-    Ok(())
 }
 
 fn validate_explicit_order_labels(ir: &NetworkIR, order: &[TemporaryLabel]) -> Result<()> {

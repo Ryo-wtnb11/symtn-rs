@@ -9,7 +9,7 @@ use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::TemporaryLabel;
 use crate::optimizer::{ContractionStep, DenseContractionOptimizer};
-use crate::plan::{dense_steps_from_active_pair_path, orient_unordered_active_pairs, ActivePair};
+use crate::plan::{dense_steps_from_active_pair_path, ActivePair, PairOrientation};
 
 /// Order search by [omeco](https://crates.io/crates/omeco): exact search or
 /// tree simulated annealing, over the same per-label dimensions as
@@ -86,8 +86,7 @@ impl DenseContractionOptimizer for OmecoOptimizer {
         let mut active = (0..tensor_count).collect::<Vec<_>>();
         let mut pairs = Vec::with_capacity(tensor_count - 1);
         push_pairs(&tree, tensor_count, &mut active, &mut pairs)?;
-        let pairs = orient_unordered_active_pairs(&pairs, tensor_count)?;
-        dense_steps_from_active_pair_path(ir, &pairs, cost_model)
+        dense_steps_from_active_pair_path(ir, &pairs, cost_model, PairOrientation::WrittenOrder)
     }
 }
 

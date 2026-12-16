@@ -80,33 +80,88 @@ pub struct ActivePair {
     rhs_position: usize,
 }
 
-/// Orient an external planner's unordered active pairs by written expression
-/// order while preserving its contraction tree. External einsum planners use
-/// pair positions only to select a tree edge. Orientation does not change the
-/// value: each step is a typed pairwise contraction followed by the
-/// schedule's output permutation, and fermionic tensors are parity-even, so
-/// swapping operands introduces no sign. It decides only the emitted plan
-/// text, the intermediate layout and the cost. The public explicit path
-/// constructor intentionally does not call this helper.
-#[cfg(feature = "omeco")]
-pub(crate) fn orient_unordered_active_pairs(
-    path: &[ActivePair],
-    tensor_count: usize,
-) -> Result<Vec<ActivePair>> {
-    let mut active = (0..tensor_count).collect::<Vec<_>>();
-    let mut oriented = Vec::with_capacity(path.len());
-    for pair in path {
-        let (mut lhs, mut rhs) = (pair.lhs_position(), pair.rhs_position());
-        validate_active_pair(lhs, rhs, active.len())?;
-        if active[rhs] < active[lhs] {
-            std::mem::swap(&mut lhs, &mut rhs);
-        }
-        let first_input = active[lhs].min(active[rhs]);
-        remove_pair(&mut active, lhs, rhs);
-        active.push(first_input);
-        oriented.push(ActivePair::new(lhs, rhs));
+/// How an appended step orders the two active tensors it contracts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PairOrientation {
+    /// Keep the caller's lhs/rhs, as an explicit active-pair path writes them.
+    AsGiven,
+    /// The subtree holding the earlier written operand is the lhs. Pair
+    /// selection uses active-list positions, which lose written order once
+    /// results are appended; this restores it. Orientation does not change the
+    /// value: each step is a typed pairwise contraction followed by the
+    /// schedule's output permutation, and fermionic tensors are parity-even,
+    /// so swapping operands introduces no sign. It decides only the emitted
+    /// plan text, the intermediate layout and the cost.
+    WrittenOrder,
+}
+
+/// An active tensor while a planner appends pairwise steps.
+#[derive(Debug, Clone)]
+pub(crate) struct ActiveTensor {
+    pub(crate) id: TensorId,
+    pub(crate) labels: Vec<TemporaryLabel>,
+    /// Earliest written operand represented by this subtree.
+    first_input: usize,
+}
+
+pub(crate) fn input_active_tensors(ir: &NetworkIR) -> Vec<ActiveTensor> {
+    ir.tensors()
+        .iter()
+        .enumerate()
+        .map(|(first_input, tensor)| ActiveTensor {
+            id: tensor.id(),
+            labels: tensor.labels().to_vec(),
+            first_input,
+        })
+        .collect()
+}
+
+/// Contract the active tensors at `lhs_position` and `rhs_position`: append
+/// one step and push its result to the end of the active list.
+pub(crate) fn push_active_step(
+    ir: &NetworkIR,
+    cost_model: &DenseCostModel,
+    active: &mut Vec<ActiveTensor>,
+    steps: &mut Vec<ContractionStep>,
+    mut lhs_position: usize,
+    mut rhs_position: usize,
+    orientation: PairOrientation,
+) -> Result<()> {
+    validate_active_pair(lhs_position, rhs_position, active.len())?;
+    if orientation == PairOrientation::WrittenOrder
+        && active[rhs_position].first_input < active[lhs_position].first_input
+    {
+        std::mem::swap(&mut lhs_position, &mut rhs_position);
     }
-    Ok(oriented)
+    let high = active.remove(lhs_position.max(rhs_position));
+    let low = active.remove(lhs_position.min(rhs_position));
+    let (lhs, rhs) = if lhs_position < rhs_position {
+        (low, high)
+    } else {
+        (high, low)
+    };
+
+    let result_labels = declared_step_labels(
+        &lhs.labels,
+        &rhs.labels,
+        active.is_empty(),
+        ir.output_labels(),
+    );
+    let cost = cost_model.pair_cost(&lhs.labels, &rhs.labels);
+    let result_id = TensorId::new(ir.tensors().len() + steps.len());
+    steps.push(ContractionStep::new(
+        lhs.id,
+        rhs.id,
+        result_id,
+        cost,
+        result_labels.clone(),
+    ));
+    active.push(ActiveTensor {
+        id: result_id,
+        labels: result_labels,
+        first_input: lhs.first_input.min(rhs.first_input),
+    });
+    Ok(())
 }
 
 impl ActivePair {
@@ -216,7 +271,10 @@ impl ContractionPlan {
         path: &[ActivePair],
         cost_model: &DenseCostModel,
     ) -> Result<Self> {
-        Self::from_steps(ir, dense_steps_from_active_pair_path(ir, path, cost_model)?)
+        Self::from_steps(
+            ir,
+            dense_steps_from_active_pair_path(ir, path, cost_model, PairOrientation::AsGiven)?,
+        )
     }
 
     /// Number of original input tensors expected by this plan.
@@ -469,42 +527,20 @@ pub(crate) fn dense_steps_from_active_pair_path(
     ir: &NetworkIR,
     path: &[ActivePair],
     cost_model: &DenseCostModel,
+    orientation: PairOrientation,
 ) -> Result<Vec<ContractionStep>> {
-    let mut active = ir
-        .tensors()
-        .iter()
-        .map(|tensor| ActiveTensorForPath {
-            id: tensor.id(),
-            labels: tensor.labels().to_vec(),
-        })
-        .collect::<Vec<_>>();
+    let mut active = input_active_tensors(ir);
     let mut steps = Vec::with_capacity(path.len());
-
     for pair in path {
-        validate_active_pair(pair.lhs_position(), pair.rhs_position(), active.len())?;
-        let lhs = active[pair.lhs_position()].clone();
-        let rhs = active[pair.rhs_position()].clone();
-        remove_pair(&mut active, pair.lhs_position(), pair.rhs_position());
-
-        let result_labels = declared_step_labels(
-            &lhs.labels,
-            &rhs.labels,
-            active.is_empty(),
-            ir.output_labels(),
-        );
-        let cost = cost_model.pair_cost(&lhs.labels, &rhs.labels);
-        let result_id = TensorId::new(ir.tensors().len() + steps.len());
-        steps.push(ContractionStep::new(
-            lhs.id,
-            rhs.id,
-            result_id,
-            cost,
-            result_labels.clone(),
-        ));
-        active.push(ActiveTensorForPath {
-            id: result_id,
-            labels: result_labels,
-        });
+        push_active_step(
+            ir,
+            cost_model,
+            &mut active,
+            &mut steps,
+            pair.lhs_position(),
+            pair.rhs_position(),
+            orientation,
+        )?;
     }
 
     if active.len() != 1 {
@@ -516,12 +552,6 @@ pub(crate) fn dense_steps_from_active_pair_path(
 
     charge_dense_orientation_costs(ir, cost_model, &mut steps)?;
     Ok(steps)
-}
-
-#[derive(Debug, Clone)]
-struct ActiveTensorForPath {
-    id: TensorId,
-    labels: Vec<TemporaryLabel>,
 }
 
 fn position_of(active: &[TensorId], id: TensorId) -> Result<usize> {
@@ -556,15 +586,9 @@ fn remove_pair_and_push_result(
     rhs_position: usize,
     result: TensorId,
 ) {
-    remove_pair(active, lhs_position, rhs_position);
+    active.remove(lhs_position.max(rhs_position));
+    active.remove(lhs_position.min(rhs_position));
     active.push(result);
-}
-
-fn remove_pair<T>(active: &mut Vec<T>, lhs_position: usize, rhs_position: usize) {
-    let high = lhs_position.max(rhs_position);
-    let low = lhs_position.min(rhs_position);
-    active.remove(high);
-    active.remove(low);
 }
 
 fn parse_tensor_count(line: &str) -> Result<usize> {

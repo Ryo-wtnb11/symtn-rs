@@ -333,7 +333,7 @@ fn run_shape_reuse_sequence<R, D>(
             .collect::<Vec<_>>(),
         [
             (TensorId::new(0), TensorId::new(1)),
-            (TensorId::new(2), TensorId::new(3)),
+            (TensorId::new(3), TensorId::new(2)),
         ]
     );
 

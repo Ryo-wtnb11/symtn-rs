@@ -2059,17 +2059,17 @@ fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
     let c = TensorMap::rand_with_seed(engine, &runtime, [&space, &space], [&space], 33).unwrap();
     let network = Network::new(
         vec![
+            vec![label("b"), label("d"), label("e")],
             vec![label("a"), label("c")],
             vec![label("c"), label("b"), label("d")],
-            vec![label("b"), label("d"), label("e")],
         ],
         vec![false; 3],
-        vec![1, 1, 2],
+        vec![2, 1, 1],
         vec![label("e"), label("a")],
         Some(1),
     )
     .unwrap();
-    let refs = [&a, &b, &c];
+    let refs = [&c, &a, &b];
     let planned = network
         .plan(
             &refs,
@@ -2077,10 +2077,10 @@ fn typed_split_moving_step_is_one_contract_equal_to_contract_then_permute() {
         )
         .unwrap();
     // Step 0 contracts `c` of a[a; c] and b[c; b, d] into (a | b, d); its
-    // consumer takes it as rhs against c[b, d; e], so the next-use
-    // orientation is (b, d | a) — a split move, the contract's own spec.
+    // consumer takes it as rhs against the earlier written c[b, d; e], so the
+    // next-use orientation is (b, d | a) — a split move, the contract's own spec.
     let step = &planned.schedule.steps[0];
-    assert_eq!((step.lhs_slot, step.rhs_slot), (0, 1));
+    assert_eq!((step.lhs_slot, step.rhs_slot), (1, 2));
     assert_eq!(
         (&step.codomain[..], &step.domain[..]),
         (&[1, 2][..], &[0][..])
@@ -2595,7 +2595,13 @@ fn a_reported_sliced_plan_is_the_planned_order() {
     .unwrap();
     // (y z) first: not the greedy (x y) order, so the two authorities differ.
     let pairs = [crate::ActivePair::new(1, 2), crate::ActivePair::new(0, 1)];
-    let steps = crate::plan::dense_steps_from_active_pair_path(&ir, &pairs, &cost).unwrap();
+    let steps = crate::plan::dense_steps_from_active_pair_path(
+        &ir,
+        &pairs,
+        &cost,
+        crate::plan::PairOrientation::AsGiven,
+    )
+    .unwrap();
     let order = ContractionPlan::from_steps(&ir, steps).unwrap();
     let slice = crate::greedy_slice(
         &ir,
