@@ -3550,12 +3550,21 @@ type CheckedLq<R, D> = Result<
     CheckedGenericFactorPlanError<<R as CheckedGenericFusion>::Error>,
 >;
 
+fn dense_factor<R, D>(
+    output: symtn_matrixalgebra::seam::FactorOutput<R, D>,
+) -> BoundDynFactor<R, D> {
+    let symtn_matrixalgebra::seam::FactorOutput::Dense(factor) = output else {
+        panic!("dense source");
+    };
+    factor
+}
+
 fn qr_dense<R, D>(
     qr: symtn_matrixalgebra::Qr<symtn_matrixalgebra::seam::FactorOutput<R, D>>,
 ) -> symtn_matrixalgebra::Qr<BoundDynFactor<R, D>> {
     symtn_matrixalgebra::Qr {
-        q: qr.q.into_dense().expect("dense source"),
-        r: qr.r.into_dense().expect("dense source"),
+        q: dense_factor(qr.q),
+        r: dense_factor(qr.r),
     }
 }
 
@@ -3563,8 +3572,8 @@ fn lq_dense<R, D>(
     lq: symtn_matrixalgebra::Lq<symtn_matrixalgebra::seam::FactorOutput<R, D>>,
 ) -> symtn_matrixalgebra::Lq<BoundDynFactor<R, D>> {
     symtn_matrixalgebra::Lq {
-        l: lq.l.into_dense().expect("dense source"),
-        q: lq.q.into_dense().expect("dense source"),
+        l: dense_factor(lq.l),
+        q: dense_factor(lq.q),
     }
 }
 

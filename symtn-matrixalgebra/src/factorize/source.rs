@@ -36,17 +36,6 @@ pub enum FactorOutput<R, D> {
     DenseAdjoint(BoundDynFactor<R, D>),
 }
 
-impl<R, D> FactorOutput<R, D> {
-    /// The dense factor, which every factor of a dense source is; `None` for
-    /// a compact diagonal and for the adjoint of a dense factor.
-    pub fn into_dense(self) -> Option<BoundDynFactor<R, D>> {
-        match self {
-            Self::Dense(factor) => Some(factor),
-            Self::Diagonal { .. } | Self::DenseAdjoint(_) => None,
-        }
-    }
-}
-
 /// The dense executor of a factorization's dense stage, obtained only when
 /// that stage runs: a compact diagonal never needs one. A plain `&mut E` is
 /// one; the facade's runtime lease is another.

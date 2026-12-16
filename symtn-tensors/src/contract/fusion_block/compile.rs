@@ -376,8 +376,6 @@ impl FusionBlockMatrixLayout {
         &mut self,
         coupled: SectorId,
     ) -> Option<FusionBlockMatrixGroupBuilder> {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::FusionLayoutLookup);
         self.group_indices
             .get(&coupled)
             .and_then(|&group_index| self.groups.get_mut(group_index))

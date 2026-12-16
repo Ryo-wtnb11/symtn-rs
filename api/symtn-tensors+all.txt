@@ -311,7 +311,6 @@ pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C
 pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>::tensorcontract_planned_into<R>(&mut self, &mut dyn tenferro_tensor::backend::Engine, &symtn_tensors::BoundDynamicFusionMapSpace<R>, &mut [D], (symtn_tensors::FusionOperand<'_>, &[D]), (symtn_tensors::FusionOperand<'_>, &[D]), &[usize], &[usize], &[usize], D, symtn_operations::fusion_replay::ContractDestinationInit<D>) -> core::result::Result<(), symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols<Scalar = C> + symtn_tensors::TreeTransformRuleCacheKey<Key = RuleKey>, D: symtn_operations::scalar::DenseRecouplingScalar + symtn_operations::scalar::RecouplingCoefficientAction<C>
 impl<D, RuleKey, BT, BC, C> symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C> where D: symtn_operations::scalar::DenseBlockScalar + symtn_operations::scalar::RecouplingCoefficientAction<C>, C: symtn_operations::scalar::DenseBlockScalar, RuleKey: 'static + core::clone::Clone + core::cmp::Eq + core::hash::Hash + core::marker::Send + core::marker::Sync, BT: symtn_operations::replay_backend::TreeTransformBackend<D, C>, BC: symtn_tensors::TensorContractBackend<D, C>
 pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>::contract_backend(&self) -> &BC
-pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>::into_parts(self) -> (symtn_tensors::TreeTransformExecutionContext<D, RuleKey, C, BT>, BC, <BC as symtn_tensors::TensorContractBackend>::Workspace)
 pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>::tree_context(&self) -> &symtn_tensors::TreeTransformExecutionContext<D, RuleKey, C, BT>
 pub fn symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>::tree_context_mut(&mut self) -> &mut symtn_tensors::TreeTransformExecutionContext<D, RuleKey, C, BT>
 impl<D, RuleKey, C> symtn_tensors::TensorContractFusionExecutionContext<D, RuleKey, symtn_operations::replay_backend::DenseTreeTransformOperations, symtn_operations::replay_backend::DenseTreeTransformOperations, C> where D: symtn_operations::scalar::DenseRecouplingScalar + symtn_operations::scalar::RecouplingCoefficientAction<C>, C: symtn_operations::scalar::DenseBlockScalar, RuleKey: 'static + core::clone::Clone + core::cmp::Eq + core::hash::Hash + core::marker::Send + core::marker::Sync
@@ -329,11 +328,8 @@ pub fn symtn_tensors::TensorTraceFusionStructure<C>::restrict(&self, &[symtn_cor
 pub fn symtn_tensors::TensorTraceFusionStructure<C>::src_structure(&self) -> &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>
 impl<C> symtn_tensors::TensorTraceFusionStructure<C>
 pub fn symtn_tensors::TensorTraceFusionStructure<C>::dst_structure(&self) -> &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>
-pub fn symtn_tensors::TensorTraceFusionStructure<C>::output_axes(&self) -> &[usize]
 pub fn symtn_tensors::TensorTraceFusionStructure<C>::src_rank(&self) -> usize
 pub fn symtn_tensors::TensorTraceFusionStructure<C>::terms(&self) -> &[symtn_tensors::tensortrace::TensorTraceFusionStructureTerm<C>]
-pub fn symtn_tensors::TensorTraceFusionStructure<C>::trace_lhs_axes(&self) -> &[usize]
-pub fn symtn_tensors::TensorTraceFusionStructure<C>::trace_rhs_axes(&self) -> &[usize]
 impl<C: core::clone::Clone> core::clone::Clone for symtn_tensors::TensorTraceFusionStructure<C>
 pub fn symtn_tensors::TensorTraceFusionStructure<C>::clone(&self) -> symtn_tensors::TensorTraceFusionStructure<C>
 impl<C: core::cmp::PartialEq> core::cmp::PartialEq for symtn_tensors::TensorTraceFusionStructure<C>

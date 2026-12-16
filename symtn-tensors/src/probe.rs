@@ -43,8 +43,6 @@ pub(crate) enum Event {
     FinalResultLayoutBuild,
     /// A permuted or contracted HomSpace was built by a layout capability.
     DerivedHomspaceBuild,
-    /// A fusion block matrix layout answered a group lookup.
-    FusionLayoutLookup,
     /// A fusion block matrix layout was compiled.
     FusionLayoutCompile,
     /// A multiplicity-free tree-transform capability was validated.
