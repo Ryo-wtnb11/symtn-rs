@@ -527,13 +527,13 @@ where
         &bond.by_sector,
     )?;
     let u = BoundDynFactor::from_bound(
-        authority.rebind_validated(&plan.left_layout)?,
+        plan.left_space(authority)?,
         u_data,
         authority.space().nout(),
         1,
     )?;
     let vh = BoundDynFactor::from_bound(
-        authority.rebind_validated(&plan.right_layout)?,
+        plan.right_space(authority)?,
         vh_data,
         1,
         authority.space().nin(),
@@ -976,8 +976,8 @@ where
     let (left_space, right_space) = match adjoint_spaces {
         Some(spaces) => spaces,
         None => (
-            input.space().rebind_validated(&plan.left_layout)?,
-            input.space().rebind_validated(&plan.right_layout)?,
+            plan.left_space(input.space())?,
+            plan.right_space(input.space())?,
         ),
     };
     // The adjoint's own factor regions, per route. Why an internal error,

@@ -996,8 +996,8 @@ where
 {
     let space = input.space().space();
     debug_assert_eq!(plan.source_layout, input.space().validated_layout());
-    let left_space = input.space().rebind_validated(&plan.left_layout)?;
-    let right_space = input.space().rebind_validated(&plan.right_layout)?;
+    let left_space = plan.left_space(input.space())?;
+    let right_space = plan.right_space(input.space())?;
     let (left_data, right_data) = qr_compact_regions(engine, dense, input.data(), plan)?;
     let left = BoundDynFactor::from_bound(left_space, left_data, space.nout(), 1)?;
     let right = BoundDynFactor::from_bound(right_space, right_data, 1, space.nin())?;
@@ -1117,8 +1117,8 @@ where
 {
     let space = input_space.space();
     debug_assert_eq!(plan.source_layout, input_space.validated_layout());
-    let left_space = input_space.rebind_validated(&plan.left_layout)?;
-    let right_space = input_space.rebind_validated(&plan.right_layout)?;
+    let left_space = plan.left_space(input_space)?;
+    let right_space = plan.right_space(input_space)?;
     let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len());
     let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len());
     let routes = plan.executed_routes().collect::<Vec<_>>();

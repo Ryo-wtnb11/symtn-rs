@@ -233,7 +233,7 @@ where
     )?;
     validate_hermitian_regions(input.data(), &plan.source_regions, hermitian_tol)?;
 
-    let v_space = input.space().rebind_validated(&plan.left_layout)?;
+    let v_space = plan.left_space(input.space())?;
     let (v_data, eigenvalues) = eigh_full_regions(engine, dense, input.data(), plan)?;
     Ok(EighFullDyn {
         v: BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?,
@@ -344,7 +344,7 @@ where
     let authority = bond.space();
     let space = authority.space();
     let plan = compact_factor_plan(authority)?;
-    let v_space = authority.rebind_validated(&plan.left_layout)?;
+    let v_space = plan.left_space(authority)?;
     let mut v_data = vec![V::zero(); plan.left_layout.required_len()];
     let mut eigenvalues = Vec::with_capacity(plan.routes.len());
     for route in plan.routes.iter().copied() {
