@@ -168,7 +168,6 @@ pub fn symtn_tensors::CoreSites::fmt(&self, &mut core::fmt::Formatter<'_>) -> co
 impl core::marker::StructuralPartialEq for symtn_tensors::CoreSites
 pub struct symtn_tensors::DynamicFusionMapSpace
 impl symtn_tensors::DynamicFusionMapSpace
-pub fn symtn_tensors::DynamicFusionMapSpace::admission(&self) -> &symtn_core::fusion_space::admission::FusionSpaceAdmission
 pub fn symtn_tensors::DynamicFusionMapSpace::from_final_homspace<R>(&R, symtn_core::fusion_space::hom_space::FusionTreeHomSpace) -> core::result::Result<Self, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::MultiplicityFreeRigidSymbols
 pub fn symtn_tensors::DynamicFusionMapSpace::from_final_homspace_generic<R>(&R, symtn_core::fusion_space::hom_space::FusionTreeHomSpace) -> core::result::Result<Self, symtn_operations::error::OperationError> where R: symtn_sectors::algebra::FusionRule
 pub fn symtn_tensors::DynamicFusionMapSpace::homspace(&self) -> &symtn_core::fusion_space::hom_space::FusionTreeHomSpace
@@ -176,6 +175,7 @@ pub fn symtn_tensors::DynamicFusionMapSpace::nin(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::nout(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::rank(&self) -> usize
 pub fn symtn_tensors::DynamicFusionMapSpace::required_len(&self) -> usize
+pub fn symtn_tensors::DynamicFusionMapSpace::rule_identity(&self) -> &symtn_sectors::rule_identity::RuleIdentity
 pub fn symtn_tensors::DynamicFusionMapSpace::structure(&self) -> &alloc::sync::Arc<symtn_core::block_structure::structure::BlockStructure>
 impl core::clone::Clone for symtn_tensors::DynamicFusionMapSpace
 pub fn symtn_tensors::DynamicFusionMapSpace::clone(&self) -> symtn_tensors::DynamicFusionMapSpace

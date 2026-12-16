@@ -560,12 +560,8 @@ where
         }
         // The held admitted identities: provider-free, and the provider's
         // own.
-        if self.logical_space().space().admission().rule_identity()
-            != destination
-                .logical_space()
-                .space()
-                .admission()
-                .rule_identity()
+        if self.logical_space().space().rule_identity()
+            != destination.logical_space().space().rule_identity()
         {
             return Err(Error::RuleMismatch.into());
         }

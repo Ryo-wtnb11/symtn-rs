@@ -203,10 +203,7 @@ where
     .unwrap();
 
     assert!(Arc::ptr_eq(actual.provider_arc(), &provider));
-    assert_eq!(
-        actual.space().admission().rule_identity(),
-        Some(&expected_rule)
-    );
+    assert_eq!(actual.space().rule_identity(), &expected_rule);
     assert_eq!(layout_snapshot(actual.space()), expected_layout);
     assert_eq!(actual.space().required_len(), expected_len);
 }

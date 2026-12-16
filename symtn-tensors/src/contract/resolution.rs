@@ -10,8 +10,8 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use symtn_core::{
-    BlockStructure, FusionSpaceAdmission, FusionTreeHomSpace, FusionTreePairOrientation,
-    MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace,
+    BlockStructure, FusionTreeHomSpace, FusionTreePairOrientation, MultiplicityFreeRigidSymbols,
+    OrientedFusionTreeHomSpace,
 };
 
 use crate::mode::PlanningAlgebra;
@@ -411,9 +411,7 @@ impl StorageContractResolution<f64> {
 /// excluded, since `blas_contract!` must then copy one operand to twist it.
 ///
 /// Why before the DynamicTree scorer, not inside it: a zero-cost candidate
-/// runs on the Core route with no DynamicTree artifact, and over a
-/// non-Complete admission that scorer still charges an identity adjoint it
-/// cannot certify as borrowable (`score_fusion_contract_candidate`).
+/// runs on the Core route with no DynamicTree artifact.
 /// Every qualifying candidate has cost zero, the global minimum, so taking
 /// the first in tie order selects what `select_best_scored_contract_candidate`
 /// would under TensorKit's cost; when none compiles, the DynamicTree scorer
@@ -768,8 +766,8 @@ pub fn copy_c_output_transform(
 /// keeps the one-call route, which copies the operands instead.
 ///
 /// `None` also when `output_axes` is not a permutation of the open axes,
-/// when it is already zero-copy, when no candidate is, or when an admission
-/// is not Complete: the one-call route then applies and keeps its errors.
+/// when it is already zero-copy, or when no candidate is: the one-call
+/// route then applies and keeps its errors.
 /// Candidate checks are axis and dual-flag comparisons, with the fermionic
 /// twist declined as on the Host Core route.
 ///
@@ -842,16 +840,6 @@ where
         return None;
     };
     let output_len = dst.required_len();
-    let complete = [
-        dst.admission(),
-        lhs.storage_space().admission(),
-        rhs.storage_space().admission(),
-    ]
-    .into_iter()
-    .all(|admission| matches!(admission, FusionSpaceAdmission::Complete(_)));
-    if !complete {
-        return None;
-    }
     let dynamic = |orientation| {
         min_dynamic_tree_materialized_elements(
             twist,
@@ -863,7 +851,6 @@ where
             &[orientation],
         )
         .ok()
-        .flatten()
     };
     let scored = || -> Option<bool> {
         let (a_b, b_a) = (

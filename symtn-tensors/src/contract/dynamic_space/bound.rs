@@ -8,8 +8,8 @@ use symtn_core::MultiplicityFreeFusionRule;
 use symtn_core::StructurallyValidatedFusionTreeSubset;
 use symtn_core::{
     CheckedFusionAlgebra, CheckedGenericFusion, CheckedGenericStructureError, CoreError,
-    FusionRule, FusionSpaceAdmission, FusionStyleKind, FusionTreeHomSpace,
-    MultiplicityFreeRigidSymbols, PreparedBlockStructure, RuleIdentity, SectorStructure,
+    FusionRule, FusionStyleKind, FusionTreeHomSpace, MultiplicityFreeRigidSymbols,
+    PreparedBlockStructure, RuleIdentity, SectorStructure,
 };
 
 #[cfg(test)]
@@ -51,27 +51,13 @@ fn validate_bound_space_invariants(space: &DynamicFusionMapSpace) -> Result<(), 
     Ok(())
 }
 
-fn validate_complete_admission(space: &DynamicFusionMapSpace) -> Result<(), OperationError> {
-    if matches!(&space.admission, FusionSpaceAdmission::Complete(_)) {
-        Ok(())
-    } else {
-        Err(OperationError::StructureMismatch {
-            tensor: "complete fusion layout",
-        })
-    }
-}
-
 impl ValidatedDynamicFusionLayout {
     /// Conservative retained bytes for the complete provider-neutral layout.
     /// Shared Arc descendants are charged per retained owner so a workspace
     /// budget never relies on an external owner keeping them alive.
     #[doc(hidden)]
     pub fn charged_retained_bytes(&self) -> usize {
-        let identity_bytes = self
-            .0
-            .admission
-            .rule_identity()
-            .map_or(0, RuleIdentity::charged_retained_bytes);
+        let identity_bytes = self.0.identity.charged_retained_bytes();
         std::mem::size_of::<Self>()
             .saturating_add(self.0.homspace().charged_retained_bytes())
             .saturating_add(self.0.structure().charged_retained_bytes())
@@ -89,7 +75,7 @@ impl ValidatedDynamicFusionLayout {
 
 impl PartialEq for ValidatedDynamicFusionLayout {
     fn eq(&self, other: &Self) -> bool {
-        self.0.admission.rule_identity() == other.0.admission.rule_identity()
+        self.0.identity == other.0.identity
             && self.0.homspace().id() == other.0.homspace().id()
             && self.0.structure() == other.0.structure()
             && self.0.nout() == other.0.nout()
@@ -101,7 +87,7 @@ impl Eq for ValidatedDynamicFusionLayout {}
 
 impl Hash for ValidatedDynamicFusionLayout {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.admission.rule_identity().hash(state);
+        self.0.identity.hash(state);
         self.0.homspace().id().hash(state);
         self.0.structure().content_key().as_ref().hash(state);
         self.0.nout().hash(state);
@@ -136,10 +122,7 @@ impl<R> BoundDynamicFusionMapSpace<R> {
     /// the recorded identity is the provider's; rebuilding a content identity
     /// would only repeat its allocation.
     fn held_rule_identity(&self) -> &RuleIdentity {
-        self.space
-            .admission()
-            .rule_identity()
-            .expect("every bound space carries a Complete admission")
+        self.space.rule_identity()
     }
 
     /// Erases only the provider allocation after preserving the checked layout proof.
@@ -166,9 +149,7 @@ impl<R> BoundDynamicFusionMapSpace<R> {
         layout: &ValidatedDynamicFusionLayout,
     ) -> Result<Self, OperationError> {
         let expected = self.held_rule_identity();
-        let actual = layout.0.admission.rule_identity().ok_or_else(|| {
-            OperationError::from_core_preserving_context(CoreError::MissingFusionRuleIdentity)
-        })?;
+        let actual = layout.0.rule_identity();
         if expected != actual {
             return Err(OperationError::from_core_preserving_context(
                 CoreError::FusionRuleMismatch {
@@ -177,7 +158,6 @@ impl<R> BoundDynamicFusionMapSpace<R> {
                 },
             ));
         }
-        validate_complete_admission(&layout.0)?;
         Ok(Self {
             space: layout.0.clone(),
             provider: Arc::clone(&self.provider),
@@ -323,7 +303,7 @@ where
                 nin,
                 homspace: Arc::new(homspace),
                 subblock_structure,
-                admission: FusionSpaceAdmission::Complete(identity),
+                identity,
                 adjoint: OnceLock::new(),
             },
             provider,
@@ -457,7 +437,6 @@ where
         // new trust boundary; the rule identity remains cheap to verify.
         validate_bound_space_invariants(&space)?;
         space.validate_rule(provider.as_ref())?;
-        validate_complete_admission(&space)?;
         Ok(Self {
             space,
             provider,
@@ -496,11 +475,11 @@ where
 
     /// Checked built-in admission using transactional lowered tree metadata.
     ///
-    /// A matching unchecked stamp is revalidated; publication
+    /// The space's rule identity must be `provider`'s; publication
     /// occurs only after structural, algebraic, and complete-grid proofs pass.
     #[cfg(test)]
     pub(crate) fn bind_multiplicity_free_lowered(
-        mut space: DynamicFusionMapSpace,
+        space: DynamicFusionMapSpace,
         provider: Arc<R>,
     ) -> Result<Self, OperationError>
     where
@@ -520,7 +499,6 @@ where
             .map_err(|error| OperationError::FusionAlgebra(Box::new(error)))?;
         space.validate_complete_tree_grid(prepared.keys())?;
         PreparedLayoutKeys::Checked(prepared).commit();
-        space.admission = FusionSpaceAdmission::Complete(provider.rule_identity());
         Ok(Self {
             space,
             provider,
@@ -535,9 +513,8 @@ where
     /// Structural, algebraic, and complete-grid proofs run before any layout
     /// or admission state is published, and the provider only needs to certify
     /// [`CheckedFusionAlgebra`] rather than the sealed built-in lowered codec.
-    /// A matching unchecked Complete stamp is revalidated.
     pub(crate) fn bind_multiplicity_free_checked(
-        mut space: DynamicFusionMapSpace,
+        space: DynamicFusionMapSpace,
         provider: Arc<R>,
     ) -> Result<Self, OperationError>
     where
@@ -561,7 +538,6 @@ where
         space.validate_complete_tree_grid(prepared.keys())?;
         // Steps 5-6: publish only after every fallible check has passed.
         prepared.commit();
-        space.admission = FusionSpaceAdmission::Complete(provider.rule_identity());
         Ok(Self {
             space,
             provider,
@@ -789,7 +765,7 @@ where
     ///
     /// The provider certifies only [`CheckedFusionAlgebra`]; the layout is
     /// enumerated, its complete storage grid is built, and the prepared layout
-    /// is committed before the [`FusionSpaceAdmission::Complete`] stamp, so a
+    /// is committed before the space is bound, so a
     /// failure at any checked stage leaves no published layout or admission.
     pub fn from_final_homspace_multiplicity_free_checked(
         provider: Arc<R>,

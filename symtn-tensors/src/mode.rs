@@ -1392,18 +1392,15 @@ where
         lhs: &DynamicFusionMapSpace,
         rhs: &DynamicFusionMapSpace,
     ) -> Result<(), Self::Error> {
-        let held = authority.binding.space().admission().rule_identity();
+        let actual = authority.binding.space().rule_identity();
         for space in [dst, lhs, rhs] {
-            match (space.admission().rule_identity(), held) {
-                (Some(expected), Some(actual)) if expected == actual => {}
-                (Some(expected), Some(actual)) => {
-                    return Err(CoreError::FusionRuleMismatch {
-                        expected: expected.clone(),
-                        actual: actual.clone(),
-                    }
-                    .into())
+            let expected = space.rule_identity();
+            if expected != actual {
+                return Err(CoreError::FusionRuleMismatch {
+                    expected: expected.clone(),
+                    actual: actual.clone(),
                 }
-                _ => return Err(CoreError::MissingFusionRuleIdentity.into()),
+                .into());
             }
         }
         Ok(())

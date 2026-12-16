@@ -424,29 +424,9 @@ where
             let homspace = space.space().homspace();
             let adjoint_hom =
                 FusionTreeHomSpace::new(homspace.domain().clone(), homspace.codomain().clone());
-            // Why not enumerate for a Complete source: it holds every canonical
-            // key, so every swapped adjoint key is present, and a warm call would
+            // Why not enumerate: the source holds every canonical key, so
+            // every swapped adjoint key is present, and a warm call would
             // re-enumerate the trees with provider queries only to confirm it.
-            if matches!(
-                space.space().admission(),
-                symtn_core::FusionSpaceAdmission::Complete(_)
-            ) {
-                return Ok(adjoint_hom);
-            }
-            let structure = Arc::clone(space.space().structure());
-            let keys = adjoint_hom
-                .fusion_tree_keys_generic_checked(space.provider())
-                .map_err(CheckedGenericPlanError::from)?;
-            for key in keys {
-                let source_key = BlockKey::FusionTree(key.adjoint());
-                if structure.find_block_index_by_key(&source_key).is_none() {
-                    return Err(CheckedGenericPlanError::Operation(
-                        OperationError::MissingBlockKey {
-                            key: Box::new(source_key),
-                        },
-                    ));
-                }
-            }
             Ok(adjoint_hom)
         },
     )

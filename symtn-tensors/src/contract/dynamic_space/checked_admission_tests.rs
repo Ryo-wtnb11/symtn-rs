@@ -336,10 +336,6 @@ fn checked_final_root_builds_the_hand_enumerated_multi_block_layout() {
         &[(first, true), (second, true)],
     );
     assert_eq!(expected.len(), 8);
-    assert!(matches!(
-        checked.space().admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
     assert_eq!(block_rows(checked.space()), expected);
     assert_eq!(checked.space().required_len(), packed_len(&expected));
 
@@ -501,19 +497,18 @@ fn checked_bound_space_permute_and_contract_build_hand_enumerated_layouts() {
 }
 
 #[test]
-fn checked_bind_failure_preserves_subset_admission_and_caches() {
+fn checked_bind_failure_leaves_caches_unchanged() {
     const ISOLATED: &str = "SYMTN_CHECKED_BIND_FAILURE_ISOLATED";
     if crate::test_support::run_isolated_or_return(
         ISOLATED,
-        "contract::dynamic_space::checked_admission_tests::checked_bind_failure_preserves_subset_admission_and_caches",
+        "contract::dynamic_space::checked_admission_tests::checked_bind_failure_leaves_caches_unchanged",
     ) {
         return;
     }
 
     // What: a checked bind fails transactionally at every checked stage —
     // structural-proof algebra (channels, nsymbol) and the prepare leg-dual
-    // guard — keeping the caller's Subset admission and both cache snapshots
-    // unchanged.
+    // guard — keeping both cache snapshots unchanged.
     let _guard = CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -525,14 +520,11 @@ fn checked_bind_failure_preserves_subset_admission_and_caches() {
     ] {
         symtn_core::clear_structure_caches();
         clear_structure_caches();
-        let good = DynamicFusionMapSpace::from_final_homspace(
+        let space = DynamicFusionMapSpace::from_final_homspace(
             &ExternalUniqueRule::new(),
             unique_matrix_homspace(),
         )
         .unwrap();
-        let mut subset = good.clone();
-        subset.admission = FusionSpaceAdmission::Subset(ExternalUniqueRule::new().rule_identity());
-        let original = subset.clone();
 
         let before = (
             structure_cache_info(StructureCacheKind::SectorStructure),
@@ -540,16 +532,12 @@ fn checked_bind_failure_preserves_subset_admission_and_caches() {
         );
 
         let error = BoundDynamicFusionMapSpace::bind_multiplicity_free_checked(
-            subset,
+            space,
             Arc::new(ExternalUniqueRule { fail: Some(stage) }),
         )
         .unwrap_err();
 
         assert!(matches!(error, OperationError::FusionAlgebra(_)));
-        assert!(matches!(
-            original.admission(),
-            FusionSpaceAdmission::Subset(_)
-        ));
         assert_eq!(
             (
                 structure_cache_info(StructureCacheKind::SectorStructure),

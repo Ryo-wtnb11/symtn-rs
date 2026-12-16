@@ -528,8 +528,8 @@ fn staged_checked_root_publishes_its_own_providers_tiling() {
         assert_eq!(staged.space().structure().block_count(), blocks);
         assert_eq!(staged.space().structure(), root.space().structure());
         assert_eq!(
-            staged.space().admission().rule_identity(),
-            Some(&staged.provider().rule_identity())
+            staged.space().rule_identity(),
+            &staged.provider().rule_identity()
         );
         assert_eq!(staged.provider().rule_identity(), provider.rule_identity());
     }
@@ -619,10 +619,6 @@ fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration()
     assert_eq!(committed.space().structure().as_ref(), &preview);
     assert_eq!(committed.space().required_len(), required_len);
     assert_eq!(committed.space().homspace(), &final_hom());
-    assert!(matches!(
-        committed.space().admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
     assert_eq!(
         structure_cache_info(StructureCacheKind::DegeneracyStructure).entries(),
         before_commit.1.entries() + 1
@@ -691,8 +687,8 @@ fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration()
 }
 
 #[test]
-fn bind_revalidates_complete_without_replacing_layout() {
-    // What: an unchecked Complete stamp gains checked algebra proof, commits
+fn lowered_bind_retains_the_callers_layout() {
+    // What: an unchecked space gains checked algebra proof, commits
     // one lowered capability, and retains the caller's exact block layout.
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
@@ -707,10 +703,6 @@ fn bind_revalidates_complete_without_replacing_layout() {
     )
     .unwrap();
 
-    assert!(matches!(
-        bound.space().admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
     assert!(Arc::ptr_eq(&structure, &bound.space.subblock_structure));
 
     let rule = lowered_product_rule();
@@ -730,17 +722,13 @@ fn bind_revalidates_complete_without_replacing_layout() {
     let bound =
         BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(raw, Arc::new(rule)).unwrap();
 
-    assert!(matches!(
-        bound.space().admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
     assert!(Arc::ptr_eq(&structure, &bound.space.subblock_structure));
 }
 
 #[test]
-fn lowered_bind_failure_publishes_no_layout_or_admission() {
-    // What: finite U1 nonclosure revalidates matching unchecked Subset and
-    // Complete stamps, returns the exact algebra failure, and commits no state.
+fn lowered_bind_reports_rule_mismatch_then_nonclosure() {
+    // What: finite U1 nonclosure is revalidated on bind and returns the exact
+    // algebra failure; a mismatched rule identity is rejected first.
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -775,14 +763,13 @@ fn lowered_bind_failure_publishes_no_layout_or_admission() {
         nin: 0,
         homspace: Arc::new(homspace),
         subblock_structure: structure,
-        admission: FusionSpaceAdmission::Unbound,
+        identity: U1FusionRule.rule_identity(),
         adjoint: OnceLock::new(),
     };
 
     clear_structure_caches();
     let mut mismatched = base.clone();
-    mismatched.admission =
-        FusionSpaceAdmission::Subset(ZNFusionRule::new(2).unwrap().rule_identity());
+    mismatched.identity = ZNFusionRule::new(2).unwrap().rule_identity();
     assert!(matches!(
         BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(
             mismatched,
@@ -791,32 +778,23 @@ fn lowered_bind_failure_publishes_no_layout_or_admission() {
         Err(OperationError::Core(CoreError::FusionRuleMismatch { .. }))
     ));
 
-    for admission in [
-        FusionSpaceAdmission::Subset(U1FusionRule.rule_identity()),
-        FusionSpaceAdmission::Complete(U1FusionRule.rule_identity()),
-    ] {
-        clear_structure_caches();
-        let mut raw = base.clone();
-        raw.admission = admission.clone();
-        let original = raw.clone();
-        let error =
-            BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(raw, Arc::new(U1FusionRule))
-                .unwrap_err();
-        assert!(matches!(
-                   error,
-                   OperationError::FusionAlgebra(cause)
-                       if *cause == FusionAlgebraError::FusionNotRepresentable {
-        left: u1(i32::MAX),
-        right: u1(1),
-        }
-               ));
-        assert_eq!(original.admission(), &admission);
+    clear_structure_caches();
+    let error =
+        BoundDynamicFusionMapSpace::bind_multiplicity_free_lowered(base, Arc::new(U1FusionRule))
+            .unwrap_err();
+    assert!(matches!(
+               error,
+               OperationError::FusionAlgebra(cause)
+                   if *cause == FusionAlgebraError::FusionNotRepresentable {
+    left: u1(i32::MAX),
+    right: u1(1),
     }
+           ));
 }
 
 #[test]
 fn lowered_bind_preserves_omitted_product_codec_failure() {
-    // What: a rejected custom-codec sector omitted by a valid Subset is
+    // What: a rejected custom-codec sector omitted by the stored blocks is
     // reported exactly when complete-grid preparation reaches it, without publication.
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
@@ -854,7 +832,7 @@ fn lowered_bind_preserves_omitted_product_codec_failure() {
         nin: 1,
         homspace: Arc::new(homspace),
         subblock_structure: structure,
-        admission: FusionSpaceAdmission::Subset(rule.rule_identity()),
+        identity: rule.rule_identity(),
         adjoint: OnceLock::new(),
     };
     clear_structure_caches();
@@ -1014,10 +992,6 @@ fn generic_completeness_requires_every_vertex_label() {
     let complete =
         DynamicFusionMapSpace::from_final_homspace_generic(provider.as_ref(), homspace).unwrap();
     assert_eq!(complete.structure().block_count(), 2);
-    assert!(matches!(
-        complete.admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
 }
 
 #[test]
@@ -1078,75 +1052,4 @@ fn checked_adjoint_provider_derivation_cannot_republish_after_reset() {
         structure_cache_info(StructureCacheKind::DegeneracyStructure).entries(),
         1
     );
-}
-
-#[test]
-#[allow(clippy::arc_with_non_send_sync)] // The bound API requires Arc; this isolated spy uses Cell counters.
-fn checked_adjoint_of_a_subset_source_reports_the_first_missing_target_key() {
-    // What: only a Complete source skips the adjoint key check; a
-    // Subset source still enumerates the adjoint trees and reports the first
-    // target-ordered key whose swapped source key is absent.
-    let _guard = crate::test_support::CACHE_TEST_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let provider = Arc::new(FailAtCallRule::new());
-    let hom = FusionTreeHomSpace::new(
-        FusionProductSpace::new((0..2).map(|_| SectorLeg::new([(SectorId::new(0), 2)], true))),
-        FusionProductSpace::new((0..2).map(|_| SectorLeg::new([(SectorId::new(0), 3)], true))),
-    );
-    let complete =
-        BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(Arc::clone(&provider), hom)
-            .unwrap();
-    let full = complete.space().structure();
-    assert!(full.block_count() > 2);
-    let kept = full.block(full.block_count() - 1).unwrap();
-    let structure = BlockStructure::from_blocks_with_rank(
-        full.rank(),
-        vec![BlockSpec::with_key(
-            kept.key().clone(),
-            kept.shape().to_vec(),
-            kept.strides().to_vec(),
-            kept.offset(),
-        )
-        .unwrap()],
-    )
-    .unwrap();
-    let subset = BoundDynamicFusionMapSpace {
-        space: DynamicFusionMapSpace {
-            subblock_structure: structure.into_shared(),
-            admission: FusionSpaceAdmission::Subset(provider.identity.clone()),
-            adjoint: OnceLock::new(),
-            ..complete.space().clone()
-        },
-        provider: Arc::clone(&provider),
-        layout_build: complete.layout_build,
-    };
-
-    let homspace = complete.space().homspace();
-    let expected = FusionTreeHomSpace::new(homspace.domain().clone(), homspace.codomain().clone())
-        .fusion_tree_keys_generic_checked(provider.as_ref())
-        .unwrap()
-        .into_iter()
-        .map(|key| {
-            BlockKey::FusionTree(FusionTreePairKey::pair(
-                key.domain_tree().clone(),
-                key.codomain_tree().clone(),
-            ))
-        })
-        .find(|key| {
-            subset
-                .space()
-                .structure()
-                .find_block_index_by_key(key)
-                .is_none()
-        })
-        .unwrap();
-
-    assert!(crate::adjoint_bound_space_dyn_generic_checked(&complete).is_ok());
-    match crate::adjoint_bound_space_dyn_generic_checked(&subset) {
-        Err(crate::CheckedGenericPlanError::Operation(OperationError::MissingBlockKey { key })) => {
-            assert_eq!(*key, expected);
-        }
-        other => panic!("expected the first missing target key, got {other:?}"),
-    }
 }

@@ -499,14 +499,9 @@ where
         self.admit_braiding(BraidingOp::Contraction)?;
         // The held admitted identities: provider-free, and the provider's
         // own.
-        let identity = self.logical_space().space().admission().rule_identity();
-        if identity != other.logical_space().space().admission().rule_identity()
-            || identity
-                != destination
-                    .logical_space()
-                    .space()
-                    .admission()
-                    .rule_identity()
+        let identity = self.logical_space().space().rule_identity();
+        if identity != other.logical_space().space().rule_identity()
+            || identity != destination.logical_space().space().rule_identity()
         {
             return Err(Error::RuleMismatch.into());
         }
@@ -765,14 +760,9 @@ where
         {
             return Err(Error::RuntimeMismatch.into());
         }
-        let identity = self.logical_space().space().admission().rule_identity();
-        if identity != other.logical_space().space().admission().rule_identity()
-            || identity
-                != destination
-                    .logical_space()
-                    .space()
-                    .admission()
-                    .rule_identity()
+        let identity = self.logical_space().space().rule_identity();
+        if identity != other.logical_space().space().rule_identity()
+            || identity != destination.logical_space().space().rule_identity()
         {
             return Err(Error::RuleMismatch.into());
         }

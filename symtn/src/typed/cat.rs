@@ -91,7 +91,7 @@ where
     ) -> Result<Self, FacadeError<R>> {
         let lhs_space = self.logical_space().space();
         let rhs_space = other.logical_space().space();
-        if lhs_space.admission().rule_identity() != rhs_space.admission().rule_identity() {
+        if lhs_space.rule_identity() != rhs_space.rule_identity() {
             return Err(FacadeError::<R>::from(Error::RuleMismatch));
         }
         if !self.runtime.same_runtime(&other.runtime) {

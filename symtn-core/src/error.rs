@@ -77,7 +77,6 @@ pub enum CoreError {
         expected: RuleIdentity,
         actual: RuleIdentity,
     },
-    MissingFusionRuleIdentity,
     /// A per-sector leg degeneracy disagrees with another authoritative
     /// source (the paired leg of a composition, or a fusion-tree degeneracy
     /// shape validated against its leg).
@@ -242,7 +241,6 @@ impl fmt::Display for CoreError {
                     "fusion rule mismatch: expected {expected:?}, got {actual:?}"
                 )
             }
-            Self::MissingFusionRuleIdentity => write!(f, "fusion space has no bound rule identity"),
             Self::LegDegeneracyMismatch {
                 sector,
                 expected,

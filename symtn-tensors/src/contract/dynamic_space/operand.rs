@@ -2,9 +2,8 @@ use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
 use symtn_core::{
-    BlockKey, FusionSpaceAdmission, FusionTreeHomSpace, FusionTreePairKey,
-    FusionTreePairOrientation, MultiplicityFreeFusionRule, MultiplicityFreeRigidSymbols,
-    OrientedFusionTreeHomSpace,
+    BlockKey, FusionTreeHomSpace, FusionTreePairKey, FusionTreePairOrientation,
+    MultiplicityFreeFusionRule, MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace,
 };
 
 use super::metadata::{dispatch_prepare, LayoutKeyBuilder};
@@ -234,11 +233,6 @@ impl<'a> FusionOperandLayout<'a> {
         self.operand.storage_axis(logical_axis)
     }
 
-    #[inline]
-    pub(crate) fn admission(&self) -> &FusionSpaceAdmission {
-        self.storage_space().admission()
-    }
-
     pub(crate) fn transformed_space<R>(
         &self,
         rule: &R,
@@ -329,37 +323,11 @@ impl<'a> FusionOperand<'a> {
         let homspace = Cow::Borrowed(self.storage_space.adjoint_homspace());
         let prepared = dispatch_prepare(layout_primer, rule, homspace.as_ref())?;
         let all_logical_keys = prepared.keys(rule, homspace.as_ref());
-        let projection = if matches!(
-            self.storage_space.admission(),
-            FusionSpaceAdmission::Complete(_)
-        ) {
-            // A Complete parent holds every canonical key, so the logical keys
-            // are the canonical ones and the storage map can wait for a reader.
-            FusionOperandProjection::Adjoint {
-                logical_keys: all_logical_keys,
-                storage_indices: OnceLock::new(),
-            }
-        } else {
-            let structure = self.storage_space.structure();
-            let mut logical_keys = Vec::with_capacity(structure.block_count());
-            let mut storage_indices = Vec::with_capacity(structure.block_count());
-            for logical_key in all_logical_keys.iter() {
-                if let Some(index) =
-                    structure.find_block_index_by_adjoint_fusion_tree_pair(logical_key)
-                {
-                    logical_keys.push(logical_key.clone());
-                    storage_indices.push(index);
-                }
-            }
-            if storage_indices.len() != structure.block_count() {
-                return Err(OperationError::StructureMismatch {
-                    tensor: "operand block projection",
-                });
-            }
-            FusionOperandProjection::Adjoint {
-                logical_keys: Arc::from(logical_keys),
-                storage_indices: OnceLock::from(Ok(storage_indices)),
-            }
+        // Every space holds every canonical key, so the logical keys are the
+        // canonical ones and the storage map can wait for a reader.
+        let projection = FusionOperandProjection::Adjoint {
+            logical_keys: all_logical_keys,
+            storage_indices: OnceLock::new(),
         };
         prepared.commit();
         Ok(FusionOperandLayout {

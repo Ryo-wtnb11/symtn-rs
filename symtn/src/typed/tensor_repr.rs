@@ -759,8 +759,7 @@ where
                 source_space.nin()
             )));
         }
-        if destination_space.admission().rule_identity() != source_space.admission().rule_identity()
-        {
+        if destination_space.rule_identity() != source_space.rule_identity() {
             return Err(Error::RuleMismatch);
         }
         if !self.runtime.same_runtime(&source.runtime) {

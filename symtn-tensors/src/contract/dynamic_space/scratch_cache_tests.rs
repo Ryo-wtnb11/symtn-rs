@@ -479,7 +479,7 @@ fn validated_layout_does_not_retain_the_adjoint_memo() {
 }
 
 #[test]
-fn bound_space_rejects_wrong_and_missing_identity_before_provider_enumeration() {
+fn bound_space_rejects_wrong_identity_before_provider_enumeration() {
     let source_rule = CountingRule::new();
     let homspace = FusionTreeHomSpace::from_sector_ids([(0, 1), (0, 1)], []);
     let space = DynamicFusionMapSpace::from_final_homspace(&source_rule, homspace).unwrap();
@@ -499,27 +499,6 @@ fn bound_space_rejects_wrong_and_missing_identity_before_provider_enumeration() 
             OperationError::Core(CoreError::FusionRuleMismatch { .. })
         ));
         assert_eq!(wrong_rule.calls.load(Ordering::Relaxed), 0);
-    }
-
-    source_rule.calls.store(0, Ordering::Relaxed);
-    let unbound = DynamicFusionMapSpace {
-        admission: FusionSpaceAdmission::Unbound,
-        ..space
-    };
-    let matching_rule = Arc::new(source_rule);
-    for error in [
-        BoundDynamicFusionMapSpace::bind_multiplicity_free(
-            unbound.clone(),
-            Arc::clone(&matching_rule),
-        )
-        .unwrap_err(),
-        BoundDynamicFusionMapSpace::bind_generic(unbound, Arc::clone(&matching_rule)).unwrap_err(),
-    ] {
-        assert!(matches!(
-            error,
-            OperationError::Core(CoreError::MissingFusionRuleIdentity)
-        ));
-        assert_eq!(matching_rule.calls.load(Ordering::Relaxed), 0);
     }
 }
 
@@ -603,7 +582,7 @@ fn every_generic_root_rejects_multiplicity_free_provider_before_input_validation
 
 #[test]
 fn direct_bound_construction_enumerates_no_more_than_raw_construction() {
-    // What: canonical construction and later Complete admission add no
+    // What: canonical construction and later binding add no
     // second fusion-tree enumeration.
     let hom = || FusionTreeHomSpace::from_sector_ids([(0, 1)], [(0, 1)]);
     let raw_rule = CountingRule::new();
@@ -611,13 +590,8 @@ fn direct_bound_construction_enumerates_no_more_than_raw_construction() {
     let raw_calls = raw_rule.calls.load(Ordering::Relaxed);
     raw_rule.calls.store(0, Ordering::Relaxed);
     let provider = Arc::new(raw_rule);
-    let rebound =
-        BoundDynamicFusionMapSpace::bind_multiplicity_free(raw, Arc::clone(&provider)).unwrap();
+    BoundDynamicFusionMapSpace::bind_multiplicity_free(raw, Arc::clone(&provider)).unwrap();
     assert_eq!(provider.calls.load(Ordering::Relaxed), 0);
-    assert!(matches!(
-        rebound.space().admission(),
-        FusionSpaceAdmission::Complete(_)
-    ));
 
     let bound_rule = Arc::new(CountingRule::new());
     BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(

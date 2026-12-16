@@ -450,8 +450,8 @@ where
     /// rather than the provider's: it *is* the provider's, and reading
     /// it makes no provider call.
     fn same_rule(&self, other: &Self) -> bool {
-        self.logical_space().space().admission().rule_identity()
-            == other.logical_space().space().admission().rule_identity()
+        self.logical_space().space().rule_identity()
+            == other.logical_space().space().rule_identity()
     }
 }
 
