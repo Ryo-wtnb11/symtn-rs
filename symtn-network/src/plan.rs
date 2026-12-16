@@ -411,16 +411,24 @@ impl ContractionPlan {
     /// plan) goes through it; a plan whose topology `validate` accepted is
     /// therefore safe for the schedule compiler.
     pub(crate) fn check_against(&self, ir: &NetworkIR) -> Result<()> {
-        if self.tensor_count != ir.tensors().len() || self.output_labels() != ir.output_labels() {
-            return Err(ContractError::InvalidContractionPlan(
-                "plan topology does not match the typed network".to_string(),
-            ));
-        }
+        self.check_topology(ir)?;
         self.check_declared_labels(
             ir.tensors()
                 .iter()
                 .map(|tensor| (tensor.id(), tensor.labels().to_vec())),
         )
+    }
+
+    /// The part of [`Self::check_against`] that steps alone cannot carry:
+    /// [`Self::from_steps`] adopts `ir`'s tensor count and output labels, so a
+    /// plan handed over as steps is compared here first.
+    pub(crate) fn check_topology(&self, ir: &NetworkIR) -> Result<()> {
+        if self.tensor_count != ir.tensors().len() || self.output_labels() != ir.output_labels() {
+            return Err(ContractError::InvalidContractionPlan(
+                "plan topology does not match the typed network".to_string(),
+            ));
+        }
+        Ok(())
     }
 
     /// Verify that every step's declared `result_labels` is *mathematically*

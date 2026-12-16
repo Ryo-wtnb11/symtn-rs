@@ -140,12 +140,15 @@ impl DenseContractionOptimizer for crate::SlicedPlan {
     }
 }
 
-/// An already chosen order: its steps, checked against the network.
+/// An already chosen order: its steps, for a network of the plan's tensor
+/// count and output labels. The steps' labels are checked where every order
+/// becomes a plan, [`crate::ContractionPlan::from_steps`].
 impl DenseContractionOptimizer for crate::ContractionPlan {
     fn optimize(&self, ir: &NetworkIR, _: &DenseCostModel) -> Result<Vec<ContractionStep>> {
-        // The schedule compiler trusts its plan: an order for fewer tensors
-        // would silently drop a closed scalar subnetwork.
-        self.check_against(ir)?;
+        // `from_steps` adopts the network's tensor count and output labels, so
+        // only this comparison catches an order for fewer tensors, which would
+        // silently drop a closed scalar subnetwork.
+        self.check_topology(ir)?;
         Ok(self.steps().to_vec())
     }
 }
