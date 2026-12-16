@@ -451,7 +451,6 @@ pub fn set_machine_profile(engine: &mut dyn Engine, profile: Option<MachineProfi
 pub fn machine_profile_status(
     engine: &mut dyn Engine,
 ) -> Vec<(MachineProfileTable, MachineProfileStatus)> {
-    #[cfg(feature = "tenferro")]
     if let Some(modeled) = tenferro_cpu::with_cpu_engine(engine, |cpu| {
         movement_modeled(cpu).then(|| cpu.num_threads())
     }) {
@@ -487,10 +486,8 @@ fn join(numbers: impl IntoIterator<Item = f64>) -> String {
         .join(" ")
 }
 
-#[cfg(feature = "tenferro")]
 pub use tables::*;
 
-#[cfg(feature = "tenferro")]
 mod tables {
     use super::*;
     use crate::cost::CudaSmallFactorCosts;

@@ -35,16 +35,7 @@ pub fn region<R>(
     site: HostPoolSite,
     op: impl FnOnce(Exec<'_>) -> R,
 ) -> Result<R, OperationError> {
-    #[cfg(feature = "tenferro")]
-    {
-        enter(engine, site, false, |exec| op(exec.into_token()))
-    }
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = engine;
-        observe(site, 1);
-        Ok(op(Exec::serial()))
-    }
+    enter(engine, site, false, |exec| op(exec.into_token()))
 }
 
 /// [`region`] with the engine's whole execution context (its token,
@@ -58,7 +49,6 @@ pub fn region<R>(
 /// check locks the engine's workspace arena, and on Apple targets that std
 /// mutex allocates on its first lock, which every fresh engine's first Host
 /// phase would then pay.
-#[cfg(feature = "tenferro")]
 #[doc(hidden)]
 pub fn lane_region<R>(
     engine: &mut dyn Engine,
@@ -70,7 +60,6 @@ pub fn lane_region<R>(
 
 /// The engine's execution context for `op`, through its guarded entry when
 /// `guarded`.
-#[cfg(feature = "tenferro")]
 fn enter<R>(
     engine: &mut dyn Engine,
     site: HostPoolSite,
@@ -99,7 +88,6 @@ fn enter<R>(
 }
 
 /// Enter an already identified CPU engine without probing its type again.
-#[cfg(feature = "tenferro")]
 pub(crate) fn enter_cpu<R>(
     cpu: &mut tenferro_cpu::CpuEngine,
     site: HostPoolSite,
@@ -125,7 +113,6 @@ pub(crate) fn enter_cpu<R>(
 /// the engine's workspace and batch policy and reserves none of its workers.
 /// For a phase whose decision already fixes width one, or whose kernels
 /// never fork. Refuses what [`lane_region`] refuses at a payload site.
-#[cfg(feature = "tenferro")]
 pub(crate) fn serial_lane_region<R>(
     engine: &mut dyn Engine,
     op: impl FnOnce(symtn_dense::lanes::Exec<'_>) -> R,
@@ -135,7 +122,6 @@ pub(crate) fn serial_lane_region<R>(
 }
 
 /// [`serial_lane_region`] on an already identified CPU engine.
-#[cfg(feature = "tenferro")]
 pub(crate) fn serial_lane_region_cpu<R>(
     cpu: &mut tenferro_cpu::CpuEngine,
     op: impl FnOnce(symtn_dense::lanes::Exec<'_>) -> R,
@@ -177,59 +163,42 @@ pub fn vector_region<R>(
 /// Whether [`vector_region`] mints: `min(width, elements) >= 2` under the
 /// team row, after the O(1) rejection against its cheapest section.
 fn vector_forks(engine: &mut dyn Engine, elements: usize) -> bool {
-    #[cfg(feature = "tenferro")]
-    {
-        use symtn_dense::cost::{CostModel, Place};
-        let forks = tenferro_cpu::with_cpu_engine(engine, |cpu| {
-            // Why ahead of the model: an engine that cannot fork answers
-            // without copying its dispatch row into a place.
-            if elements < 2 || cpu.num_threads() < 2 || !cpu.has_team() {
-                return false;
-            }
-            let place = Place::engine(cpu);
-            crate::kernel_adapter::StridedCopy::new(elements).grant(place, place.budget())[0]
-                .min(elements)
-                >= 2
-        })
-        .unwrap_or(false);
-        #[cfg(test)]
-        crate::probe::decision(|| format!("vector_forks elements={elements} forks={forks}"));
-        forks
-    }
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = (engine, elements);
-        false
-    }
+    use symtn_dense::cost::{CostModel, Place};
+    let forks = tenferro_cpu::with_cpu_engine(engine, |cpu| {
+        // Why ahead of the model: an engine that cannot fork answers
+        // without copying its dispatch row into a place.
+        if elements < 2 || cpu.num_threads() < 2 || !cpu.has_team() {
+            return false;
+        }
+        let place = Place::engine(cpu);
+        crate::kernel_adapter::StridedCopy::new(elements).grant(place, place.budget())[0]
+            .min(elements)
+            >= 2
+    })
+    .unwrap_or(false);
+    #[cfg(test)]
+    crate::probe::decision(|| format!("vector_forks elements={elements} forks={forks}"));
+    forks
 }
 
 /// Refuses `engine` exactly as a Host region does, without taking its token:
 /// the admission of an entry whose arithmetic needs no token.
 #[doc(hidden)]
 pub fn admit(engine: &mut dyn Engine) -> Result<(), OperationError> {
-    #[cfg(feature = "tenferro")]
-    {
-        // Why `exec()` only when broken: it refuses before it mints, so the
-        // error is the region's own, and an `Err` holds no token.
-        match tenferro_cpu::with_cpu_engine(engine, |cpu| {
-            if cpu.is_broken() {
-                cpu.exec().map(drop)
-            } else {
-                Ok(())
-            }
-        }) {
-            Some(result) => result.map_err(host_region_error),
-            None => Err(not_a_cpu_engine()),
+    // Why `exec()` only when broken: it refuses before it mints, so the
+    // error is the region's own, and an `Err` holds no token.
+    match tenferro_cpu::with_cpu_engine(engine, |cpu| {
+        if cpu.is_broken() {
+            cpu.exec().map(drop)
+        } else {
+            Ok(())
         }
-    }
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = engine;
-        Ok(())
+    }) {
+        Some(result) => result.map_err(host_region_error),
+        None => Err(not_a_cpu_engine()),
     }
 }
 
-#[cfg(feature = "tenferro")]
 fn host_region_error(err: impl std::fmt::Display) -> OperationError {
     OperationError::Dense(DenseError::Backend {
         backend: symtn_dense::DenseBackend::Tenferro,
@@ -238,7 +207,6 @@ fn host_region_error(err: impl std::fmt::Display) -> OperationError {
     })
 }
 
-#[cfg(feature = "tenferro")]
 fn not_a_cpu_engine() -> OperationError {
     OperationError::Dense(DenseError::Unsupported {
         op: "host_region",
@@ -263,25 +231,16 @@ pub fn with_exec<R>(
     region(engine, HostPoolSite::Strided, op)?
 }
 
-/// Worker count of the caller's CPU engine (one for a serial engine or a
-/// build without a CPU provider); a degree cap for scratch sizing.
+/// Worker count of the caller's CPU engine (one for a serial engine or an
+/// engine that is not a CPU engine); a degree cap for scratch sizing.
 pub fn threads(engine: &mut dyn Engine) -> usize {
-    #[cfg(feature = "tenferro")]
-    {
-        tenferro_cpu::with_cpu_engine(engine, |cpu| cpu.num_threads())
-            .unwrap_or(1)
-            .max(1)
-    }
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = engine;
-        1
-    }
+    tenferro_cpu::with_cpu_engine(engine, |cpu| cpu.num_threads())
+        .unwrap_or(1)
+        .max(1)
 }
 
 /// The caller's CPU engine's batch policy, read without entering it; the
 /// default (`Auto`) for an engine that is not a CPU engine.
-#[cfg(feature = "tenferro")]
 pub(crate) fn batch_policy(engine: &mut dyn Engine) -> tenferro_cpu::CpuBatchPolicy {
     tenferro_cpu::with_cpu_engine(engine, |cpu| cpu.batch_policy()).unwrap_or_default()
 }
@@ -346,18 +305,18 @@ fn observe(site: HostPoolSite, token_budget: usize) {
 }
 
 /// Test support: a caller-owned CPU engine of `threads` workers.
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub struct TestPool(tenferro_cpu::CpuEngine);
 
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn test_pool(threads: usize) -> TestPool {
     TestPool(test_engine(threads))
 }
 
 /// Test support: a CPU engine of `threads` workers (serial at one).
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
     if threads <= 1 {
@@ -379,7 +338,7 @@ pub fn test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
 /// queues, its epoch registration) lands in a later allocation window; the
 /// broadcast of `tests/support/started_pool.rs`, which this library cannot
 /// include.
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn eager_test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
     use tenferro_cpu::threadteam::{DispatchCosts, Exec, WidthCosts};
@@ -401,13 +360,13 @@ pub fn eager_test_engine(threads: usize) -> tenferro_cpu::CpuEngine {
 }
 
 /// Test support: [`eager_test_engine`] as a [`TestPool`].
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn eager_test_pool(threads: usize) -> TestPool {
     TestPool(eager_test_engine(threads))
 }
 
-#[cfg(all(any(test, feature = "testing"), feature = "tenferro"))]
+#[cfg(any(test, feature = "testing"))]
 impl TestPool {
     /// Runs `op` with this engine.
     pub fn install<R>(&mut self, op: impl FnOnce(&mut dyn Engine) -> R) -> R {
@@ -420,7 +379,7 @@ impl TestPool {
     }
 }
 
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

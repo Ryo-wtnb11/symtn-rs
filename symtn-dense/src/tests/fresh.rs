@@ -298,7 +298,6 @@ impl DenseExecutor for ScalarLoop {
     }
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_fresh_entry_writes_every_job_of_an_uninitialized_destination() {
     // Genuinely uninitialized memory: under Miri, a read of any element the
@@ -333,7 +332,6 @@ fn default_fresh_entry_writes_every_job_of_an_uninitialized_destination() {
     }
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn fresh_entry_refuses_a_job_outside_its_segments_and_reports_nothing() {
     let engine = &mut CpuEngine::serial();
@@ -361,7 +359,6 @@ fn fresh_entry_refuses_a_job_outside_its_segments_and_reports_nothing() {
 
 /// The default entry runs one call per job; job 0 succeeds and writes its
 /// piece before job 1's call fails.
-#[cfg(feature = "tenferro")]
 fn fail_on_second_job(failure: Failure) -> std::thread::Result<Result<(), DenseError>> {
     let engine = &mut CpuEngine::serial();
     let jobs = [
@@ -393,7 +390,6 @@ fn fail_on_second_job(failure: Failure) -> std::thread::Result<Result<(), DenseE
     }))
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn an_error_after_a_finished_job_reports_no_job() {
     let error = fail_on_second_job(Failure::Error).unwrap().unwrap_err();
@@ -406,14 +402,12 @@ fn an_error_after_a_finished_job_reports_no_job() {
     ));
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn a_panic_after_a_finished_job_reports_no_job() {
     let payload = fail_on_second_job(Failure::Panic).unwrap_err();
     assert_eq!(payload.downcast_ref::<&str>(), Some(&"injected failure"));
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_fresh_entry_refuses_a_zero_fill_that_returns_other_storage() {
     fn foreign(piece: &mut [MaybeUninit<f64>]) -> &mut [f64] {
@@ -450,7 +444,6 @@ fn default_fresh_entry_refuses_a_zero_fill_that_returns_other_storage() {
     ));
 }
 
-#[cfg(feature = "tenferro")]
 mod default_executor {
     use super::*;
 

@@ -41,7 +41,6 @@ fn length_mismatch_is_refused_before_any_solve() {
     assert_eq!(outs, [[7.0]; 3]);
 }
 
-#[cfg(feature = "tenferro")]
 mod native {
     use super::*;
     use crate::tests::block_svd::{engine, numerics, PanicsAt};

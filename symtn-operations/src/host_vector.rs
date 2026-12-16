@@ -285,7 +285,7 @@ where
         .collect()
 }
 
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::host_pool::test_pool;
