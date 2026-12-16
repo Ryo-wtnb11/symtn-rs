@@ -21,13 +21,12 @@
 //! own eviction.
 //!
 //! On any other engine (a CUDA engine without the `cuda` feature, a custom
-//! engine), or without the `tenferro` feature, nothing is kept:
+//! engine), nothing is kept:
 //! [`checkout`] finds nothing, [`checkin`] drops the value, [`retained_bytes`]
 //! is 0 and [`clear`] does nothing.
 
 use tenferro_tensor::Engine;
 
-#[cfg(feature = "tenferro")]
 mod store {
     use std::any::{type_name, TypeId};
     use std::collections::hash_map::DefaultHasher;
@@ -169,13 +168,7 @@ mod store {
 /// Takes the kept value of type `T` out of the engine, leaving its slot empty;
 /// `None` when no value of that type is kept.
 pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
-    #[cfg(feature = "tenferro")]
-    return store::with_store(engine, store::checkout::<T>).flatten();
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = engine;
-        None
-    }
+    store::with_store(engine, store::checkout::<T>).flatten()
 }
 
 /// Keeps `value`, whose retained bytes are `charge(value)`, in the engine if
@@ -183,31 +176,19 @@ pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
 /// An admitted value replaces any value of type `T` kept before (the last
 /// writer of that type wins); other payload types keep their own slots.
 pub fn checkin<T: Send + 'static>(engine: &mut dyn Engine, value: T, charge: fn(&T) -> usize) {
-    #[cfg(feature = "tenferro")]
     store::with_store(engine, |s| store::checkin(s, value, charge));
-    #[cfg(not(feature = "tenferro"))]
-    let _ = (engine, value, charge);
 }
 
 /// The sum of the slots' charges in the engine's store: each slot's fixed
 /// allocation, even while empty, plus its kept value's charge; 0 without slots.
 pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
-    #[cfg(feature = "tenferro")]
-    return store::with_store(engine, |s| store::retained_bytes(s)).unwrap_or(0);
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = engine;
-        0
-    }
+    store::with_store(engine, |s| store::retained_bytes(s)).unwrap_or(0)
 }
 
 /// Removes every payload type's slot and drops the kept values.
 pub fn clear(engine: &mut dyn Engine) {
-    #[cfg(feature = "tenferro")]
     store::with_store(engine, store::clear);
-    #[cfg(not(feature = "tenferro"))]
-    let _ = engine;
 }
 
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 pub(crate) mod tests;

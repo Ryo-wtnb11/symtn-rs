@@ -10,8 +10,6 @@
 //! Its own test binary with one test, so the shared counting allocator's
 //! process-wide measurement sees only that test.
 
-#![cfg(feature = "cpu-faer")]
-
 use std::sync::Arc;
 
 use symtn_core::{BlockKey, BlockSpec, BlockStructure};

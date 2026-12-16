@@ -4,8 +4,6 @@
 //! `factorize_batch` returns the per-matrix factors, and a mixed run
 //! partition lands bitwise what one call per run lands (on the same engine).
 
-#![cfg(feature = "tenferro")]
-
 use num_complex::Complex64;
 use symtn_dense::{
     strided_batch_runs, CpuEngine, DefaultDenseExecutor, DenseError, DenseExecutor,

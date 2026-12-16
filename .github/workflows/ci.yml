@@ -110,8 +110,7 @@ jobs:
           done
         working-directory: symtn
 
-  # omeco (wraps the omeco crate) has no coverage in the default matrix. It
-  # needs a host execution backend to run anything, so cpu-faer rides along.
+  # omeco (wraps the omeco crate) has no coverage in the default matrix.
   # Why-not stop at the first red step: `!cancelled()` keeps the test signal
   # when clippy fails.
   feature-contract-network-optimizers:
@@ -486,15 +485,6 @@ jobs:
         working-directory: symtn
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Check the backend-selection diagnostic
-        run: |
-          set -euo pipefail
-          if cargo check --locked --workspace --no-default-features 2>no-backend.log; then
-            echo "no-default-features unexpectedly compiled" >&2
-            exit 1
-          fi
-          grep -F "symtn-operations requires a host execution backend" no-backend.log
-        working-directory: symtn
 
   coverage:
     name: coverage

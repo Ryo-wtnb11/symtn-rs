@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let engine = &mut CpuEngine::serial();
@@ -66,7 +65,6 @@ fn dense_tensor_consuming_vectors_preserve_owners_for_every_dtype() {
     let c32_data = c32.into_c32_vec().unwrap();
     assert_eq!(c32_ptr, c32_data.as_ptr());
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn dense_tensor_consuming_vector_rejects_wrong_dtype() {
     let engine = &mut CpuEngine::serial();

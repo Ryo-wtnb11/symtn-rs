@@ -5,6 +5,6 @@ not consume fusion rules or enumerate fusion trees. Expert entry points include
 operation specifications, `OperationError`, backend traits, replay structures,
 and `DenseTreeTransformOperations`.
 
-Enable the host backend `cpu-faer` (the default). The `cuda`
-feature still requires it for replay;
-raw kernels are not a user-level API.
+The host backend (`cpu-faer`, the default feature) is always compiled; the
+`cuda` feature adds to it, since replay runs on the host. Raw kernels are not
+a user-level API.

@@ -43,14 +43,12 @@ impl StridedCopy {
     }
 
     /// Whether the copy pays one section whose dispatch costs `cost`.
-    #[cfg(feature = "tenferro")]
     #[inline]
     pub(crate) fn pays_at_cost(self, cost: Duration) -> bool {
         tenferro_cpu::threadteam::pays_at(self.serial(), 1, cost)
     }
 }
 
-#[cfg(feature = "tenferro")]
 impl symtn_dense::cost::CostModel for StridedCopy {
     type Time = Duration;
 

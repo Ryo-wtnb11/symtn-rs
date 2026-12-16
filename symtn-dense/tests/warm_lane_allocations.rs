@@ -8,8 +8,6 @@
 //! `the_warm_allocation_fixture_runs_on_four_lanes`, which can read the
 //! placement.
 
-#![cfg(feature = "tenferro")]
-
 use symtn_dense::{
     strided_batch_runs, CpuEngine, DefaultDenseExecutor, DenseExecutor, DenseGemmBatchJob,
     DenseRead, DenseScalar, DenseView, DenseViewMut, DenseWrite, MatrixOp,

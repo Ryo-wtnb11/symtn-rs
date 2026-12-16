@@ -764,9 +764,7 @@ where
         packed,
         member_alpha,
         member_scratch,
-        #[cfg(feature = "tenferro")]
         movement_memo,
-        #[cfg(feature = "tenferro")]
         split_tables,
         ..
     } = &mut *workspace;
@@ -790,11 +788,8 @@ where
         false,
         &structure.parallel_schedule().member_pack_movement,
         &structure.parallel_schedule().member_scatter_movement,
-        #[cfg(feature = "tenferro")]
         movement_memo,
-        #[cfg(feature = "tenferro")]
         split_tables,
-        #[cfg(feature = "tenferro")]
         task.admission_identity(),
     )?;
     if !workspace.chunk_jobs.is_empty() {
@@ -813,9 +808,7 @@ where
         packed,
         member_alpha,
         member_scratch,
-        #[cfg(feature = "tenferro")]
         movement_memo,
-        #[cfg(feature = "tenferro")]
         split_tables,
         ..
     } = &mut *workspace;
@@ -835,11 +828,8 @@ where
         true,
         &structure.parallel_schedule().member_scatter_movement,
         &structure.parallel_schedule().member_pack_movement,
-        #[cfg(feature = "tenferro")]
         movement_memo,
-        #[cfg(feature = "tenferro")]
         split_tables,
-        #[cfg(feature = "tenferro")]
         task.admission_identity(),
     )?;
     Ok(())
@@ -869,159 +859,141 @@ fn member_moves<A, D, C>(
     scatter: bool,
     summary: &crate::movement_counts::Summary,
     other_summary: &crate::movement_counts::Summary,
-    #[cfg(feature = "tenferro")] memo: &mut super::movement_width::WidthMemo,
-    #[cfg(feature = "tenferro")] split_tables: &mut symtn_dense::lanes::SplitTables,
-    #[cfg(feature = "tenferro")] identity: Weak<()>,
+    memo: &mut super::movement_width::WidthMemo,
+    split_tables: &mut symtn_dense::lanes::SplitTables,
+    identity: Weak<()>,
 ) -> Result<usize, OperationError>
 where
     A: HostKernelAdapter<D> + Clone + Send + Sync,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
     C: Copy + Sync,
 {
-    #[cfg(feature = "tenferro")]
-    {
-        use super::movement_width;
-        use symtn_dense::cost::Place;
-        use symtn_dense::lanes;
-        // The pack decides both phases' widths (`widths[0]` pack,
-        // `widths[1]` scatter), from member ranges that never plan.
-        let decide = |memo: &mut movement_width::WidthMemo,
-                      pricing: &Place<'_>,
-                      constants: Option<&movement_width::Constants>| {
-            let key =
-                movement_width::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
-            memo.update(
-                key,
-                identity.clone(),
-                movement_width::dispatch_key(pricing),
-                !pricing.is_engine(),
-                |widths, _| {
-                    for summary in [summary, other_summary] {
-                        widths.push(movement_width::width::<D, _>(
-                            pricing,
-                            constants,
-                            members,
-                            summary.working_set as u128 * members as u128,
-                            summary.traffic as u128 * members as u128,
-                            || {
-                                summary
-                                    .counts
-                                    .map(|count| count.elements as f64 * members as f64)
-                            },
-                            |_, _| false,
-                            |costs| movement_width::member_phase(summary, costs, members),
-                        ));
-                    }
-                    Ok(())
-                },
-            )
-        };
-        let mut run = |exec: lanes::Exec<'_>, width: usize| {
-            if width <= 1 {
-                let sequential =
-                    exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Sequential;
-                let token = exec.into_token();
-                let token = if sequential {
-                    token.limit(core::num::NonZeroUsize::MIN)
-                } else {
-                    token
-                };
-                return if scatter {
-                    moves.scatter(token, kernels, &mut scratch[0], dst, packed_dst, 0, members)
-                } else {
-                    moves.pack(token, kernels, &mut scratch[0], dst, packed_src, 0, members)
+    use super::movement_width;
+    use symtn_dense::cost::Place;
+    use symtn_dense::lanes;
+    // The pack decides both phases' widths (`widths[0]` pack,
+    // `widths[1]` scatter), from member ranges that never plan.
+    let decide = |memo: &mut movement_width::WidthMemo,
+                  pricing: &Place<'_>,
+                  constants: Option<&movement_width::Constants>| {
+        let key =
+            movement_width::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
+        memo.update(
+            key,
+            identity.clone(),
+            movement_width::dispatch_key(pricing),
+            !pricing.is_engine(),
+            |widths, _| {
+                for summary in [summary, other_summary] {
+                    widths.push(movement_width::width::<D, _>(
+                        pricing,
+                        constants,
+                        members,
+                        summary.working_set as u128 * members as u128,
+                        summary.traffic as u128 * members as u128,
+                        || {
+                            summary
+                                .counts
+                                .map(|count| count.elements as f64 * members as f64)
+                        },
+                        |_, _| false,
+                        |costs| movement_width::member_phase(summary, costs, members),
+                    ));
                 }
-                .map(|()| width);
-            }
-            if scratch.len() < width {
-                scratch.resize_with(width, MemberScratch::default);
-            }
-            let ranges = width;
-            let work = MemberPhase {
-                moves,
-                packed_dst,
-                lens,
-                members,
-                ranges,
-                scatter,
-                kernels: &*kernels,
-                lane: core::marker::PhantomData,
-            };
-            let mut lane = MemberLane {
-                dst,
-                packed: packed_src,
-                first: 0,
-                kernels: kernels.clone(),
-                scratch: &mut scratch[..width],
-            };
-            let mut states = vec![(); ranges];
-            super::chunk::outcome(lanes::run_native(
-                exec,
-                &work,
-                super::chunk::split(width, |lane, cut| work.cut(lane, cut), split_tables),
-                &mut states,
-                core::slice::from_mut(&mut lane),
-            ))
-            .map(|()| width)
-        };
-        if scatter {
-            let width = memo.current().widths[1];
-            // Why no token at width one: an overwrite, or a `beta` of zero or
-            // one, walks every column on the calling thread; another `beta`
-            // combines through kernels that may fork, so only Sequential's
-            // one slot keeps it off a token.
-            let walks = moves
-                .beta
-                .is_none_or(|beta| beta.is_zero() || beta.is_one());
-            return if width <= 1
-                && (walks
-                    || crate::host_pool::batch_policy(engine).strategy
-                        == tenferro_cpu::CpuBatchStrategy::Sequential)
-            {
-                crate::host_pool::serial_lane_region(engine, |exec| run(exec, width))?
+                Ok(())
+            },
+        )
+    };
+    let mut run = |exec: lanes::Exec<'_>, width: usize| {
+        if width <= 1 {
+            let sequential =
+                exec.batch_policy().strategy == tenferro_cpu::CpuBatchStrategy::Sequential;
+            let token = exec.into_token();
+            let token = if sequential {
+                token.limit(core::num::NonZeroUsize::MIN)
             } else {
-                crate::host_pool::lane_region(
-                    engine,
-                    crate::host_pool::HostPoolSite::Replay,
-                    |exec| run(exec, width),
-                )?
+                token
             };
+            return if scatter {
+                moves.scatter(token, kernels, &mut scratch[0], dst, packed_dst, 0, members)
+            } else {
+                moves.pack(token, kernels, &mut scratch[0], dst, packed_src, 0, members)
+            }
+            .map(|()| width);
         }
-        // A pack at width one walks its members on the calling thread, so it
-        // forks, and takes a token, only when the decision splits it.
-        movement_width::region(engine, |entry| {
-            let fork = match entry.view() {
-                Some((view, constants)) => {
-                    decide(memo, &view, constants)?;
-                    memo.current().widths[0] > 1
-                }
-                None => true,
-            };
-            entry.enter(fork, |exec, constants| {
-                if fork {
-                    decide(memo, &Place::Exec(&exec), constants)?;
-                }
-                run(exec, memo.current().widths[0])
-            })
-        })
+        if scratch.len() < width {
+            scratch.resize_with(width, MemberScratch::default);
+        }
+        let ranges = width;
+        let work = MemberPhase {
+            moves,
+            packed_dst,
+            lens,
+            members,
+            ranges,
+            scatter,
+            kernels: &*kernels,
+            lane: core::marker::PhantomData,
+        };
+        let mut lane = MemberLane {
+            dst,
+            packed: packed_src,
+            first: 0,
+            kernels: kernels.clone(),
+            scratch: &mut scratch[..width],
+        };
+        let mut states = vec![(); ranges];
+        super::chunk::outcome(lanes::run_native(
+            exec,
+            &work,
+            super::chunk::split(width, |lane, cut| work.cut(lane, cut), split_tables),
+            &mut states,
+            core::slice::from_mut(&mut lane),
+        ))
+        .map(|()| width)
+    };
+    if scatter {
+        let width = memo.current().widths[1];
+        // Why no token at width one: an overwrite, or a `beta` of zero or
+        // one, walks every column on the calling thread; another `beta`
+        // combines through kernels that may fork, so only Sequential's
+        // one slot keeps it off a token.
+        let walks = moves
+            .beta
+            .is_none_or(|beta| beta.is_zero() || beta.is_one());
+        return if width <= 1
+            && (walks
+                || crate::host_pool::batch_policy(engine).strategy
+                    == tenferro_cpu::CpuBatchStrategy::Sequential)
+        {
+            crate::host_pool::serial_lane_region(engine, |exec| run(exec, width))?
+        } else {
+            crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
+                run(exec, width)
+            })?
+        };
     }
-    #[cfg(not(feature = "tenferro"))]
-    {
-        let _ = (packed_dst, lens, summary, other_summary);
-        crate::host_pool::with_exec(engine, |exec| {
-            if scatter {
-                moves.scatter(exec, kernels, &mut scratch[0], dst, packed_dst, 0, members)
-            } else {
-                moves.pack(exec, kernels, &mut scratch[0], dst, packed_src, 0, members)
+    // A pack at width one walks its members on the calling thread, so it
+    // forks, and takes a token, only when the decision splits it.
+    movement_width::region(engine, |entry| {
+        let fork = match entry.view() {
+            Some((view, constants)) => {
+                decide(memo, &view, constants)?;
+                memo.current().widths[0] > 1
             }
-        })?;
-        Ok(1)
-    }
+            None => true,
+        };
+        entry.enter(fork, |exec, constants| {
+            if fork {
+                decide(memo, &Place::Exec(&exec), constants)?;
+            }
+            run(exec, memo.current().widths[0])
+        })
+    })
 }
 
 /// A member phase split over contiguous member ranges: range `j` of
 /// `ranges` holds members `floor(j N / ranges)..floor((j + 1) N / ranges)`.
-#[cfg(feature = "tenferro")]
 struct MemberPhase<'a, 'm, 'd, D, C, A> {
     moves: &'a MemberMoves<'m, D, C>,
     packed_dst: &'a [D],
@@ -1036,7 +1008,6 @@ struct MemberPhase<'a, 'm, 'd, D, C, A> {
 /// One worker of a member phase: its members' destination and packed
 /// source (the pack phase only) from member `first`, its kernels and its
 /// scratch (one per logical thread of its part; it uses the first).
-#[cfg(feature = "tenferro")]
 struct MemberLane<'d, D, A> {
     dst: &'d mut [D],
     packed: &'d mut [D],
@@ -1045,7 +1016,6 @@ struct MemberLane<'d, D, A> {
     scratch: &'d mut [MemberScratch],
 }
 
-#[cfg(feature = "tenferro")]
 impl<'d, D, C, A: Clone> MemberPhase<'_, '_, 'd, D, C, A> {
     /// The first member of range `job`: `floor(job N / ranges)`.
     ///
@@ -1091,7 +1061,6 @@ impl<'d, D, C, A: Clone> MemberPhase<'_, '_, 'd, D, C, A> {
     }
 }
 
-#[cfg(feature = "tenferro")]
 impl<'d, D, C, A> symtn_dense::lanes::Work for MemberPhase<'_, '_, 'd, D, C, A>
 where
     A: HostKernelAdapter<D> + Clone + Send + Sync,
