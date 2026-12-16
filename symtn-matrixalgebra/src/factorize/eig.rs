@@ -322,15 +322,33 @@ where
 {
     let bond =
         hermitian_diagonal_bond(&MfAuthority(authority), authority, spectrum, hermitian_tol)?;
+    let (v, eigenvalues) = diagonal_eigenbasis(&bond, compact_diagonal_eigh_sector)?;
+    Ok(EighFullDyn { v, eigenvalues })
+}
+
+/// A diagonal's eigenvectors and its per-sector eigenvalues.
+type DiagonalEigenbasis<R, V, S> = (BoundDynFactor<R, V>, Vec<SectorSpectrum<S>>);
+
+/// The full eigenbasis of an admitted compact diagonal `bond` on its compact
+/// plan: `sector` orders one sector's values and writes their permutation
+/// into its zeroed column-major `n x n` vectors.
+fn diagonal_eigenbasis<R, D, V, S>(
+    bond: &DiagonalBond<'_, R, D>,
+    sector: impl Fn(&[D], &mut [V]) -> Vec<S>,
+) -> Result<DiagonalEigenbasis<R, V, S>, OperationError>
+where
+    R: MultiplicityFreeRigidSymbols,
+    D: FactorScalar,
+    V: FactorScalar,
+{
     let authority = bond.space();
     let space = authority.space();
     let plan = compact_factor_plan(authority)?;
-    let by_sector = &bond.by_sector;
     let v_space = authority.rebind_validated(&plan.left_layout)?;
-    let mut v_data = vec![D::zero(); plan.left_layout.required_len()];
+    let mut v_data = vec![V::zero(); plan.left_layout.required_len()];
     let mut eigenvalues = Vec::with_capacity(plan.routes.len());
     for route in plan.routes.iter().copied() {
-        let entry = by_sector[&route.sector];
+        let entry = bond.by_sector[&route.sector];
         let n = entry.values.len();
         // An empty sector has no left region and writes nothing.
         let start = route
@@ -338,13 +356,66 @@ where
             .map_or(0, |index| plan.left_regions[index].range().start);
         eigenvalues.push(SectorSpectrum {
             sector: route.sector,
-            values: compact_diagonal_eigh_sector(&entry.values, &mut v_data[start..start + n * n]),
+            values: sector(&entry.values, &mut v_data[start..start + n * n]),
         });
     }
-    Ok(EighFullDyn {
-        v: BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?,
-        eigenvalues,
-    })
+    let v = BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?;
+    Ok((v, eigenvalues))
+}
+
+/// [`diagonal_eigenbasis`] for a checked provider, through the checked
+/// factor builder over the bond's region geometry.
+fn diagonal_eigenbasis_checked<R, D, V, S>(
+    bond: &DiagonalBond<'_, R, D>,
+    sector: impl Fn(&[D], &mut [V]) -> Vec<S>,
+) -> Result<DiagonalEigenbasis<R, V, S>, CheckedGenericFactorPlanError<R::Error>>
+where
+    R: CheckedGenericFusion,
+    D: FactorScalar,
+    V: FactorScalar,
+{
+    let authority = bond.space();
+    let space = authority.space();
+    let regions = &bond.regions;
+    let mut eigenvalues = Vec::with_capacity(regions.len());
+    let mut pairs = Vec::with_capacity(regions.len());
+    let mut dimensions = BTreeMap::new();
+    for region in regions.iter() {
+        let entry = bond.by_sector[&region.coupled()];
+        let n = region.rows();
+        let mut vectors = vec![V::zero(); n * n];
+        eigenvalues.push(SectorSpectrum {
+            sector: region.coupled(),
+            values: sector(&entry.values, &mut vectors),
+        });
+        pairs.push(FactorPair {
+            sector: region.coupled(),
+            kept: n,
+            left: vectors,
+            left_rows: n,
+            right: Vec::new(),
+            right_leading: 0,
+        });
+        dimensions.insert(region.coupled(), n);
+    }
+    let v = if factor_bond_is_input_bond(space, || {
+        SectorLeg::new(
+            dimensions.iter().map(|(&sector, &dim)| (sector, dim)),
+            false,
+        )
+    }) {
+        factor_on_input_space(authority, regions, pairs.into_iter().map(|pair| pair.left))?
+    } else {
+        build_bound_factor_generic_checked(
+            authority.provider_arc(),
+            space.homspace(),
+            regions,
+            &mut pairs,
+            &dimensions,
+            FactorSide::Left,
+        )?
+    };
+    Ok((v, eigenvalues))
 }
 
 /// Sorts one admitted real diagonal sector into [`ascending_eigh_order`]
@@ -381,48 +452,7 @@ where
         spectrum,
         hermitian_tol,
     )?;
-    let authority = bond.space();
-    let space = authority.space();
-    let regions = &bond.regions;
-    let by_sector = &bond.by_sector;
-    let mut eigenvalues = Vec::with_capacity(regions.len());
-    let mut pairs = Vec::with_capacity(regions.len());
-    let mut dimensions = BTreeMap::new();
-    for region in regions.iter() {
-        let entry = by_sector[&region.coupled()];
-        let n = region.rows();
-        let mut vectors = vec![D::zero(); n * n];
-        eigenvalues.push(SectorSpectrum {
-            sector: region.coupled(),
-            values: compact_diagonal_eigh_sector(&entry.values, &mut vectors),
-        });
-        pairs.push(FactorPair {
-            sector: region.coupled(),
-            kept: n,
-            left: vectors,
-            left_rows: n,
-            right: Vec::new(),
-            right_leading: 0,
-        });
-        dimensions.insert(region.coupled(), n);
-    }
-    let v = if factor_bond_is_input_bond(space, || {
-        SectorLeg::new(
-            dimensions.iter().map(|(&sector, &dim)| (sector, dim)),
-            false,
-        )
-    }) {
-        factor_on_input_space(authority, regions, pairs.into_iter().map(|pair| pair.left))?
-    } else {
-        build_bound_factor_generic_checked(
-            authority.provider_arc(),
-            space.homspace(),
-            regions,
-            &mut pairs,
-            &dimensions,
-            FactorSide::Left,
-        )?
-    };
+    let (v, eigenvalues) = diagonal_eigenbasis_checked(&bond, compact_diagonal_eigh_sector)?;
     Ok(EighFullDyn { v, eigenvalues })
 }
 
@@ -558,29 +588,8 @@ where
         FactorFamily::Eig,
     )?;
     validate_diagonal_eigenvalues(&bond)?;
-    let authority = bond.space();
-    let space = authority.space();
-    let plan = compact_factor_plan(authority)?;
-    let by_sector = &bond.by_sector;
-    let v_space = authority.rebind_validated(&plan.left_layout)?;
-    let mut v_data = vec![<D::Eig as num_traits::Zero>::zero(); plan.left_layout.required_len()];
-    let mut eigenvalues = Vec::with_capacity(plan.routes.len());
-    for route in plan.routes.iter().copied() {
-        let entry = by_sector[&route.sector];
-        let n = entry.values.len();
-        // An empty sector has no left region and writes nothing.
-        let start = route
-            .left_region
-            .map_or(0, |index| plan.left_regions[index].range().start);
-        eigenvalues.push(SectorSpectrum {
-            sector: route.sector,
-            values: compact_diagonal_eig_sector(&entry.values, &mut v_data[start..start + n * n]),
-        });
-    }
-    Ok(EigFullDyn {
-        v: BoundDynFactor::from_bound(v_space, v_data, space.nout(), 1)?,
-        eigenvalues,
-    })
+    let (v, eigenvalues) = diagonal_eigenbasis(&bond, compact_diagonal_eig_sector::<D>)?;
+    Ok(EigFullDyn { v, eigenvalues })
 }
 
 /// Sorts one admitted complex diagonal sector into
@@ -619,48 +628,7 @@ where
         FactorFamily::Eig,
     )?;
     validate_diagonal_eigenvalues(&bond)?;
-    let authority = bond.space();
-    let space = authority.space();
-    let regions = &bond.regions;
-    let by_sector = &bond.by_sector;
-    let mut eigenvalues = Vec::with_capacity(regions.len());
-    let mut pairs = Vec::with_capacity(regions.len());
-    let mut dimensions = BTreeMap::new();
-    for region in regions.iter() {
-        let entry = by_sector[&region.coupled()];
-        let n = region.rows();
-        let mut vectors = vec![D::Eig::zero(); n * n];
-        eigenvalues.push(SectorSpectrum {
-            sector: region.coupled(),
-            values: compact_diagonal_eig_sector(&entry.values, &mut vectors),
-        });
-        pairs.push(FactorPair {
-            sector: region.coupled(),
-            kept: n,
-            left: vectors,
-            left_rows: n,
-            right: Vec::new(),
-            right_leading: 0,
-        });
-        dimensions.insert(region.coupled(), n);
-    }
-    let v = if factor_bond_is_input_bond(space, || {
-        SectorLeg::new(
-            dimensions.iter().map(|(&sector, &dim)| (sector, dim)),
-            false,
-        )
-    }) {
-        factor_on_input_space(authority, regions, pairs.into_iter().map(|pair| pair.left))?
-    } else {
-        build_bound_factor_generic_checked(
-            authority.provider_arc(),
-            space.homspace(),
-            regions,
-            &mut pairs,
-            &dimensions,
-            FactorSide::Left,
-        )?
-    };
+    let (v, eigenvalues) = diagonal_eigenbasis_checked(&bond, compact_diagonal_eig_sector::<D>)?;
     Ok(EigFullDyn { v, eigenvalues })
 }
 
