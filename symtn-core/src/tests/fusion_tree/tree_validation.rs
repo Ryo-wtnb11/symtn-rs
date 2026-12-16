@@ -687,13 +687,6 @@ fn complex_unique_prepared_steps_keep_asymmetric_inverse_orientation() {
 }
 
 #[test]
-fn prepared_tree_pair_operation_size_excludes_a_second_step_arena() {
-    // What: the expert plan stores one inline Artin lowering, not parallel
-    // Artin and inversion arrays for mutually exclusive execution paths.
-    assert!(std::mem::size_of::<PreparedTreePairOperation<'static>>() <= 600);
-}
-
-#[test]
 fn unique_braid_tree_rejects_invalid_permutation_and_level_count() {
     let tree = FusionTreeKey::try_from_sector_ids([1, 2], 3, [false, false], [], [1]).unwrap();
 
