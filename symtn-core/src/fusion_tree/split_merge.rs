@@ -11,6 +11,7 @@ use super::*;
 ///
 /// `tree` follows [`FusionTreeKey::validate_for_rule`]'s provider-domain
 /// precondition.
+#[cfg(any(test, feature = "testing"))]
 pub fn split_fusion_tree<R>(
     rule: &R,
     tree: &FusionTreeKey,
@@ -24,7 +25,7 @@ where
     Ok(rows.into_keys(front, back))
 }
 
-/// [`split_fusion_tree`] of a borrowed tree, with both halves appended to
+/// `split_fusion_tree` of a borrowed tree, with both halves appended to
 /// `rows`; returns their rows. Nothing is allocated once `rows` has held a
 /// split this wide.
 #[doc(hidden)]
@@ -58,6 +59,7 @@ where
 /// the input already admitted), so they are published without re-admission,
 /// as TensorKit's `split` builds them with its unchecked inner constructor
 /// (`basic_manipulations.jl:30-52`).
+#[cfg(any(test, feature = "testing"))]
 pub fn split_fusion_tree_generic_checked<C>(
     rule: &C,
     tree: &FusionTreeKey,
@@ -72,7 +74,7 @@ where
     Ok(rows.into_keys(front, back))
 }
 
-/// [`split_fusion_tree_generic_checked`] into `rows`, as
+/// `split_fusion_tree_generic_checked` into `rows`, as
 /// [`split_fusion_tree_into`].
 #[doc(hidden)]
 pub fn split_fusion_tree_generic_checked_into<C>(
@@ -253,7 +255,7 @@ where
 
 /// Replace the first, non-dual leaf of `tail` by `front`.
 ///
-/// This is the checked inverse of [`split_fusion_tree`] at the corresponding
+/// This is the checked inverse of `split_fusion_tree` at the corresponding
 /// front rank. It is intentionally private: tensor product is the only caller
 /// that needs this narrower structural operation.
 fn join_fusion_tree_front_checked<R>(

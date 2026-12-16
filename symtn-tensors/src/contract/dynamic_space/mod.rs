@@ -239,7 +239,8 @@ impl PreparedCheckedGenericDynamicSpace {
 impl DynamicFusionMapSpace {
     /// Root layout of a multiplicity-free hom space: the TensorKit coupled-sector
     /// matrix layout derived from the hom space's stored leg degeneracies,
-    /// identical to [`FusionTreeHomSpace::coupled_subblock_structure`].
+    /// identical to
+    /// [`FusionTreeHomSpace::coupled_subblock_structure_from_leg_degeneracies`].
     pub fn from_final_homspace<R>(
         rule: &R,
         homspace: FusionTreeHomSpace,

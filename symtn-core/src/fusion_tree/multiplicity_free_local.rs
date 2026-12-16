@@ -257,6 +257,7 @@ impl UnhashedFusionTree {
     }
 
     /// Append this tree to `builder`; returns its row.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn push_into(&self, builder: &mut TreeArenaBuilder) -> usize {
         builder.push_parts(
             self.uncoupled().iter().copied(),
@@ -268,6 +269,7 @@ impl UnhashedFusionTree {
     }
 
     /// The arena widths of this tree: sectors, vertices, duality flags.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn widths(&self) -> (usize, usize, usize) {
         (self.sectors.len(), self.vertices.len(), self.is_dual.len())
     }

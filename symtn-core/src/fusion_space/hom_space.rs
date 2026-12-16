@@ -847,6 +847,7 @@ impl FusionTreeHomSpace {
         self.prepare_fusion_tree_layout(rule).commit_layout()
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn coupled_subblock_structure<R, Shapes>(
         &self,
         rule: &R,
@@ -885,9 +886,9 @@ impl FusionTreeHomSpace {
     /// Builds the canonical coupled-sector layout directly from this hom
     /// space's authoritative per-leg degeneracies.
     ///
-    /// Unlike [`Self::coupled_subblock_structure`], callers do not first
-    /// materialize one owned shape per tree pair. The miss builder derives each
-    /// codomain row and domain column once before forming final subblocks.
+    /// Callers do not first materialize one owned shape per tree pair. The
+    /// miss builder derives each codomain row and domain column once before
+    /// forming final subblocks.
     pub fn coupled_subblock_structure_from_leg_degeneracies<R>(
         &self,
         rule: &R,
@@ -1382,9 +1383,8 @@ impl FusionTreeHomSpace {
     /// truncated one. Full-space enumeration errs as soon as either side's
     /// coupled fold reports escaped candidates, tainted sectors, or a poisoned
     /// (beyond one-hop) fold, even when the offending sectors could not survive
-    /// the codomain∩domain merge — conservative on purpose; use
-    /// [`Self::fusion_tree_keys_generic_for_coupled_checked`] for a single provably
-    /// clean sector. Unbounded Generic rules never err.
+    /// the codomain∩domain merge — conservative on purpose. Unbounded Generic
+    /// rules never err.
     pub fn fusion_tree_keys_generic<R>(&self, rule: &R) -> Result<Vec<FusionTreePairKey>, CoreError>
     where
         R: FusionRule,
@@ -1486,6 +1486,7 @@ impl FusionTreeHomSpace {
     /// tainted on either side (its trees would need out-of-table intermediates)
     /// or the fold is poisoned; `Ok(vec![])` when the sector is simply not a
     /// shared coupled candidate.
+    #[cfg(any(test, feature = "testing"))]
     pub fn fusion_tree_keys_generic_for_coupled_checked<R>(
         &self,
         rule: &R,
@@ -1513,6 +1514,7 @@ impl FusionTreeHomSpace {
         .map_err(Into::into)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn sector_structure<R>(&self, rule: &R) -> Result<SectorStructure, CoreError>
     where
         R: MultiplicityFreeFusionRule,
@@ -1604,6 +1606,7 @@ impl FusionTreeHomSpace {
     /// degeneracies (the legs are authoritative): for every tree key,
     /// `shape[axis]` must equal the degeneracy the axis' leg stores for the
     /// tree's uncoupled sector on that axis.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn validate_degeneracy_shapes<S>(
         &self,
         keys: &[FusionTreePairKey],
@@ -1654,6 +1657,7 @@ impl FusionTreeHomSpace {
     /// offsets, and overlap are storage properties and are intentionally not
     /// part of this categorical subset proof.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn validate_subblock_structure_subset<R>(
         &self,
         rule: &R,
@@ -1679,6 +1683,7 @@ impl FusionTreeHomSpace {
             .validate_for_rule_checked(rule)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn fusion_tree_groups<R>(&self, rule: &R) -> Result<Vec<FusionTreeBlockGroup>, CoreError>
     where
         R: MultiplicityFreeFusionRule,

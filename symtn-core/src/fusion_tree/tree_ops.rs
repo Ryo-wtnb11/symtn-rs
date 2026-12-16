@@ -169,6 +169,7 @@ where
 
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
+#[cfg(any(test, feature = "testing"))]
 pub fn multiplicity_free_repartition_tree_pair<R>(
     rule: &R,
     tree_pair: &FusionTreePairKey,
@@ -213,6 +214,7 @@ where
 
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
+#[cfg(any(test, feature = "testing"))]
 pub fn multiplicity_free_braid_tree_pair<R>(
     rule: &R,
     tree_pair: &FusionTreePairKey,

@@ -241,7 +241,7 @@ where
 
 /// Generic-fusion `braid` on a full tree pair: bend everything into the codomain,
 /// braid there, bend back — the TensorKit `braid`/`fsbraid` decomposition.
-/// Structural twin of [`multiplicity_free_braid_tree_pair`]: the only
+/// Structural twin of `multiplicity_free_braid_tree_pair`: the only
 /// difference is the primitive family (`generic_repartition_tree_pair` /
 /// `generic_braid_tree`) and the `one` seed;
 /// no new recoupling formula is introduced.
@@ -496,6 +496,7 @@ where
     clippy::type_complexity,
     reason = "the public checked API exposes destination tree-pair coefficient rows directly"
 )]
+#[cfg(any(test, feature = "testing"))]
 pub fn generic_permute_tree_pair_checked<C>(
     rule: &C,
     tree_pair: &FusionTreePairKey,

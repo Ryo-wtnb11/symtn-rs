@@ -5,6 +5,8 @@
 //!
 //! Not part of the public API: none of these has a production caller, so they
 //! are crate-private and only forwarded here under the `testing` feature.
+//! Oracles that keep their public path (free functions at the crate root and
+//! methods) are gated in place under `any(test, feature = "testing")`.
 
 use super::*;
 

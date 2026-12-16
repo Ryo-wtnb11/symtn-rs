@@ -331,7 +331,7 @@ where
     multiplicity_free_transpose_tree_pair_block_ordered_validated(group, prepared)
 }
 
-/// Batched [`multiplicity_free_braid_tree_pair`] over every source tree-pair of
+/// Batched `multiplicity_free_braid_tree_pair` over every source tree-pair of
 /// a block (all sharing the same uncoupled sectors / duality). Returns, per
 /// source (in `src_keys` order), its `(destination tree-pair, coefficient)`
 /// rows — identical content to calling the per-source function on each, but the

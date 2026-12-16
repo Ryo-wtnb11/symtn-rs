@@ -252,6 +252,7 @@ fn visit_coupled_leg_blocks(
 /// at that (row block, column block) position. Full coverage of the
 /// `rows × columns` grid is required so the sector matrix has no
 /// uninitialized holes.
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn coupled_sector_matrix_block_specs<K, S>(
     nout: usize,
     rank: usize,
@@ -266,6 +267,7 @@ where
     coupled_sector_matrix_block_specs_after_dimension_validation(nout, rank, keys, shapes)
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn validate_coupled_sector_matrix_dimensions<'shape, S>(
     nout: usize,
     rank: usize,
@@ -292,6 +294,7 @@ where
     Ok(())
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn coupled_sector_matrix_block_specs_after_dimension_validation<K, S>(
     nout: usize,
     rank: usize,
@@ -397,6 +400,7 @@ where
 /// previously seen blocks; a repeated tree must keep its first extent.
 /// Places `tree`'s row or column block through core's placement rule; a
 /// repeated tree must keep its first dimension.
+#[cfg(any(test, feature = "testing"))]
 fn register_first_seen_block<'k>(
     side: &mut CoupledMatrixSide<&'k FusionTreeKey, usize>,
     offsets: &mut DimVec,

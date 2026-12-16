@@ -327,6 +327,7 @@ impl SectorStructure {
         &self.fusion_tree_groups
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn into_fusion_tree_groups(self) -> Vec<FusionTreeBlockGroup> {
         self.fusion_tree_groups
     }

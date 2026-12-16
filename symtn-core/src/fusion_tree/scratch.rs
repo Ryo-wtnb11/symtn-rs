@@ -45,6 +45,7 @@ impl TreeScratch {
     }
 
     /// Rows `first` and `second` as keys of one arena.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn into_keys(self, first: usize, second: usize) -> (FusionTreeKey, FusionTreeKey) {
         let arena = self.rows.freeze();
         (arena.key(first), arena.key(second))
@@ -104,6 +105,7 @@ impl UniqueTreePairScratch {
     }
 
     /// The pair as a key: both trees in one exactly sized arena.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn materialize(&self) -> FusionTreePairKey {
         let (codomain, domain) = (self.codomain.widths(), self.domain.widths());
         let mut builder = TreeArenaBuilder::exact(

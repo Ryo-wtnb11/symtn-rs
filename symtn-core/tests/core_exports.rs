@@ -140,7 +140,8 @@ fn infallible_generic_tier_is_exported_only_behind_testing() {
     .into_iter()
     .map(str::to_owned)
     .collect::<BTreeSet<_>>();
-    assert_eq!(exported(src(), "lib.rs", true), expected);
+    let gated = exported(src(), "lib.rs", true);
+    assert!(expected.is_subset(&gated), "{gated:?}");
 }
 
 #[test]

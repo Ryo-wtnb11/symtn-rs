@@ -12,8 +12,6 @@ use tenferro_cpu::threadteam::HostClass;
 
 mod calibrate;
 #[cfg(test)]
-mod cost_decisions;
-#[cfg(test)]
 mod tests;
 
 #[cfg(test)]
@@ -408,15 +406,7 @@ pub(super) fn widens(
     bound: usize,
 ) -> bool {
     let (budget, team) = (place.budget(), place.carries_team());
-    let widens = replays_plans && bound > 0 && budget > 1 && (!team || keys.widens());
-    #[cfg(test)]
-    crate::probe::decision(|| {
-        format!(
-            "pricing_widens budget={budget} team={team} replays_plans={replays_plans} \
-             bound={bound} widens={widens}"
-        )
-    });
-    widens
+    replays_plans && bound > 0 && budget > 1 && (!team || keys.widens())
 }
 
 pub(super) fn decision_key<D>(
@@ -870,45 +860,7 @@ pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) 
     )
 }
 
-#[cfg(not(test))]
 pub(super) use decide as width;
-
-/// [`decide`], its decision logged (`probe::decisions`).
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn width<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
-    pricing: &Place<'_>,
-    constants: Option<&Constants>,
-    jobs: usize,
-    working_set: u128,
-    traffic: u128,
-    elements: impl FnOnce() -> [f64; CLASSES],
-    admits: impl Fn(usize, usize) -> bool,
-    prepare: impl Fn(&Costs) -> F,
-) -> usize {
-    let width = decide::<D, F>(
-        pricing,
-        constants,
-        jobs,
-        working_set,
-        traffic,
-        elements,
-        admits,
-        prepare,
-    );
-    crate::probe::decision(|| {
-        format!(
-            "movement budget={} team={} strategy={:?} bytes={} calibrated={:?} jobs={jobs} \
-             working_set={working_set} traffic={traffic} width={width}",
-            pricing.budget(),
-            pricing.carries_team(),
-            pricing.strategy(),
-            std::mem::size_of::<D>(),
-            constants.map(|constants| constants.calibrated),
-        )
-    });
-    width
-}
 
 #[allow(clippy::too_many_arguments)]
 fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(

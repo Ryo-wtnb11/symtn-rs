@@ -533,8 +533,6 @@ impl RoleKind {
             && !crate::kernel_adapter::StridedCopy::new(fused.dims().iter().product())
                 .serial()
                 .is_zero();
-        #[cfg(test)]
-        crate::probe::decision(|| format!("is_planned dims={:?} planned={planned}", fused.dims()));
         planned
     }
 }

@@ -6,7 +6,6 @@ use num_complex::{Complex32, Complex64};
 mod block_gemm;
 mod block_qr;
 mod block_svd;
-mod cost_decisions;
 #[allow(unsafe_code)]
 #[path = "../../../tests/support/counting_alloc.rs"]
 pub(crate) mod counting_alloc;

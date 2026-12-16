@@ -1030,6 +1030,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
     ///
     /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
     /// provider-domain precondition.
+    #[cfg(any(test, feature = "testing"))]
     pub fn execute_unique_rigid<R>(
         &self,
         rule: &R,
@@ -1043,7 +1044,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
         self.execute_unique_rigid_validated(validated, &mut UniqueTreePairScratch::default())
     }
 
-    /// [`Self::execute_unique_rigid`] with the destination pair left in
+    /// `execute_unique_rigid` with the destination pair left in
     /// `scratch` ([`UniqueTreePairScratch::pair_view`]) instead of returned as
     /// a key: every intermediate tree is edited in `scratch`, so a caller that
     /// reuses it for every tree allocates nothing per tree.
@@ -1167,6 +1168,7 @@ impl<'operation> PreparedTreePairOperation<'operation> {
 
     /// The key form: the identity keeps the source key, and every other plan
     /// materializes the scratch result.
+    #[cfg(any(test, feature = "testing"))]
     fn execute_unique_rigid_validated<R>(
         &self,
         validated: ValidatedFusionTreePair<'_, R>,
