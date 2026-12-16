@@ -26,9 +26,7 @@ use crate::numerics;
 type MF = MultiplicityFreeAdmissionMode;
 type CG = CheckedGenericAdmissionMode;
 
-fn s(id: usize) -> SectorId {
-    SectorId::new(id)
-}
+use crate::sector_ids::s;
 
 fn invalid<T>(id: usize) -> Result<T, FusionAlgebraError> {
     Err(FusionAlgebraError::InvalidSector { sector: s(id) })
