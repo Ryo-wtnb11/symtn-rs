@@ -14,7 +14,7 @@ fn solve_roles_equal_explicit_permutation_and_reconstruct_rhs() {
     // Isolated: the completed-transformer counters are process-global.
     if run_isolated_or_return(
         "SYMTN_SOLVE_LEG_ROLES_ISOLATED",
-        "solve_roles_equal_explicit_permutation_and_reconstruct_rhs",
+        "solve_leg_roles::solve_roles_equal_explicit_permutation_and_reconstruct_rhs",
     ) {
         return;
     }
@@ -183,26 +183,4 @@ fn nonabelian_and_fermionic_dual_roles_match_composition() {
     check!(engine, v, w);
 }
 
-/// Re-executes exactly one global-cache probe with fresh-process cache state.
-fn run_isolated_or_return(isolated_env: &str, test_path: &str) -> bool {
-    if std::env::var_os(isolated_env).is_some() {
-        return false;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("solve_leg_roles::{test_path}"),
-            "--include-ignored",
-        ])
-        .env(isolated_env, "1")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-        "isolated test did not execute exactly once: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        output.status
-    );
-    true
-}
+use crate::isolation::run_isolated_or_return;

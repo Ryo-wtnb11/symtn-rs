@@ -14,6 +14,9 @@ mod errors;
 #[cfg(feature = "cgc-gen")]
 #[path = "support/injected_generic.rs"]
 mod injected_generic;
+#[cfg(feature = "cgc-gen")]
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
 #[path = "../../tests/support/network.rs"]
 mod network_support;
 #[path = "../../tests/support/numerics.rs"]

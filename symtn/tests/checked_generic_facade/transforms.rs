@@ -467,7 +467,7 @@ fn checked_unit_insert_correspondence_failure_does_not_publish_destination() {
     let _serial = crate::counting_alloc::serial();
     if run_isolated_or_return(
         "SYMTN_CHECKED_UNIT_INSERT_CORRESPONDENCE_FAILURE_ISOLATED",
-        "transforms::checked_unit_insert_correspondence_failure_does_not_publish_destination",
+        "checked_generic_facade::transforms::checked_unit_insert_correspondence_failure_does_not_publish_destination",
     ) {
         return;
     }
@@ -511,7 +511,7 @@ fn checked_unit_remove_correspondence_failure_does_not_publish_destination() {
     let _serial = crate::counting_alloc::serial();
     if run_isolated_or_return(
         "SYMTN_CHECKED_UNIT_REMOVE_CORRESPONDENCE_FAILURE_ISOLATED",
-        "transforms::checked_unit_remove_correspondence_failure_does_not_publish_destination",
+        "checked_generic_facade::transforms::checked_unit_remove_correspondence_failure_does_not_publish_destination",
     ) {
         return;
     }
@@ -1052,7 +1052,7 @@ fn checked_generic_cat_admits_once_and_queries_only_left_before_commit() {
     // extra admission queries would land after the spy's commit point.
     if run_isolated_or_return(
         "SYMTN_CHECKED_CAT_ADMITS_ONCE_ISOLATED",
-        "transforms::checked_generic_cat_admits_once_and_queries_only_left_before_commit",
+        "checked_generic_facade::transforms::checked_generic_cat_admits_once_and_queries_only_left_before_commit",
     ) {
         return;
     }
@@ -1625,7 +1625,7 @@ fn sun_checked_generic_transforms_reuse_the_runtime_completed_store() {
     use symtn::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
     if crate::checked_generic_facade::run_isolated_or_return(
         "SYMTN_CHECKED_FACADE_COMPLETED_STORE",
-        "transforms::sun_checked_generic_transforms_reuse_the_runtime_completed_store",
+        "checked_generic_facade::transforms::sun_checked_generic_transforms_reuse_the_runtime_completed_store",
     ) {
         return;
     }

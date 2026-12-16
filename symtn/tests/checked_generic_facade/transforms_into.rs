@@ -120,7 +120,7 @@ fn checked_transform_into_publishes_nothing_before_the_write() {
     let _serial = crate::counting_alloc::serial();
     if crate::checked_generic_facade::run_isolated_or_return(
         "SYMTN_CHECKED_FACADE_INTO_PUBLICATION",
-        "transforms_into::checked_transform_into_publishes_nothing_before_the_write",
+        "checked_generic_facade::transforms_into::checked_transform_into_publishes_nothing_before_the_write",
     ) {
         return;
     }

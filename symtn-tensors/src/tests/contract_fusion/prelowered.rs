@@ -284,19 +284,10 @@ fn nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles(
     // product keep the encoded layout/data semantics with and without replay
     // caching, including source transforms and a nonidentity output transform.
     const ISOLATED_ENV: &str = "SYMTN_LOWERED_DYNAMIC_ORACLE_CHILD";
-    if std::env::var_os(ISOLATED_ENV).is_none() {
-        // What: cache resets used to make the two oracles independent cannot
-        // change process-global cache generations observed by sibling tests.
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "tests::contract_fusion::prelowered::nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles",
-                "--nocapture",
-            ])
-            .env(ISOLATED_ENV, "1")
-            .status()
-            .unwrap();
-        assert!(status.success());
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED_ENV,
+        "tests::contract_fusion::prelowered::nested_product_lowered_dynamic_execution_matches_independent_encoded_oracles",
+    ) {
         return;
     }
     use symtn_core::{

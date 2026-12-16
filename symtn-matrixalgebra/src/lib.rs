@@ -104,6 +104,9 @@ use matrix_functions::{
 use seam::*;
 
 #[cfg(test)]
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
+#[cfg(test)]
 mod tests;
 
 /// The workspace tolerance rule for arithmetic test comparisons

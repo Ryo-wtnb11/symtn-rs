@@ -129,7 +129,7 @@ fn fibonacci_forward_braid_matches_closed_form_and_tensorkit_fixture() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_FIBONACCI_FORWARD_BRAID_MATCHES_CLOSED_F",
-        "space::fibonacci_forward_braid_matches_closed_form_and_tensorkit_fixture",
+        "typed_facade::space::fibonacci_forward_braid_matches_closed_form_and_tensorkit_fixture",
     ) {
         return;
     }
@@ -400,7 +400,7 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_FIBONACCI_COMPOSE_IS_COMPLEX_COUPLED_SEC",
-        "space::fibonacci_compose_is_complex_coupled_sector_matrix_multiplication",
+        "typed_facade::space::fibonacci_compose_is_complex_coupled_sector_matrix_multiplication",
     ) {
         return;
     }
@@ -533,7 +533,7 @@ fn fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_FIBONACCI_ORDINARY_PERMUTE_REJECTION_DOE",
-        "space::fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry",
+        "typed_facade::space::fibonacci_ordinary_permute_rejection_does_not_publish_a_cache_entry",
     ) {
         return;
     }
@@ -883,7 +883,7 @@ fn graded_space_carries_a_simple_fusion_provider_too() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_GRADED_SPACE_CARRIES_A_SIMPLE_FUSION_PRO",
-        "space::graded_space_carries_a_simple_fusion_provider_too",
+        "typed_facade::space::graded_space_carries_a_simple_fusion_provider_too",
     ) {
         return;
     }

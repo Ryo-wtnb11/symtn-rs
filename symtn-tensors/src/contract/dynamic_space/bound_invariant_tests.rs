@@ -539,22 +539,10 @@ fn staged_checked_root_publishes_its_own_providers_tiling() {
 #[allow(clippy::arc_with_non_send_sync)] // The bound API requires Arc; the isolated spy uses Cell counters.
 fn checked_generic_bound_space_commits_the_staged_layout_without_reenumeration() {
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_BOUND_SPACE_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "contract::dynamic_space::bound_invariant_tests::checked_generic_bound_space_commits_the_staged_layout_without_reenumeration",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-            "isolated test did not execute exactly once: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-            output.status
-        );
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::dynamic_space::bound_invariant_tests::checked_generic_bound_space_commits_the_staged_layout_without_reenumeration",
+    ) {
         return;
     }
 

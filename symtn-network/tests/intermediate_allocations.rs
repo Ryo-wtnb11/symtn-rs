@@ -15,6 +15,8 @@ use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{Complex32, Complex64, Runtime, TensorScalar};
 use symtn::typed::{GradedSpace, SectorSpectrum, TensorMap as TypedTensorMap};
 
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
 #[path = "../../tests/support/network.rs"]
 mod network_support;
 use network_support::{net, op};
@@ -698,26 +700,13 @@ fn temporary_contracted_order_worker(engine: &mut dyn Engine) {
 fn first_execution_lays_out_temporaries_in_the_consumer_contracted_order() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    if std::env::var_os("SYMTN_TEMPORARY_ORDER_ALLOC_WORKER").is_some() {
-        temporary_contracted_order_worker(engine);
+    if isolation::run_isolated_or_return(
+        "SYMTN_TEMPORARY_ORDER_ALLOC_WORKER",
+        "first_execution_lays_out_temporaries_in_the_consumer_contracted_order",
+    ) {
         return;
     }
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "first_execution_lays_out_temporaries_in_the_consumer_contracted_order",
-            "--nocapture",
-        ])
-        .env("SYMTN_TEMPORARY_ORDER_ALLOC_WORKER", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success()
-            && String::from_utf8_lossy(&output.stdout)
-                .contains("test result: ok. 1 passed; 0 failed;"),
-        "temporary-order allocator worker failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    temporary_contracted_order_worker(engine);
 }
 
 fn add_live(bytes: u64) {
@@ -1298,26 +1287,13 @@ fn lazy_conj_worker(engine: &mut dyn Engine) {
 fn warm_lazy_conj_replay_does_not_materialize_the_input() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _test_guard = lock_unpoisoned(&TEST_LOCK);
-    if std::env::var_os("SYMTN_LAZY_CONJ_ALLOC_WORKER").is_some() {
-        lazy_conj_worker(engine);
+    if isolation::run_isolated_or_return(
+        "SYMTN_LAZY_CONJ_ALLOC_WORKER",
+        "warm_lazy_conj_replay_does_not_materialize_the_input",
+    ) {
         return;
     }
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "warm_lazy_conj_replay_does_not_materialize_the_input",
-            "--nocapture",
-        ])
-        .env("SYMTN_LAZY_CONJ_ALLOC_WORKER", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success()
-            && String::from_utf8_lossy(&output.stdout)
-                .contains("test result: ok. 1 passed; 0 failed;"),
-        "lazy-conj allocator worker failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    lazy_conj_worker(engine);
 }
 
 #[test]

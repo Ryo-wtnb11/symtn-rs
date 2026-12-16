@@ -57,30 +57,7 @@ fn cache_exclusive() -> std::sync::RwLockWriteGuard<'static, ()> {
     CACHE_TEST_LOCK.write().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Re-executes exactly one global-cache probe with explicit fresh-process
-/// state for assertions on absolute counters (`entries() == 0` after a clear).
-fn run_isolated_or_return(isolated_env: &str, test_path: &str) -> bool {
-    if std::env::var_os(isolated_env).is_some() {
-        return false;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("checked_generic_facade::{test_path}"),
-            "--include-ignored",
-        ])
-        .env(isolated_env, "1")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-        "isolated test did not execute exactly once: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        output.status
-    );
-    true
-}
+use crate::isolation::run_isolated_or_return;
 
 /// `terms` of the tolerance rule for a product of endomorphisms: an
 /// endomorphism payload holds `sum_c n_c^2` entries, so its square root

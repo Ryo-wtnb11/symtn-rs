@@ -60,33 +60,7 @@ fn cache_lock() -> MutexGuard<'static, ()> {
     CACHE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Re-executes exactly one cache probe with explicit fresh-process state.
-///
-/// Call at the top of the `#[test]` fn with a name-unique env var and the
-/// test's libtest path; when it returns `true`, the child already ran the
-/// real body and the caller must return immediately.
-fn run_isolated_or_return(isolated_env: &str, test_path: &str) -> bool {
-    if std::env::var_os(isolated_env).is_some() {
-        return false;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("typed_facade::{test_path}"),
-            "--include-ignored",
-        ])
-        .env(isolated_env, "1")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-        "isolated test did not execute exactly once: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        output.status
-    );
-    true
-}
+use crate::isolation::run_isolated_or_return;
 
 // ---------------------------------------------------------------------------
 // External Unique-fusion provider: Z3 charges, addition mod 3.
@@ -844,7 +818,7 @@ fn a_failing_typed_operation_publishes_no_cache_state() {
     // process.
     if run_isolated_or_return(
         "SYMTN_TYPED_FACADE_FAILING_OPERATION_PUBLISHES_NO_CACHE_STATE_ISOLATED",
-        "a_failing_typed_operation_publishes_no_cache_state",
+        "typed_facade::a_failing_typed_operation_publishes_no_cache_state",
     ) {
         return;
     }

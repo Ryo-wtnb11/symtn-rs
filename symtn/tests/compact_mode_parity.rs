@@ -1277,20 +1277,7 @@ fn checked_reordered_contract_arm_failure_is_typed_and_nonpublishing() {
     const ISOLATED: &str = "SYMTN_COMPACT_CONTRACT_PUBLICATION_ISOLATED";
     const NAME: &str =
         "compact_mode_parity::checked_reordered_contract_arm_failure_is_typed_and_nonpublishing";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
 
@@ -2172,20 +2159,7 @@ fn checked_compact_full_trace_failure_is_typed_and_nonpublishing() {
     const ISOLATED: &str = "SYMTN_COMPACT_TRACE_PUBLICATION_ISOLATED";
     const NAME: &str =
         "compact_mode_parity::checked_compact_full_trace_failure_is_typed_and_nonpublishing";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
 
@@ -2795,20 +2769,7 @@ fn checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing() 
     // succeeding call after it does.
     const ISOLATED: &str = "SYMTN_COMPACT_TRANSFORM_INTO_PUBLICATION_ISOLATED";
     const NAME: &str = "compact_mode_parity::checked_compact_and_lazy_transform_into_failure_is_typed_and_nonpublishing";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
 
@@ -3004,20 +2965,7 @@ fn checked_contract_into_failure_is_typed_and_nonpublishing() {
     const ISOLATED: &str = "SYMTN_CONTRACT_INTO_PUBLICATION_ISOLATED";
     const NAME: &str =
         "compact_mode_parity::checked_contract_into_failure_is_typed_and_nonpublishing";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
 
@@ -3326,20 +3274,7 @@ fn checked_trace_pairs_into_failure_is_typed_and_nonpublishing() {
     const ISOLATED: &str = "SYMTN_TRACE_INTO_PUBLICATION_ISOLATED";
     const NAME: &str =
         "compact_mode_parity::checked_trace_pairs_into_failure_is_typed_and_nonpublishing";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
 
