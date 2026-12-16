@@ -63,23 +63,3 @@ impl TensorAxis {
         self.axis
     }
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LabelOccurrence {
-    label: TemporaryLabel,
-    axis: TensorAxis,
-}
-
-impl LabelOccurrence {
-    pub fn new(label: TemporaryLabel, axis: TensorAxis) -> Self {
-        Self { label, axis }
-    }
-
-    pub fn label(&self) -> &TemporaryLabel {
-        &self.label
-    }
-
-    pub fn axis(&self) -> TensorAxis {
-        self.axis
-    }
-}

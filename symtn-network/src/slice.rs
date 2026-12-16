@@ -507,12 +507,6 @@ impl SlicePlan {
         &self.sliced
     }
 
-    /// The [`SliceKind`] of each sliced label, parallel to
-    /// [`sliced_indices`](Self::sliced_indices).
-    pub fn sliced_kinds(&self) -> &[SliceKind] {
-        &self.kinds
-    }
-
     /// `(label, kind)` pairs for every sliced index.
     pub fn sliced_with_kinds(&self) -> impl Iterator<Item = (&TemporaryLabel, SliceKind)> {
         self.sliced.iter().zip(self.kinds.iter().copied())
@@ -533,13 +527,6 @@ impl SlicePlan {
     /// Estimated FLOPs for a single slice's contraction (size proxy).
     pub fn per_slice_flops(&self) -> f64 {
         self.per_slice_flops
-    }
-
-    /// Total time-complexity estimate across all slices = `nslices *
-    /// per_slice_flops` (cotengra's `tc = 2^|Es| * tc(T)`). Lower is better; use
-    /// it to rank candidate (path, slice) schemes.
-    pub fn total_flops(&self) -> f64 {
-        self.nslices as f64 * self.per_slice_flops
     }
 
     /// Largest intermediate (in elements) per slice, after slicing.

@@ -43,26 +43,29 @@ fn chain_abc(
 /// per slice over 8 slices. Slicing the output `a` too halves the work per
 /// slice (`2*1*1 + 1*1*2 = 4`) and doubles the slices (16).
 #[test]
-fn total_flops_and_kinds_follow_the_sliced_labels() {
+fn flops_and_kinds_follow_sliced_labels() {
     let (ir, plan, cost) = chain_abc(2, 2, 8, 2);
     let (a, c) = (TemporaryLabel::new("a"), TemporaryLabel::new("c"));
+    let kinds = |plan: &SlicePlan| {
+        plan.sliced_with_kinds()
+            .map(|(_, kind)| kind)
+            .collect::<Vec<_>>()
+    };
 
     let internal = slice_plan_for(&ir, &plan, &cost, std::slice::from_ref(&c));
-    assert_eq!(internal.sliced_kinds(), &[SliceKind::Internal]);
+    assert_eq!(kinds(&internal), [SliceKind::Internal]);
     assert_eq!(internal.per_slice_flops(), 8.0);
-    assert_eq!(internal.total_flops(), 64.0);
+    assert_eq!(internal.nslices(), 8);
 
     let both = slice_plan_for(&ir, &plan, &cost, &[c, a]);
-    assert_eq!(
-        both.sliced_kinds(),
-        &[SliceKind::Output, SliceKind::Internal]
-    );
+    assert_eq!(kinds(&both), [SliceKind::Output, SliceKind::Internal]);
     assert_eq!(both.per_slice_flops(), 4.0);
-    assert_eq!(both.total_flops(), 64.0);
+    assert_eq!(both.nslices(), 16);
 
     let none = slice_plan_for(&ir, &plan, &cost, &[]);
-    assert!(none.sliced_kinds().is_empty());
-    assert_eq!(none.total_flops(), 64.0);
+    assert!(kinds(&none).is_empty());
+    assert_eq!(none.per_slice_flops(), 64.0);
+    assert_eq!(none.nslices(), 1);
 }
 
 #[test]

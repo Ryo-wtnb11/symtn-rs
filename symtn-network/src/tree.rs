@@ -106,48 +106,4 @@ impl ContractionTree {
             ContractionTree::Pair { result_labels, .. } => result_labels,
         }
     }
-
-    /// True for an input leaf (no contraction beneath it).
-    pub fn is_leaf(&self) -> bool {
-        matches!(self, ContractionTree::Leaf { .. })
-    }
-
-    /// The two child subtrees of a contraction node, or `None` for a leaf.
-    pub fn children(&self) -> Option<(&ContractionTree, &ContractionTree)> {
-        match self {
-            ContractionTree::Leaf { .. } => None,
-            ContractionTree::Pair { lhs, rhs, .. } => Some((lhs, rhs)),
-        }
-    }
-
-    /// Input tensor ids (leaves) under this subtree, left-to-right.
-    ///
-    /// These are original-input leaves used by subtree-reconfiguration to
-    /// re-optimize the contraction of a local region.
-    pub fn leaves(&self) -> Vec<TensorId> {
-        let mut out = Vec::new();
-        self.collect_leaves(&mut out);
-        out
-    }
-
-    fn collect_leaves(&self, out: &mut Vec<TensorId>) {
-        match self {
-            ContractionTree::Leaf { tensor } => out.push(*tensor),
-            ContractionTree::Pair { lhs, rhs, .. } => {
-                lhs.collect_leaves(out);
-                rhs.collect_leaves(out);
-            }
-        }
-    }
-
-    /// Number of input leaves under this subtree.
-    pub fn leaf_count(&self) -> usize {
-        match self {
-            ContractionTree::Leaf { .. } => 1,
-            ContractionTree::Pair { lhs, rhs, .. } => lhs.leaf_count() + rhs.leaf_count(),
-        }
-    }
 }
-
-#[cfg(test)]
-mod tests;

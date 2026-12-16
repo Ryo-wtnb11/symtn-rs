@@ -4,9 +4,7 @@ use crate::cost::DenseCostModel;
 use crate::error::{ContractError, Result};
 use crate::ir::NetworkIR;
 use crate::labels::{TemporaryLabel, TensorId};
-use crate::optimizer::{
-    charge_dense_orientation_costs, dense_plan_cost_report, ContractionStep, DensePlanCostReport,
-};
+use crate::optimizer::{charge_dense_orientation_costs, ContractionStep};
 use crate::stepflow::{declared_step_labels, pair_result_labels};
 use crate::tree::ContractionTree;
 
@@ -254,27 +252,6 @@ impl ContractionPlan {
             .iter()
             .map(ContractionStep::cost)
             .fold(0, usize::saturating_add)
-    }
-
-    /// Compare this dense plan against symtn's greedy dense baseline.
-    pub fn dense_cost_report(
-        &self,
-        ir: &NetworkIR,
-        cost_model: &DenseCostModel,
-    ) -> Result<DensePlanCostReport> {
-        if self.tensor_count != ir.tensors().len() {
-            return Err(ContractError::InvalidContractionPlan(format!(
-                "plan tensor count {} does not match network tensor count {}",
-                self.tensor_count,
-                ir.tensors().len()
-            )));
-        }
-        if self.output_labels != ir.output_labels() {
-            return Err(ContractError::InvalidContractionPlan(
-                "plan output labels do not match network output labels".to_string(),
-            ));
-        }
-        dense_plan_cost_report(&self.steps, ir, cost_model)
     }
 
     /// Serialize the plan to a compact text format.

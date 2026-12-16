@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::error::{ContractError, Result};
-use crate::ir::{HyperEdge, NetworkIR};
+use crate::ir::NetworkIR;
 use crate::labels::TemporaryLabel;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,24 +66,6 @@ impl DenseCostModel {
 
     pub fn dim(&self, label: &TemporaryLabel) -> Option<usize> {
         self.label_dims.get(label).copied()
-    }
-
-    /// A copy of this cost model with the given labels' dimensions forced to 1.
-    ///
-    /// Used by dynamic slicing to reflect already-sliced indices: a sliced index
-    /// contributes a factor of 1 to intermediate sizes and contraction costs.
-    pub fn with_unit_dims(&self, labels: &[TemporaryLabel]) -> DenseCostModel {
-        let mut label_dims = self.label_dims.clone();
-        for label in labels {
-            if let Some(dim) = label_dims.get_mut(label) {
-                *dim = 1;
-            }
-        }
-        DenseCostModel { label_dims }
-    }
-
-    pub fn edge_dim(&self, edge: &HyperEdge) -> usize {
-        self.dim(edge.label()).unwrap_or(1)
     }
 
     /// Number of scalar elements in a tensor with these legs (the product of the
