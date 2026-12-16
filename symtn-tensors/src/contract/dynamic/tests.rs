@@ -82,7 +82,7 @@ fn run_nan_poisoned_destination_case(
         output_order,
     )
     .unwrap();
-    let plan = super::super::fusion::prepare_tensorcontract_fusion_plan_dyn_raw(
+    let plan = super::super::fusion::prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
         provider.as_ref(),
         dst.space(),
         crate::FusionOperand::direct(lhs.space()),
@@ -298,7 +298,7 @@ fn execution_layout_primer_runs_once_per_derivation() {
     )
     .unwrap();
     let output = output_bound.space().clone();
-    let plan = super::super::fusion::prepare_tensorcontract_fusion_plan_dyn_raw(
+    let plan = super::super::fusion::prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
         &rule,
         &output,
         crate::FusionOperand::direct(&source),

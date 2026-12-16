@@ -33,19 +33,6 @@ fn tensorcontract_fusion_fermion_rhs_dual_codomain_twists_like_tensorkit() {
     let rhs = TestTensor::<f64>::from_vec_with_fusion_space(vec![3.0], rhs_space).unwrap();
     let mut dst = TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0], dst_space).unwrap();
 
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        TensorContractSpec::with_default_output_order(&[1], &[0]),
-    )
-    .unwrap();
-    assert_eq!(
-        specs,
-        vec![TensorContractBlockSpec::with_coefficient(0, 0, 0, -1.0)]
-    );
-
     fusion_contract_into(
         engine,
         &rule,

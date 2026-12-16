@@ -1,4 +1,5 @@
 use super::*;
+use crate::contract::FusionContractPlan;
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use symtn_dense::Engine;
@@ -227,7 +228,7 @@ where
     dst.validate_rule(rule)?;
     lhs.validate_rule(rule)?;
     rhs.validate_rule(rule)?;
-    crate::contract::prepare_tensorcontract_fusion_plan_dyn_raw(
+    crate::contract::prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
         rule,
         dst,
         crate::FusionOperand::direct(lhs),

@@ -3,104 +3,6 @@ use super::*;
 use crate::su2::su2_rule;
 
 #[test]
-fn tensorcontract_fusion_block_specs_enumerates_su2_innerline_blocks_from_homspace() {
-    let rule = su2_rule();
-    let half = SectorId::new(1);
-    let lhs_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::from_sector_ids([(1, 1), (1, 1), (1, 1)], [(1, 1)]),
-    )
-    .unwrap();
-    let rhs_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::from_sector_ids([(1, 1)], [(1, 1)]),
-    )
-    .unwrap();
-    let dst_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::from_sector_ids([(1, 1), (1, 1), (1, 1)], [(1, 1)]),
-    )
-    .unwrap();
-
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        &dst_space.clone(),
-        &lhs_space.clone(),
-        &rhs_space.clone(),
-        TensorContractSpec::with_default_output_order(&[3], &[0]),
-    )
-    .unwrap();
-
-    assert_eq!(
-        specs,
-        vec![
-            TensorContractBlockSpec::new(0, 0, 0),
-            TensorContractBlockSpec::new(1, 1, 0),
-        ]
-    );
-    assert_eq!(
-        dst_space
-            .homspace()
-            .fusion_tree_keys_from_external_sectors(&rule, &[half, half, half, half])
-            .unwrap()
-            .len(),
-        2
-    );
-}
-
-#[test]
-fn tensorcontract_fusion_block_specs_rejects_source_tree_transform_terms() {
-    let rule = ZNFusionRule::new(2).unwrap();
-    let leg = |is_dual| SectorLeg::new([(SectorId::new(0), 1)], is_dual);
-    let fusion_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::new(
-            FusionProductSpace::new([leg(false)]),
-            FusionProductSpace::new([leg(false)]),
-        ),
-    )
-    .unwrap();
-    let transformed_dst_space = DynamicFusionMapSpace::from_final_homspace(
-        &rule,
-        FusionTreeHomSpace::new(
-            FusionProductSpace::new([leg(true)]),
-            FusionProductSpace::new([leg(true)]),
-        ),
-    )
-    .unwrap();
-
-    let err = tensorcontract_fusion_block_specs(
-        &rule,
-        &transformed_dst_space.clone(),
-        &fusion_space.clone(),
-        &fusion_space.clone(),
-        TensorContractSpec::with_default_output_order(&[0], &[1]),
-    )
-    .unwrap_err();
-
-    assert_eq!(
-            err,
-            OperationError::Internal {
-                message: "fusion contraction requiring source tree-pair transforms is not implemented; pre-transform operands explicitly",
-            }
-        );
-
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        &transformed_dst_space.clone(),
-        &fusion_space.clone(),
-        &fusion_space.clone(),
-        TensorContractSpec::new(&[1], &[0], OutputAxisOrder::from_axes(&[1, 0])),
-    )
-    .unwrap();
-
-    assert_eq!(
-        specs,
-        vec![TensorContractBlockSpec::with_coefficient(0, 0, 0, 1.0)]
-    );
-}
-
-#[test]
 fn tensorcontract_fusion_into_absorbs_source_tree_transform_terms() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let rule = ZNFusionRule::new(2).unwrap();
@@ -179,22 +81,6 @@ fn tensorcontract_fusion_output_recoupling_uses_su2_coefficients() {
     let mut dst = TestTensor::<f64>::from_vec_with_fusion_space(dst_data, space).unwrap();
     let axes = TensorContractSpec::new(&[], &[], OutputAxisOrder::from_axes(&[0, 2, 1, 3]));
 
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        axes,
-    )
-    .unwrap();
-    for (destination, coefficient) in [(source, 0.5), (recoupled, 0.866_025_403_784_438_6)] {
-        let spec = specs
-            .iter()
-            .find(|spec| spec.lhs_block() == source && spec.dst_block() == destination)
-            .unwrap();
-        assert!((spec.coefficient() - coefficient).abs() < 1.0e-12);
-    }
-
     fusion_contract_into(
         engine,
         &rule,
@@ -240,31 +126,26 @@ fn tensorcontract_fusion_su2_keeps_contracted_tree_basis_with_degeneracy() {
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(initial_dst.clone(), dst_space).unwrap();
     let axes = TensorContractSpec::with_default_output_order(&[1, 2, 3], &[0, 1, 2]);
-    let specs = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        axes,
-    )
-    .unwrap();
-
-    assert_eq!(specs.len(), 2);
-    for spec in &specs {
-        let lhs_key = match lhs.structure().block(spec.lhs_block()).unwrap().key() {
-            BlockKey::FusionTree(key) => key,
-            _ => panic!("expected lhs fusion-tree block"),
-        };
-        let rhs_key = match rhs.structure().block(spec.rhs_block()).unwrap().key() {
-            BlockKey::FusionTree(key) => key,
-            _ => panic!("expected rhs fusion-tree block"),
-        };
-        assert_eq!(
-            lhs_key.domain_tree().innerlines()[0],
-            rhs_key.codomain_tree().innerlines()[0],
-            "contracted SU2 tree basis must not cross-contract"
-        );
-    }
+    // Composition pairs each lhs block only with the rhs block whose
+    // contracted tree is the same basis tree (no cross-contraction), with
+    // unit coefficient.
+    let tree = |tensor: &TestTensor<f64>, index: usize| match tensor
+        .structure()
+        .block(index)
+        .unwrap()
+        .key()
+    {
+        BlockKey::FusionTree(key) => key.clone(),
+        _ => panic!("expected a fusion-tree block"),
+    };
+    let pairs = (0..lhs.structure().block_count())
+        .flat_map(|l| (0..rhs.structure().block_count()).map(move |r| (l, r)))
+        .filter(|&(l, r)| {
+            tree(&lhs, l).domain_tree().innerlines()[0]
+                == tree(&rhs, r).codomain_tree().innerlines()[0]
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pairs.len(), 2);
 
     let alpha = 1.25;
     let beta = -0.5;
@@ -272,9 +153,9 @@ fn tensorcontract_fusion_su2_keeps_contracted_tree_basis_with_degeneracy() {
         .into_iter()
         .map(|value| beta * value)
         .collect::<Vec<_>>();
-    for spec in &specs {
-        let lhs_block = lhs.structure().block(spec.lhs_block()).unwrap();
-        let rhs_block = rhs.structure().block(spec.rhs_block()).unwrap();
+    for &(l, r) in &pairs {
+        let lhs_block = lhs.structure().block(l).unwrap();
+        let rhs_block = rhs.structure().block(r).unwrap();
         let at = |offset: usize, strides: &[usize], indices: [usize; 4]| {
             offset
                 + indices
@@ -297,7 +178,7 @@ fn tensorcontract_fusion_su2_keeps_contracted_tree_basis_with_degeneracy() {
                         }
                     }
                 }
-                expected[lhs_open + 2 * rhs_open] += alpha * spec.coefficient() * sum;
+                expected[lhs_open + 2 * rhs_open] += alpha * sum;
             }
         }
     }
@@ -321,60 +202,6 @@ fn tensorcontract_fusion_su2_keeps_contracted_tree_basis_with_degeneracy() {
             "actual {actual} expected {expected}"
         );
     }
-}
-
-#[test]
-fn contracted_fusion_tree_basis_requires_exact_stored_tree() {
-    let rule = U1FusionRule;
-    let plus_two = SectorId::from(U1Irrep::new(2).unwrap());
-    let minus_two = SectorId::from(U1Irrep::new(-2).unwrap());
-    let lhs_domain = FusionTreeKey::try_new_for_rule(
-        &rule,
-        [plus_two],
-        plus_two,
-        [false],
-        Vec::<SectorId>::new(),
-        Vec::<MultiplicityIndex>::new(),
-    )
-    .unwrap();
-    let dual_label = FusionTreeKey::try_new_for_rule(
-        &rule,
-        [minus_two],
-        minus_two,
-        [false],
-        Vec::<SectorId>::new(),
-        Vec::<MultiplicityIndex>::new(),
-    )
-    .unwrap();
-    assert!(!contracted_fusion_tree_basis_matches(
-        &lhs_domain,
-        &dual_label
-    ));
-
-    let exact = FusionTreeKey::try_new_for_rule(
-        &rule,
-        [plus_two],
-        plus_two,
-        [false],
-        Vec::<SectorId>::new(),
-        Vec::<MultiplicityIndex>::new(),
-    )
-    .unwrap();
-    assert!(contracted_fusion_tree_basis_matches(&lhs_domain, &exact));
-
-    let dual_flag_rhs_codomain = FusionTreeKey::try_new_for_rule(
-        &rule,
-        [plus_two],
-        plus_two,
-        [true],
-        Vec::<SectorId>::new(),
-        Vec::<MultiplicityIndex>::new(),
-    )
-    .unwrap();
-    assert!(!contracted_fusion_tree_basis_matches(
-        &lhs_domain,
-        &dual_flag_rhs_codomain
-    ));
 }
 
 #[test]
@@ -446,38 +273,6 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         axes,
     )
     .unwrap();
-    assert_eq!(
-        plan.lhs_transform(),
-        &TreeTransformOperation::permute([3], [0, 1, 2])
-    );
-    assert_eq!(
-        plan.rhs_transform(),
-        &TreeTransformOperation::permute([1, 2, 3], [0])
-    );
-    assert_eq!(plan.core_dst_open_lhs_rank(), 1);
-    assert_eq!(plan.core_dst_open_rhs_rank(), 1);
-    assert_eq!(plan.core_axes().lhs_contracting_axes(), &[1, 2, 3]);
-    assert_eq!(plan.core_axes().rhs_contracting_axes(), &[0, 1, 2]);
-    assert_eq!(plan.core_axes().output_axes(), &[0, 1]);
-    assert_eq!(
-        plan.output_transform(),
-        &TreeTransformOperation::permute([0], [1])
-    );
-
-    let err = tensorcontract_fusion_block_specs(
-        &rule,
-        direct_dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        axes,
-    )
-    .unwrap_err();
-    assert_eq!(
-            err,
-            OperationError::Internal {
-                message: "fusion contraction requiring source tree-pair transforms is not implemented; pre-transform operands explicitly",
-            }
-        );
 
     eager_tree_transform_into(
         &rule,
@@ -497,15 +292,6 @@ fn tensorcontract_fusion_non_core_form_su2_absorbs_explicit_transform_sequence()
         0.0,
     )
     .unwrap();
-    let core_specs = tensorcontract_fusion_block_specs(
-        &rule,
-        expected_dst.fusion_space().unwrap(),
-        lhs_core.fusion_space().unwrap(),
-        rhs_core.fusion_space().unwrap(),
-        TensorContractSpec::with_default_output_order(&[1, 2, 3], &[0, 1, 2]),
-    )
-    .unwrap();
-    assert_eq!(core_specs.len(), 2);
 
     let alpha = -1.5;
     let beta = 0.25;

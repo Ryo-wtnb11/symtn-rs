@@ -205,7 +205,7 @@ fn assert_non_core_form_su2_adjoint_prepared_plan_matches_reference_sequence(
 
     let mut explicit_dst =
         TestTensor::<Complex64>::from_vec_with_fusion_space(initial_dst, dst_space).unwrap();
-    // What: the public plan builder takes the eager entry's operand form, a
+    // What: the production planner takes the eager entry's operand form, a
     // lazy-adjoint `FusionOperand` whose axes index the adjoint's legs, and
     // its plan reproduces the materialized-adjoint reference sequence.
     fn operand(space: &DynamicFusionMapSpace, adjoint: bool) -> crate::FusionOperand<'_> {
@@ -215,17 +215,16 @@ fn assert_non_core_form_su2_adjoint_prepared_plan_matches_reference_sequence(
             crate::FusionOperand::direct(space)
         }
     }
-    let plan = crate::prepare_tensorcontract_fusion_plan_dyn(
-        &crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(
-            explicit_dst.fusion_space().unwrap().as_ref().clone(),
-            Arc::new(rule.clone()),
-        )
-        .unwrap(),
+    let plan = crate::contract::prepare_tensorcontract_fusion_plan_dyn_raw_canonical(
+        &rule,
+        explicit_dst.fusion_space().unwrap(),
         operand(lhs.fusion_space().unwrap().as_ref(), lhs_conjugate),
         operand(rhs.fusion_space().unwrap().as_ref(), rhs_conjugate),
-        lazy_axes.lhs_contracting_axes(),
-        lazy_axes.rhs_contracting_axes(),
-        &[0, 1],
+        TensorContractSpec::new(
+            lazy_axes.lhs_contracting_axes(),
+            lazy_axes.rhs_contracting_axes(),
+            OutputAxisOrder::from_axes(&[0, 1]),
+        ),
     )
     .unwrap();
     assert_eq!(plan.lhs_source_conjugate(), lhs_conjugate);
@@ -387,21 +386,6 @@ fn tensorcontract_fusion_product_non_core_form_absorbs_explicit_transform() {
     let mut expected_dst =
         TestTensor::<Complex64>::from_vec_with_fusion_space(initial_dst, dst_space).unwrap();
     let axes = TensorContractSpec::new(&[], &[], OutputAxisOrder::from_axes(&[1, 0, 2]));
-    let err = tensorcontract_fusion_block_specs(
-        &rule,
-        dst.fusion_space().unwrap(),
-        lhs.fusion_space().unwrap(),
-        rhs.fusion_space().unwrap(),
-        axes,
-    )
-    .unwrap_err();
-    assert_eq!(
-            err,
-            OperationError::Internal {
-                message: "fusion contraction requiring source tree-pair transforms is not implemented; pre-transform operands explicitly",
-            }
-        );
-
     let plan = fixture_contract_plan(
         &rule,
         dst.fusion_space().unwrap(),
