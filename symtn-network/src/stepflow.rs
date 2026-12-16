@@ -61,11 +61,31 @@ pub(crate) fn planned_label_orders(
     ir: &NetworkIR,
     steps: &[ContractionStep],
 ) -> Result<HashMap<TensorId, Vec<TemporaryLabel>>> {
-    let mut labels_by_id = ir
-        .tensors()
-        .iter()
-        .map(|tensor| (tensor.id(), tensor.labels().to_vec()))
-        .collect::<HashMap<_, _>>();
+    fold_label_orders(
+        ir.tensors()
+            .iter()
+            .map(|tensor| (tensor.id(), tensor.labels().to_vec())),
+        steps,
+        |_, _, _, _, _| Ok(()),
+    )
+}
+
+/// Folds `pair_result_labels` over `steps` from the input label orders. `visit`
+/// sees each step with its operands' labels and the derived result labels
+/// before the result is recorded.
+pub(crate) fn fold_label_orders(
+    inputs: impl IntoIterator<Item = (TensorId, Vec<TemporaryLabel>)>,
+    steps: &[ContractionStep],
+    mut visit: impl FnMut(
+        usize,
+        &ContractionStep,
+        &[TemporaryLabel],
+        &[TemporaryLabel],
+        &[TemporaryLabel],
+    ) -> Result<()>,
+) -> Result<HashMap<TensorId, Vec<TemporaryLabel>>> {
+    let mut labels_by_id = HashMap::with_capacity(steps.len() * 2 + 1);
+    labels_by_id.extend(inputs);
 
     for (step_index, step) in steps.iter().enumerate() {
         let labels = {
@@ -77,7 +97,11 @@ pub(crate) fn planned_label_orders(
                     ))
                 })
             };
-            pair_result_labels(operand(step.lhs(), "lhs")?, operand(step.rhs(), "rhs")?)
+            let lhs = operand(step.lhs(), "lhs")?;
+            let rhs = operand(step.rhs(), "rhs")?;
+            let labels = pair_result_labels(lhs, rhs);
+            visit(step_index, step, lhs, rhs, &labels)?;
+            labels
         };
         labels_by_id.insert(step.result(), labels);
     }

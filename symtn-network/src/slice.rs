@@ -334,23 +334,6 @@ impl SymmetricSlicePlan {
     }
 }
 
-pub(crate) fn validate_contraction_plan_for_ir(
-    ir: &NetworkIR,
-    plan: &ContractionPlan,
-) -> Result<()> {
-    if plan.tensor_count() != ir.tensors().len() || plan.output_labels() != ir.output_labels() {
-        return Err(ContractError::InvalidContractionPlan(
-            "plan topology does not match the typed network".to_string(),
-        ));
-    }
-    let input_labels = ir
-        .tensors()
-        .iter()
-        .map(|tensor| tensor.labels().to_vec())
-        .collect::<Vec<_>>();
-    plan.validate_step_result_labels(&input_labels)
-}
-
 pub(crate) fn lower_symmetric_sliced_plan<E>(
     ir: &NetworkIR,
     rule_identity: RuleIdentity,
@@ -358,7 +341,7 @@ pub(crate) fn lower_symmetric_sliced_plan<E>(
     sliced: SlicedPlan,
 ) -> std::result::Result<SymmetricSlicedPlan, crate::error::SymmetricSliceLowerError<E>> {
     let (plan, dense_slices) = sliced.into_parts();
-    validate_contraction_plan_for_ir(ir, &plan)
+    plan.check_against(ir)
         .map_err(crate::error::SymmetricSliceLowerError::InvalidPlan)?;
 
     let mut specs = Vec::with_capacity(dense_slices.sliced_indices().len());

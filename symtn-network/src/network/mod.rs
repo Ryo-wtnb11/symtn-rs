@@ -38,8 +38,8 @@ use crate::labels::{TemporaryLabel, TensorId};
 use crate::optimizer::{next_use_axes, DenseContractionOptimizer};
 use crate::plan::ContractionPlan;
 use crate::slice::{
-    lower_symmetric_sliced_plan, validate_contraction_plan_for_ir, SlicedPlan, SymmetricSlicePlan,
-    SymmetricSliceSpec, SymmetricSlicedPlan,
+    lower_symmetric_sliced_plan, SlicedPlan, SymmetricSlicePlan, SymmetricSliceSpec,
+    SymmetricSlicedPlan,
 };
 
 mod construct;
