@@ -27,9 +27,8 @@ use symtn_core::{
 use crate::OperationError;
 
 use super::cache::{CoefficientGroupReuse, GroupSlot, OrientedBasisOrder, SourceGroup};
-use super::operation::{
-    TreeTransformOperation, TreeTransformOperationKind, ValidateBraidingSupport,
-};
+use super::operation::{TreeTransformOperation, TreeTransformOperationKind};
+use crate::admission::admit_tree_transform_braiding;
 use symtn_operations::transform_plan::SharedTreeTransformGroupPlan;
 
 struct OrientedGroup<'k> {
@@ -164,7 +163,7 @@ where
             style: rule.fusion_style(),
         });
     }
-    operation.validate_braiding_support(rule)
+    admit_tree_transform_braiding(operation, rule.braiding_style())
 }
 
 pub(crate) fn validate_fusion_tree_key_namespace(
@@ -253,7 +252,7 @@ where
             style: rule.fusion_style(),
         });
     }
-    operation.validate_braiding_support(rule)?;
+    admit_tree_transform_braiding(operation, rule.braiding_style())?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
     validate_tree_transform_operation_syntax(operation, src_structure)?;
@@ -294,14 +293,8 @@ where
             },
         ));
     }
-    if operation.requires_symmetric_braiding() && !provider.braiding_style().is_symmetric() {
-        return Err(CheckedGenericPlanError::Operation(
-            OperationError::UnsupportedBraidingStyle {
-                operation: Box::new(operation.clone()),
-                style: provider.braiding_style(),
-            },
-        ));
-    }
+    admit_tree_transform_braiding(operation, provider.braiding_style())
+        .map_err(CheckedGenericPlanError::Operation)?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
     validate_tree_transform_operation_syntax(operation, src_structure)?;
