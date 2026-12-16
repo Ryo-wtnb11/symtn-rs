@@ -274,7 +274,7 @@ impl<R, D: FactorScalar> Run<R, D> for op::RightPolar {
 }
 
 /// The one dense polar kernel, `(W, P)` per coupled sector from its compact
-/// SVD (MatrixAlgebraKit 0.6.9 `implementations/polar.jl` `left_polar!` /
+/// SVD (MatrixAlgebraKit 0.6.8 `implementations/polar.jl` `left_polar!` /
 /// `right_polar!(::PolarViaSVD)`): `W = U Vh` and `P = (sqrt(S) Vh)ᴴ (sqrt(S)
 /// Vh)` (left) or `(U sqrt(S)) (U sqrt(S))ᴴ` (right), projected Hermitian.
 ///

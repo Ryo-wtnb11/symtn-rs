@@ -46,7 +46,7 @@ use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
 ///
 /// Valid terms and their source accumulation follow global source-block order.
 /// On the non-`Unique` grouped path
-/// (currently `Simple` fusion), one external-sector group is transformed and
+/// (`Simple` and checked `Generic` fusion), one external-sector group is transformed and
 /// lowered atomically at its first member, so a symbol, tree-transform or
 /// split error from a later member of that group can precede an earlier
 /// member's destination [`OperationError::MissingBlockKey`].

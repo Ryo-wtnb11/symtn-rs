@@ -4,9 +4,9 @@ use super::*;
 /// `θ` of each block is read from its contracted fusion tree — the codomain
 /// tree of a core-right block, the domain tree of a core-left block (equal to
 /// the codomain tree of every core-right block it meets) — at the positions
-/// where `core_right`'s contracted leg is dual, as TensorKit twists `B`'s
-/// dual codomain legs or the matching `A` domain legs (`blas_contract!`,
-/// src/tensors/tensoroperations.jl:419/429 @cfaa073).
+/// where `core_right`'s contracted leg is dual, as TensorKit 0.17.0 (cfaa073)
+/// twists `B`'s dual codomain legs or the matching `A` domain legs
+/// (`blas_contract!`, `src/tensors/tensoroperations.jl:419/429`).
 ///
 /// Returns `(block offset, θ_b)` for every non-empty block with `θ_b ≠ 1`,
 /// sorted by offset: the destination scales the transform materializing

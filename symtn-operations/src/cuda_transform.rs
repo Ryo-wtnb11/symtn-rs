@@ -31,10 +31,10 @@
 //!
 //! Reference record for the replayed dataflow: TensorKit
 //! `add_transform!` / `add_transform_kernel!`
-//! (src/tensors/indexmanipulations.jl:547/:579/:648/:660 @cfaa073), whose
+//! (TensorKit 0.17.0 (cfaa073) `src/tensors/indexmanipulations.jl:547/:579/:648/:660`), whose
 //! recoupling step is `mul!(dst, src, transpose(U))`
-//! (indexmanipulations.jl:629/:701 @cfaa073), and QSpace `Permute`/`permute`
-//! (Source/QSpace.hh:2837/:2890 @dd2cc7e). Host authority for the lowering is
+//! (`indexmanipulations.jl:629/:701`), and QSpace dd2cc7e `Permute`/`permute`
+//! (`Source/QSpace.hh:2837/:2890`). Host authority for the lowering is
 //! `host_scratch.rs`: `PackColumnWriter::write_column`, and
 //! `transform_replay/kernels.rs`: `recoupling_gemm_batch`,
 //! `scatter_column_into_layout`.
@@ -1211,9 +1211,9 @@ impl CudaTreeTransformExecutor {
     /// lists `(destination block offset, θ_b)` sorted by strictly increasing
     /// offset; a block it does not list has `θ_b = 1`. This is the fermionic
     /// contraction twist of a general contraction on whichever operand is
-    /// materialized for it — TensorKit's `twist!` after `tensoradd!` in
-    /// `blas_contract!` (tensoroperations.jl:419/429 @cfaa073), which QSpace
-    /// folds into its per-block GEMM scalar (QSpace_aux.cc:105-115 @dd2cc7e)
+    /// materialized for it — TensorKit 0.17.0 (cfaa073) `twist!` after `tensoradd!` in
+    /// `blas_contract!` (`tensoroperations.jl:419/429`), which QSpace dd2cc7e
+    /// folds into its per-block GEMM scalar (`QSpace_aux.cc:105-115`)
     /// and the host folds into the same moves
     /// (`tree_transform_structure_overwrite_with_structural_recoupling_raw`).
     ///

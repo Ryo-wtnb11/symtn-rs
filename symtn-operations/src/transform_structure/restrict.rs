@@ -1,11 +1,11 @@
 //! One device's share of a compiled tree transform over a payload whose
 //! coupled-sector regions are compacted into per-device parts.
 //!
-//! Reference: TensorKit `dc1e6b57`
+//! Reference: TensorKit 0.17.5 (dc1e6b5)
 //! `ext/TensorKitGPUArraysExt.jl:device_transformer` (`:434-448`) derives
 //! its device transformer from the cached host one rather than from the
 //! fusion trees; a restriction is derived the same way, from the compiled
-//! core. Neither TensorKit nor QSpace `dd2cc7e` places the blocks of one
+//! core. Neither TensorKit nor QSpace dd2cc7e places the blocks of one
 //! tensor on several devices, so neither has a partition to follow: each
 //! kept block is the reference block (`(U, inds_dst, inds_src)` with `U`'s
 //! rows restricted), so per destination block the restricted replay is the

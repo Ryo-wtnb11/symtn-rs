@@ -69,8 +69,8 @@ impl<C: DenseBlockScalar> ContractRoute<C> {
 }
 
 /// The one route vocabulary of a multiplicity-free storage contraction,
-/// chosen by `plan_contract` (TensorKit `contract!` / `blas_contract!`,
-/// `tensoroperations.jl:314-447` @cfaa073).
+/// chosen by `plan_contract` (TensorKit 0.17.0 (cfaa073) `contract!` /
+/// `blas_contract!`, `tensoroperations.jl:314-447`).
 #[derive(Clone, Debug)]
 pub(crate) enum ContractRoute<C> {
     /// Canonical fully-direct coupled-sector GEMM batch over the parent
@@ -85,7 +85,7 @@ pub(crate) enum ContractRoute<C> {
     },
     /// Source tree transforms → fully-direct core GEMM → output transform.
     DynamicTree(Arc<super::dynamic::DynamicTreeExecutionArtifact<C>>),
-    /// TensorKit's `copyC` (`blas_contract!`, `tensoroperations.jl:436-446` @cfaa073):
+    /// TensorKit 0.17.0 (cfaa073) `copyC` (`blas_contract!`, `tensoroperations.jl:436-446`):
     /// a zero-copy core into a temporary in its own default output, then one
     /// tree transform into the destination.
     CopyC(CopyCRoute<C>),
@@ -149,12 +149,12 @@ pub(crate) const PART_IS_PLANNED_WHOLE: OperationError = OperationError::Interna
 /// supertrace twist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ContractKind {
-    /// TensorKit `tensorcontract!` / `blas_contract!`
-    /// (`tensoroperations.jl:383-452` @cfaa073): the candidate walk, the
+    /// TensorKit 0.17.0 (cfaa073) `tensorcontract!` / `blas_contract!`
+    /// (`tensoroperations.jl:383-452`): the candidate walk, the
     /// supertrace twist on dual rhs-contracted legs, then Core, `copyC` and
     /// `DynamicTree`.
     Contract,
-    /// TensorKit `mul!` (`linalg.jl:330-370` @cfaa073): A's domain against
+    /// TensorKit 0.17.0 (cfaa073) `mul!` (`linalg.jl:330-370`): A's domain against
     /// B's codomain in order and the identity output, with no twist, no
     /// candidate walk and no transform route, so only the canonical Core.
     Compose,
@@ -403,8 +403,8 @@ impl StorageContractResolution<f64> {
 /// core-left operand contracts exactly its domain and its core-right operand
 /// exactly its codomain, both in order, and its output is the identity: the
 /// core GEMM then reads both parent buffers, a lazy adjoint as a GEMM
-/// adjoint flag. This is TensorKit `_contract_memcost == 0` with
-/// `has_shared_permute(::AdjointTensorMap)` (indexmanipulations.jl L282)
+/// adjoint flag. This is TensorKit 0.17.1 (f87ca7f) `_contract_memcost == 0` with
+/// `has_shared_permute(::AdjointTensorMap)` (`indexmanipulations.jl:282`)
 /// delegating to the parent: a lazy adjoint whose permuted index order is its
 /// natural adjoint order is free. Unless `twist_consumable`, a candidate
 /// whose core-right contracted legs carry the fermionic supertrace twist is
@@ -711,8 +711,8 @@ where
     )
 }
 
-/// The permute a TensorKit `copyC` (`blas_contract!`,
-/// `tensoroperations.jl:436-446` @cfaa073) applies to its temporary: the temporary is
+/// The permute a TensorKit 0.17.0 (cfaa073) `copyC` (`blas_contract!`,
+/// `tensoroperations.jl:436-446`) applies to its temporary: the temporary is
 /// `first·second` in `orientation` with its own default output (`first`'s
 /// open axes, then `second`'s), and this operation moves those axes into the
 /// caller's `output_axes`, split after `codomain_rank`.
@@ -754,8 +754,8 @@ pub fn copy_c_output_transform(
 /// contracts `lhs·rhs`, `RhsLhs` contracts `rhs·lhs`. A lazy adjoint stays a
 /// GEMM flag there (`has_shared_permute(::AdjointTensorMap)`).
 ///
-/// The choice is TensorKit `contract!`'s (tensoroperations.jl L318-357)
-/// under `_contract_memcost` (L378): `copyC` costs `dim(C)`, the required
+/// The choice is TensorKit 0.17.1 (f87ca7f) `contract!`'s (`tensoroperations.jl:318-357`)
+/// under `_contract_memcost` (`:378`): `copyC` costs `dim(C)`, the required
 /// length of `dst` (the temporary has the same blocks), and it is taken only
 /// when that is no more than the cheapest DynamicTree candidate for the
 /// requested order ([`min_dynamic_tree_materialized_elements`], the real
@@ -782,9 +782,9 @@ pub fn copy_c_output_transform(
 /// `twist_consumable`: the planner's core carries a twist uniform per RHS
 /// coupled sector as per-job alpha, so a twisted default order is
 /// still a zero-copy temporary for it (a nonuniform one makes the
-/// temporary's core decline, and `DynamicTree` applies). TensorKit's
+/// temporary's core decline, and `DynamicTree` applies). TensorKit 0.17.0 (cfaa073)
 /// `blas_contract!` instead copies an operand to twist it
-/// (`tensoroperations.jl:399-429` @cfaa073), which `false` keeps.
+/// (`tensoroperations.jl:399-429`), which `false` keeps.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn copy_c_order<E>(
     twist_possible: impl Fn() -> Result<bool, E> + Copy,
@@ -899,9 +899,9 @@ where
 }
 
 /// Whether the core-right contracted legs `rhs_contracting_axes` of
-/// `homspace` carry TensorKit's fermionic supertrace twist in mode `M`: the
-/// rule can twist and one of them is dual (`blas_contract!`,
-/// `tensoroperations.jl:398-410` @cfaa073).
+/// `homspace` carry the fermionic supertrace twist of TensorKit 0.17.0 (cfaa073)
+/// `blas_contract!` (`tensoroperations.jl:398-410`) in mode `M`: the rule
+/// can twist and one of them is dual.
 pub(crate) fn contract_axes_require_twist<M, R>(
     rule: &R,
     authority: M::SpaceAuthority<'_>,

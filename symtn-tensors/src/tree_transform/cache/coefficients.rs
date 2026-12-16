@@ -2,12 +2,12 @@
 //! transform specs of one source fusion-tree group, keyed on sectors and
 //! trees only.
 //!
-//! Reference: TensorKit `cfaa073e` `braiding_manipulations.jl:fsbraid`
+//! Reference: TensorKit 0.17.0 (cfaa073) `braiding_manipulations.jl:fsbraid`
 //! (`:288-339`) and `duality_manipulations.jl:fstranspose` (`:526-569`)
 //! memoize `dst block => U` per `FusionTreeBlock` and `p` (and `levels`),
 //! with `CacheStyle = NoCache()` for `UniqueFusion` and a global LRU
 //! otherwise; `GenericTreeTransformer` (`treetransformers.jl:53-114`) looks
-//! each source block up on a completed-transformer miss. QSpace `d2d3d7da`
+//! each source block up on a completed-transformer miss. QSpace d2d3d7d
 //! `X3Map::contractDegQ` (`clebsch_aux.cc:4512-4560`) caches composed CGC
 //! overlaps process-globally, degeneracy-free, and skips abelian `CRef`s
 //! (`:4521-4526`); symtn borrows that technique, not its store.

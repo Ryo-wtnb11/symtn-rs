@@ -1,4 +1,4 @@
-//! Planarity of a pairwise contraction: TensorKit 0.17.1 `@planar`'s binary
+//! Planarity of a pairwise contraction: TensorKit 0.17.1 (f87ca7f) `@planar`'s binary
 //! step (`src/planar/analyzers.jl`, `preprocessors.jl:_check_planarity`) and
 //! `planarcontract!`'s leg reordering (`planaroperations.jl:reorder_indices`).
 //!

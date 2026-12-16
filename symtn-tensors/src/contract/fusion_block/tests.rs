@@ -325,7 +325,7 @@ fn storage_direct_replay_matches_host_execute_raw() {
 }
 
 /// The DynamicTree scorer charges a borrowable identity adjoint
-/// nothing, as TensorKit `cfaa073e` `contract_memcost` does through
+/// nothing, as TensorKit 0.17.0 (cfaa073) `contract_memcost` does through
 /// `has_shared_permute(::AdjointTensorMap)`. `A = P'` (8 elements) contracts
 /// its domain `(2, 3)` with `U`'s codomain in reverse order `(1, 0)`, `U`
 /// (6 elements). TensorKit's candidates: m1 keeps `A`'s order (`A` free,

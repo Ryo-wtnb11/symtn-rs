@@ -22,13 +22,13 @@ pub(super) struct RoleSlot {
 /// offset and element count, and per replayed `(entry, role)` the compiled
 /// normalized loop layout.
 ///
-/// Provenance: TensorKit `cfaa073e`
+/// Provenance: TensorKit 0.17.0 (cfaa073)
 /// [`treetransformers.jl:AbelianTreeTransformer/GenericTreeTransformer`](https://github.com/Jutho/TensorKit.jl/blob/cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91/src/tensors/treetransformers.jl#L10-L129)
 /// retains, per block, the coefficient plus the destination and source
 /// `StridedStructure` (size, strides, offset), and its replay
 /// ([`indexmanipulations.jl:add_transform_kernel!`](https://github.com/Jutho/TensorKit.jl/blob/cfaa073e4d1e3eb2167edcbdc3be9872f41e7d91/src/tensors/indexmanipulations.jl#L648-L715))
 /// re-normalizes them through `StridedView` + `tensoradd!(…, p, …)` on every
-/// call. QSpace `d2d3d7da`
+/// call. QSpace d2d3d7d
 /// [`QSpace.hh:QSpace::Permute`](https://bitbucket.org/qspace4u/qspace-v4-pub/src/d2d3d7da6a59a2e8f2cb7dc8f33e7c345af59371/Source/QSpace.hh#lines-2837:2887) recomputes geometry per call and
 /// retains no completed transformer, so it has no corresponding payload.
 ///

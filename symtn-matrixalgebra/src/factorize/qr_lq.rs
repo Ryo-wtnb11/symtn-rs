@@ -1270,7 +1270,6 @@ where
 /// Checked-Generic compact QR. Provider-bound output spaces are admitted
 /// through the checked staging boundary; dense QR itself performs no provider
 /// queries and therefore needs no Tenferro-specific capability.
-#[doc(hidden)]
 pub(crate) fn qr_compact_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1301,7 +1300,6 @@ where
 
 /// Checked-Generic compact LQ through the executor's compact LQ batch; no
 /// borrowed conjugated-dot capability is needed.
-#[doc(hidden)]
 pub(crate) fn lq_compact_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1338,7 +1336,6 @@ where
 
 /// Checked-Generic full QR: one executor batch over every sector (see
 /// [`full_qr_packed`]).
-#[doc(hidden)]
 pub(crate) fn qr_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1365,7 +1362,6 @@ where
 
 /// Checked-Generic full LQ: one executor batch over every sector (see
 /// [`full_lq_packed`]).
-#[doc(hidden)]
 pub(crate) fn lq_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,

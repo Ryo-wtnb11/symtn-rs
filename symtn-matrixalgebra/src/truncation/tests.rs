@@ -89,7 +89,8 @@ fn a_decision_that_discards_nothing_reports_positive_zero() {
 
 #[test]
 fn rank_budget_compares_the_dimension_sum_without_slack() {
-    // What: TensorKit `totaldim > howmany && break` (truncation.jl:198):
+    // What: TensorKit 0.17.0 (cfaa073) `totaldim > howmany && break`
+    // (`truncation.jl:198`):
     // a state whose weight overflows the budget by any amount is not
     // kept, and one that meets it exactly is.
     let over = 1.0 + 1e-13;
@@ -366,7 +367,7 @@ fn a_shuffled_feed_decides_exactly_as_the_ascending_one() {
 fn stored_order_spectra_select_the_tensorkit_kept_set() {
     // What: values arrive in the factorization's stored order and the
     // kept set is TensorKit's mask over those positions. Expected masks
-    // from TensorKit `findtruncated(::SectorVector, ...)` at cfaa073e
+    // from TensorKit 0.17.0 (cfaa073) `findtruncated(::SectorVector, ...)`
     // (one Trivial-like block), by hand:
     // - eigh ascending `[-3, -1, 0.5, 2]` (magnitudes `[3, 1, 0.5, 2]`):
     //   `sortperm(rev)` = `[1, 4, 2, 3]`; `truncrank(2)` keeps {0, 3};
@@ -853,10 +854,10 @@ fn discard_weight_cross_sector_ties_go_to_the_lower_sector() {
 
 #[test]
 fn discard_weight_within_sector_ties_discard_the_earlier_position() {
-    // Behaviour change: TensorKit's `TruncationByError` walks the
+    // What: TensorKit's `TruncationByError` walks the
     // ascending stable `sortperm`, so of equal values the earlier
-    // position goes first, even on a descending SVD spectrum. TensorKit
-    // `findtruncated` at cfaa073e gives these masks.
+    // position goes first, even on a descending SVD spectrum.
+    // TensorKit 0.17.0 (cfaa073) `findtruncated` gives these masks.
     // norm^2 = 14; rtol 0.6 -> budget 5.04 admits two of the three 2*1^2.
     let entries = [(2.0, vec![2.0, 1.0, 1.0, 1.0])];
     let decision = select(

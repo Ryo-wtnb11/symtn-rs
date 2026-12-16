@@ -5,10 +5,10 @@
 //! ([`ContractStages::restrict`]), a plain resolution the route executors
 //! replay unchanged.
 //!
-//! Reference: TensorKit `dc1e6b57` `src/tensors/tensoroperations.jl:
+//! Reference: TensorKit 0.17.5 (dc1e6b5) `src/tensors/tensoroperations.jl:
 //! blas_contract!` (`:410-457`) copies and twists the sources, then
 //! `linalg.jl:LinearAlgebra.mul!` (`:351-391`) runs one `mul!` per coupled
-//! sector; QSpace `dd2cc7e` `Source/QSpace.cc:QSpace::contract`
+//! sector; QSpace dd2cc7e `Source/QSpace.cc:QSpace::contract`
 //! (`:4141-4263`) permutes both operands and runs grouped GEMMs. Per
 //! coupled sector, a part replays that sector's reference steps on one
 //! device: the source rows feeding it, its one GEMM. Neither reference

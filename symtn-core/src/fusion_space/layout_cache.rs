@@ -168,7 +168,7 @@ pub(crate) const DEGENERACY_STRUCTURE_CACHE_BYTE_BUDGET: u64 =
     crate::cache::DEFAULT_STRUCTURE_CACHE_BYTE_BUDGET;
 
 /// Fusion-tree keys and the shared sector structure per HomSpace sector
-/// signature (TensorKit `sectorstructure`, `structure.jl:41` @cfaa073):
+/// signature (TensorKit 0.17.0 (cfaa073) `sectorstructure`, `structure.jl:41`):
 /// degeneracies are not part of the key, so a degeneracy-only change hits.
 pub(crate) fn sector_structure_cache(
 ) -> &'static StructureCache<FusionTreeHomSpaceCacheKey, FusionTreeHomSpaceLayout> {
@@ -248,9 +248,9 @@ pub(crate) fn charged_fusion_tree_layout_bytes(
 /// so every warm call through a derived space rebuilt the wrapper and
 /// recompiled its regions. The memo is charged here when it materializes.
 ///
-/// `permuted` is the destination memo: TensorKit derives a permuted
-/// HomSpace as `select(W, p)` with a flag-flip `dual` (`homspace.jl:239-243`,
-/// `gradedspace.jl:112` @cfaa073), free of provider queries. symtn stores
+/// `permuted` is the destination memo: TensorKit 0.17.0 (cfaa073) derives a
+/// permuted HomSpace as `select(W, p)` with a flag-flip `dual`
+/// (`homspace.jl:239-243`, `gradedspace.jl:112`), free of provider queries. symtn stores
 /// dualized sectors explicitly, so a derivation asks the provider's `dual`;
 /// this keeps its answer, a pure function of this entry's key and the axes.
 pub(crate) struct DegeneracyStructureEntry {
@@ -403,8 +403,8 @@ impl DegeneracyStructureEntry {
     }
 }
 
-/// Complete block structure per HomSpace, degeneracies included (TensorKit
-/// `degeneracystructure`, `structure.jl:114` @cfaa073). A miss reuses the
+/// Complete block structure per HomSpace, degeneracies included
+/// (TensorKit 0.17.0 (cfaa073) `degeneracystructure`, `structure.jl:114`). A miss reuses the
 /// sector structure of [`sector_structure_cache`] and builds only the
 /// degeneracy part.
 pub(crate) fn degeneracy_structure_cache(

@@ -137,7 +137,7 @@ fn checked_generic_exchange_on_a_multiplicity_channel_has_eigenvalues_plus_and_m
 
 #[test]
 fn checked_su3_octet_duality_maps_match_tensorkit_literals() {
-    // TensorKit 0.17.1 f87ca7f: bendright/foldright on
+    // TensorKit 0.17.1 (f87ca7f): bendright/foldright on
     // FusionTreeBlock{SU3Irrep}(((o,o),(o,)),((false,false),(false,))),
     // o = SU3Irrep(1,1), exports I₂. Repartition 2→1 is this one bendright.
     let rule = sun3();

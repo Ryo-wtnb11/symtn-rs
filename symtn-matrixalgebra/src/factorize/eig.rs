@@ -73,7 +73,7 @@ pub(crate) const EXP_SPECTRAL_ROUTE_EPSILONS: f64 = 64.0;
 /// `syev`-family solver returns, costs one O(n) scan and no sort, so callers
 /// skip the value and eigenvector permutation on `false`.
 ///
-/// Reference: MatrixAlgebraKit v0.6.8 dense `eigh_full!`/`eigh_vals!`
+/// Reference: MatrixAlgebraKit 0.6.8 dense `eigh_full!`/`eigh_vals!`
 /// forward LAPACK's ascending order unsorted, and `DiagonalAlgorithm`
 /// sorts by `real` with the stable `sortperm`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eigh.jl#L179>).
@@ -85,7 +85,7 @@ pub fn ascending_eigh_order(values: &[f64], order: &mut [usize]) -> bool {
 /// lexicographic `(real(λ), imag(λ))`, on every route.
 ///
 /// Same contract as [`ascending_eigh_order`]. Reference: MatrixAlgebraKit
-/// v0.6.8 `eig_sortby` for `DiagonalAlgorithm`
+/// 0.6.8 `eig_sortby` for `DiagonalAlgorithm`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eig.jl#L162>).
 /// Why symtn also sorts dense sectors, where MAK `eig_full_qr_iteration!`
 /// keeps `geev`'s unspecified order: one representation-independent public
@@ -1066,7 +1066,7 @@ pub fn require_finite_eigh_input<D: FactorScalar>(data: &[D]) -> Result<(), Oper
 /// Jordan blocks where LAPACK `xTREVC` rescales, and a nonfinite column has
 /// no unit-norm representative to publish.
 ///
-/// Borrowed contract: MatrixAlgebraKit v0.6.8 `eig_full_qr_iteration!`
+/// Borrowed contract: MatrixAlgebraKit 0.6.8 `eig_full_qr_iteration!`
 /// (<https://github.com/QuantumKitHub/MatrixAlgebraKit.jl/blob/33d77fdf032d5ffa36310a04c21aef0c51a554f3/src/implementations/eig.jl#L117>)
 /// runs `geev!` (unit 2-norm columns) and then `gaugefix!`, promising
 /// `A V = V D` to backward error and certifying no eigenvector rank, so a
@@ -1598,7 +1598,6 @@ pub(super) fn validate_complex_eigenvalues(values: &[Complex64]) -> Result<(), O
 
 /// Checked-Generic full Hermitian eigendecomposition. The exact source
 /// provider remains the authority for the eigenvector factor.
-#[doc(hidden)]
 pub(crate) fn eigh_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1701,7 +1700,6 @@ where
 /// Checked-Generic full general eigendecomposition. All input components and
 /// dense results are validated before the exact source provider is asked to
 /// admit either output factor.
-#[doc(hidden)]
 pub(crate) fn eig_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,

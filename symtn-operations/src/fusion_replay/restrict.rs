@@ -1,12 +1,12 @@
 //! One device's share of a core plan over payloads whose coupled-sector
 //! regions are compacted into per-device parts.
 //!
-//! Reference: TensorKit `dc1e6b57` `src/tensors/linalg.jl:LinearAlgebra.mul!`
+//! Reference: TensorKit 0.17.5 (dc1e6b5) `src/tensors/linalg.jl:LinearAlgebra.mul!`
 //! (`:351-391`) walks the coupled sectors once per call: `mul!` on each
 //! matched block, `rmul!(C, β)` on the others. A kept job is one iteration
 //! of that loop and a held inactive region one `rmul!`, so per destination
 //! block the restricted replay is the reference step for that block.
-//! Neither TensorKit nor QSpace `dd2cc7e` (`QSpace::contract`, `:4141`)
+//! Neither TensorKit nor QSpace dd2cc7e (`QSpace::contract`, `:4141`)
 //! places one tensor's blocks on several devices, so neither has a
 //! partition to follow.
 //!

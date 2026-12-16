@@ -39,9 +39,9 @@ pub use self::schedule::*;
 /// backend and workspace.
 ///
 /// The compiled payload is a [`TreeTransformReplay`] core that holds no
-/// structure: TensorKit's `AbelianTreeTransformer`/`GenericTreeTransformer`
+/// structure: TensorKit 0.17.0 (cfaa073) `AbelianTreeTransformer`/`GenericTreeTransformer`
 /// likewise keep only coefficients and `StridedStructure` tuples
-/// (`treetransformers.jl:10-129` @cfaa073). The handle binds that core to the
+/// (`treetransformers.jl:10-129`). The handle binds that core to the
 /// caller's destination and source structures, so a process-global cache can
 /// retain cores without retaining (or charging) structure content, and a hit
 /// rebinds one to the caller's structures without allocating.

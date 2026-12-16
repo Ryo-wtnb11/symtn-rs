@@ -30,11 +30,11 @@
 //! the overwrite and the axpby GEMMs, which inactive blocks still need
 //! `beta * dst`, and the fill kernel are one policy.
 //!
-//! Reference step order: TensorKit `blas_contract!`
-//! (`tensoroperations.jl:378-447` @cfaa073): `tensoradd!`/`twist!` the
+//! Reference step order: TensorKit 0.17.0 (cfaa073) `blas_contract!`
+//! (`tensoroperations.jl:378-447`): `tensoradd!`/`twist!` the
 //! sources into temporaries, `mul!` into the destination or a temporary,
-//! `tensoradd!(C, Cnew, pAB, false, α, β)`. QSpace `QSpace::contract`
-//! (`QSpace.cc:4141-4263` @dd2cc7e): `permute_to` both operands, grouped
+//! `tensoradd!(C, Cnew, pAB, false, α, β)`. QSpace dd2cc7e `QSpace::contract`
+//! (`QSpace.cc:4141-4263`): `permute_to` both operands, grouped
 //! GEMMs, `Permute` of the result. Neither has a device or a member axis; at
 //! `B = 1` the device runs the reference sequence.
 
@@ -634,9 +634,9 @@ where
 /// core-destination stacks at their high-water member capacity. `S` is the
 /// plan's device storage, so the holder needs no payload bound.
 ///
-/// Retained capacity has no reference counterpart: TensorKit `cfaa073e`
+/// Retained capacity has no reference counterpart: TensorKit 0.17.0 (cfaa073)
 /// `blas_contract!` takes its temporaries from a per-call allocator and QSpace
-/// `dd2cc7e` `contract_matchAB_groupC` builds its buffers per call; neither
+/// dd2cc7e `contract_matchAB_groupC` builds its buffers per call; neither
 /// has a member axis to size.
 #[doc(hidden)]
 pub struct CudaContractMembersWorkspace<S> {

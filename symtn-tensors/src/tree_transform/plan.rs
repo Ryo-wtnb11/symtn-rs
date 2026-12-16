@@ -481,7 +481,7 @@ where
 }
 
 /// The Unique tree-pair transformer of a completed-transformer miss, uncached
-/// as TensorKit's `NoCache` `fsbraid`/`fstranspose`
+/// as TensorKit 0.17.0 (cfaa073) `NoCache` `fsbraid`/`fstranspose`
 /// (`braiding_manipulations.jl:338-339`, `duality_manipulations.jl:566-569`)
 /// under its `AbelianTreeTransformer` (`treetransformers.jl:10-12`): each
 /// source block moves on one reused scratch, its destination is found by view,
@@ -1536,8 +1536,8 @@ where
 /// lookup. A failure returns no plan. This standalone test builder is
 /// uncached: it neither reads nor publishes the composed-coefficient cache.
 ///
-/// Each source group is composed as one whole block, step by step (TensorKit
-/// `GenericTreeTransformer`, `treetransformers.jl:53-114` at `cfaa073e`). The
+/// Each source group is composed as one whole block, step by step
+/// (TensorKit 0.17.0 (cfaa073) `GenericTreeTransformer`, `treetransformers.jl:53-114`). The
 /// first provider failure is that of the lowest basis row of the lowest
 /// failing elementary step of the lowest failing group (step-major
 /// order). A grouped (Multi) spec lists destinations source-major

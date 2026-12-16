@@ -2,8 +2,8 @@
 //! wrapper over `quick_cache` for every one of them, and one registry of all
 //! of them.
 //!
-//! They mirror TensorKit's `@cached` functions (cfaa073,
-//! `src/auxiliary/caches.jl`): each memoizes a pure function of its key, so a
+//! They mirror TensorKit 0.17.0 (cfaa073) `@cached` functions
+//! (`src/auxiliary/caches.jl`): each memoizes a pure function of its key, so a
 //! hit is interchangeable with a rebuild, and only the application clears or
 //! sizes them (as fusion-symbols does for its symbol caches). The registry is
 //! TensorKit's `GLOBAL_CACHES` (`caches.jl:1-11`, `push!` at `:160-165`):

@@ -4,11 +4,11 @@
 //! compiled fusion-aware traces ([`TraceKeyRef`], [`TraceSplit`]), whose
 //! lowering is a pure function of the same kind of key.
 //!
-//! Reference: TensorKit `cfaa073e` `treetransformers.jl:treetransposer` /
+//! Reference: TensorKit 0.17.0 (cfaa073) `treetransformers.jl:treetransposer` /
 //! `treebraider` (`@cached`, `:156-180`) memoize one completed transformer
 //! per `(Vdst, Vsrc, p[, levels])` and `treetransformertype` (`:132-139`),
 //! registered in `GLOBAL_CACHES` (`caches.jl:1-11, :160-165`). QSpace
-//! `d2d3d7da` has no counterpart: `QSpace::Permute` (`QSpace.hh:2837-2887`)
+//! d2d3d7d has no counterpart: `QSpace::Permute` (`QSpace.hh:2837-2887`)
 //! permutes tensor-locally, and its global stores (`CStore gCS`, `RStore
 //! gRS`, `clebsch.hh:3718, :4615`) are symbol-layer.
 //!

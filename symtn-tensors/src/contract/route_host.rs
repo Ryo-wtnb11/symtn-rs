@@ -13,11 +13,11 @@
 //!   expansion, which only the dense tree backend provides
 //!   ([`HostTreeStage`]).
 //!
-//! Reference step order: TensorKit `blas_contract!`
-//! (`tensoroperations.jl:378-447` @cfaa073): copy and twist the sources,
+//! Reference step order: TensorKit 0.17.0 (cfaa073) `blas_contract!`
+//! (`tensoroperations.jl:378-447`): copy and twist the sources,
 //! `mul!` into the destination or a temporary, `tensoradd!` the temporary
-//! into the destination. QSpace `contract` (`QSpace.cc:4141-4263`
-//! @dd2cc7e) has no member axis either; `B = 1` is the reference sequence.
+//! into the destination. QSpace dd2cc7e `contract` (`QSpace.cc:4141-4263`)
+//! has no member axis either; `B = 1` is the reference sequence.
 
 use std::ops::Neg;
 use std::sync::Arc;

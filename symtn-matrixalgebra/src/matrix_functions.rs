@@ -47,7 +47,7 @@ where
 /// Matrix exponential into a caller-admitted output space with the input's
 /// hom space, in every fusion mode.
 ///
-/// TensorKit's `exp!` (`linalg.jl:420-428`) checks only that the map is an
+/// TensorKit 0.17.0 (cfaa073) `exp!` (`linalg.jl:420-428`) checks only that the map is an
 /// endomorphism and copies `LinearAlgebra.exp!` into each block; Julia's
 /// `exp!` (stdlib v1.11 `dense.jl:677`) takes `exp(Hermitian(A))` — `V
 /// exp(D) Vᴴ` from one eigendecomposition, made exactly Hermitian — when the

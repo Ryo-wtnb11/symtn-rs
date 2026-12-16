@@ -18,8 +18,8 @@ use super::super::structure::TensorContractAxisPlan;
 /// The two vectors are a single permutation: entries at the same position
 /// remain paired. Keeping this as one value prevents a cost model from
 /// accidentally sorting one operand independently and changing the
-/// contraction semantics. This is deliberately only a preparation primitive;
-/// it does not select a runtime winner.
+/// contraction semantics. A candidate carries one order;
+/// `select_best_scored_contract_candidate` chooses among them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ContractAxisOrderCandidate {
     lhs: AxisVec,
@@ -950,8 +950,8 @@ where
 /// Whether the fermionic contraction twist goes on the physical lhs (else the
 /// physical rhs), given which operands the layout alone already copies: the
 /// copied one when exactly one is, otherwise the smaller core operand, the
-/// core-right one on a tie — TensorKit `blas_contract!`
-/// (src/tensors/tensoroperations.jl:398-409 @cfaa073), with core-left as its
+/// core-right one on a tie — TensorKit 0.17.0 (cfaa073) `blas_contract!`
+/// (`src/tensors/tensoroperations.jl:398-409`), with core-left as its
 /// `A` and core-right as its `B`. Both sides carry the same `θ`: a core-left
 /// block's domain tree equals the codomain tree of every core-right block it
 /// contracts with, so twisting either operand of the pair scales the same
@@ -1109,8 +1109,9 @@ impl<'a, E> CanonicalLayouts<'a, E> {
 }
 
 /// The fewest elements any DynamicTree candidate of `axes` over
-/// `orientations` materializes into `dst`: TensorKit `_contract_memcost`
-/// (tensoroperations.jl L378) minimized over `_contract_candidates` (L360).
+/// `orientations` materializes into `dst`: TensorKit 0.17.1 (f87ca7f)
+/// `_contract_memcost` (`tensoroperations.jl:378`) minimized over
+/// `_contract_candidates` (`:360`).
 /// This is the complete-admission scorer of the real selector
 /// (`score_complete_fusion_contract_candidate`), run without building a
 /// plan.
