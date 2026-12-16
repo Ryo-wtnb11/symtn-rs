@@ -879,12 +879,8 @@ impl PlannedNetwork {
         let producers = &mut workspace.producers;
         let intermediates = &mut workspace.intermediates;
         for (step_index, step) in self.schedule.steps.iter().enumerate() {
-            let lhs = slots[step.lhs_slot]
-                .as_ref()
-                .ok_or_else(|| FacadeError::<R>::from(invalid("lhs operand already consumed")))?;
-            let rhs = slots[step.rhs_slot]
-                .as_ref()
-                .ok_or_else(|| FacadeError::<R>::from(invalid("rhs operand already consumed")))?;
+            let lhs = scheduled(slots[step.lhs_slot].as_ref());
+            let rhs = scheduled(slots[step.rhs_slot].as_ref());
             let buffers = &mut intermediates[step_index];
             follow_operands(
                 &mut buffers.operands,
@@ -912,13 +908,9 @@ impl PlannedNetwork {
                     .map_err(MeteredNetworkError::Payload)?;
             }
             let result = contracted.take(buffer);
-            let lhs = slots[step.lhs_slot]
-                .take()
-                .expect("validated lhs remains until step success");
+            let lhs = scheduled(slots[step.lhs_slot].take());
             let lhs_producer = producers[step.lhs_slot].take();
-            let rhs = slots[step.rhs_slot]
-                .take()
-                .expect("validated rhs remains until step success");
+            let rhs = scheduled(slots[step.rhs_slot].take());
             let rhs_producer = producers[step.rhs_slot].take();
             return_typed_intermediate(intermediates, lhs, lhs_producer, reuse_enabled);
             return_typed_intermediate(intermediates, rhs, rhs_producer, reuse_enabled);
@@ -931,9 +923,7 @@ impl PlannedNetwork {
                     .map_err(MeteredNetworkError::Payload)?;
             }
         }
-        let result = slots[self.schedule.final_slot]
-            .as_ref()
-            .ok_or_else(|| FacadeError::<R>::from(invalid("no final tensor produced")))?;
+        let result = scheduled(slots[self.schedule.final_slot].as_ref());
         if let Some((codomain, domain)) = &self.schedule.final_permutation {
             let output = result.permute(engines, codomain, domain)?;
             if let Some(meter) = meter {
@@ -943,18 +933,24 @@ impl PlannedNetwork {
                     .observe(slots, producers, &payloads)
                     .map_err(MeteredNetworkError::Payload)?;
             }
-            let input = slots[self.schedule.final_slot]
-                .take()
-                .expect("validated final tensor remains until permutation success");
+            let input = scheduled(slots[self.schedule.final_slot].take());
             let producer = producers[self.schedule.final_slot].take();
             return_typed_intermediate(intermediates, input, producer, reuse_enabled);
             Ok(output)
         } else {
-            Ok(slots[self.schedule.final_slot]
-                .take()
-                .expect("validated final tensor remains until return"))
+            Ok(scheduled(slots[self.schedule.final_slot].take()))
         }
     }
+}
+
+/// Unwraps a slot that a compiled step or the final read names.
+///
+/// `compile_schedule` consumes a slot's labels exactly when a step consumes
+/// the slot and fails on a missing or reused one, the operand count is
+/// checked before execution, and a step only takes its operands after it
+/// succeeds; so every scheduled slot holds a tensor when it is read.
+fn scheduled<T>(slot: Option<T>) -> T {
+    slot.expect("compile_schedule proves every scheduled slot is live")
 }
 
 fn return_typed_intermediate<R, D, S>(

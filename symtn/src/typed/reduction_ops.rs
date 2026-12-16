@@ -32,10 +32,8 @@ where
         admit_host_engine(engines)?;
         // A rank-0 payload holds at most one element; summing gives the empty
         // payload its zero for free.
-        let materialized = self.materialized_tensor_uncached(engines)?;
-        Ok(materialized
-            .owned_body()
-            .expect("uncached materialization is owned")
+        Ok(self
+            .materialized_body_uncached(engines)?
             .materialized_dense_data()
             .as_ref()
             .iter()

@@ -66,13 +66,14 @@ impl ContractionTree {
             );
         }
 
-        if active.len() != 1 {
-            return Err(ContractError::InvalidContractionPlan(format!(
-                "plan leaves {} active tensors",
-                active.len()
-            )));
+        let active_count = active.len();
+        let mut remaining = active.into_values();
+        match (remaining.next(), remaining.next()) {
+            (Some(tree), None) => Ok(tree),
+            _ => Err(ContractError::InvalidContractionPlan(format!(
+                "plan leaves {active_count} active tensors"
+            ))),
         }
-        Ok(active.into_values().next().unwrap())
     }
 
     pub fn result(&self) -> TensorId {
