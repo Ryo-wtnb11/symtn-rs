@@ -33,8 +33,7 @@ pub(super) struct CompiledSchedule {
 
 pub(super) type InputLegPair = ((usize, usize), (usize, usize));
 
-#[doc(hidden)]
-pub struct CompiledStep {
+pub(super) struct CompiledStep {
     pub(super) lhs_slot: usize,
     pub(super) rhs_slot: usize,
     pub(super) result_slot: usize,
@@ -773,7 +772,7 @@ impl PlannedNetwork {
                 .enumerate()
                 .map(|(index, tensor)| {
                     if self.conj[index] {
-                        <R::Mode as NetworkModeDispatch<R, D, S>>::adjoint_operand(engines, tensor)
+                        tensor.adjoint(engines)
                     } else {
                         Ok((*tensor).clone())
                     }
@@ -808,12 +807,11 @@ impl PlannedNetwork {
                         .collect::<Vec<_>>(),
                 )
             };
-            let reuse_enabled = <R::Mode as NetworkModeDispatch<R, D, S>>::REUSE_DESTINATIONS
-                && new_snapshot
-                    .as_ref()
-                    .unwrap_or(&workspace.input_snapshot)
-                    .iter()
-                    .all(|snapshot| snapshot.reuse_class != NetworkReuseClass::Compact);
+            let reuse_enabled = new_snapshot
+                .as_ref()
+                .unwrap_or(&workspace.input_snapshot)
+                .iter()
+                .all(|snapshot| snapshot.reuse_class != NetworkReuseClass::Compact);
             Ok((
                 runtime_identity,
                 rule_identity,
@@ -824,12 +822,9 @@ impl PlannedNetwork {
         })();
         let (runtime_identity, rule_identity, lowered, new_snapshot, reuse_enabled) = prepared?;
         if new_snapshot.is_none() && reuse_enabled {
-            <R::Mode as NetworkModeDispatch<R, D, S>>::activate_parked(
-                workspace,
-                tensors[0].runtime(),
-                tensors,
-                &self.schedule.steps,
-            )?;
+            workspace
+                .activate_parked(tensors[0].runtime(), tensors, &self.schedule.steps)
+                .map_err(FacadeError::<R>::from)?;
         }
         if let Some(snapshot) = new_snapshot {
             workspace.clear_replay_state();
@@ -907,9 +902,7 @@ impl PlannedNetwork {
                 codomain: &step.codomain,
                 domain: &step.domain,
             };
-            let contracted = <R::Mode as NetworkModeDispatch<R, D, S>>::contract_step(
-                engines, lhs, rhs, buffer, &spec,
-            )?;
+            let contracted = contract_step(engines, lhs, rhs, buffer, &spec)?;
             if let Some(meter) = meter.as_deref_mut() {
                 let mut payloads =
                     retained_payloads.expect("meter requires retained payload snapshot");
@@ -942,9 +935,7 @@ impl PlannedNetwork {
             .as_ref()
             .ok_or_else(|| FacadeError::<R>::from(invalid("no final tensor produced")))?;
         if let Some((codomain, domain)) = &self.schedule.final_permutation {
-            let output = <R::Mode as NetworkModeDispatch<R, D, S>>::permute_final(
-                engines, result, codomain, domain,
-            )?;
+            let output = result.permute(engines, codomain, domain)?;
             if let Some(meter) = meter {
                 let mut payloads = intermediate_payloads(intermediates);
                 payloads.push(__network::network_owned_payload(&output));

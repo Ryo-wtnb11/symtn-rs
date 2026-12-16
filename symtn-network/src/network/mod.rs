@@ -58,6 +58,7 @@ mod typed_replay_tests;
 // in any sibling, including the two test modules, resolves them. Only the
 // names in the explicit `pub use` block below are reachable outside this
 // crate (via `symtn_network::network::{...}` in lib.rs).
+use dispatch::contract_step;
 use execute::*;
 use preflight::*;
 use schedule::*;
