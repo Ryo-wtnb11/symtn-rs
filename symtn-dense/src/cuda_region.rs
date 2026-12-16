@@ -116,10 +116,7 @@ impl CudaRegion {
 
     /// Number of elements the region addresses.
     pub fn element_count(&self) -> Result<usize, DenseError> {
-        self.dims
-            .iter()
-            .try_fold(1usize, |count, dim| count.checked_mul(*dim))
-            .ok_or(DenseError::ElementCountOverflow)
+        crate::cuda_table_words::element_count(&self.dims).ok_or(DenseError::ElementCountOverflow)
     }
 
     /// The `(dims ++ [1], strides ++ [1])` operand metadata `dot_general`
@@ -147,14 +144,7 @@ impl CudaRegion {
     /// Highest flat position the region reads or writes. Only meaningful for a
     /// non-empty region; an empty one addresses nothing.
     pub(crate) fn last_position(&self) -> Result<usize, DenseError> {
-        self.dims
-            .iter()
-            .zip(&self.strides)
-            .try_fold(self.offset, |position, (dim, stride)| {
-                dim.checked_sub(1)
-                    .and_then(|span| span.checked_mul(*stride))
-                    .and_then(|span| position.checked_add(span))
-            })
+        crate::cuda_table_words::last_position(self.offset, &self.dims, &self.strides)
             .ok_or(DenseError::OffsetOverflow { value: self.offset })
     }
 

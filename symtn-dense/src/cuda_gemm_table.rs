@@ -103,7 +103,7 @@ fn op_bits(op: MatrixOp, complex: bool) -> (bool, bool) {
 }
 
 fn word(value: usize) -> Result<i64, CudaGemmTableError> {
-    i64::try_from(value).map_err(|_| CudaGemmTableError::Overflow)
+    crate::cuda_table_words::word(value).ok_or(CudaGemmTableError::Overflow)
 }
 
 /// One past the last element of a column-major `rows × cols` matrix with

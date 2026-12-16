@@ -33,6 +33,8 @@
 //! base the launch passes, so the table holds no device address and is valid
 //! for any operands that satisfy its [`CudaMoveBounds`].
 
+use crate::cuda_table_words as table_words;
+
 /// What one item reads and writes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CudaMoveKind {
@@ -557,13 +559,11 @@ pub(crate) fn proven_injective(dims: &[usize], strides: &[usize]) -> bool {
 }
 
 fn word(value: usize) -> Result<i64, CudaMoveTableError> {
-    i64::try_from(value).map_err(|_| CudaMoveTableError::Overflow)
+    table_words::word(value).ok_or(CudaMoveTableError::Overflow)
 }
 
 fn element_count(dims: &[usize]) -> Result<usize, CudaMoveTableError> {
-    dims.iter().try_fold(1usize, |count, &dim| {
-        count.checked_mul(dim).ok_or(CudaMoveTableError::Overflow)
-    })
+    table_words::element_count(dims).ok_or(CudaMoveTableError::Overflow)
 }
 
 fn last_position(
@@ -571,14 +571,7 @@ fn last_position(
     dims: &[usize],
     strides: &[usize],
 ) -> Result<usize, CudaMoveTableError> {
-    dims.iter()
-        .zip(strides)
-        .try_fold(offset, |position, (&dim, &stride)| {
-            (dim - 1)
-                .checked_mul(stride)
-                .and_then(|step| position.checked_add(step))
-                .ok_or(CudaMoveTableError::Overflow)
-        })
+    table_words::last_position(offset, dims, strides).ok_or(CudaMoveTableError::Overflow)
 }
 
 /// The source-fastest axis of a transposable item, if it is not already axis 1.
@@ -642,7 +635,7 @@ fn segment_range(
             let tiles = dims[0]
                 .div_ceil(side)
                 .checked_mul(dims[1].div_ceil(side))
-                .and_then(|tiles| tiles.checked_mul(element_count(&dims[2..]).ok()?))
+                .and_then(|tiles| tiles.checked_mul(table_words::element_count(&dims[2..])?))
                 .ok_or(CudaMoveTableError::Overflow)?;
             push(index, index + 1, word(tiles)?)?;
             index += 1;
