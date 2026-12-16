@@ -999,8 +999,7 @@ impl equivalent::Equivalent<symtn_core::FusionTreeKey> for symtn_core::FusionTre
 pub fn symtn_core::FusionTreeRef<'_>::equivalent(&self, &symtn_core::FusionTreeKey) -> bool
 pub struct symtn_core::FusionTreePairKey
 impl symtn_core::FusionTreePairKey
-pub fn symtn_core::FusionTreePairKey::as_view(&self) -> symtn_core::FusionTreePairRef<'_>
-impl symtn_core::FusionTreePairKey
+pub fn symtn_core::FusionTreePairKey::adjoint(&self) -> Self
 pub fn symtn_core::FusionTreePairKey::codomain_innerlines(&self) -> &[symtn_sectors::SectorId]
 pub fn symtn_core::FusionTreePairKey::codomain_is_dual(&self) -> &[bool]
 pub fn symtn_core::FusionTreePairKey::codomain_tree(&self) -> &symtn_core::FusionTreeKey
@@ -1018,6 +1017,8 @@ pub fn symtn_core::FusionTreePairKey::pair(symtn_core::FusionTreeKey, symtn_core
 pub fn symtn_core::FusionTreePairKey::try_pair_from_sector_ids<Codomain, Domain, CodomainDual, DomainDual, CodomainInner, DomainInner, CodomainVertices, DomainVertices>(Codomain, Domain, usize, CodomainDual, DomainDual, CodomainInner, DomainInner, CodomainVertices, DomainVertices) -> core::result::Result<Self, symtn_core::CoreError> where Codomain: core::iter::traits::collect::IntoIterator<Item = usize>, Domain: core::iter::traits::collect::IntoIterator<Item = usize>, CodomainDual: core::iter::traits::collect::IntoIterator<Item = bool>, DomainDual: core::iter::traits::collect::IntoIterator<Item = bool>, CodomainInner: core::iter::traits::collect::IntoIterator<Item = usize>, DomainInner: core::iter::traits::collect::IntoIterator<Item = usize>, CodomainVertices: core::iter::traits::collect::IntoIterator<Item = usize>, DomainVertices: core::iter::traits::collect::IntoIterator<Item = usize>
 pub fn symtn_core::FusionTreePairKey::uncoupled(&self) -> &[symtn_sectors::SectorId]
 pub fn symtn_core::FusionTreePairKey::vertices(&self) -> &[symtn_core::MultiplicityIndex]
+impl symtn_core::FusionTreePairKey
+pub fn symtn_core::FusionTreePairKey::as_view(&self) -> symtn_core::FusionTreePairRef<'_>
 impl symtn_core::FusionTreePairKey
 pub fn symtn_core::FusionTreePairKey::validate_for_rule<R>(&self, &R) -> core::result::Result<(), symtn_core::CoreError> where R: symtn_sectors::algebra::FusionRule
 pub fn symtn_core::FusionTreePairKey::validate_for_rule_checked<R>(&self, &R) -> core::result::Result<(), symtn_core::CheckedFusionSpaceError> where R: symtn_sectors::algebra::CheckedFusionAlgebra

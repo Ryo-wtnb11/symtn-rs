@@ -600,10 +600,7 @@ where
         // Two handle clones, no allocation: the pair the oriented block reads.
         let source = match orientation {
             FusionTreePairOrientation::Direct => storage_key.clone(),
-            FusionTreePairOrientation::Adjoint => FusionTreePairKey::pair(
-                storage_key.domain_tree().clone(),
-                storage_key.codomain_tree().clone(),
-            ),
+            FusionTreePairOrientation::Adjoint => storage_key.adjoint(),
         };
         let prepared = prepared_tree_pair_operation_for_split(
             &mut primary_prepared,

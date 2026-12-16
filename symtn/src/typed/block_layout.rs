@@ -495,10 +495,7 @@ pub(super) fn cat_source_blocks(
 
 pub(crate) fn cat_logical_block_key(key: &BlockKey) -> Result<BlockKey, Error> {
     match key {
-        BlockKey::FusionTree(key) => Ok(BlockKey::from(FusionTreePairKey::pair(
-            key.domain_tree().clone(),
-            key.codomain_tree().clone(),
-        ))),
+        BlockKey::FusionTree(key) => Ok(BlockKey::from(key.adjoint())),
         _ => Err(internal_layout_error(
             "unsupported block key in adjoint concatenation",
         )),

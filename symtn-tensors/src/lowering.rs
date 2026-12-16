@@ -1,5 +1,5 @@
 #[cfg(test)]
-use symtn_core::{BlockKey, BlockSpec, BlockStructure, FusionTreePairKey};
+use symtn_core::{BlockKey, BlockSpec, BlockStructure};
 
 use crate::OperationError;
 use symtn_operations::{AxisVec, TensorTraceAxisSpec};
@@ -120,10 +120,7 @@ fn adjoint_block_key(key: &BlockKey) -> Result<BlockKey, OperationError> {
     match key {
         BlockKey::Dense => Ok(BlockKey::Dense),
         BlockKey::Opaque(key) => Ok(BlockKey::from(key.clone())),
-        BlockKey::FusionTree(tree) => Ok(BlockKey::from(FusionTreePairKey::pair(
-            tree.domain_tree().clone(),
-            tree.codomain_tree().clone(),
-        ))),
+        BlockKey::FusionTree(tree) => Ok(BlockKey::from(tree.adjoint())),
         _ => Err(OperationError::InvalidArgument {
             message: "unsupported block key kind in adjoint lowering",
         }),

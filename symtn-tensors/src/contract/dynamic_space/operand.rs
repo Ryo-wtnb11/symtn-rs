@@ -435,9 +435,7 @@ impl<'a> FusionOperand<'a> {
         let key = self.storage_key(index)?;
         Ok(match self.orientation() {
             FusionTreePairOrientation::Direct => key.clone(),
-            FusionTreePairOrientation::Adjoint => {
-                FusionTreePairKey::pair(key.domain_tree().clone(), key.codomain_tree().clone())
-            }
+            FusionTreePairOrientation::Adjoint => key.adjoint(),
         })
     }
 

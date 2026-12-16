@@ -3,8 +3,9 @@ use num_complex::Complex64;
 use std::cell::Cell;
 use std::ops::{Add, Mul};
 use symtn_core::{
-    FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, ProductFusionRule,
-    ProductSectorCodec, SectorId, SectorLeg, TensorKitProductCodec, U1FusionRule, U1Irrep,
+    FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionTreePairKey,
+    ProductFusionRule, ProductSectorCodec, SectorId, SectorLeg, TensorKitProductCodec,
+    U1FusionRule, U1Irrep,
 };
 
 type Fz2U1Rule = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;

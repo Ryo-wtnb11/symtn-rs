@@ -1250,9 +1250,7 @@ where
         };
         let key = match orientation {
             FusionTreePairOrientation::Direct => key.clone(),
-            FusionTreePairOrientation::Adjoint => {
-                FusionTreePairKey::pair(key.domain_tree().clone(), key.codomain_tree().clone())
-            }
+            FusionTreePairOrientation::Adjoint => key.adjoint(),
         };
         validate_generic_fusion_tree_pair_checked(lookup.provider(), &key)
             .map_err(map_checked_generic_structure_error)?;
