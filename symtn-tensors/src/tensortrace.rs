@@ -548,28 +548,31 @@ impl TensorTraceDescriptor {
             });
         }
 
-        for dst_block in 0..dst_structure.block_count() {
-            let block = dst_structure.block(dst_block)?;
-            let layout_start = descriptor.destination_shape.len();
-            descriptor
-                .destination_shape
-                .extend_from_slice(block.shape());
-            for &stride in block.strides() {
-                descriptor
-                    .destination_strides
-                    .push(stride_to_isize(stride)?);
-            }
-            descriptor
-                .destination_layouts
-                .push(TensorTraceDestinationLayout {
-                    layout_start,
-                    rank: block.shape().len(),
-                    offset: offset_to_isize(block.offset())?,
-                });
-        }
-        descriptor.compile_destination_producer_partition(dst_structure.block_count())?;
+        descriptor.compile_destination_layouts(dst_structure)?;
 
         Ok(descriptor)
+    }
+
+    /// The layout table of every destination block, then the producer
+    /// partition over those blocks.
+    fn compile_destination_layouts(
+        &mut self,
+        dst_structure: &BlockStructure,
+    ) -> Result<(), OperationError> {
+        for dst_block in 0..dst_structure.block_count() {
+            let block = dst_structure.block(dst_block)?;
+            let layout_start = self.destination_shape.len();
+            self.destination_shape.extend_from_slice(block.shape());
+            for &stride in block.strides() {
+                self.destination_strides.push(stride_to_isize(stride)?);
+            }
+            self.destination_layouts.push(TensorTraceDestinationLayout {
+                layout_start,
+                rank: block.shape().len(),
+                offset: offset_to_isize(block.offset())?,
+            });
+        }
+        self.compile_destination_producer_partition(dst_structure.block_count())
     }
 
     fn compile_destination_producer_partition(

@@ -53,7 +53,7 @@
 //!   [`PendingCoefficientGroups`] that the caller publishes only after its
 //!   transaction succeeded (checked Generic: after the destination commit).
 
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -70,8 +70,8 @@ use symtn_operations::transform_plan::TreeTransformSpecGroup;
 use symtn_operations::TreeTransformStructure;
 
 use super::{
-    publish_committed, publishable, CompletedTransformerKey, TransformerMode, TreeTransformScope,
-    ENTRY_OVERHEAD_BYTES,
+    downcast, publish_committed, publishable, CompletedTransformerKey, ErasedEntry,
+    TransformerMode, TreeTransformScope, ENTRY_OVERHEAD_BYTES,
 };
 use crate::tree_transform::operation::TreeTransformOperation;
 use crate::TreeTransformGroupBlockSpec;
@@ -79,8 +79,6 @@ use crate::TreeTransformGroupBlockSpec;
 #[cfg(test)]
 #[path = "coefficients_tests.rs"]
 mod tests;
-
-type ErasedEntry = dyn Any + Send + Sync;
 
 const ARC_CONTROL_BYTES: usize = 2 * core::mem::size_of::<usize>();
 
@@ -466,9 +464,7 @@ where
                 Ok(entry) => {
                     #[cfg(test)]
                     crate::probe::hit(crate::probe::Event::GroupHit);
-                    GroupSlot::Hit(entry.downcast::<CoefficientGroupEntry<T>>().unwrap_or_else(
-                        |_| unreachable!("the key's TypeId and scope fix the entry type"),
-                    ))
+                    GroupSlot::Hit(downcast(entry))
                 }
                 Err(hash) => {
                     #[cfg(test)]
@@ -574,9 +570,7 @@ where
             Ok(entry) => {
                 #[cfg(test)]
                 crate::probe::hit(crate::probe::Event::TraceHit);
-                Ok(entry.downcast::<TraceTerms<T>>().unwrap_or_else(|_| {
-                    unreachable!("the key's TypeId and scope fix the entry type")
-                }))
+                Ok(downcast(entry))
             }
             Err(hash) => {
                 #[cfg(test)]

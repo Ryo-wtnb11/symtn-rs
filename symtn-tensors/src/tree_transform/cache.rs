@@ -578,11 +578,7 @@ where
     let entry = completed_transformers().get(key)?;
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CompiledTraceHit);
-    Some(
-        entry
-            .downcast::<V>()
-            .unwrap_or_else(|_| unreachable!("the trace key's TypeId fixes the entry type")),
-    )
+    Some(downcast(entry))
 }
 
 /// Publishes a staged compiled trace built since reset epoch `epoch`;
@@ -729,10 +725,11 @@ where
     Ok(if admitted { downcast(resident) } else { value })
 }
 
+/// The typed value of an erased cache entry; every key fixes its entry type.
 fn downcast<V: Send + Sync + 'static>(entry: Arc<ErasedEntry>) -> Arc<V> {
     entry
         .downcast::<V>()
-        .unwrap_or_else(|_| unreachable!("a derived entry's key fixes its type"))
+        .unwrap_or_else(|_| unreachable!("a cache key fixes its entry type"))
 }
 
 /// What a partitioned tree transform or trace reports for a non-canonical
@@ -767,11 +764,7 @@ where
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CompletedHit);
     // The key's coefficient `TypeId` fixes the value type.
-    Some(
-        entry
-            .downcast::<CompletedTransformerEntry<T>>()
-            .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type")),
-    )
+    Some(downcast(entry))
 }
 
 /// Offers `core` for `key`, built since `epoch`; returns the resident core
@@ -807,10 +800,7 @@ where
     if !admitted {
         return (core, false);
     }
-    let core = resident
-        .downcast::<CompletedTransformerEntry<T>>()
-        .map(|entry| Arc::clone(&entry.core))
-        .unwrap_or_else(|_| unreachable!("the key's TypeId fixes the entry type"));
+    let core = Arc::clone(&downcast::<CompletedTransformerEntry<T>>(resident).core);
     (core, true)
 }
 

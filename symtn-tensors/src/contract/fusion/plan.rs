@@ -875,30 +875,15 @@ where
     };
     let layouts = CanonicalLayouts::new(&canonical);
 
-    select_best_scored_contract_candidate(axes, orientations, |candidate, orientation| {
-        let candidate_axes =
-            TensorContractSpec::new(candidate.lhs(), candidate.rhs(), axes.output_permutation());
-        let shape = CandidatePlan::from_ranks(
-            dst.nout(),
-            dst.rank(),
-            lhs.rank(),
-            rhs.rank(),
-            candidate_axes,
-            lhs_source_conjugate,
-            rhs_source_conjugate,
-        )?
-        .orient(orientation);
-        let facts = score_complete_fusion_contract_candidate(
-            |homspace, axes| source_contract_homspace_requires_twist(rule, homspace, axes),
-            &layouts,
-            dst,
-            lhs,
-            rhs,
-            candidate.clone(),
-            &shape,
-        )?;
-        Ok((shape, facts))
-    })
+    select_best_complete_candidate(
+        |homspace, axes| source_contract_homspace_requires_twist(rule, homspace, axes),
+        &layouts,
+        dst,
+        (lhs, lhs_source_conjugate),
+        (rhs, rhs_source_conjugate),
+        axes,
+        orientations,
+    )
     .map(|(best, _)| best.materialize())
 }
 
@@ -1128,31 +1113,16 @@ where
     E: From<OperationError>,
 {
     let layouts = CanonicalLayouts::new(canonical);
-    select_best_scored_contract_candidate(axes, orientations, |candidate, orientation| {
-        let candidate_axes =
-            TensorContractSpec::new(candidate.lhs(), candidate.rhs(), axes.output_permutation());
-        let shape = CandidatePlan::from_ranks(
-            dst.nout(),
-            dst.rank(),
-            ContractPlanSource::rank(&lhs),
-            ContractPlanSource::rank(&rhs),
-            candidate_axes,
-            lhs.storage_conjugate(),
-            rhs.storage_conjugate(),
-        )?
-        .orient(orientation);
-        let facts = score_complete_fusion_contract_candidate(
-            &twist,
-            &layouts,
-            dst,
-            &lhs,
-            &rhs,
-            candidate.clone(),
-            &shape,
-        )?;
-        Ok(((), facts))
-    })
-    .map(|((), facts)| facts.total_materialized_elements())
+    select_best_complete_candidate(
+        twist,
+        &layouts,
+        dst,
+        (&lhs, lhs.storage_conjugate()),
+        (&rhs, rhs.storage_conjugate()),
+        axes,
+        orientations,
+    )
+    .map(|(_, facts)| facts.total_materialized_elements())
 }
 
 /// The `DynamicTree` candidate of two operands, each given as its Complete
@@ -1176,7 +1146,35 @@ where
 {
     let canonical = |_: &DynamicFusionMapSpace| Ok(true);
     let layouts = CanonicalLayouts::new(&canonical);
-    select_best_scored_contract_candidate(axes, &CACHED_ORIENTATIONS, |candidate, orientation| {
+    select_best_complete_candidate(
+        twist,
+        &layouts,
+        dst,
+        (lhs, lhs_operand.storage_conjugate()),
+        (rhs, rhs_operand.storage_conjugate()),
+        axes,
+        &CACHED_ORIENTATIONS,
+    )
+    .map(|(shape, _)| shape.materialize())
+}
+
+/// The best DynamicTree candidate of `axes` over `orientations` by the
+/// Complete scorer, with its facts; each operand comes with whether its
+/// storage is read conjugated.
+fn select_best_complete_candidate<S, E>(
+    twist: impl Fn(&FusionTreeHomSpace, &[usize]) -> Result<bool, E>,
+    layouts: &CanonicalLayouts<'_, E>,
+    dst: &DynamicFusionMapSpace,
+    (lhs, lhs_source_conjugate): (&S, bool),
+    (rhs, rhs_source_conjugate): (&S, bool),
+    axes: TensorContractSpec<'_>,
+    orientations: &[FusionContractOrientation],
+) -> Result<(CandidatePlan, FusionContractCandidateFacts), E>
+where
+    S: ContractPlanSource,
+    E: From<OperationError>,
+{
+    select_best_scored_contract_candidate(axes, orientations, |candidate, orientation| {
         let candidate_axes =
             TensorContractSpec::new(candidate.lhs(), candidate.rhs(), axes.output_permutation());
         let shape = CandidatePlan::from_ranks(
@@ -1185,13 +1183,13 @@ where
             lhs.rank(),
             rhs.rank(),
             candidate_axes,
-            lhs_operand.storage_conjugate(),
-            rhs_operand.storage_conjugate(),
+            lhs_source_conjugate,
+            rhs_source_conjugate,
         )?
         .orient(orientation);
         let facts = score_complete_fusion_contract_candidate(
             &twist,
-            &layouts,
+            layouts,
             dst,
             lhs,
             rhs,
@@ -1200,7 +1198,6 @@ where
         )?;
         Ok((shape, facts))
     })
-    .map(|(shape, _)| shape.materialize())
 }
 
 fn score_complete_fusion_contract_candidate<S, E>(

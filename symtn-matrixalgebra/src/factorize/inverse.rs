@@ -53,50 +53,27 @@ where
             FactorSide::Left,
         )
     }?;
-    let solved: Vec<usize> = (0..blocks.len())
-        .filter(|&index| blocks[index].1 > 0)
-        .collect();
-    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
-    let mut layouts = Vec::new();
-    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
-    // Why allocator zeroing rather than uninitialized outputs: see
-    // `exp_via_eigh_dyn_into`.
-    let mut output_data = zeroed_payload::<D>(output_len);
-    if !inputs.is_empty() {
-        let ranges: Vec<_> = landings
-            .iter()
-            .map(|landing| output_regions[landing.output].range())
-            .collect();
-        let mut slices = split_ranges(&mut output_data, &ranges)?;
-        let dest_layouts: Vec<_> = solved_blocks
-            .iter()
-            .map(|&(_, order, _)| matrix_layout(order, order))
-            .collect();
-        let mut dests = solved
-            .iter()
-            .zip(&dest_layouts)
-            .map(|(&index, layout)| {
-                Ok(FactorDest::new(
-                    [
-                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
-                        None,
-                        None,
-                    ],
-                    FactorPlacement::AsComputed,
-                ))
+    let output_data = square_sector_batch(
+        &blocks,
+        &landings,
+        &output_regions,
+        output_len,
+        |inputs, dests| {
+            if inputs.is_empty() {
+                return Ok(());
+            }
+            in_linalg_scope(engine, dense, |dense, engine| {
+                factorize_into_solver_first(
+                    engine,
+                    dense,
+                    DenseFactorization::Inv,
+                    inputs,
+                    dests,
+                    |_, _| Ok(()),
+                )
             })
-            .collect::<Result<Vec<_>, OperationError>>()?;
-        in_linalg_scope(engine, dense, |dense, engine| {
-            factorize_into_solver_first(
-                engine,
-                dense,
-                DenseFactorization::Inv,
-                &inputs,
-                &mut dests,
-                |_, _| Ok(()),
-            )
-        })?;
-    }
+        },
+    )?;
 
     BoundDynFactor::from_bound(
         output_space,
@@ -231,6 +208,51 @@ where
     )
 }
 
+/// Admits `output` as a result space of `source`: the same rule identity,
+/// then the same provider authority (`provider_label` names a mismatch).
+fn admit_output_authority<R>(
+    source: &BoundDynamicFusionMapSpace<R>,
+    output: &BoundDynamicFusionMapSpace<R>,
+    provider_label: &'static str,
+) -> Result<(), OperationError> {
+    let source_identity = source.space().rule_identity();
+    let output_identity = output.space().rule_identity();
+    if source_identity != output_identity {
+        return Err(OperationError::from_core_preserving_context(
+            CoreError::FusionRuleMismatch {
+                expected: source_identity.clone(),
+                actual: output_identity.clone(),
+            },
+        ));
+    }
+    if !Arc::ptr_eq(source.provider_arc(), output.provider_arc()) {
+        return Err(OperationError::StructureMismatch {
+            tensor: provider_label,
+        });
+    }
+    Ok(())
+}
+
+/// Admits `output` as laid out on exactly `expected` (`label` names a
+/// mismatch).
+fn admit_output_homspace<R>(
+    output: &BoundDynamicFusionMapSpace<R>,
+    expected: &FusionTreeHomSpace,
+    label: &'static str,
+) -> Result<(), OperationError> {
+    let expected_nout = expected.codomain().len();
+    let expected_nin = expected.domain().len();
+    let space = output.space();
+    if space.nout() != expected_nout
+        || space.nin() != expected_nin
+        || space.rank() != expected_nout + expected_nin
+        || space.homspace() != expected
+    {
+        return Err(OperationError::StructureMismatch { tensor: label });
+    }
+    Ok(())
+}
+
 fn pinv_oriented_by_sector_dyn_into<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -244,21 +266,11 @@ where
     D: FactorScalar,
 {
     let source_space = input.space().space();
-    let source_identity = source_space.rule_identity();
-    let output_identity = output_space.space().rule_identity();
-    if source_identity != output_identity {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::FusionRuleMismatch {
-                expected: source_identity.clone(),
-                actual: output_identity.clone(),
-            },
-        ));
-    }
-    if !Arc::ptr_eq(input.space().provider_arc(), output_space.provider_arc()) {
-        return Err(OperationError::StructureMismatch {
-            tensor: "pinv output provider authority",
-        });
-    }
+    admit_output_authority(
+        input.space(),
+        &output_space,
+        "pinv output provider authority",
+    )?;
     let expected_homspace = match placement {
         FactorPlacement::AsComputed => FusionTreeHomSpace::new(
             source_space.homspace().domain().clone(),
@@ -266,17 +278,7 @@ where
         ),
         FactorPlacement::Adjoint => source_space.homspace().clone(),
     };
-    let expected_nout = expected_homspace.codomain().len();
-    let expected_nin = expected_homspace.domain().len();
-    if output_space.space().nout() != expected_nout
-        || output_space.space().nin() != expected_nin
-        || output_space.space().rank() != expected_nout + expected_nin
-        || output_space.space().homspace() != &expected_homspace
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "pinv output space",
-        });
-    }
+    admit_output_homspace(&output_space, &expected_homspace, "pinv output space")?;
     let output_regions = checked_sector_regions(
         output_space.space().structure(),
         output_space.space().nout(),
@@ -403,7 +405,6 @@ where
     let rhs_space = rhs.space().space();
     let divisor_identity = divisor_space.rule_identity();
     let rhs_identity = rhs_space.rule_identity();
-    let output_identity = output_space.space().rule_identity();
     if divisor_identity != rhs_identity {
         return Err(OperationError::from_core_preserving_context(
             CoreError::FusionRuleMismatch {
@@ -412,19 +413,11 @@ where
             },
         ));
     }
-    if divisor_identity != output_identity {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::FusionRuleMismatch {
-                expected: divisor_identity.clone(),
-                actual: output_identity.clone(),
-            },
-        ));
-    }
-    if !Arc::ptr_eq(divisor.space().provider_arc(), output_space.provider_arc()) {
-        return Err(OperationError::StructureMismatch {
-            tensor: "solve output provider authority",
-        });
-    }
+    admit_output_authority(
+        divisor.space(),
+        &output_space,
+        "solve output provider authority",
+    )?;
     if divisor_space.homspace().codomain() != rhs_space.homspace().codomain() {
         return Err(OperationError::SpaceMismatch {
             message: "solve requires equal divisor and right-hand-side codomains",
@@ -434,17 +427,7 @@ where
         divisor_space.homspace().domain().clone(),
         rhs_space.homspace().domain().clone(),
     );
-    let expected_nout = expected_homspace.codomain().len();
-    let expected_nin = expected_homspace.domain().len();
-    if output_space.space().nout() != expected_nout
-        || output_space.space().nin() != expected_nin
-        || output_space.space().rank() != expected_nout + expected_nin
-        || output_space.space().homspace() != &expected_homspace
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "solve output space",
-        });
-    }
+    admit_output_homspace(&output_space, &expected_homspace, "solve output space")?;
 
     let divisor_regions = checked_sector_regions(divisor_space.structure(), divisor_space.nout())?
         .ok_or(OperationError::Internal {
@@ -692,6 +675,52 @@ where
     )
 }
 
+/// One destination batch over the square sectors of positive order in
+/// `blocks`: each lands as an `order × order` column-major matrix in its
+/// landing region of a zeroed `output_len` payload, and `run` executes the
+/// batch. Returns the payload.
+fn square_sector_batch<D: FactorScalar>(
+    blocks: &[(&[D], usize, usize)],
+    landings: &[SectorLanding],
+    output_regions: &[CoupledSectorRegion],
+    output_len: usize,
+    run: impl FnOnce(&[DenseRead<'_>], &mut [FactorDest<'_>]) -> Result<(), OperationError>,
+) -> Result<Vec<D>, OperationError> {
+    let solved: Vec<usize> = (0..blocks.len())
+        .filter(|&index| blocks[index].1 > 0)
+        .collect();
+    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
+    let mut layouts = Vec::new();
+    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
+    // Why allocator zeroing rather than uninitialized outputs: the
+    // destinations are safe initialized views, and the zero pages of a large
+    // output are first touched by the lane that writes them.
+    let mut output_data = zeroed_payload::<D>(output_len);
+    {
+        let mut slices = split_ranges(&mut output_data, &landing_ranges(landings, output_regions))?;
+        let dest_layouts: Vec<_> = solved_blocks
+            .iter()
+            .map(|&(_, order, _)| matrix_layout(order, order))
+            .collect();
+        let mut dests = solved
+            .iter()
+            .zip(&dest_layouts)
+            .map(|(&index, layout)| {
+                Ok(FactorDest::new(
+                    [
+                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
+                        None,
+                        None,
+                    ],
+                    FactorPlacement::AsComputed,
+                ))
+            })
+            .collect::<Result<Vec<_>, OperationError>>()?;
+        run(&inputs, &mut dests)?;
+    }
+    Ok(output_data)
+}
+
 /// A square matrix function's validated routes: the canonical output
 /// regions and length, the input's sector matrices and where each lands.
 struct SquareSectorRoutes<'a, D> {
@@ -772,54 +801,27 @@ where
         landings,
     } = square_sector_routes(input, &output_space)?;
     let (_, blocks) = sector_blocks(&matrices)?;
-    let solved: Vec<usize> = (0..blocks.len())
-        .filter(|&index| blocks[index].1 > 0)
-        .collect();
-    let solved_blocks: Vec<_> = solved.iter().map(|&index| blocks[index]).collect();
-    let mut layouts = Vec::new();
-    let inputs = col_major_reads(&solved_blocks, &mut layouts)?;
-    // Why allocator zeroing rather than uninitialized outputs: the
-    // destinations are safe initialized views, and the zero pages of a large
-    // output are first touched by the lane that writes them.
-    let mut output_data = zeroed_payload::<D>(output_len);
-    {
-        let ranges: Vec<_> = landings
-            .iter()
-            .map(|landing| output_regions[landing.output].range())
-            .collect();
-        let mut slices = split_ranges(&mut output_data, &ranges)?;
-        let dest_layouts: Vec<_> = solved_blocks
-            .iter()
-            .map(|&(_, order, _)| matrix_layout(order, order))
-            .collect();
-        let mut dests = solved
-            .iter()
-            .zip(&dest_layouts)
-            .map(|(&index, layout)| {
-                Ok(FactorDest::new(
-                    [
-                        Some(dest_write(std::mem::take(&mut slices[index]), layout)?),
-                        None,
-                        None,
-                    ],
-                    FactorPlacement::AsComputed,
-                ))
+    let output_data = square_sector_batch(
+        &blocks,
+        &landings,
+        &output_regions,
+        output_len,
+        |inputs, dests| {
+            in_linalg_scope(engine, dense, |dense, engine| {
+                factorize_batch_into_staged(
+                    engine,
+                    dense,
+                    DenseFactorization::ExpViaEigh,
+                    inputs,
+                    dests,
+                    |_, _, outcome| {
+                        outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
+                        Ok(())
+                    },
+                )
             })
-            .collect::<Result<Vec<_>, OperationError>>()?;
-        in_linalg_scope(engine, dense, |dense, engine| {
-            factorize_batch_into_staged(
-                engine,
-                dense,
-                DenseFactorization::ExpViaEigh,
-                &inputs,
-                &mut dests,
-                |_, _, outcome| {
-                    outcome.map_err(|failure| OperationError::Dense(failure.into_error()))?;
-                    Ok(())
-                },
-            )
-        })?;
-    }
+        },
+    )?;
 
     BoundDynFactor::from_bound(
         output_space,

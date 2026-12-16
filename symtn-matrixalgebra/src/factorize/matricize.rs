@@ -262,28 +262,6 @@ pub(super) fn input_regions(
     })
 }
 
-// ============================================================================
-// Generic-fusion (SU(N)) siblings.
-//
-// Parallel `*_generic` siblings of the mult-free factorization entry points.
-// The block-level engine — the dense SVD/QR per coupled sector, the gauges,
-// the workspace scatters, `diagonal_bond_data`, and every copy helper — is
-// symmetry-agnostic and SHARED. A sibling differs from its original in
-// exactly three substitutions:
-//   1. bound: `MultiplicityFreeRigidSymbols` -> `FusionRule` (or
-//      `GenericRigidSymbols` where the truncation weight needs rigid data);
-//   2. key enumeration: `fusion_tree_keys` -> `fusion_tree_keys_generic` and
-//      `from_final_homspace` -> `from_final_homspace_generic`, so the
-//      factor spaces carry multiplicity-aware (vertex-labelled) trees — the
-//      matricization already stacks ALL trees of a coupled sector into one
-//      dense block (TensorKit `block(t, c)`), so outer multiplicity rides the
-//      row/col tree lists with no math change;
-//   3. truncation dim weight: `dim_scalar(c)` -> the checked provider's
-//      `try_dim_scalar(c)`, both through `RigidCoefficientAlgebra::dim`.
-// Duplicated rather than bound-relaxed so the mult-free path stays
-// byte-for-byte untouched (the B-series byte-invariance rule).
-// ============================================================================
-
 pub(super) fn coupled_of_generic(tree: &FusionTreeKey) -> SectorId {
     tree.coupled()
 }

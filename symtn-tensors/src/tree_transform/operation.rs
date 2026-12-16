@@ -1,33 +1,8 @@
 use std::hash::Hash;
 
-use symtn_core::{FusionRule, MultiplicityFreeRigidSymbols, RuleIdentity};
-
-use crate::OperationError;
+use symtn_core::{MultiplicityFreeRigidSymbols, RuleIdentity};
 
 pub use symtn_operations::{TreeTransformOperation, TreeTransformOperationKind};
-
-/// Rule-aware validation for [`TreeTransformOperation`]; lives in the
-/// symmetric layer because it consumes the fusion rule's braiding style.
-pub trait ValidateBraidingSupport {
-    fn validate_braiding_support<R>(&self, rule: &R) -> Result<(), OperationError>
-    where
-        R: FusionRule;
-}
-
-impl ValidateBraidingSupport for TreeTransformOperation {
-    fn validate_braiding_support<R>(&self, rule: &R) -> Result<(), OperationError>
-    where
-        R: FusionRule,
-    {
-        if self.requires_symmetric_braiding() && !rule.braiding_style().is_symmetric() {
-            return Err(OperationError::UnsupportedBraidingStyle {
-                operation: Box::new(self.clone()),
-                style: rule.braiding_style(),
-            });
-        }
-        Ok(())
-    }
-}
 
 /// Marks a multiplicity-free rule as eligible for keyed tree-transform replay.
 ///

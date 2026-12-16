@@ -9,7 +9,7 @@ use symtn_core::{
     BraidingStyleKind, CheckedGenericFusion, CoreError, FusionStyleKind, RuleIdentity,
 };
 
-use crate::{BoundDynamicFusionMapSpace, BraidingOp, OperationError};
+use crate::{BoundDynamicFusionMapSpace, BraidingOp, OperationError, TreeTransformOperation};
 
 pub(crate) const CROSSING_FREE_CONTRACTION_TWIST: OperationError = OperationError::Internal {
     message: "contraction twist asked of a crossing-free request",
@@ -30,6 +30,21 @@ pub fn admit_braiding(op: BraidingOp, style: BraidingStyleKind) -> Result<(), Op
         operation: op,
         style,
     })
+}
+
+/// The braiding admission of a tree transform: an operation that needs
+/// symmetric braiding is refused under any other style.
+pub(crate) fn admit_tree_transform_braiding(
+    operation: &TreeTransformOperation,
+    style: BraidingStyleKind,
+) -> Result<(), OperationError> {
+    if operation.requires_symmetric_braiding() && !style.is_symmetric() {
+        return Err(OperationError::UnsupportedBraidingStyle {
+            operation: Box::new(operation.clone()),
+            style,
+        });
+    }
+    Ok(())
 }
 
 /// Admits checked-Generic providers by value: the rule identities agree,

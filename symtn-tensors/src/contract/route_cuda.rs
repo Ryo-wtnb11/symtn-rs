@@ -53,7 +53,7 @@ use symtn_operations::{
 
 use super::dynamic::cuda::{grow, scratch_entry, CudaContractScratch, ScratchBuffers};
 use super::resolution::{ContractRoute, StorageContractResolution, PART_IS_PLANNED_WHOLE};
-use super::route_host::{RouteView, SourceStage, Stage};
+use super::route_host::{stack_len, RouteView, SourceStage, Stage};
 use crate::{
     ContractDestinationInit, DenseBlockScalar, OperationError, RecouplingCoefficientAction,
     TreeTransformStructure,
@@ -309,14 +309,6 @@ where
         }
     }
     Ok(())
-}
-
-/// The `beta` of `init`: zero for a born-zero destination.
-fn init_beta<D: CudaScalar>(init: ContractDestinationInit<D>) -> D {
-    match init {
-        ContractDestinationInit::Zeroed => D::ZERO,
-        ContractDestinationInit::Axpby(beta) => beta,
-    }
 }
 
 /// Whether a core destination's inactive blocks need `beta * dst`: not when
@@ -757,12 +749,6 @@ fn admit_member_call(members: usize) -> Result<(), OperationError> {
     Ok(())
 }
 
-fn stack_len(member_len: usize, members: usize) -> Result<usize, OperationError> {
-    member_len
-        .checked_mul(members)
-        .ok_or(OperationError::ElementCountOverflow)
-}
-
 /// How a stacked GEMM addresses `B` members: member lengths of the core
 /// destination, left and right operands, each also the member stride.
 #[derive(Clone, Copy)]
@@ -902,7 +888,7 @@ const UNPREPARED: OperationError = OperationError::InvalidArgument {
 
 impl<D> CudaRouteStage<D, f64> for MemberCudaStage<'_, D>
 where
-    D: CudaScalar + RecouplingCoefficientAction<f64> + 'static,
+    D: CudaScalar + RecouplingCoefficientAction<f64> + num_traits::Zero + 'static,
 {
     type Members<'a> = (Stacks, &'a CudaCoreGemmHandle);
     const STALE_CORE_DESTINATION: bool = false;
@@ -959,7 +945,7 @@ where
         // `1`, and the output's contraction-route moves read the `1`.
         let workspace = &*self.workspace;
         let scaled = |beta: D| beta != D::ZERO && beta != D::ONE;
-        let output_beta = init_beta(init);
+        let output_beta = init.active_beta();
         let core_fill = matches!(core_init, ContractDestinationInit::Axpby(beta) if scaled(beta))
             && !workspace.core_zeros.is_empty();
         let output_fill = match &workspace.stages[Stage::Output as usize] {
@@ -1121,7 +1107,7 @@ where
             core,
             workspace.coefficients[output].as_ref(),
             alpha,
-            init_beta(init),
+            init.active_beta(),
             dst,
         )
     }

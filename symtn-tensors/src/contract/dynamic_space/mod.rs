@@ -181,6 +181,10 @@ impl PreparedCheckedGenericDynamicSpace {
         self.nout
     }
 
+    pub(crate) fn rule_identity(&self) -> &RuleIdentity {
+        &self.identity
+    }
+
     /// `space == self.commit()` by value, without committing or allocating:
     /// the fields `DynamicFusionMapSpace`'s `PartialEq` compares.
     pub(crate) fn matches(&self, space: &DynamicFusionMapSpace) -> bool {

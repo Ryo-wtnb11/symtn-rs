@@ -27,9 +27,8 @@ use symtn_core::{
 use crate::OperationError;
 
 use super::cache::{CoefficientGroupReuse, GroupSlot, OrientedBasisOrder, SourceGroup};
-use super::operation::{
-    TreeTransformOperation, TreeTransformOperationKind, ValidateBraidingSupport,
-};
+use super::operation::{TreeTransformOperation, TreeTransformOperationKind};
+use crate::admission::admit_tree_transform_braiding;
 use symtn_operations::transform_plan::SharedTreeTransformGroupPlan;
 
 struct OrientedGroup<'k> {
@@ -164,7 +163,7 @@ where
             style: rule.fusion_style(),
         });
     }
-    operation.validate_braiding_support(rule)
+    admit_tree_transform_braiding(operation, rule.braiding_style())
 }
 
 pub(crate) fn validate_fusion_tree_key_namespace(
@@ -253,7 +252,7 @@ where
             style: rule.fusion_style(),
         });
     }
-    operation.validate_braiding_support(rule)?;
+    admit_tree_transform_braiding(operation, rule.braiding_style())?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
     validate_tree_transform_operation_syntax(operation, src_structure)?;
@@ -294,14 +293,8 @@ where
             },
         ));
     }
-    if operation.requires_symmetric_braiding() && !provider.braiding_style().is_symmetric() {
-        return Err(CheckedGenericPlanError::Operation(
-            OperationError::UnsupportedBraidingStyle {
-                operation: Box::new(operation.clone()),
-                style: provider.braiding_style(),
-            },
-        ));
-    }
+    admit_tree_transform_braiding(operation, provider.braiding_style())
+        .map_err(CheckedGenericPlanError::Operation)?;
     validate_tree_transform_rank_syntax(operation, src_structure.rank())?;
     validate_fusion_tree_key_namespace(src_structure)?;
     validate_tree_transform_operation_syntax(operation, src_structure)?;
@@ -344,10 +337,7 @@ fn validate_tree_transform_operation_syntax(
         let BlockKey::FusionTree(key) = block.key() else {
             continue;
         };
-        let split = (
-            key.codomain_tree().uncoupled().len(),
-            key.domain_tree().uncoupled().len(),
-        );
+        let split = tree_pair_split(key);
         if prepared_splits.contains(&split) {
             continue;
         }
@@ -1232,10 +1222,7 @@ where
             staged_groups.push(OrientedGroup {
                 logical_indices: None,
                 storage_indices: Cow::Borrowed(indices),
-                source_split: (
-                    key.codomain_tree().uncoupled().len(),
-                    key.domain_tree().uncoupled().len(),
-                ),
+                source_split: tree_pair_split(key),
             });
         }
     } else {
@@ -1252,10 +1239,7 @@ where
                     staged_groups.push(OrientedGroup {
                         logical_indices: Some(Vec::new()),
                         storage_indices: Cow::Owned(Vec::new()),
-                        source_split: (
-                            key.codomain_tree().uncoupled().len(),
-                            key.domain_tree().uncoupled().len(),
-                        ),
+                        source_split: tree_pair_split(key),
                     });
                     group_index
                 }

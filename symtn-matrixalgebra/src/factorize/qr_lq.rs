@@ -549,16 +549,12 @@ where
         FactorPlacement::Adjoint => DenseFactorization::Qr,
     };
     // The `rows x cols` extents of `X`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let mut read_layouts = Vec::new();
     let inputs = col_major_reads(blocks, &mut read_layouts)?;
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             let rank = rows.min(cols);
             [
                 matrix_layout(rows, rank),
@@ -620,16 +616,12 @@ where
         blocks.push((matrix.data, matrix.rows, matrix.cols));
     }
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows * rows.min(cols)
     }));
     let right_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows.min(cols) * cols
     }));
     let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
@@ -647,7 +639,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (left, right))| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             PackedFactorPair {
                 sector,
                 kept: rows.min(cols),
@@ -690,16 +682,12 @@ where
 {
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`; the QR input is `cols x rows`.
-    let lq_dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
     let left_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (rows, cols) = lq_dims(block);
+        let (rows, cols) = placed_dims(placement, block);
         rows * cols
     }));
     let right_ranges = packed_ranges(blocks.iter().map(|block| {
-        let (_, cols) = lq_dims(block);
+        let (_, cols) = placed_dims(placement, block);
         cols * cols
     }));
     let mut left = zeroed_payload::<D>(left_ranges.last().map_or(0, |range| range.end));
@@ -711,7 +699,7 @@ where
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             [
                 matrix_layout(cols, cols),
                 matrix_layout(cols, rows),
@@ -752,7 +740,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (l, q))| {
-            let (rows, cols) = lq_dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             transpose_col_major_into(&r_prime[l.clone()], cols, rows, &mut left[l.clone()], map);
             transpose_square_in_place(&mut right[q.clone()], cols, map);
             PackedFactorPair {
@@ -796,6 +784,18 @@ impl<D: FactorScalar> SectorMatrices<D> for AdjointParentMatrices<'_, D> {
 /// A parent's coupled-sector regions and, per adjoint region, the index of
 /// the parent region it adjoints.
 type ParentRegions = (Arc<[CoupledSectorRegion]>, Vec<usize>);
+
+/// The parent blocks `data` holds, in the adjoint's region order.
+fn adjoint_parent_matrices<'a, D>(
+    data: &'a [D],
+    (regions, by_adjoint): &'a ParentRegions,
+) -> AdjointParentMatrices<'a, D> {
+    AdjointParentMatrices {
+        data,
+        regions,
+        by_adjoint,
+    }
+}
 
 /// The parent's coupled-sector regions and, for each region of the adjoint
 /// layout `adjoint`, the parent region it is the adjoint of: same sector,
@@ -857,16 +857,12 @@ where
 {
     let parent_space = parent.space().space();
     let plan = compact_factor_plan(adjoint_space)?;
-    let (regions, by_adjoint) = adjoint_parent_regions(
+    let parent_regions = adjoint_parent_regions(
         parent_space.structure(),
         parent_space.nout(),
         &plan.source_regions,
     )?;
-    let reader = LqRegionSource::Parent(AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    });
+    let reader = LqRegionSource::Parent(adjoint_parent_matrices(parent.data(), &parent_regions));
     lq_compact_direct_regions(engine, dense, adjoint_space, reader, &plan).map(|(l, q)| Lq { l, q })
 }
 
@@ -911,13 +907,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let mut pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint)?;
     let space = adjoint_space.space();
     let dimensions = MfAuthority(adjoint_space).coupled_dimensions(space.homspace().domain())?;
@@ -952,13 +944,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let pairs = compact_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint, |_| {})?;
     build_left_right_bound_pair_generic_checked(
         adjoint_space.provider_arc(),
@@ -984,13 +972,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint)?;
     let provider = adjoint_space.provider_arc();
     let homspace = adjoint_space.space().homspace();
@@ -1012,8 +996,8 @@ where
 {
     let space = input.space().space();
     debug_assert_eq!(plan.source_layout, input.space().validated_layout());
-    let left_space = input.space().rebind_validated(&plan.left_layout)?;
-    let right_space = input.space().rebind_validated(&plan.right_layout)?;
+    let left_space = plan.left_space(input.space())?;
+    let right_space = plan.right_space(input.space())?;
     let (left_data, right_data) = qr_compact_regions(engine, dense, input.data(), plan)?;
     let left = BoundDynFactor::from_bound(left_space, left_data, space.nout(), 1)?;
     let right = BoundDynFactor::from_bound(right_space, right_data, 1, space.nin())?;
@@ -1133,8 +1117,8 @@ where
 {
     let space = input_space.space();
     debug_assert_eq!(plan.source_layout, input_space.validated_layout());
-    let left_space = input_space.rebind_validated(&plan.left_layout)?;
-    let right_space = input_space.rebind_validated(&plan.right_layout)?;
+    let left_space = plan.left_space(input_space)?;
+    let right_space = plan.right_space(input_space)?;
     let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len());
     let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len());
     let routes = plan.executed_routes().collect::<Vec<_>>();

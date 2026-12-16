@@ -192,11 +192,7 @@ where
         // For an SVD/eigh factor's sole bond leg the two coincide, but scaling a
         // general tensor leg (diagonal-aware `contract`) is only correct per
         // leg charge.
-        let leg_charge = if bond_axis < nout {
-            tree.codomain_tree().uncoupled()[bond_axis]
-        } else {
-            tree.domain_tree().uncoupled()[bond_axis - nout]
-        };
+        let leg_charge = leg_charge(tree, nout, bond_axis);
         // Absent charge => this leg slice is structurally zero for the spectrum;
         // nothing to scale (as `diagonal_bond_data` skips a sector the spectrum lacks).
         let Some(&entry) = spectrum_by_sector.get(&leg_charge) else {
@@ -229,6 +225,16 @@ where
         }
     }
     Ok(())
+}
+
+/// The uncoupled charge of `tree` on tensor axis `axis`, codomain axes
+/// first.
+fn leg_charge(tree: &FusionTreePairKey, nout: usize, axis: usize) -> SectorId {
+    if axis < nout {
+        tree.codomain_tree().uncoupled()[axis]
+    } else {
+        tree.domain_tree().uncoupled()[axis - nout]
+    }
 }
 
 /// `dst = beta · dst + alpha · scale_axis(src)`, where `scale_axis` is
@@ -281,17 +287,11 @@ where
             .map_err(OperationError::from_core_preserving_context)?;
         let shape = block.shape();
         let strides = block.strides();
-        // The same per-leg-charge lookup as `scale_axis_by_spectrum_mapped`.
         let scaled = match block.key() {
             BlockKey::FusionTree(tree) if !shape.is_empty() => {
                 let bond_axis = axis.unwrap_or(shape.len() - 1);
-                let leg_charge = if bond_axis < nout {
-                    tree.codomain_tree().uncoupled()[bond_axis]
-                } else {
-                    tree.domain_tree().uncoupled()[bond_axis - nout]
-                };
                 spectrum_by_sector
-                    .get(&leg_charge)
+                    .get(&leg_charge(tree, nout, bond_axis))
                     .map(|&entry| spectrum_values(entry, shape[bond_axis]))
                     .transpose()?
                     .map(|values| (bond_axis, values))
@@ -527,13 +527,13 @@ where
         &bond.by_sector,
     )?;
     let u = BoundDynFactor::from_bound(
-        authority.rebind_validated(&plan.left_layout)?,
+        plan.left_space(authority)?,
         u_data,
         authority.space().nout(),
         1,
     )?;
     let vh = BoundDynFactor::from_bound(
-        authority.rebind_validated(&plan.right_layout)?,
+        plan.right_space(authority)?,
         vh_data,
         1,
         authority.space().nin(),
@@ -976,8 +976,8 @@ where
     let (left_space, right_space) = match adjoint_spaces {
         Some(spaces) => spaces,
         None => (
-            input.space().rebind_validated(&plan.left_layout)?,
-            input.space().rebind_validated(&plan.right_layout)?,
+            plan.left_space(input.space())?,
+            plan.right_space(input.space())?,
         ),
     };
     // The adjoint's own factor regions, per route. Why an internal error,
@@ -1444,12 +1444,16 @@ where
 {
     let (sectors, blocks) = sector_blocks(matrices)?;
     // `X`'s `(rows, cols)`: an adjoint parent block is `X^H`.
-    let dims = |&(_, rows, cols): &(&[D], usize, usize)| match placement {
-        FactorPlacement::AsComputed => (rows, cols),
-        FactorPlacement::Adjoint => (cols, rows),
-    };
-    let left_ranges = packed_ranges(blocks.iter().map(|block| dims(block).0.pow(2)));
-    let right_ranges = packed_ranges(blocks.iter().map(|block| dims(block).1.pow(2)));
+    let left_ranges = packed_ranges(
+        blocks
+            .iter()
+            .map(|block| placed_dims(placement, block).0.pow(2)),
+    );
+    let right_ranges = packed_ranges(
+        blocks
+            .iter()
+            .map(|block| placed_dims(placement, block).1.pow(2)),
+    );
     let s_ranges = packed_ranges(blocks.iter().map(|&(_, rows, cols)| rows.min(cols)));
     let end = |ranges: &[std::ops::Range<usize>]| ranges.last().map_or(0, |range| range.end);
     let mut left = zeroed_payload::<D>(end(&left_ranges));
@@ -1460,7 +1464,7 @@ where
     let layouts = blocks
         .iter()
         .map(|block| {
-            let (rows, cols) = dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             [
                 matrix_layout(rows, rows),
                 vector_layout(rows.min(cols)),
@@ -1512,7 +1516,7 @@ where
         .zip(sectors)
         .zip(left_ranges.into_iter().zip(right_ranges))
         .map(|((block, sector), (left, right))| {
-            let (rows, cols) = dims(block);
+            let (rows, cols) = placed_dims(placement, block);
             PackedFactorPair {
                 sector,
                 kept: rows,
@@ -1690,29 +1694,7 @@ where
         FusionProductSpace::new([col_leg]),
     );
     let space = authority.output_space(homspace)?;
-    let len = space.space().required_len();
-    let mut data = vec![D::zero(); len];
-    let structure = Arc::clone(space.space().structure());
-    let spectrum_by_sector: FxHashMap<SectorId, &SectorSpectrum> =
-        spectra.iter().map(|entry| (entry.sector, entry)).collect();
-    for index in 0..structure.block_count() {
-        let block = structure
-            .block(index)
-            .map_err(OperationError::from_core_preserving_context)?;
-        let BlockKey::FusionTree(tree) = block.key() else {
-            continue;
-        };
-        let sector = tree.codomain_tree().coupled();
-        let Some(&entry) = spectrum_by_sector.get(&sector) else {
-            continue;
-        };
-        let strides = block.strides();
-        let offset = block.offset();
-        let count = block.shape()[0].min(block.shape()[1]);
-        for (position, &value) in spectrum_values(entry, count)?.iter().enumerate() {
-            data[offset + position * (strides[0] + strides[1])] = D::from_real(value);
-        }
-    }
+    let data = diagonal_bond_data(space.space(), spectra, &D::from_real)?;
     Ok(BoundDynFactor::from_bound(space, data, 1, 1)?)
 }
 
