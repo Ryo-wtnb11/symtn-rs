@@ -740,7 +740,9 @@ fn assert_oriented_validation_dual_calls_are_linear<R>(
     let rhs = OrientedLegView::borrowed(&leg).toggled();
     rule.reset_dual_calls();
     validate_oriented_composed_leg(rule, lhs, rhs, (0, 0)).unwrap();
-    assert_eq!(rule.dual_calls(), 2 * sector_count);
+    // One `dual` per sector of the shared leg: materialization never asks
+    // `dual(dual(s))`, and both reads dualize the same storage.
+    assert_eq!(rule.dual_calls(), sector_count);
 }
 
 #[test]

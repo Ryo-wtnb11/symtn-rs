@@ -1,19 +1,31 @@
 use super::*;
+use std::borrow::Cow;
 
+/// The output descriptor of a contraction, after `validate_leg` accepted
+/// every contracted pair `(lhs domain view, rhs codomain view, axes)`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn tensorcontract_descriptor<'a>(
+pub(super) fn tensorcontract_descriptor<'a, E>(
     lhs: OrientedFusionTreeHomSpace<'a>,
     rhs: OrientedFusionTreeHomSpace<'a>,
     lhs_contracting_axes: &[usize],
     rhs_contracting_axes: &[usize],
     output_axes: &[usize],
     dst_codomain_rank: usize,
-) -> Result<HomSpaceDescriptor<'a>, CoreError> {
+    mut validate_leg: impl FnMut(
+        OrientedLegView<'a>,
+        OrientedLegView<'a>,
+        (usize, usize),
+    ) -> Result<(), E>,
+) -> Result<HomSpaceDescriptor<'a>, E>
+where
+    E: From<CoreError>,
+{
     if lhs_contracting_axes.len() != rhs_contracting_axes.len() {
         return Err(CoreError::DimensionMismatch {
             expected: lhs_contracting_axes.len(),
             actual: rhs_contracting_axes.len(),
-        });
+        }
+        .into());
     }
 
     let lhs_seen = validate_axis_subset_inline("lhs", lhs_contracting_axes, lhs.rank())?;
@@ -26,7 +38,8 @@ pub(super) fn tensorcontract_descriptor<'a>(
         return Err(CoreError::StructureRankMismatch {
             expected: output_rank,
             actual: dst_codomain_rank,
-        });
+        }
+        .into());
     }
 
     let mut open_legs = SmallVec::<[OrientedLegView<'a>; 8]>::new();
@@ -49,6 +62,16 @@ pub(super) fn tensorcontract_descriptor<'a>(
             .iter()
             .map(|&axis| open_legs[axis].toggled()),
     );
+    for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
+        validate_leg(
+            lhs.external_axis_leg_view(lhs_axis)
+                .expect("validated axis belongs to the lhs")
+                .toggled(),
+            rhs.external_axis_leg_view(rhs_axis)
+                .expect("validated axis belongs to the rhs"),
+            (lhs_axis, rhs_axis),
+        )?;
+    }
     Ok(descriptor)
 }
 
@@ -151,6 +174,52 @@ pub(crate) fn validate_composed_leg(
     Ok(())
 }
 
+/// The contracted-leg rule of every provider tier: `lhs_domain` and
+/// `rhs_codomain` must materialize to the same leg. Flags and sector counts
+/// are compared first; then each dualized view is materialized by
+/// `dualize`, lhs first, and a stored view is borrowed. The provider is
+/// asked exactly what materialization asks: one fill of a leg storage's
+/// dual map per rule identity, nothing once that map is warm.
+///
+/// Why not prove equality lazily from `dual(s)` without materializing:
+/// that leaves the dual map empty, so every later call asks the provider
+/// again for every sector.
+fn validate_contracted_leg<'a, E>(
+    lhs_domain: OrientedLegView<'a>,
+    rhs_codomain: OrientedLegView<'a>,
+    axes: (usize, usize),
+    mut dualize: impl FnMut(OrientedLegView<'a>) -> Result<SectorLeg, E>,
+) -> Result<(), E>
+where
+    E: From<CoreError>,
+{
+    if lhs_domain.is_dual() != rhs_codomain.is_dual() {
+        return Err(contracted_leg_duality_mismatch(
+            axes,
+            lhs_domain.is_dual(),
+            rhs_codomain.is_dual(),
+        )
+        .into());
+    }
+    if lhs_domain.source.sectors().len() != rhs_codomain.source.sectors().len() {
+        return Err(CoreError::DimensionMismatch {
+            expected: lhs_domain.source.sectors().len(),
+            actual: rhs_codomain.source.sectors().len(),
+        }
+        .into());
+    }
+    let mut leg = |view: OrientedLegView<'a>| -> Result<Cow<'a, SectorLeg>, E> {
+        if view.dualize {
+            dualize(view).map(Cow::Owned)
+        } else {
+            Ok(Cow::Borrowed(view.source))
+        }
+    };
+    let lhs = leg(lhs_domain)?;
+    let rhs = leg(rhs_codomain)?;
+    validate_composed_leg(&lhs, &rhs, axes).map_err(Into::into)
+}
+
 pub(crate) fn validate_oriented_composed_leg<R>(
     rule: &R,
     lhs_domain: OrientedLegView<'_>,
@@ -160,27 +229,9 @@ pub(crate) fn validate_oriented_composed_leg<R>(
 where
     R: FusionRule,
 {
-    let valid = lhs_domain.is_dual() == rhs_codomain.is_dual()
-        && lhs_domain.source.sectors().len() == rhs_codomain.source.sectors().len()
-        && lhs_domain.source.iter().all(|(sector, degeneracy)| {
-            let expected = lhs_domain.mapped_sector(rule, sector);
-            let rhs_source_sector = if rhs_codomain.dualize {
-                rule.dual(expected)
-            } else {
-                expected
-            };
-            rhs_codomain.source.degeneracy(rhs_source_sector) == Some(degeneracy)
-        });
-    if valid {
-        return Ok(());
-    }
-    // Report the exact error variant and first mismatching sector only
-    // on an invalid request. The valid hot path never sorts or rebuilds a leg.
-    validate_composed_leg(
-        &lhs_domain.materialize(rule),
-        &rhs_codomain.materialize(rule),
-        axes,
-    )
+    validate_contracted_leg(lhs_domain, rhs_codomain, axes, |view| {
+        Ok(view.materialize(rule))
+    })
 }
 
 pub(super) fn validate_oriented_composed_leg_checked<R>(
@@ -192,45 +243,11 @@ pub(super) fn validate_oriented_composed_leg_checked<R>(
 where
     R: CheckedFusionAlgebra,
 {
-    if lhs_domain.is_dual() != rhs_codomain.is_dual() {
-        return Err(contracted_leg_duality_mismatch(
-            axes,
-            lhs_domain.is_dual(),
-            rhs_codomain.is_dual(),
-        )
-        .into());
-    }
-    if lhs_domain.source.sectors().len() != rhs_codomain.source.sectors().len() {
-        return Err(CoreError::DimensionMismatch {
-            expected: lhs_domain.source.sectors().len(),
-            actual: rhs_codomain.source.sectors().len(),
-        }
-        .into());
-    }
-    let mut valid = true;
-    for (sector, degeneracy) in lhs_domain.source.iter() {
-        let expected = lhs_domain.try_mapped_sector(rule, sector)?;
-        let rhs_source_sector = if rhs_codomain.dualize {
-            rule.try_dual_sector(expected)?
-        } else {
-            expected
-        };
-        if rhs_codomain.source.degeneracy(rhs_source_sector) != Some(degeneracy) {
-            valid = false;
-            break;
-        }
-    }
-    if valid {
-        return Ok(());
-    }
     // Why not fall back to the infallible materializer: malformed-space error
     // detail must not turn a representability failure into an unwind.
-    validate_composed_leg(
-        &lhs_domain.try_materialize(rule)?,
-        &rhs_codomain.try_materialize(rule)?,
-        axes,
-    )
-    .map_err(Into::into)
+    validate_contracted_leg(lhs_domain, rhs_codomain, axes, |view| {
+        view.try_materialize(rule).map_err(Into::into)
+    })
 }
 
 pub(super) fn validate_oriented_composed_leg_generic_checked<R>(
@@ -242,22 +259,7 @@ pub(super) fn validate_oriented_composed_leg_generic_checked<R>(
 where
     R: CheckedGenericFusion,
 {
-    if lhs_domain.is_dual() != rhs_codomain.is_dual() {
-        return Err(contracted_leg_duality_mismatch(
-            axes,
-            lhs_domain.is_dual(),
-            rhs_codomain.is_dual(),
-        )
-        .into());
-    }
-    if lhs_domain.source.sectors().len() != rhs_codomain.source.sectors().len() {
-        return Err(CoreError::DimensionMismatch {
-            expected: lhs_domain.source.sectors().len(),
-            actual: rhs_codomain.source.sectors().len(),
-        }
-        .into());
-    }
-    let lhs = lhs_domain.try_materialize_generic(rule)?;
-    let rhs = rhs_codomain.try_materialize_generic(rule)?;
-    validate_composed_leg(&lhs, &rhs, axes).map_err(Into::into)
+    validate_contracted_leg(lhs_domain, rhs_codomain, axes, |view| {
+        view.try_materialize_generic(rule)
+    })
 }
