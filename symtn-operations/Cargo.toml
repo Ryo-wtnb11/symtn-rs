@@ -28,8 +28,9 @@ cpu-faer = ["symtn-dense/cpu-faer"]
 # strided driver and scalar recoupling); production replay never uses it.
 # It also adds `HostKernelAdapter::recoupling_src_times_u_transpose`,
 # a required trait method, so only in-workspace tests/benches may enable it.
-# It also opens symtn-dense's testing hooks (the small-factor split override).
-testing = ["symtn-dense/testing"]
+# It also opens symtn-dense's testing hooks (the small-factor split override)
+# and symtn-core's test-only structure builders.
+testing = ["symtn-core/testing", "symtn-dense/testing"]
 cuda = ["symtn-dense/cuda"]
 
 [dev-dependencies]

@@ -15,8 +15,8 @@ path = "src/lib.rs"
 [features]
 default = []
 cgc-gen = ["symtn-sectors/cgc-gen"]
-# Unstable test oracles (`symtn_core::testing`) for sibling crates' tests; not
-# part of the public API.
+# Unstable test oracles for sibling crates' tests (`symtn_core::testing` and
+# the oracle functions and methods gated in place); not part of the public API.
 testing = ["symtn-sectors/testing"]
 
 [dependencies]
@@ -32,8 +32,7 @@ rustc-hash = "2"
 quick_cache = { version = "0.7", default-features = false, features = ["sharded-lock"] }
 
 [dev-dependencies]
-# Enables `testing` for this crate's own integration tests
-# (tests/identity_transform_allocations.rs).
+# Enables `testing` for this crate's own integration tests.
 symtn-core = { path = ".", features = ["testing"] }
 # Zero-cost-claim canary: a tiny hash/eq microbench for the
 # mult-free `FusionTreeKey` path (see benches/fusion_tree_key.rs; the

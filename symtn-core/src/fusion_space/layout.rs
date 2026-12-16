@@ -26,6 +26,7 @@ pub(crate) struct FusionTreeHomSpaceLayoutData {
     pub(crate) sector: Result<Arc<SectorStructure>, CoreError>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 pub(super) fn generic_keys_for_coupled_from_groups(
     codomain: &[CoupledFusionTrees],
     codomain_fold: &CoupledSectorFold,

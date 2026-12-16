@@ -443,6 +443,7 @@ impl BlockStructure {
     /// Each key inherits [`FusionTreePairKey::validate_for_rule`]'s
     /// provider-domain precondition: arbitrary numeric sector IDs are not
     /// checked, and an infallible finite provider may panic on such IDs.
+    #[cfg(any(test, feature = "testing"))]
     pub fn coupled_sector_matrix_with_keys<R>(
         rule: &R,
         nout: usize,
@@ -583,6 +584,7 @@ impl BlockStructure {
         self.content.sector.find_fusion_tree_pair_view_index(pair)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn only_block(&self) -> Result<BlockRef<'_>, CoreError> {
         if self.block_count() == 1 {
             self.block(0)
@@ -611,6 +613,7 @@ impl BlockStructure {
         self.block(index)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn fusion_tree_pair_block(
         &self,
         key: &FusionTreePairKey,
@@ -751,6 +754,7 @@ impl BlockStructure {
     }
 }
 
+#[cfg(any(test, feature = "testing"))]
 fn coupled_sector_matrix_from_validated_keys(
     nout: usize,
     rank: usize,

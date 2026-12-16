@@ -418,7 +418,7 @@ where
 /// generated function unrolls `|N|` `bendleft`/`bendright` steps and composes
 /// their coefficient matrices (`U = Utmp * U`), which is exactly this
 /// accumulate-and-compose loop. Structural twin of
-/// [`multiplicity_free_repartition_tree_pair`].
+/// `multiplicity_free_repartition_tree_pair`.
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
 #[cfg(test)]
