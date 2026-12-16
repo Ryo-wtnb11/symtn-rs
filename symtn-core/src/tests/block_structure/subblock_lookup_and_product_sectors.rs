@@ -414,7 +414,7 @@ fn fusion_tensor_space_builds_subblockstructure_from_homspace() {
         .unwrap();
 
     assert_eq!(structure.block_count(), 2);
-    assert_eq!(structure.required_len().unwrap(), 5);
+    assert_eq!(structure.required_len(), 5);
     assert_eq!(
         structure.block(0).unwrap().key(),
         &BlockKey::from(
@@ -453,7 +453,7 @@ fn packed_block_structure_records_rank_offsets_and_required_len() {
     assert_eq!(second.shape(), &[1, 4]);
     assert_eq!(second.strides(), &[1, 1]);
     assert_eq!(second.offset(), 6);
-    assert_eq!(structure.required_len().unwrap(), 10);
+    assert_eq!(structure.required_len(), 10);
 }
 
 #[test]

@@ -2781,7 +2781,7 @@ pub(super) fn assert_canonical_storage_admitted_without_enumeration(canonical: &
     // Independent of `record_storage_tiling`: every offset of the payload
     // is reached by exactly one (block, element), the fact the
     // uninitialized-output path relies on.
-    let mut hits = vec![0usize; canonical.required_len().unwrap()];
+    let mut hits = vec![0usize; canonical.required_len()];
     for index in 0..canonical.block_count() {
         let block = canonical.block(index).unwrap();
         let count = block.shape().iter().product::<usize>();

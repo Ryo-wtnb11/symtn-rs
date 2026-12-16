@@ -67,7 +67,7 @@ where
         D: RecouplingCoefficientAction<C>,
     {
         let source = cuda_transform_source(t.owned_body().map(|body| body.data.as_ref()))?;
-        let required_len = replay.destination.required_len().map_err(Error::from)?;
+        let required_len = replay.destination.required_len();
         let TreeReplay {
             structure,
             destination,

@@ -31,7 +31,7 @@ fn forced_axis_order_candidates_have_identical_u1_result() {
         FusionProductSpace::new([leg(), leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap();
-    let len = space.structure().required_len().unwrap();
+    let len = space.structure().required_len();
     let lhs = TestTensor::<f64>::from_vec_with_fusion_space(
         (0..len).map(|i| i as f64 + 1.0).collect(),
         space.clone(),
@@ -703,7 +703,7 @@ fn crossed_axis_selection_preserves_real_fermion_parity_complex_result() {
         FusionProductSpace::new([leg(), leg()]),
     );
     let space = DynamicFusionMapSpace::from_final_homspace(&rule, hom).unwrap();
-    let len = space.structure().required_len().unwrap();
+    let len = space.structure().required_len();
     let lhs = TestTensor::<Complex64>::from_vec_with_fusion_space(
         (0..len)
             .map(|i| Complex64::new(i as f64 + 1.0, 0.25 * i as f64))

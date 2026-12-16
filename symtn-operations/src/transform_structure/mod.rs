@@ -476,8 +476,8 @@ impl<T: Copy> TreeTransformStructure<T> {
 
     pub(crate) fn replay_storage_lens(&self) -> Result<(usize, usize), OperationError> {
         Ok((
-            self.src_structure.required_len()?,
-            self.dst_structure.required_len()?,
+            self.src_structure.required_len(),
+            self.dst_structure.required_len(),
         ))
     }
 

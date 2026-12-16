@@ -697,7 +697,7 @@ impl<T: Copy> TreeTransformStructure<T> {
             &recoupling_plan,
             dst_structure.block_count(),
             dst_structure.storage_tiling_proven(),
-            dst_structure.required_len()?,
+            dst_structure.required_len(),
         )?;
         super::ownership::compile_movement(&mut parallel_schedule, &blocks, &table, &extents)?;
 

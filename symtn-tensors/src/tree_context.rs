@@ -475,7 +475,7 @@ where
         {
             return Ok(data);
         }
-        let mut data = vec![D::zero(); dst_structure.required_len().map_err(OperationError::from)?];
+        let mut data = vec![D::zero(); dst_structure.required_len()];
         self.tree_transform_structure_into_raw(
             engine,
             structure,

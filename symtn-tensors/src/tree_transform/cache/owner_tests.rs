@@ -593,7 +593,7 @@ fn structure_cache_clear_does_not_reuse_content_ids() {
     let before = BlockStructure::trivial(&[base]).unwrap();
     let id_before = before.content_id();
     symtn_core::clear_structure_caches();
-    assert_eq!(before.required_len().unwrap(), base);
+    assert_eq!(before.required_len(), base);
     let id_after = BlockStructure::trivial(&[base]).unwrap().content_id();
     assert!(
         id_after > id_before,

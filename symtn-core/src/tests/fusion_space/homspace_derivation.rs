@@ -158,7 +158,7 @@ fn uncached_coupled_layout_probe_does_not_publish_identity_or_cache_state() {
         .coupled_subblock_layout_probe_uncached(&rule, source.as_ref())
         .unwrap();
 
-    assert_eq!(required_len, source.required_len().unwrap());
+    assert_eq!(required_len, source.required_len());
     assert!(source_matches);
     assert_eq!(
         (

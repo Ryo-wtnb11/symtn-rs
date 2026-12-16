@@ -1582,7 +1582,7 @@ macro_rules! assert_rank5_compact_transpose_replays_like_per_pair {
             .compile_structures(&dst_structure, &src_structure)
             .unwrap();
 
-        let source_len = src_structure.required_len().unwrap();
+        let source_len = src_structure.required_len();
         let source_data = (0..source_len)
             .map(|index| $value(((index * 37 + 11) % 101) as f64 / 7.0 - 5.0))
             .collect::<Vec<_>>();
@@ -1594,7 +1594,7 @@ macro_rules! assert_rank5_compact_transpose_replays_like_per_pair {
         .unwrap();
         let replay = |compiled: &symtn_operations::TreeTransformStructure<T>| {
             let mut output = TestTensor::<T>::from_vec_with_structure(
-                vec![T::zero(); dst_structure.required_len().unwrap()],
+                vec![T::zero(); dst_structure.required_len()],
                 [&[1; 3][..], &[1; 2][..]].concat(),
                 dst_structure.clone(),
             )

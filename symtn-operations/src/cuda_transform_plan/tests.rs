@@ -602,11 +602,11 @@ where
         },
         |offset| (offset == theta_offset).then(|| (-1.0f64).to_bits()),
     );
-    let len = src_space.required_len().unwrap();
+    let len = src_space.required_len();
     let source: Vec<D> = (0..len)
         .map(|i| make(i as f64 * 0.75 - 9.0, 1.0 - i as f64 * 0.125))
         .collect();
-    let dst_len = dst_space.required_len().unwrap();
+    let dst_len = dst_space.required_len();
     let initial: Vec<D> = (0..dst_len)
         .map(|i| make(-2.0 - i as f64, 0.5 * i as f64))
         .collect();

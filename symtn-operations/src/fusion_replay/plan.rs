@@ -452,12 +452,7 @@ pub fn fusion_scale_block_layouts_excluding(
 
 /// `[dst, lhs, rhs]` structures' `required_len`.
 fn structure_lens(structures: [&Arc<BlockStructure>; 3]) -> Result<[usize; 3], OperationError> {
-    let [dst, lhs, rhs] = structures.map(|structure| {
-        structure
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)
-    });
-    Ok([dst?, lhs?, rhs?])
+    Ok(structures.map(|structure| structure.required_len()))
 }
 
 fn sorted_coupled_regions(

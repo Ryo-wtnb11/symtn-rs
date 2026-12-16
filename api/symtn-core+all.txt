@@ -595,7 +595,7 @@ pub fn symtn_core::BlockStructure::is_canonical(&self) -> bool
 pub fn symtn_core::BlockStructure::only_block(&self) -> core::result::Result<symtn_core::BlockRef<'_>, symtn_core::CoreError>
 pub fn symtn_core::BlockStructure::packed_column_major<I>(usize, I) -> core::result::Result<Self, symtn_core::CoreError> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::convert::Into<alloc::vec::Vec<usize>>
 pub fn symtn_core::BlockStructure::rank(&self) -> usize
-pub fn symtn_core::BlockStructure::required_len(&self) -> core::result::Result<usize, symtn_core::CoreError>
+pub fn symtn_core::BlockStructure::required_len(&self) -> usize
 pub fn symtn_core::BlockStructure::sector_structure(&self) -> &symtn_core::SectorStructure
 pub fn symtn_core::BlockStructure::storage_tiling_proven(&self) -> bool
 pub fn symtn_core::BlockStructure::trivial(&[usize]) -> core::result::Result<Self, symtn_core::CoreError>

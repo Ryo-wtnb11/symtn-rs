@@ -21,10 +21,7 @@ where
         alpha: D,
     ) -> Result<Self, TransformExecError> {
         let src = cuda_trace_source(source, compact)?;
-        let required_len = structure
-            .dst_structure()
-            .required_len()
-            .map_err(Error::from)?;
+        let required_len = structure.dst_structure().required_len();
         let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, src))?;
         let cuda = &mut *lease;
         ensure_cuda_owns(cuda, "trace", &[&src.0])?;

@@ -458,8 +458,8 @@ pub(super) fn recorded(
     let task = transform.task_view().unwrap();
     let mut workspace = TreeTransformWorkspace::default();
     ensure_recoupling_coefficients(&mut workspace, task, transform.identity_marker()).unwrap();
-    let source = vec![0.0; src.required_len().unwrap()];
-    let mut marks = vec![Mark::default(); dst.required_len().unwrap()];
+    let source = vec![0.0; src.required_len()];
+    let mut marks = vec![Mark::default(); dst.required_len()];
     let recorder = Recorder::new(task);
     super::super::replay(
         engine,

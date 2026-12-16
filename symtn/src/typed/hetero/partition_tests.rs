@@ -172,7 +172,7 @@ where
     D: TensorScalar + ScalarOps + Parts + symtn_tensors::DenseRecouplingScalar,
     D: RecouplingCoefficientAction<f64> + symtn_tensors::ConjugateValue,
 {
-    let len = case.transform.dst_structure().required_len().unwrap();
+    let len = case.transform.dst_structure().required_len();
     let mut out = vec![D::nan(); len];
     replay(
         &mut CpuEngine::serial(),
@@ -297,7 +297,7 @@ where
         },
     )
     .unwrap();
-    let mut out = vec![D::nan(); case.transform.dst_structure().required_len().unwrap()];
+    let mut out = vec![D::nan(); case.transform.dst_structure().required_len()];
     for (device, part) in parts {
         let (part_starts, _) = symtn_core::part_starts(&dst_regions, &dst_devices, device);
         for (region, start) in dst_regions.iter().zip(part_starts) {
@@ -783,7 +783,7 @@ where
             .flat_map(|(region, _)| data[region.range()].iter().copied())
             .collect::<Vec<D>>()
     };
-    let len = case.trace.dst_structure().required_len().unwrap();
+    let len = case.trace.dst_structure().required_len();
     let (mut owned, mut into) = (vec![D::nan(); len], vec![D::nan(); len]);
     let mut views = 0;
     for device in GROUPS {
@@ -871,7 +871,7 @@ where
 {
     let mut views = 0;
     for case in trace_matrix::<D>() {
-        let len = case.trace.dst_structure().required_len().unwrap();
+        let len = case.trace.dst_structure().required_len();
         let start: Vec<D> = (0..len)
             .map(|i| D::from_real(1.0 + i as f64 * 0.25))
             .collect();

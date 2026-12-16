@@ -324,7 +324,7 @@ fn sector_matricizations_preserve_encounter_order_and_padded_block_values() {
         ],
     )
     .unwrap();
-    let mut data = vec![0.0; structure.required_len().unwrap()];
+    let mut data = vec![0.0; structure.required_len()];
     for (position, value) in [
         (3, 101.0),
         (12, 102.0),
@@ -455,7 +455,7 @@ fn generic_sector_matricizations_preserve_full_tree_identity_and_exact_layout() 
         ],
     )
     .unwrap();
-    let mut real = vec![0.0; structure.required_len().unwrap()];
+    let mut real = vec![0.0; structure.required_len()];
     for (index, value) in [
         (5, 11.0),
         (22, 12.0),
@@ -597,7 +597,7 @@ fn generic_sector_matricizations_keep_tree_offsets_matrix_local() {
         ],
     )
     .unwrap();
-    let mut data = vec![0.0; structure.required_len().unwrap()];
+    let mut data = vec![0.0; structure.required_len()];
     data[1] = 11.0;
     data[4..6].copy_from_slice(&[21.0, 22.0]);
     data[8..10].copy_from_slice(&[31.0, 32.0]);

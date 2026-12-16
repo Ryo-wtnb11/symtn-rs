@@ -34,8 +34,8 @@ impl Fixture {
         )?;
         Ok(Self {
             transform,
-            source_len: src.required_len()?,
-            destination_len: dst.required_len()?,
+            source_len: src.required_len(),
+            destination_len: dst.required_len(),
         })
     }
 

@@ -71,8 +71,8 @@ fn custom_executor_values_equal_the_built_in_replay() {
         (expected - actual).abs() <= 8.0 * f64::EPSILON * expected.abs().max(1.0)
     };
     for (transform, dst, src, moved) in cases {
-        let len = dst.required_len().unwrap();
-        let source = (0..src.required_len().unwrap())
+        let len = dst.required_len();
+        let source = (0..src.required_len())
             .map(|v| v as f64 * 0.375 - 7.0)
             .collect::<Vec<_>>();
         let initial = (0..len).map(|v| v as f64 - 30.0).collect::<Vec<_>>();
@@ -143,7 +143,7 @@ fn custom_executor_values_equal_the_built_in_replay() {
 #[test]
 fn every_destination_element_is_written_once() {
     let (blocks, dst, _, transform) = interleaved_blocks(true);
-    let len = dst.required_len().unwrap();
+    let len = dst.required_len();
     let source = (0..len).map(|v| v as f64).collect::<Vec<_>>();
     let task = transform.task_view().unwrap();
     for strategy in [
@@ -251,7 +251,7 @@ fn one_worker_singles_follow_the_destination_kinds_order() {
 fn serial_replay_skips_movement_model_preparation() {
     let (dst, src, transform) = two_lane_fixture();
     let task = transform.task_view().unwrap();
-    let source = vec![1.0; src.required_len().unwrap()];
+    let source = vec![1.0; src.required_len()];
     for (budget, strategy) in [
         (1, CpuBatchStrategy::Auto),
         (4, CpuBatchStrategy::Sequential),
@@ -265,7 +265,7 @@ fn serial_replay_skips_movement_model_preparation() {
             &mut workspace,
             task,
             transform.parallel_schedule(),
-            &mut vec![Mark::default(); dst.required_len().unwrap()],
+            &mut vec![Mark::default(); dst.required_len()],
             &source,
             &recorder,
             &mut (),
@@ -411,7 +411,7 @@ fn a_forced_policy_a_custom_executor_cannot_honor_is_refused_before_any_write() 
         )
     };
     for (dst, src, transform) in [&tiny, &singles, &groups] {
-        let (dst_len, src_len) = (dst.required_len().unwrap(), src.required_len().unwrap());
+        let (dst_len, src_len) = (dst.required_len(), src.required_len());
         for strategy in forced {
             for threads in [1, 4] {
                 let what = format!("dst {dst_len}, {strategy:?}, {threads} threads");

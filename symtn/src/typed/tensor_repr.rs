@@ -805,8 +805,8 @@ where
                 &|value| value,
             )?,
         };
-        let source_required_len = source_space.structure().required_len()?;
-        if destination_space.structure().required_len()? != output.len()
+        let source_required_len = source_space.structure().required_len();
+        if destination_space.structure().required_len() != output.len()
             || matches!(source_body.data.as_ref(), TypedData::Dense(data)
                 if source_required_len != data.len())
         {

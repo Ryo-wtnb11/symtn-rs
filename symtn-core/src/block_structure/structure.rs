@@ -633,8 +633,12 @@ impl BlockStructure {
             .find_adjoint_fusion_tree_pair_index(logical_key)
     }
 
-    pub fn required_len(&self) -> Result<usize, CoreError> {
-        Ok(self.content.required_len)
+    /// Flat storage length the blocks of this structure require.
+    ///
+    /// Infallible: the length is computed with checked arithmetic and stored
+    /// when the structure is constructed.
+    pub fn required_len(&self) -> usize {
+        self.content.required_len
     }
 
     /// Whether this structure's blocks are proved, at construction, to reach

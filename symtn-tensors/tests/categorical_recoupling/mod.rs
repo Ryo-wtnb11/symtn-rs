@@ -300,7 +300,7 @@ pub struct Compiled {
 
 impl Compiled {
     pub fn len(&self) -> usize {
-        self.space.required_len().unwrap()
+        self.space.required_len()
     }
 
     pub fn source<T: TestScalar>(&self) -> Vec<T> {

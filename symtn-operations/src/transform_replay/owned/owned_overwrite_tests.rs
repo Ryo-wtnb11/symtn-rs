@@ -464,7 +464,7 @@ fn mixed_fixture() -> (Arc<BlockStructure>, TreeTransformStructure<f64>, Vec<f64
     ];
     let transform =
         TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
-    let source = (1..=structure.required_len().unwrap())
+    let source = (1..=structure.required_len())
         .map(|value| value as f64)
         .collect::<Vec<_>>();
     (structure, transform, source)

@@ -1316,7 +1316,7 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
     .unwrap();
     assert_eq!(plan.inactive_dst_scale_blocks.len(), 1);
     assert_eq!(plan.direct_batch().len(), 1);
-    let required = dst_structure.required_len().unwrap();
+    let required = dst_structure.required_len();
     assert_eq!(required, 2 * 2 + 3 * 3);
     // What: the accessor names exactly the odd 3x3 block no job writes, as
     // one contiguous range — the set a retained device destination must
@@ -1331,8 +1331,8 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
             },
         }]
     );
-    let lhs_data = vec![1.0; lhs_structure.required_len().unwrap()];
-    let rhs_data = vec![2.0; rhs_structure.required_len().unwrap()];
+    let lhs_data = vec![1.0; lhs_structure.required_len()];
+    let rhs_data = vec![2.0; rhs_structure.required_len()];
 
     let mut kernels = ObservedKernels::recording();
     let mut zeroed = vec![0.0; required];

@@ -4,9 +4,7 @@ pub(crate) fn validate_replay_storage_len(
     structure: &BlockStructure,
     actual_len: usize,
 ) -> Result<(), OperationError> {
-    let expected = structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let expected = structure.required_len();
     if actual_len != expected {
         return Err(OperationError::ElementCountMismatch {
             expected,

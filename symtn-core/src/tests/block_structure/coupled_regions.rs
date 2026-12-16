@@ -55,7 +55,7 @@ fn coupled_sector_regions_describe_canonical_matrix_spans() {
         regions[0].rows() * regions[0].cols()
     );
     assert_eq!(regions[1].range().start, regions[0].range().end);
-    assert_eq!(regions[1].range().end, structure.required_len().unwrap());
+    assert_eq!(regions[1].range().end, structure.required_len());
     assert!(regions.iter().all(|region| {
         !region.row_trees().is_empty()
             && !region.col_trees().is_empty()

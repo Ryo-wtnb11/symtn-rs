@@ -365,9 +365,7 @@ fn validate_contract_replay_storage_len(
     structure: &BlockStructure,
     actual: usize,
 ) -> Result<(), OperationError> {
-    let expected = structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let expected = structure.required_len();
     if actual != expected {
         return Err(OperationError::ElementCountMismatch { expected, actual });
     }

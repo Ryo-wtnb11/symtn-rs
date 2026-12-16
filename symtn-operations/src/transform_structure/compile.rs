@@ -353,7 +353,7 @@ impl<T: Copy> TreeTransformStructure<T> {
             &recoupling_plan,
             dst_structure.block_count(),
             dst_structure.storage_tiling_proven(),
-            dst_structure.required_len()?,
+            dst_structure.required_len(),
         )?;
         // Every structural proof above read the raw extents; the retained
         // table keeps only the compiled roles replay executes.

@@ -87,7 +87,7 @@ fn source_with_shapes(shapes: &[Vec<usize>]) -> crate::DynamicFusionMapSpace {
 fn fusion_scatter_adds_nonprefix_rectangles_for_exact_tree_keys() {
     let destination = two_key_destination();
     let source = source_with_shapes(&[vec![1, 2], vec![1, 2]]);
-    let mut output = vec![0.0; destination.required_len().unwrap()];
+    let mut output = vec![0.0; destination.required_len()];
     fusion_scatter_add_assign(
         strided_kernel::Exec::serial(),
         &destination,
@@ -108,7 +108,7 @@ fn fusion_scatter_adds_nonprefix_rectangles_for_exact_tree_keys() {
 fn fusion_scatter_preflights_all_shapes_before_mutation() {
     let destination = two_key_destination();
     let source = source_with_shapes(&[vec![1, 2], vec![2, 2]]);
-    let mut output = vec![7.0; destination.required_len().unwrap()];
+    let mut output = vec![7.0; destination.required_len()];
     let before = output.clone();
     assert!(matches!(
         fusion_scatter_add_assign(
@@ -131,7 +131,7 @@ fn per_sector_tables_reject_a_missing_sector_instead_of_starting_at_zero() {
     // other block through with an implicit start of 0.
     let destination = two_key_destination();
     let source = source_with_shapes(&[vec![1, 2], vec![1, 2]]);
-    let mut output = vec![7.0; destination.required_len().unwrap()];
+    let mut output = vec![7.0; destination.required_len()];
     let before = output.clone();
     assert!(matches!(
         fusion_scatter_add_assign(

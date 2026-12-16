@@ -453,7 +453,7 @@ fn tensorcontract_fusion_su2_swap_matches_explicit_permute_then_compose() {
     };
     let tensor_space = space(&homspace);
     let fill = |seed: f64| move |index: usize| 0.25 * seed + ((index * 7 + 3) % 11) as f64 - 5.0;
-    let len = tensor_space.structure().required_len().unwrap();
+    let len = tensor_space.structure().required_len();
     let lhs_data = (0..len).map(fill(1.0)).collect::<Vec<_>>();
     let rhs_data = (0..len).map(fill(2.0)).collect::<Vec<_>>();
     let lhs =

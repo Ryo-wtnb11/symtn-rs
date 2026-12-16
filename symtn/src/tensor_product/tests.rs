@@ -451,7 +451,7 @@ macro_rules! check_compact_braid_diagonal {
             braid_bond_data::<f64>(source.space(), destination.space(), &compiled, &spectrum)
                 .expect("a square diagonal braid takes the compact route");
 
-        let mut expected = vec![0.0; destinations.required_len().unwrap()];
+        let mut expected = vec![0.0; destinations.required_len()];
         for (index, entry) in spectrum.iter().enumerate() {
             let block = destinations.block(targets[index]).unwrap();
             for (i, value) in entry.values.iter().enumerate() {

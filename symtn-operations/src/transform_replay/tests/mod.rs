@@ -31,7 +31,7 @@ struct TestTensor {
 
 impl TestTensor {
     fn new(data: Vec<f64>, structure: BlockStructure) -> Self {
-        assert_eq!(structure.required_len().unwrap(), data.len());
+        assert_eq!(structure.required_len(), data.len());
         Self {
             structure: Arc::new(structure),
             data,
@@ -136,7 +136,7 @@ mod su2_interleaved {
         )
         .coupled_subblock_structure_from_leg_degeneracies(&su2_provider_rule)
         .unwrap();
-        assert_eq!(structure.required_len().unwrap(), 60);
+        assert_eq!(structure.required_len(), 60);
         assert_eq!(structure.block_count(), 15);
         let block_at = |offset: usize| {
             let index = (0..15)

@@ -645,7 +645,7 @@ where
 {
     let member_axis = MemberAxis {
         members,
-        destination_stride: destination.required_len()?,
+        destination_stride: destination.required_len(),
         source_stride: source_member_stride,
     };
     overwrite_owned_blocks_in(
@@ -667,7 +667,7 @@ fn overwrite_owned_blocks_in<D, S: RegionSubset>(
 where
     D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
 {
-    let canonical_len = destination.required_len()?;
+    let canonical_len = destination.required_len();
     let member_len = subset.len(canonical_len);
     let len = match member_axis {
         Some(member) => member_len

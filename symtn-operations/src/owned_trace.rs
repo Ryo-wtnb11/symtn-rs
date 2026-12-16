@@ -77,12 +77,8 @@ where
         producer_offsets: &'s [usize],
         term_at: F,
     ) -> Result<Option<Self>, OperationError> {
-        let required_len = dst_structure
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?;
-        let expected_src_len = src_structure
-            .required_len()
-            .map_err(OperationError::from_core_preserving_context)?;
+        let required_len = dst_structure.required_len();
+        let expected_src_len = src_structure.required_len();
         if src_len != expected_src_len {
             return Err(OperationError::ElementCountMismatch {
                 expected: expected_src_len,

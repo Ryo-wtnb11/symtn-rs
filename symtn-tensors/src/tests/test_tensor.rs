@@ -96,7 +96,7 @@ impl<T> TestTensor<T> {
                 actual: structure.rank(),
             });
         }
-        let required = structure.required_len()?;
+        let required = structure.required_len();
         if data.len() != required {
             return Err(CoreError::DimensionMismatch {
                 expected: required,

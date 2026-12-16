@@ -2349,9 +2349,7 @@ where
         return Ok(data);
     }
 
-    let required_len = dst_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let required_len = dst_structure.required_len();
     let mut data = vec![D::zero(); required_len];
     replay_fusion_trace_host(
         exec,
@@ -2542,18 +2540,14 @@ fn validate_trace_data_extents(
     src_structure: &BlockStructure,
     src_len: usize,
 ) -> Result<(), OperationError> {
-    let expected_dst = dst_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let expected_dst = dst_structure.required_len();
     if dst_len != expected_dst {
         return Err(OperationError::ElementCountMismatch {
             expected: expected_dst,
             actual: dst_len,
         });
     }
-    let expected_src = src_structure
-        .required_len()
-        .map_err(OperationError::from_core_preserving_context)?;
+    let expected_src = src_structure.required_len();
     if src_len != expected_src {
         return Err(OperationError::ElementCountMismatch {
             expected: expected_src,

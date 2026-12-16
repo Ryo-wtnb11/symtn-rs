@@ -173,7 +173,7 @@ fn partitioned(
     let sites = stages.core_sites(&lhs_devices, &rhs_devices, None).unwrap();
     let core = stages.output().map_or(dst, |(_, core, _)| core);
     let core_regions = regions(core);
-    let mut core_out = vec![f64::NAN; core.0.required_len().unwrap()];
+    let mut core_out = vec![f64::NAN; core.0.required_len()];
     for device in GROUPS {
         let part = stages
             .restrict(&sites, &lhs_devices, &rhs_devices, device, None)
@@ -201,7 +201,7 @@ fn partitioned(
     let dst_regions = regions(dst);
     let table = tree_transform_contributions(transform, dst.1, core.1).unwrap();
     let dst_devices = follow_data(dst_regions.len(), &sites.destination, table.iter());
-    let mut out = vec![f64::NAN; dst.0.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.0.required_len()];
     for device in GROUPS {
         let (starts, part) = output_part(
             engine,
@@ -272,7 +272,7 @@ fn folded(
         ));
         return None;
     }
-    let mut out = vec![f64::NAN; dst.0.required_len().unwrap()];
+    let mut out = vec![f64::NAN; dst.0.required_len()];
     let mut owned = out.clone();
     for (device, subset) in GROUPS.into_iter().zip(subsets) {
         let part = stages
@@ -1191,8 +1191,8 @@ fn share_case(
     let rebuilt = StorageContractResolution::new(ContractRoute::Part(Box::new(rebuilt_part)));
     let core = stages.output().map_or(dst, |(_, core, _)| core);
     let (lhs_data, rhs_data) = (
-        inexact(lhs.0.required_len().unwrap(), 1),
-        inexact(rhs.0.required_len().unwrap(), 3),
+        inexact(lhs.0.required_len(), 1),
+        inexact(rhs.0.required_len(), 3),
     );
     let left = read(&part.lhs, (lhs, &lhs_data), lhs_at, device);
     let right = read(&part.rhs, (rhs, &rhs_data), rhs_at, device);

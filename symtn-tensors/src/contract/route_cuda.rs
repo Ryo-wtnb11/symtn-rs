@@ -804,9 +804,9 @@ where
             *workspace = CudaContractMembersWorkspace::default();
             workspace.engine = Some(ctx.identity());
         }
-        let dst_len = dst_structure.required_len()?;
+        let dst_len = dst_structure.required_len();
         let core_structure = route.output.map_or(dst_structure, |(_, core)| core);
-        let core_len = core_structure.required_len()?;
+        let core_len = core_structure.required_len();
         let (left, right) = route.core_order(route.lhs_core, route.rhs_core);
         route
             .plan
@@ -820,7 +820,7 @@ where
             let Some(source) = source else {
                 continue;
             };
-            let source_len = source.payload_structure.required_len()?;
+            let source_len = source.payload_structure.required_len();
             stages[side as usize] = Some(CudaSingleMemberRegions::prepare_scaled(
                 source.transform,
                 source.structure,
@@ -931,7 +931,7 @@ where
             .as_ref()
             .map_or(route.rhs_core, |source| source.payload_structure);
         for (storage, structure) in [(dst, dst_structure), (lhs, lhs_payload), (rhs, rhs_payload)] {
-            let expected = stack_len(structure.required_len()?, members)?;
+            let expected = stack_len(structure.required_len(), members)?;
             if storage.0.len() != expected {
                 return Err(OperationError::ElementCountMismatch {
                     expected,

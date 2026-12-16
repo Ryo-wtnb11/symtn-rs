@@ -318,7 +318,7 @@ fn assert_literal_binary_choice_sector_grids<R>(
         sector_offset = sector_end;
     }
     assert_eq!(block_index, expected_key_count);
-    assert_eq!(structure.required_len().unwrap(), sector_offset);
+    assert_eq!(structure.required_len(), sector_offset);
 }
 
 #[test]
