@@ -31,9 +31,10 @@ use symtn_dense::Engine;
 use num_traits::{One, Zero};
 use symtn_core::{
     BlockKey, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CheckedGenericAdmissionMode,
-    CheckedGenericFusion, CheckedGenericRigidSymbols, CoreError, FusionStyleKind,
-    FusionTreeHomSpace, FusionTreeKey, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
-    OrientedFusionTreeHomSpace, Permuted, RuleIdentity, SectorId,
+    CheckedGenericFusion, CheckedGenericRigidSymbols, CheckedGenericStructureError, CoreError,
+    FusionStyleKind, FusionTreeHomSpace, FusionTreeKey, MultiplicityFreeAdmissionMode,
+    MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace, Permuted, PermutedMemoTicket,
+    RuleIdentity, SectorId,
 };
 use symtn_operations::TreeTransformStructure;
 
@@ -1246,16 +1247,12 @@ where
         // Before admission: a clear during this request leaves its
         // transformer and composed coefficients unpublished.
         let coefficients = CheckedPendingCoefficients::new();
-        let identity = std::cell::OnceCell::new();
         let source_proof = std::cell::OnceCell::new();
-        let (codomain_axes, domain_axes) = tree_transform_operation_axes(operation);
-        let (structure, destination, permuted) = source
-            .homspace()
-            .prepare_complete_permuted_generic_checked::<_, CheckedGenericPlanError<R::Error>>(
-                source.structure(),
+        let (prepared, ticket) =
+            prepare_checked_generic_permute::<_, CheckedGenericPlanError<R::Error>>(
+                source,
                 provider,
-                codomain_axes,
-                domain_axes,
+                operation,
                 |provider_identity| {
                     let actual =
                         source.validate_transformed_generic_checked_identity(provider_identity)?;
@@ -1275,15 +1272,12 @@ where
                             .validate_transformed_generic_checked_identity(provider_identity)
                             .is_ok_and(|parent| parent == actual));
                     }
-                    identity.set(actual).expect("checked admission runs once");
-                    Ok(())
+                    Ok(actual)
                 },
-                || {
+                |identity| {
                     let proof = validate_checked_generic_tree_pair_plan_preflight(
                         provider,
-                        identity
-                            .get()
-                            .expect("checked admission precedes derivation"),
+                        identity,
                         operation,
                         source.structure(),
                     )?;
@@ -1293,23 +1287,10 @@ where
                     Ok(())
                 },
             )?;
-        let identity = identity
-            .into_inner()
-            .expect("successful checked staging records identity");
-        let prepared = PreparedCheckedGenericDynamicSpace::from_complete_parts(
-            codomain_axes.len(),
-            domain_axes.len(),
-            destination,
-            structure,
-            identity.clone(),
-        );
-        let ticket = match permuted {
-            Permuted::Memo => None,
-            Permuted::Derived(ticket) => Some(ticket),
-        };
+        let identity = prepared.rule_identity().clone();
         Ok(StagedTransform {
             preview: prepared.shared_structure(),
-            nout: codomain_axes.len(),
+            nout: prepared.nout(),
             stage: CheckedTreeTransformStage {
                 destination: prepared,
                 coefficients,
@@ -1506,39 +1487,19 @@ where
         let space = if identity {
             source.clone()
         } else {
-            let (codomain_axes, domain_axes) = tree_transform_operation_axes(operation);
-            let admitted = std::cell::OnceCell::new();
-            let (structure, homspace, permuted) = source
-                .homspace()
-                .prepare_complete_permuted_generic_checked::<_, CheckedGenericPlanError<R::Error>>(
-                    source.structure(),
+            let (prepared, memo) =
+                prepare_checked_generic_permute::<_, CheckedGenericPlanError<R::Error>>(
+                    source,
                     rule,
-                    codomain_axes,
-                    domain_axes,
+                    operation,
                     |provider_identity| {
                         authority
                             .binding
                             .admit_checked_generic_derivation(rule, provider_identity)?;
-                        admitted
-                            .set(provider_identity.clone())
-                            .expect("checked admission runs once");
-                        Ok(())
+                        Ok(provider_identity.clone())
                     },
-                    || Ok(()),
+                    |_| Ok(()),
                 )?;
-            let prepared = PreparedCheckedGenericDynamicSpace::from_complete_parts(
-                codomain_axes.len(),
-                domain_axes.len(),
-                homspace,
-                structure,
-                admitted
-                    .into_inner()
-                    .expect("successful checked staging records identity"),
-            );
-            let memo = match permuted {
-                Permuted::Memo => None,
-                Permuted::Derived(ticket) => Some(ticket),
-            };
             txn.stage(prepared, memo)
         };
         let transform_source = if source_conjugate {
@@ -1739,4 +1700,63 @@ where
             plan,
         )
     }
+}
+
+/// The checked Generic permute of `source` for `operation`, staged from the
+/// source's destination memo. `admit` returns the identity the prepared space
+/// records; `before_derive` runs only on a memo miss, after admission.
+fn prepare_checked_generic_permute<R, E>(
+    source: &DynamicFusionMapSpace,
+    rule: &R,
+    operation: &TreeTransformOperation,
+    admit: impl FnOnce(&RuleIdentity) -> Result<RuleIdentity, E>,
+    before_derive: impl FnOnce(&RuleIdentity) -> Result<(), E>,
+) -> Result<
+    (
+        PreparedCheckedGenericDynamicSpace,
+        Option<PermutedMemoTicket>,
+    ),
+    E,
+>
+where
+    R: CheckedGenericFusion,
+    E: From<CheckedGenericStructureError<R::Error>>,
+{
+    let identity = std::cell::OnceCell::new();
+    let (codomain_axes, domain_axes) = tree_transform_operation_axes(operation);
+    let (structure, homspace, permuted) = source
+        .homspace()
+        .prepare_complete_permuted_generic_checked::<_, E>(
+            source.structure(),
+            rule,
+            codomain_axes,
+            domain_axes,
+            |provider_identity| {
+                identity
+                    .set(admit(provider_identity)?)
+                    .expect("checked admission runs once");
+                Ok(())
+            },
+            || {
+                before_derive(
+                    identity
+                        .get()
+                        .expect("checked admission precedes derivation"),
+                )
+            },
+        )?;
+    let prepared = PreparedCheckedGenericDynamicSpace::from_complete_parts(
+        codomain_axes.len(),
+        domain_axes.len(),
+        homspace,
+        structure,
+        identity
+            .into_inner()
+            .expect("successful checked staging records identity"),
+    );
+    let ticket = match permuted {
+        Permuted::Memo => None,
+        Permuted::Derived(ticket) => Some(ticket),
+    };
+    Ok((prepared, ticket))
 }
