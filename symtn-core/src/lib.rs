@@ -79,7 +79,7 @@ pub use error::*;
 #[doc(hidden)]
 pub mod testing;
 
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 mod probe;
 #[cfg(test)]
 #[path = "../../tests/support/product_codec.rs"]

@@ -1091,24 +1091,6 @@ impl<'a> core::clone::Clone for symtn_core::FusionTreeRef<'a>
 pub fn symtn_core::FusionTreeRef<'a>::clone(&self) -> symtn_core::FusionTreeRef<'a>
 impl<'a> core::clone::TrivialClone for symtn_core::FusionTreeRef<'a>
 impl<'a> core::marker::Copy for symtn_core::FusionTreeRef<'a>
-pub struct symtn_core::GenericBlockStepCounts
-pub symtn_core::GenericBlockStepCounts::moves: u64
-pub symtn_core::GenericBlockStepCounts::per_source_moves: u64
-pub symtn_core::GenericBlockStepCounts::spread_multiplies: u64
-pub symtn_core::GenericBlockStepCounts::steps: u64
-impl core::clone::Clone for symtn_core::GenericBlockStepCounts
-pub fn symtn_core::GenericBlockStepCounts::clone(&self) -> symtn_core::GenericBlockStepCounts
-impl core::clone::TrivialClone for symtn_core::GenericBlockStepCounts
-impl core::cmp::Eq for symtn_core::GenericBlockStepCounts
-pub fn symtn_core::GenericBlockStepCounts::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_core::GenericBlockStepCounts
-pub fn symtn_core::GenericBlockStepCounts::eq(&self, &symtn_core::GenericBlockStepCounts) -> bool
-impl core::default::Default for symtn_core::GenericBlockStepCounts
-pub fn symtn_core::GenericBlockStepCounts::default() -> symtn_core::GenericBlockStepCounts
-impl core::fmt::Debug for symtn_core::GenericBlockStepCounts
-pub fn symtn_core::GenericBlockStepCounts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Copy for symtn_core::GenericBlockStepCounts
-impl core::marker::StructuralPartialEq for symtn_core::GenericBlockStepCounts
 pub struct symtn_core::HomSpaceId
 impl symtn_core::HomSpaceId
 pub fn symtn_core::HomSpaceId::downgrade(&self) -> symtn_core::WeakHomSpaceId
@@ -1481,7 +1463,6 @@ pub fn symtn_core::split_fusion_tree_generic_checked_into<C>(&C, symtn_core::Fus
 pub fn symtn_core::split_fusion_tree_into<R>(&R, symtn_core::FusionTreeRef<'_>, usize, &mut symtn_core::TreeScratch) -> core::result::Result<(usize, usize), symtn_core::CoreError> where R: symtn_sectors::algebra::FusionRule
 pub fn symtn_core::structure_cache_info(symtn_core::StructureCacheKind) -> symtn_core::StructureCacheInfo
 pub fn symtn_core::structure_cache_infos() -> alloc::vec::Vec<symtn_core::StructureCacheInfo>
-pub fn symtn_core::take_generic_block_step_counts() -> symtn_core::GenericBlockStepCounts
 pub fn symtn_core::try_for_each_column_major_stride<E>(usize, &[usize], impl core::ops::function::FnMut(usize) -> core::result::Result<(), E>, impl core::ops::function::Fn() -> E) -> core::result::Result<usize, E>
 pub fn symtn_core::validate_block_storage_injective(&symtn_core::BlockStructure) -> core::result::Result<(), symtn_core::CoreError>
 pub fn symtn_core::validate_contracted_leg_by<E>((&symtn_core::SectorLeg, bool), (&symtn_core::SectorLeg, bool), (usize, usize), &symtn_sectors::rule_identity::RuleIdentity, impl core::ops::function::FnMut(symtn_sectors::SectorId) -> core::result::Result<symtn_sectors::SectorId, E>, impl core::ops::function::Fn(symtn_sectors::SectorId) -> E) -> core::result::Result<(), E> where E: core::convert::From<symtn_core::CoreError>
