@@ -129,6 +129,19 @@ where
         product: &FusionProductSpace,
     ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError>;
 
+    /// [`Self::coupled_block_dimensions`] before the facade mapping: the
+    /// mode's core fold entry with its provider and overflow errors kept
+    /// apart, for a caller that reports overflow in its own terms.
+    #[doc(hidden)]
+    fn coupled_block_dimensions_structure(
+        _: ExecToken,
+        provider: &R,
+        product: &FusionProductSpace,
+    ) -> Result<
+        std::collections::BTreeMap<SectorId, usize>,
+        CheckedGenericStructureError<<R as TypedSectorAdmission>::Error>,
+    >;
+
     /// The provider's position of `sector` in TensorKit's sector order.
     #[doc(hidden)]
     fn sector_order_key(_: ExecToken, provider: &R, sector: SectorId)
@@ -548,19 +561,6 @@ where
     R: TypedSectorAdmission,
 {
     fn vacuum(_: ExecToken, provider: &R) -> SectorId;
-    fn fusion_channels(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-    ) -> Result<Vec<SectorId>, <Self as TypedTensorModeDispatch<R>>::FacadeError>;
-    fn nsymbol(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-        coupled: SectorId,
-    ) -> Result<usize, <Self as TypedTensorModeDispatch<R>>::FacadeError>;
     fn dim(
         _: ExecToken,
         provider: &R,

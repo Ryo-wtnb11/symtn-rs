@@ -13,30 +13,6 @@ where
         provider.vacuum()
     }
 
-    fn fusion_channels(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-    ) -> Result<Vec<SectorId>, FacadeError<R>> {
-        provider
-            .try_fusion_channels(left, right)
-            .map(|channels| channels.into_iter().collect())
-            .map_err(Into::into)
-    }
-
-    fn nsymbol(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-        coupled: SectorId,
-    ) -> Result<usize, FacadeError<R>> {
-        provider
-            .try_nsymbol(left, right, coupled)
-            .map_err(Into::into)
-    }
-
     fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, FacadeError<R>> {
         <Self as symtn_tensors::RigidCoefficientAlgebra<R>>::dim(provider, sector)
             .map_err(Into::into)
@@ -52,30 +28,6 @@ where
 {
     fn vacuum(_: ExecToken, provider: &R) -> SectorId {
         CheckedGenericFusion::vacuum(provider)
-    }
-
-    fn fusion_channels(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-    ) -> Result<Vec<SectorId>, FacadeError<R>> {
-        provider
-            .try_fusion_channels(left, right)
-            .map(|channels| channels.into_iter().collect())
-            .map_err(|error| <Self as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error))
-    }
-
-    fn nsymbol(
-        _: ExecToken,
-        provider: &R,
-        left: SectorId,
-        right: SectorId,
-        coupled: SectorId,
-    ) -> Result<usize, FacadeError<R>> {
-        provider
-            .try_nsymbol(left, right, coupled)
-            .map_err(|error| <Self as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error))
     }
 
     fn dim(_: ExecToken, provider: &R, sector: SectorId) -> Result<f64, FacadeError<R>> {
@@ -181,12 +133,23 @@ where
         provider: &R,
         product: &FusionProductSpace,
     ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
-        product
-            .try_coupled_sector_block_dimensions(provider)
-            .map_err(|error| match error {
+        Self::coupled_block_dimensions_structure(EXEC, provider, product).map_err(|error| {
+            match error {
                 CheckedGenericStructureError::Provider(error) => error.into(),
                 CheckedGenericStructureError::Core(error) => error.into(),
-            })
+            }
+        })
+    }
+
+    fn coupled_block_dimensions_structure(
+        _: ExecToken,
+        provider: &R,
+        product: &FusionProductSpace,
+    ) -> Result<
+        std::collections::BTreeMap<SectorId, usize>,
+        CheckedGenericStructureError<FusionAlgebraError>,
+    > {
+        product.try_coupled_sector_block_dimensions(provider)
     }
 }
 
@@ -284,9 +247,19 @@ where
         provider: &R,
         product: &FusionProductSpace,
     ) -> Result<std::collections::BTreeMap<SectorId, usize>, Self::FacadeError> {
-        product
-            .coupled_sector_block_dimensions_checked(provider)
+        Self::coupled_block_dimensions_structure(EXEC, provider, product)
             .map_err(GenericTensorError::Structure)
+    }
+
+    fn coupled_block_dimensions_structure(
+        _: ExecToken,
+        provider: &R,
+        product: &FusionProductSpace,
+    ) -> Result<
+        std::collections::BTreeMap<SectorId, usize>,
+        CheckedGenericStructureError<<R as CheckedGenericFusion>::Error>,
+    > {
+        product.coupled_sector_block_dimensions_checked(provider)
     }
 }
 
