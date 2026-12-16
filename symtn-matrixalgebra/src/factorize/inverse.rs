@@ -313,7 +313,7 @@ where
         compile_sector_landings(geometry, &output_regions, output_len, rows, cols)
     }?;
 
-    let mut output_data = vec![D::zero(); output_len];
+    let mut output_data = zeroed_payload::<D>(output_len);
     // One scope spans both passes: the staged SVDs (the cutoff is global) and
     // the per-sector reconstruction GEMMs.
     in_linalg_scope(engine, dense, |dense, engine| {
@@ -695,7 +695,7 @@ where
     let mut state = init(max_order)?;
     // One admitted dense scope spans every sector's kernel.
     let output_data = in_linalg_scope(engine, dense, |dense, engine| {
-        let mut output_data = vec![D::zero(); output_len];
+        let mut output_data = zeroed_payload::<D>(output_len);
         for (index, landing) in landings.iter().enumerate() {
             let matrix = matrices.get(index)?;
             let order = matrix.rows;

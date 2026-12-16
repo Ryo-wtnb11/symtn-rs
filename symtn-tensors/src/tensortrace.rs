@@ -1539,6 +1539,8 @@ where
 
     let required_len = dst_structure.required_len();
     let mut data = vec![D::zero(); required_len];
+    // `beta = 1` over the zero-initialised payload: `beta = 0` would zero
+    // every destination layout a second time.
     replay_fusion_trace_host(
         exec,
         structure,
@@ -1547,7 +1549,7 @@ where
         src_structure,
         src_data,
         alpha,
-        D::zero(),
+        D::one(),
     )?;
     Ok(data)
 }
