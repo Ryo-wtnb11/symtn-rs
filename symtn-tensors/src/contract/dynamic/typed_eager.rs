@@ -25,8 +25,8 @@ pub(crate) fn tensorcontract_fusion_dynamic_plan_into_with<BT, BC, R, D>(
 where
     BT: TreeTransformBackend<D, R::Scalar>,
     BC: TensorContractBackend<D, R::Scalar>,
-    R: MultiplicityFreeRigidSymbols,
-    R::Scalar: DenseBlockScalar,
+    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R::Scalar: DenseBlockScalar + MultiplicityFreePlanningScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
     let reverse = plan.orientation() == FusionContractOrientation::RhsLhs;
@@ -62,8 +62,9 @@ where
         lhs_borrowed,
         rhs_borrowed,
         twist_lhs,
-    } = resolve_source_borrowing(
+    } = resolve_source_borrowing::<MultiplicityFreeAdmissionMode, R>(
         rule,
+        encoded_layout_primer::<R>,
         plan,
         &lhs_transformed.0,
         &rhs_space,

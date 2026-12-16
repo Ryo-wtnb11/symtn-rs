@@ -680,21 +680,6 @@ where
     compile_fusion_block_contract_plan_core_geometry(dst, lhs, rhs).map(Arc::new)
 }
 
-/// True when the fermionic supertrace twist can be nontrivial: such
-/// contractions take the dynamic route, where the twist is applied during
-/// rhs materialization; the core direct-GEMM route stays
-/// coefficient-free (TensorKit mul! parity).
-pub(crate) fn rhs_contract_requires_twist<R>(
-    rule: &R,
-    rhs: &DynamicFusionMapSpace,
-    axes: TensorContractSpec<'_>,
-) -> Result<bool, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-{
-    rhs_contract_homspace_requires_twist(rule, rhs.homspace(), axes)
-}
-
 fn validated_rhs_contract_requires_twist<M, R>(
     validated: &ValidatedCoreContract<'_, R>,
     authority: M::SpaceAuthority<'_>,
@@ -709,6 +694,10 @@ where
     )?)
 }
 
+/// True when the fermionic supertrace twist can be nontrivial: such
+/// contractions take the dynamic route, where the twist is applied during
+/// rhs materialization; the core direct-GEMM route stays
+/// coefficient-free (TensorKit mul! parity).
 pub(crate) fn rhs_contract_homspace_requires_twist<R>(
     rule: &R,
     rhs: &FusionTreeHomSpace,

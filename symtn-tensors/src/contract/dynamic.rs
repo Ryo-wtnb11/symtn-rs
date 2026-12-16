@@ -29,7 +29,7 @@ use super::fusion::{
 };
 #[cfg(test)]
 use super::fusion_block::FusionBlockContractWorkspace;
-use super::resolution::{contract_axes_require_twist, rhs_contract_requires_twist};
+use super::resolution::contract_axes_require_twist;
 
 #[cfg(feature = "cuda")]
 pub(crate) mod cuda;
@@ -228,33 +228,7 @@ struct SourceBorrowing {
 /// operand: the one the layout already copies when exactly one is copied
 /// (so no extra materialization), otherwise the smaller
 /// ([`contract_twist_on_physical_lhs`]). A twisted operand is never borrowed.
-fn resolve_source_borrowing<R>(
-    rule: &R,
-    plan: &FusionContractPlan,
-    lhs_core: &DynamicFusionMapSpace,
-    rhs_core: &DynamicFusionMapSpace,
-    lhs_layout_borrowable: bool,
-    rhs_layout_borrowable: bool,
-) -> Result<SourceBorrowing, OperationError>
-where
-    R: MultiplicityFreeRigidSymbols,
-{
-    let reverse = plan.orientation() == FusionContractOrientation::RhsLhs;
-    let core_right = if reverse { lhs_core } else { rhs_core };
-    let twisted = plan.supertrace_twist()
-        && rhs_contract_requires_twist(rule, core_right, plan.core_axes().as_spec())?;
-    source_borrowing(
-        twisted,
-        plan,
-        lhs_core,
-        rhs_core,
-        lhs_layout_borrowable,
-        rhs_layout_borrowable,
-    )
-}
-
-/// [`resolve_source_borrowing`] in admission mode `M`.
-fn resolve_source_borrowing_in<M, R>(
+fn resolve_source_borrowing<M, R>(
     rule: &R,
     authority: M::SpaceAuthority<'_>,
     plan: &FusionContractPlan,
