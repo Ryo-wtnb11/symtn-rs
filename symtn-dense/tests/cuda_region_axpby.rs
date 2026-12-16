@@ -17,6 +17,7 @@
 
 use std::fmt::Debug;
 
+use crate::strides::permuted_strides;
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_region_axpby, cuda_region_scale, cuda_transfer_stats, reset_cuda_transfer_stats,
@@ -180,18 +181,6 @@ fn region_offsets(dims: &[usize], strides: &[usize], base: usize) -> Vec<usize> 
             offset
         })
         .collect()
-}
-
-/// Strides of a column-major layout over `dims` permuted by `order`: axis
-/// `order[k]` is the k-th fastest-varying axis.
-fn permuted_strides(dims: &[usize], order: &[usize], leading: usize) -> Vec<usize> {
-    let mut strides = vec![0usize; dims.len()];
-    let mut running = leading;
-    for &axis in order {
-        strides[axis] = running;
-        running *= dims[axis];
-    }
-    strides
 }
 
 fn region(dims: &[usize], strides: &[usize], offset: usize) -> CudaRegion {

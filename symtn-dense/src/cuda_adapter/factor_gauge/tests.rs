@@ -8,6 +8,7 @@ use num_complex::{Complex32, Complex64};
 
 use super::*;
 use crate::factor_gauge::{first_largest, gauge_item, GaugeScalar, Item, Kind, Sweep};
+use crate::tests::cuda_engine as engine;
 
 /// The kernel's selection: each of `threads` threads scans its rows (`t`,
 /// `t + threads`, ...) keeping the first strictly larger `norm_sqr`, then a
@@ -287,10 +288,6 @@ fn every_shape<D: Lane>(ctx: &mut CudaDenseContext) {
 
 fn context(engine: &mut tenferro_gpu::cuda::CudaEngine) -> CudaDenseContext<'_> {
     CudaDenseContext::new(engine).unwrap()
-}
-
-fn engine() -> tenferro_gpu::cuda::CudaEngine {
-    tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0)).unwrap()
 }
 
 #[test]

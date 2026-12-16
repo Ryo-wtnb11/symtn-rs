@@ -11,6 +11,7 @@ use tenferro_cpu::{CpuEngine, Pool};
 
 use symtn_core::{ErasedStructureCacheControl, StructureCacheKind};
 
+use super::block_svd::engine;
 use super::counting_alloc;
 use crate::block_kernel::driver::{cost, OpKind};
 use crate::block_kernel::factor::{self, Factor};
@@ -167,10 +168,6 @@ fn run<S: Send, E: Send>(
             other => panic!("supply refused: {other}"),
         },
     )
-}
-
-fn engine(threads: usize, policy: BatchPolicy) -> CpuEngine {
-    CpuEngine::new(Pool::builder().threads(threads).build().unwrap()).with_batch_policy(policy)
 }
 
 fn split(lanes: usize) -> BatchPolicy {

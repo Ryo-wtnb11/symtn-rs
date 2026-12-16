@@ -9,6 +9,7 @@ use std::ops::{Add, Mul};
 use num_complex::{Complex32, Complex64};
 
 use super::*;
+use crate::tests::cuda_move_item as item;
 use crate::{CudaMoveItem, CudaMoveKind, CudaRecoupleSources};
 
 trait Lane: CudaScalar + Mul<Output = Self> + Add<Output = Self> + std::fmt::Debug {
@@ -80,26 +81,6 @@ real_lane!(f32);
 real_lane!(f64);
 complex_lane!(Complex32, f32);
 complex_lane!(Complex64, f64);
-
-fn item(
-    kind: CudaMoveKind,
-    dims: &[usize],
-    dst: (&[usize], usize),
-    src: (&[usize], usize),
-) -> CudaMoveItem {
-    CudaMoveItem {
-        kind,
-        dims: dims.to_vec(),
-        dst_strides: dst.0.to_vec(),
-        src_strides: src.0.to_vec(),
-        dst_offset: dst.1,
-        src_offset: src.1,
-        coefficient: None,
-        theta_bits: None,
-        conjugate: false,
-        sources: None,
-    }
-}
 
 /// A Recouple item reading `list` with row `row` of `U`.
 fn recouple(dims: &[usize], dst: (&[usize], usize), list: usize, row: usize) -> CudaMoveItem {

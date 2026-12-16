@@ -10,23 +10,20 @@ use num_complex::{Complex32, Complex64};
 use super::*;
 use crate::cuda_small_factor_table::CudaSmallFactorJob;
 use crate::factor_gauge::GaugeScalar;
+use crate::tests::cuda_engine as engine;
 
-trait Lane: CudaScalar + GaugeScalar + std::fmt::Debug {}
+pub(super) trait Lane: CudaScalar + GaugeScalar + std::fmt::Debug {}
 impl Lane for f32 {}
 impl Lane for f64 {}
 impl Lane for Complex32 {}
 impl Lane for Complex64 {}
 
-fn epsilon<D: Lane>() -> f64 {
+pub(super) fn epsilon<D: Lane>() -> f64 {
     if std::mem::size_of::<<D as TenferroScalar>::Real>() == 4 {
         f32::EPSILON as f64
     } else {
         f64::EPSILON
     }
-}
-
-fn engine() -> tenferro_gpu::cuda::CudaEngine {
-    tenferro_gpu::cuda::CudaEngine::open(tenferro_gpu::cuda::CudaDeviceId::from_ordinal(0)).unwrap()
 }
 
 /// A deterministic entry in [-1, 1) (imaginary part too when complex).

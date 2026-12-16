@@ -11,6 +11,7 @@
 
 use std::fmt::Debug;
 
+use crate::strides::permuted_strides;
 use num_complex::{Complex32, Complex64};
 use symtn_dense::{
     cuda_region_trace_accumulate, cuda_transfer_stats, CudaDenseContext, CudaDenseStorage,
@@ -111,18 +112,6 @@ fn delta<T>(body: impl FnOnce() -> T) -> (T, CudaTransferStats) {
             small_factor_launches: after.small_factor_launches - before.small_factor_launches,
         },
     )
-}
-
-/// Strides of a column-major layout over `dims` permuted by `order`: axis
-/// `order[k]` is the k-th fastest-varying axis.
-fn permuted_strides(dims: &[usize], order: &[usize], leading: usize) -> Vec<usize> {
-    let mut strides = vec![0usize; dims.len()];
-    let mut running = leading;
-    for &axis in order {
-        strides[axis] = running;
-        running *= dims[axis];
-    }
-    strides
 }
 
 fn for_each_index(shape: &[usize], mut visit: impl FnMut(&[usize])) {

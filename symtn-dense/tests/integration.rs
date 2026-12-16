@@ -4,6 +4,8 @@ use num_complex::{Complex32, Complex64};
 
 #[path = "../../tests/support/numerics.rs"]
 mod numerics;
+#[path = "support/strides.rs"]
+mod strides;
 
 mod batch_route_values;
 mod cuda_block_dots;
