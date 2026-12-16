@@ -27,13 +27,11 @@ use crate::{
 };
 
 mod batched;
-#[cfg(feature = "tenferro")]
 mod chunk;
 mod coefficients;
 mod entry;
 mod kernels;
 mod member;
-#[cfg(feature = "tenferro")]
 pub(crate) mod movement_width;
 mod owned;
 #[cfg(test)]
@@ -180,10 +178,8 @@ pub struct TreeTransformWorkspace<T> {
     destination_fills: usize,
     #[cfg(any(test, feature = "testing"))]
     movement_phases: usize,
-    #[cfg(feature = "tenferro")]
     movement_memo: movement_width::WidthMemo,
     // The leaf tables of the replay's split movement phases.
-    #[cfg(feature = "tenferro")]
     split_tables: symtn_dense::lanes::SplitTables,
     chunk_jobs: Vec<DenseGemmBatchJob>,
     chunk_runs: Vec<usize>,
@@ -214,9 +210,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             destination_fills: 0,
             #[cfg(any(test, feature = "testing"))]
             movement_phases: 0,
-            #[cfg(feature = "tenferro")]
             movement_memo: movement_width::WidthMemo::default(),
-            #[cfg(feature = "tenferro")]
             split_tables: symtn_dense::lanes::SplitTables::default(),
             chunk_jobs: Vec::new(),
             chunk_runs: Vec::new(),
@@ -268,16 +262,9 @@ impl<T> TreeTransformWorkspace<T> {
     }
 
     fn movement_retained_bytes(&self) -> usize {
-        #[cfg(feature = "tenferro")]
-        {
-            self.movement_memo
-                .retained_bytes()
-                .saturating_add(self.split_tables.retained_bytes())
-        }
-        #[cfg(not(feature = "tenferro"))]
-        {
-            0
-        }
+        self.movement_memo
+            .retained_bytes()
+            .saturating_add(self.split_tables.retained_bytes())
     }
 
     /// Coefficient packs this workspace has converted: a warm replay of the
@@ -446,7 +433,6 @@ fn refuse_unhonored_policy<E: DenseExecutor>(
     engine: &mut dyn Engine,
     dense: &E,
 ) -> Result<(), OperationError> {
-    #[cfg(feature = "tenferro")]
     if !dense.honors_forced_batch_policy() {
         use tenferro_cpu::CpuBatchStrategy;
         let strategy = crate::host_pool::batch_policy(engine).strategy;
@@ -464,8 +450,6 @@ fn refuse_unhonored_policy<E: DenseExecutor>(
             ));
         }
     }
-    #[cfg(not(feature = "tenferro"))]
-    let _ = (engine, dense);
     Ok(())
 }
 

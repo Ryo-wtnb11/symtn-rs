@@ -2,7 +2,6 @@ use num_complex::{Complex32, Complex64};
 
 use crate::{DenseBackend, DenseDType, DenseError};
 
-#[cfg(feature = "tenferro")]
 use crate::tenferro_adapter::tenferro_error;
 
 #[derive(Debug)]
@@ -16,12 +15,8 @@ pub struct DenseTensor {
 
 #[derive(Debug)]
 enum DenseTensorInner {
-    #[cfg(feature = "tenferro")]
     #[allow(dead_code)]
     Tenferro(tenferro_tensor::Tensor),
-    #[cfg(not(feature = "tenferro"))]
-    #[allow(dead_code)]
-    Empty(std::convert::Infallible),
 }
 
 impl DenseTensor {
@@ -36,10 +31,7 @@ impl DenseTensor {
 
     pub fn shape(&self) -> &[usize] {
         match &self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => tensor.shape(),
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match *inner {},
         }
     }
 
@@ -61,48 +53,36 @@ impl DenseTensor {
     pub fn as_f32_slice(&self) -> Result<&[f32], DenseError> {
         self.require_dtype(DenseDType::F32, "DenseTensor::as_f32_slice")?;
         match &self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => tensor
                 .as_slice::<f32>()
                 .map_err(|err| tenferro_error("DenseTensor::as_f32_slice", err)),
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match *inner {},
         }
     }
 
     pub fn as_f64_slice(&self) -> Result<&[f64], DenseError> {
         self.require_dtype(DenseDType::F64, "DenseTensor::as_f64_slice")?;
         match &self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => tensor
                 .as_slice::<f64>()
                 .map_err(|err| tenferro_error("DenseTensor::as_f64_slice", err)),
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match *inner {},
         }
     }
 
     pub fn as_c32_slice(&self) -> Result<&[Complex32], DenseError> {
         self.require_dtype(DenseDType::C32, "DenseTensor::as_c32_slice")?;
         match &self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => tensor
                 .as_slice::<Complex32>()
                 .map_err(|err| tenferro_error("DenseTensor::as_c32_slice", err)),
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match *inner {},
         }
     }
 
     pub fn as_c64_slice(&self) -> Result<&[Complex64], DenseError> {
         self.require_dtype(DenseDType::C64, "DenseTensor::as_c64_slice")?;
         match &self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => tensor
                 .as_slice::<Complex64>()
                 .map_err(|err| tenferro_error("DenseTensor::as_c64_slice", err)),
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match *inner {},
         }
     }
 
@@ -110,7 +90,6 @@ impl DenseTensor {
     pub fn into_f64_vec(self) -> Result<Vec<f64>, DenseError> {
         self.require_dtype(DenseDType::F64, "DenseTensor::into_f64_vec")?;
         match self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => {
                 <f64 as tenferro_tensor::TensorScalar>::into_typed(tensor)
                     .map_err(|failure| failure.into_parts().1)
@@ -120,8 +99,6 @@ impl DenseTensor {
                     })
                     .map_err(|err| tenferro_error("DenseTensor::into_f64_vec", err))
             }
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match inner {},
         }
     }
 
@@ -129,7 +106,6 @@ impl DenseTensor {
     pub fn into_f32_vec(self) -> Result<Vec<f32>, DenseError> {
         self.require_dtype(DenseDType::F32, "DenseTensor::into_f32_vec")?;
         match self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => {
                 <f32 as tenferro_tensor::TensorScalar>::into_typed(tensor)
                     .map_err(|failure| failure.into_parts().1)
@@ -139,8 +115,6 @@ impl DenseTensor {
                     })
                     .map_err(|err| tenferro_error("DenseTensor::into_f32_vec", err))
             }
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match inner {},
         }
     }
 
@@ -148,7 +122,6 @@ impl DenseTensor {
     pub fn into_c32_vec(self) -> Result<Vec<Complex32>, DenseError> {
         self.require_dtype(DenseDType::C32, "DenseTensor::into_c32_vec")?;
         match self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => {
                 <Complex32 as tenferro_tensor::TensorScalar>::into_typed(tensor)
                     .map_err(|failure| failure.into_parts().1)
@@ -158,8 +131,6 @@ impl DenseTensor {
                     })
                     .map_err(|err| tenferro_error("DenseTensor::into_c32_vec", err))
             }
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match inner {},
         }
     }
 
@@ -167,7 +138,6 @@ impl DenseTensor {
     pub fn into_c64_vec(self) -> Result<Vec<Complex64>, DenseError> {
         self.require_dtype(DenseDType::C64, "DenseTensor::into_c64_vec")?;
         match self.inner {
-            #[cfg(feature = "tenferro")]
             DenseTensorInner::Tenferro(tensor) => {
                 <Complex64 as tenferro_tensor::TensorScalar>::into_typed(tensor)
                     .map_err(|failure| failure.into_parts().1)
@@ -177,12 +147,9 @@ impl DenseTensor {
                     })
                     .map_err(|err| tenferro_error("DenseTensor::into_c64_vec", err))
             }
-            #[cfg(not(feature = "tenferro"))]
-            DenseTensorInner::Empty(inner) => match inner {},
         }
     }
 
-    #[cfg(feature = "tenferro")]
     pub(crate) fn from_tenferro(tensor: tenferro_tensor::Tensor) -> Result<Self, DenseError> {
         Ok(Self {
             backend: DenseBackend::Tenferro,
@@ -192,7 +159,6 @@ impl DenseTensor {
     }
 }
 
-#[cfg(feature = "tenferro")]
 pub(crate) fn dense_dtype_from_tenferro(
     dtype: tenferro_tensor::DType,
 ) -> Result<DenseDType, DenseError> {
@@ -214,7 +180,7 @@ pub(crate) fn dense_dtype_from_tenferro(
     })
 }
 
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

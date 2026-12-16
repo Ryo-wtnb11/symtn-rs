@@ -9,17 +9,13 @@ use symtn_dense::{
     DenseGemmBatchJob, DenseRead, DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
 };
 
-#[cfg(feature = "tenferro")]
 mod chunk;
 mod compile_validation;
-#[cfg(feature = "tenferro")]
 mod counters;
 mod destination_scales;
-#[cfg(feature = "tenferro")]
 mod members;
 mod overwrite;
 mod profile;
-#[cfg(feature = "tenferro")]
 mod recording;
 mod threaded;
 

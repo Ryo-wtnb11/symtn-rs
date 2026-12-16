@@ -19,11 +19,8 @@ fn leaf_gate_matches_strided_parallel_width() {
             crate::host_pool::eager_test_pool(threads),
         ] {
             pool.with_exec(|exec| {
-                #[cfg(feature = "tenferro")]
                 let mut exec = exec;
-                #[cfg(feature = "tenferro")]
                 let mut keys = sealed::GateKeys::default();
-                #[cfg(feature = "tenferro")]
                 keys.prepare(symtn_dense::cost::Place::Token(&exec), usize::MAX);
                 let mut gate = sealed::LeafGate::new(usize::MAX);
                 let widens = |n| parallel_width(&exec, KernelClass::Copy, n).get() > 1;
@@ -65,7 +62,6 @@ fn leaf_gate_matches_strided_parallel_width() {
                 }
                 // The sweep crosses the threshold on every wide token.
                 assert!(threads == 1 || seen == [true, true], "threads {threads}");
-                #[cfg(feature = "tenferro")]
                 for q in 1..=threads {
                     for slots in [threads / q, threads.div_ceil(q)] {
                         let token = exec.reborrow().limit(slots.try_into().unwrap());

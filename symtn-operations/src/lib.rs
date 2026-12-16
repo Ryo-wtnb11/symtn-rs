@@ -17,10 +17,6 @@
 mod su2;
 #[cfg(test)]
 use symtn_core as sector_types;
-#[cfg(not(feature = "cpu-faer"))]
-compile_error!(
-    "symtn-operations requires a host execution backend; enable cpu-faer (cuda still requires host replay)"
-);
 
 pub mod axis;
 mod checked_block_layout;
@@ -110,7 +106,7 @@ pub use transform_plan::{
     TreeTransformBlockSpec, TreeTransformGroupBlockSpec, TreeTransformGroupPlan,
     TreeTransformKeyBlockSpec,
 };
-#[cfg(all(feature = "tenferro", any(test, feature = "testing")))]
+#[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub use transform_replay::movement_width::settle_movement_calibration;
 pub use transform_replay::*;

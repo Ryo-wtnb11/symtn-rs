@@ -34,35 +34,9 @@ where
     let layouts = task.layouts();
     let mut gate = LeafGate::new(layouts.max_planned_elements());
     let start = profile.as_ref().map(|_| std::time::Instant::now());
-    #[cfg(feature = "tenferro")]
     let (threads, sequential, modeled) = super::chunk::direct(
         engine, workspace, task, schedule, dst, src, writer, kernels, &mut gate,
     )?;
-    #[cfg(not(feature = "tenferro"))]
-    let (threads, sequential, modeled) = {
-        workspace.prepare_fused_indices(1, layouts.max_fused_rank())?;
-        let TreeTransformWorkspace {
-            zero_strides,
-            fused_indices,
-            ..
-        } = &mut *workspace;
-        crate::host_pool::with_exec(engine, |exec| {
-            inline_direct(
-                exec,
-                schedule,
-                true,
-                InlineSingles::ordered(W::FIRST_TOUCH, task, 1),
-                dst,
-                src,
-                writer,
-                kernels,
-                zero_strides,
-                fused_indices,
-                &mut gate,
-            )
-        })?;
-        (1, false, false)
-    };
     if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
         let elapsed = start.elapsed();
         profile.single_blocks += schedule.single_block_count;
@@ -73,7 +47,6 @@ where
         return Ok(());
     }
     if threads > 1 || modeled {
-        #[cfg(feature = "tenferro")]
         return super::chunk::groups(
             engine, dense, workspace, task, schedule, dst, src, writer, threads, profile,
         );

@@ -4,8 +4,6 @@
 //!
 //! Scope: one serial engine, so every allocation is on the measured thread.
 
-#![cfg(feature = "tenferro")]
-
 use std::mem::MaybeUninit;
 
 use symtn_dense::{

@@ -11,7 +11,7 @@ use symtn_dense::machine_profile;
 use tenferro_cpu::threadteam::HostClass;
 
 mod calibrate;
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 mod cost_decisions;
 #[cfg(test)]
 mod tests;

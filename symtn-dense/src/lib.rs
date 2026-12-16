@@ -17,11 +17,8 @@ mod dtype;
 mod error;
 // Without a backend there is no executor to run the crate-private batch and
 // destination helpers these modules share with the native one.
-#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod executor;
-#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod factor_dest;
-#[cfg_attr(not(feature = "tenferro"), allow(dead_code))]
 mod factor_gauge;
 mod fresh;
 mod layout;
@@ -54,7 +51,6 @@ mod cuda_gemm_table;
 mod cuda_region;
 // Layout metadata only, as `cuda_move_table`.
 mod cuda_small_factor_table;
-#[cfg(feature = "tenferro")]
 mod block_kernel {
     pub(crate) mod gemm;
     // The one lane driver, cost function and block-op trait every native
@@ -67,7 +63,6 @@ mod block_kernel {
 }
 // The arithmetic the width and time decisions of the lanes, the block
 // kernels and the tree replays share.
-#[cfg(feature = "tenferro")]
 #[doc(hidden)]
 pub mod cost;
 // The value symtn keeps in the caller's CPU engine between calls.
@@ -75,7 +70,6 @@ pub mod cost;
 pub mod engine_slot;
 // The one placement and runner of independent block jobs, which the block
 // kernels, the tree replays and the cold tree compile run on.
-#[cfg(feature = "tenferro")]
 #[doc(hidden)]
 pub mod lanes;
 // The per-machine constants file and each engine's resolution of it.
@@ -85,10 +79,8 @@ pub mod machine_profile;
 mod probe;
 // The fit and gate of a device's small-factor split constants from measured
 // rows, which the calibration command runs.
-#[cfg(feature = "tenferro")]
 #[doc(hidden)]
 pub mod small_factor_fit;
-#[cfg(feature = "tenferro")]
 mod tenferro_adapter;
 #[cfg(test)]
 mod tests;
@@ -128,7 +120,6 @@ pub use scalar::DenseScalar;
 pub use tensor::DenseTensor;
 pub use view::{DenseRead, DenseView, DenseViewMut, DenseWrite};
 
-#[cfg(feature = "tenferro")]
 pub use tenferro_adapter::DefaultDenseExecutor;
 
 /// The execution resource every numerical entry takes as
@@ -140,7 +131,6 @@ pub use tenferro_tensor::Engine;
 /// The caller-owned CPU engine ([`CpuEngine::serial`], or
 /// [`CpuEngine::new`] over a [`Pool`]), its thread pool and the pool's thread
 /// placement ([`PinStrategy`]), re-exported from tenferro.
-#[cfg(feature = "tenferro")]
 pub use tenferro_cpu::{threadteam::PinStrategy, CpuEngine, Pool};
 
 #[cfg(all(feature = "cuda", any(test, feature = "testing")))]

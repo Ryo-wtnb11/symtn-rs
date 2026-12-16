@@ -255,7 +255,6 @@ pub(crate) mod sealed {
         /// Prepares keys for every balanced split's leaf budgets of a root
         /// token at `place`, for gates of `bound`; none when no role is
         /// planned (`bound` zero) or the place is serial or carries no team.
-        #[cfg(feature = "tenferro")]
         pub(crate) fn prepare(&mut self, place: symtn_dense::cost::Place<'_>, bound: usize) {
             #[cfg(any(test, feature = "testing"))]
             crate::probe::add(crate::probe::Event::GateKeysPrepare, 1);
@@ -291,7 +290,6 @@ pub(crate) mod sealed {
         }
 
         /// The same cheapest-width Copy admission used by LeafGate's scan.
-        #[cfg(feature = "tenferro")]
         pub(crate) fn admits(&self, budget: usize, elements: usize) -> bool {
             let copy = StridedCopy::new(elements);
             let admits = !copy.serial().is_zero()
@@ -323,7 +321,6 @@ pub(crate) mod sealed {
         /// question [`LeafGate`]'s scan asks. Admission is monotone in the
         /// element count and in the budget, so when it does not, no gate of
         /// the call widens anything.
-        #[cfg(feature = "tenferro")]
         pub(crate) fn widens(&self) -> bool {
             let widens = self.budgets.len().checked_sub(1).is_some_and(|root| {
                 self.slot(root)

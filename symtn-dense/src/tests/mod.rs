@@ -3,31 +3,22 @@
 use super::*;
 use num_complex::{Complex32, Complex64};
 
-#[cfg(feature = "tenferro")]
 mod block_gemm;
-#[cfg(feature = "tenferro")]
 mod block_qr;
-#[cfg(feature = "tenferro")]
 mod block_svd;
-#[cfg(feature = "tenferro")]
 mod cost_decisions;
 #[allow(unsafe_code)]
 #[path = "../../../tests/support/counting_alloc.rs"]
 pub(crate) mod counting_alloc;
 mod dot;
 mod executor;
-#[cfg(feature = "tenferro")]
 mod factor_gauge;
-#[cfg(feature = "tenferro")]
 mod factor_into;
-#[cfg(feature = "tenferro")]
 mod factor_properties;
 mod fresh;
-#[cfg(feature = "tenferro")]
 mod lanes;
 #[path = "../../../tests/support/numerics.rs"]
 mod numerics;
-#[cfg(feature = "tenferro")]
 mod placement;
 mod solve_batch;
 mod tensor;
@@ -36,14 +27,12 @@ mod view;
 /// A single-stage job model from a per-width grant `grant(j, serial, w)`,
 /// its time `cost::item_time`'s: job `j` of serial time `serial` as the
 /// placement's `CostModel`.
-#[cfg(feature = "tenferro")]
 pub(crate) struct PerWidth<'g, G> {
     grant: &'g G,
     job: usize,
     serial: std::time::Duration,
 }
 
-#[cfg(feature = "tenferro")]
 impl<G: Fn(usize, std::time::Duration, usize) -> usize> crate::cost::CostModel for PerWidth<'_, G> {
     type Time = std::time::Duration;
 
@@ -57,7 +46,6 @@ impl<G: Fn(usize, std::time::Duration, usize) -> usize> crate::cost::CostModel f
 }
 
 /// The placement's model factory of a per-width grant (see [`PerWidth`]).
-#[cfg(feature = "tenferro")]
 pub(crate) fn per_width<'g, G: Fn(usize, std::time::Duration, usize) -> usize>(
     grant: &'g G,
 ) -> impl Fn(usize, std::time::Duration) -> PerWidth<'g, G> {
@@ -406,7 +394,6 @@ fn diag_c64_from_real(values: &[f64]) -> Vec<Complex64> {
     }
     out
 }
-#[cfg(feature = "tenferro")]
 fn assert_values_only_for_compiled_cpu_provider() {
     let engine = &mut CpuEngine::serial();
     let mut executor = DefaultDenseExecutor::new();

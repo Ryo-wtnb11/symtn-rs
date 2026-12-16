@@ -49,7 +49,6 @@ fn max_offset_delta(shape: &[usize], strides: &[usize]) -> Result<usize, DenseEr
         })
 }
 
-#[cfg(feature = "tenferro")]
 pub(crate) fn strides_to_isize(
     strides: &[usize],
 ) -> Result<tenferro_tensor::StrideVec, DenseError> {
@@ -61,7 +60,7 @@ pub(crate) fn strides_to_isize(
         .collect()
 }
 
-#[cfg(all(test, feature = "tenferro"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

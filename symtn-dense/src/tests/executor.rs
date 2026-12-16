@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_matmul_dot_matches_tensorkit_recoupling_view_for_all_gemm_dtypes() {
     let engine = &mut CpuEngine::serial();
@@ -120,7 +119,6 @@ fn default_executor_matmul_dot_matches_tensorkit_recoupling_view_for_all_gemm_dt
         ]
     );
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
     let engine = &mut CpuEngine::serial();
@@ -305,7 +303,6 @@ fn default_executor_fuses_same_shape_strided_batch_jobs_for_all_gemm_dtypes() {
         }
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_bundles_short_runs_into_one_seam_dispatch() {
     let engine = &mut CpuEngine::serial();
@@ -408,7 +405,6 @@ fn default_executor_bundles_short_runs_into_one_seam_dispatch() {
         }
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
     let engine = &mut CpuEngine::serial();
@@ -514,7 +510,6 @@ fn default_executor_qr_reads_transposed_views_for_all_linalg_dtypes() {
         assert_c64_close(*actual, *expected, 1.0e-9);
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
     let engine = &mut CpuEngine::serial();
@@ -628,7 +623,6 @@ fn default_executor_eigh_reads_transposed_views_for_all_linalg_dtypes() {
         assert_c64_close(*actual, *expected, 1.0e-10);
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_svd_accepts_all_supported_linalg_dtypes() {
     let engine = &mut CpuEngine::serial();
@@ -680,7 +674,6 @@ fn default_executor_svd_accepts_all_supported_linalg_dtypes() {
         assert_eq!(outputs[2].dtype(), dtype);
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_rejects_integer_linalg_view() {
     let engine = &mut CpuEngine::serial();
@@ -1483,12 +1476,10 @@ fn default_executor_eigen_and_values_batches_match_the_per_matrix_entries() {
             },
         );
         assert_eq!(result, Ok(()), "{op:?}");
-        let native = cfg!(feature = "tenferro");
-        match &delivered[..] {
-            [(0, Ok(()))] if native => {}
-            [(0, Err(FactorFailure::Solver(DenseError::Backend { .. })))] if !native => {}
-            other => panic!("{op:?}: {other:?}"),
-        }
+        assert!(
+            matches!(&delivered[..], [(0, Ok(()))]),
+            "{op:?}: {delivered:?}"
+        );
         assert!(!engine.is_broken(), "{op:?}");
     }
 
@@ -1637,7 +1628,6 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
     let nan = DenseRead::F64(DenseView::new(&nan, &[2, 2], &[1, 2], 0).unwrap());
     #[allow(unused_mut)]
     let mut policies = vec![(1, None), (4, None)];
-    #[cfg(feature = "tenferro")]
     policies.push((
         4,
         Some(tcontract_exec::BatchPolicy::new(
@@ -1678,7 +1668,6 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
         }
         let batch = factorize_all(&mut executor, engine, DenseFactorization::Eig, &[nan]);
         let per_matrix = executor.eig(engine, nan);
-        #[cfg(feature = "tenferro")]
         assert!(batch.is_err() && per_matrix.is_err(), "{threads} threads");
         assert_eq!(batch.err(), per_matrix.err(), "{threads} threads");
     }
@@ -1688,7 +1677,6 @@ fn eig_batch_returns_unit_norm_eigenpairs_at_every_engine_width() {
 /// which no public input is known to reach through the solver) reaches the
 /// caller as tenferro's `eig_read` publishes it: its `DenseError` under the
 /// `eig_read` label, carrying the normalizer's own failure.
-#[cfg(feature = "tenferro")]
 #[test]
 fn eig_normalization_failure_is_the_eig_read_error() {
     use crate::block_kernel::factor::Scalar;
@@ -1712,7 +1700,6 @@ fn eig_normalization_failure_is_the_eig_read_error() {
 /// Purpose: the native QR null basis is retained at its final size: the
 /// owned outcome of an `m x (m - 1)` input holds exactly `m` scalars of
 /// capacity, not a full `m x m` `Q` with its leading columns dropped.
-#[cfg(feature = "tenferro")]
 #[test]
 fn native_null_basis_is_allocated_at_its_final_size() {
     let engine = &mut CpuEngine::serial();
@@ -1821,7 +1808,6 @@ fn default_executor_values_only_preserves_rank_and_dtype_rejections() {
         } if message.contains("does not support dtype Bool")
     ));
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn default_executor_values_only_runs_the_compiled_provider() {
     assert_values_only_for_compiled_cpu_provider();
@@ -1867,7 +1853,6 @@ fn strided_batch_runs_breaks_on_shape_and_stride_changes() {
     ];
     assert_eq!(strided_batch_runs(&jobs), vec![2, 1]);
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_single_affine_run_is_one_strided_dispatch_for_two_and_four_jobs() {
     let mut executor = DefaultDenseExecutor::new();
@@ -1897,7 +1882,6 @@ fn identity_single_affine_run_is_one_strided_dispatch_for_two_and_four_jobs() {
         );
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_long_run_with_residual_jobs_is_one_grouped_dispatch() {
     let mut executor = DefaultDenseExecutor::new();
@@ -1937,7 +1921,6 @@ fn identity_long_run_with_residual_jobs_is_one_grouped_dispatch() {
         1,
     );
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_heterogeneous_batch_with_gaps_and_base_offsets_is_one_dispatch() {
     let mut executor = DefaultDenseExecutor::new();
@@ -1957,7 +1940,6 @@ fn identity_heterogeneous_batch_with_gaps_and_base_offsets_is_one_dispatch() {
     );
     check_identity_batch::<f32>(&mut executor, &shapes, 1, (0, 1, 0), None, 2.0, 0.0, 1);
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_beta_zero_overwrites_sentinel_on_both_paths() {
     let mut executor = DefaultDenseExecutor::new();
@@ -1991,7 +1973,6 @@ fn identity_beta_zero_overwrites_sentinel_on_both_paths() {
         }
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_overlapping_destinations_are_rejected_by_the_grouped_validator_without_writes() {
     let engine = &mut CpuEngine::serial();
@@ -2057,7 +2038,6 @@ fn identity_overlapping_destinations_are_rejected_by_the_grouped_validator_witho
     assert_eq!(executor.seam_dispatches(), 1);
     assert_eq!(output, vec![c64(3.0, -3.0); 6]);
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_empty_and_zero_dimension_batches_on_both_paths() {
     let engine = &mut CpuEngine::serial();
@@ -2106,7 +2086,6 @@ fn identity_empty_and_zero_dimension_batches_on_both_paths() {
         check_identity_batch::<f64>(&mut executor, &shapes, 1, (0, 0, 0), None, 1.5, 0.5, 1);
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_executor_replays_strided_grouped_strided_across_shapes() {
     let mut executor = DefaultDenseExecutor::new();
@@ -2175,7 +2154,6 @@ fn identity_executor_replays_strided_grouped_strided_across_shapes() {
         1,
     );
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_malformed_runs_route_grouped_over_all_jobs() {
     // `runs` is consulted only for the O(1) single-run test, so a
@@ -2207,7 +2185,6 @@ fn identity_malformed_runs_route_grouped_over_all_jobs() {
         );
     }
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_grouped_out_of_range_span_fails_before_any_write() {
     let engine = &mut CpuEngine::serial();
@@ -2284,7 +2261,6 @@ fn identity_grouped_out_of_range_span_fails_before_any_write() {
     assert_eq!(executor.seam_dispatches(), 1);
     assert_eq!(output, vec![c64(-1.0, 1.0); 4]);
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
     let engine = &mut CpuEngine::serial();
@@ -2409,7 +2385,6 @@ fn identity_two_job_affine_run_is_admitted_to_the_strided_view() {
     assert_eq!(executor.seam_dispatches(), 1);
     assert_eq!(output, [sentinel; 8]);
 }
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_batch_with_malformed_single_run_falls_back_to_grouped() {
     let engine = &mut CpuEngine::serial();
@@ -2474,7 +2449,6 @@ fn identity_batch_with_malformed_single_run_falls_back_to_grouped() {
     assert_eq!(executor.staged_grouped_jobs(), jobs.len());
 }
 
-#[cfg(feature = "tenferro")]
 #[test]
 fn identity_single_job_batch_takes_the_strided_entry() {
     let engine = &mut CpuEngine::serial();
