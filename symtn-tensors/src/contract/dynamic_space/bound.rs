@@ -977,15 +977,6 @@ where
         self
     }
 
-    /// Primes a derived HomSpace with this binding's opaque build strategy.
-    #[doc(hidden)]
-    pub fn prime_derived_homspace(
-        &self,
-        homspace: &FusionTreeHomSpace,
-    ) -> Result<(), OperationError> {
-        self.layout_build.prime(self.provider.as_ref(), homspace)
-    }
-
     /// Builds an ordinary derived layout from the final hom space's leg
     /// degeneracies.
     #[doc(hidden)]

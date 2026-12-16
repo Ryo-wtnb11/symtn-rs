@@ -854,20 +854,25 @@ fn bound_layout_strategy_propagates_without_heap_ownership() {
             FusionProductSpace::new([SectorLeg::new([(SectorId::new(past), 1)], false)]),
             FusionProductSpace::new([]),
         );
+        let derive = |space: &BoundDynamicFusionMapSpace<Su2Rule>| {
+            space
+                .derive_from_final_homspace(malformed.clone())
+                .map(drop)
+        };
         for output in [&cloned, &rebound, &derived, &transformed, &contracted] {
             // The checked enumerator reports the codec cause rather than the
             // lowered path's flattened static message.
             assert!(matches!(
-                output.prime_derived_homspace(&malformed),
+                derive(output),
                 Err(OperationError::FusionAlgebra(_))
             ));
         }
-        assert!(encoded.prime_derived_homspace(&malformed).is_ok());
+        assert!(derive(&encoded).is_ok());
         let mixed =
             BoundDynamicFusionMapSpace::contracted_multiplicity_free(&lowered, &encoded, &[], &[])
                 .unwrap();
         assert!(matches!(
-            mixed.prime_derived_homspace(&malformed),
+            derive(&mixed),
             Err(OperationError::FusionAlgebra(_))
         ));
     }
