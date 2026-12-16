@@ -112,9 +112,11 @@ where
 /// The storage half of [`NetworkOperand`] and [`PlannedNetwork::execute`]:
 /// the operand admission decided before any plan lookup or step. Host
 /// checks braiding; the device adds the CUDA engine, placement and
-/// dense-payload admission (`cuda_operand_admission`).
+/// dense-payload admission (`cuda_operand_admission`). Its kernel supertraits
+/// are what every step of `PlannedNetwork::execute` runs on.
 #[doc(hidden)]
-pub trait NetworkOperandStorage<R, D>: NetworkPayloadStorage<D> + Send + Sync + Sized
+pub trait NetworkOperandStorage<R, D>:
+    NetworkPayloadStorage<D> + TransformExec<R, D> + ContractExec<R, D> + Send + Sync + Sized
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D, Self>,
@@ -172,6 +174,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D, Self>,
     D: CudaPayload,
+    Self: TransformExec<R, D> + ContractExec<R, D>,
 {
     fn admit_operands(
         engines: &mut symtn::typed::Engines<'_>,
@@ -203,6 +206,7 @@ where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D, Self>,
     D: CudaPayload,
+    Self: TransformExec<R, D> + ContractExec<R, D>,
 {
     fn admit_operands(
         engines: &mut symtn::typed::Engines<'_>,

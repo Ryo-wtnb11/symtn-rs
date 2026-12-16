@@ -515,7 +515,7 @@ where
         }
         if let Some(mut workspace) = self.workspace.take() {
             workspace.clear_slots();
-            <R::Mode as NetworkModeDispatch<R, D, S>>::park_workspace(&mut workspace);
+            workspace.park_runtime_owners();
             let mut available = self
                 .pool
                 .available
