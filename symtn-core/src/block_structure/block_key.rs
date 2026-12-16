@@ -95,6 +95,15 @@ impl FusionTreePairKey {
         &self.domain_tree
     }
 
+    /// The key of this block seen through the tensor adjoint: codomain and
+    /// domain trees exchange wholesale, each tree (dual flags, inner lines,
+    /// vertices) unchanged. Two tree-handle clones, no allocation.
+    #[doc(hidden)]
+    #[inline]
+    pub fn adjoint(&self) -> Self {
+        Self::pair(self.domain_tree.clone(), self.codomain_tree.clone())
+    }
+
     #[inline]
     pub fn uncoupled(&self) -> &[SectorId] {
         self.codomain_tree.uncoupled()

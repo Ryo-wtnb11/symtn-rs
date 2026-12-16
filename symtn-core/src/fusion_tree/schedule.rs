@@ -92,10 +92,6 @@ pub(super) trait TreePairTerms<S>: Sized {
     fn swap_sides_conj(self) -> Self;
 }
 
-fn swap_sides(key: FusionTreePairKey) -> FusionTreePairKey {
-    FusionTreePairKey::pair(key.domain_tree().clone(), key.codomain_tree().clone())
-}
-
 impl<S: CategoricalScalar> TreePairTerms<S> for Vec<(FusionTreePairKey, S)> {
     fn first_step<I: StepTerms<S>>(step: I) -> Result<Self, CoreError> {
         Ok(step.into_terms().collect())
@@ -112,7 +108,7 @@ impl<S: CategoricalScalar> TreePairTerms<S> for Vec<(FusionTreePairKey, S)> {
 
     fn swap_sides_conj(self) -> Self {
         self.into_iter()
-            .map(|(key, coefficient)| (swap_sides(key), coefficient.conj()))
+            .map(|(key, coefficient)| (key.adjoint(), coefficient.conj()))
             .collect()
     }
 }
@@ -139,7 +135,7 @@ impl<S: CategoricalScalar> TreePairTerms<S> for (FusionTreePairKey, S) {
 
     fn swap_sides_conj(self) -> Self {
         let (key, coefficient) = self;
-        (swap_sides(key), coefficient.conj())
+        (key.adjoint(), coefficient.conj())
     }
 }
 
@@ -171,10 +167,7 @@ pub(super) fn left_move_by_swap<T, S, E>(
 where
     T: TreePairTerms<S>,
 {
-    let swapped = FusionTreePairKey::pair(
-        tree_pair.domain_tree().clone(),
-        tree_pair.codomain_tree().clone(),
-    );
+    let swapped = tree_pair.adjoint();
     Ok(right_move(&swapped)?.swap_sides_conj())
 }
 

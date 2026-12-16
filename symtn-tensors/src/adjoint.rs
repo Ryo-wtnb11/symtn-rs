@@ -14,7 +14,7 @@ use std::sync::Arc;
 use symtn_core::FusionRule;
 use symtn_core::{
     AllRegions, BlockKey, BlockStructure, CheckedGenericFusion, CoreError, FusionTreeHomSpace,
-    FusionTreePairKey, MultiplicityFreeRigidSymbols,
+    MultiplicityFreeRigidSymbols,
 };
 
 #[cfg(test)]
@@ -285,10 +285,7 @@ impl<'a> AdjointBlockMap<'a> {
         let source_index = structure
             .find_block_index_by_adjoint_fusion_tree_pair(key)
             .ok_or_else(|| OperationError::MissingBlockKey {
-                key: Box::new(BlockKey::FusionTree(FusionTreePairKey::pair(
-                    key.domain_tree().clone(),
-                    key.codomain_tree().clone(),
-                ))),
+                key: Box::new(BlockKey::FusionTree(key.adjoint())),
             })?;
         let block = structure
             .block(source_index)
@@ -441,10 +438,7 @@ where
                 .fusion_tree_keys_generic_checked(space.provider())
                 .map_err(CheckedGenericPlanError::from)?;
             for key in keys {
-                let source_key = BlockKey::FusionTree(FusionTreePairKey::pair(
-                    key.domain_tree().clone(),
-                    key.codomain_tree().clone(),
-                ));
+                let source_key = BlockKey::FusionTree(key.adjoint());
                 if structure.find_block_index_by_key(&source_key).is_none() {
                     return Err(CheckedGenericPlanError::Operation(
                         OperationError::MissingBlockKey {
@@ -486,10 +480,7 @@ where
         // Why not rely only on the bound source proof: the cold generic
         // adjoint reports its target-ordered missing key before constructing
         // the target layout.
-        let source_key = BlockKey::FusionTree(FusionTreePairKey::pair(
-            key.domain_tree().clone(),
-            key.codomain_tree().clone(),
-        ));
+        let source_key = BlockKey::FusionTree(key.adjoint());
         if structure.find_block_index_by_key(&source_key).is_none() {
             return Err(OperationError::MissingBlockKey {
                 key: Box::new(source_key),
