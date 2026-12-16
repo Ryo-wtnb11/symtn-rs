@@ -155,9 +155,11 @@ where
                 leg(previous_operand, previous_axis)?,
                 leg(operand, axis)?,
             )? {
-                return Err(invalid(format!(
-                    "space mismatch for contracted label `{written}` between operand {previous_operand} leg {previous_axis} and operand {operand} leg {axis}"
-                ))
+                return Err(contracted_space_mismatch(
+                    written,
+                    (previous_operand, previous_axis),
+                    (operand, axis),
+                )
                 .into());
             }
         }
@@ -232,20 +234,34 @@ where
     let Some(first) = tensors.first() else {
         return Ok(());
     };
-    for &((lhs_slot, lhs_axis), (rhs_slot, rhs_axis)) in pairs {
+    for (label, (lhs_slot, lhs_axis), (rhs_slot, rhs_axis)) in pairs {
         if !__network::network_legs_contract(
             first.provider(),
             identity,
-            lowered_leg(tensors, conj, lhs_slot, lhs_axis)?,
-            lowered_leg(tensors, conj, rhs_slot, rhs_axis)?,
+            lowered_leg(tensors, conj, *lhs_slot, *lhs_axis)?,
+            lowered_leg(tensors, conj, *rhs_slot, *rhs_axis)?,
         )? {
-            return Err(invalid(format!(
-                "contracted input spaces mismatch between operand {lhs_slot} leg {lhs_axis} and operand {rhs_slot} leg {rhs_axis}"
-            ))
+            return Err(contracted_space_mismatch(
+                label,
+                (*lhs_slot, *lhs_axis),
+                (*rhs_slot, *rhs_axis),
+            )
             .into());
         }
     }
     Ok(())
+}
+
+/// The leg-mismatch error of both checks of the contracted-leg rule, with
+/// each leg as `(operand, lowered axis)`.
+fn contracted_space_mismatch(
+    label: impl std::fmt::Display,
+    (lhs_operand, lhs_axis): (usize, usize),
+    (rhs_operand, rhs_axis): (usize, usize),
+) -> Error {
+    invalid(format!(
+        "space mismatch for contracted label `{label}` between operand {lhs_operand} leg {lhs_axis} and operand {rhs_operand} leg {rhs_axis}"
+    ))
 }
 
 pub(super) fn typed_effective_spaces<R, D, S>(

@@ -1850,7 +1850,7 @@ fn typed_crossed_schedule_reuses_the_actual_first_step_destination() {
     assert!(matches!(
         planned.execute(engine, &[&a, &bad_rhs, &c], &mut workspace),
         Err(symtn::typed::Error::InvalidArgument(reason))
-            if reason.contains("contracted input spaces mismatch")
+            if reason.contains("space mismatch for contracted label")
     ));
     assert_eq!(
         workspace.intermediates[0]

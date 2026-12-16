@@ -397,7 +397,7 @@ fn run_shape_reuse_sequence<R, D>(
     let invalid_b = matrix(engine, &runtime, &wrong_bond, &initial, 81.0, &sector_tag);
     assert!(plan
         .execute(engine, &[valid[0], &invalid_b, valid[2]], &mut workspace)
-        .is_invalid_argument("spaces mismatch"));
+        .is_invalid_argument("space mismatch for contracted label"));
     assert_chain_case(engine, &plan, &mut workspace, valid);
 
     let wrong_split =
@@ -929,7 +929,7 @@ fn workspace_drift_and_provider_allocation_changes_do_not_leave_stale_results() 
     let bad = make(engine, &runtime1, &incompatible, 38);
     assert!(plan
         .execute(engine, &[&a1, &bad], &mut workspace)
-        .is_invalid_argument("spaces mismatch"));
+        .is_invalid_argument("space mismatch for contracted label"));
     assert!(plan
         .execute(engine, &[&a1], &mut workspace)
         .is_invalid_argument("operands but 1 tensors"));

@@ -7,7 +7,7 @@ fn contracted_input_pairs(ir: &NetworkIR) -> Vec<InputLegPair> {
     for (slot, node) in ir.tensors().iter().enumerate() {
         for (axis, label) in node.labels().iter().enumerate() {
             if let Some(previous) = first.remove(label) {
-                pairs.push((previous, (slot, axis)));
+                pairs.push((label.clone(), previous, (slot, axis)));
             } else {
                 first.insert(label.clone(), (slot, axis));
             }

@@ -31,7 +31,8 @@ pub(super) struct CompiledSchedule {
     pub(super) final_permutation: Option<(Vec<usize>, Vec<usize>)>,
 }
 
-pub(super) type InputLegPair = ((usize, usize), (usize, usize));
+/// A contracted label and its earlier and later `(operand, lowered axis)`.
+pub(super) type InputLegPair = (TemporaryLabel, (usize, usize), (usize, usize));
 
 pub(super) struct CompiledStep {
     pub(super) lhs_slot: usize,
