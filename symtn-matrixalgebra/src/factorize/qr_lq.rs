@@ -785,6 +785,18 @@ impl<D: FactorScalar> SectorMatrices<D> for AdjointParentMatrices<'_, D> {
 /// the parent region it adjoints.
 type ParentRegions = (Arc<[CoupledSectorRegion]>, Vec<usize>);
 
+/// The parent blocks `data` holds, in the adjoint's region order.
+fn adjoint_parent_matrices<'a, D>(
+    data: &'a [D],
+    (regions, by_adjoint): &'a ParentRegions,
+) -> AdjointParentMatrices<'a, D> {
+    AdjointParentMatrices {
+        data,
+        regions,
+        by_adjoint,
+    }
+}
+
 /// The parent's coupled-sector regions and, for each region of the adjoint
 /// layout `adjoint`, the parent region it is the adjoint of: same sector,
 /// rows the parent's column trees and columns its row trees, tree for tree.
@@ -845,16 +857,12 @@ where
 {
     let parent_space = parent.space().space();
     let plan = compact_factor_plan(adjoint_space)?;
-    let (regions, by_adjoint) = adjoint_parent_regions(
+    let parent_regions = adjoint_parent_regions(
         parent_space.structure(),
         parent_space.nout(),
         &plan.source_regions,
     )?;
-    let reader = LqRegionSource::Parent(AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    });
+    let reader = LqRegionSource::Parent(adjoint_parent_matrices(parent.data(), &parent_regions));
     lq_compact_direct_regions(engine, dense, adjoint_space, reader, &plan).map(|(l, q)| Lq { l, q })
 }
 
@@ -899,13 +907,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let mut pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint)?;
     let space = adjoint_space.space();
     let dimensions = MfAuthority(adjoint_space).coupled_dimensions(space.homspace().domain())?;
@@ -940,13 +944,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let pairs = compact_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint, |_| {})?;
     build_left_right_bound_pair_generic_checked(
         adjoint_space.provider_arc(),
@@ -972,13 +972,9 @@ where
 {
     let AdjointLayout {
         regions: geometry,
-        parent: (regions, by_adjoint),
+        parent: parent_regions,
     } = adjoint_layout_parent(parent, adjoint_space)?;
-    let matrices = AdjointParentMatrices {
-        data: parent.data(),
-        regions: &regions,
-        by_adjoint: &by_adjoint,
-    };
+    let matrices = adjoint_parent_matrices(parent.data(), &parent_regions);
     let pairs = full_lq_packed(engine, dense, &matrices, FactorPlacement::Adjoint)?;
     let provider = adjoint_space.provider_arc();
     let homspace = adjoint_space.space().homspace();
