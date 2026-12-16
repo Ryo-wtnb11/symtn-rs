@@ -119,15 +119,12 @@ where
     R::Mode: FusionMode<R>,
     D: TensorScalar,
 {
-    /// TensorKit `cod ≅ dom` (`inv`, `\`), refused with `message`. Equal
-    /// sides are isomorphic without a provider query.
+    /// TensorKit `cod ≅ dom` (`inv`, `\`), refused with `message`.
     pub(super) fn require_isomorphic(&self, message: &'static str) -> Result<(), FacadeError<R>> {
         let space = self.logical_space();
-        let homspace = space.space().homspace();
-        if homspace.codomain() == homspace.domain()
-            || <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
-                .isomorphic(space)
-                .map_err(|error| R::Mode::map_factor_error(EXEC, error))?
+        if <R::Mode as symtn_matrixalgebra::seam::FactorMode<R>>::authority(space)
+            .isomorphic(space)
+            .map_err(|error| R::Mode::map_factor_error(EXEC, error))?
         {
             return Ok(());
         }
