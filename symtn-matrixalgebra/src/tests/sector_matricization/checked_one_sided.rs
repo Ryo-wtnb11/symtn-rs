@@ -21,6 +21,7 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
         let zeros = vec![D::zero(); space.space().required_len()];
         let fresh = || sector_matricizations(space.space().structure(), &zeros, 3).unwrap();
         let matrices = fresh();
+        let trees = matrices.iter().map(|m| m.row_trees.len()).sum::<usize>();
         assert_eq!(
             matrices
                 .iter()
@@ -65,16 +66,16 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
                 index,
                 PlacementIndexProbe {
                     index_builds: 1,
-                    indexed_sides: 2,
-                    indexed_trees: 20,
-                    lookups: 20,
+                    indexed_sides: matrices.len(),
+                    indexed_trees: trees,
+                    lookups: trees,
                 }
             );
 
             // Fallback: the single prevalidation table is reused (rather than
             // one table per sector, G_s = 2), so lookups double without a
-            // rebuild; 60 hashes instead of the per-sector route's
-            // 2 * (6 * 6 + 14 * 14) = 464 key comparisons.
+            // rebuild, and its hashes stay below the per-sector route's
+            // 2 * sum_c (rows_c * cols_c) key comparisons.
             let mut reversed = fresh();
             reversed.reverse();
             let mut pairs = staged(&reversed);
@@ -85,12 +86,16 @@ fn checked_one_sided_many_tree_publication_reuses_one_index_per_sector() {
                 index,
                 PlacementIndexProbe {
                     index_builds: 1,
-                    indexed_sides: 2,
-                    indexed_trees: 20,
-                    lookups: 40,
+                    indexed_sides: matrices.len(),
+                    indexed_trees: trees,
+                    lookups: 2 * trees,
                 }
             );
-            assert!(index.indexed_trees + index.lookups < 2 * (6 * 6 + 14 * 14));
+            let per_sector_comparisons = matrices
+                .iter()
+                .map(|m| 2 * m.row_trees.len() * m.col_trees.len())
+                .sum::<usize>();
+            assert!(index.indexed_trees + index.lookups < per_sector_comparisons);
 
             // Identity-only sector after (keep 0) and before (keep 1) the
             // populated sector: only the populated sector is indexed.

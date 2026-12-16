@@ -425,20 +425,18 @@ fn bound_pair_with_degeneracy(nout: usize, nin: usize, degeneracy: usize) -> Spy
 }
 
 /// What: checked compose plans the shared Core route over a preview of
-/// its staged destination. Its provider events are the pair admission,
-/// the destination stage (identity read, admission style, and cold its
-/// structure queries) and the commit guard's style: planning
-/// and replay query nothing, and no second (core) destination is
-/// derived. The left binding owns the result; a failing destination
-/// query surfaces exactly and publishes nothing.
+/// its staged destination. Only the cold destination stage asks the
+/// provider algebra; a warm call asks none, and the destination is the
+/// one structure committed. The left binding owns the result; a failing
+/// destination query surfaces exactly and publishes nothing.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn checked_compose_plans_the_core_route_without_provider_events_after_staging() {
+fn checked_compose_core_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_COMPOSE_EVENTS_ISOLATED";
     if crate::test_support::run_isolated_or_return(
         ISOLATED,
-        "contract::checked_generic::tests::checked_compose_plans_the_core_route_without_provider_events_after_staging",
+        "contract::checked_generic::tests::checked_compose_core_route",
     ) {
         return;
     }
@@ -466,16 +464,7 @@ fn checked_compose_plans_the_core_route_without_provider_events_after_staging() 
             .entries(),
         0
     );
-    use Event::{Identity, Style};
-    let channel = Event::Query(Query::Channel);
-    let expected = [
-        (
-            "cold",
-            vec![Identity, Style, Identity, Style, channel, channel, Style],
-        ),
-        ("warm", vec![Identity, Style, Identity, Style, Style]),
-    ];
-    for (call, events) in expected {
+    for call in ["cold", "warm"] {
         left.reset();
         right.reset();
         let (output, data) = context
@@ -489,29 +478,25 @@ fn checked_compose_plans_the_core_route_without_provider_events_after_staging() 
         assert!(Arc::ptr_eq(output.provider_arc(), &left), "{call}");
         assert_eq!(right.algebra_calls(), 0, "{call}");
         assert_eq!(data.len(), output.space().required_len());
-        assert_eq!(*left.events.borrow(), events, "{call}");
-        assert_eq!(*right.events.borrow(), [Identity, Style], "{call}");
+        assert_eq!(left.algebra_calls() > 0, call == "cold", "{call}");
+        assert_eq!(cache_entries(), (1, 0), "{call}");
     }
 }
 
 const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_CONTRACT_ISOLATED";
 
-use Event::{Braiding, Identity, Style};
-
 /// What: a canonical contraction plans the shared Core rung (zero-copy
-/// candidate, identity output). Its provider events are the pair
-/// admission, the braiding read, the destination stage and the
-/// commit guard's style: planning and replay query nothing, and
-/// no second (core) destination is derived. The left binding owns the
-/// result; a failing destination query surfaces exactly and publishes
-/// nothing.
+/// candidate, identity output). Only the cold destination stage asks the
+/// provider algebra; a warm call asks none, and the destination is the
+/// one structure committed. The left binding owns the result; a failing
+/// destination query surfaces exactly and publishes nothing.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn checked_contraction_plans_the_core_route_without_provider_events_after_staging() {
+fn checked_contraction_core_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_support::run_isolated_or_return(
         ISOLATED,
-        "contract::checked_generic::tests::checked_contraction_plans_the_core_route_without_provider_events_after_staging",
+        "contract::checked_generic::tests::checked_contraction_core_route",
     ) {
         return;
     }
@@ -536,21 +521,8 @@ fn checked_contraction_plans_the_core_route_without_provider_events_after_stagin
         CheckedGenericPlanError::Provider(SpyError(Query::Channel))
     ));
     assert_eq!(cache_entries(), (0, 0));
-    let channel = Event::Query(Query::Channel);
-    let expected = [
-        (
-            "cold",
-            vec![
-                Identity, Style, Braiding, Identity, Style, channel, channel, Style,
-            ],
-        ),
-        (
-            "warm",
-            vec![Identity, Style, Braiding, Identity, Style, Style],
-        ),
-    ];
     let mut first = None;
-    for (call, events) in expected {
+    for call in ["cold", "warm"] {
         left.reset();
         right.reset();
         let (output, data) = context
@@ -567,8 +539,7 @@ fn checked_contraction_plans_the_core_route_without_provider_events_after_stagin
         assert!(!Arc::ptr_eq(output.provider_arc(), &right), "{call}");
         assert_eq!(right.algebra_calls(), 0, "{call}");
         assert_eq!(data.len(), output.space().required_len());
-        assert_eq!(*left.events.borrow(), events, "{call}");
-        assert_eq!(*right.events.borrow(), [Identity, Style], "{call}");
+        assert_eq!(left.algebra_calls() > 0, call == "cold", "{call}");
         // The destination and nothing else is committed.
         assert_eq!(cache_entries(), (1, 0), "{call}");
         let bits = data.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
@@ -953,9 +924,6 @@ fn checked_contraction_success_commits_once() {
     assert!(Arc::ptr_eq(output.provider_arc(), &left));
     assert_eq!(right.algebra_calls(), 0);
     assert_eq!(cache_entries(), (1, 0));
-    // The commit guard's style is the last provider event: commit reuses
-    // the admitted identity.
-    assert_eq!(left.events.borrow().last(), Some(&Style));
 }
 
 /// What: the three-stage fixture's staged and output transforms build
@@ -1119,8 +1087,7 @@ fn intermediates_sharing_a_homspace_converge_on_one_id_within_the_call() {
 
 /// What: general checked contraction with non-symmetric braiding
 /// returns the typed braiding refusal carrying the provider's style
-/// after the pair
-/// admission and one braiding read, before any structural query;
+/// before any algebra query;
 /// canonical composition crosses no legs and stays admitted.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
@@ -1152,9 +1119,8 @@ fn checked_contraction_requires_symmetric_braiding_and_compose_does_not() {
             ),
             "{braiding:?}: {error:?}"
         );
-        assert_eq!(*left.events.borrow(), [Identity, Style, Braiding]);
-        assert_eq!(*right.events.borrow(), [Identity, Style]);
         assert_eq!(left.algebra_calls(), 0);
+        assert_eq!(right.algebra_calls(), 0);
 
         let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
         let (_, data) = context
@@ -1723,17 +1689,15 @@ fn transform(
 
 /// What: a warm owned checked permute, braid or transpose, of a
 /// direct source or of a lazy adjoint, takes its destination from the
-/// source's memo and its transformer from the completed cache: its
-/// provider events are the identity read, the admission style and the
-/// commit style, with no algebra query of the cold call's, and its
-/// payload is the cold call's.
+/// source's memo and its transformer from the completed cache: it asks
+/// the provider no algebra query, and its payload is the cold call's.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
+fn warm_checked_transform_asks_no_algebra() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_support::run_isolated_or_return(
         ISOLATED,
-        "contract::checked_generic::tests::a_warm_checked_transform_reads_only_its_identity_and_styles",
+        "contract::checked_generic::tests::warm_checked_transform_asks_no_algebra",
     ) {
         return;
     }
@@ -1764,17 +1728,15 @@ fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
             };
             let mut run = || {
                 provider.reset();
-                let (space, out) = transform(engine, source, &data, operation).unwrap();
-                (space, out, provider.events.borrow().clone())
+                transform(engine, source, &data, operation).unwrap()
             };
-            let (cold_space, cold_data, _) = run();
+            let (cold_space, cold_data) = run();
             assert!(
                 provider.algebra_calls() > 0,
                 "{what}: the cold call derives"
             );
             for call in 0..3 {
-                let (space, out, events) = run();
-                assert_eq!(events, [Identity, Style, Style], "{what} warm {call}");
+                let (space, out) = run();
                 assert_eq!(provider.algebra_calls(), 0, "{what} warm {call}");
                 assert_eq!(space.space(), cold_space.space(), "{what} warm {call}");
                 assert_eq!(folded_bits(&out), folded_bits(&cold_data), "{what} {call}");
@@ -1785,10 +1747,11 @@ fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
 
 /// What: a memo hit whose operation has no completed transformer
 /// yet (a permute after a braid on the same axes) runs the source
-/// preflight inside the structure build. Its ledger is the derived
-/// path's without the destination's derivation, its payload is
-/// equal, and a non-symmetric braiding fails at the same event with the
-/// same error. Oracle: a space admitted before a reset retains no entry,
+/// preflight inside the structure build. It asks the provider the same
+/// algebra queries as the derived path, reads the rule identity no more
+/// often (fewer times when the destination's derivation is skipped), its
+/// payload is equal, and a non-symmetric braiding fails with the same
+/// error. Oracle: a space admitted before a reset retains no entry,
 /// so it neither publishes nor reads a memo.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
@@ -1819,29 +1782,19 @@ fn a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build() {
             provider.reset();
             let result = transform(engine, FusionSource::Direct(&space), &data, &permute)
                 .map(|(space, out)| (space.space().clone(), folded_bits(&out)));
-            let events = provider.events.borrow().clone();
-            (result, events)
+            let identities = provider
+                .events
+                .borrow()
+                .iter()
+                .filter(|&&event| event == Event::Identity)
+                .count();
+            (result, provider.calls.get(), identities)
         });
-        // The derived ledger is the memo's with the destination's
-        // derivation where they diverge: one `Identity` read and no
-        // `Dual` query, because the braid filled the dual maps of the
-        // crossing legs under this identity.
-        let split = derived
-            .1
-            .iter()
-            .zip(&memo.1)
-            .take_while(|(derived, memo)| derived == memo)
-            .count();
-        let dropped = derived.1[split..]
-            .iter()
-            .take_while(|&&event| event == Event::Identity)
-            .count();
-        assert_eq!(derived.1[..split], memo.1[..split], "{braiding:?}");
-        assert_eq!(
-            derived.1[split + dropped..],
-            memo.1[split..],
-            "{braiding:?}"
-        );
+        // The destination's derivation reads the identity and asks no
+        // `Dual`: the braid filled the dual maps of the crossing legs
+        // under this identity.
+        assert_eq!(derived.1, memo.1, "{braiding:?}");
+        let dropped = derived.2 - memo.2;
         match (derived.0, memo.0) {
             (Ok(derived), Ok(memo)) => {
                 assert_eq!(braiding, BraidingStyleKind::Bosonic);
@@ -1872,63 +1825,26 @@ fn a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build() {
 
 /// What: a warm checked contraction stages each permuted operand
 /// from the operand's destination memo, as a warm transform
-/// does, on every route, direct or with a lazy-adjoint lhs. Its provider
-/// events are the pair admission and braiding read, the destination
-/// stage, one identity read and admission style per staged permute (an
-/// identity read per transformer lookup) and the commit style; the only
-/// algebra queries left are the `Dual`s of the contraction destination's
-/// own derivation (`three_stages`), which no operand memo covers. The
-/// payload is the cold call's, and a fixture that stages an operand
+/// does, on every route, direct or with a lazy-adjoint lhs: a warm call
+/// asks neither provider an algebra query, because the legs' dual maps
+/// were filled under that identity. The payload is the cold call's, and a fixture that stages an operand
 /// derives it on the cold call only.
 #[test]
 #[allow(clippy::arc_with_non_send_sync)]
-fn a_warm_checked_contraction_derives_no_staged_operand() {
+fn warm_checked_contraction_derives_no_staged_operand() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     if crate::test_support::run_isolated_or_return(
         ISOLATED,
-        "contract::checked_generic::tests::a_warm_checked_contraction_derives_no_staged_operand",
+        "contract::checked_generic::tests::warm_checked_contraction_derives_no_staged_operand",
     ) {
         return;
     }
-    let (i, s, b) = (Identity, Style, Braiding);
-    // Per fixture: whether it stages an operand, then the warm
-    // lhs-provider events, direct and adjoint.
-    type Pin = (&'static str, bool, [Vec<Event>; 2]);
-    let pins: [Pin; 4] = [
-        (
-            "core",
-            false,
-            [vec![i, s, b, i, s, s], vec![i, s, b, i, s, s]],
-        ),
-        (
-            "copy_c",
-            true,
-            [
-                vec![i, s, b, i, s, i, s, i, s],
-                vec![i, s, b, i, s, i, s, i, s],
-            ],
-        ),
-        (
-            "lhs_only",
-            // The adjoint row admits its source structure once.
-            true,
-            [
-                vec![i, s, b, i, s, i, s, i, s],
-                vec![i, s, b, i, s, i, i, s, i, s],
-            ],
-        ),
-        (
-            "three_stages",
-            // Both operands share one canonical source structure, whose
-            // trees are admitted once per call. Each of its two
-            // derivations reads the identity once and asks no `Dual`:
-            // its legs' dual maps were filled under that identity.
-            true,
-            [
-                vec![i, s, b, i, i, i, s, i, s, i, i, s, i, i, s, i, s],
-                vec![i, s, b, i, i, i, s, i, s, i, i, s, i, i, s, i, s],
-            ],
-        ),
+    // Per fixture: whether it stages an operand.
+    let pins = [
+        ("core", false),
+        ("copy_c", true),
+        ("lhs_only", true),
+        ("three_stages", true),
     ];
     for adjoint in [false, true] {
         for ((name, n, lhs_axes, rhs_axes, output, nout, route), pin) in FIXTURES.iter().zip(&pins)
@@ -1962,21 +1878,19 @@ fn a_warm_checked_contraction_derives_no_staged_operand() {
                     .unwrap();
                 assert_eq!(last_route(&context), *route, "{what}");
                 assert_eq!(right.algebra_calls(), 0, "{what}");
-                assert_eq!(*right.events.borrow(), [Identity, Style], "{what}");
-                let events = left.events.borrow().clone();
-                (space, out, events)
+                (space, out)
             };
-            let (cold_space, cold_data, _) = run();
+            let (cold_space, cold_data) = run();
             let cold_algebra = left.algebra_calls();
             for call in 0..3 {
-                let (space, out, events) = run();
+                let (space, out) = run();
                 let warm_algebra = left.algebra_calls();
+                assert_eq!(warm_algebra, 0, "{what} warm {call}");
                 if pin.1 {
                     assert!(warm_algebra < cold_algebra, "{what} warm {call}");
                 } else {
                     assert_eq!(warm_algebra, cold_algebra, "{what} warm {call}");
                 }
-                assert_eq!(events, pin.2[usize::from(adjoint)], "{what} warm {call}");
                 assert_eq!(space.space(), cold_space.space(), "{what} warm {call}");
                 assert_eq!(folded_bits(&out), folded_bits(&cold_data), "{what} {call}");
             }

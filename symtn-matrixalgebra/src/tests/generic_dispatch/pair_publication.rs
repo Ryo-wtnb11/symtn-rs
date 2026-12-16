@@ -300,7 +300,7 @@ fn checked_generic_compact_pair_builder_failure_preserves_provider_context() {
             Err(CheckedGenericFactorPlanError::Provider(LateGenericError(call))) if call == fail_at
         ));
         assert_eq!(provider.calls.get(), fail_at);
-        assert_eq!(dense.counts().qr, 2);
+        assert_eq!(dense.counts().qr, nonempty_sectors(checked.space()));
         assert_eq!(input.data(), data);
     }
 }

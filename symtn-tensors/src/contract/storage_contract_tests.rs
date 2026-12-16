@@ -375,7 +375,6 @@ fn dynamic_artifact_replays_host_members() {
             builds_before + usize::from(pass != 2)
         );
         let submissions = dense.dense().submissions.len() + backend.dense_mut().submissions.len();
-        eprintln!("SU(2) B={members}: Host dense submissions={submissions}, transform jobs={}, core jobs={}", dense.dense().submissions.iter().sum::<usize>(), backend.dense_mut().submissions.iter().sum::<usize>());
         if members == 2 {
             b2_submissions = submissions;
         }

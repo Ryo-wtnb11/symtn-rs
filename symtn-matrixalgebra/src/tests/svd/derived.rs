@@ -16,7 +16,7 @@ fn pinv_adjoint_parent_uses_one_parent_svd_and_the_shared_global_cutoff() {
 
     let output =
         pinv_adjoint_parent_into_mf(engine, &mut dense, &bound.as_ref().dynamic(), 0.5).unwrap();
-    assert_eq!(dense.counts().svd, 2);
+    assert_eq!(dense.counts().svd, nonempty_sectors(tensor.fusion_space()));
     assert!(Arc::ptr_eq(output.space().provider_arc(), &provider));
     let output: BoundTensorMap<_, _> = typed_from_bound_factor(output).unwrap();
     assert_eq!(scalar_u1_block(output.tensor(), 0), 0.0);

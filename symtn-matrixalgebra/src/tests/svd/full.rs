@@ -160,7 +160,7 @@ fn svd_full_uses_native_owned_full_svd_without_orthonormal_completion() {
     // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
-        (1, 1)
+        (1, nonempty_sectors(tensor.fusion_space()))
     );
     assert!(!full.singular_values().is_empty());
 }
@@ -224,11 +224,12 @@ fn assert_native_full_svd_uses_builtin_owned_dtype<D: FactorScalar>() {
 
     // One destination batch, solved one sector at a time through the
     // double's per-input full SVD.
+    let sectors = nonempty_sectors(tensor.fusion_space());
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
-        (1, 2)
+        (1, sectors)
     );
-    assert_eq!(full.singular_values().len(), 2);
+    assert_eq!(full.singular_values().len(), sectors);
     assert!(full
         .singular_values()
         .iter()
@@ -264,7 +265,7 @@ fn native_full_svd_reconstructs_complex_mixed_rectangular_sectors() {
     // double's per-input full SVD.
     assert_eq!(
         (dense.counts().factorize_batch_into, dense.counts().svd_full),
-        (1, 2)
+        (1, nonempty_sectors(tensor.fusion_space()))
     );
 
     let input_regions = tensor

@@ -67,8 +67,8 @@ pub(crate) use generic_fixtures::FactorGenericRule;
 use generic_fixtures::*;
 use spies::*;
 
-// The checked values entries under their earlier names: the one entry per
-// family in checked mode, on a source or on dense storage.
+// The checked values entries: the one entry per family in checked mode, on a
+// source or on dense storage.
 fn svd_vals_checked_generic<L, E, R, D>(
     lease: L,
     source: FactorSource<'_, R, D>,
