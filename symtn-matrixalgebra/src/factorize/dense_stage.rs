@@ -67,41 +67,73 @@ pub(super) fn factorize_batch_staged<E>(
 where
     E: DenseExecutor + ?Sized,
 {
-    let mut delivered = 0;
-    let mut failure = None;
+    let mut delivery = Delivery::new(inputs.len());
     let batch = dense.factorize_batch(engine, op, inputs, &mut |index, outcome| {
-        let staged = if index != delivered || index >= inputs.len() {
+        delivery.stage(index, || stage(index, outcome))
+    });
+    delivery.finish(batch)
+}
+
+/// The delivery check of a staged batch: an input delivered twice, out of
+/// order or not at all is an arity error, and the first `stage` error is
+/// kept and returned ahead of the batch's own.
+struct Delivery {
+    len: usize,
+    delivered: usize,
+    failure: Option<OperationError>,
+}
+
+impl Delivery {
+    fn new(len: usize) -> Self {
+        Self {
+            len,
+            delivered: 0,
+            failure: None,
+        }
+    }
+
+    /// Runs `stage` for the delivery of input `index` when it is the next
+    /// one expected.
+    fn stage(
+        &mut self,
+        index: usize,
+        stage: impl FnOnce() -> Result<(), OperationError>,
+    ) -> Result<(), DenseError> {
+        let staged = if index != self.delivered || index >= self.len {
             Err(OperationError::Dense(arity_mismatch(
                 "factorize_batch",
-                delivered,
+                self.delivered,
                 index,
             )))
         } else {
-            delivered += 1;
-            stage(index, outcome)
+            self.delivered += 1;
+            stage()
         };
         // The executor only needs to stop; the error that stopped it is
         // kept here, so the stop signal carries nothing.
         staged.map_err(|error| {
-            failure = Some(error);
+            self.failure = Some(error);
             DenseError::Unsupported {
                 op: "factorize_batch",
                 message: String::new(),
             }
         })
-    });
-    if let Some(error) = failure {
-        return Err(error);
     }
-    batch.map_err(OperationError::Dense)?;
-    if delivered != inputs.len() {
-        return Err(OperationError::Dense(arity_mismatch(
-            "factorize_batch",
-            inputs.len(),
-            delivered,
-        )));
+
+    fn finish(self, batch: Result<(), DenseError>) -> Result<(), OperationError> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        batch.map_err(OperationError::Dense)?;
+        if self.delivered != self.len {
+            return Err(OperationError::Dense(arity_mismatch(
+                "factorize_batch",
+                self.len,
+                self.delivered,
+            )));
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// [`factorize_batch_staged`] into caller-owned destinations: `stage` sees
@@ -126,42 +158,16 @@ pub(super) fn factorize_batch_into_staged<E>(
 where
     E: DenseExecutor + ?Sized,
 {
-    let mut delivered = 0;
-    let mut failure = None;
+    let mut delivery = Delivery::new(inputs.len());
     let batch =
         dense.factorize_batch_into(engine, op, inputs, dests, &mut |index, dest, outcome| {
-            let staged = if index != delivered || index >= inputs.len() {
-                Err(OperationError::Dense(arity_mismatch(
-                    "factorize_batch",
-                    delivered,
-                    index,
-                )))
-            } else {
-                delivered += 1;
+            delivery.stage(index, || {
                 #[cfg(test)]
                 crate::probe::staged_destination(index, dest);
                 stage(index, dest, outcome)
-            };
-            staged.map_err(|error| {
-                failure = Some(error);
-                DenseError::Unsupported {
-                    op: "factorize_batch",
-                    message: String::new(),
-                }
             })
         });
-    if let Some(error) = failure {
-        return Err(error);
-    }
-    batch.map_err(OperationError::Dense)?;
-    if delivered != inputs.len() {
-        return Err(OperationError::Dense(arity_mismatch(
-            "factorize_batch",
-            inputs.len(),
-            delivered,
-        )));
-    }
-    Ok(())
+    delivery.finish(batch)
 }
 
 /// The solver-first destination batch: the first solver failure stops it;
