@@ -244,16 +244,8 @@ where
     D: FactorScalar,
 {
     let source_space = input.space().space();
-    let Some(source_identity) = source_space.admission().rule_identity() else {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::MissingFusionRuleIdentity,
-        ));
-    };
-    let Some(output_identity) = output_space.space().admission().rule_identity() else {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::MissingFusionRuleIdentity,
-        ));
-    };
+    let source_identity = source_space.rule_identity();
+    let output_identity = output_space.space().rule_identity();
     if source_identity != output_identity {
         return Err(OperationError::from_core_preserving_context(
             CoreError::FusionRuleMismatch {
@@ -409,21 +401,9 @@ where
 {
     let divisor_space = divisor.space().space();
     let rhs_space = rhs.space().space();
-    let Some(divisor_identity) = divisor_space.admission().rule_identity() else {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::MissingFusionRuleIdentity,
-        ));
-    };
-    let Some(rhs_identity) = rhs_space.admission().rule_identity() else {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::MissingFusionRuleIdentity,
-        ));
-    };
-    let Some(output_identity) = output_space.space().admission().rule_identity() else {
-        return Err(OperationError::from_core_preserving_context(
-            CoreError::MissingFusionRuleIdentity,
-        ));
-    };
+    let divisor_identity = divisor_space.rule_identity();
+    let rhs_identity = rhs_space.rule_identity();
+    let output_identity = output_space.space().rule_identity();
     if divisor_identity != rhs_identity {
         return Err(OperationError::from_core_preserving_context(
             CoreError::FusionRuleMismatch {

@@ -53,7 +53,9 @@ fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
-    let open = u1_space(&provider, &[(-1, 2), (0, 3), (1, 2)]);
+    // Why degeneracy 3 at charge -1: the payload is matched by byte size, and
+    // must not equal the size of a metadata allocation on this route.
+    let open = u1_space(&provider, &[(-1, 3), (0, 3), (1, 2)]);
     let bond = u1_space(&provider, &[(0, 2)]);
     let lhs: TensorMap<_, D> =
         TensorMap::rand_with_seed(engine, &runtime, [&open], [&bond], seed).unwrap();
@@ -72,7 +74,7 @@ fn u1_contract_measurement<D: TensorScalar + std::fmt::Debug>(seed: u64) {
         )
         .unwrap();
     let payload_len = warm.dense_data().unwrap().len();
-    assert_eq!(payload_len, 2 * 2 + 3 * 3 + 2 * 2);
+    assert_eq!(payload_len, 3 * 3 + 3 * 3 + 2 * 2);
     assert_eq!(warm.subblock_count(), 3);
 
     let payload_bytes = std::mem::size_of_val(warm.dense_data().unwrap());

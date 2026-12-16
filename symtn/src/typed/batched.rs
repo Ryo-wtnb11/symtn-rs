@@ -200,13 +200,9 @@ impl StructureSignature {
         placement: Placement,
         runtime: &Runtime,
     ) -> Self {
-        // Why the admission's identity first: it is the identity the layout
-        // was validated against. Every bound space carries one; the provider
-        // fallback clones the identity the rule stored at construction.
-        let rule = match space.space().admission().rule_identity() {
-            Some(identity) => identity.clone(),
-            None => TypedSectorAdmission::typed_rule_identity(space.provider()),
-        };
+        // Why the space's identity: it is the identity the layout was
+        // validated against.
+        let rule = space.space().rule_identity().clone();
         StructureSignature {
             rule,
             homspace: space.space().homspace().id(),

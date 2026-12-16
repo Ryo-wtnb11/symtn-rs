@@ -59,12 +59,7 @@ where
     // parent nor a compact payload is.
     let direct = match &source.repr {
         TypedTensorRepr::Owned(body) => match body.data.as_ref() {
-            TypedData::Dense(data) => body
-                .space
-                .space()
-                .admission()
-                .rule_identity()
-                .map(|identity| (identity, body, data)),
+            TypedData::Dense(data) => Some((body.space.space().rule_identity(), body, data)),
             TypedData::Diagonal(_) => None,
         },
         TypedTensorRepr::Adjoint(_) => None,

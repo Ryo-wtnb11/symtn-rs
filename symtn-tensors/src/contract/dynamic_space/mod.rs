@@ -3,9 +3,8 @@ use std::sync::{Arc, OnceLock};
 #[cfg(test)]
 use symtn_core::{BlockKey, FusionTreePairKey};
 use symtn_core::{
-    BlockStructure, CoreError, FusionRule, FusionSpaceAdmission, FusionStyleKind,
-    FusionTreeHomSpace, FusionTreePairOrientation, MultiplicityFreeRigidSymbols,
-    PreparedBlockStructure, RuleIdentity,
+    BlockStructure, CoreError, FusionRule, FusionStyleKind, FusionTreeHomSpace,
+    FusionTreePairOrientation, MultiplicityFreeRigidSymbols, PreparedBlockStructure, RuleIdentity,
 };
 
 use crate::{OperationError, TreeTransformOperation};
@@ -65,7 +64,7 @@ pub struct DynamicFusionMapSpace {
     nin: usize,
     homspace: Arc<FusionTreeHomSpace>,
     subblock_structure: Arc<BlockStructure>,
-    admission: FusionSpaceAdmission,
+    identity: RuleIdentity,
     /// The adjoint hom space (codomain and domain swapped), derived on first
     /// use.
     ///
@@ -91,7 +90,7 @@ impl PartialEq for DynamicFusionMapSpace {
             && self.nin == other.nin
             && self.homspace == other.homspace
             && self.subblock_structure == other.subblock_structure
-            && self.admission.rule_identity() == other.admission.rule_identity()
+            && self.identity == other.identity
     }
 }
 
@@ -189,7 +188,7 @@ impl PreparedCheckedGenericDynamicSpace {
             && self.nin == space.nin
             && *space.homspace == self.homspace
             && *space.subblock_structure == *self.structure()
-            && space.admission.rule_identity() == Some(&self.identity)
+            && space.identity == self.identity
     }
 
     /// The staged space as a planner reads it: its HomSpace, the preview
@@ -202,7 +201,7 @@ impl PreparedCheckedGenericDynamicSpace {
             nin: self.nin,
             homspace: Arc::new(self.homspace.clone()),
             subblock_structure: self.shared_structure(),
-            admission: FusionSpaceAdmission::Complete(self.identity.clone()),
+            identity: self.identity.clone(),
             adjoint: OnceLock::new(),
         }
     }
@@ -226,7 +225,7 @@ impl PreparedCheckedGenericDynamicSpace {
             nin: homspace.domain().len(),
             homspace: Arc::new(homspace),
             subblock_structure,
-            admission: FusionSpaceAdmission::Complete(self.identity),
+            identity: self.identity,
             adjoint: OnceLock::new(),
         }
     }
@@ -280,7 +279,7 @@ impl DynamicFusionMapSpace {
                     nin: homspace.domain().len(),
                     homspace: Arc::new(homspace),
                     subblock_structure,
-                    admission: FusionSpaceAdmission::Complete(rule.rule_identity()),
+                    identity: rule.rule_identity(),
                     adjoint: OnceLock::new(),
                 });
             }
@@ -301,7 +300,7 @@ impl DynamicFusionMapSpace {
                 nin,
                 homspace: Arc::new(homspace),
                 subblock_structure,
-                admission: FusionSpaceAdmission::Complete(rule.rule_identity()),
+                identity: rule.rule_identity(),
                 adjoint: OnceLock::new(),
             });
         }
@@ -315,7 +314,7 @@ impl DynamicFusionMapSpace {
             nin,
             homspace: Arc::new(homspace),
             subblock_structure,
-            admission: FusionSpaceAdmission::Complete(rule.rule_identity()),
+            identity: rule.rule_identity(),
             adjoint: OnceLock::new(),
         })
     }
@@ -342,7 +341,7 @@ impl DynamicFusionMapSpace {
             nin,
             homspace: Arc::new(homspace),
             subblock_structure,
-            admission: FusionSpaceAdmission::Complete(rule.rule_identity()),
+            identity: rule.rule_identity(),
             adjoint: OnceLock::new(),
         })
     }
@@ -430,9 +429,7 @@ impl DynamicFusionMapSpace {
         let (codomain_axes, domain_axes) = tree_transform_operation_axes(operation);
         let nout = codomain_axes.len();
         let nin = domain_axes.len();
-        let identity = storage.admission.rule_identity().ok_or_else(|| {
-            OperationError::from_core_preserving_context(CoreError::MissingFusionRuleIdentity)
-        })?;
+        let identity = &storage.identity;
         let ticket = match storage.homspace().memoized_permuted_multiplicity_free(
             storage.structure(),
             identity,
@@ -446,7 +443,7 @@ impl DynamicFusionMapSpace {
                     nin,
                     homspace: Arc::new(homspace),
                     subblock_structure,
-                    admission: FusionSpaceAdmission::Complete(identity.clone()),
+                    identity: identity.clone(),
                     adjoint: OnceLock::new(),
                 });
             }
@@ -527,21 +524,13 @@ impl DynamicFusionMapSpace {
         &self,
         actual: &RuleIdentity,
     ) -> Result<RuleIdentity, CoreError> {
-        let expected = match &self.admission {
-            FusionSpaceAdmission::Complete(identity) => identity.clone(),
-            _ => {
-                return Err(CoreError::MalformedFusionTree {
-                    message: "checked Generic owned transform requires a Complete source layout",
-                })
-            }
-        };
-        if &expected != actual {
+        if &self.identity != actual {
             return Err(CoreError::FusionRuleMismatch {
-                expected,
+                expected: self.identity.clone(),
                 actual: actual.clone(),
             });
         }
-        Ok(expected)
+        Ok(self.identity.clone())
     }
 
     #[cfg(all(test, feature = "cgc-gen"))]
@@ -930,24 +919,23 @@ impl DynamicFusionMapSpace {
     }
 
     pub(crate) fn validate_rule<R: FusionRule>(&self, rule: &R) -> Result<(), OperationError> {
-        match self.admission.rule_identity() {
-            Some(expected) if expected != &rule.rule_identity() => Err(
-                OperationError::from_core_preserving_context(CoreError::FusionRuleMismatch {
-                    expected: expected.clone(),
-                    actual: rule.rule_identity(),
-                }),
-            ),
-            Some(_) => Ok(()),
-            None => Err(OperationError::from_core_preserving_context(
-                CoreError::MissingFusionRuleIdentity,
-            )),
+        let actual = rule.rule_identity();
+        if self.identity == actual {
+            Ok(())
+        } else {
+            Err(OperationError::from_core_preserving_context(
+                CoreError::FusionRuleMismatch {
+                    expected: self.identity.clone(),
+                    actual,
+                },
+            ))
         }
     }
 
     #[doc(hidden)]
     #[inline]
-    pub fn admission(&self) -> &FusionSpaceAdmission {
-        &self.admission
+    pub fn rule_identity(&self) -> &RuleIdentity {
+        &self.identity
     }
 
     #[inline]

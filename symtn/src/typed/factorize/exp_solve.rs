@@ -93,8 +93,8 @@ where
         if !self.runtime.same_runtime(&rhs.runtime) {
             return Err(Error::RuntimeMismatch.into());
         }
-        if self.logical_space().space().admission().rule_identity()
-            != rhs.logical_space().space().admission().rule_identity()
+        if self.logical_space().space().rule_identity()
+            != rhs.logical_space().space().rule_identity()
         {
             return Err(Error::RuleMismatch.into());
         }

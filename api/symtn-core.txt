@@ -257,7 +257,6 @@ pub symtn_core::CoreError::MalformedFusionTree
 pub symtn_core::CoreError::MalformedFusionTree::message: &'static str
 pub symtn_core::CoreError::MissingBlockKey
 pub symtn_core::CoreError::MissingBlockKey::key: alloc::boxed::Box<symtn_core::BlockKey>
-pub symtn_core::CoreError::MissingFusionRuleIdentity
 pub symtn_core::CoreError::MixedBlockKeyKinds
 pub symtn_core::CoreError::MixedBlockKeyKinds::actual: symtn_core::BlockKeyKind
 pub symtn_core::CoreError::MixedBlockKeyKinds::expected: symtn_core::BlockKeyKind
@@ -333,21 +332,6 @@ impl core::hash::Hash for symtn_core::Device
 pub fn symtn_core::Device::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for symtn_core::Device
 impl core::marker::StructuralPartialEq for symtn_core::Device
-#[non_exhaustive] pub enum symtn_core::FusionSpaceAdmission
-pub symtn_core::FusionSpaceAdmission::Complete(symtn_sectors::rule_identity::RuleIdentity)
-pub symtn_core::FusionSpaceAdmission::Subset(symtn_sectors::rule_identity::RuleIdentity)
-pub symtn_core::FusionSpaceAdmission::Unbound
-impl symtn_core::FusionSpaceAdmission
-pub fn symtn_core::FusionSpaceAdmission::rule_identity(&self) -> core::option::Option<&symtn_sectors::rule_identity::RuleIdentity>
-impl core::clone::Clone for symtn_core::FusionSpaceAdmission
-pub fn symtn_core::FusionSpaceAdmission::clone(&self) -> symtn_core::FusionSpaceAdmission
-impl core::cmp::Eq for symtn_core::FusionSpaceAdmission
-pub fn symtn_core::FusionSpaceAdmission::assert_fields_are_eq(&self)
-impl core::cmp::PartialEq for symtn_core::FusionSpaceAdmission
-pub fn symtn_core::FusionSpaceAdmission::eq(&self, &symtn_core::FusionSpaceAdmission) -> bool
-impl core::fmt::Debug for symtn_core::FusionSpaceAdmission
-pub fn symtn_core::FusionSpaceAdmission::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::StructuralPartialEq for symtn_core::FusionSpaceAdmission
 pub enum symtn_core::FusionTreePairOrientation
 pub symtn_core::FusionTreePairOrientation::Adjoint
 pub symtn_core::FusionTreePairOrientation::Direct

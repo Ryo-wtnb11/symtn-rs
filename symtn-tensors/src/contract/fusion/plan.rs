@@ -1,4 +1,4 @@
-use symtn_core::{FusionSpaceAdmission, FusionTreeHomSpace, MultiplicityFreeRigidSymbols};
+use symtn_core::{FusionTreeHomSpace, MultiplicityFreeRigidSymbols};
 
 use smallvec::SmallVec;
 
@@ -777,7 +777,6 @@ trait ContractPlanSource {
     fn homspace(&self) -> &FusionTreeHomSpace;
     fn nout(&self) -> usize;
     fn rank(&self) -> usize;
-    fn admission(&self) -> &FusionSpaceAdmission;
     fn storage_space(&self) -> &DynamicFusionMapSpace;
 }
 
@@ -792,10 +791,6 @@ impl ContractPlanSource for DynamicFusionMapSpace {
 
     fn rank(&self) -> usize {
         self.rank()
-    }
-
-    fn admission(&self) -> &FusionSpaceAdmission {
-        self.admission()
     }
 
     fn storage_space(&self) -> &DynamicFusionMapSpace {
@@ -816,10 +811,6 @@ impl ContractPlanSource for FusionOperand<'_> {
         self.storage_space().rank()
     }
 
-    fn admission(&self) -> &FusionSpaceAdmission {
-        self.storage_space().admission()
-    }
-
     fn storage_space(&self) -> &DynamicFusionMapSpace {
         FusionOperand::storage_space(*self)
     }
@@ -836,10 +827,6 @@ impl ContractPlanSource for FusionOperandLayout<'_> {
 
     fn rank(&self) -> usize {
         self.rank()
-    }
-
-    fn admission(&self) -> &FusionSpaceAdmission {
-        self.admission()
     }
 
     fn storage_space(&self) -> &DynamicFusionMapSpace {
@@ -863,9 +850,8 @@ where
         .transformed_layout_probe(rule, operation, operand.storage_conjugate())
 }
 
-/// Why refuse rather than probe: every producer admits a Complete canonical
-/// layout, so the structural scorer is exact and a non-Complete stamp is a
-/// broken invariant.
+/// Why not probe: every space is a complete canonical layout, so the
+/// structural scorer is exact.
 #[allow(clippy::too_many_arguments)]
 fn select_tensorcontract_fusion_plan_with_orientations<R, S>(
     rule: &R,
@@ -884,14 +870,6 @@ where
     S: ContractPlanSource,
 {
     validate_tensorcontract_fusion_plan_inputs(rule, dst, lhs, rhs, axes, primer)?;
-    let complete = matches!(dst.admission(), FusionSpaceAdmission::Complete(_))
-        && matches!(lhs.admission(), FusionSpaceAdmission::Complete(_))
-        && matches!(rhs.admission(), FusionSpaceAdmission::Complete(_));
-    if !complete {
-        return Err(OperationError::StructureMismatch {
-            tensor: "complete fusion layout",
-        });
-    }
     let canonical = |space: &DynamicFusionMapSpace| {
         super::super::dynamic::storage_layout_is_canonical(rule, space)
     };
@@ -1135,7 +1113,7 @@ impl<'a, E> CanonicalLayouts<'a, E> {
 /// (tensoroperations.jl L378) minimized over `_contract_candidates` (L360).
 /// This is the complete-admission scorer of the real selector
 /// (`score_complete_fusion_contract_candidate`), run without building a
-/// plan; `None` when an admission is not Complete.
+/// plan.
 pub(crate) fn min_dynamic_tree_materialized_elements<E>(
     twist: impl Fn(&FusionTreeHomSpace, &[usize]) -> Result<bool, E>,
     canonical: &dyn Fn(&DynamicFusionMapSpace) -> Result<bool, E>,
@@ -1144,16 +1122,10 @@ pub(crate) fn min_dynamic_tree_materialized_elements<E>(
     rhs: FusionOperand<'_>,
     axes: TensorContractSpec<'_>,
     orientations: &[FusionContractOrientation],
-) -> Result<Option<usize>, E>
+) -> Result<usize, E>
 where
     E: From<OperationError>,
 {
-    let complete = [dst.admission(), lhs.admission(), rhs.admission()]
-        .into_iter()
-        .all(|admission| matches!(admission, FusionSpaceAdmission::Complete(_)));
-    if !complete {
-        return Ok(None);
-    }
     let layouts = CanonicalLayouts::new(canonical);
     select_best_scored_contract_candidate(axes, orientations, |candidate, orientation| {
         let candidate_axes =
@@ -1179,7 +1151,7 @@ where
         )?;
         Ok(((), facts))
     })
-    .map(|((), facts)| Some(facts.total_materialized_elements()))
+    .map(|((), facts)| facts.total_materialized_elements())
 }
 
 /// The `DynamicTree` candidate of two operands, each given as its Complete
@@ -1245,7 +1217,7 @@ where
 {
     #[cfg(test)]
     crate::probe::hit(crate::probe::Event::CandidateScore);
-    // Why not probe the transformed layouts: Complete admission proves the
+    // Why not probe the transformed layouts: every space's complete layout proves the
     // full basis, so permutation preserves reduced element count. An identity
     // side is read in place exactly when the executor reads it so: a direct
     // source over its canonical layout (the derived core layout), a storage
@@ -1332,11 +1304,11 @@ where
     }
     let lhs_core = probe(rule, lhs, plan.lhs_transform(), primer)?;
     let rhs_core = probe(rule, rhs, plan.rhs_transform(), primer)?;
-    // Why an identity adjoint stays charged here, unlike the Complete scorer:
+    // Why an identity adjoint stays charged here, unlike the complete scorer:
     // the artifact borrows it only over canonical coupled-sector layouts of
-    // the parent, the other core operand and the destination, and a
-    // non-Complete (expert) tiling certifies none of them; the copy is the
-    // executor's fallback, so the charge is an upper bound.
+    // the parent, the other core operand and the destination, which a probe
+    // does not certify; the copy is the executor's fallback, so the charge is
+    // an upper bound.
     let lhs_exact_identity_borrowable = super::super::dynamic::source_layout_metadata_is_borrowable(
         lhs.storage_space(),
         lhs_core.nout,

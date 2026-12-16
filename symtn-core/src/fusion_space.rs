@@ -1,6 +1,5 @@
 use super::*;
 
-mod admission;
 mod compose_validation;
 mod coupled_block_specs;
 mod hom_space;
@@ -11,7 +10,6 @@ mod oriented;
 mod product_space;
 mod unit_layout;
 
-pub use admission::*;
 pub use compose_validation::validate_contracted_leg_by;
 pub(crate) use compose_validation::*;
 pub(crate) use coupled_block_specs::*;
