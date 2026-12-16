@@ -384,7 +384,7 @@ fn device_permute_braid_and_planar_match_the_host_for_u1_and_su2() {
 /// Unique fusion is `NoCache`, so a degeneracy-only change misses
 /// the completed transformer and every block's phase is recomputed. The
 /// device permute right after that change, and the warm one after it, must
-/// match the Host. The timings are an observation, not a gate.
+/// match the Host.
 #[test]
 #[ignore = "requires a real CUDA device"]
 fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
@@ -414,13 +414,11 @@ fn device_u1_permute_after_a_degeneracy_change_matches_the_host() {
     let changed = fixture(engine, 1, 3);
     let device = changed.place(cuda).unwrap();
     for what in ["after a degeneracy change", "warm"] {
-        let start = std::time::Instant::now();
-        let permuted = device.permute(cuda, &[2, 0], &[1, 3]).unwrap();
-        let elapsed = start.elapsed();
-        let permuted = permuted
+        let permuted = device
+            .permute(cuda, &[2, 0], &[1, 3])
+            .unwrap()
             .place(&mut symtn::typed::CpuEngine::serial())
             .unwrap();
-        eprintln!("U1 device permute {what}: {elapsed:?}");
         let expected = changed.permute(engine, &[2, 0], &[1, 3]).unwrap();
         assert_payload_close(
             permuted.dense_data().unwrap(),
