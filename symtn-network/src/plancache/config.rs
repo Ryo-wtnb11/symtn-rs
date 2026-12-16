@@ -35,9 +35,12 @@ pub enum ReplanPolicy {
     /// [`AlwaysReuse`](Self::AlwaysReuse) it *does* replace a plan that was
     /// seeded at degenerate dims (some leg trivial, dim ≤ 1), whose order can
     /// be a poor outer-product-heavy fit for the real state. This is the
-    /// default: re-searching a drifted topology (see
-    /// [`DriftFactor`](Self::DriftFactor)) buys no measured speedup on
-    /// symtn's networks while paying the (χ-dependent) search cost each time.
+    /// default because every re-search costs time and a different order
+    /// changes the rounding of the result. The frozen order is not always
+    /// the fastest one: on some networks (e.g. a U(1) effective-Hamiltonian
+    /// application) the order searched at small dimensions is measurably
+    /// slower at large dimensions, so a workload that grows its dimensions
+    /// may prefer [`DriftFactor`](Self::DriftFactor).
     #[default]
     BakeOnce,
     /// Re-plan when any leg dimension differs from the snapshot by more
