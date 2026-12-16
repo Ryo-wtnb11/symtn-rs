@@ -420,7 +420,7 @@ impl SectorLeg {
     /// Otherwise `dual_of` is queried once per sector in sector order, so the
     /// first rule error is the one returned; `not_injective` reports the
     /// smallest sector two sectors dualize onto.
-    fn dual_by<E>(
+    pub(crate) fn dual_by<E>(
         &self,
         identity: &RuleIdentity,
         mut dual_of: impl FnMut(SectorId) -> Result<SectorId, E>,

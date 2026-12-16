@@ -1,10 +1,10 @@
 use super::*;
 
 /// Runtime and rule identity of a network's operands, the first check of
-/// every preflight.
+/// every preflight; the shared rule identity, `None` without operands.
 pub(super) fn typed_operand_identity<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
-) -> Result<(), FacadeError<R>>
+) -> Result<Option<RuleIdentity>, FacadeError<R>>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -12,14 +12,14 @@ where
     S: TensorStorage<D>,
 {
     let Some(first) = tensors.first() else {
-        return Ok(());
+        return Ok(None);
     };
     let runtime = __network::runtime_identity(first.runtime());
     let identity = TypedSectorAdmission::typed_rule_identity(first.provider());
     for tensor in tensors.iter().skip(1) {
         match_operand_identity(&runtime, &identity, tensor)?;
     }
-    Ok(())
+    Ok(Some(identity))
 }
 
 /// One operand against the runtime and rule identity of the first.
@@ -48,9 +48,11 @@ where
 /// dual of its partner. The caller decides braiding and on the device
 /// placement first.
 ///
-/// Allocation-free, because a warm plan-cache hit runs it on every call and
-/// the cache key holds no sectors: legs are borrowed from the operands and
-/// compared through the dual map, and no label map is built.
+/// Allocation-free and provider-query-free once each contracted leg's dual
+/// map is warm, because a warm plan-cache hit runs it on every call and the
+/// cache key holds no sectors: legs are borrowed from the operands and
+/// compared through symtn-core's contracted-leg rule, which fills a leg
+/// storage's dual map once per rule identity, and no label map is built.
 ///
 /// `contracted` is the pairing [`Network::new`] resolved once (its
 /// `contracted` field): for each operand and written axis, the earlier
@@ -73,7 +75,7 @@ where
     L: PartialEq + std::fmt::Display,
     C: AsRef<[Option<(usize, usize)>]>,
 {
-    typed_operand_identity(tensors)?;
+    let identity = typed_operand_identity(tensors)?;
     for (index, &tensor) in tensors.iter().enumerate() {
         let labels = inputs[index].as_ref();
         if labels.len() != tensor.rank() {
@@ -93,7 +95,7 @@ where
             .into());
         }
     }
-    let Some(first) = tensors.first() else {
+    let (Some(first), Some(identity)) = (tensors.first(), identity) else {
         return Ok(());
     };
     // A lowered axis and its written axis are the same, except on a `conj`
@@ -147,8 +149,9 @@ where
                 continue;
             };
             let written = label(operand, axis);
-            if !legs_contract(
+            if !__network::network_legs_contract(
                 first.provider(),
+                &identity,
                 leg(previous_operand, previous_axis)?,
                 leg(operand, axis)?,
             )? {
@@ -188,58 +191,6 @@ where
     Ok((stored, (source >= codomain_rank) != adjoint))
 }
 
-/// Whether two lowered legs, each a stored leg and whether it is read as that
-/// leg's dual, may be contracted: the second must be the dual of the first,
-/// as `GradedSpace::dual` would build it. Only the parity of the two
-/// dualisations matters: when exactly one side is dualised the stored legs
-/// must be equal, which is TensorKit's `space(A, i) == space(B, j)'` with a
-/// structural dual.
-pub(super) fn legs_contract<R>(
-    provider: &R,
-    (lhs, lhs_dualised): (&SectorLeg, bool),
-    (rhs, rhs_dualised): (&SectorLeg, bool),
-) -> Result<bool, FacadeError<R>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorModeDispatch<R>,
-{
-    if lhs_dualised != rhs_dualised {
-        return Ok(lhs == rhs);
-    }
-    is_dual_of(provider, lhs, rhs)
-}
-
-/// `into == dual(from)` for sorted, duplicate-free legs: the opposite duality
-/// flag, as many sectors, and the dual of every sector of `from` in `into`
-/// with the same degeneracy. The round trip `dual(dual(s)) == s` proves the
-/// dual injective on `from`, so its image fills `into` exactly; a provider
-/// whose dual is not an involution is rejected with the error
-/// `GradedSpace::dual` raises for a non-injective dual, not accepted.
-fn is_dual_of<R>(provider: &R, from: &SectorLeg, into: &SectorLeg) -> Result<bool, FacadeError<R>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorModeDispatch<R>,
-{
-    if from.is_dual() == into.is_dual() || from.sectors().len() != into.sectors().len() {
-        return Ok(false);
-    }
-    let dual_of = |sector| __network::network_dual_sector(provider, sector);
-    for (&sector, &degeneracy) in from.sectors().iter().zip(from.degeneracies()) {
-        let dual = dual_of(sector)?;
-        if dual_of(dual)? != sector {
-            return Err(invalid(format!(
-                "dual map is not injective: sector {dual:?} appears multiple times"
-            ))
-            .into());
-        }
-        match into.sectors().binary_search(&dual) {
-            Ok(position) if into.degeneracies()[position] == degeneracy => {}
-            _ => return Ok(false),
-        }
-    }
-    Ok(true)
-}
-
 /// The typed `contract`'s braiding admission (TensorKit `blas_contract!`
 /// requires symmetric braiding; the checked Generic engine, Bosonic), decided
 /// once for a network whose schedule contracts by the same owner and mode:
@@ -271,6 +222,7 @@ pub(super) fn validate_typed_contracted_pairs<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
     conj: &[bool],
     pairs: &[InputLegPair],
+    identity: &RuleIdentity,
 ) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
@@ -281,8 +233,9 @@ where
         return Ok(());
     };
     for &((lhs_slot, lhs_axis), (rhs_slot, rhs_axis)) in pairs {
-        if !legs_contract(
+        if !__network::network_legs_contract(
             first.provider(),
+            identity,
             lowered_leg(tensors, conj, lhs_slot, lhs_axis)?,
             lowered_leg(tensors, conj, rhs_slot, rhs_axis)?,
         )? {
