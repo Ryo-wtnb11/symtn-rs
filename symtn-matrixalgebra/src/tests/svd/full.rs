@@ -34,19 +34,13 @@ fn full_svd_publishes_owned_factors_without_scatter_in_both_orientations() {
     let one_sided_rec = crate::probe::record();
     let direct = svd_full_dyn(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     let probe = one_sided_rec.one_sided_publication();
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (2, 0)
-    );
+    assert_eq!(probe.canonical_publications, 2);
     assert_eq!(probe.appended_elements, 0);
 
     let one_sided_rec = crate::probe::record();
     let adjoint = svd_full_adjoint_dyn(engine, &mut dense, &bound.as_ref().dynamic()).unwrap();
     let probe = one_sided_rec.one_sided_publication();
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (2, 0)
-    );
+    assert_eq!(probe.canonical_publications, 2);
     assert_eq!(
         direct.u().space().space().required_len(),
         adjoint.u().space().space().required_len()

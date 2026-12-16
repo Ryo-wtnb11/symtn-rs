@@ -106,11 +106,10 @@ fn left_factor_publication_borrows_real_geometry_for_complex_output() {
     assert_eq!(
         (
             probe.canonical_publications,
-            probe.fallback_publications,
             probe.owner_reused,
             probe.appended_elements,
         ),
-        (1, 0, 1, 0)
+        (1, 1, 0)
     );
     assert!(std::ptr::eq(selected_ptr, factor.data().as_ptr()));
     assert!(pairs[0].left.is_empty());
@@ -142,116 +141,6 @@ fn left_factor_publication_borrows_real_geometry_for_complex_output() {
         }
     }
     assert_eq!(vacuum, row_tree_before.innerlines()[0]);
-}
-
-#[test]
-fn mf_one_sided_placement_uses_direct_and_adjoint_source_sides() {
-    let (homspace, mut matrix) = z2_single_sector_matrix(2, 3);
-    matrix.rows = 3;
-    matrix.row_trees[0].1 = 1;
-    matrix.cols = 5;
-    matrix.col_trees[0].1 = 2;
-    matrix.data = Vec::new();
-    let authority = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-        Arc::new(ZNFusionRule::new(2).unwrap()),
-        homspace.clone(),
-    )
-    .unwrap();
-    let adjoint = symtn_tensors::adjoint_bound_space_dyn(&authority).unwrap();
-    let values = |len: usize, base: f64| {
-        (0..len)
-            .map(|index| Complex64::new(base + index as f64, -base - index as f64 / 10.0))
-            .collect::<Vec<_>>()
-    };
-
-    let cases = [
-        (
-            &authority,
-            authority.space().homspace(),
-            FactorSide::Left,
-            FactorPlacement::AsComputed,
-            2,
-            FactorPair {
-                sector: SectorId::new(0),
-                kept: 99,
-                left: values(6, 10.0),
-                left_rows: 3,
-                right: Vec::new(),
-                right_leading: 0,
-            },
-            vec![1, 2, 4, 5],
-        ),
-        (
-            &authority,
-            authority.space().homspace(),
-            FactorSide::Right,
-            FactorPlacement::AsComputed,
-            3,
-            FactorPair {
-                sector: SectorId::new(0),
-                kept: 99,
-                left: Vec::new(),
-                left_rows: 0,
-                right: values(15, 20.0),
-                right_leading: 3,
-            },
-            (6..15).collect(),
-        ),
-        (
-            &adjoint,
-            adjoint.space().homspace(),
-            FactorSide::Left,
-            FactorPlacement::Adjoint,
-            4,
-            FactorPair {
-                sector: SectorId::new(0),
-                kept: 99,
-                left: values(20, 30.0),
-                left_rows: 5,
-                right: Vec::new(),
-                right_leading: 0,
-            },
-            vec![2, 3, 4, 7, 8, 9, 12, 13, 14, 17, 18, 19],
-        ),
-        (
-            &adjoint,
-            adjoint.space().homspace(),
-            FactorSide::Right,
-            FactorPlacement::Adjoint,
-            2,
-            FactorPair {
-                sector: SectorId::new(0),
-                kept: 99,
-                left: Vec::new(),
-                left_rows: 0,
-                right: values(6, 40.0),
-                right_leading: 2,
-            },
-            (2..6).collect(),
-        ),
-    ];
-
-    for (authority, output_hom, side, placement, bond, mut pair, selected) in cases {
-        let source = match side {
-            FactorSide::Left => &pair.left,
-            FactorSide::Right => &pair.right,
-        };
-        let expected = selected
-            .into_iter()
-            .map(|index| source[index])
-            .collect::<Vec<_>>();
-        let factor = build_bound_factor_with_placement(
-            authority,
-            output_hom,
-            std::slice::from_ref(&matrix),
-            std::slice::from_mut(&mut pair),
-            &BTreeMap::from([(SectorId::new(0), bond)]),
-            side,
-            placement,
-        )
-        .unwrap();
-        assert_eq!(factor.data(), expected);
-    }
 }
 
 #[test]
@@ -295,23 +184,6 @@ fn mf_one_sided_pair_errors_precede_tree_traversal() {
         placement_index_rec.placement_index(),
         PlacementIndexProbe::default()
     );
-
-    let error = build_bound_factor_with_placement::<_, f64, _, _>(
-        &authority,
-        &homspace,
-        std::slice::from_ref(&matrix),
-        &mut [],
-        &dimensions,
-        FactorSide::Right,
-        FactorPlacement::AsComputed,
-    )
-    .unwrap_err();
-    assert!(matches!(
-        error,
-        OperationError::SpaceMismatch {
-            message: "factor rank absent for a populated source sector"
-        }
-    ));
 }
 
 #[test]
@@ -420,89 +292,6 @@ fn placement_index_distinguishes_dual_innerline_and_vertex_trees() {
     ));
 }
 
-#[test]
-fn mf_one_sided_duplicate_source_trees_publish_the_first_entry() {
-    fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
-        let (homspace, mut matrix) = z2_single_sector_matrix(2, 3);
-        let authority = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-            Arc::new(ZNFusionRule::new(2).unwrap()),
-            homspace.clone(),
-        )
-        .unwrap();
-        let matrix = {
-            let row = matrix.row_trees[0].0.clone();
-            let col = matrix.col_trees[0].0.clone();
-            matrix.rows = 4;
-            matrix.row_trees = vec![(row.clone(), 0, vec![2]), (row, 2, vec![2])];
-            matrix.cols = 6;
-            matrix.col_trees = vec![(col.clone(), 0, vec![3]), (col, 3, vec![3])];
-            SectorMatricization {
-                sector: matrix.sector,
-                rows: matrix.rows,
-                cols: matrix.cols,
-                row_trees: matrix.row_trees,
-                col_trees: matrix.col_trees,
-                data: Vec::<D>::new(),
-            }
-        };
-        let source = (0..12).map(&values).collect::<Vec<_>>();
-        let cases = [
-            (FactorSide::Left, 2, 4, vec![0, 1, 4, 5], vec![2, 3, 6, 7]),
-            (FactorSide::Right, 2, 2, (0..6).collect(), (6..12).collect()),
-        ];
-        for (side, bond, leading, first, second) in cases {
-            let mut pair = match side {
-                FactorSide::Left => FactorPair {
-                    sector: SectorId::new(0),
-                    kept: 99,
-                    left: source.clone(),
-                    left_rows: leading,
-                    right: Vec::new(),
-                    right_leading: 0,
-                },
-                FactorSide::Right => FactorPair {
-                    sector: SectorId::new(0),
-                    kept: 99,
-                    left: Vec::new(),
-                    left_rows: 0,
-                    right: source.clone(),
-                    right_leading: leading,
-                },
-            };
-            let one_sided_rec = crate::probe::record();
-            let placement_index_rec = crate::probe::record();
-            let factor = build_bound_factor_with_placement(
-                &authority,
-                &homspace,
-                std::slice::from_ref(&matrix),
-                std::slice::from_mut(&mut pair),
-                &BTreeMap::from([(SectorId::new(0), bond)]),
-                side,
-                FactorPlacement::AsComputed,
-            )
-            .unwrap();
-            let pick = |indices: &[usize]| indices.iter().map(|&i| source[i]).collect::<Vec<_>>();
-            assert_eq!(factor.data(), pick(&first));
-            assert_ne!(pick(&first), pick(&second));
-            assert_eq!(
-                one_sided_rec.one_sided_publication().fallback_publications,
-                1
-            );
-            assert_eq!(
-                placement_index_rec.placement_index(),
-                PlacementIndexProbe {
-                    index_builds: 1,
-                    indexed_sides: 1,
-                    indexed_trees: 2,
-                    lookups: 1,
-                }
-            );
-        }
-    }
-    run(|k| k as f64 + 0.5);
-    run(|k| Complex64::new(k as f64 + 0.5, -(k as f64)));
-}
-
 /// Z_8 with every leg carrying all eight charges: every coupled sector has
 /// eight row trees and eight column trees, so F_c = T_c = 8 per sector.
 fn z8_many_tree_legs() -> [Vec<(SectorId, usize)>; 4] {
@@ -511,7 +300,7 @@ fn z8_many_tree_legs() -> [Vec<(SectorId, usize)>; 4] {
 }
 
 #[test]
-fn mf_one_sided_many_tree_fallback_indexes_each_populated_sector_once() {
+fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
         let fresh = || {
             two_leg_geometry::<_, D>(
@@ -561,26 +350,6 @@ fn mf_one_sided_many_tree_fallback_indexes_each_populated_sector_once() {
             assert_eq!(probe.canonical_publications, 1);
             assert_eq!(index, PlacementIndexProbe::default());
 
-            // All eight sectors populated, reversed: F = T = 64 over
-            // G_s = 8 in one table (not one per sector), so 128 hashes
-            // instead of 8 * 8 * 8 = 512 key comparisons.
-            let (_, mut reversed) = fresh();
-            reversed.reverse();
-            let mut pairs = staged(&reversed);
-            let (data, probe, index) = build(&reversed, &mut pairs);
-            assert_eq!(probe.fallback_publications, 1);
-            assert_eq!(data, reference);
-            assert_eq!(
-                index,
-                PlacementIndexProbe {
-                    index_builds: 1,
-                    indexed_sides: 8,
-                    indexed_trees: 64,
-                    lookups: 64,
-                }
-            );
-            assert!(index.indexed_trees + index.lookups < 8 * 8 * 8);
-
             // Identity-only sectors 0 (before), 3 (between) and 7 (after)
             // publish canonically without any placement index.
             let (_, kept) = fresh();
@@ -594,10 +363,7 @@ fn mf_one_sided_many_tree_fallback_indexes_each_populated_sector_once() {
                 .map(|pair| selected_of(pair, side).clone())
                 .collect::<Vec<_>>();
             let (data, probe, index) = build(&kept, &mut pairs);
-            assert_eq!(
-                (probe.canonical_publications, probe.fallback_publications),
-                (1, 0)
-            );
+            assert_eq!(probe.canonical_publications, 1);
             assert_eq!(index, PlacementIndexProbe::default());
             let mut start = 0usize;
             for matrix in &matrices {
@@ -734,10 +500,7 @@ where
         .unwrap();
 
         let probe = one_sided_rec.one_sided_publication();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
+        assert_eq!(probe.canonical_publications, 1);
         assert_eq!(probe.appended_elements, selected[1].len());
         // All-populated input allocates no plan, as the boolean proof did.
         assert_eq!(probe.plan_bytes, 0);
@@ -769,140 +532,63 @@ fn mf_one_sided_canonical_transfer_complex_full_svd_bonds() {
 }
 
 #[test]
-fn mf_one_sided_fallbacks_match_canonical_output_and_keep_buffers() {
+fn mf_one_sided_refuses_non_canonical_records_and_keeps_buffers() {
+    // What: records that do not prove the canonical output layout
+    // (reordered matricizations or pairs, a padded geometry, a missing or a
+    // duplicate pair) are a broken invariant: publication refuses them and
+    // leaves the staged factors in place. An extraneous pair keeps its typed
+    // error.
     let (authority, matrices) = z2_two_sector_geometry::<f64>();
-    let homspace = authority.space().homspace();
     let side = FactorSide::Left;
-    let placement = FactorPlacement::AsComputed;
     let row_dimensions = matrices
         .iter()
         .map(|matrix| (matrix.sector, matrix.rows))
         .collect::<BTreeMap<_, _>>();
-    let staged = |scale: f64| {
-        staged_one_sided_pairs(&matrices, &row_dimensions, side, side, &|k| {
-            scale * (k as f64 + 1.0)
-        })
+    let staged = |matrices: &[SectorMatricization<f64>]| {
+        staged_one_sided_pairs(matrices, &row_dimensions, side, side, &|k| k as f64 + 1.0)
     };
-    let build = |matrices: &[SectorMatricization<f64>],
-                 pairs: &mut [FactorPair<f64>],
-                 dimensions: &BTreeMap<SectorId, usize>| {
-        let one_sided_rec = crate::probe::record();
-        let result = build_bound_factor_with_placement(
-            &authority, homspace, matrices, pairs, dimensions, side, placement,
-        );
-        (result, one_sided_rec.one_sided_publication())
+    let build = |matrices: &[SectorMatricization<f64>], pairs: &mut [FactorPair<f64>]| {
+        build_bound_factor_with_placement(
+            &authority,
+            authority.space().homspace(),
+            matrices,
+            pairs,
+            &row_dimensions,
+            side,
+            FactorPlacement::AsComputed,
+        )
     };
-    let canonical = |scale: f64| {
-        let mut pairs = staged(scale);
-        let (factor, probe) = build(&matrices, &mut pairs, &row_dimensions);
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
-        factor.unwrap().data().to_vec()
-    };
-    let reference = canonical(1.0);
-    let sector_len = matrices[0].rows * matrices[0].rows;
 
-    // Reordered matricizations: same admitted output, scatter path.
     let (_, mut reversed) = z2_two_sector_geometry::<f64>();
     reversed.reverse();
-    let mut pairs = staged(1.0);
-    pairs.reverse();
-    let (factor, probe) = build(&reversed, &mut pairs, &row_dimensions);
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (0, 1)
-    );
-    assert_eq!(factor.unwrap().data(), reference);
-    assert_buffers_intact(&pairs, side);
-
-    // Reordered pairs alone.
-    let mut pairs = staged(1.0);
-    pairs.reverse();
-    let (factor, probe) = build(&matrices, &mut pairs, &row_dimensions);
-    assert_eq!(probe.fallback_publications, 1);
-    assert_eq!(factor.unwrap().data(), reference);
-    assert_buffers_intact(&pairs, side);
-
-    // Padded source geometry: the even factor carries one extra leading
-    // row that no tree covers, so tree offsets do not start at zero.
     let (_, mut padded) = z2_two_sector_geometry::<f64>();
     padded[0].rows += 1;
     for tree in &mut padded[0].row_trees {
         tree.1 += 1;
     }
-    let mut pairs =
-        staged_one_sided_pairs(&padded, &row_dimensions, side, side, &|k| k as f64 + 1.0);
-    let selected = pairs
-        .iter()
-        .map(|pair| pair.left.clone())
-        .collect::<Vec<_>>();
-    let (factor, probe) = build(&padded, &mut pairs, &row_dimensions);
-    assert_eq!(probe.fallback_publications, 1);
-    let factor = factor.unwrap();
-    assert_eq!(factor.data().len(), reference.len());
-    assert_literal_one_sided_layout(
-        factor.space().space().structure(),
-        factor.data(),
-        &padded,
-        &selected,
-        &row_dimensions,
-        side,
-        side,
-    );
-    assert_buffers_intact(&pairs, side);
-
-    // Identity-only sector after (drop odd) and before (drop even) the
-    // populated sector publishes canonically: the populated region equals
-    // the canonical one and the identity matches the literal oracle.
-    for kept in [0..1, 1..2] {
-        let mut pairs = staged(1.0);
-        let selected = pairs[kept.clone()]
-            .iter()
-            .map(|pair| pair.left.clone())
-            .collect::<Vec<_>>();
-        let (factor, probe) = build(
-            &matrices[kept.clone()],
-            &mut pairs[kept.clone()],
-            &row_dimensions,
-        );
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
-        let factor = factor.unwrap();
-        let populated = if kept.start == 0 {
-            0..sector_len
-        } else {
-            sector_len..reference.len()
-        };
-        assert_eq!(&factor.data()[populated.clone()], &reference[populated]);
-        assert_literal_one_sided_layout(
-            factor.space().space().structure(),
-            factor.data(),
-            &matrices[kept],
-            &selected,
-            &row_dimensions,
-            side,
-            side,
-        );
+    let reordered = || {
+        let mut pairs = staged(&matrices);
+        pairs.reverse();
+        pairs
+    };
+    let mut missing = staged(&matrices);
+    missing.truncate(1);
+    let mut duplicate = staged(&matrices);
+    duplicate.push(staged(&matrices).swap_remove(0));
+    let cases = [
+        (&reversed, reordered()),
+        (&matrices, reordered()),
+        (&padded, staged(&padded)),
+        (&matrices, missing),
+        (&matrices, duplicate),
+    ];
+    for (matrices, mut pairs) in cases {
+        let error = build(matrices, &mut pairs).unwrap_err();
+        assert!(matches!(error, OperationError::Internal { .. }));
+        assert_buffers_intact(&pairs, side);
     }
 
-    // Missing pair for a populated sector: unchanged error.
-    let mut pairs = staged(1.0);
-    let (result, probe) = build(&matrices, &mut pairs[..1], &row_dimensions);
-    assert!(matches!(
-        result.unwrap_err(),
-        OperationError::SpaceMismatch {
-            message: "factor rank absent for a populated source sector"
-        }
-    ));
-    assert_eq!(probe.fallback_publications, 1);
-    assert_buffers_intact(&pairs, side);
-
-    // Extraneous pair: unchanged error before any publication decision.
-    let mut pairs = staged(1.0);
+    let mut pairs = staged(&matrices);
     pairs.push(FactorPair {
         sector: SectorId::new(5),
         kept: 1,
@@ -911,31 +597,12 @@ fn mf_one_sided_fallbacks_match_canonical_output_and_keep_buffers() {
         right: Vec::new(),
         right_leading: 0,
     });
-    let (result, probe) = build(&matrices, &mut pairs, &row_dimensions);
     assert!(matches!(
-        result.unwrap_err(),
+        build(&matrices, &mut pairs).unwrap_err(),
         OperationError::SpaceMismatch {
             message: "factor sector absent from the source tensor"
         }
     ));
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (0, 0)
-    );
-    assert_buffers_intact(&pairs, side);
-
-    // Duplicate pair records for the even sector with different payloads:
-    // the last record wins, on the scatter path.
-    let alternate = canonical(2.0);
-    let mut pairs = staged(1.0);
-    let mut duplicate = staged(2.0);
-    pairs.push(duplicate.swap_remove(0));
-    let (factor, probe) = build(&matrices, &mut pairs, &row_dimensions);
-    assert_eq!(probe.fallback_publications, 1);
-    let factor = factor.unwrap();
-    assert_eq!(&factor.data()[..sector_len], &alternate[..sector_len]);
-    assert_eq!(&factor.data()[sector_len..], &reference[sector_len..]);
-    assert_ne!(&alternate[..sector_len], &reference[..sector_len]);
     assert_buffers_intact(&pairs, side);
 }
 
@@ -985,10 +652,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
     let mut pairs =
         staged_one_sided_pairs(&matrices, &col_dimensions, side, side, &|k| k as f64 + 0.25);
     let (reference, probe) = build(&matrices, &mut pairs);
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (1, 0)
-    );
+    assert_eq!(probe.canonical_publications, 1);
 
     let (_, mut without_middle) = two_leg_geometry::<_, f64>(
         Arc::new(symtn_core::ZNFusionRule::new(3).unwrap()),
@@ -1019,10 +683,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
     )
     .unwrap();
     let probe = one_sided_rec.one_sided_publication();
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (1, 0)
-    );
+    assert_eq!(probe.canonical_publications, 1);
     let first = matrices[0].cols * matrices[0].cols;
     let middle = matrices[1].cols * matrices[1].cols;
     // The first factor owns the output; the identity is written in place
@@ -1099,10 +760,7 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
         )
         .unwrap();
         let probe = one_sided_rec.one_sided_publication();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
+        assert_eq!(probe.canonical_publications, 1);
         assert_eq!(probe.appended_elements, identity * identity + displaced);
         assert_literal_one_sided_layout(
             factor.space().space().structure(),
@@ -1114,29 +772,6 @@ fn mf_one_sided_identity_sector_between_populated_sectors_publishes_canonically(
             side,
         );
     }
-
-    // Reordered records around the identity sector keep the tree-identity
-    // scatter and publish the same output.
-    let (_, mut reversed) = two_leg_geometry::<_, f64>(
-        Arc::new(symtn_core::ZNFusionRule::new(3).unwrap()),
-        [
-            vec![(s0, 1), (s1, 2), (s2, 1)],
-            vec![(s0, 2), (s1, 1), (s2, 1)],
-            vec![(s0, 1), (s1, 1), (s2, 2)],
-            vec![(s0, 2), (s1, 1), (s2, 1)],
-        ],
-    );
-    reversed.remove(1);
-    reversed.reverse();
-    let mut pairs =
-        staged_one_sided_pairs(&reversed, &col_dimensions, side, side, &|k| k as f64 + 0.25);
-    let (scattered, probe) = build(&reversed, &mut pairs);
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (0, 1)
-    );
-    assert_buffers_intact(&pairs, side);
-    assert_eq!(scattered, data);
 }
 
 /// U(1) MPS site `(left x phys) <- right` with a codomain-only coupled
@@ -1161,8 +796,7 @@ fn u1_mps_side_only_space() -> BoundDynamicFusionMapSpace<symtn_core::U1FusionRu
 /// Byte-traffic contract for side-only publication: every full/null factor
 /// of the MPS site is published canonically, and the only elements
 /// written beyond the moved first owner (or the moved packed buffer) are
-/// the appended or displaced factors and the in-place identities. The scatter fallback instead zero-fills all `P`
-/// output elements and then scatters every populated block.
+/// the appended or displaced factors and the in-place identities.
 fn side_only_publication_bytes_case<D>(values: impl Fn(usize) -> D)
 where
     D: FactorScalar + PartialEq + fmt::Debug,
@@ -1203,17 +837,14 @@ where
     let publication = |expected_written: usize| {
         let probe = one_sided_rec.borrow().one_sided_publication();
         *one_sided_rec.borrow_mut() = crate::probe::record();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (1, 0)
-        );
+        assert_eq!(probe.canonical_publications, 1);
         // An identity sector is the only case that allocates a plan.
         assert_ne!(probe.plan_bytes, 0);
         assert_eq!(bytes(probe.appended_elements), bytes(expected_written));
     };
 
     // Left null: charge 1 null basis 6 x 2 owns the buffer, charge 2 adds
-    // a 3 x 3 identity, charge 0 is absent (P = 12 + 9, fallback 21 + 12 + 3).
+    // a 3 x 3 identity, charge 0 is absent (P = 12 + 9).
     let null = left_null_dyn(engine, &mut dense, &input).unwrap();
     publication(9);
     assert_eq!(null.data().len(), 21);
@@ -1240,10 +871,7 @@ where
     check(svd.u(), &codomain, FactorSide::Left);
     check(svd.vh(), &domain, FactorSide::Right);
     let probe = one_sided_rec.borrow().one_sided_publication();
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (6, 0)
-    );
+    assert_eq!(probe.canonical_publications, 6);
     // Q: the 9 identity after the packed sector factors; R and L: 0 (packed
     // buffers moved, charge 2 has no domain block); Q': the 4 identity after
     // the packed sector factors; U: the 9 identity and Vh: the 4 identity
@@ -1318,10 +946,7 @@ fn mf_one_sided_zero_bond_sector_between_populated_sectors() {
     .unwrap();
 
     let probe = one_sided_rec.one_sided_publication();
-    assert_eq!(
-        (probe.canonical_publications, probe.fallback_publications),
-        (1, 0)
-    );
+    assert_eq!(probe.canonical_publications, 1);
     assert_eq!(probe.appended_elements, selected[2].len());
     assert_eq!(factor.data().len(), selected[0].len() + selected[2].len());
     assert_literal_one_sided_layout(
@@ -1337,112 +962,4 @@ fn mf_one_sided_zero_bond_sector_between_populated_sectors() {
         assert!(pair.right.is_empty());
         assert_eq!(pair.left, opposite[index]);
     }
-}
-
-/// Rank-1 blocks on both sides through the MF and the checked one-sided
-/// owners. Right: `b x cols` column-major, the block at column
-/// `o` is `F[j + b*o]`; Left: `a x b`, the block at row `o` is
-/// `F[o + a*j]`. Before the fix the Right block was read with the Left
-/// stride (`F[o + b*j]`), which for `b = 3, cols = 2, o = 1` reaches
-/// `F[7]` past the six-element factor and panicked on the slice bound.
-fn one_sided_rank1_fallback_case<D>(values: &dyn Fn(usize) -> D)
-where
-    D: FactorScalar + PartialEq + fmt::Debug,
-{
-    let even = SectorId::new(0);
-    let b = 3usize;
-    let padding = 1usize;
-    let factor = (0..2 * b).map(values).collect::<Vec<_>>();
-    let pair = |side| match side {
-        FactorSide::Right => FactorPair {
-            sector: even,
-            kept: 99,
-            left: vec![values(500)],
-            left_rows: 1,
-            right: factor.clone(),
-            right_leading: b,
-        },
-        FactorSide::Left => FactorPair {
-            sector: even,
-            kept: 99,
-            left: factor.clone(),
-            left_rows: 1 + padding,
-            right: vec![values(500)],
-            right_leading: 1,
-        },
-    };
-    let cases = [
-        (
-            FactorSide::Right,
-            (0..b).map(|j| factor[j + b * padding]).collect::<Vec<_>>(),
-        ),
-        (
-            FactorSide::Left,
-            (0..b)
-                .map(|j| factor[padding + (1 + padding) * j])
-                .collect::<Vec<_>>(),
-        ),
-    ];
-    for (side, expected) in cases {
-        let (homspace, matrix) = zero_leg_side_matrix::<D>(side, 2, padding);
-        let dimensions = BTreeMap::from([(even, b)]);
-        let selected = factor.clone();
-
-        let authority = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-            Arc::new(ZNFusionRule::new(2).unwrap()),
-            homspace.clone(),
-        )
-        .unwrap();
-        let mut pairs = [pair(side)];
-        let one_sided_rec = crate::probe::record();
-        let mf = build_bound_factor_with_placement(
-            &authority,
-            &homspace,
-            std::slice::from_ref(&matrix),
-            &mut pairs,
-            &dimensions,
-            side,
-            FactorPlacement::AsComputed,
-        )
-        .unwrap();
-        let probe = one_sided_rec.one_sided_publication();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (0, 1)
-        );
-        let block = mf.space().space().structure().block(0).unwrap();
-        assert_eq!(block.shape(), [b]);
-        assert_eq!(mf.data(), expected);
-        assert_eq!(selected_of(&pairs[0], side), &selected);
-
-        let provider = Arc::new(InfallibleGeneric::new(&ToyGenericRule::<0>));
-        let mut pairs = [pair(side)];
-        let one_sided_rec = crate::probe::record();
-        let checked = build_bound_factor_generic_checked(
-            &provider,
-            &homspace,
-            std::slice::from_ref(&matrix),
-            &mut pairs,
-            &dimensions,
-            side,
-        )
-        .unwrap();
-        let probe = one_sided_rec.one_sided_publication();
-        assert_eq!(
-            (probe.canonical_publications, probe.fallback_publications),
-            (0, 1)
-        );
-        assert_eq!(checked.data(), expected);
-        assert_eq!(selected_of(&pairs[0], side), &selected);
-    }
-}
-
-#[test]
-fn one_sided_rank1_fallback_scatters_right_and_left_layouts_real() {
-    one_sided_rank1_fallback_case(&|k| k as f64 + 0.5);
-}
-
-#[test]
-fn one_sided_rank1_fallback_scatters_right_and_left_layouts_complex() {
-    one_sided_rank1_fallback_case(&|k| Complex64::new(k as f64, -(k as f64) - 0.25));
 }

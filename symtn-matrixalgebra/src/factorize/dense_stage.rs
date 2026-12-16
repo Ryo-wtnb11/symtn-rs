@@ -382,6 +382,7 @@ pub(super) fn concat_owned_factor_regions<D>(
     output.unwrap_or_default()
 }
 
+#[cfg(test)]
 pub(super) fn advance_outer_index(index: &mut [usize], shape: &[usize]) {
     for axis in 1..shape.len() {
         index[axis] += 1;
@@ -405,113 +406,4 @@ pub(super) fn copy_mapped_to_strided_diagonal<D, V, F>(
     for (position, &value) in values.iter().enumerate() {
         data[offset + position * diagonal_stride] = to_scalar(value);
     }
-}
-
-/// Copies a dense column-major matrix region into one fusion-tree subblock.
-///
-/// `matrix_axis` names the block axis that walks the matrix's own leading
-/// dimension side; the remaining axes enumerate the offset side column-major.
-/// For `U` the matrix axis is the trailing (new leg) axis and the codomain
-/// axes select rows at `side_offset`; for `Vt` the matrix axis is the leading
-/// (new leg) axis and the domain axes select columns at `side_offset`.
-/// `factor_side` names the factor layout (`Left`: `a x b`, element `(o, j)` at
-/// `F[o + a*j]`; `Right`: `b x cols`, element `(j, o)` at `F[j + b*o]`).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scatter_matrix_block<D: Copy>(
-    data: &mut [D],
-    shape: &[usize],
-    strides: &[usize],
-    offset: usize,
-    matrix_axis: usize,
-    factor_side: FactorSide,
-    matrix: &[D],
-    matrix_rows: usize,
-    side_offset: usize,
-) {
-    if shape.is_empty() {
-        data[offset] = matrix[side_offset];
-        return;
-    }
-    let rank = shape.len();
-    let run = shape[0];
-    let dst_lane_stride = strides[0];
-    let outer_count: usize = shape[1..].iter().product();
-    let mut index = vec![0usize; rank];
-    for _ in 0..outer_count {
-        let mut dst_start = offset;
-        let mut side = 0usize;
-        let mut side_stride = if matrix_axis == 0 { 1 } else { shape[0] };
-        let mut matrix_index = 0usize;
-        for axis in 1..rank {
-            dst_start += index[axis] * strides[axis];
-            if axis == matrix_axis {
-                matrix_index = index[axis];
-            } else {
-                side += index[axis] * side_stride;
-                side_stride *= shape[axis];
-            }
-        }
-        // A rank-1 block (zero-leg tree) has `matrix_axis == 0 == rank - 1` on
-        // both sides, so `matrix_axis` alone cannot encode the source layout;
-        // only a Left factor walks the bond with stride `matrix_rows`.
-        let (src_start, src_lane_stride) = if matrix_axis == 0 {
-            if matrix_axis == rank - 1 && factor_side == FactorSide::Left {
-                (side_offset + side, matrix_rows)
-            } else {
-                (matrix_rows * (side_offset + side), 1)
-            }
-        } else if matrix_axis == rank - 1 {
-            ((side_offset + side) + matrix_rows * matrix_index, 1)
-        } else {
-            (
-                matrix_index + matrix_rows * (side_offset + side),
-                matrix_rows,
-            )
-        };
-        if src_lane_stride == 1 && dst_lane_stride == 1 {
-            data[dst_start..dst_start + run].copy_from_slice(&matrix[src_start..src_start + run]);
-        } else {
-            for lane in 0..run {
-                data[dst_start + lane * dst_lane_stride] =
-                    matrix[src_start + lane * src_lane_stride];
-            }
-        }
-        advance_outer_index(&mut index, shape);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn scatter_identity_matrix_block<D: FactorScalar>(
-    data: &mut [D],
-    shape: &[usize],
-    strides: &[usize],
-    offset: usize,
-    matrix_axis: usize,
-    matrix_dimension: usize,
-    side_offset: usize,
-    side_extent: usize,
-) -> Result<(), OperationError> {
-    if shape.get(matrix_axis).copied() != Some(matrix_dimension) {
-        return Err(OperationError::ElementCountMismatch {
-            expected: matrix_dimension,
-            actual: shape.get(matrix_axis).copied().unwrap_or(0),
-        });
-    }
-    for local_side in 0..side_extent {
-        let matrix_index = side_offset
-            .checked_add(local_side)
-            .ok_or(OperationError::ElementCountOverflow)?;
-        let mut destination = offset + matrix_index * strides[matrix_axis];
-        let mut remaining = local_side;
-        for axis in 0..shape.len() {
-            if axis == matrix_axis {
-                continue;
-            }
-            let coordinate = remaining % shape[axis];
-            remaining /= shape[axis];
-            destination += coordinate * strides[axis];
-        }
-        data[destination] = D::one();
-    }
-    Ok(())
 }

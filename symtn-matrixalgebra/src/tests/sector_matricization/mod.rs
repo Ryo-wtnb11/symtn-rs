@@ -1,6 +1,6 @@
 use super::*;
 use crate::generic_toy_fusion::ToyGenericRule;
-use crate::probe::{GenericPairPublicationProbe, PlacementIndexProbe, ScatterVisitProbe};
+use crate::probe::{GenericPairPublicationProbe, PlacementIndexProbe};
 use std::cell::RefCell;
 use symtn_core::{BlockSpec, FusionTreePairKey, ZNFusionRule};
 
@@ -65,9 +65,7 @@ fn z2_single_sector_matrix(
     )
 }
 
-fn vertex_tree_factor_fixture(
-    reverse: bool,
-) -> (
+fn vertex_tree_factor_fixture() -> (
     FusionTreeHomSpace,
     SectorMatricization<Complex64>,
     FactorPair<Complex64>,
@@ -115,10 +113,6 @@ fn vertex_tree_factor_fixture(
             .collect::<Vec<_>>(),
         [1, 2]
     );
-    if reverse {
-        row_trees.reverse();
-        col_trees.reverse();
-    }
     let row_trees = row_trees
         .into_iter()
         .enumerate()
@@ -348,52 +342,6 @@ fn assert_literal_one_sided_blocks<D, M>(
 
 fn assert_buffers_intact<D>(pairs: &[FactorPair<D>], side: FactorSide) {
     assert!(pairs.iter().all(|pair| !selected_of(pair, side).is_empty()));
-}
-
-/// One even sector whose selected tree has zero legs: the factor block on
-/// that side is rank-1 (`shape == [b]`). `padding` extra source rows or
-/// columns precede the tree so the canonical proof declines and the
-/// scatter fallback publishes the block.
-fn zero_leg_side_matrix<D: FactorScalar>(
-    zero_leg_side: FactorSide,
-    extent: usize,
-    padding: usize,
-) -> (FusionTreeHomSpace, SectorMatricization<D>) {
-    let even = SectorId::new(0);
-    let leg = FusionProductSpace::new([SectorLeg::new([(even, extent)], false)]);
-    let homspace = match zero_leg_side {
-        FactorSide::Left => FusionTreeHomSpace::new(FusionProductSpace::new([]), leg),
-        FactorSide::Right => FusionTreeHomSpace::new(leg, FusionProductSpace::new([])),
-    };
-    let key = homspace
-        .fusion_tree_keys_generic(&ToyGenericRule::<0>)
-        .unwrap()[0]
-        .clone();
-    let (rows, cols, row_trees, col_trees) = match zero_leg_side {
-        FactorSide::Left => (
-            1 + padding,
-            extent,
-            vec![(key.codomain_tree().clone(), padding, vec![])],
-            vec![(key.domain_tree().clone(), 0, vec![extent])],
-        ),
-        FactorSide::Right => (
-            extent,
-            1 + padding,
-            vec![(key.codomain_tree().clone(), 0, vec![extent])],
-            vec![(key.domain_tree().clone(), padding, vec![])],
-        ),
-    };
-    (
-        homspace,
-        SectorMatricization {
-            sector: even,
-            rows,
-            cols,
-            row_trees,
-            col_trees,
-            data: vec![D::zero(); rows * cols],
-        },
-    )
 }
 
 /// Records every checked provider query in call order so that two

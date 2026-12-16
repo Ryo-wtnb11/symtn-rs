@@ -76,18 +76,6 @@ events! {
         indexed_trees: PlacementIndexedTrees,
         lookups: PlacementLookups,
     }
-    /// Block visits of the paired scatter helpers.
-    ScatterVisitProbe => scatter_visit {
-        /// Output blocks scanned by the grouping pass, per side (`B`).
-        left_grouped: LeftGrouped,
-        right_grouped: RightGrouped,
-        /// Groupings built, per side (one per publication call).
-        left_groups_built: LeftGroupsBuilt,
-        right_groups_built: RightGroupsBuilt,
-        /// Output blocks iterated by the paired scatter helpers, per side (`F`).
-        left_visits: LeftVisits,
-        right_visits: RightVisits,
-    }
     /// Publication of the generic checked factor pair.
     GenericPairPublicationProbe => generic_pair_publication {
         ordered_key_validation_events: PairOrderedKeyValidations,
@@ -97,17 +85,11 @@ events! {
         right_owner_reused: PairRightOwnerReused,
         left_appended_elements: PairLeftAppended,
         right_appended_elements: PairRightAppended,
-        left_scattered_elements: PairLeftScatteredElements,
-        right_scattered_elements: PairRightScatteredElements,
-        left_scatter_calls: PairLeftScatterCalls,
-        right_scatter_calls: PairRightScatterCalls,
         canonical_publications: PairCanonicalPublications,
-        fallback_publications: PairFallbackPublications,
     }
     /// Publication of one side of a factor pair.
     OneSidedPublicationProbe => one_sided_publication {
         canonical_publications: OneSidedCanonicalPublications,
-        fallback_publications: OneSidedFallbackPublications,
         owner_reused: OneSidedOwnerReused,
         /// Elements written by canonical publication beyond the moved first
         /// owner: appended factors plus in-place identity blocks.
