@@ -68,7 +68,7 @@ impl Network {
         T::contract_network(&mut cx.engines(), self, tensors)
     }
 
-    fn validate_operand_count(&self, operands: usize) -> Result<(), Error> {
+    pub(super) fn validate_operand_count(&self, operands: usize) -> Result<(), Error> {
         if operands != self.inputs.len() {
             return Err(invalid(format!(
                 "network has {} operands but {} tensors were given",
@@ -79,7 +79,7 @@ impl Network {
         Ok(())
     }
 
-    fn contract_preflight<R, D, S>(
+    pub(super) fn contract_preflight<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
     ) -> Result<(), FacadeError<R>>

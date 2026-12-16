@@ -664,12 +664,12 @@ impl PlannedNetwork {
             .into());
         }
         S::admit_operands(engines, tensors, !self.schedule.steps.is_empty())?;
-        self.execute_admitted(engines, tensors, workspace)
+        self.execute_unmetered(engines, tensors, workspace, false)
     }
 
-    /// [`Self::execute`] after its operand count and admission, for callers
-    /// that decided both against this plan's network:
-    /// [`Network::contract`] before its plan lookup.
+    /// [`Self::execute`] after its operand count, admission and the
+    /// network's operand preflight, for [`Network::contract`], which ran all
+    /// three against the network this plan was looked up for.
     pub(crate) fn execute_admitted<R, D, S>(
         &self,
         engines: &mut symtn::typed::Engines<'_>,
@@ -682,7 +682,23 @@ impl PlannedNetwork {
         D: TensorScalar,
         S: NetworkOperandStorage<R, D>,
     {
-        match self.execute_with_workspace_meter(engines, tensors, workspace, None) {
+        self.execute_unmetered(engines, tensors, workspace, true)
+    }
+
+    fn execute_unmetered<R, D, S>(
+        &self,
+        engines: &mut symtn::typed::Engines<'_>,
+        tensors: &[&TensorMap<R, D, S>],
+        workspace: &mut NetworkExecutionWorkspace<R, D, S>,
+        preflighted: bool,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: NetworkModeDispatch<R, D, S>,
+        D: TensorScalar,
+        S: NetworkOperandStorage<R, D>,
+    {
+        match self.execute_with_workspace_meter(engines, tensors, workspace, None, preflighted) {
             Ok(result) => Ok(result),
             Err(MeteredNetworkError::Tensor(error)) => Err(error),
             Err(MeteredNetworkError::Payload(_)) => {
@@ -697,6 +713,7 @@ impl PlannedNetwork {
         tensors: &[&TensorMap<R, D, S>],
         workspace: &mut NetworkExecutionWorkspace<R, D, S>,
         mut meter: Option<&mut PayloadMeter>,
+        preflighted: bool,
     ) -> std::result::Result<TensorMap<R, D, S>, MeteredNetworkError<FacadeError<R>>>
     where
         R: TypedSectorAdmission,
@@ -716,24 +733,24 @@ impl PlannedNetwork {
                 .runtime();
             let runtime_identity = __network::runtime_identity(runtime);
             let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].provider());
-            for (index, &tensor) in tensors.iter().enumerate() {
-                if !runtime_identity.matches(tensor.runtime()) {
-                    return Err(Error::RuntimeMismatch.into());
-                }
-                if rule_identity != TypedSectorAdmission::typed_rule_identity(tensor.provider()) {
-                    return Err(Error::RuleMismatch.into());
-                }
-                if tensor.rank() != self.schedule.input_ranks[index]
-                    || tensor.codomain_rank() != self.input_codomain_ranks[index]
-                {
-                    return Err(invalid(format!(
-                        "operand {index} topology drifted: planned rank/split {}/{}, got {}/{}",
-                        self.schedule.input_ranks[index],
-                        self.input_codomain_ranks[index],
-                        tensor.rank(),
-                        tensor.codomain_rank()
-                    ))
-                    .into());
+            // `preflighted`: the network preflight checked these identities,
+            // ranks and splits, and the cache lookup matched this plan's
+            // ranks and splits to that network's labels.
+            if !preflighted {
+                for (index, &tensor) in tensors.iter().enumerate() {
+                    match_operand_identity(&runtime_identity, &rule_identity, tensor)?;
+                    if tensor.rank() != self.schedule.input_ranks[index]
+                        || tensor.codomain_rank() != self.input_codomain_ranks[index]
+                    {
+                        return Err(invalid(format!(
+                            "operand {index} topology drifted: planned rank/split {}/{}, got {}/{}",
+                            self.schedule.input_ranks[index],
+                            self.input_codomain_ranks[index],
+                            tensor.rank(),
+                            tensor.codomain_rank()
+                        ))
+                        .into());
+                    }
                 }
             }
             let snapshot_matches = workspace.owner_token == Some(self.owner_token)
@@ -765,7 +782,13 @@ impl PlannedNetwork {
             let new_snapshot = if snapshot_matches {
                 None
             } else {
-                validate_typed_contracted_pairs(&lowered, &self.schedule.contracted_input_pairs)?;
+                if !preflighted {
+                    validate_typed_contracted_pairs(
+                        tensors,
+                        &self.conj,
+                        &self.schedule.contracted_input_pairs,
+                    )?;
+                }
                 Some(
                     lowered
                         .iter()

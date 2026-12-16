@@ -154,6 +154,23 @@ impl Network {
         D: TensorScalar,
         S: TensorStorage<D>,
     {
+        self.admit_typed(tensors)?;
+        self.plan_admitted(tensors, optimizer)
+    }
+
+    /// [`Self::plan`] for operands that passed [`Self::admit_typed`], as
+    /// [`Network::contract`]'s preflight does before a cache miss plans.
+    pub(crate) fn plan_admitted<R, D, S>(
+        &self,
+        tensors: &[&TensorMap<R, D, S>],
+        optimizer: &(impl DenseContractionOptimizer + ?Sized),
+    ) -> Result<PlannedNetwork, FacadeError<R>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: NetworkModeDispatch<R, D>,
+        D: TensorScalar,
+        S: TensorStorage<D>,
+    {
         let sliced = optimizer.sliced_plan();
         let mut planned = self.plan_searched(tensors, |ir, cost| {
             let steps = match sliced {
@@ -212,7 +229,8 @@ impl Network {
         self.finish_typed_plan(tensors, ir, plan)
     }
 
-    /// Wraps an already searched structural order for typed execution.
+    /// Wraps an already searched structural order for typed execution, for
+    /// operands that passed [`Self::admit_typed`].
     pub(crate) fn plan_with<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
@@ -272,6 +290,8 @@ impl Network {
         D: TensorScalar,
         S: TensorStorage<D>,
     {
+        self.admit_typed(tensors)
+            .map_err(SymmetricSliceLowerError::Tensor)?;
         let lowered = self
             .lower_typed(tensors)
             .map_err(SymmetricSliceLowerError::Tensor)?;
@@ -473,7 +493,13 @@ impl Network {
 
             let refs = owned.iter().collect::<Vec<_>>();
             let partial = planned
-                .execute_with_workspace_meter(engines, &refs, &mut workspace, Some(&mut meter))
+                .execute_with_workspace_meter(
+                    engines,
+                    &refs,
+                    &mut workspace,
+                    Some(&mut meter),
+                    false,
+                )
                 .map_err(map_metered_network_error)?;
             #[cfg(test)]
             crate::probe::hit(crate::probe::Event::SliceJobCompleted);
@@ -553,6 +579,23 @@ impl Network {
         })
     }
 
+    /// The operand checks of every typed entry: count, then
+    /// [`network_operand_preflight`].
+    pub(super) fn admit_typed<R, D, S>(
+        &self,
+        tensors: &[&TensorMap<R, D, S>],
+    ) -> Result<(), FacadeError<R>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: NetworkModeDispatch<R, D>,
+        D: TensorScalar,
+        S: TensorStorage<D>,
+    {
+        self.validate_operand_count(tensors.len())?;
+        self.contract_preflight(tensors)
+    }
+
+    /// Lowers operands that passed [`Self::admit_typed`].
     fn lower_typed<R, D, S>(
         &self,
         tensors: &[&TensorMap<R, D, S>],
@@ -563,25 +606,8 @@ impl Network {
         D: TensorScalar,
         S: TensorStorage<D>,
     {
-        if tensors.len() != self.inputs.len() {
-            return Err(invalid(format!(
-                "network has {} operands but {} tensors were given",
-                self.inputs.len(),
-                tensors.len()
-            ))
-            .into());
-        }
-        let Some(rule_identity) = typed_operand_identity(tensors)? else {
-            unreachable!("a validated Network has at least one operand")
-        };
-
-        network_operand_preflight(
-            tensors,
-            &self.inputs,
-            &self.conj,
-            &self.codomain_splits,
-            &self.contracted,
-        )?;
+        debug_assert_eq!(tensors.len(), self.inputs.len());
+        let rule_identity = TypedSectorAdmission::typed_rule_identity(tensors[0].provider());
         let mut lowered_labels = Vec::with_capacity(tensors.len());
         let mut infos = Vec::with_capacity(tensors.len());
         let mut lowered_spaces = Vec::with_capacity(tensors.len());

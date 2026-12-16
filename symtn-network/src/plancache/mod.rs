@@ -564,7 +564,10 @@ pub(crate) struct CachedPlan {
 
 impl CachedPlan {
     /// Runs the plan for [`Network::contract`](crate::Network::contract),
-    /// which decided the operand count and admission before the lookup.
+    /// which decided the operand count and admission and ran the network
+    /// operand preflight (`network_operand_preflight`) on these same tensors
+    /// before the lookup; execution relies on that and does not repeat the
+    /// identity, rank/split or contracted-leg checks.
     pub(crate) fn execute<R, D, S>(
         &self,
         engines: &mut symtn::typed::Engines<'_>,
@@ -1290,7 +1293,7 @@ where
     S: TensorStorage<D>,
 {
     match optimizer {
-        Optimizer::Greedy => network.plan(tensors, &GreedyDenseOptimizer),
+        Optimizer::Greedy => network.plan_admitted(tensors, &GreedyDenseOptimizer),
     }
 }
 

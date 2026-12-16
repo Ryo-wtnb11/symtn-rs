@@ -1,10 +1,10 @@
 use super::*;
 
 /// Runtime and rule identity of a network's operands, the first check of
-/// every lowering and preflight; `None` for no operand.
+/// every preflight.
 pub(super) fn typed_operand_identity<R, D, S>(
     tensors: &[&TensorMap<R, D, S>],
-) -> Result<Option<RuleIdentity>, FacadeError<R>>
+) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
     R::Mode: NetworkModeDispatch<R, D>,
@@ -12,19 +12,34 @@ where
     S: TensorStorage<D>,
 {
     let Some(first) = tensors.first() else {
-        return Ok(None);
+        return Ok(());
     };
     let runtime = __network::runtime_identity(first.runtime());
     let identity = TypedSectorAdmission::typed_rule_identity(first.provider());
     for tensor in tensors.iter().skip(1) {
-        if !runtime.matches(tensor.runtime()) {
-            return Err(Error::RuntimeMismatch.into());
-        }
-        if identity != TypedSectorAdmission::typed_rule_identity(tensor.provider()) {
-            return Err(Error::RuleMismatch.into());
-        }
+        match_operand_identity(&runtime, &identity, tensor)?;
     }
-    Ok(Some(identity))
+    Ok(())
+}
+
+/// One operand against the runtime and rule identity of the first.
+pub(super) fn match_operand_identity<R, D, S>(
+    runtime: &RuntimeIdentity,
+    identity: &RuleIdentity,
+    tensor: &TensorMap<R, D, S>,
+) -> Result<(), FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+    S: TensorStorage<D>,
+{
+    if !runtime.matches(tensor.runtime()) {
+        return Err(Error::RuntimeMismatch.into());
+    }
+    if *identity != TypedSectorAdmission::typed_rule_identity(tensor.provider()) {
+        return Err(Error::RuleMismatch.into());
+    }
+    Ok(())
 }
 
 /// The metadata preflight of a network, run by [`Network::contract`] before
@@ -102,22 +117,7 @@ where
     };
     let label =
         |operand: usize, axis: usize| &inputs[operand].as_ref()[written_axis(operand, axis)];
-    // Lowered axis `axis` of `operand`: the stored leg, and whether the
-    // lowered leg is that leg's dual.
-    let leg = |operand: usize, axis: usize| {
-        let tensor = tensors[operand];
-        let adjoint = conj[operand];
-        let codomain_rank = tensor.codomain_rank();
-        let source = if adjoint {
-            (axis + codomain_rank) % tensor.rank()
-        } else {
-            axis
-        };
-        let stored = __network::network_source_leg(tensor, source).ok_or_else(|| {
-            FacadeError::<R>::from(invalid(format!("operand {operand} has no leg")))
-        })?;
-        Ok::<_, FacadeError<R>>((stored, (source >= codomain_rank) != adjoint))
-    };
+    let leg = |operand: usize, axis: usize| lowered_leg(tensors, conj, operand, axis);
     // The cross-check of the pairing in debug builds: the partner a scan over
     // the earlier axes finds.
     let scan = |operand: usize, axis: usize| {
@@ -160,6 +160,32 @@ where
         }
     }
     Ok(())
+}
+
+/// Lowered axis `axis` of `operand`: the stored leg, and whether the lowered
+/// leg is that leg's dual.
+fn lowered_leg<'t, R, D, S>(
+    tensors: &[&'t TensorMap<R, D, S>],
+    conj: &[bool],
+    operand: usize,
+    axis: usize,
+) -> Result<(&'t SectorLeg, bool), FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+    S: TensorStorage<D>,
+{
+    let tensor = tensors[operand];
+    let adjoint = conj[operand];
+    let codomain_rank = tensor.codomain_rank();
+    let source = if adjoint {
+        (axis + codomain_rank) % tensor.rank()
+    } else {
+        axis
+    };
+    let stored = __network::network_source_leg(tensor, source)
+        .ok_or_else(|| FacadeError::<R>::from(invalid(format!("operand {operand} has no leg"))))?;
+    Ok((stored, (source >= codomain_rank) != adjoint))
 }
 
 /// Whether two lowered legs, each a stored leg and whether it is read as that
@@ -238,22 +264,28 @@ where
         .map_err(|error| FacadeError::<R>::from(Error::from(error)))
 }
 
+/// Every contracted pair of a plan's schedule, in lowered coordinates, by the
+/// leg rule [`network_operand_preflight`] applies: the check of
+/// [`PlannedNetwork::execute`], which has no [`Network`] preflight.
 pub(super) fn validate_typed_contracted_pairs<R, D, S>(
-    tensors: &[TensorMap<R, D, S>],
+    tensors: &[&TensorMap<R, D, S>],
+    conj: &[bool],
     pairs: &[InputLegPair],
 ) -> Result<(), FacadeError<R>>
 where
     R: TypedSectorAdmission,
-    R::Mode: NetworkModeDispatch<R, D, S>,
-    D: TensorScalar,
-    S: NetworkPayloadStorage<D>,
+    R::Mode: TypedTensorModeDispatch<R>,
+    S: TensorStorage<D>,
 {
-    let spaces = tensors
-        .iter()
-        .map(typed_flat_spaces)
-        .collect::<Result<Vec<_>, _>>()?;
+    let Some(first) = tensors.first() else {
+        return Ok(());
+    };
     for &((lhs_slot, lhs_axis), (rhs_slot, rhs_axis)) in pairs {
-        if spaces[rhs_slot][rhs_axis] != spaces[lhs_slot][lhs_axis].dual()? {
+        if !legs_contract(
+            first.provider(),
+            lowered_leg(tensors, conj, lhs_slot, lhs_axis)?,
+            lowered_leg(tensors, conj, rhs_slot, rhs_axis)?,
+        )? {
             return Err(invalid(format!(
                 "contracted input spaces mismatch between operand {lhs_slot} leg {lhs_axis} and operand {rhs_slot} leg {rhs_axis}"
             ))
@@ -261,26 +293,6 @@ where
         }
     }
     Ok(())
-}
-
-fn typed_flat_spaces<R, D, S>(
-    tensor: &TensorMap<R, D, S>,
-) -> Result<Vec<GradedSpace<R>>, FacadeError<R>>
-where
-    R: TypedSectorAdmission,
-    R::Mode: TypedTensorModeDispatch<R>,
-    D: TensorScalar,
-    S: TensorStorage<D>,
-{
-    let mut spaces = tensor.codomain();
-    spaces.extend(
-        tensor
-            .domain()
-            .iter()
-            .map(GradedSpace::dual)
-            .collect::<Result<Vec<_>, _>>()?,
-    );
-    Ok(spaces)
 }
 
 pub(super) fn typed_effective_spaces<R, D, S>(
@@ -293,13 +305,13 @@ where
     D: TensorScalar,
     S: TensorStorage<D>,
 {
-    if !adjoint {
-        return typed_flat_spaces(tensor);
-    }
-    let mut spaces = tensor.domain();
+    let (mut spaces, dualised) = if adjoint {
+        (tensor.domain(), tensor.codomain())
+    } else {
+        (tensor.codomain(), tensor.domain())
+    };
     spaces.extend(
-        tensor
-            .codomain()
+        dualised
             .iter()
             .map(GradedSpace::dual)
             .collect::<Result<Vec<_>, _>>()?,
