@@ -171,11 +171,10 @@ where
         + Send
         + Sync,
 {
-    if source_data.len() != source.storage_space().required_len()
-        || logical_runs.len() != destination.rank()
-    {
+    check_len(source.storage_space().required_len(), source_data.len())?;
+    if logical_runs.len() != destination.rank() {
         return Err(OperationError::StructureMismatch {
-            tensor: "oriented degeneracy restriction storage",
+            tensor: "oriented degeneracy restriction runs",
         });
     }
     overwrite_owned_blocks(destination, AllRegions, |destination_block, writer| {
@@ -210,11 +209,15 @@ where
         + Sync,
 {
     let member_len = source.storage_space().required_len();
-    if Some(source_data.len()) != member_len.checked_mul(members)
-        || logical_runs.len() != destination.rank()
-    {
+    check_len(
+        member_len
+            .checked_mul(members)
+            .ok_or(OperationError::ElementCountOverflow)?,
+        source_data.len(),
+    )?;
+    if logical_runs.len() != destination.rank() {
         return Err(OperationError::StructureMismatch {
-            tensor: "oriented degeneracy restriction storage",
+            tensor: "oriented degeneracy restriction runs",
         });
     }
     overwrite_owned_member_blocks(
@@ -343,13 +346,11 @@ where
         + Send
         + Sync,
 {
-    if destination_data.len() != destination.required_len()
-        || source_data.len() != source.storage_space().required_len()
-        || destination.rank() != logical_source.rank()
-        || runs.len() != destination.rank()
-    {
+    check_len(destination.required_len(), destination_data.len())?;
+    check_len(source.storage_space().required_len(), source_data.len())?;
+    if destination.rank() != logical_source.rank() || runs.len() != destination.rank() {
         return Err(OperationError::StructureMismatch {
-            tensor: "fusion scatter accumulation storage",
+            tensor: "fusion scatter accumulation rank",
         });
     }
     let mut blocks = Vec::with_capacity(logical_source.block_count());
@@ -480,14 +481,17 @@ where
 fn check_pieces<D, S: RegionSubset>(
     operand: FusionOperand<'_>,
     pieces: &[(&[D], S)],
-    tensor: &'static str,
 ) -> Result<(), OperationError> {
     let required = operand.storage_space().required_len();
-    if pieces
+    pieces
         .iter()
-        .any(|(data, subset)| data.len() != subset.len(required))
-    {
-        return Err(OperationError::StructureMismatch { tensor });
+        .try_for_each(|(data, subset)| check_len(subset.len(required), data.len()))
+}
+
+/// A payload holds exactly the `expected` elements its layout requires.
+fn check_len(expected: usize, actual: usize) -> Result<(), OperationError> {
+    if actual != expected {
+        return Err(OperationError::ElementCountMismatch { expected, actual });
     }
     Ok(())
 }
@@ -539,8 +543,8 @@ where
     L: RegionSubset,
     R: RegionSubset,
 {
-    check_pieces(lhs, lhs_data, "oriented elementwise storage")?;
-    check_pieces(rhs, rhs_data, "oriented elementwise storage")?;
+    check_pieces(lhs, lhs_data)?;
+    check_pieces(rhs, rhs_data)?;
     validate_oriented_fusion_layout(destination, lhs)?;
     validate_oriented_fusion_layout(destination, rhs)?;
     overwrite_owned_blocks(destination, out, |destination_block, writer| {
@@ -613,12 +617,8 @@ where
     O: RegionSubset,
     S: RegionSubset,
 {
-    if destination_data.len() != out.len(destination.required_len()) {
-        return Err(OperationError::StructureMismatch {
-            tensor: "oriented axpby storage",
-        });
-    }
-    check_pieces(source, source_data, "oriented axpby storage")?;
+    check_len(out.len(destination.required_len()), destination_data.len())?;
+    check_pieces(source, source_data)?;
     validate_oriented_fusion_layout(destination, source)?;
     let mut blocks = Vec::with_capacity(destination.block_count());
     for index in 0..destination.block_count() {
@@ -742,14 +742,8 @@ where
     D: WideScalar,
     E: From<OperationError>,
 {
-    if lhs_data.len() != lhs.storage_space().required_len()
-        || rhs_data.len() != rhs.storage_space().required_len()
-    {
-        return Err(OperationError::StructureMismatch {
-            tensor: "oriented inner storage",
-        }
-        .into());
-    }
+    check_len(lhs.storage_space().required_len(), lhs_data.len())?;
+    check_len(rhs.storage_space().required_len(), rhs_data.len())?;
     validate_oriented_fusion_layout(logical, lhs)?;
     validate_oriented_fusion_layout(logical, rhs)?;
     let mut total = D::Wide::zero();
