@@ -1043,16 +1043,7 @@ where
     let routes = plan.executed_routes().collect::<Vec<_>>();
     let blocks = routes
         .iter()
-        .map(|(route, _, _)| {
-            let source = &plan.source_regions[route.source_region];
-            let block = data
-                .get(source.range())
-                .ok_or(OperationError::ElementCountMismatch {
-                    expected: source.range().end,
-                    actual: data.len(),
-                })?;
-            Ok((block, source.rows(), source.cols()))
-        })
+        .map(|(route, _, _)| plan.source_block(data, route))
         .collect::<Result<Vec<_>, OperationError>>()?;
     let left_ranges = routes
         .iter()
@@ -1146,27 +1137,20 @@ where
     let right_space = input_space.rebind_validated(&plan.right_layout)?;
     let mut left_data = zeroed_payload::<D>(plan.left_layout.required_len());
     let mut right_data = zeroed_payload::<D>(plan.right_layout.required_len());
-    let routes = plan
-        .routes
-        .iter()
-        .filter(|route| route.rank != 0)
-        .collect::<Vec<_>>();
+    let routes = plan.executed_routes().collect::<Vec<_>>();
     let (placement, blocks) = match &reader {
         LqRegionSource::Input(data) => (
             FactorPlacement::AsComputed,
             routes
                 .iter()
-                .map(|route| {
-                    let source = &plan.source_regions[route.source_region];
-                    (&data[source.range()], source.rows(), source.cols())
-                })
-                .collect::<Vec<_>>(),
+                .map(|(route, _, _)| plan.source_block(data, route))
+                .collect::<Result<Vec<_>, OperationError>>()?,
         ),
         LqRegionSource::Parent(parent) => (
             FactorPlacement::Adjoint,
             routes
                 .iter()
-                .map(|route| {
+                .map(|(route, _, _)| {
                     let block = parent.get(route.source_region)?;
                     Ok((block.data, block.rows, block.cols))
                 })
@@ -1175,15 +1159,11 @@ where
     };
     let left_ranges = routes
         .iter()
-        .map(|route| {
-            plan.left_regions[route.left_region.expect("nonzero route has left region")].range()
-        })
+        .map(|&(_, left, _)| plan.left_regions[left].range())
         .collect::<Vec<_>>();
     let right_ranges = routes
         .iter()
-        .map(|route| {
-            plan.right_regions[route.right_region.expect("nonzero route has right region")].range()
-        })
+        .map(|&(_, _, right)| plan.right_regions[right].range())
         .collect::<Vec<_>>();
     compact_lq_into_batch(
         engine,
