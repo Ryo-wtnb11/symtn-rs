@@ -509,8 +509,8 @@ fn tree_transform_group_plan_compiles_across_degeneracy_shapes_without_layout_le
     assert_eq!(plan.specs().len(), 1);
     assert_eq!(small_structure.block_count(), 1);
     assert_eq!(large_structure.block_count(), 1);
-    assert_eq!(small_structure.workspace_lens(), (4, 4));
-    assert_eq!(large_structure.workspace_lens(), (6, 6));
+    assert_eq!(small_structure.layouts().entry(0).element_count, 2);
+    assert_eq!(large_structure.layouts().entry(0).element_count, 3);
 }
 
 #[test]

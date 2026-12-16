@@ -124,13 +124,7 @@ fn profiled_multi_attributes_recoupling_to_its_route() {
             (1, 2, 2),
             "threads {threads}"
         );
-        assert_eq!(profile.multi_scalar_recoupling, Duration::ZERO);
-        assert_eq!(
-            profile.multi_matmul_total,
-            profile.multi_dense_view_setup
-                + profile.multi_dense_matmul_call
-                + profile.multi_scalar_recoupling
-        );
+        assert_eq!(profile.multi_matmul_total, profile.multi_dense_matmul_call);
     }
 }
 
@@ -157,9 +151,7 @@ fn profiled_single_only_replay_reports_no_recoupling() {
         .unwrap();
         assert_eq!(profile.multi_blocks, 0);
         assert_eq!(profile.multi_matmul_total, Duration::ZERO);
-        assert_eq!(profile.multi_dense_view_setup, Duration::ZERO);
         assert_eq!(profile.multi_dense_matmul_call, Duration::ZERO);
-        assert_eq!(profile.multi_scalar_recoupling, Duration::ZERO);
     });
 }
 

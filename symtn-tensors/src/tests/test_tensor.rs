@@ -43,12 +43,7 @@ impl<T> TestTensor<T> {
         dims: Vec<usize>,
         structure: BlockStructure,
     ) -> Result<Self, CoreError> {
-        Self::from_parts(
-            data,
-            dims,
-            BlockStructure::canonicalize_shared(structure.into_shared()),
-            None,
-        )
+        Self::from_parts(data, dims, structure.into_shared(), None)
     }
 
     /// A symmetric operand; its fusion space owns the block layout, and each

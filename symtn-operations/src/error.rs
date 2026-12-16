@@ -31,10 +31,6 @@ pub enum OperationError {
         index: usize,
         count: usize,
     },
-    BlockCountMismatch {
-        dst: usize,
-        src: usize,
-    },
     CoefficientCountMismatch {
         expected: usize,
         actual: usize,
@@ -185,9 +181,6 @@ impl fmt::Display for OperationError {
                     f,
                     "{tensor} block index {index} is out of bounds for {count} blocks"
                 )
-            }
-            Self::BlockCountMismatch { dst, src } => {
-                write!(f, "block count mismatch: dst {dst}, src {src}")
             }
             Self::CoefficientCountMismatch { expected, actual } => {
                 write!(

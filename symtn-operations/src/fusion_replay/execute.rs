@@ -223,18 +223,6 @@ where
         &self.direct_batch
     }
 
-    /// How many distinct `(rows, contracted, cols)` shapes the direct GEMM
-    /// jobs have: the dense plans a replay of this plan needs at one batch
-    /// extent.
-    #[doc(hidden)]
-    pub fn distinct_direct_gemm_shapes(&self) -> usize {
-        self.direct_batch
-            .iter()
-            .map(|job| (job.rows, job.contracted, job.cols))
-            .collect::<HashSet<_>>()
-            .len()
-    }
-
     /// The preconditions of an unscaled identity-orientation direct replay:
     /// both operands untransformed and every job coefficient one.
     #[doc(hidden)]
@@ -379,64 +367,6 @@ where
         Ok(())
     }
 
-    /// `dst = alpha * (lhs · rhs) + beta * dst` over the blocks the GEMM jobs
-    /// write, purely over storage handles: each job's GEMM carries
-    /// `alpha * job_alpha` and `beta` in its own epilogue, so `beta` is applied
-    /// once per written element and never as a separate pass (TensorKit
-    /// `mul!(C, A, B, α, β)` per coupled sector). The jobs write disjoint
-    /// destination blocks, as [`Self::execute_direct_on_storage_prezeroed`]
-    /// already relies on. Blocks no job writes are the caller's: they are
-    /// [`Self::inactive_destination_regions`], which it scales by `beta`.
-    ///
-    /// Every job goes through the scaled GEMM entry; a caller with
-    /// `alpha = 1, beta = 0` keeps [`Self::execute_direct_on_storage_prezeroed`].
-    #[allow(clippy::too_many_arguments)]
-    pub fn execute_direct_on_storage_axpby<G, D, DDst, DLhs, DRhs>(
-        &self,
-        gemm: &mut G,
-        dst: &mut DDst,
-        lhs: &DLhs,
-        rhs: &DRhs,
-        alpha: D,
-        beta: D,
-    ) -> Result<(), OperationError>
-    where
-        G: StorageGemm<D, DDst, DLhs, DRhs>,
-        D: RecouplingCoefficientAction<C>,
-        DDst: TensorStorage<D>,
-        DLhs: TensorStorage<D>,
-        DRhs: TensorStorage<D>,
-    {
-        if self.direct_batch.len() != self.direct_batch_alpha.len() {
-            return Err(OperationError::Internal {
-                message: "storage-direct plan has misaligned GEMM coefficients",
-            });
-        }
-        for job in &self.direct_batch {
-            validate_storage_range(lhs.len(), job.lhs_offset, job.rows, job.contracted)?;
-            validate_storage_range(rhs.len(), job.rhs_offset, job.contracted, job.cols)?;
-            validate_storage_range(dst.len(), job.dst_offset, job.rows, job.cols)?;
-        }
-        for (job, &job_alpha) in self.direct_batch.iter().zip(&self.direct_batch_alpha) {
-            gemm.matmul_range_axpby_with_ops_into(
-                dst,
-                job.dst_offset,
-                lhs,
-                job.lhs_offset,
-                rhs,
-                job.rhs_offset,
-                job.rows,
-                job.contracted,
-                job.cols,
-                self.lhs_op,
-                self.rhs_op,
-                alpha.scale_by_coefficient(job_alpha),
-                beta,
-            )?;
-        }
-        Ok(())
-    }
-
     /// Read-only structure admission for a composite replay preflight.
     #[doc(hidden)]
     pub fn validate_replay_structures(
@@ -559,23 +489,4 @@ impl<C> FusionBlockContractPlan<C> {
         }
         Ok(())
     }
-}
-
-/// Checked shared `rows x cols` column-major matrix slice at `base`; the
-/// bounds-checking counterpart of the batch-job offset addressing.
-pub fn direct_slice<T>(
-    data: &[T],
-    base: usize,
-    rows: usize,
-    cols: usize,
-) -> Result<&[T], OperationError> {
-    let len = direct_matrix_len(rows, cols)?;
-    let end = base
-        .checked_add(len)
-        .ok_or_else(|| OperationError::ElementCountOverflow)?;
-    data.get(base..end)
-        .ok_or_else(|| OperationError::ElementCountMismatch {
-            expected: end,
-            actual: data.len(),
-        })
 }

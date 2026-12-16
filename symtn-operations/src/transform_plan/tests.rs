@@ -67,7 +67,7 @@ fn categorical_coefficients_are_shared_across_layout_bindings() {
 
     assert!(first.shares_recoupling_matrices_with(&second));
     assert_eq!(
-        first.block_coefficients(0).unwrap().as_ptr(),
+        first.block_matrix(0).unwrap().as_ptr(),
         plan.specs()[0].recoupling_coefficients_dst_src().as_ptr()
     );
     assert_eq!(first.gathered_coefficients(), &[1.0, 2.0, 3.0, 4.0]);

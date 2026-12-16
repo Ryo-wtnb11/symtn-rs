@@ -344,6 +344,8 @@ impl CudaSingleMemberRegions {
     }
 
     /// Moves, after the zero-extent blocks are dropped.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn move_count(&self) -> usize {
         self.moves.len()
     }
@@ -993,6 +995,8 @@ impl CudaTreeTransformExecutor {
     /// the bytes the
     /// context's shared scalar operands (the ones and zero templates) pin on
     /// its behalf. This is the number the device workspace budget charges.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn retained_device_bytes(&self, ctx: &CudaDenseContext) -> usize {
         self.executor_device_bytes()
             .saturating_add(ctx.scalar_operand_bytes())
@@ -1001,8 +1005,8 @@ impl CudaTreeTransformExecutor {
     /// Device bytes the executor itself retains: the uploaded coefficient and
     /// recoupling vectors and move tables plus the transform workspaces, and
     /// nothing the
-    /// context owns. This is [`Self::retained_device_bytes`] without the shared
-    /// context operands, so a caller reporting both can count each once.
+    /// context owns: the shared context operands are not counted, so a caller
+    /// reporting both can count each once.
     pub fn executor_device_bytes(&self) -> usize {
         self.prepared
             .retained_bytes()
@@ -1011,7 +1015,7 @@ impl CudaTreeTransformExecutor {
     }
 
     /// Device bytes the transform workspaces hold. Separate from
-    /// [`Self::retained_device_bytes`] so a test can pin that the workspace
+    /// [`Self::executor_device_bytes`] so a test can pin that the workspace
     /// does not grow on a warm replay.
     pub fn workspace_device_bytes(&self) -> usize {
         self.workspace.device_bytes()

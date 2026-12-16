@@ -284,6 +284,7 @@ impl TreeTransformLayoutTable {
         self.plans.shrink_to_fit();
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn diagnostics(
         &self,
         blocks: &[TreeTransformBlock],
@@ -407,6 +408,8 @@ pub struct TreeTransformLayout {
 }
 
 /// What one layout entry does during replay.
+#[doc(hidden)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum TreeTransformLayoutRole {
@@ -422,6 +425,7 @@ pub enum TreeTransformLayoutRole {
     InactiveDestination,
 }
 
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Debug, PartialEq)]
 struct TreeTransformLayoutDiagnosticEntry {
     role: TreeTransformLayoutRole,
@@ -440,6 +444,8 @@ struct TreeTransformLayoutDiagnosticEntry {
 /// fused, a zero extent as `[0]` and rank 0 as `[1]`. It addresses exactly the
 /// raw block's element set but is not the raw (source-permuted) axis order,
 /// which no completed transform retains.
+#[doc(hidden)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TreeTransformLayoutDiagnostics {
@@ -450,6 +456,8 @@ pub struct TreeTransformLayoutDiagnostics {
 }
 
 /// One entry of [`TreeTransformLayoutDiagnostics`].
+#[doc(hidden)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct TreeTransformLayoutView<'a> {
@@ -466,6 +474,7 @@ pub struct TreeTransformLayoutView<'a> {
     pub partner_strides: Option<&'a [isize]>,
 }
 
+#[cfg(any(test, feature = "testing"))]
 impl TreeTransformLayoutDiagnostics {
     pub fn len(&self) -> usize {
         self.entries.len()

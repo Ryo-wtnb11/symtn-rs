@@ -1,24 +1,4 @@
-use symtn_core::{BlockView, BlockViewMut};
-
 use crate::OperationError;
-
-pub fn read<'a, T>(
-    view: BlockView<'a, T>,
-) -> Result<strided_kernel::StridedView<'a, T>, OperationError> {
-    let layout = view.layout();
-    let strides = strides_to_isize(layout.strides())?;
-    let offset = offset_to_isize(layout.offset())?;
-    strided_kernel::StridedView::new(view.data(), layout.shape(), &strides, offset).map_err(error)
-}
-
-pub fn write<'a, T>(
-    view: BlockViewMut<'a, T>,
-) -> Result<strided_kernel::StridedViewMut<'a, T>, OperationError> {
-    let (data, layout) = view.into_parts();
-    let strides = strides_to_isize(layout.strides())?;
-    let offset = offset_to_isize(layout.offset())?;
-    strided_kernel::StridedViewMut::new(data, layout.shape(), &strides, offset).map_err(error)
-}
 
 pub fn strides_to_isize(strides: &[usize]) -> Result<Vec<isize>, OperationError> {
     strides

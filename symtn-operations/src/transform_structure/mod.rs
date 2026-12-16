@@ -49,7 +49,7 @@ pub use self::schedule::*;
 /// Why not expose mutable compiled fields: the recoupling plan, converted
 /// coefficient cache, and threaded replay schedule all derive from the same
 /// descriptors. Read them through [`Self::blocks`], [`Self::layouts`], and
-/// [`Self::block_coefficients`] so those derived plans cannot go stale after
+/// [`Self::single_coefficient`] so those derived plans cannot go stale after
 /// compilation.
 ///
 /// Coefficient layout: `TreeTransformBlock::Single::coefficient` and
@@ -60,8 +60,8 @@ pub use self::schedule::*;
 /// plan shares that plan's payload, so binding never copies a coefficient.
 ///
 /// Blocks and layouts are read through the [`Self::blocks`] and
-/// [`Self::layouts`] accessors. Read one block's coefficients with
-/// [`Self::block_coefficients`], or copy the whole payload explicitly with
+/// [`Self::layouts`] accessors. Read a Single block's scalar with
+/// [`Self::single_coefficient`], or copy the whole payload explicitly with
 /// [`Self::gather_recoupling_coefficients_into`]. A compiled structure is
 /// immutable.
 #[derive(Clone, Debug)]
@@ -260,7 +260,7 @@ impl<T: Copy> TreeTransformStructure<T> {
     }
 
     /// Immutable compiled layout table: per entry its offset and element
-    /// count. Its geometry is read through [`Self::layout_diagnostics`].
+    /// count.
     #[inline]
     pub fn layouts(&self) -> &TreeTransformLayoutTable {
         &self.core.layouts
@@ -277,22 +277,10 @@ impl<T: Copy> TreeTransformStructure<T> {
     /// The raw geometry is the destination and source `BlockStructure`
     /// blocks with the spec's `source_axes` applied to the source;
     /// [`Self::layouts`] gives each entry's offset and element count.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn layout_diagnostics(&self) -> TreeTransformLayoutDiagnostics {
         self.core.layouts.diagnostics(&self.core.blocks)
-    }
-
-    /// Block `block_index`'s `U[dst, src]` coefficients, read in place: a
-    /// Single block's scalar, or the Multi block's shared matrix.
-    #[inline]
-    pub fn block_coefficients(&self, block_index: usize) -> Option<&[T]> {
-        match *self.core.blocks.get(block_index)? {
-            TreeTransformBlock::Single { coefficient, .. } => self
-                .core
-                .coefficients
-                .singles
-                .get(coefficient..=coefficient),
-            TreeTransformBlock::Multi { .. } => self.block_matrix(block_index),
-        }
     }
 
     #[inline]
@@ -319,7 +307,7 @@ impl<T: Copy> TreeTransformStructure<T> {
     /// `out`, replacing its contents.
     ///
     /// This is an O([`Self::coefficient_len`]) copy; replay reads
-    /// [`Self::block_coefficients`] in place instead.
+    /// the coefficients in place instead.
     pub fn gather_recoupling_coefficients_into(&self, out: &mut Vec<T>)
     where
         T: Copy,
@@ -346,29 +334,8 @@ impl<T: Copy> TreeTransformStructure<T> {
         }
     }
 
-    pub fn workspace_lens(&self) -> (usize, usize) {
-        self.core
-            .blocks
-            .iter()
-            .fold((0, 0), |(max_src, max_dst), block| match block {
-                TreeTransformBlock::Single { .. } => (max_src, max_dst),
-                TreeTransformBlock::Multi {
-                    dst_count,
-                    src_count,
-                    element_count,
-                    ..
-                } => (
-                    max_src.max(element_count.saturating_mul(*src_count)),
-                    max_dst.max(element_count.saturating_mul(*dst_count)),
-                ),
-            })
-    }
-
-    pub fn workspace_len(&self) -> usize {
-        let (source, destination) = self.workspace_lens();
-        source.max(destination)
-    }
-
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn has_pack_gemm_scatter_blocks(&self) -> bool {
         !self.core.recoupling_plan.is_empty()
     }
@@ -445,7 +412,8 @@ impl<T: Copy> TreeTransformStructure<T> {
 
     /// Scalar of a [`TreeTransformBlock::Single`] block: `index` is that
     /// block's `coefficient`. `None` when `index` is not a Single scalar
-    /// (Multi matrices are read with [`Self::block_coefficients`]).
+    /// (Multi matrices are part of the payload
+    /// [`Self::gather_recoupling_coefficients_into`] copies).
     #[inline]
     pub fn single_coefficient(&self, index: usize) -> Option<T> {
         self.core.coefficients.singles.get(index).copied()
@@ -485,6 +453,7 @@ impl<T: Copy> TreeTransformStructure<T> {
     /// Rebinds an already compiled descriptor to content-equal canonical
     /// structures without rebuilding its replay payload.
     #[doc(hidden)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn with_canonical_structures(
         mut self,
         dst_structure: Arc<BlockStructure>,

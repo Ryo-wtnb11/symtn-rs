@@ -413,10 +413,6 @@ impl BlockStructure {
         Arc::new(self)
     }
 
-    pub fn canonicalize_shared(structure: Arc<Self>) -> Arc<Self> {
-        structure
-    }
-
     pub fn packed_column_major<I>(rank: usize, shapes: I) -> Result<Self, CoreError>
     where
         I: IntoIterator,

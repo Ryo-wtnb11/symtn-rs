@@ -48,31 +48,8 @@ pub(super) type GenericTreePairTerms<S> = Vec<(FusionTreePairKey, S)>;
 /// TensorKit's `multi_Fmove` Stage 1 performs inline (`for μ in 1:Nbce′` at
 /// `basic_manipulations.jl:265`); factoring it out keeps `generic_multi_fmove_*`
 /// structurally identical to the multiplicity-free tree functions.
-#[cfg(test)]
-pub(crate) fn collect_generic_fusion_trees_for_coupled<R>(
-    rule: &R,
-    uncoupled: &[SectorId],
-    is_dual: &[bool],
-    effective: &[SectorId],
-    coupled: SectorId,
-) -> Vec<FusionTreeKey>
-where
-    R: FusionRule,
-{
-    let checked = InfallibleGeneric::new(rule);
-    match collect_generic_fusion_trees_for_coupled_frozen_checked(
-        &checked, uncoupled, is_dual, effective, coupled,
-    ) {
-        Ok(trees) => trees,
-        Err(CheckedGenericStructureError::Provider(never)) => match never {},
-        Err(CheckedGenericStructureError::Core(error)) => {
-            panic!("infallible Generic tree enumeration failed unexpectedly: {error}")
-        }
-    }
-}
-
 #[cfg(any(test, feature = "testing"))]
-pub(super) fn collect_generic_fusion_trees_for_coupled_frozen<R>(
+pub(crate) fn collect_generic_fusion_trees_for_coupled_frozen<R>(
     rule: &R,
     uncoupled: &[SectorId],
     is_dual: &[bool],
@@ -159,7 +136,7 @@ where
     Ok(())
 }
 
-/// Recursive walker for `collect_generic_fusion_trees_for_coupled`. Mirrors
+/// Recursive walker for `collect_generic_fusion_trees_for_coupled_frozen`. Mirrors
 /// `enumerate::visit_fusion_trees` (peels the LAST leg, recursing inward), but at every
 /// vertex it iterates `1..=Nsymbol(...)` and records the 1-based label. Vertex
 /// labels are stored in [`MultiplicityIndex`] using the same one-based

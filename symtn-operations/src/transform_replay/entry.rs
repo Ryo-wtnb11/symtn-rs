@@ -268,6 +268,7 @@ where
     )
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tree_transform_structure_with_structural_recoupling_raw_profiled<A, E, D, C>(
     engine: &mut dyn Engine,
