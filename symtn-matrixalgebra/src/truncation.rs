@@ -134,6 +134,60 @@ pub enum Truncation {
     /// `truncrank(rank; rev = false)`, [`Truncation::Rank`] in the discard
     /// order.
     RankSmallest(usize),
+    /// Keep, in every coupled sector `c`, the `r_c` largest magnitudes, with
+    /// the counts chosen to maximise the quantum-dimension-weighted retained
+    /// weight `Σ_c d_c Σ_{k ≤ r_c} σ_{c,k}²` subject to the same budget as
+    /// [`Truncation::Rank`], `Σ_c d_c r_c ≤ bound`: the Eckart–Young optimum
+    /// under the symmetry constraint, a multiple-choice knapsack.
+    ///
+    /// A symtn extension: TensorKit has only the greedy `truncrank`
+    /// ([`Truncation::Rank`]), which stops at the first value whose `d_c`
+    /// overflows the budget. Both keep the same set when every `d_c` is
+    /// equal; otherwise, with `rtol = 0`, this policy's retained weight is
+    /// never smaller, and is larger when a large-`d_c` multiplet outweighs
+    /// the smaller-`d_c` values `Rank` keeps first (budget 5 over
+    /// `d = 1, σ = 1.0`, `d = 5, σ = 0.9` keeps only the `d = 5` value:
+    /// weight 4.05 against `Rank`'s 1.0). The budget test is the `f64`
+    /// comparison `Σ_j d_j k_j ≤ bound` of per-dimension products, `k_j` the
+    /// values kept at the `j`-th distinct dimension; "never smaller" assumes
+    /// it agrees with `Rank`'s running sum in flat order, which it does
+    /// exactly for integer dimensions. With `rtol > 0` the floors are
+    /// `(1 - rtol)` times the optimum and the weight of the greedy solution
+    /// described below, which breaks exact ties between values of different
+    /// dimensions in dimension order and so can retain less than `Rank` when
+    /// such ties exist.
+    ///
+    /// Ties: the values of one quantum dimension are taken in their merged
+    /// keep order, an exact tie going to the earlier sector as in `Rank`.
+    /// Among optima of exactly equal computed weight, the per-dimension
+    /// counts are the lexicographically largest, dimensions ordered by their
+    /// first sector that offers a value. Weights are
+    /// compared as computed `f64` sums of the spectrum rescaled by the power
+    /// of two at or below its maximum, so the decision is invariant under a
+    /// power-of-two rescaling and never overflows; two count vectors whose
+    /// exact weights differ by less than that rounding are not ordered
+    /// reliably.
+    ///
+    /// `rtol` trades exactness for a bounded cost: the retained weight is at
+    /// least `(1 - rtol)` times the exact optimum under the same `f64`
+    /// budget test (up to the rounding above). It is relative to the
+    /// *retained* weight, not to the discarded one: the discarded weight can
+    /// grow by up to `rtol` times the retained optimum. At every `rtol` the
+    /// result also retains at least the weight of the greedy solution that
+    /// walks the values by magnitude and skips what does not fit.
+    ///
+    /// `rtol = 0` is exact, and exact mode can take time and memory
+    /// exponential in the number `D` of distinct non-integer dimensions on a
+    /// flat or near-flat spectrum (the knapsack is then a subset sum over
+    /// irrational weights). For `rtol > 0` the cost grows like `D / rtol`:
+    /// on a flat spectrum over ten irrational dimensions, `rtol = 1e-3`
+    /// retains within about `1e-5` of the optimum in tens of milliseconds,
+    /// while `rtol = 1e-6` takes seconds. Integer dimensions stay bounded by
+    /// `rank + 1` states per dimension at every `rtol`, and with a single
+    /// dimension the result is `Rank`'s at every `rtol`. The cross-dimension
+    /// tie rule above is that of `rtol = 0`.
+    #[non_exhaustive]
+    RankMaxWeight { rank: usize, rtol: f64 },
     /// Keep the requested number of largest magnitudes in every coupled
     /// sector, clamped to what the spectrum offers. TensorKit
     /// `TruncationSpace`.
@@ -252,6 +306,14 @@ impl Truncation {
         Self::RankSmallest(rank)
     }
 
+    /// Keep at most `rank` weighted dimensions, chosen to retain at least
+    /// `1 - rtol` of the largest weighted 2-norm squared that fits
+    /// ([`Self::RankMaxWeight`]; `rtol = 0` is exact).
+    pub fn rank_max_weight(rank: usize, rtol: f64) -> Result<Self, TruncationError> {
+        validate_max_weight_rtol(rtol)?;
+        Ok(Self::RankMaxWeight { rank, rtol })
+    }
+
     /// Discard values below `rtol` times the largest value.
     pub fn relative_inf_cutoff(rtol: f64) -> Result<Self, TruncationError> {
         validate_nonnegative_finite(
@@ -365,7 +427,14 @@ pub struct TruncationDecision {
 /// — then `O(G + k log G)` to merge `k` kept (`Rank`, `RankSmallest`) or
 /// discarded (`DiscardWeight`) candidates. The threshold policies
 /// (`Tolerance`, `ToleranceInf`, `ToleranceBelow`) are one norm and one pass,
-/// `O(K)`.
+/// `O(K)`. `RankMaxWeight` with bound `B` sorts the same keep orders, merges
+/// the values of each of the `D` distinct quantum dimensions in
+/// `O(K log K)`, then runs a DP over the dimensions whose layers hold at
+/// most `B + 1` states when every dimension is an integer (`O(B K)` time
+/// over all layers at worst), and `O(D log(W_max / W_min) / rtol)` states for
+/// `rtol > 0` (`W` the retained weights, their ratio at most `2^1076 B`);
+/// exact mode (`rtol = 0`) with non-integer dimensions can hold a number
+/// of states exponential in `D`.
 ///
 /// The decision does not depend on the order of `spectra`: it is taken in
 /// ascending `order_key(sector)` order and `kept` is reported in the
@@ -450,6 +519,16 @@ fn validate_nonnegative_finite(value: f64, message: &'static str) -> Result<(), 
     }
 }
 
+fn validate_max_weight_rtol(rtol: f64) -> Result<(), TruncationError> {
+    if (0.0..1.0).contains(&rtol) {
+        Ok(())
+    } else {
+        Err(TruncationError::InvalidPolicy {
+            message: "rank-max-weight tolerance must be in [0, 1)",
+        })
+    }
+}
+
 fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
     match truncation {
         // A `Space` profile carries only `usize` ranks and a rule identity;
@@ -489,6 +568,7 @@ fn validate_truncation(truncation: &Truncation) -> Result<(), TruncationError> {
                 "infinity-norm relative cutoff must be finite and non-negative",
             )
         }
+        Truncation::RankMaxWeight { rtol, .. } => validate_max_weight_rtol(*rtol),
         Truncation::DiscardWeight { rtol } => validate_nonnegative_finite(
             *rtol,
             "discard-weight tolerance must be finite and non-negative",
@@ -531,6 +611,7 @@ fn kept_masks(spectra: &[WeightedSpectrum<'_>], truncation: &Truncation) -> Vec<
         Truncation::Rank(rank) => rank_masks(spectra, *rank, KEEP),
         // The same walk in TensorKit's `rev = false` order.
         Truncation::RankSmallest(rank) => rank_masks(spectra, *rank, DISCARD),
+        Truncation::RankMaxWeight { rank, rtol } => max_weight_masks(spectra, *rank, *rtol),
         // MatrixAlgebraKit `findtruncated(::AbstractVector, ::TruncationByValue)`
         // is `findall(>=(atol) ∘ abs, d)`: a filter, whatever the order.
         Truncation::Tolerance { atol, rtol } => {
@@ -733,6 +814,521 @@ fn rank_masks(spectra: &[WeightedSpectrum<'_>], rank: usize, direction: bool) ->
         }
     }
     kept
+}
+
+/// [`Truncation::RankMaxWeight`]: per sector the prefix of its keep order
+/// (ties by position, as for `Rank`) whose length the exact multiple-choice
+/// knapsack picks; `B = rank`, `K` values, `G` sectors, `D` distinct
+/// quantum dimensions.
+///
+/// Each sector's cap is `min(n_c, ⌊B / d_c⌋)`, the most it could keep alone;
+/// when the caps fit together they are the answer (this covers "keep
+/// everything"). Otherwise [`max_weight_counts`] solves the knapsack.
+fn max_weight_masks(spectra: &[WeightedSpectrum<'_>], rank: usize, rtol: f64) -> Vec<Vec<bool>> {
+    let budget = rank as f64;
+    let orders = ordered_positions(spectra, KEEP);
+    let caps: Vec<usize> = spectra
+        .iter()
+        .map(|spectrum| fitting(spectrum.weight, spectrum.values.len(), 0.0, budget))
+        .collect();
+    let capped = spectra
+        .iter()
+        .zip(&caps)
+        .fold(0.0, |total, (spectrum, &cap)| {
+            total + spectrum.weight * cap as f64
+        });
+    let counts = if capped <= budget {
+        caps
+    } else {
+        max_weight_counts(spectra, &orders, &caps, budget, rtol)
+    };
+    spectra
+        .iter()
+        .zip(&orders)
+        .zip(counts)
+        .map(|((spectrum, order), count)| {
+            let mut mask = vec![false; spectrum.values.len()];
+            for &position in &order[..count] {
+                mask[position] = true;
+            }
+            mask
+        })
+        .collect()
+}
+
+/// The largest `k <= len` with `used + weight * k <= budget` as compared in
+/// `f64`, the same comparison every feasibility test here makes. The
+/// quotient only seeds the search; the two loops absorb its rounding.
+fn fitting(weight: f64, len: usize, used: f64, budget: f64) -> usize {
+    let fits = |count: usize| used + weight * count as f64 <= budget;
+    let mut count = len.min(((budget - used) / weight).max(0.0) as usize);
+    while count > 0 && !fits(count) {
+        count -= 1;
+    }
+    while count < len && fits(count + 1) {
+        count += 1;
+    }
+    count
+}
+
+/// The sectors sharing one quantum dimension `weight`. Every value of the
+/// group costs the same, so for a fixed number `k` of kept values the best
+/// choice is the first `k` of their merged keep order (value descending,
+/// then sector, then position): the group is one concave item list, and a
+/// tie inside it goes to the earlier sector exactly as in `Rank`.
+struct WeightGroup {
+    weight: f64,
+    /// The sector of each merged entry, cut at the group's cap.
+    members: Vec<usize>,
+    /// The squared (rescaled) value of each merged entry.
+    squares: Vec<f64>,
+    /// `gains[k] = weight * Σ_{i < k} squares[i]`, non-decreasing in `k`.
+    gains: Vec<f64>,
+}
+
+type MergedEntry = (f64, usize, usize);
+
+/// One frontier state after a group: `count` values taken from that group on
+/// top of state `parent` of the previous layer.
+#[derive(Clone, Copy)]
+struct ParetoState {
+    used: f64,
+    weight: f64,
+    parent: usize,
+    count: usize,
+}
+
+/// The fractional relaxation of the groups after a layer: their values as
+/// items `(square, weight)` taken by `square` descending, the last one in
+/// part. An upper bound on what those groups can add within a remaining
+/// budget, since each group's own gains take its items in that order.
+struct FractionalBound {
+    squares: Vec<f64>,
+    /// `used[i]`, `weight[i]`: the first `i` items' budget and weight.
+    used: Vec<f64>,
+    weight: Vec<f64>,
+}
+
+impl FractionalBound {
+    fn new<'a>(items: impl Iterator<Item = &'a (f64, f64, usize)>) -> Self {
+        let mut bound = Self {
+            squares: Vec::new(),
+            used: vec![0.0],
+            weight: vec![0.0],
+        };
+        for &(square, weight, _) in items {
+            bound.squares.push(square);
+            bound.used.push(bound.used[bound.used.len() - 1] + weight);
+            bound
+                .weight
+                .push(bound.weight[bound.weight.len() - 1] + weight * square);
+        }
+        bound
+    }
+
+    fn at(&self, room: f64) -> f64 {
+        let whole = self.used.partition_point(|&used| used <= room) - 1;
+        self.weight[whole]
+            + self
+                .squares
+                .get(whole)
+                .map_or(0.0, |&square| square * (room - self.used[whole]))
+    }
+}
+
+/// The knapsack over the `D` groups as a DP whose layer `j` is a frontier of
+/// `(used, weight)` states over the counts of groups `0..=j`, each extended
+/// by every count of the next group that its remaining budget affords. The
+/// last group needs no layer: its gains are non-decreasing, so each state
+/// takes the largest count that fits.
+///
+/// Dominance: a layer's candidates are swept once in `used` order and a
+/// candidate is dropped when the last state kept (no more budget, the most
+/// weight so far) retains at least `shrink` times its weight, `shrink =
+/// (1 - rtol)^(1 / (D - 1))`. With `rtol = 0` that is exact Pareto dominance,
+/// and at exactly equal weight the survivor must also have lexicographically
+/// larger counts in group order (groups ordered by their first sector that
+/// offers a value), so the optimum returned has the lexicographically
+/// largest counts among those of exactly equal computed weight.
+///
+/// A state is also dropped when even the fractional relaxation of the
+/// remaining groups cannot lift it to the greedy solution's weight (by
+/// density, skipping what does not fit), a feasible solution and so a lower
+/// bound on the optimum. That test carries a relative slack of
+/// `(K + 5) f64::EPSILON`, the rounding of a `K`-term sum, so rounding never
+/// drops a state that can reach the optimum or tie it.
+///
+/// Guarantee, `s_j` the optimum's state after group `j`: by induction some
+/// kept state `t_j` uses no more budget and retains at least `shrink^j`
+/// times `s_j`'s weight. Extending `t_j` by the optimum's next count is
+/// affordable, and adding the same non-negative gain keeps the ratio; one
+/// sweep drops it only for a kept state within another factor `shrink`. The
+/// last group then takes at least the optimum's count, so the result is at
+/// least `shrink^(D - 1) = 1 - rtol` times the optimum. If the bound pruning
+/// cuts that chain at some `t_j`, the greedy weight exceeds
+/// `shrink^j` times the optimum, and the greedy solution is returned whenever
+/// it beats the DP's. One sweep per layer, rather than dominance inside each
+/// merge, is what keeps the loss to one factor per layer.
+///
+/// Size: kept states are strictly increasing in `used` and in the sweep key,
+/// so for integer dimensions a layer holds at most `B + 1` states at every
+/// `rtol`. For `rtol > 0` each kept weight also exceeds the previous one
+/// divided by `shrink`, and at most one kept state (the first) has weight
+/// zero, so a layer holds at most `2 + ln(W_max / W_min) / ln(1 / shrink)`
+/// states, `W_min` the smallest positive and `W_max` the largest state
+/// weight: `O(D log(W_max / W_min) / rtol)`. On the rescaled spectrum
+/// `W_max < 4 B` and `W_min >= 2^-1074`, so the logarithm is at most
+/// `745 + ln(4 B)` whatever the spectrum. With `rtol = 0` and non-integer
+/// dimensions the bound is the number of distinct reachable budget sums,
+/// exponential in `D` for a flat spectrum.
+///
+/// Order of the sweep: with every dimension an integer, each candidate's
+/// `used` is an exact integer in `0..=B`, so the candidates are bucketed by
+/// it, keeping the best per bucket, and the buckets are swept in order;
+/// otherwise the `cap_j + 1` count-shifted copies of the frontier, each
+/// already sorted by `used`, are merged by a heap of one cursor per count.
+/// Both feed the sweep the same best candidate per `used` in the same
+/// order, so they decide identically; the bound test runs only on a
+/// candidate the sweep would keep, since it is monotone in weight at fixed
+/// `used`.
+///
+/// Complexity, `F` the largest layer and `N <= (cap_j + 1) F` a layer's
+/// candidates, `cap_j` the group's cap: `O(K log K)` to merge and sort the
+/// items; per layer `O(K)` for its bound plus `O(N + B)` time and `O(B)`
+/// working memory for integer dimensions (`O(B K)` time over all layers at
+/// worst, `F <= B + 1`), or `O(N log cap_j)` time and `O(F + cap_j)`
+/// working memory otherwise. The frontiers kept for reconstruction are
+/// `O(D F)`.
+fn max_weight_counts(
+    spectra: &[WeightedSpectrum<'_>],
+    orders: &[Vec<usize>],
+    caps: &[usize],
+    budget: f64,
+    rtol: f64,
+) -> Vec<usize> {
+    // Exact for every value that stays normal (see `power_of_two_floor`),
+    // and the largest scaled square is below 4, so no gain overflows.
+    let max = full_norm_inf(spectra);
+    let scale = if max == 0.0 {
+        1.0
+    } else {
+        power_of_two_floor(max)
+    };
+    // Per distinct dimension, its entries `(scaled value, sector, cursor)`.
+    let mut merged: Vec<(f64, Vec<MergedEntry>)> = Vec::new();
+    for (sector, spectrum) in spectra.iter().enumerate() {
+        if caps[sector] == 0 {
+            continue;
+        }
+        let entries = orders[sector][..caps[sector]]
+            .iter()
+            .enumerate()
+            .map(|(cursor, &position)| (spectrum.values[position] / scale, sector, cursor));
+        match merged
+            .iter_mut()
+            .find(|(weight, _)| *weight == spectrum.weight)
+        {
+            Some((_, group)) => group.extend(entries),
+            None => merged.push((spectrum.weight, entries.collect())),
+        }
+    }
+    let groups: Vec<WeightGroup> = merged
+        .into_iter()
+        .map(|(weight, mut entries)| {
+            entries.sort_by(|a, b| {
+                b.0.partial_cmp(&a.0)
+                    .unwrap_or(Ordering::Equal)
+                    .then(a.1.cmp(&b.1))
+                    .then(a.2.cmp(&b.2))
+            });
+            entries.truncate(fitting(weight, entries.len(), 0.0, budget));
+            let squares: Vec<f64> = entries.iter().map(|&(value, ..)| value * value).collect();
+            let mut sum = 0.0;
+            let gains = std::iter::once(0.0)
+                .chain(squares.iter().map(|&square| {
+                    sum += square;
+                    weight * sum
+                }))
+                .collect();
+            WeightGroup {
+                weight,
+                members: entries.iter().map(|&(_, sector, _)| sector).collect(),
+                squares,
+                gains,
+            }
+        })
+        .collect();
+    let mut counts = vec![0; spectra.len()];
+    let Some((last_group, layered)) = groups.split_last() else {
+        return counts;
+    };
+    let shrink = if layered.is_empty() {
+        1.0
+    } else {
+        (1.0 - rtol).powf((layered.len() as f64).recip())
+    };
+
+    let mut items: Vec<(f64, f64, usize)> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(index, group)| {
+            group
+                .squares
+                .iter()
+                .map(move |&square| (square, group.weight, index))
+        })
+        .collect();
+    items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+    let slack = 1.0 + (items.len() + 5) as f64 * f64::EPSILON;
+    // The greedy counts per group are prefixes (a skipped value's group
+    // never fits again: its later values cost the same), and their weight
+    // and budget are evaluated as the DP evaluates a state.
+    let mut greedy = vec![0_usize; groups.len()];
+    let mut room = budget;
+    for &(_, weight, group) in &items {
+        if weight <= room {
+            room -= weight;
+            greedy[group] += 1;
+        }
+    }
+    let (greedy_used, lower) = groups.iter().zip(&greedy).fold(
+        (0.0, 0.0),
+        |(used, weight): (f64, f64), (group, &count)| {
+            (
+                used + group.weight * count as f64,
+                weight + group.gains[count],
+            )
+        },
+    );
+    let lower = if greedy_used <= budget { lower } else { 0.0 };
+
+    let root = ParetoState {
+        used: 0.0,
+        weight: 0.0,
+        parent: 0,
+        count: 0,
+    };
+    let mut layers: Vec<Vec<ParetoState>> = Vec::with_capacity(layered.len());
+    let mut ranks = vec![0_usize];
+    // Every used budget of an integer-dimension DP is an exact integer in
+    // `0..=B`, so a layer's candidates can be bucketed by it instead of
+    // merged; both orders feed the same sweep the same best candidate per
+    // `used`, so the decision is identical.
+    let mut buckets: Vec<Option<ParetoState>> =
+        if !layered.is_empty() && groups.iter().all(|group| group.weight.fract() == 0.0) {
+            vec![None; budget as usize + 1]
+        } else {
+            Vec::new()
+        };
+    let mut pending = BinaryHeap::new();
+    for (index, group) in layered.iter().enumerate() {
+        let frontier = layers
+            .last()
+            .map_or(std::slice::from_ref(&root), Vec::as_slice);
+        let bound = FractionalBound::new(items.iter().filter(|item| item.2 > index));
+        // Weight first, then the lexicographic order of the counts: the
+        // parent's counts, then this group's.
+        let key = |state: &ParetoState| (state.weight, ranks[state.parent], state.count);
+        let mut next: Vec<ParetoState> = Vec::new();
+        // The sweep, fed in `used` order and the larger key first at equal
+        // `used`. Only the best candidate per `used` can be kept, and the
+        // bound test is monotone in weight at fixed `used`, so it runs only
+        // on a candidate the sweep would keep.
+        let mut sweep = |candidate: ParetoState| {
+            let viable = |candidate: &ParetoState| {
+                (candidate.weight + bound.at(budget - candidate.used)) * slack >= lower
+            };
+            // Within one count's list two states can round to the same
+            // `used` after the shift and arrive worse first. The better one
+            // then replaces its dominated twin: whatever the twin dominated,
+            // the replacement dominates too, so the frontier is the one the
+            // best-per-`used` bucket order produces.
+            if let Some(kept) = next.last_mut() {
+                if kept.used == candidate.used {
+                    if compare_key(&key(&candidate), &key(kept)) == Ordering::Greater
+                        && viable(&candidate)
+                    {
+                        *kept = candidate;
+                    }
+                    return;
+                }
+            }
+            let keep = next.last().is_none_or(|kept| {
+                if shrink == 1.0 {
+                    compare_key(&key(&candidate), &key(kept)) == Ordering::Greater
+                } else {
+                    candidate.weight * shrink > kept.weight
+                }
+            });
+            if keep && viable(&candidate) {
+                next.push(candidate);
+            }
+        };
+        let extend = |parent: usize, count: usize| {
+            let state = frontier[parent];
+            ParetoState {
+                used: state.used + group.weight * count as f64,
+                weight: state.weight + group.gains[count],
+                parent,
+                count,
+            }
+        };
+        if buckets.is_empty() {
+            // One sorted list per count (the frontier is sorted by `used`,
+            // so the states that afford `count` more values are a prefix of
+            // it), merged by a heap of one cursor each.
+            pending.clear();
+            for count in 0..group.gains.len() {
+                let cost = group.weight * count as f64;
+                let afford = frontier.partition_point(|state| state.used + cost <= budget);
+                if afford == 0 {
+                    break;
+                }
+                let state = extend(0, count);
+                pending.push(MergeCursor {
+                    rank: ranks[0],
+                    state,
+                    afford,
+                });
+            }
+            while let Some(MergeCursor { state, afford, .. }) = pending.pop() {
+                sweep(state);
+                if state.parent + 1 < afford {
+                    let state = extend(state.parent + 1, state.count);
+                    pending.push(MergeCursor {
+                        rank: ranks[state.parent],
+                        state,
+                        afford,
+                    });
+                }
+            }
+        } else {
+            for parent in 0..frontier.len() {
+                for count in 0..group.gains.len() {
+                    let candidate = extend(parent, count);
+                    if candidate.used > budget {
+                        break;
+                    }
+                    let slot = &mut buckets[candidate.used as usize];
+                    if slot.is_none_or(|best| {
+                        compare_key(&key(&candidate), &key(&best)) == Ordering::Greater
+                    }) {
+                        *slot = Some(candidate);
+                    }
+                }
+            }
+            for slot in &mut buckets {
+                if let Some(candidate) = slot.take() {
+                    sweep(candidate);
+                }
+            }
+        }
+        let mut order: Vec<usize> = (0..next.len()).collect();
+        order.sort_unstable_by_key(|&index| (ranks[next[index].parent], next[index].count));
+        ranks = vec![0; next.len()];
+        for (rank, &index) in order.iter().enumerate() {
+            ranks[index] = rank;
+        }
+        layers.push(next);
+    }
+
+    // The last group: the largest count that fits each state, then the most
+    // weight, at an exact tie the lexicographically largest counts.
+    let frontier = layers
+        .last()
+        .map_or(std::slice::from_ref(&root), Vec::as_slice);
+    let mut best: Option<(f64, usize, usize, usize)> = None;
+    for (parent, state) in frontier.iter().enumerate() {
+        let count = fitting(
+            last_group.weight,
+            last_group.gains.len() - 1,
+            state.used,
+            budget,
+        );
+        let candidate = (
+            state.weight + last_group.gains[count],
+            ranks[parent],
+            count,
+            parent,
+        );
+        let better = best.is_none_or(|(weight, rank, count, _)| {
+            candidate.0 > weight
+                || (candidate.0 == weight && (candidate.1, candidate.2) > (rank, count))
+        });
+        if better {
+            best = Some(candidate);
+        }
+    }
+    let chosen = best.filter(|&(weight, ..)| shrink == 1.0 || weight >= lower);
+    let Some((_, _, count, mut index)) = chosen else {
+        for (group, &count) in groups.iter().zip(&greedy) {
+            for &sector in &group.members[..count] {
+                counts[sector] += 1;
+            }
+        }
+        return counts;
+    };
+    for &sector in &last_group.members[..count] {
+        counts[sector] += 1;
+    }
+    for (group, layer) in layered.iter().zip(&layers).rev() {
+        let state = layer[index];
+        for &sector in &group.members[..state.count] {
+            counts[sector] += 1;
+        }
+        index = state.parent;
+    }
+    counts
+}
+
+/// A layer's candidate for the heap merge: `state` extends frontier state
+/// `state.parent` by `state.count`, whose list runs to `afford`. The heap
+/// pops the smallest `used` first and, at equal `used`, the larger
+/// `(weight, rank, count)`; `partial_cmp` keeps `-0.0 == 0.0`, and NaN
+/// never reaches here.
+struct MergeCursor {
+    rank: usize,
+    state: ParetoState,
+    afford: usize,
+}
+
+impl MergeCursor {
+    fn key(&self) -> (f64, usize, usize) {
+        (self.state.weight, self.rank, self.state.count)
+    }
+}
+
+impl PartialEq for MergeCursor {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for MergeCursor {}
+
+impl PartialOrd for MergeCursor {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for MergeCursor {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .state
+            .used
+            .partial_cmp(&self.state.used)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| compare_key(&self.key(), &other.key()))
+    }
+}
+
+/// `(weight, parent rank, count)` compared weight first, then
+/// lexicographically.
+fn compare_key(a: &(f64, usize, usize), b: &(f64, usize, usize)) -> Ordering {
+    a.0.partial_cmp(&b.0)
+        .unwrap_or(Ordering::Equal)
+        .then((a.1, a.2).cmp(&(b.1, b.2)))
 }
 
 fn uniform_masks(spectra: &[WeightedSpectrum<'_>], keep: bool) -> Vec<Vec<bool>> {

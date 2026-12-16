@@ -226,6 +226,9 @@ fn invalid_policy_returns_typed_error() {
         Truncation::relative_error(f64::NAN),
         Truncation::below(-1.0, 0.0),
         Truncation::below(0.0, f64::NAN),
+        Truncation::rank_max_weight(1, 1.0),
+        Truncation::rank_max_weight(1, -0.1),
+        Truncation::rank_max_weight(1, f64::NAN),
     ];
 
     for policy in policies {
@@ -1134,4 +1137,292 @@ fn power_of_two_rescaling_is_exact_across_the_whole_exponent_range() {
         3.0 * 2f64.powi(926)
     );
     assert!(scale_by_power_of_two(1.0, 2048).is_infinite());
+}
+
+/// The golden ratio, Fibonacci's `d_τ`.
+const PHI: f64 = std::f64::consts::GOLDEN_RATIO;
+
+/// Deterministic LCG for the seeded spectra below.
+fn lcg(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed;
+    move |bound| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) as usize) % bound
+    }
+}
+
+/// `Σ_c d_c Σ_{kept} σ²`.
+fn retained(spectra: &[WeightedSpectrum<'_>], kept: &[Vec<bool>]) -> f64 {
+    spectra
+        .iter()
+        .zip(kept)
+        .map(|(spectrum, mask)| {
+            spectrum.weight
+                * spectrum
+                    .values
+                    .iter()
+                    .zip(mask)
+                    .filter(|&(_, &keep)| keep)
+                    .map(|(&value, _)| value * value)
+                    .sum::<f64>()
+        })
+        .sum()
+}
+
+/// Brute force over every count vector: the optimal weight and, among the
+/// optima, the lexicographically largest counts per distinct dimension
+/// (dimensions ordered by their first non-empty sector), then per sector,
+/// with their masks (the `r_c` largest values, earlier position first at a
+/// tie).
+fn brute_force_max_weight(spectra: &[WeightedSpectrum<'_>], rank: usize) -> (f64, Vec<Vec<bool>>) {
+    let sorted: Vec<Vec<usize>> = spectra
+        .iter()
+        .map(|spectrum| {
+            let mut order: Vec<usize> = (0..spectrum.values.len()).collect();
+            order.sort_by(|&a, &b| {
+                spectrum.values[b]
+                    .partial_cmp(&spectrum.values[a])
+                    .unwrap()
+                    .then(a.cmp(&b))
+            });
+            order
+        })
+        .collect();
+    let mut dims: Vec<f64> = Vec::new();
+    for spectrum in spectra.iter().filter(|s| !s.values.is_empty()) {
+        if !dims.contains(&spectrum.weight) {
+            dims.push(spectrum.weight);
+        }
+    }
+    let mut counts = vec![0usize; spectra.len()];
+    let mut best: Option<(f64, Vec<usize>, Vec<usize>)> = None;
+    loop {
+        let dimension: f64 = spectra
+            .iter()
+            .zip(&counts)
+            .map(|(spectrum, &count)| spectrum.weight * count as f64)
+            .sum();
+        if dimension <= rank as f64 {
+            let weight: f64 = spectra
+                .iter()
+                .zip(&sorted)
+                .zip(&counts)
+                .map(|((spectrum, order), &count)| {
+                    spectrum.weight
+                        * order[..count]
+                            .iter()
+                            .map(|&p| spectrum.values[p] * spectrum.values[p])
+                            .sum::<f64>()
+                })
+                .sum();
+            let per_dim: Vec<usize> = dims
+                .iter()
+                .map(|&d| {
+                    spectra
+                        .iter()
+                        .zip(&counts)
+                        .filter(|(s, _)| s.weight == d)
+                        .map(|(_, &c)| c)
+                        .sum()
+                })
+                .collect();
+            let better = match &best {
+                None => true,
+                Some((top, top_dims, top_counts)) => {
+                    weight > *top
+                        || (weight == *top && (&per_dim, &counts) > (top_dims, top_counts))
+                }
+            };
+            if better {
+                best = Some((weight, per_dim, counts.clone()));
+            }
+        }
+        let Some(sector) = (0..spectra.len()).find(|&s| counts[s] < spectra[s].values.len()) else {
+            break;
+        };
+        counts[sector] += 1;
+        counts[..sector].iter_mut().for_each(|count| *count = 0);
+    }
+    let (weight, _, counts) = best.unwrap();
+    let masks = spectra
+        .iter()
+        .zip(&sorted)
+        .zip(&counts)
+        .map(|((spectrum, order), &count)| {
+            let mut mask = vec![false; spectrum.values.len()];
+            order[..count].iter().for_each(|&p| mask[p] = true);
+            mask
+        })
+        .collect();
+    (weight, masks)
+}
+
+/// `Σ_c d_c r_c` of a decision.
+fn kept_dimension(spectra: &[WeightedSpectrum<'_>], kept: &[Vec<bool>]) -> f64 {
+    spectra
+        .iter()
+        .zip(kept)
+        .map(|(s, m)| s.weight * m.iter().filter(|&&k| k).count() as f64)
+        .sum()
+}
+
+#[test]
+fn rank_max_weight_matches_brute_force() {
+    // What: against the brute-force knapsack optimum, for integer (SU(2)),
+    // irrational (Fibonacci) and Fibonacci ⊠ SU(2) (1, φ, 2, 2φ) quantum
+    // dimensions over spectra in arbitrary stored order, random, flat and
+    // near-flat (the subset-sum regime): with `rtol = 0` the retained weight
+    // is the optimum, and with `rtol > 0` it is at least `1 - rtol` of it,
+    // within the budget. Integer dimensions with dyadic or flat values make
+    // every sum exact, so exact ties are frequent there and the exact kept
+    // set must follow the tie rule exactly: lexicographically largest counts
+    // per dimension, then per sector.
+    const DYADIC: [f64; 6] = [1.0, 0.75, 0.5, 0.5, 0.25, 0.0];
+    let mut next = lcg(0x9E37_79B9_7F4A_7C15);
+    for (dims, integer) in [
+        (&[1.0, 2.0, 3.0, 5.0][..], true),
+        (&[1.0, PHI][..], false),
+        (&[1.0, PHI, 2.0, 2.0 * PHI][..], false),
+    ] {
+        for flatness in 0..3 {
+            for _ in 0..200 {
+                let mut index = 0.0;
+                let entries: Vec<(f64, Vec<f64>)> = (0..1 + next(4))
+                    .map(|_| {
+                        let values = (0..next(5))
+                            .map(|_| match flatness {
+                                0 if integer => DYADIC[next(DYADIC.len())],
+                                0 => next(1000) as f64 / 1000.0,
+                                1 => 1.0,
+                                _ => {
+                                    index += 1.0;
+                                    1.0 - 1e-6 * index
+                                }
+                            })
+                            .collect();
+                        (dims[next(dims.len())], values)
+                    })
+                    .collect();
+                let weighted = spectra(&entries);
+                for rank in 0..=14 {
+                    let (optimum, masks) = brute_force_max_weight(&weighted, rank);
+                    for rtol in [0.0, 1e-3, 1e-1] {
+                        let policy = Truncation::rank_max_weight(rank, rtol).unwrap();
+                        let decision = select(&weighted, &policy).unwrap();
+                        if rtol == 0.0 && integer && flatness < 2 {
+                            assert_eq!(decision.kept, masks, "{entries:?} rank {rank}");
+                            continue;
+                        }
+                        assert!(kept_dimension(&weighted, &decision.kept) <= rank as f64);
+                        let weight = retained(&weighted, &decision.kept);
+                        let rounding = 1e-12 * optimum.max(1.0);
+                        assert!(
+                            weight >= (1.0 - rtol) * optimum - rounding
+                                && weight <= optimum + rounding,
+                            "{entries:?} rank {rank} rtol {rtol}: {weight} vs {optimum}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // A spectrum where the bound pruning cuts the approximation's chain,
+    // so only the greedy fallback keeps the guarantee.
+    let entries = [
+        (1.0, vec![0.5]),
+        (PHI, vec![0.7, 0.5, 0.3, 0.3]),
+        (PHI, vec![0.5, 0.7]),
+        (PHI, vec![]),
+        (1.0, vec![1.0, 1.0, 0.1]),
+        (3.0 * PHI, vec![0.9, 0.5, 0.1]),
+    ];
+    let weighted = spectra(&entries);
+    let (optimum, _) = brute_force_max_weight(&weighted, 8);
+    let policy = Truncation::rank_max_weight(8, 0.3).unwrap();
+    let decision = select(&weighted, &policy).unwrap();
+    assert!(retained(&weighted, &decision.kept) >= 0.7 * optimum);
+    // An exact tie between two irrational-dimension sectors keeps the
+    // earlier sector.
+    let entries = [(PHI, vec![1.0]), (PHI, vec![1.0])];
+    let policy = Truncation::rank_max_weight(2, 0.0).unwrap();
+    let decision = select(&spectra(&entries), &policy).unwrap();
+    assert_eq!(counts(&decision.kept), vec![1, 0]);
+}
+
+#[test]
+fn rank_max_weight_with_one_dim_is_rank() {
+    // What: when every sector has the same quantum dimension the knapsack
+    // is "keep the largest that fit", so the kept set is `Rank`'s, exact
+    // ties across sectors and zeros included, at every `rtol` (one
+    // dimension needs no approximation). Non-dyadic values make the tied
+    // sums round, so rounding must not decide the tie.
+    const VALUES: [f64; 7] = [0.9, 0.7, 0.3, 1.0, 0.5, 0.1, 0.0];
+    let entries = [
+        (1.0, vec![0.1, 0.9, 0.7]),
+        (1.0, vec![0.3, 0.3, 0.9]),
+        (1.0, vec![]),
+        (1.0, vec![0.7, 0.9, 0.7, 0.3]),
+    ];
+    let weighted = spectra(&entries);
+    assert_eq!(
+        select(&weighted, &Truncation::rank_max_weight(4, 0.0).unwrap())
+            .unwrap()
+            .kept,
+        select(&weighted, &Truncation::rank(4)).unwrap().kept
+    );
+    let mut next = lcg(0xD1B5_4A32_D192_ED03);
+    for d in [1.0, 3.0, PHI] {
+        for _ in 0..300 {
+            let entries: Vec<(f64, Vec<f64>)> = (0..1 + next(5))
+                .map(|_| {
+                    let len = next(6);
+                    (d, (0..len).map(|_| VALUES[next(VALUES.len())]).collect())
+                })
+                .collect();
+            let weighted = spectra(&entries);
+            for rank in 0..=25 {
+                for rtol in [0.0, 1e-3, 0.5] {
+                    let policy = Truncation::rank_max_weight(rank, rtol).unwrap();
+                    assert_eq!(
+                        select(&weighted, &policy).unwrap().kept,
+                        select(&weighted, &Truncation::rank(rank)).unwrap().kept,
+                        "{entries:?} rank {rank} rtol {rtol}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn rank_max_weight_keeps_the_heavy_multiplet() {
+    // What: budget 5 over spin 0 (σ = 1.0), spin 2 (σ = 0.9) and spin 1/2
+    // (σ = 0.5): the optimum is the spin-2 value alone (4.05), where `Rank`
+    // keeps 1.0 and stops (1.0).
+    let entries = [(1.0, vec![1.0]), (5.0, vec![0.9]), (2.0, vec![0.5])];
+    let decision = select(
+        &spectra(&entries),
+        &Truncation::rank_max_weight(5, 0.0).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(counts(&decision.kept), vec![0, 1, 0]);
+}
+
+#[test]
+fn rank_max_weight_edges() {
+    // What: a zero budget keeps nothing, an empty spectrum is a valid empty
+    // decision, and a budget at least the full dimension keeps everything.
+    for d in [3.0, PHI] {
+        let entries = [(1.0, vec![2.0, 1.0]), (d, vec![]), (d, vec![1.5, 0.5])];
+        let weighted = spectra(&entries);
+        let none = select(&weighted, &Truncation::rank_max_weight(0, 0.0).unwrap()).unwrap();
+        assert_eq!(counts(&none.kept), vec![0, 0, 0]);
+        let full = (2.0 + 2.0 * d).ceil() as usize;
+        let all = select(&weighted, &Truncation::rank_max_weight(full, 0.0).unwrap()).unwrap();
+        assert_eq!(counts(&all.kept), vec![2, 0, 2]);
+    }
+    let empty = select(&[], &Truncation::rank_max_weight(3, 0.0).unwrap()).unwrap();
+    assert!(empty.kept.is_empty());
 }

@@ -299,6 +299,9 @@ pub symtn_matrixalgebra::truncation::Truncation::All(alloc::vec::Vec<symtn_matri
 pub symtn_matrixalgebra::truncation::Truncation::DiscardWeight::rtol: f64
 pub symtn_matrixalgebra::truncation::Truncation::Full
 pub symtn_matrixalgebra::truncation::Truncation::Rank(usize)
+#[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight
+pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight::rank: usize
+pub symtn_matrixalgebra::truncation::Truncation::RankMaxWeight::rtol: f64
 pub symtn_matrixalgebra::truncation::Truncation::RankSmallest(usize)
 pub symtn_matrixalgebra::truncation::Truncation::Space(symtn_matrixalgebra::truncation::TruncationSpace)
 #[non_exhaustive] pub symtn_matrixalgebra::truncation::Truncation::Tolerance
@@ -315,6 +318,7 @@ pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> core
 pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
 pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
 pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
@@ -387,6 +391,9 @@ pub symtn_matrixalgebra::Truncation::All(alloc::vec::Vec<symtn_matrixalgebra::tr
 pub symtn_matrixalgebra::Truncation::DiscardWeight::rtol: f64
 pub symtn_matrixalgebra::Truncation::Full
 pub symtn_matrixalgebra::Truncation::Rank(usize)
+#[non_exhaustive] pub symtn_matrixalgebra::Truncation::RankMaxWeight
+pub symtn_matrixalgebra::Truncation::RankMaxWeight::rank: usize
+pub symtn_matrixalgebra::Truncation::RankMaxWeight::rtol: f64
 pub symtn_matrixalgebra::Truncation::RankSmallest(usize)
 pub symtn_matrixalgebra::Truncation::Space(symtn_matrixalgebra::truncation::TruncationSpace)
 #[non_exhaustive] pub symtn_matrixalgebra::Truncation::Tolerance
@@ -403,6 +410,7 @@ pub fn symtn_matrixalgebra::truncation::Truncation::absolute_cutoff(f64) -> core
 pub fn symtn_matrixalgebra::truncation::Truncation::and(self, symtn_matrixalgebra::truncation::Truncation) -> Self
 pub fn symtn_matrixalgebra::truncation::Truncation::below(f64, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::rank(usize) -> Self
+pub fn symtn_matrixalgebra::truncation::Truncation::rank_max_weight(usize, f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::rank_smallest(usize) -> Self
 pub fn symtn_matrixalgebra::truncation::Truncation::relative_cutoff(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
 pub fn symtn_matrixalgebra::truncation::Truncation::relative_error(f64) -> core::result::Result<Self, symtn_matrixalgebra::truncation::TruncationError>
