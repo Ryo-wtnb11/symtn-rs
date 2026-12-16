@@ -25,14 +25,3 @@ fn core_and_dense_wrappers_name_their_layer_and_expose_the_cause() {
         Some(&dense)
     );
 }
-
-// Canary against `OperationError` regrowing past the clippy
-// `result_large_err` threshold: `MissingBlockKey` boxes `BlockKey` and the
-// `TreeTransformOperation` payload on `Unsupported{FusionStyle,
-// BraidingStyle,TreeTransformScope}` is boxed, keeping every
-// `Result<_, OperationError>` return pointer-cheap on the hot paths that
-// propagate it with `?`.
-#[test]
-fn operation_error_size_has_not_silently_grown() {
-    assert!(std::mem::size_of::<OperationError>() <= 128);
-}

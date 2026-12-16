@@ -6,6 +6,9 @@ pub(super) use smallvec::smallvec;
 mod sector_ids;
 pub(super) use sector_ids::{excluded_u1_id, su2, u1, z2_even, z2_odd};
 
+mod transpose_oracle;
+use transpose_oracle::multiplicity_free_transpose_tree_pair_block_full_key_oracle;
+
 pub(super) use std::hash::{Hash, Hasher};
 
 /// Fixture layout: subblocks packed contiguously in key order. Not a product
