@@ -1,15 +1,13 @@
-//! A warm non-Unique trace compile replays its groups' lowered terms from the
-//! process-global caches: it misses no structure cache, and its allocations
-//! do not depend on the degeneracies (the per-row split it replaces would
-//! scale with neither but cost a cache miss per group).
+//! A warm non-Unique staged trace compile replays its groups' lowered terms
+//! from the process-global caches: it misses no structure cache, and its
+//! allocations do not depend on the degeneracies (the per-row split it
+//! replaces would scale with neither but cost a cache miss per group).
 
 use crate::su2::su2_rule;
 use std::sync::Arc;
 
-use symtn_core::{
-    FusionProductSpace, FusionTreeHomSpace, MultiplicityFreeAdmissionMode, SectorId, SectorLeg,
-};
-use symtn_tensors::{BoundDynamicFusionMapSpace, PivotalCoefficientAlgebra, TensorTraceAxisSpec};
+use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorId, SectorLeg};
+use symtn_tensors::{BoundDynamicFusionMapSpace, TensorTraceAxisSpec};
 
 use crate::counting_alloc;
 
@@ -46,24 +44,19 @@ fn compiled_trace_hits() -> u64 {
 }
 
 /// Allocation calls, structure-cache misses and compiled-trace hits of one
-/// warm compile, after two warm-ups.
-fn warm_compile<M, R>(
-    dst: &BoundDynamicFusionMapSpace<R>,
-    src: &BoundDynamicFusionMapSpace<R>,
-) -> (u64, u64, u64)
-where
-    M: PivotalCoefficientAlgebra<R>,
-    M::Error: std::fmt::Debug,
-{
+/// warm `compile` of a fresh `stage`, after two warm-ups; the staging runs
+/// outside the counted window.
+fn warm_compile<S, T>(stage: impl Fn() -> S, compile: impl Fn(S) -> T) -> (u64, u64, u64) {
     for _ in 0..2 {
-        drop(M::trace_terms(dst, src, axes()).unwrap());
+        drop(compile(stage()));
     }
+    let stage = stage();
     let (misses, hits) = (structure_misses(), compiled_trace_hits());
     counting_alloc::start();
-    let structure = M::trace_terms(dst, src, axes()).unwrap();
+    let compiled = compile(stage);
     let calls = counting_alloc::stop().calls;
     let (misses, hits) = (structure_misses() - misses, compiled_trace_hits() - hits);
-    drop(structure);
+    drop(compiled);
     (calls, misses, hits)
 }
 
@@ -95,15 +88,17 @@ fn warm_multiplicity_free_trace_compile_replays_from_cache() {
             hom(&sectors, degeneracy),
         )
         .unwrap();
-        let dst_hom = symtn_tensors::tensortrace_fusion_dyn_preflight_checked(&src, axes(), 2)
-            .unwrap()
-            .into_selected_homspace();
-        let dst = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
-            Arc::new(su2_rule()),
-            dst_hom,
+        warm_compile(
+            || symtn_tensors::tensortrace_stage_multiplicity_free(&src, axes(), 2).unwrap(),
+            |stage| {
+                symtn_tensors::tensortrace_multiplicity_free_with(
+                    stage,
+                    |_| None::<f64>,
+                    |_, _, _| Ok::<_, symtn_tensors::OperationError>(()),
+                )
+                .unwrap()
+            },
         )
-        .unwrap();
-        warm_compile::<MultiplicityFreeAdmissionMode, _>(&dst, &src)
     });
     assert_warm_replay("MF SU(2)", sizes);
 }
@@ -128,16 +123,17 @@ fn warm_checked_generic_trace_compile_replays_from_cache() {
             hom(&sectors, degeneracy),
         )
         .unwrap();
-        let dst_hom =
-            symtn_tensors::tensortrace_fusion_dyn_preflight_generic_checked(&src, axes(), 2)
+        warm_compile(
+            || symtn_tensors::tensortrace_stage_checked_generic(&src, axes(), 2).unwrap(),
+            |stage| {
+                symtn_tensors::tensortrace_checked_generic_with(
+                    stage,
+                    |_| None::<f64>,
+                    |_, _, _| Ok::<_, symtn_tensors::CheckedGenericPlanError<_>>(()),
+                )
                 .unwrap()
-                .into_selected_homspace();
-        let dst = BoundDynamicFusionMapSpace::from_final_homspace_generic_checked(
-            Arc::clone(&rule),
-            dst_hom,
+            },
         )
-        .unwrap();
-        warm_compile::<CheckedGenericAdmissionMode, _>(&dst, &src)
     });
     assert_warm_replay("checked SU(3)", sizes);
 }

@@ -38,13 +38,14 @@ mod restrict;
 #[cfg(feature = "cuda")]
 #[doc(hidden)]
 pub use cuda::tensortrace_fusion_structure_into_on_cuda;
-use pipeline::{build_trace_terms, trace_geometry, trace_preflight};
+#[cfg(test)]
+use pipeline::trace_geometry;
+use pipeline::{build_trace_terms, trace_preflight};
 pub use restrict::TraceSubset;
 use symtn_core::{CheckedGenericAdmissionMode, MultiplicityFreeAdmissionMode};
 
 #[derive(Clone, Copy)]
 struct OrientedTraceSource<'a> {
-    homspace: OrientedFusionTreeHomSpace<'a>,
     structure: &'a Arc<BlockStructure>,
     orientation: FusionTreePairOrientation,
     storage_nout: usize,
@@ -53,14 +54,12 @@ struct OrientedTraceSource<'a> {
 
 impl<'a> OrientedTraceSource<'a> {
     fn new(
-        homspace: &'a FusionTreeHomSpace,
         structure: &'a Arc<BlockStructure>,
         storage_nout: usize,
         storage_nin: usize,
         orientation: FusionTreePairOrientation,
     ) -> Self {
         Self {
-            homspace: OrientedFusionTreeHomSpace::new(homspace, orientation),
             structure,
             orientation,
             storage_nout,
@@ -225,9 +224,10 @@ impl<C> TensorTraceFusionStructure<C> {
         })
     }
 
-    /// The checked multiplicity-free trace compile, returned instead of
-    /// executed, so a device executor replays exactly the Host's terms,
-    /// coefficients and strides.
+    /// The checked multiplicity-free trace compile against a committed
+    /// destination (test entry): this compile runs its own preflight and
+    /// compares the destination it selects.
+    #[cfg(test)]
     pub(crate) fn compile_fusion_dyn_checked<R>(
         dst: &BoundDynamicFusionMapSpace<R>,
         src: &BoundDynamicFusionMapSpace<R>,
@@ -247,6 +247,7 @@ impl<C> TensorTraceFusionStructure<C> {
         Self::compile_fusion_dyn_checked_raw(src.provider(), dst.space(), src.space(), axes)
     }
 
+    #[cfg(test)]
     fn compile_fusion_dyn_checked_raw<R>(
         rule: &R,
         dst: &DynamicFusionMapSpace,
@@ -273,7 +274,7 @@ impl<C> TensorTraceFusionStructure<C> {
                 trace_geometry::<MultiplicityFreeAdmissionMode, R>(
                     rule,
                     logical_src,
-                    axis_plan,
+                    axis_plan.clone(),
                     dst.nout(),
                 )
                 .map(TraceAdmission::Checked)
@@ -281,6 +282,9 @@ impl<C> TensorTraceFusionStructure<C> {
         )
     }
 
+    /// A compile against a committed destination (test entries): the
+    /// admission a staged trace settles in its stage, run here.
+    #[cfg(test)]
     fn compile_fusion_dyn_raw_with_preflight<R, F>(
         rule: &R,
         dst: &DynamicFusionMapSpace,
@@ -311,33 +315,42 @@ impl<C> TensorTraceFusionStructure<C> {
             FusionTreePairOrientation::Direct
         };
         let lowered_axes = lower_tensortrace_source_adjoint_axes_dyn(src.nout(), src.nin(), axes)?;
-        let source = OrientedTraceSource::new(
-            src.homspace(),
-            src.structure(),
-            src.nout(),
-            src.nin(),
-            orientation,
-        );
-        Self::compile_fusion_parts_with_preflight(
+        let source = OrientedTraceSource::new(src.structure(), src.nout(), src.nin(), orientation);
+        crate::admission::admit_braiding(crate::BraidingOp::Trace, rule.braiding_style())?;
+        let axis_plan = TensorTraceAxisPlan::compile(
+            source.structure.rank(),
+            dst.structure().rank(),
+            lowered_axes.as_spec(),
+        )?;
+        let src_homspace = OrientedFusionTreeHomSpace::new(src.homspace(), orientation);
+        let admission = preflight(src_homspace, &axis_plan)?;
+        validate_fusion_trace_homspace(
             rule,
             dst.homspace(),
+            src_homspace,
+            &axis_plan,
+            dst.nout(),
+            admission,
+        )?;
+        Self::compile_planned(
+            rule,
             Arc::clone(dst.structure()),
             source,
             dst.nout(),
-            lowered_axes.as_spec(),
-            preflight,
+            &axis_plan,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn compile_fusion_parts_with_preflight<R, F>(
+    /// The one multiplicity-free trace compile, over a destination selected
+    /// from `src` by the preflight that derived `axis_plan`: braiding, axes,
+    /// selection and pair duality are settled there, so this is the cache
+    /// lookup, else the term build.
+    fn compile_planned<R>(
         rule: &R,
-        dst_homspace: &FusionTreeHomSpace,
         dst_structure: Arc<BlockStructure>,
         src: OrientedTraceSource<'_>,
         dst_codomain_rank: usize,
-        axes: TensorTraceAxisSpec<'_>,
-        preflight: F,
+        axis_plan: &TensorTraceAxisPlan,
     ) -> Result<Self, OperationError>
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C>,
@@ -349,32 +362,12 @@ impl<C> TensorTraceFusionStructure<C> {
             + Send
             + Sync
             + 'static,
-        F: FnOnce(
-            OrientedFusionTreeHomSpace<'_>,
-            &TensorTraceAxisPlan,
-        ) -> Result<TraceAdmission, OperationError>,
     {
         // Captured before any composed-coefficient cache lookup: a reset
         // during the compile leaves its built groups unpublished.
         let epoch = symtn_core::core_reset_epoch();
-        crate::admission::admit_braiding(crate::BraidingOp::Trace, rule.braiding_style())?;
-        let axis_plan =
-            TensorTraceAxisPlan::compile(src.structure.rank(), dst_structure.rank(), axes)?;
-        let admission = preflight(src.homspace, &axis_plan)?;
-        // Why not cache this per-call result: eager compilation only needs to
-        // pass the checked selection forward instead of deriving it again.
-        validate_fusion_trace_homspace(
-            rule,
-            dst_homspace,
-            src.homspace,
-            &axis_plan,
-            dst_codomain_rank,
-            admission,
-        )?;
-        // After every admission check: a hit skips only the lowering, so
-        // errors keep their order and checked admission still runs.
         let identity = rule.rule_identity();
-        let completed = CompletedTrace::new(&axis_plan, src, dst_codomain_rank);
+        let completed = CompletedTrace::new(axis_plan, src, dst_codomain_rank);
         let key = completed.key::<C>(
             &identity,
             TransformerMode::MultiplicityFree,
@@ -388,7 +381,7 @@ impl<C> TensorTraceFusionStructure<C> {
             rule,
             &dst_structure,
             src,
-            &axis_plan,
+            axis_plan,
             dst_codomain_rank,
         )?;
         let mut structure = Self::assemble(axis_plan, terms, dst_structure, src)?;
@@ -425,13 +418,13 @@ impl<C> TensorTraceFusionStructure<C> {
     /// so `descriptor.terms()[i]` addresses `terms[i]`'s block pair for every
     /// `i`; the fields are private, so replay can pair them without checking.
     fn assemble(
-        axis_plan: TensorTraceAxisPlan,
+        axis_plan: &TensorTraceAxisPlan,
         terms: Vec<TensorTraceFusionStructureTerm<C>>,
         dst_structure: Arc<BlockStructure>,
         src: OrientedTraceSource<'_>,
     ) -> Result<Self, OperationError> {
         let descriptor = TensorTraceDescriptor::compile_oriented(
-            &axis_plan,
+            axis_plan,
             terms.iter().map(|term| (term.dst_block, term.src_block)),
             &dst_structure,
             src,
@@ -446,9 +439,9 @@ impl<C> TensorTraceFusionStructure<C> {
                 identity: Arc::new(()),
                 dst_rank: dst_structure.rank(),
                 src_rank: src.structure.rank(),
-                output_axes: axis_plan.output_axes,
-                trace_lhs_axes: axis_plan.trace_lhs_axes,
-                trace_rhs_axes: axis_plan.trace_rhs_axes,
+                output_axes: axis_plan.output_axes.clone(),
+                trace_lhs_axes: axis_plan.trace_lhs_axes.clone(),
+                trace_rhs_axes: axis_plan.trace_rhs_axes.clone(),
                 terms,
                 descriptor,
             }),
@@ -988,7 +981,7 @@ impl CompletedTrace {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct TensorTraceAxisPlan {
+pub(crate) struct TensorTraceAxisPlan {
     output_axes: Vec<usize>,
     trace_lhs_axes: Vec<usize>,
     trace_rhs_axes: Vec<usize>,
@@ -1045,18 +1038,19 @@ impl TensorTraceAxisPlan {
     }
 }
 
-/// What the trace preflight decided: the selected output HomSpace, and
-/// whether every traced pair joins mutually dual legs.
+/// What the trace preflight decided: the selected output HomSpace, whether
+/// every traced pair joins mutually dual legs, and the axis plan it derived,
+/// which the compile of a staged trace reuses.
 ///
 /// Why the duality is a check and not the preflight's own error: TensorKit
 /// `trace_permute!` compares `space(tdst)` before the pair duality, so a
 /// trace into a destination raises the destination's space error first; an
 /// eager trace has no destination and raises it right away.
-#[doc(hidden)]
 #[derive(Debug)]
-pub struct TracePreflight {
+pub(crate) struct TracePreflight {
     selected_homspace: FusionTreeHomSpace,
     trace_pairs_match: bool,
+    axis_plan: TensorTraceAxisPlan,
 }
 
 /// A traced pair whose legs are not mutually dual.
@@ -1068,8 +1062,9 @@ impl TracePreflight {
         &self.selected_homspace
     }
 
+    #[cfg(test)]
     #[inline]
-    pub fn into_selected_homspace(self) -> FusionTreeHomSpace {
+    pub(crate) fn into_selected_homspace(self) -> FusionTreeHomSpace {
         self.selected_homspace
     }
 
@@ -1091,8 +1086,7 @@ impl TracePreflight {
 /// The checked Generic trace preflight (see
 /// [`tensortrace_fusion_dyn_preflight_checked`]). No payload or destination
 /// layout is allocated here.
-#[doc(hidden)]
-pub fn tensortrace_fusion_dyn_preflight_generic_checked<R>(
+pub(crate) fn tensortrace_fusion_dyn_preflight_generic_checked<R>(
     src: &BoundDynamicFusionMapSpace<R>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
@@ -1103,12 +1097,14 @@ where
     trace_preflight::<CheckedGenericAdmissionMode, R>(src, axes, dst_nout)
 }
 
-/// The checked Generic trace terms and descriptor: the structural half of a
-/// checked Generic trace, before any payload is read.
+/// The checked Generic trace terms and descriptor against a committed
+/// destination (test entry): this compile runs its own preflight and
+/// compares the destination it selects.
 ///
 /// Its permutation groups built on a composed-coefficient cache miss are
 /// staged into `pending`; the caller flushes them once its whole call
 /// succeeded.
+#[cfg(test)]
 pub(crate) fn compile_fusion_dyn_generic_checked<R>(
     dst_space: &BoundDynamicFusionMapSpace<R>,
     src_space: &BoundDynamicFusionMapSpace<R>,
@@ -1119,72 +1115,57 @@ where
     R: CheckedGenericPivotal,
     R::Scalar: Copy + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
-    compile_fusion_generic_checked_parts(
-        dst_space.space().homspace(),
+    let dst_homspace = dst_space.space().homspace();
+    let preflight = tensortrace_fusion_dyn_preflight_generic_checked(
+        src_space,
+        axes,
+        dst_space.space().nout(),
+    )?;
+    // TensorKit's order: the destination space, then the pair duality.
+    if preflight.selected_homspace() != dst_homspace {
+        return Err(CheckedGenericPlanError::Operation(
+            OperationError::StructureMismatch { tensor: "dst" },
+        ));
+    }
+    preflight
+        .require_dual_pairs()
+        .map_err(CheckedGenericPlanError::Operation)?;
+    compile_fusion_generic_checked_planned(
         Arc::clone(dst_space.space().structure()),
         dst_space.space().nout(),
         src_space,
-        axes,
-        false,
+        &preflight.axis_plan,
         pending,
     )
 }
 
-fn compile_fusion_generic_checked_parts<R>(
-    dst_homspace: &FusionTreeHomSpace,
+/// The one checked Generic trace compile, over a destination selected from
+/// `src_space` by the preflight that derived `axis_plan` (see
+/// [`TensorTraceFusionStructure::compile_planned`]).
+fn compile_fusion_generic_checked_planned<R>(
     dst_structure: Arc<BlockStructure>,
     dst_nout: usize,
     src_space: &BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'_>,
-    admitted: bool,
+    axis_plan: &TensorTraceAxisPlan,
     pending: &mut CheckedPendingCoefficients,
 ) -> Result<TensorTraceFusionStructure<R::Scalar>, CheckedGenericPlanError<R::Error>>
 where
     R: CheckedGenericPivotal,
     R::Scalar: Copy + Add<Output = R::Scalar> + Mul<Output = R::Scalar> + Zero + 'static,
 {
-    let orientation = if axes.source_conjugate() {
+    let orientation = if axis_plan.source_conjugate {
         FusionTreePairOrientation::Adjoint
     } else {
         FusionTreePairOrientation::Direct
     };
-    // `admitted`: the destination was selected from this source and these
-    // axes by a preflight that also proved the pair duality.
-    if !admitted {
-        let preflight =
-            tensortrace_fusion_dyn_preflight_generic_checked(src_space, axes, dst_nout)?;
-        // TensorKit's order: the destination space, then the pair duality.
-        if preflight.selected_homspace() != dst_homspace {
-            return Err(CheckedGenericPlanError::Operation(
-                OperationError::StructureMismatch { tensor: "dst" },
-            ));
-        }
-        preflight
-            .require_dual_pairs()
-            .map_err(CheckedGenericPlanError::Operation)?;
-    }
-    let lowered_axes = lower_tensortrace_source_adjoint_axes_dyn(
-        src_space.space().nout(),
-        src_space.space().nin(),
-        axes,
-    )
-    .map_err(CheckedGenericPlanError::Operation)?;
-    let axis_plan = TensorTraceAxisPlan::compile(
-        src_space.space().structure().rank(),
-        dst_structure.rank(),
-        lowered_axes.as_spec(),
-    )
-    .map_err(CheckedGenericPlanError::Operation)?;
     let source = OrientedTraceSource::new(
-        src_space.space().homspace(),
         src_space.space().structure(),
         src_space.space().nout(),
         src_space.space().nin(),
         orientation,
     );
-    // After every admission check, as the multiplicity-free compile.
     let identity = src_space.provider().rule_identity();
-    let completed = CompletedTrace::new(&axis_plan, source, dst_nout);
+    let completed = CompletedTrace::new(axis_plan, source, dst_nout);
     let key = completed.key::<R::Scalar>(
         &identity,
         TransformerMode::CheckedGeneric,
@@ -1202,7 +1183,7 @@ where
         src_space.provider(),
         &dst_structure,
         source,
-        &axis_plan,
+        axis_plan,
         dst_nout,
     )?;
     let structure = TensorTraceFusionStructure::assemble(axis_plan, terms, dst_structure, source)
@@ -1227,10 +1208,10 @@ where
 /// publishes its destination when it stages; checked Generic prepares it and
 /// commits after execution.
 ///
-/// Why a sibling of [`crate::PivotalCoefficientAlgebra`] and not more
-/// methods on it: the checked stage and pending coefficients are
+/// Why a crate-internal extension of [`crate::CoefficientAlgebra`] and not
+/// more methods on it: the checked stage and pending coefficients are
 /// crate-internal, and that trait is public.
-pub(crate) trait TraceStaging<R>: crate::PivotalCoefficientAlgebra<R> {
+pub(crate) trait TraceStaging<R>: crate::CoefficientAlgebra<R> {
     /// Multiplicity-free: the derived, already-published destination.
     /// Checked: the prepared, unpublished destination.
     type TraceStage<'a>
@@ -1240,7 +1221,8 @@ pub(crate) trait TraceStaging<R>: crate::PivotalCoefficientAlgebra<R> {
     /// built, published only after the commit.
     type TracePending;
 
-    /// The braiding, axes and selected HomSpace, the duality left open.
+    /// The braiding, axes and selected HomSpace, the duality left open; the
+    /// axis plan it derives rides in the result.
     fn preflight_trace(
         src: &BoundDynamicFusionMapSpace<R>,
         axes: TensorTraceAxisSpec<'_>,
@@ -1250,7 +1232,6 @@ pub(crate) trait TraceStaging<R>: crate::PivotalCoefficientAlgebra<R> {
     /// The pair duality, then the destination of `preflight`.
     fn stage_preflighted_trace<'a>(
         src: &'a BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'a>,
         preflight: TracePreflight,
     ) -> Result<Self::TraceStage<'a>, Self::Error>;
 
@@ -1263,11 +1244,11 @@ pub(crate) trait TraceStaging<R>: crate::PivotalCoefficientAlgebra<R> {
     /// once, TensorKit `trace_permute!`), then the destination.
     fn stage_trace<'a>(
         src: &'a BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'a>,
+        axes: TensorTraceAxisSpec<'_>,
         dst_nout: usize,
     ) -> Result<Self::TraceStage<'a>, Self::Error> {
         let preflight = Self::preflight_trace(src, axes, dst_nout)?;
-        Self::stage_preflighted_trace(src, axes, preflight)
+        Self::stage_preflighted_trace(src, preflight)
     }
 
     /// Opened before the compile, so a checked reset during it leaves the
@@ -1276,16 +1257,15 @@ pub(crate) trait TraceStaging<R>: crate::PivotalCoefficientAlgebra<R> {
 
     fn trace_nout(stage: &Self::TraceStage<'_>) -> usize;
 
+    /// The one compile of a staged trace, over the stage's source and the
+    /// axis plan its preflight derived.
     fn compile_trace(
         stage: &Self::TraceStage<'_>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
         pending: &mut Self::TracePending,
     ) -> Result<TensorTraceFusionStructure<Self::Coeff>, Self::Error>;
 
     /// Publishes the destination and what the compile staged.
     fn commit_trace(
-        src: &BoundDynamicFusionMapSpace<R>,
         stage: Self::TraceStage<'_>,
         pending: Self::TracePending,
     ) -> Result<BoundDynamicFusionMapSpace<R>, Self::Error>;
@@ -1311,15 +1291,19 @@ where
 
     fn stage_preflighted_trace<'a>(
         src: &'a BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'a>,
         preflight: TracePreflight,
     ) -> Result<TensorTraceStage<'a, R, BoundDynamicFusionMapSpace<R>>, OperationError> {
         preflight.require_dual_pairs()?;
-        let destination = src.derive_from_final_homspace(preflight.into_selected_homspace())?;
+        let TracePreflight {
+            selected_homspace,
+            axis_plan,
+            ..
+        } = preflight;
+        let destination = src.derive_from_final_homspace(selected_homspace)?;
         Ok(TensorTraceStage {
             destination,
             src,
-            axes,
+            axis_plan,
         })
     }
 
@@ -1338,28 +1322,19 @@ where
 
     fn compile_trace(
         stage: &TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
         (): &mut (),
     ) -> Result<TensorTraceFusionStructure<f64>, OperationError> {
-        if !stage.admits(src, axes) {
-            return <Self as crate::PivotalCoefficientAlgebra<R>>::trace_terms(
-                &stage.destination,
-                src,
-                axes,
-            );
-        }
-        TensorTraceFusionStructure::compile_fusion_dyn_raw_with_preflight(
-            src.provider(),
-            stage.destination.space(),
-            src.space(),
-            axes,
-            |_, _| Ok(TraceAdmission::Admitted),
+        let dst = stage.destination.space();
+        TensorTraceFusionStructure::compile_planned(
+            stage.src.provider(),
+            Arc::clone(dst.structure()),
+            stage.oriented_source(),
+            dst.nout(),
+            &stage.axis_plan,
         )
     }
 
     fn commit_trace(
-        _: &BoundDynamicFusionMapSpace<R>,
         stage: TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
         (): (),
     ) -> Result<BoundDynamicFusionMapSpace<R>, OperationError> {
@@ -1387,7 +1362,6 @@ where
 
     fn stage_preflighted_trace<'a>(
         src: &'a BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'a>,
         preflight: TracePreflight,
     ) -> Result<
         TensorTraceStage<'a, R, PreparedCheckedGenericDynamicSpace>,
@@ -1396,16 +1370,18 @@ where
         preflight
             .require_dual_pairs()
             .map_err(CheckedGenericPlanError::Operation)?;
+        let TracePreflight {
+            selected_homspace,
+            axis_plan,
+            ..
+        } = preflight;
         let destination = src
-            .prepare_final_homspace_generic_with_checked(
-                src.provider(),
-                preflight.into_selected_homspace(),
-            )
+            .prepare_final_homspace_generic_with_checked(src.provider(), selected_homspace)
             .map_err(CheckedGenericPlanError::from)?;
         Ok(TensorTraceStage {
             destination,
             src,
-            axes,
+            axis_plan,
         })
     }
 
@@ -1428,30 +1404,28 @@ where
     /// the published coupled-region memo is reused rather than rebuilt.
     fn compile_trace(
         stage: &TensorTraceStage<'_, R, PreparedCheckedGenericDynamicSpace>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
         pending: &mut CheckedPendingCoefficients,
     ) -> Result<TensorTraceFusionStructure<f64>, CheckedGenericPlanError<R::Error>> {
         let destination = &stage.destination;
-        src.validate_prepared_final_homspace_generic_checked(destination)
+        stage
+            .src
+            .validate_prepared_final_homspace_generic_checked(destination)
             .map_err(CheckedGenericPlanError::Operation)?;
-        compile_fusion_generic_checked_parts(
-            destination.homspace(),
+        compile_fusion_generic_checked_planned(
             destination.shared_structure(),
             destination.nout(),
-            src,
-            axes,
-            stage.admits(src, axes),
+            stage.src,
+            &stage.axis_plan,
             pending,
         )
     }
 
     /// The final provider guard remains defensive.
     fn commit_trace(
-        src: &BoundDynamicFusionMapSpace<R>,
         stage: TensorTraceStage<'_, R, PreparedCheckedGenericDynamicSpace>,
         pending: CheckedPendingCoefficients,
     ) -> Result<BoundDynamicFusionMapSpace<R>, CheckedGenericPlanError<R::Error>> {
+        let src = stage.src;
         let preview = stage.destination.shared_structure();
         let space = src
             .commit_final_homspace_generic_bound_checked(stage.destination)
@@ -1484,10 +1458,8 @@ where
 fn tensortrace_owned_in<M, R, D, P>(
     exec: symtn_operations::host_pool::Exec<'_>,
     stage: M::TraceStage<'_>,
-    src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>) -> Option<D>,
     payload: impl FnOnce() -> P,
-    axes: TensorTraceAxisSpec<'_>,
     alpha: D,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), M::Error>
 where
@@ -1506,14 +1478,14 @@ where
         + Sync,
     P: AsRef<[D]>,
 {
-    trace_staged_in::<M, R, D, _, M::Error>(stage, src, axes, read, |structure, value, nout| {
+    trace_staged_in::<M, R, D, _, M::Error>(stage, read, |structure, value, nout| {
         Ok(match value {
             Some(value) => vec![value * alpha],
             None => tensortrace_fusion_structure_owned_host(
                 exec,
                 structure,
                 nout,
-                src.space().structure(),
+                &structure.src_structure,
                 payload().as_ref(),
                 alpha,
             )?,
@@ -1528,8 +1500,6 @@ where
 /// execution commits nothing.
 fn trace_staged_in<M, R, D, T, E>(
     stage: M::TraceStage<'_>,
-    src: &BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'_>,
     read: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>) -> Option<D>,
     execute: impl FnOnce(&TensorTraceFusionStructure<M::Coeff>, Option<D>, usize) -> Result<T, E>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), E>
@@ -1538,13 +1508,13 @@ where
     E: From<M::Error>,
 {
     let mut pending = M::open_trace();
-    let structure = M::compile_trace(&stage, src, axes, &mut pending)?;
+    let structure = M::compile_trace(&stage, &mut pending)?;
     let scalar = structure.dst_rank() == 0
         && structure.dst_structure.block_count() == 1
         && !structure.descriptor().source_conjugate();
     let value = scalar.then(|| read(&structure)).flatten();
     let out = execute(&structure, value, M::trace_nout(&stage))?;
-    Ok((M::commit_trace(src, stage, pending)?, out))
+    Ok((M::commit_trace(stage, pending)?, out))
 }
 
 /// The skeleton of every trace into an existing destination, on any
@@ -1577,47 +1547,45 @@ where
     if preflight.selected_homspace() != dst_space.homspace() {
         return Err(mismatch());
     }
-    let stage = M::stage_preflighted_trace(src, axes, preflight)?;
+    let stage = M::stage_preflighted_trace(src, preflight)?;
     if !M::trace_destination_matches(&stage, dst_space) {
         return Err(mismatch());
     }
     let dst = dst()?;
-    trace_staged_in::<M, R, D, (), E>(stage, src, axes, read, |structure, value, _| {
+    trace_staged_in::<M, R, D, (), E>(stage, read, |structure, value, _| {
         execute(structure, value, dst)
     })?;
     Ok(())
 }
 
 /// A trace destination (`S`: derived and published for multiplicity-free,
-/// prepared and unpublished for checked Generic) with the source and axes
-/// whose preflight selected it.
+/// prepared and unpublished for checked Generic) with the source whose
+/// preflight selected it and the axis plan that preflight derived.
 ///
-/// Why it borrows the source rather than trusting the caller: the `_in`
-/// compile skips its own preflight and `dst` comparison only for that same
-/// source and those same axes; any other pair is compiled as against
-/// a committed destination.
+/// Why it carries the source and the plan rather than taking them again at
+/// the compile: the preflight already settled braiding, axes, selection and
+/// pair duality for exactly this source and plan, so the compile has one
+/// input and nothing left to re-derive or compare.
 #[doc(hidden)]
 pub struct TensorTraceStage<'a, R, S> {
     pub(crate) destination: S,
-    pub(crate) src: &'a BoundDynamicFusionMapSpace<R>,
-    pub(crate) axes: TensorTraceAxisSpec<'a>,
+    src: &'a BoundDynamicFusionMapSpace<R>,
+    axis_plan: TensorTraceAxisPlan,
 }
 
 impl<R, S> TensorTraceStage<'_, R, S> {
-    #[inline]
-    pub fn destination(&self) -> &S {
-        &self.destination
-    }
-
-    #[inline]
-    pub fn into_destination(self) -> S {
-        self.destination
-    }
-
-    /// Whether the staging preflight covers a compile of `axes` over `src`:
-    /// the shared borrow keeps the very source it ran on unchanged.
-    fn admits(&self, src: &BoundDynamicFusionMapSpace<R>, axes: TensorTraceAxisSpec<'_>) -> bool {
-        std::ptr::eq(self.src, src) && self.axes == axes
+    fn oriented_source(&self) -> OrientedTraceSource<'_> {
+        let src = self.src.space();
+        OrientedTraceSource::new(
+            src.structure(),
+            src.nout(),
+            src.nin(),
+            if self.axis_plan.source_conjugate {
+                FusionTreePairOrientation::Adjoint
+            } else {
+                FusionTreePairOrientation::Direct
+            },
+        )
     }
 }
 
@@ -1625,7 +1593,7 @@ impl<R, S> TensorTraceStage<'_, R, S> {
 #[doc(hidden)]
 pub fn tensortrace_stage_multiplicity_free<'a, R>(
     src: &'a BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'a>,
+    axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
 ) -> Result<TensorTraceStage<'a, R, BoundDynamicFusionMapSpace<R>>, OperationError>
 where
@@ -1639,7 +1607,7 @@ where
 #[doc(hidden)]
 pub fn tensortrace_stage_checked_generic<'a, R>(
     src: &'a BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'a>,
+    axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,
 ) -> Result<
     TensorTraceStage<'a, R, PreparedCheckedGenericDynamicSpace>,
@@ -1660,10 +1628,8 @@ where
 pub(crate) fn tensortrace_multiplicity_free_in<R, D, P>(
     exec: symtn_operations::host_pool::Exec<'_>,
     stage: TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
-    src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     payload: impl FnOnce() -> P,
-    axes: TensorTraceAxisSpec<'_>,
     alpha: D,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), OperationError>
 where
@@ -1681,7 +1647,7 @@ where
     P: AsRef<[D]>,
 {
     tensortrace_owned_in::<MultiplicityFreeAdmissionMode, R, D, P>(
-        exec, stage, src, read, payload, axes, alpha,
+        exec, stage, read, payload, alpha,
     )
 }
 
@@ -1694,10 +1660,8 @@ where
 pub(crate) fn tensortrace_checked_generic_in<R, D, P>(
     exec: symtn_operations::host_pool::Exec<'_>,
     stage: TensorTraceStage<'_, R, PreparedCheckedGenericDynamicSpace>,
-    src: &BoundDynamicFusionMapSpace<R>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     payload: impl FnOnce() -> P,
-    axes: TensorTraceAxisSpec<'_>,
     alpha: D,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, Vec<D>), CheckedGenericPlanError<R::Error>>
 where
@@ -1714,9 +1678,7 @@ where
         + Sync,
     P: AsRef<[D]>,
 {
-    tensortrace_owned_in::<CheckedGenericAdmissionMode, R, D, P>(
-        exec, stage, src, read, payload, axes, alpha,
-    )
+    tensortrace_owned_in::<CheckedGenericAdmissionMode, R, D, P>(exec, stage, read, payload, alpha)
 }
 
 /// The owned multiplicity-free trace into a
@@ -1727,8 +1689,6 @@ where
 #[doc(hidden)]
 pub fn tensortrace_multiplicity_free_with<R, D, T, E>(
     stage: TensorTraceStage<'_, R, BoundDynamicFusionMapSpace<R>>,
-    src: &BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'_>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, usize) -> Result<T, E>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), E>
@@ -1736,7 +1696,7 @@ where
     R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
     E: From<OperationError>,
 {
-    trace_staged_in::<MultiplicityFreeAdmissionMode, R, D, T, E>(stage, src, axes, read, execute)
+    trace_staged_in::<MultiplicityFreeAdmissionMode, R, D, T, E>(stage, read, execute)
 }
 
 /// [`tensortrace_multiplicity_free_with`] for a
@@ -1745,8 +1705,6 @@ where
 #[doc(hidden)]
 pub fn tensortrace_checked_generic_with<R, D, T, E>(
     stage: TensorTraceStage<'_, R, PreparedCheckedGenericDynamicSpace>,
-    src: &BoundDynamicFusionMapSpace<R>,
-    axes: TensorTraceAxisSpec<'_>,
     read: impl FnOnce(&TensorTraceFusionStructure<f64>) -> Option<D>,
     execute: impl FnOnce(&TensorTraceFusionStructure<f64>, Option<D>, usize) -> Result<T, E>,
 ) -> Result<(BoundDynamicFusionMapSpace<R>, T), E>
@@ -1754,7 +1712,7 @@ where
     R: CheckedGenericPivotal<Scalar = f64>,
     E: From<CheckedGenericPlanError<R::Error>>,
 {
-    trace_staged_in::<CheckedGenericAdmissionMode, R, D, T, E>(stage, src, axes, read, execute)
+    trace_staged_in::<CheckedGenericAdmissionMode, R, D, T, E>(stage, read, execute)
 }
 
 /// The multiplicity-free trace into an existing destination on any storage:
@@ -1875,18 +1833,17 @@ fn map_checked_generic_trace_structure_error<E>(
     }
 }
 
-/// What a multiplicity-free compile knows about its destination's selection.
+/// What a multiplicity-free compile against a committed destination (test
+/// entries) knows about the destination's selection.
+#[cfg(test)]
 enum TraceAdmission {
-    /// Selected from this source and these axes by a stage preflight that
-    /// also proved the pair duality: nothing is left to compare.
-    Admitted,
     /// This compile's checked preflight: compare it with the destination.
     Checked(TracePreflight),
     /// No preflight ran: select and check here.
-    #[cfg(test)]
     Unchecked,
 }
 
+#[cfg(test)]
 fn validate_fusion_trace_homspace<R>(
     rule: &R,
     dst: &FusionTreeHomSpace,
@@ -1899,12 +1856,11 @@ where
     R: FusionRule,
 {
     let (selected, checked_trace_pairs_match) = match admission {
-        TraceAdmission::Admitted => return Ok(()),
         TraceAdmission::Checked(TracePreflight {
             selected_homspace,
             trace_pairs_match,
+            ..
         }) => (selected_homspace, Some(trace_pairs_match)),
-        #[cfg(test)]
         TraceAdmission::Unchecked => {
             crate::probe::hit(crate::probe::Event::TraceSelectedHomspaceDerivation);
             (
@@ -1952,6 +1908,7 @@ where
     Ok(())
 }
 
+#[cfg(test)]
 fn outward_axis_leg<R>(
     rule: &R,
     homspace: OrientedFusionTreeHomSpace<'_>,
@@ -1969,6 +1926,7 @@ where
         })
 }
 
+#[cfg(test)]
 fn dual_sector_leg<R>(rule: &R, leg: &SectorLeg) -> SectorLeg
 where
     R: FusionRule,
@@ -2480,11 +2438,10 @@ where
 /// the selected result HomSpace, with the pair duality left to
 /// [`TracePreflight::require_dual_pairs`].
 ///
-/// The user facade calls this before materializing source data or constructing
+/// The trace stage calls this before materializing source data or constructing
 /// a result layout, so a checked algebra failure cannot publish either derived
 /// state first.
-#[doc(hidden)]
-pub fn tensortrace_fusion_dyn_preflight_checked<R>(
+pub(crate) fn tensortrace_fusion_dyn_preflight_checked<R>(
     src: &BoundDynamicFusionMapSpace<R>,
     axes: TensorTraceAxisSpec<'_>,
     dst_nout: usize,

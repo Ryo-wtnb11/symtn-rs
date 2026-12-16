@@ -528,16 +528,19 @@ fn checked_split_admits_only_its_input_once() {
     }
 }
 
-/// The compile-only checked trace that publishes on success
-/// (`PivotalCoefficientAlgebra::trace_terms`).
+/// The compile-only checked trace that publishes on success.
 fn publishing_compile(
     fixture: &Fixture,
 ) -> Result<TensorTraceFusionStructure<f64>, CheckedGenericPlanError<LedgerError>> {
-    <symtn_core::CheckedGenericAdmissionMode as crate::PivotalCoefficientAlgebra<Ledger>>::trace_terms(
+    let mut coefficients = crate::tree_transform::CheckedPendingCoefficients::new();
+    let structure = crate::tensortrace::compile_fusion_dyn_generic_checked(
         &fixture.dst,
         &fixture.src,
         axes(),
-    )
+        &mut coefficients,
+    )?;
+    coefficients.flush();
+    Ok(structure)
 }
 
 fn trace_activity() -> (usize, usize, usize) {
@@ -702,10 +705,8 @@ fn owned_checked_trace_preflights_once() {
         crate::tensortrace_checked_generic_in(
             strided_kernel::Exec::serial(),
             stage,
-            &fixture.src,
             |_| None,
             || &data[..],
-            axes(),
             1.0,
         )
         .unwrap();

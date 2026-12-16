@@ -86,17 +86,17 @@ where
     trace_geometry::<M, R>(
         src.provider(),
         OrientedFusionTreeHomSpace::new(src.space().homspace(), orientation),
-        &axis_plan,
+        axis_plan,
         dst_nout,
     )
 }
 
-/// The preflight's geometry half, for a compile that already holds its axis
-/// plan.
+/// The preflight's geometry half over the axis plan it derived, which the
+/// preflight then carries.
 pub(super) fn trace_geometry<M, R>(
     rule: &R,
     src_homspace: OrientedFusionTreeHomSpace<'_>,
-    axis_plan: &TensorTraceAxisPlan,
+    axis_plan: TensorTraceAxisPlan,
     dst_nout: usize,
 ) -> Result<TracePreflight, M::Error>
 where
@@ -125,6 +125,7 @@ where
     Ok(TracePreflight {
         selected_homspace,
         trace_pairs_match,
+        axis_plan,
     })
 }
 

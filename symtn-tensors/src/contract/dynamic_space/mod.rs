@@ -178,10 +178,6 @@ impl PreparedCheckedGenericDynamicSpace {
         self.structure.shared_structure()
     }
 
-    pub(crate) fn homspace(&self) -> &FusionTreeHomSpace {
-        &self.homspace
-    }
-
     pub(crate) fn nout(&self) -> usize {
         self.nout
     }

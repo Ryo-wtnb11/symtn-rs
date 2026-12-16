@@ -7,23 +7,19 @@
 //! TensorKit, where each fusion-tree move branches on `FusionStyle` only
 //! inside its coefficient (`braiding_manipulations.jl:132,157`).
 //!
-//! Why three traits rather than one: a trait impl has one provider bound per
+//! Why two traits rather than one: a trait impl has one provider bound per
 //! mode, and the checked steps need different provider capabilities. The
 //! adjoint space needs only `CheckedGenericFusion`; `dim` needs
-//! `CheckedGenericRigidSymbols`; the trace needs the twist of
-//! `CheckedGenericPivotal`. Bounding one checked impl by the strongest trait
-//! would narrow the facade dispatch that forwards here (for example
-//! `TypedAdjointSpace` or `TypedSpaceModeDispatch`) to pivotal
-//! providers. So `RigidCoefficientAlgebra` and `PivotalCoefficientAlgebra`
-//! extend `CoefficientAlgebra` along the provider capability hierarchy; they
-//! are not a second mode axis.
+//! `CheckedGenericRigidSymbols`. Bounding one checked impl by the stronger
+//! trait would narrow the facade dispatch that forwards here (for example
+//! `TypedAdjointSpace` or `TypedSpaceModeDispatch`) to rigid providers. So
+//! `RigidCoefficientAlgebra` extends `CoefficientAlgebra` along the provider
+//! capability hierarchy; it is not a second mode axis. The trace's
+//! mode-specific steps are the crate-internal `TraceStaging`.
 //!
 //! [`PlanningAlgebra`] holds the two planning steps. Why a sibling
 //! rather than methods of `RigidCoefficientAlgebra`: the multiplicity-free
-//! planner runs for any `R::Scalar` (for example `Complex64` rules), while
-//! the multiplicity-free `PivotalCoefficientAlgebra` impl below is
-//! `Scalar = f64`. Relaxing it would widen the trace dispatch that forwards
-//! to it to complex-scalar rules, which have no symmetric braiding.
+//! planner runs for any `R::Scalar` (for example `Complex64` rules).
 //! `CoefficientAlgebra` is scalar-generic (the adjoint space is metadata
 //! only), and `RigidCoefficientAlgebra` needs only a
 //! [`QuantumDimensionWeight`].
@@ -35,9 +31,9 @@ use symtn_dense::Engine;
 use num_traits::{One, Zero};
 use symtn_core::{
     BlockKey, BlockStructure, BraidingStyleKind, CheckedFusionAlgebra, CheckedGenericAdmissionMode,
-    CheckedGenericFusion, CheckedGenericPivotal, CheckedGenericRigidSymbols, CoreError,
-    FusionStyleKind, FusionTreeHomSpace, FusionTreeKey, MultiplicityFreeAdmissionMode,
-    MultiplicityFreeRigidSymbols, OrientedFusionTreeHomSpace, Permuted, RuleIdentity, SectorId,
+    CheckedGenericFusion, CheckedGenericRigidSymbols, CoreError, FusionStyleKind,
+    FusionTreeHomSpace, FusionTreeKey, MultiplicityFreeAdmissionMode, MultiplicityFreeRigidSymbols,
+    OrientedFusionTreeHomSpace, Permuted, RuleIdentity, SectorId,
 };
 use symtn_operations::TreeTransformStructure;
 
@@ -64,8 +60,8 @@ use crate::tree_transform::{
 };
 use crate::{
     adjoint_bound_space_dyn, adjoint_bound_space_dyn_generic_checked, BoundDynamicFusionMapSpace,
-    CheckedGenericPlanError, DenseBlockScalar, OperationError, TensorTraceAxisSpec,
-    TensorTraceFusionStructure, TreeTransformOperation, TreeTransformRuleCacheKey,
+    CheckedGenericPlanError, DenseBlockScalar, OperationError, TreeTransformOperation,
+    TreeTransformRuleCacheKey,
 };
 use symtn_operations::fusion_replay::FusionBlockContractPlan;
 use symtn_operations::fusion_replay::MatrixOp;
@@ -103,17 +99,6 @@ pub trait RigidCoefficientAlgebra<R>: CoefficientAlgebra<R> {
     /// `d2d3d7da` `SVD_Data::dmrgTruncate` weights its norm by the integer
     /// multiplet dimension `qdim_tot` (`Source/mpsortho.cc:616`).
     fn dim(provider: &R, sector: SectorId) -> Result<f64, Self::Error>;
-}
-
-/// Mode-specific steps that need a pivotal provider (the twist).
-#[doc(hidden)]
-pub trait PivotalCoefficientAlgebra<R>: RigidCoefficientAlgebra<R> {
-    /// The trace terms, coefficients and strides `dst <- tr(src)` replays.
-    fn trace_terms(
-        dst: &BoundDynamicFusionMapSpace<R>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
-    ) -> Result<TensorTraceFusionStructure<Self::Coeff>, Self::Error>;
 }
 
 impl<R> CoefficientAlgebra<R> for MultiplicityFreeAdmissionMode
@@ -190,19 +175,6 @@ where
     }
 }
 
-impl<R> PivotalCoefficientAlgebra<R> for MultiplicityFreeAdmissionMode
-where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + CheckedFusionAlgebra,
-{
-    fn trace_terms(
-        dst: &BoundDynamicFusionMapSpace<R>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
-    ) -> Result<TensorTraceFusionStructure<f64>, Self::Error> {
-        TensorTraceFusionStructure::compile_fusion_dyn_checked(dst, src, axes)
-    }
-}
-
 impl<R> CoefficientAlgebra<R> for CheckedGenericAdmissionMode
 where
     R: CheckedGenericFusion,
@@ -225,28 +197,6 @@ where
         provider
             .try_dim_scalar(sector)
             .map_err(CheckedGenericPlanError::Provider)
-    }
-}
-
-impl<R> PivotalCoefficientAlgebra<R> for CheckedGenericAdmissionMode
-where
-    R: CheckedGenericPivotal<Scalar = f64>,
-{
-    fn trace_terms(
-        dst: &BoundDynamicFusionMapSpace<R>,
-        src: &BoundDynamicFusionMapSpace<R>,
-        axes: TensorTraceAxisSpec<'_>,
-    ) -> Result<TensorTraceFusionStructure<f64>, Self::Error> {
-        // Compile-only: nothing commits, so a successful compile publishes.
-        let mut coefficients = CheckedPendingCoefficients::new();
-        let structure = crate::tensortrace::compile_fusion_dyn_generic_checked(
-            dst,
-            src,
-            axes,
-            &mut coefficients,
-        )?;
-        coefficients.flush();
-        Ok(structure)
     }
 }
 
