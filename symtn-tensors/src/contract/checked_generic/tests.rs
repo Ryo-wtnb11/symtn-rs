@@ -436,20 +436,10 @@ fn bound_pair_with_degeneracy(nout: usize, nin: usize, degeneracy: usize) -> Spy
 fn checked_compose_plans_the_core_route_without_provider_events_after_staging() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_COMPOSE_EVENTS_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "contract::checked_generic::tests::checked_compose_plans_the_core_route_without_provider_events_after_staging",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated compose test failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_compose_plans_the_core_route_without_provider_events_after_staging",
+    ) {
         return;
     }
 
@@ -506,29 +496,6 @@ fn checked_compose_plans_the_core_route_without_provider_events_after_staging() 
 
 const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_CONTRACT_ISOLATED";
 
-/// Reruns test `name` alone in a child process, whose cache assertions
-/// then see no concurrent clear; true inside that child.
-fn isolated(name: &str) -> bool {
-    if std::env::var_os(ISOLATED).is_some() {
-        return true;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("contract::checked_generic::tests::{name}"),
-        ])
-        .env(ISOLATED, "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "isolated {name} failed:\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    false
-}
-
 use Event::{Braiding, Identity, Style};
 
 /// What: a canonical contraction plans the shared Core rung (zero-copy
@@ -542,7 +509,10 @@ use Event::{Braiding, Identity, Style};
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_plans_the_core_route_without_provider_events_after_staging() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_plans_the_core_route_without_provider_events_after_staging") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_plans_the_core_route_without_provider_events_after_staging",
+    ) {
         return;
     }
     let (left, lhs, right, rhs) = bound_pair(1, 1);
@@ -658,7 +628,10 @@ fn checked_contraction_rejects_local_errors_before_provider_queries() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_executes_one_transforming_candidate() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_executes_one_transforming_candidate") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_executes_one_transforming_candidate",
+    ) {
         return;
     }
     let (left, lhs, right, rhs) = bound_pair(2, 2);
@@ -794,7 +767,10 @@ fn owned_contraction_output_takes_the_fresh_writer_its_route_and_layout_admit() 
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_preserves_late_provider_and_shape_errors_on_every_route() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_preserves_late_provider_and_shape_errors_on_every_route") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_preserves_late_provider_and_shape_errors_on_every_route",
+    ) {
         return;
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
@@ -860,8 +836,10 @@ fn checked_contraction_preserves_late_provider_and_shape_errors_on_every_route()
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_backend_failure_publishes_nothing_and_keeps_retained_scratch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_backend_failure_publishes_nothing_and_keeps_retained_scratch")
-    {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_backend_failure_publishes_nothing_and_keeps_retained_scratch",
+    ) {
         return;
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
@@ -956,7 +934,10 @@ fn checked_contraction_backend_failure_publishes_nothing_and_keeps_retained_scra
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_success_commits_once() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_success_commits_once") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_success_commits_once",
+    ) {
         return;
     }
     let (left, lhs, right, rhs) = bound_pair(1, 1);
@@ -988,7 +969,10 @@ fn checked_contraction_success_commits_once() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_contraction_publishes_composed_coefficients_only_after_its_commit() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_contraction_publishes_composed_coefficients_only_after_its_commit") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_contraction_publishes_composed_coefficients_only_after_its_commit",
+    ) {
         return;
     }
     let (left, lhs, right, rhs) = bound_pair(2, 2);
@@ -1082,7 +1066,10 @@ fn checked_contraction_publishes_composed_coefficients_only_after_its_commit() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn intermediates_sharing_a_homspace_converge_on_one_id_within_the_call() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("intermediates_sharing_a_homspace_converge_on_one_id_within_the_call") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::intermediates_sharing_a_homspace_converge_on_one_id_within_the_call",
+    ) {
         return;
     }
     let (_left, lhs, _right, rhs) = bound_pair(2, 2);
@@ -1188,7 +1175,10 @@ fn checked_contraction_requires_symmetric_braiding_and_compose_does_not() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn a_declined_staged_space_is_not_published() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("a_declined_staged_space_is_not_published") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_declined_staged_space_is_not_published",
+    ) {
         return;
     }
     let (_left, lhs, _right, rhs) = bound_pair(2, 2);
@@ -1323,7 +1313,10 @@ fn assert_close(what: &str, actual: (&SpySpace, &[f64]), expected: (&SpySpace, &
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("checked_adjoint_operands_take_every_route_and_match_the_materialized_parent") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_adjoint_operands_take_every_route_and_match_the_materialized_parent",
+    ) {
         return;
     }
     for (name, n, lhs_axes, rhs_axes, output, nout, route) in FIXTURES {
@@ -1442,8 +1435,9 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
 #[allow(clippy::arc_with_non_send_sync)]
 fn checked_adjoint_operand_failure_publishes_nothing_and_a_warm_repeat_builds_nothing() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated(
-        "checked_adjoint_operand_failure_publishes_nothing_and_a_warm_repeat_builds_nothing",
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::checked_adjoint_operand_failure_publishes_nothing_and_a_warm_repeat_builds_nothing",
     ) {
         return;
     }
@@ -1518,20 +1512,10 @@ fn a_warm_checked_generic_contraction_converts_at_most_one_pack_per_stage() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // Isolated: a concurrent cache clear would force a rebuild.
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_CONTRACT_PACKS_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "contract::checked_generic::tests::a_warm_checked_generic_contraction_converts_at_most_one_pack_per_stage",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated pack test failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_warm_checked_generic_contraction_converts_at_most_one_pack_per_stage",
+    ) {
         return;
     }
 
@@ -1668,20 +1652,10 @@ fn owned_checked_generic_contract_leaves_inactive_sectors_exactly_zero() {
 fn a_reset_straddling_the_publication_leaves_nothing_resident() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_CONTRACT_RESET_STRADDLE_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "contract::checked_generic::tests::a_reset_straddling_the_publication_leaves_nothing_resident",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated reset-straddle test failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_reset_straddling_the_publication_leaves_nothing_resident",
+    ) {
         return;
     }
 
@@ -1757,7 +1731,10 @@ fn transform(
 #[allow(clippy::arc_with_non_send_sync)]
 fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("a_warm_checked_transform_reads_only_its_identity_and_styles") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_warm_checked_transform_reads_only_its_identity_and_styles",
+    ) {
         return;
     }
     use crate::TreeTransformOperation;
@@ -1817,7 +1794,10 @@ fn a_warm_checked_transform_reads_only_its_identity_and_styles() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build",
+    ) {
         return;
     }
     use crate::TreeTransformOperation;
@@ -1904,7 +1884,10 @@ fn a_memo_hit_with_a_new_operation_runs_the_preflight_in_the_build() {
 #[allow(clippy::arc_with_non_send_sync)]
 fn a_warm_checked_contraction_derives_no_staged_operand() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    if !isolated("a_warm_checked_contraction_derives_no_staged_operand") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "contract::checked_generic::tests::a_warm_checked_contraction_derives_no_staged_operand",
+    ) {
         return;
     }
     let (i, s, b) = (Identity, Style, Braiding);

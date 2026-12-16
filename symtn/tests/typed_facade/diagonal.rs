@@ -329,7 +329,7 @@ fn compact_contract_identity_output_does_not_publish_a_transform_cache_entry() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_COMPACT_CONTRACT_IDENTITY_OUTPUT_DOES_NO",
-        "diagonal::compact_contract_identity_output_does_not_publish_a_transform_cache_entry",
+        "typed_facade::diagonal::compact_contract_identity_output_does_not_publish_a_transform_cache_entry",
     ) {
         return;
     }

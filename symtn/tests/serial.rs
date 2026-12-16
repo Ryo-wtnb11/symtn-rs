@@ -18,6 +18,8 @@ mod contract_cases;
 mod counting_alloc;
 #[path = "../../tests/support/fixtures.rs"]
 mod fixtures;
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
 #[path = "../../tests/support/legs.rs"]
 mod legs;
 #[path = "../../tests/support/numerics.rs"]

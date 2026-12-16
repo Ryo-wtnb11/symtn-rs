@@ -80,6 +80,9 @@ pub use error::*;
 pub mod testing;
 
 #[cfg(test)]
+#[path = "../../tests/support/isolation.rs"]
+mod isolation;
+#[cfg(test)]
 mod probe;
 #[cfg(test)]
 #[path = "../../tests/support/product_codec.rs"]

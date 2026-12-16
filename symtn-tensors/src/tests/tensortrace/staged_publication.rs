@@ -4,27 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use symtn_core::{clear_structure_caches, structure_cache_info, StructureCacheKind};
 
-fn isolated(name: &str) -> bool {
-    if std::env::var_os("SYMTN_STAGED_TRACE_CHILD").is_some() {
-        return true;
-    }
-    let name = format!("tests::tensortrace::staged_publication::{name}");
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &name, "--nocapture"])
-        .env("SYMTN_STAGED_TRACE_CHILD", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;")
-    );
-    false
-}
+const ISOLATED: &str = "SYMTN_STAGED_TRACE_CHILD";
 
 fn source() -> BoundDynamicFusionMapSpace<CheckedTraceToy> {
     let leg = || SectorLeg::new([(SectorId::new(0), 2)], false);
@@ -59,7 +39,10 @@ fn assert_unpublished() {
 
 #[test]
 fn raw_execution_failure_does_not_publish() {
-    if !isolated("raw_execution_failure_does_not_publish") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::raw_execution_failure_does_not_publish",
+    ) {
         return;
     }
     let src = source();
@@ -101,7 +84,10 @@ fn raw_execution_failure_does_not_publish() {
 
 #[test]
 fn pivotal_failure_precedes_payload_and_raw_execution() {
-    if !isolated("pivotal_failure_precedes_payload_and_raw_execution") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::pivotal_failure_precedes_payload_and_raw_execution",
+    ) {
         return;
     }
     let src = source();
@@ -128,7 +114,10 @@ fn pivotal_failure_precedes_payload_and_raw_execution() {
 
 #[test]
 fn success_uses_independent_partial_trace_and_commits_after_execution() {
-    if !isolated("success_uses_independent_partial_trace_and_commits_after_execution") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::success_uses_independent_partial_trace_and_commits_after_execution",
+    ) {
         return;
     }
     let src = source();
@@ -179,7 +168,10 @@ fn success_uses_independent_partial_trace_and_commits_after_execution() {
 
 #[test]
 fn admission_runs_before_payload_and_again_after_execution() {
-    if !isolated("admission_runs_before_payload_and_again_after_execution") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::admission_runs_before_payload_and_again_after_execution",
+    ) {
         return;
     }
     let src = source();
@@ -228,7 +220,10 @@ fn admission_runs_before_payload_and_again_after_execution() {
 
 #[test]
 fn warm_failure_preserves_winner_and_reset_stale_success_stays_uncached() {
-    if !isolated("warm_failure_preserves_winner_and_reset_stale_success_stays_uncached") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::warm_failure_preserves_winner_and_reset_stale_success_stays_uncached",
+    ) {
         return;
     }
     let src = source();
@@ -290,7 +285,10 @@ fn read_answers_a_scalar_destination_in_the_same_transaction() {
     // terms. The answer is scaled by `alpha`, neither the payload nor the
     // execution runs, and the destination still commits. A conjugated source
     // is not offered to `read`.
-    if !isolated("read_answers_a_scalar_destination_in_the_same_transaction") {
+    if crate::test_support::run_isolated_or_return(
+        ISOLATED,
+        "tests::tensortrace::staged_publication::read_answers_a_scalar_destination_in_the_same_transaction",
+    ) {
         return;
     }
     let src = bond_source();

@@ -16,18 +16,7 @@ fn network_destination_dual_stays_inside_complete_publication_epoch() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     const FILTER: &str =
         "runtime::tests::network_destination_dual_stays_inside_complete_publication_epoch";
-    if std::env::var_os("SYMTN_NETWORK_PRODUCER_RESET").is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", FILTER])
-            .env("SYMTN_NETWORK_PRODUCER_RESET", "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-            "{stdout} {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::test_cache::run_isolated_or_return("SYMTN_NETWORK_PRODUCER_RESET", FILTER) {
         return;
     }
     let runtime = Runtime::new();

@@ -575,22 +575,10 @@ fn checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_NETWORK_FAILURES_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "checked_generic_network::checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success()
-                && String::from_utf8_lossy(&output.stdout)
-                    .contains("test result: ok. 1 passed; 0 failed;"),
-            "isolated checked-Generic network failure test failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::isolation::run_isolated_or_return(
+        ISOLATED,
+        "checked_generic_network::checked_generic_failures_stay_typed_and_workspace_recovers_at_every_step",
+    ) {
         return;
     }
 
@@ -1034,22 +1022,10 @@ fn checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_repla
     // kept workspace asks the provider for no more symbols than one through a
     // fresh workspace, and gives the same values.
     const ISOLATED: &str = "SYMTN_CHECKED_GENERIC_NETWORK_REUSE_LEDGER_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "checked_generic_network::checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_replay",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success()
-                && String::from_utf8_lossy(&output.stdout)
-                    .contains("test result: ok. 1 passed; 0 failed;"),
-            "isolated checked-Generic reuse ledger test failed:\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::isolation::run_isolated_or_return(
+        ISOLATED,
+        "checked_generic_network::checked_destination_reuse_queries_no_more_provider_symbols_than_a_fresh_replay",
+    ) {
         return;
     }
 

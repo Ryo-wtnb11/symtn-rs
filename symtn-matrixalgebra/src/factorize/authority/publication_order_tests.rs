@@ -3,18 +3,7 @@ use super::*;
 #[test]
 fn checked_factor_pre_commit_error_precedes_publication() {
     const FILTER: &str = "factorize::authority::publication_order_tests::checked_factor_pre_commit_error_precedes_publication";
-    if std::env::var_os("SYMTN_FACTOR_PUBLICATION_ORDER").is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", FILTER])
-            .env("SYMTN_FACTOR_PUBLICATION_ORDER", "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-            "{stdout} {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+    if crate::isolation::run_isolated_or_return("SYMTN_FACTOR_PUBLICATION_ORDER", FILTER) {
         return;
     }
     symtn_core::clear_structure_caches();

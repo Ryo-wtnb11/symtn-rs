@@ -1493,24 +1493,10 @@ fn checked_trace_pivotal_failure_does_not_publish_destination() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
     const ISOLATED: &str = "SYMTN_CHECKED_TRACE_PUBLICATION_ISOLATED";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "checked_generic_braiding::checked_trace_pivotal_failure_does_not_publish_destination",
-                "--nocapture",
-            ])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated trace publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(
+        ISOLATED,
+        "checked_generic_braiding::checked_trace_pivotal_failure_does_not_publish_destination",
+    ) {
         return;
     }
 
@@ -1554,20 +1540,7 @@ fn checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublishe
     // the provider error, destination bits and shared structural owners intact.
     const ISOLATED: &str = "SYMTN_CHECKED_CONTRACT_TWIST_PUBLICATION_ISOLATED";
     const NAME: &str = "checked_generic_braiding::checked_contract_twist_failure_keeps_destination_and_staged_owners_unpublished";
-    if std::env::var_os(ISOLATED).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", NAME, "--nocapture"])
-            .env(ISOLATED, "1")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "isolated publication test failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout)
-            .contains("test result: ok. 1 passed; 0 failed;"));
+    if crate::isolation::run_isolated_or_return(ISOLATED, NAME) {
         return;
     }
     let engine = &mut symtn_dense::CpuEngine::serial();

@@ -210,7 +210,7 @@ fn checked_construction_failure_publishes_no_cache_state() {
     // Isolated: the completed-transformer counters are process-global.
     if crate::typed_facade::run_isolated_or_return(
         "SYMTN_TYPED_FACADE_CHECKED_CONSTRUCTION_FAILURE_PUBLISHES_N",
-        "construction::checked_construction_failure_publishes_no_cache_state",
+        "typed_facade::construction::checked_construction_failure_publishes_no_cache_state",
     ) {
         return;
     }

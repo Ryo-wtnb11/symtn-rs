@@ -14,43 +14,7 @@ use symtn::typed::{GradedSpace, TensorMap};
 
 use crate::counting_alloc;
 
-/// Re-executes exactly one test, alone, in a child process. `counting_alloc::serial()`
-/// serializes the allocation target's test bodies against each other; it does
-/// not stop a preceding test's dropped `Runtime`/pool from leaving
-/// process-global structural-cache work (symtn-core's fusion-tree-layout and
-/// complete-HomSpace caches) still in flight when the lock is re-acquired.
-/// `parallel_owned_permute_writes_its_output_without_a_zeroed_payload` shares its
-/// `u1_su2_space` fixture (same sectors and degeneracies) with
-/// `u1_su2_owned_transforms_are_bit_identical_across_thread_counts`, so a
-/// rebuild landing in that window changes this thread's allocation count (8
-/// against 6, even with the lock held). Same technique as the isolated
-/// cache-count tests in symtn-core and symtn-tensors.
-///
-/// Call at the top of the `#[test]` fn with a name-unique env var and the
-/// test's libtest path; when it returns `true`, the child already ran the
-/// real body and the caller must return immediately.
-fn run_isolated_or_return(isolated_env: &str, test_path: &str) -> bool {
-    if std::env::var_os(isolated_env).is_some() {
-        return false;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            &format!("transform_owned_parallel::{test_path}"),
-            "--include-ignored",
-        ])
-        .env(isolated_env, "1")
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success() && stdout.contains("test result: ok. 1 passed; 0 failed;"),
-        "isolated test did not execute exactly once: {}\nstdout:\n{stdout}\nstderr:\n{stderr}",
-        output.status
-    );
-    true
-}
+use crate::isolation::run_isolated_or_return;
 
 /// (allocations, bytes, zeroed allocations) on the caller thread.
 fn measure<T>(f: impl FnOnce() -> T) -> (T, usize, usize, usize) {
@@ -219,9 +183,15 @@ fn u1_owned_transforms_are_bit_identical_across_thread_counts() {
 fn parallel_owned_permute_writes_its_output_without_a_zeroed_payload() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let _serial = crate::counting_alloc::serial();
+    // Why isolated: `counting_alloc::serial()` does not stop a preceding
+    // test's dropped `Runtime`/pool from leaving process-global
+    // structural-cache work still in flight. This test shares its
+    // `u1_su2_space` fixture with
+    // `u1_su2_owned_transforms_are_bit_identical_across_thread_counts`, so a
+    // rebuild landing in that window changes this thread's allocation count.
     if run_isolated_or_return(
         "SYMTN_PARALLEL_OWNED_PERMUTE_UNZEROED_ISOLATED",
-        "parallel_owned_permute_writes_its_output_without_a_zeroed_payload",
+        "transform_owned_parallel::parallel_owned_permute_writes_its_output_without_a_zeroed_payload",
     ) {
         return;
     }
