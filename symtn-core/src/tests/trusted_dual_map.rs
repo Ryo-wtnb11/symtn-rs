@@ -1,24 +1,35 @@
 use super::*;
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 std::thread_local! {
-    static DUAL_QUERIES: Cell<usize> = const { Cell::new(0) };
+    static DUAL_QUERIES: RefCell<Vec<SectorId>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Provider `dual` queries made on this thread since the last call.
 fn take_dual_queries() -> usize {
-    DUAL_QUERIES.replace(0)
+    take_queried_sectors().len()
+}
+
+/// The sectors whose `dual` this thread asked since the last call, sorted
+/// and without repeats.
+fn take_queried_sectors() -> Vec<SectorId> {
+    let mut sectors = DUAL_QUERIES.take();
+    sectors.sort_unstable();
+    sectors.dedup();
+    sectors
 }
 
 /// U(1) charges whose `dual` is `q -> -q` (`negate`) or the identity, under
-/// a chosen identity, counting every provider `dual` query. `fail` makes
-/// those sectors unrepresentable.
+/// a chosen identity, recording every provider `dual` query. `fail` makes
+/// those sectors unrepresentable; `collapse` sends charges `1` and `2` both
+/// to `-2`, a non-injective dual.
 #[derive(Clone, Debug)]
 struct CountingDualRule {
     identity: RuleIdentity,
     negate: bool,
     fail: &'static [i32],
+    collapse: bool,
 }
 
 impl CountingDualRule {
@@ -27,11 +38,15 @@ impl CountingDualRule {
             identity,
             negate,
             fail: &[],
+            collapse: false,
         }
     }
 
     fn query(&self, sector: SectorId) -> Result<SectorId, FusionAlgebraError> {
-        DUAL_QUERIES.set(DUAL_QUERIES.get() + 1);
+        DUAL_QUERIES.with_borrow_mut(|queried| queried.push(sector));
+        if self.collapse && (sector == u1(1) || sector == u1(2)) {
+            return Ok(u1(-2));
+        }
         if self.fail.iter().any(|&charge| u1(charge) == sector) {
             return Err(FusionAlgebraError::InvalidSector { sector });
         }
@@ -259,6 +274,7 @@ fn a_different_identity_reports_its_first_failing_sector() {
         identity: RuleIdentity::new_unique::<CountingDualRule>(),
         negate: true,
         fail: &[-2, 1],
+        collapse: false,
     };
     let expected = FusionAlgebraError::InvalidSector { sector: u1(1) };
     take_dual_queries();
@@ -382,5 +398,235 @@ fn filling_the_dual_map_under_a_value_identity_keeps_the_charge() {
     assert_eq!(
         dual,
         SectorLeg::new([(SectorId::new(0), 2), (SectorId::new(1), 3)], true)
+    );
+}
+
+/// `[0] <- [lhs_domain]` and `[0] <- [rhs_domain]`: contracting the two
+/// domain legs reads the lhs leg as stored and the rhs leg dualized.
+fn domain_domain_pair() -> (FusionTreeHomSpace, FusionTreeHomSpace) {
+    let zero = SectorLeg::new([(u1(0), 1)], false);
+    (
+        FusionTreeHomSpace::new(
+            FusionProductSpace::new([zero.clone()]),
+            FusionProductSpace::new([SectorLeg::new([(u1(1), 1)], false)]),
+        ),
+        FusionTreeHomSpace::new(
+            FusionProductSpace::new([zero]),
+            FusionProductSpace::new([SectorLeg::new([(u1(-1), 1)], true)]),
+        ),
+    )
+}
+
+/// `[leg] <- [0]` and `[0] <- [leg]`: contracting the lhs codomain leg with
+/// the rhs domain leg dualizes both reads of the same leg.
+fn codomain_domain_pair(leg: SectorLeg) -> (FusionTreeHomSpace, FusionTreeHomSpace) {
+    let zero = SectorLeg::new([(u1(0), 1)], false);
+    (
+        FusionTreeHomSpace::new(
+            FusionProductSpace::new([leg.clone()]),
+            FusionProductSpace::new([zero.clone()]),
+        ),
+        FusionTreeHomSpace::new(
+            FusionProductSpace::new([zero]),
+            FusionProductSpace::new([leg]),
+        ),
+    )
+}
+
+#[test]
+fn a_contracted_leg_asks_only_the_duals_materialization_asks() {
+    // What: every tier decides a contracted pair by one rule that asks the
+    // provider for `dual(s)` of exactly the sectors materializing the two
+    // legs dualizes. Domain {+1} against dual domain {-1} dualizes only the
+    // rhs leg, so it asks dual(-1); with -1 unrepresentable every checked
+    // tier fails on it. The open legs (charge 0) stay undualized.
+    let zero = || SectorLeg::new([(u1(0), 1)], false);
+    let open = FusionTreeHomSpace::new(
+        FusionProductSpace::new([zero(), zero()]),
+        FusionProductSpace::new([]),
+    );
+    let (lhs, rhs) = domain_domain_pair();
+    let contract = |rule: &CountingDualRule| {
+        FusionTreeHomSpace::try_tensorcontract_homspace_checked(
+            rule,
+            &lhs,
+            &rhs,
+            &[1],
+            &[1],
+            &[0, 1],
+            2,
+        )
+    };
+    let generic = |rule: &CountingDualRule| {
+        FusionTreeHomSpace::try_tensorcontract_homspace_generic_checked(
+            rule,
+            &lhs,
+            &rhs,
+            &[1],
+            &[1],
+            &[0, 1],
+            2,
+        )
+    };
+    take_queried_sectors();
+    assert_eq!(
+        FusionTreeHomSpace::tensorcontract_homspace(
+            &negating(),
+            &lhs,
+            &rhs,
+            &[1],
+            &[1],
+            &[0, 1],
+            2
+        ),
+        Ok(open.clone())
+    );
+    assert_eq!(take_queried_sectors(), [u1(-1)]);
+
+    // A fresh identity: the call above filled the legs' maps for
+    // `negating()`, and a map serves only the identity that filled it.
+    let failing = CountingDualRule {
+        identity: RuleIdentity::new_unique::<CountingDualRule>(),
+        fail: &[-1],
+        ..negating()
+    };
+    let invalid = FusionAlgebraError::InvalidSector { sector: u1(-1) };
+    assert_eq!(contract(&failing), Err(invalid.clone().into()));
+    assert_eq!(take_queried_sectors(), [u1(-1)]);
+    assert!(matches!(
+        generic(&failing),
+        Err(CheckedGenericStructureError::Provider(error)) if error == invalid
+    ));
+    assert_eq!(take_queried_sectors(), [u1(-1)]);
+
+    // Codomain {+1} against domain {+1}: both reads dualize +1, so only
+    // dual(+1) is asked and an unrepresentable -1 is never queried. Output
+    // `[rhs open] <- [lhs open]` keeps the open legs undualized.
+    let (lhs, rhs) = codomain_domain_pair(SectorLeg::new([(u1(1), 1)], false));
+    let open = FusionTreeHomSpace::new(
+        FusionProductSpace::new([zero()]),
+        FusionProductSpace::new([zero()]),
+    );
+    take_queried_sectors();
+    assert_eq!(
+        FusionTreeHomSpace::tensorcontract_homspace(
+            &negating(),
+            &lhs,
+            &rhs,
+            &[0],
+            &[1],
+            &[1, 0],
+            1
+        ),
+        Ok(open.clone())
+    );
+    assert_eq!(take_queried_sectors(), [u1(1)]);
+    assert_eq!(
+        FusionTreeHomSpace::try_tensorcontract_homspace_checked(
+            &failing,
+            &lhs,
+            &rhs,
+            &[0],
+            &[1],
+            &[1, 0],
+            1
+        ),
+        Ok(open.clone())
+    );
+    assert_eq!(take_queried_sectors(), [u1(1)]);
+    assert_eq!(
+        FusionTreeHomSpace::try_tensorcontract_homspace_generic_checked(
+            &failing,
+            &lhs,
+            &rhs,
+            &[0],
+            &[1],
+            &[1, 0],
+            1
+        )
+        .unwrap(),
+        open
+    );
+    assert_eq!(take_queried_sectors(), [u1(1)]);
+}
+
+#[test]
+fn a_contracted_leg_fills_its_dual_map_once() {
+    // What: a dualized contracted leg asks one `dual` per sector on the
+    // first call, which fills the storage's dual map as materialization
+    // does, and nothing on a warm call. Both reads of the codomain-domain
+    // pair dualize the same storage.
+    let rule = CountingDualRule::new(RuleIdentity::new_unique::<CountingDualRule>(), true);
+    let (lhs, rhs) =
+        codomain_domain_pair(SectorLeg::new([(u1(-3), 2), (u1(1), 1), (u1(2), 1)], false));
+    let contract = || {
+        FusionTreeHomSpace::tensorcontract_homspace(&rule, &lhs, &rhs, &[0], &[1], &[1, 0], 1)
+            .unwrap()
+    };
+    take_dual_queries();
+    contract();
+    assert_eq!(take_dual_queries(), 3);
+    contract();
+    assert_eq!(take_dual_queries(), 0);
+}
+
+fn collapsing() -> CountingDualRule {
+    CountingDualRule {
+        collapse: true,
+        ..negating()
+    }
+}
+
+#[test]
+fn a_contracted_leg_under_a_non_injective_dual_is_rejected() {
+    // What: equal legs {1, 2} read dualized on both sides match only if the
+    // dual is injective on them; dual(1) == dual(2) == -2 is the
+    // materializer's non-injective error in each checked tier.
+    let (lhs, rhs) = codomain_domain_pair(SectorLeg::new([(u1(1), 1), (u1(2), 1)], false));
+    take_queried_sectors();
+    assert_eq!(
+        FusionTreeHomSpace::try_tensorcontract_homspace_checked(
+            &collapsing(),
+            &lhs,
+            &rhs,
+            &[0],
+            &[1],
+            &[1, 0],
+            1
+        ),
+        Err(FusionAlgebraError::DualNotInjective { dual: u1(-2) }.into())
+    );
+    assert_eq!(take_queried_sectors(), [u1(1), u1(2)]);
+    assert!(matches!(
+        FusionTreeHomSpace::try_tensorcontract_homspace_generic_checked(
+            &collapsing(),
+            &lhs,
+            &rhs,
+            &[0],
+            &[1],
+            &[1, 0],
+            1
+        ),
+        Err(CheckedGenericStructureError::Core(
+            CoreError::MalformedFusionTree { .. }
+        ))
+    ));
+    assert_eq!(take_queried_sectors(), [u1(1), u1(2)]);
+}
+
+#[test]
+#[should_panic(expected = "appears multiple times")]
+fn a_contracted_leg_under_a_non_injective_infallible_dual_panics() {
+    // What: the infallible tier rejects the same pair the way its
+    // materializer rejects a non-injective dual.
+    let (lhs, rhs) = codomain_domain_pair(SectorLeg::new([(u1(1), 1), (u1(2), 1)], false));
+    let _ = FusionTreeHomSpace::tensorcontract_homspace(
+        &collapsing(),
+        &lhs,
+        &rhs,
+        &[0],
+        &[1],
+        &[1, 0],
+        1,
     );
 }

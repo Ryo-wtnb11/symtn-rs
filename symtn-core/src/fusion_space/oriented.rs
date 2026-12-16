@@ -26,32 +26,6 @@ impl<'a> OrientedLegView<'a> {
         self.source.is_dual() ^ self.dualize
     }
 
-    pub(super) fn mapped_sector<R>(self, rule: &R, sector: SectorId) -> SectorId
-    where
-        R: FusionRule,
-    {
-        if self.dualize {
-            rule.dual(sector)
-        } else {
-            sector
-        }
-    }
-
-    pub(super) fn try_mapped_sector<R>(
-        self,
-        rule: &R,
-        sector: SectorId,
-    ) -> Result<SectorId, FusionAlgebraError>
-    where
-        R: CheckedFusionAlgebra,
-    {
-        if self.dualize {
-            rule.try_dual_sector(sector)
-        } else {
-            Ok(sector)
-        }
-    }
-
     pub(crate) fn materialize<R>(self, rule: &R) -> SectorLeg
     where
         R: FusionRule,
@@ -456,18 +430,8 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
             rhs_contracting_axes,
             output_axes,
             dst_codomain_rank,
+            |lhs, rhs, axes| validate_oriented_composed_leg(rule, lhs, rhs, axes),
         )?;
-        for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
-            validate_oriented_composed_leg(
-                rule,
-                lhs.external_axis_leg_view(lhs_axis)
-                    .expect("validated axis belongs to the lhs")
-                    .toggled(),
-                rhs.external_axis_leg_view(rhs_axis)
-                    .expect("validated axis belongs to the rhs"),
-                (lhs_axis, rhs_axis),
-            )?;
-        }
         Ok(descriptor.materialize(rule))
     }
 
@@ -500,18 +464,8 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
             rhs_contracting_axes,
             output_axes,
             dst_codomain_rank,
+            |lhs, rhs, axes| validate_oriented_composed_leg(rule, lhs, rhs, axes),
         )?;
-        for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
-            validate_oriented_composed_leg(
-                rule,
-                lhs.external_axis_leg_view(lhs_axis)
-                    .expect("validated axis belongs to the lhs")
-                    .toggled(),
-                rhs.external_axis_leg_view(rhs_axis)
-                    .expect("validated axis belongs to the rhs"),
-                (lhs_axis, rhs_axis),
-            )?;
-        }
         let proven = descriptor
             .matches(expected, |sector| {
                 Ok::<_, std::convert::Infallible>(rule.dual(sector))
@@ -543,18 +497,8 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
             rhs_contracting_axes,
             output_axes,
             dst_codomain_rank,
+            |lhs, rhs, axes| validate_oriented_composed_leg_checked(rule, lhs, rhs, axes),
         )?;
-        for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
-            validate_oriented_composed_leg_checked(
-                rule,
-                lhs.external_axis_leg_view(lhs_axis)
-                    .expect("validated axis belongs to the lhs")
-                    .toggled(),
-                rhs.external_axis_leg_view(rhs_axis)
-                    .expect("validated axis belongs to the rhs"),
-                (lhs_axis, rhs_axis),
-            )?;
-        }
         if descriptor.matches(expected, |sector| rule.try_dual_sector(sector))? {
             return Ok(true);
         }
@@ -582,18 +526,8 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
             rhs_contracting_axes,
             output_axes,
             dst_codomain_rank,
+            |lhs, rhs, axes| validate_oriented_composed_leg_checked(rule, lhs, rhs, axes),
         )?;
-        for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
-            validate_oriented_composed_leg_checked(
-                rule,
-                lhs.external_axis_leg_view(lhs_axis)
-                    .expect("validated axis belongs to the lhs")
-                    .toggled(),
-                rhs.external_axis_leg_view(rhs_axis)
-                    .expect("validated axis belongs to the rhs"),
-                (lhs_axis, rhs_axis),
-            )?;
-        }
         descriptor.try_materialize(rule).map_err(Into::into)
     }
 
@@ -623,18 +557,8 @@ impl<'a> OrientedFusionTreeHomSpace<'a> {
             rhs_contracting_axes,
             output_axes,
             dst_codomain_rank,
+            |lhs, rhs, axes| validate_oriented_composed_leg_generic_checked(rule, lhs, rhs, axes),
         )?;
-        for (&lhs_axis, &rhs_axis) in lhs_contracting_axes.iter().zip(rhs_contracting_axes) {
-            validate_oriented_composed_leg_generic_checked(
-                rule,
-                lhs.external_axis_leg_view(lhs_axis)
-                    .expect("validated axis belongs to the lhs")
-                    .toggled(),
-                rhs.external_axis_leg_view(rhs_axis)
-                    .expect("validated axis belongs to the rhs"),
-                (lhs_axis, rhs_axis),
-            )?;
-        }
         descriptor.try_materialize_generic(rule)
     }
 
