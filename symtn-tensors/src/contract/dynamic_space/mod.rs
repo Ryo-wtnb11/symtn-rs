@@ -48,8 +48,8 @@ pub(crate) struct TransformedLayoutProbe {
 /// Dynamic-rank fusion space: the expert-layer space handle whose
 /// codomain/domain split is a runtime property.
 ///
-/// The dynamic expert entry points (`*_dyn_into`) take it directly together with
-/// raw payload slices in the coupled-sector matrix layout.
+/// Operations bind it to a fusion rule as a [`BoundDynamicFusionMapSpace`] and
+/// read payloads in its coupled-sector matrix layout.
 ///
 /// Invariant: the block structure is the library's canonical coupled-sector
 /// layout of the HomSpace, so every block's trees, sectors, duality and

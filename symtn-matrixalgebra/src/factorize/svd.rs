@@ -502,7 +502,6 @@ pub type SvdFactorsDyn<R, D> = (
 /// Compact diagonal input, MAK `svd_full!(::DiagonalAlgorithm)`: sort each
 /// sector's magnitudes and write the permutation/phase factors directly into
 /// the dense factor layout. Compact and full SVD coincide on a diagonal.
-#[doc(hidden)]
 pub(crate) fn svd_compact_diagonal_factors_dyn<R, D>(
     authority: &BoundDynamicFusionMapSpace<R>,
     spectrum: &[SectorSpectrum<D>],
@@ -681,7 +680,6 @@ where
 /// Compact SVD factors for the logical adjoint without constructing its input:
 /// if `A = U S Vh`, returns `(V, Uh, spectrum)` with the phase gauge applied
 /// to the final left factor `V`.
-#[doc(hidden)]
 pub(crate) fn svd_compact_adjoint_factors_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1381,7 +1379,6 @@ where
 }
 
 /// Full-SVD numerical factors without publishing a dense `S` tensor.
-#[doc(hidden)]
 pub(crate) fn svd_full_factors_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1395,7 +1392,6 @@ where
     svd_full_oriented_factors_dyn(engine, dense, input, FactorPlacement::AsComputed)
 }
 
-#[doc(hidden)]
 pub(crate) fn svd_full_adjoint_factors_dyn<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1805,7 +1801,6 @@ pub type CheckedCompactSvdFactorsWithSpectrum<R, D> = (
 );
 
 /// Checked compact SVD factors and sector values before diagonal publication.
-#[doc(hidden)]
 pub(crate) fn svd_compact_factors_with_spectrum_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,

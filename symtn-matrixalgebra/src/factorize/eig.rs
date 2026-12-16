@@ -1598,7 +1598,6 @@ pub(super) fn validate_complex_eigenvalues(values: &[Complex64]) -> Result<(), O
 
 /// Checked-Generic full Hermitian eigendecomposition. The exact source
 /// provider remains the authority for the eigenvector factor.
-#[doc(hidden)]
 pub(crate) fn eigh_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -1701,7 +1700,6 @@ where
 /// Checked-Generic full general eigendecomposition. All input components and
 /// dense results are validated before the exact source provider is asked to
 /// admit either output factor.
-#[doc(hidden)]
 pub(crate) fn eig_full_dyn_checked_generic<E, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,

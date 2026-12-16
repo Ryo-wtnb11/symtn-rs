@@ -18,8 +18,8 @@ use super::super::structure::TensorContractAxisPlan;
 /// The two vectors are a single permutation: entries at the same position
 /// remain paired. Keeping this as one value prevents a cost model from
 /// accidentally sorting one operand independently and changing the
-/// contraction semantics. This is deliberately only a preparation primitive;
-/// it does not select a runtime winner.
+/// contraction semantics. A candidate carries one order;
+/// `select_best_scored_contract_candidate` chooses among them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ContractAxisOrderCandidate {
     lhs: AxisVec,

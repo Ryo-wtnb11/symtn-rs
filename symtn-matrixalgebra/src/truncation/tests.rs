@@ -854,7 +854,7 @@ fn discard_weight_cross_sector_ties_go_to_the_lower_sector() {
 
 #[test]
 fn discard_weight_within_sector_ties_discard_the_earlier_position() {
-    // Behaviour change: TensorKit's `TruncationByError` walks the
+    // What: TensorKit's `TruncationByError` walks the
     // ascending stable `sortperm`, so of equal values the earlier
     // position goes first, even on a descending SVD spectrum.
     // TensorKit 0.17.0 (cfaa073) `findtruncated` gives these masks.
