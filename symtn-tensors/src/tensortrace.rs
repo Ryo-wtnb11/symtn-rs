@@ -91,9 +91,6 @@ pub(crate) struct TraceCore<C> {
     identity: Arc<()>,
     dst_rank: usize,
     src_rank: usize,
-    output_axes: Vec<usize>,
-    trace_lhs_axes: Vec<usize>,
-    trace_rhs_axes: Vec<usize>,
     terms: Vec<TensorTraceFusionStructureTerm<C>>,
     descriptor: TensorTraceDescriptor,
 }
@@ -103,12 +100,8 @@ impl<C> TraceCore<C> {
     /// structures it was compiled over, so their contents are charged too:
     /// a resident core keeps them alive after their own entries leave.
     pub(crate) fn charged_bytes(&self, dst: &BlockStructure, src: &BlockStructure) -> usize {
-        let words = self.output_axes.capacity()
-            + self.trace_lhs_axes.capacity()
-            + self.trace_rhs_axes.capacity();
         core::mem::size_of::<Self>()
             .saturating_add(core::mem::size_of::<[usize; 2]>())
-            .saturating_add(words.saturating_mul(core::mem::size_of::<usize>()))
             .saturating_add(
                 self.terms
                     .capacity()
@@ -219,9 +212,6 @@ impl<C> TensorTraceFusionStructure<C> {
                 identity: Arc::new(()),
                 dst_rank: dst_structure.rank(),
                 src_rank: src.storage_space().structure().rank(),
-                output_axes: axis_plan.output_axes.clone(),
-                trace_lhs_axes: axis_plan.trace_lhs_axes.clone(),
-                trace_rhs_axes: axis_plan.trace_rhs_axes.clone(),
                 terms,
                 descriptor,
             }),
@@ -265,21 +255,6 @@ impl<C> TensorTraceFusionStructure<C> {
     #[inline]
     pub fn src_rank(&self) -> usize {
         self.core.src_rank
-    }
-
-    #[inline]
-    pub fn output_axes(&self) -> &[usize] {
-        &self.core.output_axes
-    }
-
-    #[inline]
-    pub fn trace_lhs_axes(&self) -> &[usize] {
-        &self.core.trace_lhs_axes
-    }
-
-    #[inline]
-    pub fn trace_rhs_axes(&self) -> &[usize] {
-        &self.core.trace_rhs_axes
     }
 
     #[inline]

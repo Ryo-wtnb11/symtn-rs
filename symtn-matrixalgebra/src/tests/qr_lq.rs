@@ -1060,7 +1060,9 @@ fn lazy_adjoint_lq_publishes_on_the_parents_swapped_sides() {
             )
         }
         .unwrap();
-        let (l, qf) = (l.into_dense().unwrap(), qf.into_dense().unwrap());
+        let (FactorOutput::Dense(l), FactorOutput::Dense(qf)) = (l, qf) else {
+            panic!("a dense source has dense factors");
+        };
         assert_eq!(
             l.space().space().homspace().codomain(),
             &domain,

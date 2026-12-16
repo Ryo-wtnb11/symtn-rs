@@ -81,7 +81,7 @@ impl CompactFactorPlan {
         &self.source_regions
     }
 
-    pub fn left_regions(&self) -> &Arc<[CoupledSectorRegion]> {
+    pub fn left_regions(&self) -> &[CoupledSectorRegion] {
         &self.left_regions
     }
 

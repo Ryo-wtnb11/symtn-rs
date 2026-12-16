@@ -342,7 +342,7 @@ where
         let left = factor_residency(x, &plan, &left_space, plan.left_regions())?;
         let right = factor_residency(x, &plan, &right_space, plan.right_regions())?;
         let factors = [
-            (&*left, &plan.left_regions()[..]),
+            (&*left, plan.left_regions()),
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, None)?;
@@ -393,7 +393,7 @@ where
         let left = factor_residency(x, &plan, &left_space, plan.left_regions())?;
         let right = factor_residency(x, &plan, &right_space, plan.right_regions())?;
         let factors = [
-            (&*left, &plan.left_regions()[..]),
+            (&*left, plan.left_regions()),
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, Some(&bond))?;
@@ -458,7 +458,7 @@ where
         let right_space = plan.right_space(t.logical_space()).map_err(Error::from)?;
         let right = factor_residency(x, &plan, &right_space, plan.right_regions())?;
         let factors = [
-            (&*left, &plan.left_regions()[..]),
+            (&*left, plan.left_regions()),
             (&*right, plan.right_regions()),
         ];
         let parts = factor_parts::<D, R>(x, &plan, factors, Some(&bond))?;

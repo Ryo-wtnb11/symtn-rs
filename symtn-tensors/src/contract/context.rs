@@ -226,20 +226,6 @@ where
             | ContractRoute::Part(_) => None,
         };
     }
-
-    pub fn into_parts(
-        self,
-    ) -> (
-        TreeTransformExecutionContext<D, RuleKey, C, BT>,
-        BC,
-        BC::Workspace,
-    ) {
-        (
-            self.tree_context,
-            self.contract_backend,
-            self.contract_workspace,
-        )
-    }
 }
 
 impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
