@@ -83,7 +83,7 @@ pub(super) fn validate_generic_factor_keys<'a, 'k, M: SectorGeometry>(
     let mut index: Option<PlacementIndex<'a>> = None;
     for key in keys {
         // Why not build the final layout first: missing source placements must
-        // fail before output construction. The cursor only skips the old
+        // fail before output construction. The cursor only skips the index
         // lookup for the unique, sector-ordered sequence produced by the
         // canonical matricization path.
         let tree = match side {

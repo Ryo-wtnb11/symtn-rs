@@ -17,10 +17,9 @@ default = ["cpu-faer"]
 cpu-faer = ["symtn-operations/cpu-faer"]
 cuda = ["symtn-dense/cuda", "symtn-operations/cuda"]
 cgc-gen = ["symtn-core/cgc-gen"]
-# Unstable, internal: the infallible Generic entries (`*_generic` facade,
-# context and plan builders), test oracles only, since production Generic is
-# checked only; and the CUDA member workspace's failure seam
-# (`fail_next_before_output`). Only in-workspace tests may enable it.
+# Unstable, internal: the CUDA member workspace's failure seam
+# (`fail_next_before_output`), and symtn-core's `testing` items. Only
+# in-workspace tests may enable it.
 testing = ["symtn-core/testing"]
 
 [dependencies]

@@ -794,9 +794,9 @@ where
     /// [`try_compile_storage_contract_core_route`] declined, compiled by the
     /// same entry the Host contraction uses for this representation — the
     /// owned compiler for two owned operands, the prelowered compiler when
-    /// either is a lazy adjoint — with this context's space cache and tree
-    /// context, so its transform structures are the Arcs a device executor's
-    /// prepared cache is keyed by.
+    /// either is a lazy adjoint — with this context's tree context, so its
+    /// transform structures are the Arcs a device executor's prepared cache
+    /// is keyed by.
     ///
     /// Host eager and the device plan the same route.
     ///

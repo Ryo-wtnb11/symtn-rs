@@ -27,7 +27,7 @@ smallvec = { version = "1", features = ["const_generics", "union"] }
 # analog of Julia's fast `Dict` hash; std's SipHash is needlessly slow here.
 rustc-hash = "2"
 # The one bounded concurrent cache behind symtn's five structure caches
-# (#2014): byte-weighted, sharded, single-flight misses. Default features off:
+# Byte-weighted, sharded, single-flight misses. Default features off:
 # the caches pass their own hasher, and std locks suffice.
 quick_cache = { version = "0.7", default-features = false, features = ["sharded-lock"] }
 
@@ -37,8 +37,8 @@ quick_cache = { version = "0.7", default-features = false, features = ["sharded-
 symtn-core = { path = ".", features = ["testing"] }
 # Zero-cost-claim canary: a tiny hash/eq microbench for the
 # mult-free `FusionTreeKey` path (see benches/fusion_tree_key.rs; the
-# companion `size_of` assert lives in src/tests.rs, next to the type it
-# pins). Only pulled in for `cargo bench`, never a normal build.
+# companion `size_of` bound lives in src/tests/fusion_tree/tree_key.rs).
+# Only pulled in for `cargo bench`, never a normal build.
 criterion = { version = "0.5", default-features = false }
 # Genuinely complex `Scalar` fixtures for the recoupling engine tests.
 num-complex = "0.4"

@@ -28,9 +28,8 @@
 /// (`sum_c k_c` values) for multiplicity-free and checked-Generic providers.
 /// Its multiplicity-free `svd_full` also retains compact `s` for admitted
 /// owned compact-diagonal inputs; U and Vh remain dense. Other full-SVD
-/// inputs, CUDA routes, and this crate's expert tensor-factor entry points
-/// store S densely. A facade caller needing a dense buffer can explicitly
-/// materialize S.
+/// inputs and CUDA routes store S densely. A facade caller needing a dense
+/// buffer can explicitly materialize S.
 #[derive(Clone, Debug)]
 pub struct Svd<T> {
     /// Left singular vectors, `codomain(t) <- W`.

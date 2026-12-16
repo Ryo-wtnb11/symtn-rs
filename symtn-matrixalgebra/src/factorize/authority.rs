@@ -201,7 +201,7 @@ mod sealed {
 ///   `pre_commit`; the scatter validates placements lazily and the canonical
 ///   fast path does no placement hashing.
 ///
-/// Why not one `factor_space(source, hom)` call (target design §2.2):
+/// Why not one `factor_space(source, hom)` call:
 /// publishing before validation would reorder the checked error precedence,
 /// which is an observable contract.
 pub trait FactorSpaceAuthority<R>: sealed::Sealed {

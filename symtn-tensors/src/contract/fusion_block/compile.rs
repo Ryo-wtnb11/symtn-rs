@@ -314,8 +314,8 @@ where
 #[derive(Clone, Debug)]
 pub(super) struct FusionBlockMatrixLayout {
     groups: Vec<Option<FusionBlockMatrixGroupBuilder>>,
-    // Why not sort for a merge walk: expert block layouts retain first
-    // destination occurrence order, while this compile-time map preserves it.
+    // Why not sort for a merge walk: groups keep first destination occurrence
+    // order, which this compile-time map preserves.
     group_indices: FxHashMap<SectorId, usize>,
 }
 

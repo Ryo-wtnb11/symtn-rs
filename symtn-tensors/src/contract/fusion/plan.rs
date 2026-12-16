@@ -19,7 +19,7 @@ use super::super::structure::TensorContractAxisPlan;
 /// remain paired. Keeping this as one value prevents a cost model from
 /// accidentally sorting one operand independently and changing the
 /// contraction semantics. This is deliberately only a preparation primitive;
-/// it does not select a runtime winner yet.
+/// it does not select a runtime winner.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ContractAxisOrderCandidate {
     lhs: AxisVec,
@@ -646,8 +646,8 @@ where
 /// Prepare a plan with an explicitly paired contraction-axis ordering.
 ///
 /// This is intentionally crate-private: it is an oracle seam for validating
-/// candidate permutations before a layout cost model is enabled. The caller
-/// must provide the same axis sets as `axes`; only their order may differ.
+/// candidate permutations. The caller must provide the same axis sets as
+/// `axes`; only their order may differ.
 #[cfg(test)]
 pub(crate) fn prepare_tensorcontract_fusion_plan_dyn_raw_with_axis_order<R>(
     rule: &R,

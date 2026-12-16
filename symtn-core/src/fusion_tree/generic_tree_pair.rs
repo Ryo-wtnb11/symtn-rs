@@ -1,3 +1,6 @@
+//! TensorKit coordinates (`*.jl:line`, and a bare `:line` in the file last
+//! named) refer to `src/fusiontrees/` of TensorKit 0.17.1.
+
 use super::*;
 
 /// Generic-fusion `foldright`: bend the first codomain vertex `a ⊗ b ← c` to a
@@ -238,7 +241,7 @@ where
 
 /// Generic-fusion `braid` on a full tree pair: bend everything into the codomain,
 /// braid there, bend back — the TensorKit `braid`/`fsbraid` decomposition.
-/// Structural twin of [`multiplicity_free_braid_tree_pair`] (:829): the only
+/// Structural twin of [`multiplicity_free_braid_tree_pair`]: the only
 /// difference is the primitive family (`generic_repartition_tree_pair` /
 /// `generic_braid_tree`) and the `one` seed;
 /// no new recoupling formula is introduced.
@@ -458,7 +461,7 @@ where
 
 /// Generic-fusion `permute` = [`generic_braid_tree_pair`] with the identity
 /// level order (symmetric braiding only). Structural twin of
-/// [`multiplicity_free_permute_tree_pair`] (:886).
+/// [`multiplicity_free_permute_tree_pair`].
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.
 #[cfg(any(test, feature = "testing"))]
@@ -570,7 +573,7 @@ where
 
 /// Generic-fusion `transpose` (planar cyclic permutation): bend into the target
 /// partition, then cycle the coupled tree into place via fold/bend. Structural
-/// twin of `multiplicity_free_transpose_tree_pair` (:916); braid-free, so it
+/// twin of `multiplicity_free_transpose_tree_pair`; braid-free, so it
 /// runs on planar (non-symmetric) Generic rules too.
 /// `tree_pair` follows [`FusionTreePairKey::validate_for_rule`]'s
 /// provider-domain precondition.

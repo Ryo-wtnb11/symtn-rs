@@ -177,9 +177,9 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
 ///
 /// Why alpha rides the output transform whenever there is one, and the core
 /// otherwise: that is TensorKit's `copyC` placement (`mul!` into the
-/// temporary, then `tensoradd!(C, Cnew, α, β)`), which the device has always
-/// used. The Host DynamicTree puts alpha on its core instead; both are equal
-/// within tolerance, and moving either changes either route's numerics.
+/// temporary, then `tensoradd!(C, Cnew, α, β)`). The Host DynamicTree puts
+/// alpha on its core instead; both are equal within tolerance, and moving
+/// either changes either route's numerics.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_route_cuda<St, D, C>(
     stage: &mut St,

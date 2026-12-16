@@ -26,8 +26,8 @@ symtn = { package = "symtn", version = "0.1.1", path = "../symtn", default-featu
 omeco = { version = "0.2.6", optional = true }
 symtn-macros = { version = "0.1.1", path = "../symtn-macros" }
 # O(1) LRU (HashMap + intrusive linked list), the Rust analog of the
-# `LRUCache.jl` that TensorKit uses for its global caches. Replaces the
-# linear-scan `VecDeque` LRU whose touch was O(capacity) per plan-cache hit.
+# `LRUCache.jl` that TensorKit uses for its global caches: a plan-cache hit
+# touches its entry in O(1), not O(capacity).
 lru = "0.12"
 
 [dev-dependencies]

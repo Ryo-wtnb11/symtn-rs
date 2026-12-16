@@ -212,7 +212,8 @@ fn copy_sizes() -> impl Iterator<Item = usize> {
 }
 
 /// The decisions that read strided's host-detected copy rate. Printed one
-/// per line after `@decision ` for `reviews/symtn-2637/decision-diff.sh`.
+/// per line after `@decision `, so runs of a base and a head on one host can
+/// be diffed line by line.
 #[test]
 #[ignore = "host-detected rates: compared between base and head on one host"]
 fn host_decisions() {

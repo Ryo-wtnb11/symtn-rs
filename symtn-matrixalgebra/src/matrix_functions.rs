@@ -818,8 +818,8 @@ fn validate_pinv_rcond(rcond: f64) -> Result<(), OperationError> {
 #[cfg(test)]
 /// True inverse of a nonsingular map between isomorphic spaces.
 ///
-/// The context parameter is retained for source compatibility. Inverse itself
-/// is context-free: every nonempty coupled sector is one input of one dense
+/// The context parameter is unused: inverse is context-free, and every
+/// nonempty coupled sector is one input of one dense
 /// [`symtn_dense::DenseFactorization::Inv`] destination batch.
 pub(crate) fn inv<E, RuleKey, BT, BC, R, D>(
     engine: &mut dyn Engine,

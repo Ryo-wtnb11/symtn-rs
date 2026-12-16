@@ -49,7 +49,7 @@ pub(crate) struct TransformedLayoutProbe {
 /// codomain/domain split is a runtime property.
 ///
 /// The dynamic expert entry points (`*_dyn_into`) take it directly together with
-/// raw `f64` slices in the coupled-sector matrix layout.
+/// raw payload slices in the coupled-sector matrix layout.
 ///
 /// Invariant: the block structure is the library's canonical coupled-sector
 /// layout of the HomSpace, so every block's trees, sectors, duality and
@@ -211,7 +211,7 @@ impl PreparedCheckedGenericDynamicSpace {
         }
     }
 
-    /// Commits an intermediate's structure through the cache-2 owner and
+    /// Commits an intermediate's structure through the structure cache and
     /// returns the committed structure (the resident winner after a race)
     /// with its canonical HomSpace, which keys a destination memo.
     /// Why no `DynamicFusionMapSpace`: no caller binds an intermediate.
@@ -296,7 +296,8 @@ impl DynamicFusionMapSpace {
                 .map_err(OperationError::from_core_preserving_context)?;
             // All fallible final-storage work is complete. Why not commit
             // before building: malformed leg degeneracies or extent overflow
-            // must leave process-local layout identity untouched. The commit
+            // must leave process-local layout identity untouched, so the
+            // commit comes last.
             prepared.commit();
             return Ok(Self {
                 nout,

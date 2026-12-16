@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::{ContractError, Result};
 use crate::labels::{TemporaryLabel, TensorAxis, TensorId};
 
-/// One input tensor in a parsed einsum network.
+/// One input tensor of a labeled network.
 ///
 /// A node stores only the tensor's expression-local id and its temporary axis
 /// labels. The labels follow the usual `einsum` convention; they are not
@@ -38,7 +38,7 @@ impl TensorNode {
     }
 }
 
-/// One temporary label in a parsed einsum network.
+/// One temporary label of a labeled network.
 ///
 /// A label may connect one or more tensor axes. Labels listed in the explicit
 /// output are retained; the rest are contracted. This is the hyperedge view used
@@ -87,12 +87,13 @@ impl HyperEdge {
     }
 }
 
-/// symtn's internal representation of a parsed einsum expression.
+/// symtn's internal representation of a labeled network.
 ///
 /// `NetworkIR` is not imported from any upstream package. It is a small
 /// symtn-owned IR that stores tensor nodes, label hyperedges, and the requested
-/// output label order. It exists so parsing, cost modeling, contraction-order
-/// search, plan serialization, and backend execution can stay separate.
+/// output label order. It exists so label lowering, cost modeling,
+/// contraction-order search, plan serialization, and backend execution can
+/// stay separate.
 ///
 /// The design follows standard tensor-network/einsum conventions:
 /// - an einsum expression is a list of input label lists plus optional output

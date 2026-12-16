@@ -31,12 +31,11 @@ use super::fusion_block::{
     try_compile_scaled_canonical_core_plan, CoreContractPreflight, ValidatedCoreContract,
 };
 
-/// Host-compiled, owned route of one contraction whose payloads are not
-/// host slices (the device path): everything categorical — route choice,
-/// orientation and axis order, source/output transform structures, borrow
-/// decisions, core plan and twist classification — is decided here, on the
-/// host, by the same compilers the Host contraction runs; a storage executor
-/// only replays it.
+/// Host-compiled, owned route of one contraction, replayed by Host eager,
+/// device and `ContractPlan` execution alike: everything categorical — route
+/// choice, orientation and axis order, source/output transform structures,
+/// borrow decisions, core plan and twist classification — is decided here, on
+/// the host; a storage executor only replays it.
 ///
 /// Created by
 /// [`TensorContractFusionExecutionContext::plan_contract`](super::TensorContractFusionExecutionContext::plan_contract).
@@ -237,7 +236,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
 
     /// The CUDA admission of the core plan's inactive destination blocks:
     /// each must have a device zero region (unsigned strides and offset).
-    /// Run by every CUDA entry before device work.
+    /// Run by [`Self::admit_cuda_members`] before device work.
     #[cfg(feature = "cuda")]
     pub(crate) fn admit_cuda_inactive_regions(&self) -> Result<(), OperationError>
     where

@@ -253,7 +253,8 @@ pub(super) trait TraceTermMode<R> {
     type Scalar: Clone + Mul<Output = Self::Scalar> + Send + Sync + 'static;
     type Error;
 
-    /// The composer and admission family a cache-4 trace entry is keyed by.
+    /// The composer and admission family a composed-coefficient trace entry
+    /// is keyed by.
     const MODE: TransformerMode;
 
     fn rule_identity(rule: &R) -> RuleIdentity;
@@ -338,9 +339,9 @@ impl TraceLowering<'_> {
         Ok(())
     }
 
-    /// Lowers a whole group's permutation columns, column by column, into
-    /// the value cache 4 keeps for it: destinations are the distinct open
-    /// tree pairs, in first-appearance order.
+    /// Lowers a whole group's permutation columns, column by column, into the
+    /// value the composed-coefficient cache keeps for it: destinations are the
+    /// distinct open tree pairs, in first-appearance order.
     fn lower_group<M, R>(
         &self,
         rule: &R,
@@ -425,8 +426,9 @@ impl TraceLowering<'_> {
 
 /// The one trace term builder: TensorKit's `(p…, q…)` permutation, then each
 /// source block's rows lowered by [`TraceLowering::lower_rows`]. Returns the
-/// terms and the permutation groups built on a cache-4 miss; the caller
-/// publishes them only after its whole call succeeded, or drops them.
+/// terms and the permutation groups built on a composed-coefficient cache miss;
+/// the caller publishes them only after its whole call succeeded, or drops
+/// them.
 #[allow(clippy::type_complexity)]
 pub(super) fn build_trace_terms<M, R>(
     rule: &R,
@@ -471,10 +473,10 @@ where
     Ok((terms, pending))
 }
 
-/// Lowers every source block in block order, resolving a fusion group's
-/// lowered terms once, when its first member is reached: from cache 4 when
-/// resident (no admission, composition, split or channel-factor query, see
-/// [`TraceTermReuse`]), otherwise by `compose_group` and
+/// Lowers every source block in block order, resolving a fusion group's lowered
+/// terms once, when its first member is reached: from the composed-coefficient
+/// cache when resident (no admission, composition, split or channel-factor
+/// query, see [`TraceTermReuse`]), otherwise by `compose_group` and
 /// [`TraceLowering::lower_group`], staged for the caller to publish.
 ///
 /// Why not compose every group up front: a later group's symbol or

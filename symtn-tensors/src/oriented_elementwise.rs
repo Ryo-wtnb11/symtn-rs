@@ -745,7 +745,7 @@ where
 /// [`WideScalar::Wide`], so a single-precision payload neither narrows the
 /// weight nor sums the products in single precision. The result is narrowed to
 /// the payload type once, at the end. For `f64`/`Complex64` `Wide` is the
-/// payload type and every step is the arithmetic this function always did.
+/// payload type and every step is plain payload arithmetic.
 #[doc(hidden)]
 pub fn oriented_fusion_inner<D>(
     logical: &BlockStructure,
@@ -836,10 +836,10 @@ where
             rhs.storage_conjugate(),
         )?;
         // `coefficient_as_data` then `*`, not `scale_by_coefficient`: for a
-        // complex accumulator the former is `partial * (w + 0i)`, the exact
-        // expression this loop used before the accumulator was widened, so
-        // `Complex64` keeps its results bit for bit — including the signed
-        // zeros and non-finite cases where the two forms differ.
+        // complex accumulator the former is `partial * (w + 0i)`, the same
+        // expression as unwidened `Complex64` arithmetic, so `Complex64`
+        // results match it bit for bit — including the signed zeros and
+        // non-finite cases where the two forms differ.
         let weight = <D::Wide as RecouplingCoefficientAction<f64>>::coefficient_as_data(
             sector_weight(logical_key.codomain_tree().coupled())?,
         );

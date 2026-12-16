@@ -60,12 +60,12 @@ mod hermitian_scale_tests;
 #[path = "../tests/sector_matricization/mod.rs"]
 mod sector_matricization_tests;
 
-// Blanket re-exports so every existing `crate::factorize::<name>` path
-// (used by `compose.rs`, `matrix_functions.rs`, and `lib.rs`'s own
-// `pub use factorize::{...}`) keeps resolving unchanged after the move.
+// Blanket re-exports so a `crate::factorize::<name>` path (used by
+// `compose.rs`, `matrix_functions.rs`, and `lib.rs`'s own
+// `pub use factorize::{...}`) names an item of any child module.
 // Each child's own `pub`/`pub(crate)` items pass straight through; each
-// child's `pub(super)` items (bumped from fully-private during the move)
-// become reachable here and, by re-export, throughout the crate.
+// child's `pub(super)` items become reachable here and, by re-export,
+// throughout the crate.
 // `null_space` and `polar` have no crate-internal consumer outside the
 // explicit `pub use` blocks below (every item another file needs is
 // already named there), so a blanket glob re-export of either would be

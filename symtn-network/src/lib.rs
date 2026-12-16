@@ -4,9 +4,10 @@
 //!
 //! The planner half (labels, [`NetworkIR`], cost models, optimizer trait,
 //! [`ContractionPlan`], slicing) is **pure structure** over labels and leg
-//! dimensions and never touches tensor data. Explicit execution uses homogeneous
-//! typed Host [`symtn::typed::TensorMap`] operands and a caller-owned typed
-//! workspace; device operands run the same schedule on CUDA when enabled.
+//! dimensions and never touches tensor data. Execution takes operands of one
+//! storage, typed Host [`symtn::typed::TensorMap`]s or, with the `cuda`
+//! feature, CUDA or `Mixed` ones, and runs the same schedule for each;
+//! explicit execution also takes a caller-owned typed workspace.
 //!
 //! ## Pipeline
 //!

@@ -143,10 +143,8 @@ pub(crate) struct EighFull<R, D> {
 }
 
 /// Dynamic-rank `EighFull`. Carries only the eigenvector map and the O(rank)
-/// spectrum; the dense diagonal `D` is built on demand by the test-only
-/// `eigh_full` wrapper, so callers that keep `D` diagonal
-/// (the user layer, via compact diagonal storage) never pay the O(rank²)
-/// materialization.
+/// spectrum, so callers that keep `D` diagonal (the user layer, via compact
+/// diagonal storage) never pay the O(rank²) materialization.
 #[derive(Clone, Debug)]
 pub struct EighFullDyn<R, D> {
     pub(super) v: BoundDynFactor<R, D>,
@@ -448,8 +446,8 @@ pub(crate) struct EigFull<R, D: FactorScalar> {
     pub eigenvalues: Vec<SectorSpectrum<Complex64>>,
 }
 
-/// Dynamic-rank `EigFull`. Spectrum + eigenvectors only; the dense diagonal
-/// is materialized by the typed `eig_full` wrapper (see [`EighFullDyn`]).
+/// Dynamic-rank `EigFull`. Spectrum + eigenvectors only, with no dense
+/// diagonal (see [`EighFullDyn`]).
 #[derive(Clone, Debug)]
 pub struct EigFullDyn<R, D: FactorScalar> {
     pub(super) v: BoundDynFactor<R, D::Eig>,
@@ -835,7 +833,7 @@ where
     // Values-only: per sector call the no-vector Hermitian eig (`eigh_vals`,
     // LAPACK `job='N'`) and publish the spectrum ascending. Skips the
     // eigenvector space/buffer, the vector reorder, gauge-fixing, and the block
-    // scatter that `eigh_full_dyn` did only to discard here.
+    // scatter that `eigh_full_dyn` would do only to discard here.
     let matricizations = admit_endomorphism(
         space,
         input.data(),
@@ -877,7 +875,7 @@ where
     // Values-only: per sector call the no-vector general eig (`eig_vals`, LAPACK
     // `job='N'`) and publish the complex spectrum in lexicographic order.
     // Skips the eigenvector reorder, gauge-fixing, and the factor-pair block
-    // assembly that `eig_full_dyn` did only to discard here.
+    // assembly that `eig_full_dyn` would do only to discard here.
     let matricizations = admit_endomorphism(
         space,
         input.data(),

@@ -1,6 +1,6 @@
 //! Test probes of symtn-matrixalgebra: one thread-local ledger of
-//! [`Event`] counts, read through [`record`], a log of buffer-identity
-//! observations, and the two route-policy flags tests force.
+//! [`Event`] counts, read through [`record`], and a log of buffer-identity
+//! observations.
 //!
 //! The ledger is the only counter store. The `*Probe` structs below are
 //! read-only views assembled from it, so a test names the facts it asserts

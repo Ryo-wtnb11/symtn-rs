@@ -340,11 +340,11 @@ pub(crate) fn reorder_columns_in_place_for_test<D: Copy>(
 /// Why not scan `tree(side, i)` per output block: the references reach a
 /// block in O(1) (TensorKit's hashed sector dictionary, QSpace's cumulative
 /// offsets), while the scan cost O(T_c·K) per block. Why one table for the
-/// whole call rather than one per matricization and side: at G=16 with one
-/// or two trees per sector the per-table allocation dominated the lookup
-/// saving (+72 allocation calls per paired publication). For a handful of
-/// trees the scan's early exit can still beat SipHash plus this single
-/// allocation; that constant is disclosed, not dispatched on. Why not key
+/// whole call rather than one per matricization and side: with one or two
+/// trees per sector a per-table allocation costs more than the lookup it
+/// saves, once per sector. For a handful of trees the scan's early exit can
+/// still beat the hash plus this single allocation; that constant is
+/// disclosed, not dispatched on. Why not key
 /// by matricization instead of sector: `sector_matricizations*` produce one
 /// matricization per coupled sector and region admission rejects duplicate
 /// sectors, so the sector already identifies the matricization.

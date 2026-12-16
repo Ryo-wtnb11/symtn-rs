@@ -12,9 +12,9 @@
 //! overlaps process-globally, degeneracy-free, and skips abelian `CRef`s
 //! (`:4521-4526`); symtn borrows that technique, not its store.
 //!
-//! A cache-3 miss whose sectors were seen before (a degeneracy-only change,
-//! or another HomSpace sharing a source group) therefore makes no F/R
-//! provider call.
+//! A completed-transformer miss whose sectors were seen before (a
+//! degeneracy-only change, or another HomSpace sharing a source group)
+//! therefore makes no F/R provider call.
 //!
 //! Trace keeps its group here too, under its own scope
 //! [`TreeTransformScope::TraceTerms`] and value form
@@ -27,19 +27,18 @@
 //! and queries per row where TensorKit's isbits split costs none.
 //!
 //! Unique fusion never enters this cache, transform or trace, as TensorKit's
-//! `NoCache`: a cache-3 miss recomputes one phase per block on a reused
-//! scratch and allocates nothing per block, so a group hit would save
+//! `NoCache`: a completed-transformer miss recomputes one phase per block on a
+//! reused scratch and allocates nothing per block, so a group hit would save
 //! nothing.
 //!
 //! Trace groups are read only when the whole compiled trace misses the
 //! completed-transformer cache (a new content, e.g. a degeneracy-only
 //! change): a warm trace in any fusion style, Unique included, is one
 //! completed-transformer lookup. TensorKit caches no compiled trace. symtn
-//! deviates because, without it, every warm call paid one shared-cache
+//! deviates because, without it, every warm call pays one shared-cache
 //! read per fusion group, or a phase, split and term per source block for
-//! Unique: SU(2) `s = 6` (979 blocks) read 552 groups per call, 81 µs
-//! against 10 µs from the compiled entry, and U(1) `s = 6` (146 blocks)
-//! took 68 µs against 4 µs (`benchmarks/history/compiled-trace-cache-2026-10-28.md`).
+//! Unique, where the compiled entry is one lookup (measurements in
+//! `benchmarks/history/compiled-trace-cache-2026-10-28.md`).
 //!
 //! Rust deviations, each deliberate:
 //! - entries are byte-weighted under the per-kind budget of `symtn::cache`,
@@ -156,10 +155,10 @@ impl symtn_core::StructureCacheEquivalent<CoefficientGroupKey> for GroupKeyRef<'
     }
 }
 
-/// The cached value: one source group's specs, in builder order, shared
-/// whole by a plan assembled from hits, so it copies no spec. A `Multi`
-/// spec's recoupling matrix is a shared `Arc`, so a cache-3 core bound from
-/// it shares those bytes; the payload slot it carries holds only a `Weak`.
+/// The cached value: one source group's specs, in builder order, shared whole
+/// by a plan assembled from hits, so it copies no spec. A `Multi` spec's
+/// recoupling matrix is a shared `Arc`, so a completed-transformer core bound
+/// from it shares those bytes; the payload slot it carries holds only a `Weak`.
 pub(crate) type CoefficientGroupEntry<T> = TreeTransformSpecGroup<T>;
 
 struct CoefficientGroupsControl;
@@ -287,8 +286,8 @@ impl CheckedPendingCoefficients {
         });
     }
 
-    /// Stages a completed transformer built on a cache-3 miss under its
-    /// preview `key`; [`Self::flush_committed`] re-keys it.
+    /// Stages a completed transformer built on a completed-transformer miss
+    /// under its preview `key`; [`Self::flush_committed`] re-keys it.
     pub(crate) fn stage_transformer(
         &mut self,
         key: CompletedTransformerKey,
