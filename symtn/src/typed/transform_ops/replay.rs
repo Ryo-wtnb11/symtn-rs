@@ -317,6 +317,24 @@ pub trait TransformExec<R, D>: TypedStorage<R, D> {
     ) -> Result<(), TransformExecError>
     where
         D: RecouplingCoefficientAction<C>;
+
+    /// The owned transform of a storage that records it to run later
+    /// (tracked) instead of replaying it now; `None` for every other
+    /// storage, whose payload the mode's replay transforms.
+    #[cfg(feature = "autodiff")]
+    fn record_transform(
+        _engines: &mut Engines<'_>,
+        _: ExecToken,
+        _t: &TensorMap<R, D, Self>,
+        _operation: &TreeTransformOperation,
+    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: TypedTensorTransformDispatch<R, D>,
+        D: TensorScalar,
+    {
+        None
+    }
 }
 
 impl<R, D: TensorScalar> TransformExec<R, D> for Vec<D> {

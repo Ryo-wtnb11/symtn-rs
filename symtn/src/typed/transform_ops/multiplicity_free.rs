@@ -190,6 +190,38 @@ where
     })
 }
 
+/// The multiplicity-free [`TypedTensorTransformDispatch::transformed_space`]
+/// of either coefficient lane: the owned transform's staging and commit,
+/// without its replay.
+#[cfg(feature = "autodiff")]
+#[allow(private_bounds)]
+fn tree_transformed_space_multiplicity_free<R, D>(
+    engines: &mut Engines<'_>,
+    space: &BoundDynamicFusionMapSpace<R>,
+    operation: &TreeTransformOperation,
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    <R as MultiplicityFreeFusionSymbols>::Scalar:
+        CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar
+        + crate::runtime::MultiplicityFreeCoefficientLane<
+            <R as MultiplicityFreeFusionSymbols>::Scalar,
+        >,
+{
+    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+        let staged = D::lane(lease.context())?
+            .tree_context_mut()
+            .stage_tree_transform_multiplicity_free_in(
+                crate::typed::host_engine(engines),
+                symtn_tensors::FusionSource::Direct(space),
+                space.space().required_len(),
+                operation,
+            )?;
+        Ok(staged.commit()?)
+    })
+}
+
 /// The multiplicity-free [`TypedTensorTransformDispatch::transform_bond_spectrum`]
 /// of either coefficient lane.
 #[allow(private_bounds)]
@@ -329,6 +361,15 @@ where
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         tree_transform_multiplicity_free_owned(engines, tensor, operation)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        tree_transformed_space_multiplicity_free::<R, Self>(engines, space, operation)
     }
 
     fn transform_into<S: TransformExec<R, Self>>(

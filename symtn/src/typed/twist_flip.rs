@@ -234,11 +234,12 @@ impl<R, D: TensorScalar> TwistExec<R, D> for Vec<D> {
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: TypedTensorFlipDispatch<R, D>,
     D: TensorScalar,
+    S: FlipExec<R, D>,
 {
     /// TensorKit `flip(t, I; inv)`:
     /// return a tensor isomorphic to `self` where the duality flag of each
@@ -340,7 +341,7 @@ where
             // from the parent rather than flipped separately, before the
             // pivotal values are staged.
             let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, &space)?;
-            let flipped_parent = parent.flip_onto(space, &occurrences, !inverse)?;
+            let flipped_parent = parent.flip_onto(engines, space, &occurrences, !inverse)?;
             let TypedTensorRepr::Owned(parent) = &flipped_parent.repr else {
                 return Err(internal_layout_error("a parent flip stays owned").into());
             };
@@ -352,54 +353,47 @@ where
                 ))),
             });
         }
-        self.flip_owned(legs, inverse)
+        self.flip_owned(engines, legs, inverse)
     }
 
     /// The flip of an owned tensor: one scaled copy of its dense payload on
     /// the toggled space.
-    fn flip_owned(&self, legs: &[usize], inverse: bool) -> Result<Self, FacadeError<R>> {
+    fn flip_owned(
+        &self,
+        engines: &mut Engines<'_>,
+        legs: &[usize],
+        inverse: bool,
+    ) -> Result<Self, FacadeError<R>> {
         let (space, occurrences) = self.flip_destination(legs)?;
-        self.flip_onto(space, &occurrences, inverse)
+        self.flip_onto(engines, space, &occurrences, inverse)
     }
 
     /// [`Self::flip_owned`] onto its already derived destination.
     fn flip_onto(
         &self,
+        engines: &mut Engines<'_>,
         space: BoundDynamicFusionMapSpace<R>,
         occurrences: &[(usize, bool)],
         inverse: bool,
     ) -> Result<Self, FacadeError<R>> {
         let nout = self.codomain_rank();
-        let data = {
-            let values = <R::Mode as TypedTensorFlipDispatch<R, D>>::pivotal_values(
-                EXEC,
-                self.provider(),
-                space.space().structure(),
-                nout,
-                occurrences,
-            )?;
-            let mut data = self
-                .owned_body()
-                .ok_or_else(|| internal_layout_error("flip input is owned"))?
-                .materialized_dense_data()
-                .as_ref()
-                .to_vec();
-            scale_blocks_impl(
-                space.space(),
-                symtn_core::AllRegions,
-                &mut data,
-                |_, key| {
-                    super::block_layout::non_identity(match key {
-                        BlockKey::FusionTree(key) => {
-                            flip_block_factor(&values, key, nout, occurrences, inverse)
-                        }
-                        _ => <<R::Mode as TypedTensorFlipDispatch<R, D>>::Coeff as CategoricalScalar>::one(),
-                    })
-                },
-            )?;
-            data
-        };
-        Ok(self.published(space, data))
+        let values = <R::Mode as TypedTensorFlipDispatch<R, D>>::pivotal_values(
+            EXEC,
+            self.provider(),
+            space.space().structure(),
+            nout,
+            occurrences,
+        )?;
+        Ok(S::scale_blocks_onto(engines, EXEC, self, space, &|key| {
+            super::block_layout::non_identity(match key {
+                BlockKey::FusionTree(key) => {
+                    flip_block_factor(&values, key, nout, occurrences, inverse)
+                }
+                _ => {
+                    <<R::Mode as TypedTensorFlipDispatch<R, D>>::Coeff as CategoricalScalar>::one()
+                }
+            })
+        })?)
     }
 
     /// The admitted duality-toggled space of a flip of `legs`, with each
@@ -421,5 +415,46 @@ where
             space.space().structure(),
         )?;
         Ok((space, occurrences))
+    }
+}
+
+/// The flip kernel for one storage: [`TensorMap::flip`] owns admission, the
+/// lazy-adjoint redirect and the pivotal authority, and calls this once,
+/// last, with the per-block factor (`None` for an identity block).
+#[doc(hidden)]
+pub trait FlipExec<R, D>: TypedStorage<R, D> {
+    /// A fresh owned dense payload on `space`, whose block layout is owned
+    /// `t`'s, with every block of `t` scaled by `factor_of(block key of
+    /// space)`.
+    fn scale_blocks_onto(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        space: BoundDynamicFusionMapSpace<R>,
+        factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+    ) -> Result<TensorMap<R, D, Self>, Error>;
+}
+
+impl<R, D: TensorScalar> FlipExec<R, D> for Vec<D> {
+    fn scale_blocks_onto(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        space: BoundDynamicFusionMapSpace<R>,
+        factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+    ) -> Result<TensorMap<R, D>, Error> {
+        let mut data = t
+            .owned_body()
+            .ok_or_else(|| internal_layout_error("flip input is owned"))?
+            .materialized_dense_data()
+            .as_ref()
+            .to_vec();
+        scale_blocks_impl(
+            space.space(),
+            symtn_core::AllRegions,
+            &mut data,
+            |_, key| factor_of(key),
+        )?;
+        Ok(t.published(space, data))
     }
 }

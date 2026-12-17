@@ -218,6 +218,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p symtn --features autodiff --lib typed::autodiff::
+          cargo test --locked -p symtn --features autodiff,cgc-gen --lib typed::autodiff::
           cargo test --locked -p symtn --features autodiff --doc AdRuntime
         working-directory: symtn
       - name: Build symtn docs with warnings denied (autodiff)

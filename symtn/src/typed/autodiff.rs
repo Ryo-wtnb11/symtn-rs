@@ -53,6 +53,8 @@ const NORM_FAMILY: &str = "symtn.norm.v1";
 const TR_FAMILY: &str = "symtn.tr.v1";
 const TRACE_IDENTITY_FAMILY: &str = "symtn.trace_identity.v1";
 const SCALAR_FAMILY: &str = "symtn.scalar.v1";
+const TREE_TRANSFORM_FAMILY: &str = "symtn.tree_transform.v1";
+const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 
 /// Owns the eager AD engine and symtn's derivative rules; tracked tensors
 /// are made and differentiated in its [`AdSession`]s.
@@ -195,13 +197,20 @@ impl ExecContext for AdSession<'_> {
 /// [`TensorMap::norm`] (`p = 2`), [`TensorMap::tr`] and
 /// [`TensorMap::scalar`], which return an [`AdScalar`], and
 /// [`TensorMap::normalize`] (`p = 2`), the payload scaled by the tracked
-/// reciprocal of its norm. Every other
+/// reciprocal of its norm. The tree transforms [`TensorMap::permute`],
+/// [`TensorMap::braid`], [`TensorMap::transpose`] and
+/// [`TensorMap::repartition`] run the untracked transform and pull back
+/// through the inverse transform, TensorKit's rule, which is their adjoint
+/// for the unitary categories symtn admits; [`TensorMap::twist`] and
+/// [`TensorMap::flip`] pull back through their inverse, the conjugate
+/// factors. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
-/// [`TensorMap::norm`] with `p != 2`, and [`TensorMap::axpby_into`], whose
-/// in-place destination contract an immutable eager value cannot keep (it
-/// would silently allocate a new value instead). The other families do not
-/// exist for it.
+/// [`TensorMap::norm`] with `p != 2`, and [`TensorMap::axpby_into`] and the
+/// transforms into a destination ([`TensorMap::permute_into`] and its
+/// twins), whose in-place destination contract an immutable eager value
+/// cannot keep (it would silently allocate a new value instead). The other
+/// families do not exist for it.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -643,6 +652,139 @@ where
         let value = record(engines, Arc::new(ScalarOp), &[payload(t)?])?;
         Ok(AdScalar { value })
     }
+}
+
+impl<R, D> TransformExec<R, D> for Tracked
+where
+    R: Send + Sync,
+    D: TensorScalar,
+{
+    fn replay_owned<C: Copy + Send + Sync + 'static>(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: TreeReplay<'_, D, C>,
+        _: &TensorMap<R, D, Self>,
+        _: D,
+    ) -> Result<Self, TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
+        Err(Error::Internal("a tracked transform is recorded, never replayed in place").into())
+    }
+
+    fn replay_into<C: Copy + Send + Sync + 'static>(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: TreeReplay<'_, D, C>,
+        _: TransformIntoSource<'_, D, Self, C>,
+        _: &mut Self,
+        _: D,
+        _: D,
+    ) -> Result<(), TransformExecError>
+    where
+        D: RecouplingCoefficientAction<C>,
+    {
+        Err(unsupported("permute_into, braid_into, transpose_into and repartition_into").into())
+    }
+
+    fn record_transform(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        operation: &TreeTransformOperation,
+    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: TypedTensorTransformDispatch<R, D>,
+        D: TensorScalar,
+    {
+        Some(record_tree_transform(engines, t, operation))
+    }
+}
+
+/// Records `operation` of `t` as [`TransformOp`]: the result space is the
+/// one the untracked transform publishes, staged from the same plan cache,
+/// and the executor runs the untracked transform.
+fn record_tree_transform<R, D>(
+    engines: &mut Engines<'_>,
+    t: &TensorMap<R, D, Tracked>,
+    operation: &TreeTransformOperation,
+) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar,
+{
+    admit_host_engine(engines)?;
+    let source = t.logical_space().clone();
+    let target = <R::Mode as TypedTensorTransformDispatch<R, D>>::transformed_space(
+        EXEC, engines, &source, operation,
+    )?;
+    let map = TreeTransformMap::<R, D> {
+        runtime: t.runtime.clone(),
+        source,
+        target: target.clone(),
+        operation: operation.clone(),
+        dtype: std::marker::PhantomData,
+    };
+    let value = record(
+        engines,
+        Arc::new(TransformOp(Arc::new(map))),
+        &[payload(t)?],
+    )?;
+    Ok(t.published(target, Tracked { value }))
+}
+
+impl<R, D: TensorScalar> TwistExec<R, D> for Tracked {
+    fn scale_blocks<C: TwistCoefficient<D>>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        factor_of: &dyn Fn(&BlockKey) -> C,
+        _: &'static str,
+    ) -> Result<TensorMap<R, D, Self>, Error> {
+        record_scale_blocks(engines, t, t.logical_space().clone(), &|key| {
+            super::block_layout::non_identity(factor_of(key))
+        })
+    }
+}
+
+impl<R, D: TensorScalar> FlipExec<R, D> for Tracked {
+    fn scale_blocks_onto(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        space: BoundDynamicFusionMapSpace<R>,
+        factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+    ) -> Result<TensorMap<R, D, Self>, Error> {
+        record_scale_blocks(engines, t, space, factor_of)
+    }
+}
+
+/// Records the per-block scaling of `twist` and `flip` as
+/// [`ScaleBlocksOp`]: `factor_of` is read once per block of `space` here,
+/// so the executor applies exactly the factors the untracked kernel would.
+fn record_scale_blocks<R, D: TensorScalar>(
+    engines: &mut Engines<'_>,
+    t: &TensorMap<R, D, Tracked>,
+    space: BoundDynamicFusionMapSpace<R>,
+    factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+) -> Result<TensorMap<R, D, Tracked>, Error> {
+    admit_host_engine(engines)?;
+    let structure = space.space().structure();
+    let factors = (0..structure.block_count())
+        .map(|index| {
+            let block = structure.block(index).map_err(Error::from)?;
+            Ok(factor_of(block.key()).map(|factor| factor.widen_complex()))
+        })
+        .collect::<Result<Arc<[_]>, Error>>()?;
+    let op = ScaleBlocksOp {
+        source: t.logical_space().space().clone(),
+        target: space.space().clone(),
+        factors,
+    };
+    let value = record(engines, Arc::new(op), &[payload(t)?])?;
+    Ok(t.published(space, Tracked { value }))
 }
 
 impl AdSession<'_> {
@@ -1092,6 +1234,206 @@ struct TraceIdentityOp(Weighted);
 #[derive(Clone, Debug)]
 struct ScalarOp;
 
+/// A tree transform (`permute`, `braid`, `transpose`, `repartition`) of a
+/// payload, erased over the rule and payload dtype it was recorded with.
+#[derive(Clone, Debug)]
+struct TransformOp(Arc<dyn PayloadTransform>);
+
+/// What [`TransformOp`] needs of its rule-typed transform.
+trait PayloadTransform: std::fmt::Debug + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+
+    fn output_len(&self) -> usize;
+
+    fn key(&self, hasher: &mut dyn Hasher);
+
+    fn same(&self, other: &dyn PayloadTransform) -> bool;
+
+    /// The untracked transform of `input`.
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        input: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+
+    /// The adjoint in TensorKit's metric: the inverse transform.
+    fn adjoint(&self) -> Arc<dyn PayloadTransform>;
+}
+
+/// `operation` of a payload on `source`, publishing on `target`.
+struct TreeTransformMap<R, D> {
+    runtime: Runtime,
+    source: BoundDynamicFusionMapSpace<R>,
+    target: BoundDynamicFusionMapSpace<R>,
+    operation: TreeTransformOperation,
+    dtype: std::marker::PhantomData<fn() -> D>,
+}
+
+impl<R, D> std::fmt::Debug for TreeTransformMap<R, D> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TreeTransformMap")
+            .field("operation", &self.operation)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The inverse of `operation` on a source with `nout` codomain axes, in
+/// TensorKit's pullback convention: the permutation
+/// `invperm(linearize(p))` split at the source's codomain rank, and for a
+/// braid the source levels permuted to the output's axes
+/// (`levels[p]`), so every strand keeps its level and crosses back the way
+/// it came (TensorKit `src/pullbacks/indexmanipulations.jl:18-21`,
+/// `braid_pb`; `ext/TensorKitChainRulesCoreExt/linalg.jl:62-81` for
+/// `permute` and `transpose`).
+fn inverse_operation(operation: &TreeTransformOperation, nout: usize) -> TreeTransformOperation {
+    let forward: Vec<usize> = operation
+        .codomain_permutation()
+        .iter()
+        .chain(operation.domain_permutation())
+        .copied()
+        .collect();
+    let mut inverse = vec![0; forward.len()];
+    for (position, &axis) in forward.iter().enumerate() {
+        inverse[axis] = position;
+    }
+    let (codomain, domain) = inverse.split_at(nout);
+    let (codomain, domain) = (codomain.iter().copied(), domain.iter().copied());
+    match operation.kind() {
+        TreeTransformOperationKind::Permute => TreeTransformOperation::permute(codomain, domain),
+        TreeTransformOperationKind::Transpose => {
+            TreeTransformOperation::transpose(codomain, domain)
+        }
+        TreeTransformOperationKind::Braid => {
+            let levels: Vec<usize> = operation
+                .codomain_levels()
+                .iter()
+                .chain(operation.domain_levels())
+                .copied()
+                .collect();
+            let levels: Vec<usize> = forward.iter().map(|&axis| levels[axis]).collect();
+            let (out_codomain, out_domain) =
+                levels.split_at(operation.codomain_permutation().len());
+            TreeTransformOperation::braid(
+                codomain,
+                domain,
+                out_codomain.iter().copied(),
+                out_domain.iter().copied(),
+            )
+        }
+    }
+}
+
+impl<R, D> PayloadTransform for TreeTransformMap<R, D>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar,
+{
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn output_len(&self) -> usize {
+        self.target.space().required_len()
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        hasher.write_usize(self.source.space().required_len());
+        hasher.write_usize(self.target.space().required_len());
+        std::hash::Hash::hash(&self.operation, &mut HasherRef(hasher));
+    }
+
+    fn same(&self, other: &dyn PayloadTransform) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
+            self.runtime.same_runtime(&other.runtime)
+                && self.operation == other.operation
+                && self.source.space() == other.source.space()
+                && self.target.space() == other.target.space()
+        })
+    }
+
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        input: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        let fail = |error: &dyn std::fmt::Display| {
+            tenferro_tensor::Error::backend_failure(TREE_TRANSFORM_FAMILY, error.to_string())
+        };
+        let source = TensorMap::<R, D> {
+            runtime: self.runtime.clone(),
+            repr: owned_repr(TypedTensorBody::dense(
+                self.source.clone(),
+                input.as_slice::<D>()?.to_vec(),
+            )),
+        };
+        let output = source
+            .tree_transform(&mut Engines::single(engine), self.operation.clone())
+            .map_err(|error| fail(&error))?;
+        if output.logical_space().space() != self.target.space() {
+            return Err(fail(
+                &"the transform published another space than it staged",
+            ));
+        }
+        payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
+    }
+
+    /// The pullback of every tree transform in TensorKit is the inverse
+    /// transform (`permute`/`transpose`:
+    /// `ext/TensorKitChainRulesCoreExt/linalg.jl:62-81`; `braid`:
+    /// `src/pullbacks/indexmanipulations.jl:18-31`). It is the adjoint in
+    /// TensorKit's dimension-weighted metric because a tree transform of a
+    /// unitary category (unitary F and R in a unitary gauge) is an isometry
+    /// of that metric; symtn's admitted rules are unitary, the invariant its
+    /// own inverse twist (`twist_factor_with_inverse`), inverse flip and
+    /// lazy-adjoint transforms (`lazy_adjoint_of_transformed_parent`) already
+    /// rest on. Its plan is the inverse operation's own, from the same
+    /// cache.
+    fn adjoint(&self) -> Arc<dyn PayloadTransform> {
+        Arc::new(Self {
+            runtime: self.runtime.clone(),
+            source: self.target.clone(),
+            target: self.source.clone(),
+            operation: inverse_operation(&self.operation, self.source.space().nout()),
+            dtype: std::marker::PhantomData,
+        })
+    }
+}
+
+/// The dense payload of `t`, moved out when `t` owns it alone (a freshly
+/// published result does), else copied.
+fn into_dense_payload<R, D: TensorScalar>(t: TensorMap<R, D>) -> Result<Vec<D>, Error> {
+    if let TypedTensorRepr::Owned(body) = &t.repr {
+        if Arc::strong_count(body) == 1 && Arc::strong_count(&body.data) == 1 {
+            let TypedTensorRepr::Owned(body) = t.repr else {
+                return Err(Error::Internal("an owned tensor stays owned"));
+            };
+            let body = Arc::try_unwrap(body)
+                .map_err(|_| Error::Internal("a uniquely owned body unwraps"))?;
+            return match Arc::try_unwrap(body.data) {
+                Ok(TypedData::Dense(data)) => Ok(data),
+                Ok(TypedData::Diagonal(_)) => Err(Error::Internal("a transform result is dense")),
+                Err(data) => match &*data {
+                    TypedData::Dense(data) => Ok(data.clone()),
+                    TypedData::Diagonal(_) => Err(Error::Internal("a transform result is dense")),
+                },
+            };
+        }
+    }
+    Ok(t.dense_data()?.to_vec())
+}
+
+/// Every block of a payload scaled by its own factor (`None` leaves it
+/// untouched), published on `target`, whose layout is `source`'s: the
+/// `twist` and `flip` kernel.
+#[derive(Clone, Debug)]
+struct ScaleBlocksOp {
+    source: DynamicFusionMapSpace,
+    target: DynamicFusionMapSpace,
+    /// Per block of `target`, widened exactly from the payload dtype.
+    factors: Arc<[Option<num_complex::Complex64>]>,
+}
+
 fn hash_bits(hasher: &mut dyn Hasher, value: num_complex::Complex64) {
     hasher.write_u64(value.re.to_bits());
     hasher.write_u64(value.im.to_bits());
@@ -1322,7 +1664,67 @@ impl SymtnOp for ScalarOp {
     }
 }
 
+impl SymtnOp for TransformOp {
+    const FAMILY: &'static str = TREE_TRANSFORM_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.key(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&*other.0)
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        Ok((ctx.input_dtype(0)?, vec![SymDim::from(self.0.output_len())]))
+    }
+}
+
+impl SymtnOp for ScaleBlocksOp {
+    const FAMILY: &'static str = SCALE_BLOCKS_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        for space in [&self.source, &self.target] {
+            hasher.write_usize(space.required_len());
+            hasher.write_usize(space.nout());
+        }
+        for factor in self.factors.iter() {
+            match factor {
+                Some(factor) => hash_bits(hasher, *factor),
+                None => hasher.write_u8(0),
+            }
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.target == other.target
+            && self.factors.len() == other.factors.len()
+            && self
+                .factors
+                .iter()
+                .zip(other.factors.iter())
+                .all(|pair| match pair {
+                    (Some(lhs), Some(rhs)) => same_bits(*lhs, *rhs),
+                    (None, None) => true,
+                    _ => false,
+                })
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        same_as_input(ctx)
+    }
+}
+
 extension_op!(
+    TransformOp,
+    ScaleBlocksOp,
     CombineOp,
     InnerOp,
     ScaleByOp,
@@ -1615,6 +2017,44 @@ fn execute_scalar(
     })
 }
 
+/// The executor of [`TransformOp`]: the untracked tree transform, which
+/// leases its context from the engine's store, so the store tenferro lent
+/// the executor goes back into the engine for it.
+fn execute_transform(
+    op: &TransformOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    store: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(TREE_TRANSFORM_FAMILY, inputs)?;
+    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
+        op.0.execute(engine, input)
+    })
+}
+
+/// The executor of [`ScaleBlocksOp`]: the untracked `twist`/`flip` block
+/// scaling.
+fn execute_scale_blocks(
+    op: &ScaleBlocksOp,
+    _: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(SCALE_BLOCKS_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), SCALE_BLOCKS_FAMILY, |D| {
+        let mut data = input.as_slice::<D>()?.to_vec();
+        scale_blocks_impl(&op.target, symtn_core::AllRegions, &mut data, |index, _| {
+            op.factors
+                .get(index)
+                .copied()
+                .flatten()
+                .map(<D as FactorScalar>::from_complex64)
+        })
+        .map_err(kernel_error(SCALE_BLOCKS_FAMILY))?;
+        payload_output(data)
+    })
+}
+
 /// Only the CPU engine runs the Host kernels; any other engine has no
 /// borrowed-engine route.
 fn cpu_engine_only<B: tenferro_tensor::Engine + 'static>(_: &dyn Any) -> bool {
@@ -1637,6 +2077,20 @@ macro_rules! extension_module {
     };
 }
 
+extension_module!(
+    transform_module,
+    TransformRuntime,
+    TransformOp,
+    TREE_TRANSFORM_FAMILY,
+    execute_transform
+);
+extension_module!(
+    scale_blocks_module,
+    ScaleBlocksRuntime,
+    ScaleBlocksOp,
+    SCALE_BLOCKS_FAMILY,
+    execute_scale_blocks
+);
 extension_module!(
     combine_module,
     CombineRuntime,
@@ -1701,6 +2155,8 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<TrOp>::default(),
         LinearRule::<TraceIdentityOp>::default(),
         LinearRule::<ScalarOp>::default(),
+        LinearRule::<TransformOp>::default(),
+        LinearRule::<ScaleBlocksOp>::default(),
     );
     Ok(rules)
 }
@@ -1716,6 +2172,8 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         tr_module::extension_module::<CpuEngine>(id.clone()),
         trace_identity_module::extension_module::<CpuEngine>(id.clone()),
         scalar_module::extension_module::<CpuEngine>(id.clone()),
+        transform_module::extension_module::<CpuEngine>(id.clone()),
+        scale_blocks_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager
@@ -1869,6 +2327,48 @@ impl LinearOp for AdjointOp {
         let back = AdjointOp {
             parent: self.adjoint.clone(),
             adjoint: self.parent.clone(),
+        };
+        emit(builder, back, &[cotangent])
+    }
+}
+
+/// A tree transform is linear; its transpose is
+/// [`PayloadTransform::adjoint`], the inverse transform.
+impl LinearOp for TransformOp {
+    fn transpose(
+        &self,
+        _: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        emit(builder, TransformOp(self.0.adjoint()), &[cotangent])
+    }
+}
+
+/// A per-block scaling between two spaces of one layout keeps every block's
+/// coupled sector, so `dim(c)` cancels and its adjoint in TensorKit's metric
+/// is the conjugate factors back onto the source space. That is TensorKit's
+/// pullback of `twist` and `flip`, the same operation with `inv = !inv`
+/// (`ext/TensorKitChainRulesCoreExt/linalg.jl:93-103`): the inverse twist is
+/// `θ'` (`src/tensors/indexmanipulations.jl:74`), and each inverse flip
+/// coefficient is the conjugate of the forward one
+/// (`src/fusiontrees/braiding_manipulations.jl:384-414`). No unitarity is
+/// assumed: for a non-phase θ the conjugate is still the adjoint.
+impl LinearOp for ScaleBlocksOp {
+    fn transpose(
+        &self,
+        _: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let back = ScaleBlocksOp {
+            source: self.target.clone(),
+            target: self.source.clone(),
+            factors: self
+                .factors
+                .iter()
+                .map(|factor| factor.map(|factor| factor.conj()))
+                .collect(),
         };
         emit(builder, back, &[cotangent])
     }

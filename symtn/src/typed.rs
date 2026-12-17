@@ -142,7 +142,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
-//!   `TwistExec`, `FactorExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FlipExec`, `FactorExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls. `ScaleByInverse` is implemented by the type a
@@ -518,7 +518,7 @@ use transform_ops::{
 #[doc(hidden)]
 pub use transform_ops::{TransformExec, TransformExecError, TransformIntoSource, TreeReplay};
 #[doc(hidden)]
-pub use twist_flip::TwistExec;
+pub use twist_flip::{FlipExec, TwistExec};
 
 /// In-module gates on the typed facade's private state.
 ///

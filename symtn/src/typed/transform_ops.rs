@@ -789,13 +789,18 @@ where
     }
 
     /// The one body of every admitted permutation, braid and planar
-    /// transpose: the compact rank-(1,1) arm and the mode's lazy-adjoint arm,
-    /// else one dense transform published as an owned tensor.
+    /// transpose: a tracked storage's record (feature `autodiff`), the
+    /// compact rank-(1,1) arm and the mode's lazy-adjoint arm, else one dense
+    /// transform published as an owned tensor.
     pub(super) fn tree_transform(
         &self,
         engines: &mut Engines<'_>,
         operation: TreeTransformOperation,
     ) -> Result<Self, FacadeError<R>> {
+        #[cfg(feature = "autodiff")]
+        if let Some(recorded) = S::record_transform(engines, EXEC, self, &operation) {
+            return recorded;
+        }
         if let Some(host) = S::as_host(EXEC, self) {
             if let Some(compact) =
                 compact_arms::transform_rank_one_diagonal(engines, host, &operation)?
