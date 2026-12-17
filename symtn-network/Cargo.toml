@@ -52,6 +52,10 @@ harness = false
 name = "cache_scaling"
 harness = false
 
+[[bench]]
+name = "order_l0"
+harness = false
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"
