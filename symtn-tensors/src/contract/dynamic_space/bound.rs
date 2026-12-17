@@ -12,6 +12,7 @@ use symtn_core::{
     PreparedBlockStructure, RuleIdentity, SectorStructure,
 };
 
+use super::super::structure::TensorContractAxisPlan;
 #[cfg(test)]
 use super::metadata::PreparedLayoutKeys;
 use super::metadata::{checked_metadata_operation_error, LayoutBuildCapability, LayoutKeyBuilder};
@@ -665,43 +666,13 @@ where
     {
         use symtn_core::{FusionTreePairOrientation, OrientedFusionTreeHomSpace};
         Self::validate_shared_provider(lhs_authority, rhs_authority)?;
-        if lhs_axes.len() != rhs_axes.len() {
-            return Err(OperationError::ContractAxisCountMismatch {
-                lhs: lhs_axes.len(),
-                rhs: rhs_axes.len(),
-            });
-        }
-        let lhs_rank = lhs.storage_space().rank();
-        let rhs_rank = rhs.storage_space().rank();
-        // Keep `TensorContractAxisPlan::compile`'s public error order before any
-        // oriented homspace/provider work.
-        for (tensor, axes, rank) in [("lhs", lhs_axes, lhs_rank), ("rhs", rhs_axes, rhs_rank)] {
-            if symtn_core::axes::validate_axis_subset(axes, rank).is_err() {
-                return Err(OperationError::InvalidAxisSet {
-                    tensor,
-                    axes: axes.to_vec(),
-                    rank,
-                });
-            }
-        }
-        let lhs_open_rank = lhs_rank - lhs_axes.len();
-        let rhs_open_rank = rhs_rank - rhs_axes.len();
-        let identity_axes;
-        let output_axes = match output_order {
-            OutputAxisOrder::Identity => {
-                identity_axes = (0..lhs_open_rank + rhs_open_rank).collect::<Vec<_>>();
-                identity_axes.as_slice()
-            }
-            OutputAxisOrder::Axes(axes) => axes,
-        };
-        if symtn_core::axes::validate_permutation(output_axes, lhs_open_rank + rhs_open_rank)
-            .is_err()
-        {
-            return Err(OperationError::InvalidPermutation {
-                axes: output_axes.to_vec(),
-                rank: lhs_open_rank + rhs_open_rank,
-            });
-        }
+        // `compile` owns the axis count, axis set and output permutation
+        // checks, in that order, before any oriented homspace/provider work.
+        let axis_plan = TensorContractAxisPlan::compile_open(
+            lhs.storage_space().rank(),
+            rhs.storage_space().rank(),
+            TensorContractSpec::new(lhs_axes, rhs_axes, output_order),
+        )?;
         let orientation = |operand: super::FusionOperand<'_>| {
             if operand.storage_conjugate() {
                 FusionTreePairOrientation::Adjoint
@@ -715,8 +686,8 @@ where
             OrientedFusionTreeHomSpace::new(rhs.storage_space().homspace(), orientation(rhs)),
             lhs_axes,
             rhs_axes,
-            output_axes,
-            codomain_rank.unwrap_or(lhs_open_rank),
+            &axis_plan.output_axes,
+            codomain_rank.unwrap_or(axis_plan.lhs_open_axes.len()),
         )
         .map_err(checked_metadata_operation_error)?;
         lhs_authority.derive_from_final_homspace(homspace)
