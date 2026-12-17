@@ -590,6 +590,42 @@ impl DenseExecutor for DefaultDenseExecutor {
         crate::block_kernel::solve::solve_batch_into(engine, a, b, x)
     }
 
+    // One public tenferro triangular solve per system, in order, each
+    // writing its destination in place (a complex adjoint is solved into an
+    // owned result first and copied in, tenferro's own contract).
+    fn triangular_solve_batch_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        a: &[DenseRead<'_>],
+        b: &[DenseRead<'_>],
+        x: &mut [DenseWrite<'_>],
+    ) -> Result<(), DenseError> {
+        const OP: &str = "triangular_solve_batch_into";
+        for len in [b.len(), x.len()] {
+            if len != a.len() {
+                return Err(crate::executor::arity_mismatch(OP, a.len(), len));
+            }
+        }
+        let options = tenferro_linalg::TriangularSolveOptions::default()
+            .side(tenferro_linalg::Side::Right)
+            .uplo(tenferro_linalg::Uplo::Upper)
+            .op(tenferro_linalg::MatOp::Adjoint);
+        for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
+            let (a, b) = (tenferro_view(*a)?, tenferro_view(*b)?);
+            let x = tenferro_view_mut(x.reborrow())?;
+            with_cpu_linalg(engine, OP, |exec| {
+                TensorRead::from_view(a).triangular_solve_into(
+                    &TensorRead::from_view(b),
+                    &options,
+                    exec,
+                    Dest::overwrite(TensorWrite::from_view(x)),
+                )
+            })
+            .map_err(|err| tenferro_linalg_error(OP, err))?;
+        }
+        Ok(())
+    }
+
     fn dot_general_into(
         &mut self,
         engine: &mut dyn Engine,
@@ -1005,14 +1041,20 @@ pub(crate) fn tenferro_error(op: &'static str, err: tenferro_tensor::Error) -> D
 }
 
 pub(crate) fn tenferro_solve_error(err: tenferro_tensor::Error) -> DenseError {
+    tenferro_linalg_error("solve_into", err)
+}
+
+/// A tenferro linear-algebra failure of `op`: a numerical failure (a
+/// singular system) as such, anything else as [`tenferro_error`].
+fn tenferro_linalg_error(op: &'static str, err: tenferro_tensor::Error) -> DenseError {
     if err.kind() == tenferro_tensor::ErrorKind::NumericalFailure {
         DenseError::NumericalFailure {
             backend: DenseBackend::Tenferro,
-            op: "solve_into",
+            op,
             message: err.to_string(),
         }
     } else {
-        tenferro_error("solve_into", err)
+        tenferro_error(op, err)
     }
 }
 

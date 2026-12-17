@@ -297,6 +297,34 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
         Err(unsupported("solve_batch_into", "linear solves"))
     }
 
+    /// Solves `x[i] · a[i]ᴴ = b[i]` for every `i` into caller-owned `x[i]`,
+    /// with `a[i]` square and upper triangular (only its upper triangle is
+    /// read) and `x[i]` of `b[i]`'s dtype and shape: the right-side adjoint
+    /// triangular solve that ends a QR pullback.
+    ///
+    /// Unequal slice lengths are [`DenseError::ShapeMismatch`] with op
+    /// `triangular_solve_batch_into` (expected `a.len()`; `b` is checked,
+    /// then `x`) before any solve. Otherwise the result is the error of the
+    /// lowest-indexed failing system, or `Ok`; after an error the contents
+    /// of every `x[i]` are unspecified. Pivots are not checked: a zero
+    /// diagonal entry gives non-finite values, as a BLAS `trsm` does.
+    ///
+    /// The default reports [`DenseError::Unsupported`] without writing, for
+    /// an executor without triangular solves.
+    fn triangular_solve_batch_into(
+        &mut self,
+        engine: &mut dyn Engine,
+        a: &[DenseRead<'_>],
+        b: &[DenseRead<'_>],
+        x: &mut [DenseWrite<'_>],
+    ) -> Result<(), DenseError> {
+        let _ = (engine, a, b, x);
+        Err(unsupported(
+            "triangular_solve_batch_into",
+            "triangular solves",
+        ))
+    }
+
     /// The general strided contraction `output = dot(lhs, rhs)` that
     /// `config` describes (contracting and batch dimensions, operand
     /// conjugation).

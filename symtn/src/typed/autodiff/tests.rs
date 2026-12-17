@@ -2752,4 +2752,5 @@ fn tracked_trace_into_refused() {
 
 mod eigh;
 mod leg;
+mod qr;
 mod svd;

@@ -291,16 +291,19 @@ impl LogHandle {
 /// `src/pullbacks/eigh.jl:25-30`, `svd.jl:87-98`, which only warn): for
 /// `eigh_full`, the anti-Hermitian part of `V†ΔV` on degenerate pairs, the
 /// diagonal phase included; for `svd_compact`, that of `U†ΔU + VᴴΔVᴴ†`, and
-/// every cotangent component on a singular value or vector past the rank.
-/// `degeneracy_atol` is also the rank cutoff: a singular value below it
-/// counts as zero (MatrixAlgebraKit's `rank_atol`, whose default is the
-/// same as `degeneracy_atol`'s, `src/pullbacks/svd.jl:128-129`). `policy`
-/// decides what a degenerate pair does.
+/// every cotangent component on a singular value or vector past the rank;
+/// for `qr_compact` (`lq_compact`), every component on the columns (rows)
+/// of `Q` past the rank and on the trailing triangle of `R` (`L`),
+/// `qr.jl:24-44`, `lq.jl:24-45`. `degeneracy_atol` is also the rank cutoff:
+/// a singular value or a diagonal `|R_ii|` (`|L_ii|`) below it counts as
+/// zero (MatrixAlgebraKit's `rank_atol`, whose default is the same as
+/// `degeneracy_atol`'s, `src/pullbacks/svd.jl:128-129`, `qr.jl:75`).
+/// `policy` decides what a degenerate pair does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FactorizationAdTol {
     /// The gap below which two eigenvalues or singular values are
-    /// degenerate, and the singular value below which one counts as zero;
-    /// finite and positive.
+    /// degenerate, and the singular value or triangular pivot below which
+    /// one counts as zero; finite and positive.
     pub degeneracy_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
@@ -378,7 +381,8 @@ pub struct Caution {
     pub sector: crate::sector::SectorId,
     /// The smallest gap `|λ_i − λ_j|`, `i ≠ j`, of the sector's spectrum
     /// (for `svd_compact`, among the values at or above the rank cutoff;
-    /// infinite when there is no pair).
+    /// infinite when there is no pair, and for `qr_compact` and
+    /// `lq_compact`, which have no spectrum).
     pub smallest_gap: f64,
     /// The broadening `ε` that was applied.
     pub epsilon: f64,
@@ -432,8 +436,10 @@ impl ExecContext for AdSession<'_> {
 /// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
 /// `s` and `vh`, for every [`Truncation`]: the selection is not
 /// differentiated, and the composed pullback is MatrixAlgebraKit's with the
-/// kept indices `ind`. [`TensorMap::qr_compact`] returns
-/// [`Error::UnsupportedAutodiff`]. Every
+/// kept indices `ind`. [`TensorMap::qr_compact`] and
+/// [`TensorMap::lq_compact`] run the untracked factorization and pull back
+/// through MatrixAlgebraKit's `qr_pullback!` (`lq_pullback!`) per coupled
+/// sector under the same tolerances, with no forward mode. Every
 /// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
@@ -2466,6 +2472,7 @@ extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_leg);
 
 mod eigh;
 mod factor;
+mod qr;
 mod svd;
 use factor::{
     execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorRule, FACTOR_FAMILY,

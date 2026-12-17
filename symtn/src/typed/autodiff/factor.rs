@@ -12,7 +12,10 @@ pub(super) const FACTOR_PULLBACK_FAMILY: &str = "symtn.factorization_pullback.v1
 impl<R, D> FactorExec<R, D> for Tracked
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     fn with_factor_view<T>(
@@ -31,11 +34,12 @@ where
     }
 
     fn qr_compact(
-        _: &mut Engines<'_>,
+        engines: &mut Engines<'_>,
         _: ExecToken,
-        _: &TensorMap<R, D, Self>,
+        t: &TensorMap<R, D, Self>,
     ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
-        Err(unsupported("qr_compact").into())
+        let [q, r] = super::qr::record_qr(engines, t, false)?;
+        Ok(Qr { q, r })
     }
 
     fn svd_compact(
@@ -67,6 +71,29 @@ where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
     {
         Err(unsupported("EighFullPlan").into())
+    }
+}
+
+impl<R, D> LqExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn lq_compact(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Lq<TensorMap<R, D, Self>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [l, q] = super::qr::record_qr(engines, t, true)?;
+            Ok(Lq { l, q })
+        })
     }
 }
 

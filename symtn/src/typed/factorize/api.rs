@@ -254,6 +254,14 @@ where
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
     ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor is factored by the same
+    /// Host kernel after the same admission. It differentiates in reverse
+    /// mode by MatrixAlgebraKit's `qr_pullback!` on every coupled sector,
+    /// under the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
+    /// required before the call); forward mode is refused.
+    ///
     /// # CUDA storage
     ///
     /// Owned dense device storage is factored as a stream over the coupled
@@ -665,11 +673,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: LqExec<R, D>,
 {
     /// Returns the compact LQ factorization `self = l * q` as an [`Lq`].
     ///
@@ -711,6 +720,14 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor is factored by the same
+    /// Host kernel after the same admission. It differentiates in reverse
+    /// mode by MatrixAlgebraKit's `lq_pullback!` on every coupled sector,
+    /// under the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
+    /// required before the call); forward mode is refused.
     pub fn lq_compact(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -718,22 +735,7 @@ where
         cols: &[usize],
     ) -> Result<Lq<Self>, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.lq_compact_impl(engines, rows, cols)
-    }
-
-    fn lq_compact_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<Lq<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_lq(
-                engines,
-                FactorOp::LqCompact,
-                symtn_matrixalgebra::seam::op::LqCompact,
-            )
-        })
+        S::lq_compact(engines, EXEC, self, rows, cols)
     }
 }
 
