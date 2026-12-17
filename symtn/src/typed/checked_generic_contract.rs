@@ -70,6 +70,22 @@ where
             },
         )
     }
+
+    #[cfg(feature = "autodiff")]
+    fn traced_space(
+        _: ExecToken,
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        let stage = symtn_tensors::tensortrace_stage_multiplicity_free(space, axes, dst_nout)?;
+        let (space, ()) = symtn_tensors::tensortrace_multiplicity_free_with(
+            stage,
+            |_| None::<D>,
+            |_, _, _| Ok::<_, Error>(()),
+        )?;
+        Ok(space)
+    }
 }
 
 impl<R, D> TypedTensorTraceDispatch<R, D> for CheckedGenericAdmissionMode
@@ -138,6 +154,22 @@ where
             },
         )
     }
+
+    #[cfg(feature = "autodiff")]
+    fn traced_space(
+        _: ExecToken,
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        let stage = symtn_tensors::tensortrace_stage_checked_generic(space, axes, dst_nout)?;
+        let (space, ()) = symtn_tensors::tensortrace_checked_generic_with(
+            stage,
+            |_| None::<D>,
+            |_, _, _| Ok::<_, Self::FacadeError>(()),
+        )?;
+        Ok(space)
+    }
 }
 
 /// The storage kernels of the one `trace_pairs` / `trace_pairs_into` body:
@@ -177,6 +209,25 @@ pub trait TraceExec<R, D>: ElementwiseExec<R, D> {
         alpha: D,
         beta: D,
     ) -> Result<(), TransformExecError>;
+
+    /// The owned trace of a storage that records it to run later (tracked)
+    /// instead of replaying it now, given a validated, non-empty `pairs`;
+    /// `None` for every other storage, whose payload the mode's trace
+    /// replays.
+    #[cfg(feature = "autodiff")]
+    fn record_trace(
+        _engines: &mut Engines<'_>,
+        _: ExecToken,
+        _source: &TensorMap<R, D, Self>,
+        _pairs: &[(usize, usize)],
+    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: TypedTensorTraceDispatch<R, D>,
+        D: TensorScalar,
+    {
+        None
+    }
 }
 
 /// The Host kernels: the strided partial-trace replay inside the Runtime's
@@ -276,7 +327,7 @@ pub(super) struct TracePairAxes {
 /// check, it is the derivation of `output_axes` — the seam cannot supply it,
 /// and a malformed list would otherwise produce a silently wrong output order
 /// rather than an error. Same precedent as `braid`'s levels pre-check.
-fn trace_pair_axes(
+pub(super) fn trace_pair_axes(
     rank: usize,
     codomain_rank: usize,
     pairs: &[(usize, usize)],
@@ -479,6 +530,10 @@ where
         let Some(source) = trace_source(self, braiding, pairs)? else {
             return Ok(self.clone());
         };
+        #[cfg(feature = "autodiff")]
+        if let Some(recorded) = S::record_trace(engines, EXEC, self, pairs) {
+            return recorded;
+        }
         let (space, data) = <R::Mode as TypedTensorTraceDispatch<R, D>>::trace(
             EXEC,
             engines,

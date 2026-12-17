@@ -22,6 +22,8 @@ use symtn::typed::__network::{
 use symtn::typed::FusionAlgebraError;
 #[cfg(test)]
 use symtn::typed::OperationError;
+#[cfg(feature = "autodiff")]
+use symtn::typed::Tracked;
 use symtn::typed::{
     ContractExec, ContractSpec, GradedSpace, TensorMap, TransformExec, TypedAdjointSpace,
     TypedSpaceModeDispatch, TypedTensorContractDispatch, TypedTensorModeDispatch,
@@ -42,6 +44,8 @@ use crate::slice::{
     SymmetricSlicedPlan,
 };
 
+#[cfg(all(test, feature = "autodiff"))]
+mod autodiff_tests;
 mod construct;
 mod dispatch;
 mod eager;

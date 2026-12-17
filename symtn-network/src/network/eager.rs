@@ -7,8 +7,10 @@ mod network_operand_sealed {
 
 /// A tensor type [`Network::contract`] accepts: the typed Host tensor and,
 /// with the `cuda` feature, the typed CUDA tensor and the typed `Mixed`
-/// tensor. Every operand of one call has the same provider, scalar and
-/// storage, which Rust checks.
+/// tensor; with the `autodiff` feature, the tracked tensor in its
+/// `AdSession`, whose network derivative is the composition of the pairwise
+/// tracked `contract` rules. Every operand of one call has the same
+/// provider, scalar and storage, which Rust checks.
 pub trait NetworkOperand: network_operand_sealed::Sealed + Sized {
     /// The error [`Network::contract`] returns for this operand type.
     type Error;
@@ -128,6 +130,11 @@ where
         contracts: bool,
     ) -> Result<(), FacadeError<R>>;
 
+    /// Whether a workspace may keep this storage's step results to
+    /// overwrite them on a later call; a storage that cannot runs every
+    /// call with nothing kept, as a compact operand does.
+    const KEEPS_STEP_RESULTS: bool = true;
+
     /// [`PlannedNetwork::execute`] of a sliced plan.
     #[expect(
         clippy::type_complexity,
@@ -226,6 +233,45 @@ where
         Err(Error::UnsupportedOnDevice(
             "sliced network execution has no Mixed implementation".to_string(),
         )
+        .into())
+    }
+}
+
+/// A tracked step is the tracked pairwise `contract` (an operand's `conj`
+/// the tracked `adjoint`, a zero-step network's output order the tracked
+/// `permute`), so the network's derivative is the composition of their
+/// rules. A workspace keeps nothing of it: an eager value is immutable, so
+/// a kept step result could never be overwritten, only dropped. Sliced
+/// execution, which accumulates slices into one output in place, is
+/// refused.
+#[cfg(feature = "autodiff")]
+impl<R, D> NetworkOperandStorage<R, D> for Tracked
+where
+    R: TypedSectorAdmission,
+    R::Mode: NetworkModeDispatch<R, D>,
+    D: TensorScalar,
+    Self: TransformExec<R, D> + ContractExec<R, D>,
+{
+    fn admit_operands(
+        engines: &mut symtn::typed::Engines<'_>,
+        tensors: &[&TensorMap<R, D, Self>],
+        contracts: bool,
+    ) -> Result<(), FacadeError<R>> {
+        __network::admit_tracked_engine(engines)?;
+        admit_network_braiding(tensors, contracts)
+    }
+
+    const KEEPS_STEP_RESULTS: bool = false;
+
+    fn execute_sliced(
+        _engines: &mut symtn::typed::Engines<'_>,
+        _planned: &PlannedNetwork,
+        _tensors: &[&TensorMap<R, D, Self>],
+        _payload_ceiling: usize,
+    ) -> Result<(TensorMap<R, D, Self>, SymmetricSliceStats), FacadeError<R>> {
+        Err(Error::UnsupportedAutodiff {
+            operation: "sliced PlannedNetwork::execute",
+        }
         .into())
     }
 }

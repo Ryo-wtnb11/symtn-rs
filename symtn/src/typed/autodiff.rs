@@ -206,15 +206,17 @@ impl ExecContext for AdSession<'_> {
 /// factors. [`TensorMap::contract`] and [`TensorMap::compose`] run the
 /// untracked contraction and pull back through TensorKit's rule: the output
 /// cotangent contracted against the twisted adjoint of the other operand
-/// (`compose`: `Δ·B†` and `A†·Δ`). Every other
-/// operation of the families it shares with Host storage returns
+/// (`compose`: `Δ·B†` and `A†·Δ`). [`TensorMap::trace_pairs`] runs the
+/// untracked trace and pulls back through TensorKit's rule: the output
+/// cotangent tensored with the twisted identity on the traced pairs. Every
+/// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
-/// destination ([`TensorMap::permute_into`] and its twins) and
-/// [`TensorMap::contract_into`], whose in-place destination contract an
-/// immutable eager value cannot keep (it would silently allocate a new
-/// value instead). A gradient through `contract` or `compose` is first
+/// destination ([`TensorMap::permute_into`] and its twins),
+/// [`TensorMap::contract_into`] and [`TensorMap::trace_pairs_into`], whose
+/// in-place destination contract an immutable eager value cannot keep (it
+/// would silently allocate a new value instead). A gradient through `contract` or `compose` is first
 /// order only: differentiating a pullback again is refused. The other
 /// families do not exist for it.
 #[derive(Debug)]
@@ -502,6 +504,32 @@ impl<D> TensorStorage<D> for Tracked {
     fn placement(&self) -> Placement {
         Placement::Host
     }
+}
+
+impl super::tensor_repr::network_payload_sealed::Sealed for Tracked {}
+
+/// A network never keeps a tracked step result for reuse (its workspace
+/// refuses tracked storage), so these answer only the network's metering.
+impl<D: 'static> super::tensor_repr::NetworkPayloadStorage<D> for Tracked {
+    type BlockResidency = ();
+
+    fn network_retained_bytes(&self) -> usize {
+        TensorStorage::<D>::len(self).saturating_mul(std::mem::size_of::<D>())
+    }
+
+    fn block_residency(&self) {}
+
+    fn block_residency_bytes(_: &()) -> usize {
+        0
+    }
+}
+
+/// The admission `Network::contract` decides before its plan lookup for
+/// tracked operands: the execution context is the [`AdSession`] every step
+/// records on, on an engine that runs Host kernels.
+pub(super) fn admit_tracked_engine(engines: &mut Engines<'_>) -> Result<(), Error> {
+    ad_engine(engines)?;
+    admit_host_engine(engines)
 }
 
 impl sealed::Sealed for Tracked {
@@ -1245,7 +1273,8 @@ struct ScalarOp;
 #[derive(Clone, Debug)]
 struct TransformOp(Arc<dyn PayloadTransform>);
 
-/// What [`TransformOp`] needs of its rule-typed transform.
+/// What [`TransformOp`] (and `trace_pairs`' op) needs of its rule-typed
+/// structural linear map.
 trait PayloadTransform: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
@@ -1255,14 +1284,14 @@ trait PayloadTransform: std::fmt::Debug + Send + Sync {
 
     fn same(&self, other: &dyn PayloadTransform) -> bool;
 
-    /// The untracked transform of `input`.
+    /// The untracked map of `input`.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 
-    /// The adjoint in TensorKit's metric: the inverse transform.
+    /// The adjoint in TensorKit's metric: a tree transform's inverse.
     fn adjoint(&self) -> Arc<dyn PayloadTransform>;
 }
 
@@ -2153,6 +2182,17 @@ extension_module!(
     execute_contract
 );
 
+mod trace;
+use trace::{execute_trace, TraceOp, TRACE_FAMILY};
+
+extension_module!(
+    trace_module,
+    TraceRuntime,
+    TraceOp,
+    TRACE_FAMILY,
+    execute_trace
+);
+
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     let mut rules = SemanticExtensionRuleSet::new();
@@ -2175,6 +2215,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<ScalarOp>::default(),
         LinearRule::<TransformOp>::default(),
         LinearRule::<ScaleBlocksOp>::default(),
+        LinearRule::<TraceOp>::default(),
     );
     Ok(rules)
 }
@@ -2193,6 +2234,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         transform_module::extension_module::<CpuEngine>(id.clone()),
         scale_blocks_module::extension_module::<CpuEngine>(id.clone()),
         contract_module::extension_module::<CpuEngine>(id.clone()),
+        trace_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager
@@ -2424,8 +2466,11 @@ impl LinearOp for TraceIdentityOp {
 /// sector is the unit with `dim = 1`, so the TensorKit and flat metrics
 /// agree there and `Δx` is `Δ` in that entry (TensorKit
 /// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:201-209`). The
-/// broadcast's own flat transpose (a sum) is then also the TensorKit one,
-/// which is why a core op serves here and nowhere a weight is not one.
+/// reshape's own flat transpose is then also the TensorKit one, which is
+/// why a core op serves here and nowhere a weight is not one. Why a reshape
+/// and not a broadcast: a broadcast to one entry is a stride-0 view, which
+/// no payload kernel downstream (a `contract` or `trace_pairs` whose output
+/// `scalar` read) can borrow as a slice.
 impl LinearOp for ScalarOp {
     fn transpose(
         &self,
@@ -2450,13 +2495,7 @@ impl LinearOp for ScalarOp {
             .collect::<Result<Vec<DimExpr>, _>>()?;
         let mut inputs = vec![cotangent];
         let shape = builder.translate_input_shape_payload(&shape, &mut inputs);
-        Ok(builder.add_op(
-            CoreSemanticOp::BroadcastInDim {
-                shape,
-                dims: Vec::new(),
-            },
-            &inputs,
-        )?[0])
+        Ok(builder.add_op(CoreSemanticOp::Reshape { to_shape: shape }, &inputs)?[0])
     }
 }
 

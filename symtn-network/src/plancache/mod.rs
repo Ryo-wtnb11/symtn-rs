@@ -563,6 +563,12 @@ pub(crate) struct CachedPlan {
 }
 
 impl CachedPlan {
+    /// The plan [`Self::execute`] runs.
+    #[cfg(all(test, feature = "autodiff"))]
+    pub(crate) fn planned(&self) -> &PlannedNetwork {
+        &self.planned
+    }
+
     /// Runs the plan for [`Network::contract`](crate::Network::contract),
     /// which decided the operand count and admission and ran the network
     /// operand preflight (`network_operand_preflight`) on these same tensors

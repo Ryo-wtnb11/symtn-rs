@@ -48,7 +48,7 @@ COMBOS=(
     "symtn default -"
     "symtn all cuda,cgc-gen,krylov,autodiff"
     "symtn-network default -"
-    "symtn-network all cuda,cgc-gen,omeco"
+    "symtn-network all cuda,cgc-gen,omeco,autodiff"
 )
 
 if [ "$mode" = --write ]; then
