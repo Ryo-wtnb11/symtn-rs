@@ -67,15 +67,6 @@ events! {
         calls: DiagonalBondBuilds,
         values: DiagonalBondValues,
     }
-    /// The placement index of multiplicity-free pair publication.
-    PlacementIndexProbe => placement_index {
-        /// Index tables allocated (one per owner call).
-        index_builds: PlacementIndexBuilds,
-        /// `(matricization, side)` pairs inserted into a table.
-        indexed_sides: PlacementIndexedSides,
-        indexed_trees: PlacementIndexedTrees,
-        lookups: PlacementLookups,
-    }
     /// Publication of the generic checked factor pair.
     GenericPairPublicationProbe => generic_pair_publication {
         ordered_key_validation_events: PairOrderedKeyValidations,

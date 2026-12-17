@@ -173,7 +173,8 @@ fn generic_pair_canonical_validation_scales_linearly_in_sectors_and_trees() {
         assert!(validate_generic_factor_keys(
             &left_keys,
             FactorSide::Left,
-            Some(&mut left_cursor),
+            FactorSide::Left,
+            &mut left_cursor,
             &matrices,
         )
         .unwrap());
@@ -181,7 +182,8 @@ fn generic_pair_canonical_validation_scales_linearly_in_sectors_and_trees() {
         assert!(validate_generic_factor_keys(
             &right_keys,
             FactorSide::Right,
-            Some(&mut right_cursor),
+            FactorSide::Right,
+            &mut right_cursor,
             &matrices,
         )
         .unwrap());

@@ -1,6 +1,6 @@
 use super::*;
 use crate::generic_toy_fusion::ToyGenericRule;
-use crate::probe::{GenericPairPublicationProbe, PlacementIndexProbe};
+use crate::probe::GenericPairPublicationProbe;
 use std::cell::RefCell;
 use symtn_core::{BlockSpec, FusionTreePairKey, ZNFusionRule};
 
