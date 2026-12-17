@@ -463,6 +463,8 @@ mod contract_ops;
 pub use checked_generic_contract::TraceExec;
 use contract_ops::contract_request;
 pub use contract_ops::ContractSpec;
+#[cfg(feature = "autodiff")]
+use contract_ops::{contract_or_compose_request, Contraction};
 pub use contract_ops::{ContractExec, ContractReplay, PreparedExec};
 /// The seam `symtn-network` drives; not part of the facade.
 #[doc(hidden)]

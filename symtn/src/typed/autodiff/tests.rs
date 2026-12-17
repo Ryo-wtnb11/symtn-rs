@@ -1809,3 +1809,617 @@ fn tracked_transform_into_refused() {
         }
     );
 }
+
+/// [`case`] on the given codomain and domain legs.
+fn case_spaces<R, D>(
+    engine: &mut CpuEngine,
+    (codomain, domain): (&[&GradedSpace<R>], &[&GradedSpace<R>]),
+    alpha: D,
+    phases: Vec<D>,
+    dim: fn(&R::Sector) -> f64,
+) -> Case<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    let runtime = Runtime::new();
+    let rand = |engine: &mut CpuEngine, seed| {
+        TensorMap::<R, D>::rand_with_seed(
+            engine,
+            &runtime,
+            codomain.iter().copied(),
+            domain.iter().copied(),
+            seed,
+        )
+        .unwrap()
+    };
+    Case {
+        x: rand(engine, 11),
+        cotangent: rand(engine, 12),
+        delta: rand(engine, 13),
+        alpha,
+        phases,
+        dim,
+    }
+}
+
+/// The contraction fixtures: `A = V ⊗ V ← V` and `B = V ⊗ V* ← V`, so
+/// TensorKit's `space(A, ·) = (V, V, V*)` and `space(B, ·) = (V, V*, V*)`;
+/// and `M = V ← V ⊗ V` to compose with `A`. Each is a [`Case`] whose `x` is
+/// differentiated while the other operands stay constant.
+struct ContractFixture<R: TypedSectorAdmission, D> {
+    a: Case<R, D>,
+    b: Case<R, D>,
+    m: Case<R, D>,
+}
+
+fn contract_fixture<R, D>(
+    engine: &mut CpuEngine,
+    leg: &GradedSpace<R>,
+    alpha: D,
+    phases: Vec<D>,
+    dim: fn(&R::Sector) -> f64,
+) -> ContractFixture<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    let dual = leg.dual().unwrap();
+    // One runtime for all three: operands of two runtimes are refused.
+    let a = case_spaces(engine, (&[leg, leg], &[leg]), alpha, phases.clone(), dim);
+    let rand =
+        |engine: &mut CpuEngine, codomain: &[&GradedSpace<R>], domain: &[&GradedSpace<R>], seed| {
+            TensorMap::<R, D>::rand_with_seed(
+                engine,
+                a.x.runtime(),
+                codomain.iter().copied(),
+                domain.iter().copied(),
+                seed,
+            )
+            .unwrap()
+        };
+    let b_spaces: (&[&GradedSpace<R>], &[&GradedSpace<R>]) = (&[leg, &dual], &[leg]);
+    let b = Case {
+        x: rand(engine, b_spaces.0, b_spaces.1, 21),
+        cotangent: rand(engine, b_spaces.0, b_spaces.1, 22),
+        delta: rand(engine, b_spaces.0, b_spaces.1, 23),
+        alpha,
+        phases: phases.clone(),
+        dim,
+    };
+    let m = Case {
+        x: rand(engine, &[leg], &[leg, leg], 31),
+        cotangent: rand(engine, &[leg], &[leg, leg], 32),
+        delta: rand(engine, &[leg], &[leg, leg], 33),
+        alpha,
+        phases,
+        dim,
+    };
+    ContractFixture { a, b, m }
+}
+
+/// Two contracted pairs, `(A1, B2)` and `(A2, B0)`, and the open legs
+/// swapped across the boundary: `C = B1 ← A0`.
+const SPEC_TWO: ContractSpec<'static> = ContractSpec {
+    lhs: &[1, 2],
+    rhs: &[2, 0],
+    codomain: &[1],
+    domain: &[0],
+};
+
+/// One contracted pair `(A2, B0)` and a mixed output order: `C = B2 ⊗ A0 ←
+/// A1 ⊗ B1`.
+const SPEC_ONE: ContractSpec<'static> = ContractSpec {
+    lhs: &[2],
+    rhs: &[0],
+    codomain: &[3, 0],
+    domain: &[1, 2],
+};
+
+/// TensorKit's `tensorcontract!` pullback of [`SPEC_TWO`], derived by hand
+/// from `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:60-150` with
+/// `pA = ((0,), (1, 2))`, `pB = ((2, 0), (1,))`, `pAB = ((1,), (0,))`
+/// (0-based): `ipAB = (1, 0)`, `pΔC = ((1,), (0,))`.
+///
+/// - `ΔA`: `tB = twist(B, [non-dual of (2, 0)] ++ [dual of (1,)]) =
+///   twist(B, (0, 1))`; `reverse(pB) = ((1,), (2, 0))` in `B†`'s axes
+///   (`adjointtensorindex`: `0 → 1`, `1 → 2`, `2 → 0`) is `((2,), (0, 1))`;
+///   `ipA = ((0, 1), (2,))`. As a `ContractSpec` on `(ΔC, tB†)`: contract
+///   `ΔC` axis 0 with `tB†` axis 2, open legs `ΔC1, tB†0, tB†1` in place.
+/// - `ΔB`: `tA = twist(A, [dual of (0,)] ++ [non-dual of (1, 2)]) =
+///   twist(A, (1,))`; `reverse(pA) = ((1, 2), (0,))` in `A†`'s axes is
+///   `((2, 0), (1,))`; `ipB = invperm((2, 0, 1)) = ((1, 2), (0,))`, whose
+///   TensorKit labels `(A†2, A†0, ΔC0)` are `ContractSpec` labels
+///   `(1, 0, 2)`.
+fn spec_two_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
+    [
+        (
+            ContractSpec {
+                lhs: &[0],
+                rhs: &[2],
+                codomain: &[0, 1],
+                domain: &[2],
+            },
+            &[0, 1],
+        ),
+        (
+            ContractSpec {
+                lhs: &[1],
+                rhs: &[1],
+                codomain: &[0, 2],
+                domain: &[1],
+            },
+            &[1],
+        ),
+    ]
+}
+
+/// `A`'s dual leg `A2` and `B`'s non-dual leg `B0` open, the pair `(A1, B1)`
+/// contracted: `C = A0 ⊗ B0 ← A2 ⊗ B2`. Each pullback then contracts a dual
+/// leg of its second operand (`B†1`, the dual of `B0`; `ΔC2`, carrying
+/// `A2`), so its own supertrace twist is exercised, and `tA` twists the
+/// dual open `A2`.
+const SPEC_OPEN_DUAL: ContractSpec<'static> = ContractSpec {
+    lhs: &[1],
+    rhs: &[1],
+    codomain: &[0, 2],
+    domain: &[1, 3],
+};
+
+/// [`spec_two_pullbacks`] for [`SPEC_OPEN_DUAL`]: `pA = ((0, 2), (1,))`,
+/// `pB = ((1,), (0, 2))`, `pAB = ((0, 2), (1, 3))`, `ipAB = (0, 2, 1, 3)`,
+/// `pΔC = ((0, 2), (1, 3))`.
+///
+/// - `ΔA`: `tB = twist(B, [non-dual of (1,)] ++ [dual of (0, 2)]) =
+///   twist(B, (2,))`; `reverse(pB) = ((0, 2), (1,))` in `B†`'s axes is
+///   `((1, 0), (2,))`; `ipA = invperm((0, 2, 1)) = ((0, 2), (1,))` over
+///   labels `(ΔC0, ΔC2, B†2) = (0, 1, 2)`.
+/// - `ΔB`: `tA = twist(A, [dual of (0, 2)] ++ [non-dual of (1,)]) =
+///   twist(A, (2, 1))`; `reverse(pA) = ((1,), (0, 2))` in `A†`'s axes is
+///   `((2,), (1, 0))`, contracted with `ΔC`'s `(0, 2)`; `ipB =
+///   invperm((1, 0, 2)) = ((1, 0), (2,))` over labels `(A†2, ΔC1, ΔC3) =
+///   (0, 1, 2)`.
+fn spec_open_dual_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
+    [
+        (
+            ContractSpec {
+                lhs: &[1, 3],
+                rhs: &[1, 0],
+                codomain: &[0, 2],
+                domain: &[1],
+            },
+            &[2],
+        ),
+        (
+            ContractSpec {
+                lhs: &[1, 0],
+                rhs: &[0, 2],
+                codomain: &[1, 0],
+                domain: &[2],
+            },
+            &[2, 1],
+        ),
+    ]
+}
+
+/// [`spec_two_pullbacks`] for [`SPEC_ONE`]: `pA = ((0, 1), (2,))`, `pB =
+/// ((0,), (1, 2))`, `pAB = ((3, 0), (1, 2))`, `ipAB = (1, 2, 3, 0)`, `pΔC =
+/// ((1, 2), (3, 0))`. `ΔA`: `tB = twist(B, (0,) ++ (1, 2))`, `B†` axes
+/// `((2, 0), (1,))`; `ΔB`: `tA` twists nothing (`A2` is dual, `A0`, `A1`
+/// are not), `A†` axes `((0,), (1, 2))`, `ipB = ((0, 1), (2,))` over labels
+/// `(A†0, ΔC3, ΔC0) = (0, 2, 1)`.
+fn spec_one_pullbacks() -> [(ContractSpec<'static>, &'static [usize]); 2] {
+    [
+        (
+            ContractSpec {
+                lhs: &[3, 0],
+                rhs: &[2, 0],
+                codomain: &[0, 1],
+                domain: &[2],
+            },
+            &[0, 1, 2],
+        ),
+        (
+            ContractSpec {
+                lhs: &[1, 2],
+                rhs: &[1, 2],
+                codomain: &[0, 2],
+                domain: &[1],
+            },
+            &[],
+        ),
+    ]
+}
+
+/// TensorKit's pullback toward `A` written with untracked public operations:
+/// `ΔA = contract(ΔC, twist(B, legs)†, spec)`.
+fn pullback_a<R, D>(
+    engine: &mut CpuEngine,
+    y: &TensorMap<R, D>,
+    b: &TensorMap<R, D>,
+    (spec, legs): &(ContractSpec<'_>, &[usize]),
+) -> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    let tb = b.twist(engine, legs, Direction::Forward).unwrap();
+    let tb = tb.adjoint(engine).unwrap();
+    y.contract(engine, &tb, spec).unwrap()
+}
+
+/// `ΔB = contract(twist(A, legs)†, ΔC, spec)`.
+fn pullback_b<R, D>(
+    engine: &mut CpuEngine,
+    y: &TensorMap<R, D>,
+    a: &TensorMap<R, D>,
+    (spec, legs): &(ContractSpec<'_>, &[usize]),
+) -> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    let ta = a.twist(engine, legs, Direction::Forward).unwrap();
+    ta.adjoint(engine)
+        .unwrap()
+        .contract(engine, y, spec)
+        .unwrap()
+}
+
+/// Each slot of `contract` with [`SPEC_TWO`], [`SPEC_ONE`] and
+/// [`SPEC_OPEN_DUAL`], the other
+/// operand constant, through [`Case::check_transform`]: central differences,
+/// the value and JVP equal the untracked `contract` bit for bit, the VJP
+/// equals TensorKit's pullback written out ([`pullback_a`],
+/// [`pullback_b`]), and the adjoint identity holds in TensorKit's metric.
+fn check_contract<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: TensorScalar + Numeric,
+{
+    let (a, b) = (&fixture.a.x, &fixture.b.x);
+    for (spec, pullbacks) in [
+        (SPEC_TWO, spec_two_pullbacks()),
+        (SPEC_ONE, spec_one_pullbacks()),
+        (SPEC_OPEN_DUAL, spec_open_dual_pullbacks()),
+    ] {
+        fixture.a.check_transform(
+            engine,
+            |s, x| {
+                let b = s.constant(b).unwrap();
+                x.contract(s, &b, &spec).unwrap()
+            },
+            |e, x| x.contract(e, b, &spec).unwrap(),
+            |e, y| pullback_a(e, y, b, &pullbacks[0]),
+        );
+        fixture.b.check_transform(
+            engine,
+            |s, x| {
+                let a = s.constant(a).unwrap();
+                a.contract(s, x, &spec).unwrap()
+            },
+            |e, x| a.contract(e, x, &spec).unwrap(),
+            |e, y| pullback_b(e, y, a, &pullbacks[1]),
+        );
+    }
+}
+
+/// Each slot of `compose` against TensorKit's `Δc * b'` and `a' * Δc`
+/// (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`).
+fn check_compose<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorContractDispatch<R, D> + TypedTensorConstructionDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    let (a, m) = (&fixture.a.x, &fixture.m.x);
+    fixture.a.check_transform(
+        engine,
+        |s, x| {
+            let m = s.constant(m).unwrap();
+            x.compose(s, &m).unwrap()
+        },
+        |e, x| x.compose(e, m).unwrap(),
+        |e, y| {
+            let m = m.adjoint(e).unwrap();
+            y.compose(e, &m).unwrap()
+        },
+    );
+    fixture.m.check_transform(
+        engine,
+        |s, x| {
+            let a = s.constant(a).unwrap();
+            a.compose(s, x).unwrap()
+        },
+        |e, x| a.compose(e, x).unwrap(),
+        |e, y| a.adjoint(e).unwrap().compose(e, y).unwrap(),
+    );
+}
+
+/// A three-tensor network done pairwise, `norm(contract(compose(x, M), x))`
+/// with `x = A` in both slots of the contraction (the domain of `x·M`
+/// against the codomain of `x`), against central
+/// differences of the untracked loss.
+fn check_contract_network<R, D>(engine: &mut CpuEngine, fixture: &ContractFixture<R, D>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: TensorScalar + Numeric,
+{
+    let m = &fixture.m.x;
+    let spec = ContractSpec {
+        lhs: &[2, 3],
+        rhs: &[0, 1],
+        codomain: &[0, 1],
+        domain: &[2],
+    };
+    fixture.a.check_scalar(
+        engine,
+        |s, x| {
+            let m = s.constant(m).unwrap();
+            let xm = x.compose(s, &m).unwrap();
+            xm.contract(s, x, &spec).unwrap().norm(s, 2.0).unwrap()
+        },
+        |e, x| {
+            let xm = x.compose(e, m).unwrap();
+            Complex64::new(xm.contract(e, x, &spec).unwrap().norm(e, 2.0).unwrap(), 0.0)
+        },
+    );
+}
+
+#[test]
+fn contract_derivatives_u1() {
+    let engine = &mut CpuEngine::serial();
+    let leg = u1_leg();
+    let real = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], |_| 1.0);
+    let complex = contract_fixture(engine, &leg, COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &real);
+    }
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &complex);
+    }
+}
+
+/// SU(2): `dim(c)` differs across the coupled sectors a contraction maps
+/// between, so a pullback in the flat payload metric would fail here.
+#[test]
+fn contract_derivatives_su2() {
+    let engine = &mut CpuEngine::serial();
+    let leg = su2_leg();
+    let real = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], su2_dim);
+    let complex = contract_fixture(engine, &leg, COMPLEX_ALPHA, complex_phases(), su2_dim);
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &real);
+    }
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &complex);
+    }
+}
+
+/// `ℤ₂ᶠ × U(1)`: the forward contraction twists `B`'s dual contracted legs,
+/// and both pullbacks twist the other operand (`tB`, `tA`) before
+/// conjugating it; odd sectors make every one of these a sign.
+#[test]
+fn contract_derivatives_fermionic() {
+    let engine = &mut CpuEngine::serial();
+    let leg = fermion_leg();
+    let real = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], |_| 1.0);
+    let complex = contract_fixture(engine, &leg, COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &real);
+    }
+    for check in [check_contract, check_compose, check_contract_network] {
+        check(engine, &complex);
+    }
+}
+
+/// Fibonacci admits `compose` (TensorKit `mul!` checks no braiding) and
+/// refuses `contract` on a tracked tensor exactly as on an untracked one.
+#[test]
+fn compose_derivatives_fibonacci() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = contract_fixture(engine, &fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim);
+    check_compose(engine, &fixture);
+    let untracked = fixture
+        .a
+        .x
+        .contract(engine, &fixture.b.x, &SPEC_TWO)
+        .unwrap_err();
+    let ad = AdRuntime::new().unwrap();
+    let tracked = ad
+        .session(engine, |s| {
+            let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
+            Ok::<_, Error>(a.contract(s, &b, &SPEC_TWO).unwrap_err())
+        })
+        .unwrap();
+    assert_eq!(tracked, untracked);
+}
+
+/// SU(3) through checked Generic fusion, with multiplicity 2 in `8 ⊗ 8`
+/// and the non-self-dual `3`, `3̄`.
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn contract_derivatives_su3() {
+    use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    let group = || fusion_symbols::lie::GroupId::su(3).unwrap();
+    let irrep = |labels: &[i64]| {
+        fusion_symbols::lie::LieGroup::new(group())
+            .unwrap()
+            .irrep(labels)
+            .unwrap()
+    };
+    let leg = GradedSpace::try_new(
+        Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group()).unwrap()),
+        [
+            (irrep(&[1, 1]), 1),
+            (irrep(&[1, 0]), 2),
+            (irrep(&[0, 1]), 1),
+        ],
+    )
+    .unwrap();
+    fn su3_dim(sector: &crate::sector::LieIrrep) -> f64 {
+        let mut dynkin = sector.dynkin();
+        let (p, q) = (dynkin.next().unwrap() as f64, dynkin.next().unwrap() as f64);
+        (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0
+    }
+    let engine = &mut CpuEngine::serial();
+    let real = contract_fixture(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim);
+    let complex = contract_fixture(engine, &leg, COMPLEX_ALPHA, complex_phases(), su3_dim);
+    check_contract(engine, &real);
+    check_compose(engine, &real);
+    check_contract(engine, &complex);
+    check_compose(engine, &complex);
+}
+
+/// `t` with every entry conjugated.
+fn conjugated<R>(t: &TensorMap<R, Complex64>) -> TensorMap<R, Complex64> {
+    t.with_data(t.dense_data().unwrap().iter().map(|z| z.conj()).collect())
+}
+
+/// Negative controls of the adjoint identity of `contract` toward `A` with
+/// [`SPEC_TWO`], each of which the tracked VJP passes
+/// (`contract_derivatives_*`): TensorKit's pullback is not the adjoint in
+/// the flat payload metric on SU(2); without the conjugation of `B`
+/// (`conjB′ = true`) it fails on complex payloads; and without the twist of
+/// the other operand it fails on `ℤ₂ᶠ × U(1)`, toward `A` with [`SPEC_TWO`]
+/// and toward both operands with [`SPEC_OPEN_DUAL`].
+#[test]
+fn contract_wrong_pullbacks_fail() {
+    let engine = &mut CpuEngine::serial();
+    let [pullback, _] = spec_two_pullbacks();
+    fn reference<R: TensorRule<D>, D: TensorScalar>(
+        b: &TensorMap<R, D>,
+    ) -> impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D> + '_ {
+        move |e, x| x.contract(e, b, &SPEC_TWO).unwrap()
+    }
+
+    let su2 = contract_fixture(engine, &su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let b = &su2.b.x;
+    let tk = |e: &mut CpuEngine, y: &TensorMap<_, f64>| pullback_a(e, y, b, &pullback);
+    assert!(su2.a.adjoint_defect(engine, reference(b), tk, &su2_dim) < 1e-12);
+    assert!(su2.a.adjoint_defect(engine, reference(b), tk, &|_| 1.0) > 1e-3);
+
+    let complex = contract_fixture(engine, &su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    let b = &complex.b.x;
+    let tk = |e: &mut CpuEngine, y: &TensorMap<_, Complex64>| pullback_a(e, y, b, &pullback);
+    let unconjugated = |e: &mut CpuEngine, y: &TensorMap<_, Complex64>| {
+        pullback_a(e, y, &conjugated(b), &pullback)
+    };
+    assert!(complex.a.adjoint_defect(engine, reference(b), tk, &su2_dim) < 1e-12);
+    assert!(
+        complex
+            .a
+            .adjoint_defect(engine, reference(b), unconjugated, &su2_dim)
+            > 1e-3
+    );
+
+    let fermionic = contract_fixture(engine, &fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let b = &fermionic.b.x;
+    let tk = |e: &mut CpuEngine, y: &TensorMap<_, f64>| pullback_a(e, y, b, &pullback);
+    let untwisted =
+        |e: &mut CpuEngine, y: &TensorMap<_, f64>| pullback_a(e, y, b, &(pullback.0, &[]));
+    assert!(
+        fermionic
+            .a
+            .adjoint_defect(engine, reference(b), tk, &|_| 1.0)
+            < 1e-12
+    );
+    assert!(
+        fermionic
+            .a
+            .adjoint_defect(engine, reference(b), untwisted, &|_| 1.0)
+            > 1e-3
+    );
+
+    // [`SPEC_OPEN_DUAL`], toward each operand: there the pullback's own
+    // supertrace twist and `tA`'s dual open leg are not trivial.
+    let [pullback_to_a, pullback_to_b] = spec_open_dual_pullbacks();
+    let a = &fermionic.a.x;
+    let to_a = |b: &TensorMap<_, f64>| {
+        let b = b.clone();
+        move |e: &mut CpuEngine, x: &TensorMap<_, f64>| x.contract(e, &b, &SPEC_OPEN_DUAL).unwrap()
+    };
+    let to_b =
+        |e: &mut CpuEngine, x: &TensorMap<_, f64>| a.contract(e, x, &SPEC_OPEN_DUAL).unwrap();
+    let defect_a = |engine: &mut CpuEngine, legs: &[usize]| {
+        let z = |e: &mut CpuEngine, y: &TensorMap<_, f64>| {
+            pullback_a(e, y, b, &(pullback_to_a.0, legs))
+        };
+        fermionic.a.adjoint_defect(engine, to_a(b), z, &|_| 1.0)
+    };
+    assert!(defect_a(engine, pullback_to_a.1) < 1e-12);
+    assert!(defect_a(engine, &[]) > 1e-3);
+    let defect_b = |engine: &mut CpuEngine, legs: &[usize]| {
+        let z = |e: &mut CpuEngine, y: &TensorMap<_, f64>| {
+            pullback_b(e, y, a, &(pullback_to_b.0, legs))
+        };
+        fermionic.b.adjoint_defect(engine, to_b, z, &|_| 1.0)
+    };
+    assert!(defect_b(engine, pullback_to_b.1) < 1e-12);
+    assert!(defect_b(engine, &[]) > 1e-3);
+}
+
+/// The tracked contraction runs the untracked multiplicity-free contraction
+/// once forward (its executor) and once more for the VJP toward one operand
+/// (its pullback's executor): no second implementation, and recording
+/// itself contracts nothing.
+#[test]
+fn tracked_contract_runs_the_untracked_seam() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = contract_fixture(engine, &su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
+        let calls = crate::typed::probe::record();
+        let c = a.contract(s, &b, &SPEC_TWO)?;
+        assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
+        let cotangent = fixture
+            .a
+            .cotangent
+            .contract(&mut *s.engine, &fixture.b.x, &SPEC_TWO)?;
+        let calls = crate::typed::probe::record();
+        s.vjp(&c, &a, &cotangent)?;
+        assert_eq!(calls.get(crate::typed::probe::Event::ContractSeamCall), 1);
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
+/// The destination and planar forms have no tracked form: `contract_into`
+/// (an eager value is immutable) and `planar_contract` (TensorKit has no
+/// rule) are refused by name.
+#[test]
+fn tracked_contract_into_and_planar_refused() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = contract_fixture(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let ad = AdRuntime::new().unwrap();
+    let (into, planar) = ad
+        .session(engine, |s| {
+            let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
+            let mut c = a.contract(s, &b, &SPEC_TWO)?;
+            let into = a
+                .contract_into(s, &b, &SPEC_TWO, Dest::scaled(&mut c, 1.0, 0.0))
+                .unwrap_err();
+            let planar = a.planar_contract(s, &b, &SPEC_TWO).unwrap_err();
+            Ok::<_, Error>((into, planar))
+        })
+        .unwrap();
+    assert_eq!(
+        into,
+        Error::UnsupportedAutodiff {
+            operation: "contract_into"
+        }
+    );
+    assert_eq!(
+        planar,
+        Error::UnsupportedAutodiff {
+            operation: "planar_contract and planar_contract_into"
+        }
+    );
+}

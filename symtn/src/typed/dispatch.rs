@@ -368,6 +368,14 @@ pub(super) trait MultiplicityFreeContractExecution<R: TypedSectorAdmission>:
         lhs: &TensorMap<R, Self, S>,
         rhs: &TensorMap<R, Self, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
+
+    #[cfg(feature = "autodiff")]
+    fn contracted_space(
+        engines: &mut Engines<'_>,
+        lhs: &BoundDynamicFusionMapSpace<R>,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 }
 
 /// A twist or Z-isomorphism coefficient (θ, χ) acting on payload `D`: the
@@ -473,9 +481,13 @@ where
 ///
 /// Why a transform supertrait: the shared bodies call the mode-free compact
 /// arms, whose reordered `t · D` / `D · t` result is laid out by one
-/// [`TensorMap::permute`]-style tree transform.
+/// [`TensorMap::permute`]-style tree transform. Why twist and adjoint
+/// supertraits: a contraction's pullback (TensorKit's `tensorcontract!`
+/// rule) contracts the cotangent against the twisted adjoint of an operand,
+/// and both already belong to every contracting mode.
 #[doc(hidden)]
-pub trait TypedTensorContractDispatch<R, D>: TypedTensorTransformDispatch<R, D>
+pub trait TypedTensorContractDispatch<R, D>:
+    TypedTensorTransformDispatch<R, D> + TypedTensorTwistDispatch<R, D> + TypedAdjointSpace<R>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
@@ -522,6 +534,19 @@ where
         lhs: &TensorMap<R, D, S>,
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
+
+    /// The space [`Self::contract`] or [`Self::compose`] publishes for
+    /// `request` of owned operands on `lhs` and `rhs`: the same staging and
+    /// planning, from the same plan cache, committed without a replay, for a
+    /// storage that records the contraction and runs it later (tracked).
+    #[cfg(feature = "autodiff")]
+    fn contracted_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        lhs: &BoundDynamicFusionMapSpace<R>,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
 }
 
 /// Partial categorical trace execution selected by provider-owned mode.

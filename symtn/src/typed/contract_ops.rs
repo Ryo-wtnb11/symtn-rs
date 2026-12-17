@@ -154,6 +154,19 @@ pub(super) fn contract_request<'a>(
     }
 }
 
+/// The staged request of `spec`, or of a composition without one;
+/// `output_axes` is `spec`'s.
+#[cfg(feature = "autodiff")]
+pub(super) fn contract_or_compose_request<'a>(
+    spec: Option<&'a ContractSpec<'a>>,
+    output_axes: &'a Option<SmallVec<[usize; 8]>>,
+) -> symtn_tensors::ContractRequest<'a> {
+    match (spec, output_axes) {
+        (Some(spec), Some(axes)) => contract_request(spec, axes, None),
+        _ => symtn_tensors::ContractRequest::Compose,
+    }
+}
+
 impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
@@ -369,6 +382,12 @@ where
             return Err(Error::RuntimeMismatch.into());
         }
         self.admit_braiding(BraidingOp::Contraction)?;
+        #[cfg(feature = "autodiff")]
+        if let Some(recorded) =
+            S::record_contract(engines, EXEC, self, other, Contraction::Contract(spec))
+        {
+            return recorded;
+        }
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 // The compact arm multiplies spectra itself, before any
@@ -689,6 +708,11 @@ where
         if !self.runtime.same_runtime(&other.runtime) {
             return Err(Error::RuntimeMismatch.into());
         }
+        #[cfg(feature = "autodiff")]
+        if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Planar)
+        {
+            return recorded;
+        }
         let orders = self.planar_orders(other, spec)?;
         if self.is_bosonic() {
             return self.contract(&mut *engines, other, spec);
@@ -759,6 +783,10 @@ where
             || !self.runtime.same_runtime(&destination.runtime)
         {
             return Err(Error::RuntimeMismatch.into());
+        }
+        #[cfg(feature = "autodiff")]
+        if let Some(refused) = S::record_contract(engines, EXEC, self, other, Contraction::Planar) {
+            return refused.map(drop);
         }
         let identity = self.logical_space().space().rule_identity();
         if identity != other.logical_space().space().rule_identity()
@@ -1015,6 +1043,11 @@ where
         if !self.runtime.same_runtime(&other.runtime) {
             return Err(Error::RuntimeMismatch.into());
         }
+        #[cfg(feature = "autodiff")]
+        if let Some(recorded) = S::record_contract(engines, EXEC, self, other, Contraction::Compose)
+        {
+            return recorded;
+        }
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 admit_host_engine(engines)?;
@@ -1196,6 +1229,40 @@ pub trait ContractExec<R, D>: TypedStorage<R, D> {
     ) -> Result<(), TransformExecError>
     where
         D: RecouplingCoefficientAction<C>;
+
+    /// The owned contraction of a storage that records it to run later
+    /// (tracked) instead of replaying it now; `None` for every other
+    /// storage, whose payloads the mode's route contracts.
+    #[cfg(feature = "autodiff")]
+    fn record_contract(
+        _engines: &mut Engines<'_>,
+        _: ExecToken,
+        _lhs: &TensorMap<R, D, Self>,
+        _rhs: &TensorMap<R, D, Self>,
+        _contraction: Contraction<'_>,
+    ) -> Option<Result<TensorMap<R, D, Self>, FacadeError<R>>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: TypedTensorContractDispatch<R, D>,
+        D: TensorScalar,
+    {
+        None
+    }
+}
+
+/// Which contraction entry [`ContractExec::record_contract`] records.
+///
+/// Internal and unstable despite being public for [`ContractExec`].
+#[cfg(feature = "autodiff")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum Contraction<'a> {
+    /// [`TensorMap::contract`] with this spec.
+    Contract(&'a ContractSpec<'a>),
+    /// [`TensorMap::compose`].
+    Compose,
+    /// [`TensorMap::planar_contract`] or [`TensorMap::planar_contract_into`].
+    Planar,
 }
 
 /// The storage kernels of the prepared batches ([`ContractPlan`],
