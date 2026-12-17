@@ -613,6 +613,11 @@ impl PlannedNetwork {
     ///
     /// This does not accept or preserve a caller-owned output destination;
     /// successful execution returns a new owned tensor.
+    ///
+    /// Tracked operands (feature `autodiff`) run the same tracked steps as
+    /// [`Network::contract`], with nothing kept in `workspace` (a tracked
+    /// value is immutable, so a kept step result could not be overwritten);
+    /// a sliced plan refuses them with `Error::UnsupportedAutodiff`.
     pub fn execute<R, D, S>(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -808,11 +813,12 @@ impl PlannedNetwork {
                         .collect::<Vec<_>>(),
                 )
             };
-            let reuse_enabled = new_snapshot
-                .as_ref()
-                .unwrap_or(&workspace.input_snapshot)
-                .iter()
-                .all(|snapshot| snapshot.reuse_class != NetworkReuseClass::Compact);
+            let reuse_enabled = S::KEEPS_STEP_RESULTS
+                && new_snapshot
+                    .as_ref()
+                    .unwrap_or(&workspace.input_snapshot)
+                    .iter()
+                    .all(|snapshot| snapshot.reuse_class != NetworkReuseClass::Compact);
             Ok((
                 runtime_identity,
                 rule_identity,

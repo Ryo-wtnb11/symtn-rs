@@ -20,6 +20,7 @@ cuda = ["symtn/cuda"]
 # `OmecoOptimizer`: omeco's exact search and TreeSA as a
 # `DenseContractionOptimizer` backend.
 omeco = ["dep:omeco"]
+autodiff = ["symtn/autodiff"]
 
 [dependencies]
 symtn = { package = "symtn", version = "0.1.1", path = "../symtn", default-features = false }

@@ -193,6 +193,11 @@ pub type alloc::vec::Vec<D>::BlockResidency = ()
 pub fn alloc::vec::Vec<D>::block_residency(&self)
 pub fn alloc::vec::Vec<D>::block_residency_bytes(&()) -> usize
 pub fn alloc::vec::Vec<D>::network_retained_bytes(&self) -> usize
+impl<D: 'static> symtn::typed::__network::NetworkPayloadStorage<D> for symtn::typed::Tracked
+pub type symtn::typed::Tracked::BlockResidency = ()
+pub fn symtn::typed::Tracked::block_residency(&self)
+pub fn symtn::typed::Tracked::block_residency_bytes(&()) -> usize
+pub fn symtn::typed::Tracked::network_retained_bytes(&self) -> usize
 impl<D: symtn::typed::CudaPayload> symtn::typed::__network::NetworkPayloadStorage<D> for symtn::typed::Mixed<D>
 pub type symtn::typed::Mixed<D>::BlockResidency = alloc::sync::Arc<symtn::typed::Residency>
 pub fn symtn::typed::Mixed<D>::block_residency(&self) -> alloc::sync::Arc<symtn::typed::Residency>
@@ -204,6 +209,7 @@ pub fn symtn_operations::cuda::CudaStorage<D>::block_residency(&self)
 pub fn symtn_operations::cuda::CudaStorage<D>::block_residency_bytes(&()) -> usize
 pub fn symtn_operations::cuda::CudaStorage<D>::network_retained_bytes(&self) -> usize
 pub fn symtn::typed::__network::admit_mixed_tensors<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn::typed::Mixed<D>>]) -> core::result::Result<(), symtn::typed::Error>
+pub fn symtn::typed::__network::admit_tracked_engine(&mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::__network::cuda_engine_device<R, D: symtn::typed::CudaPayload>(&mut impl symtn::typed::ExecContext + ?core::marker::Sized, &[&symtn::typed::TensorMap<R, D, symtn_operations::cuda::CudaStorage<D>>]) -> core::result::Result<usize, symtn::typed::Error>
 pub fn symtn::typed::__network::detach_runtime<R, D, S>(symtn::typed::TensorMap<R, D, S>) -> core::option::Option<symtn::typed::__network::RuntimeDetachedTensorMap<D, S>>
 pub fn symtn::typed::__network::network_block_residency<R, D, S>(&symtn::typed::TensorMap<R, D, S>) -> core::option::Option<<S as symtn::typed::__network::NetworkPayloadStorage>::BlockResidency> where S: symtn::typed::__network::NetworkPayloadStorage<D>
@@ -1108,6 +1114,11 @@ pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::similar(&self, &mu
 pub struct symtn::typed::Tracked
 impl core::fmt::Debug for symtn::typed::Tracked
 pub fn symtn::typed::Tracked::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D: 'static> symtn::typed::__network::NetworkPayloadStorage<D> for symtn::typed::Tracked
+pub type symtn::typed::Tracked::BlockResidency = ()
+pub fn symtn::typed::Tracked::block_residency(&self)
+pub fn symtn::typed::Tracked::block_residency_bytes(&()) -> usize
+pub fn symtn::typed::Tracked::network_retained_bytes(&self) -> usize
 impl<D> symtn_core::storage::TensorStorage<D> for symtn::typed::Tracked
 pub fn symtn::typed::Tracked::len(&self) -> usize
 pub fn symtn::typed::Tracked::placement(&self) -> symtn_core::storage::Placement

@@ -7,7 +7,11 @@
 //! dimensions and never touches tensor data. Execution takes operands of one
 //! storage, typed Host [`symtn::typed::TensorMap`]s or, with the `cuda`
 //! feature, CUDA or `Mixed` ones, and runs the same schedule for each;
-//! explicit execution also takes a caller-owned typed workspace.
+//! explicit execution also takes a caller-owned typed workspace. With the
+//! `autodiff` feature, [`Network::contract`] and [`contract!`] also take
+//! tracked tensors in their `AdSession`: the steps are the tracked pairwise
+//! contractions, so the network differentiates by their rules (unsliced
+//! [`PlannedNetwork::execute`] too; a sliced plan refuses them).
 //!
 //! ## Pipeline
 //!

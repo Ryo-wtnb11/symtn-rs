@@ -504,6 +504,32 @@ impl<D> TensorStorage<D> for Tracked {
     }
 }
 
+impl super::tensor_repr::network_payload_sealed::Sealed for Tracked {}
+
+/// A network never keeps a tracked step result for reuse (its workspace
+/// refuses tracked storage), so these answer only the network's metering.
+impl<D: 'static> super::tensor_repr::NetworkPayloadStorage<D> for Tracked {
+    type BlockResidency = ();
+
+    fn network_retained_bytes(&self) -> usize {
+        TensorStorage::<D>::len(self).saturating_mul(std::mem::size_of::<D>())
+    }
+
+    fn block_residency(&self) {}
+
+    fn block_residency_bytes(_: &()) -> usize {
+        0
+    }
+}
+
+/// The admission `Network::contract` decides before its plan lookup for
+/// tracked operands: the execution context is the [`AdSession`] every step
+/// records on, on an engine that runs Host kernels.
+pub(super) fn admit_tracked_engine(engines: &mut Engines<'_>) -> Result<(), Error> {
+    ad_engine(engines)?;
+    admit_host_engine(engines)
+}
+
 impl sealed::Sealed for Tracked {
     fn finish_adjoint<R, D>(
         engines: &mut Engines<'_>,
@@ -2424,8 +2450,11 @@ impl LinearOp for TraceIdentityOp {
 /// sector is the unit with `dim = 1`, so the TensorKit and flat metrics
 /// agree there and `Δx` is `Δ` in that entry (TensorKit
 /// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:201-209`). The
-/// broadcast's own flat transpose (a sum) is then also the TensorKit one,
-/// which is why a core op serves here and nowhere a weight is not one.
+/// reshape's own flat transpose is then also the TensorKit one, which is
+/// why a core op serves here and nowhere a weight is not one. Why a reshape
+/// and not a broadcast: a broadcast to one entry is a stride-0 view, which
+/// no payload kernel downstream (a `contract` or `trace_pairs` whose output
+/// `scalar` read) can borrow as a slice.
 impl LinearOp for ScalarOp {
     fn transpose(
         &self,
@@ -2450,13 +2479,7 @@ impl LinearOp for ScalarOp {
             .collect::<Result<Vec<DimExpr>, _>>()?;
         let mut inputs = vec![cotangent];
         let shape = builder.translate_input_shape_payload(&shape, &mut inputs);
-        Ok(builder.add_op(
-            CoreSemanticOp::BroadcastInDim {
-                shape,
-                dims: Vec::new(),
-            },
-            &inputs,
-        )?[0])
+        Ok(builder.add_op(CoreSemanticOp::Reshape { to_shape: shape }, &inputs)?[0])
     }
 }
 

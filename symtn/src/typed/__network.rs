@@ -66,6 +66,17 @@ pub fn admit_mixed_tensors<R, D: CudaPayload>(
     super::hetero::admit_tensors(&mut cx.engines(), "network", tensors)
 }
 
+/// The admission of tracked network operands, decided before the plan
+/// lookup: `cx` is the [`super::AdSession`] every step records on.
+///
+/// # Errors
+///
+/// [`Error::InvalidArgument`] when `cx` is not an [`super::AdSession`].
+#[cfg(feature = "autodiff")]
+pub fn admit_tracked_engine(cx: &mut (impl ExecContext + ?Sized)) -> Result<(), Error> {
+    super::autodiff::admit_tracked_engine(&mut cx.engines())
+}
+
 /// The block residency of the payload `tensor` stores (a lazy adjoint's is
 /// its parent's); `None` for a compact payload.
 pub fn network_block_residency<R, D, S>(tensor: &TensorMap<R, D, S>) -> Option<S::BlockResidency>

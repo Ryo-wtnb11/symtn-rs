@@ -210,20 +210,22 @@ jobs:
       - uses: ./symtn/.github/actions/cargo-build-script-cache
         with:
           key: feature-autodiff
-      - name: clippy symtn (autodiff)
+      - name: clippy symtn, symtn-network (autodiff)
         if: ${{ !cancelled() }}
-        run: cargo clippy --locked -p symtn --features autodiff --all-targets -- -D warnings
+        run: cargo clippy --locked -p symtn -p symtn-network --features autodiff --all-targets -- -D warnings
         working-directory: symtn
-      - name: test symtn (autodiff)
+      - name: test symtn, symtn-network (autodiff)
         if: ${{ !cancelled() }}
         run: |
           cargo test --locked -p symtn --features autodiff --lib typed::autodiff::
           cargo test --locked -p symtn --features autodiff,cgc-gen --lib typed::autodiff::
           cargo test --locked -p symtn --features autodiff --doc AdRuntime
+          cargo test --locked -p symtn-network --features autodiff --lib network::autodiff_tests::
+          cargo test --locked -p symtn-network --features autodiff,cgc-gen --lib network::autodiff_tests::
         working-directory: symtn
       - name: Build symtn docs with warnings denied (autodiff)
         if: ${{ !cancelled() }}
-        run: cargo doc --locked --no-deps -p symtn --features autodiff
+        run: cargo doc --locked --no-deps -p symtn -p symtn-network --features autodiff
         working-directory: symtn
         env:
           RUSTDOCFLAGS: -D warnings
