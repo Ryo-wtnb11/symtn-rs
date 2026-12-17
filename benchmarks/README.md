@@ -22,6 +22,13 @@ before #2273 use `tenet-<x>` / `TENET_*`; they are now `symtn-<x>` / `SYMTN_*`.
   and cache-statistics deltas. Run
   `cargo bench -p symtn-network --bench cache_scaling -- [filter ...]`;
   thread counts and windows are set by `CACHE_SCALING_*` (see the file).
+- `symtn-network/benches/order_l0.rs`: contraction order against time on
+  the `heff` and `peps` network fixtures (`tests/support/network_fixtures.rs`):
+  the greedy order against given orders, the time of each pairwise step of
+  two given orders, and the time of the greedy and omeco exact order search.
+  One `--arm` and one `--row` per process under the shared protocol
+  (`tests/support/bench_protocol.rs`); run
+  `cargo bench -p symtn-network --bench order_l0 --features omeco -- --arm S --row heff-u1:64`.
 - `operation_matrix.sh` and `operation_matrix.md`: Host operation matrix,
   environment capture, and comparison protocol.
 - `eager_overhead_ledger.sh` (`symtn/benches/eager_overhead_ledger.rs`,
