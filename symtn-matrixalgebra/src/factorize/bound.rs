@@ -255,12 +255,10 @@ impl<R, D> BoundDynFactor<R, D> {
         }
         let expected = space.space().required_len();
         if data.len() != expected {
-            return Err(OperationError::from_core_preserving_context(
-                CoreError::DimensionMismatch {
-                    expected,
-                    actual: data.len(),
-                },
-            ));
+            return Err(OperationError::ElementCountMismatch {
+                expected,
+                actual: data.len(),
+            });
         }
         Ok(Self { space, data })
     }
