@@ -208,7 +208,10 @@ impl ExecContext for AdSession<'_> {
 /// cotangent contracted against the twisted adjoint of the other operand
 /// (`compose`: `Δ·B†` and `A†·Δ`). [`TensorMap::trace_pairs`] runs the
 /// untracked trace and pulls back through TensorKit's rule: the output
-/// cotangent tensored with the twisted identity on the traced pairs. Every
+/// cotangent tensored with the twisted identity on the traced pairs.
+/// [`TensorMap::restrict_leg`] and [`TensorMap::embed_leg`] run the
+/// untracked kernels and pull back through each other, their adjoint in
+/// TensorKit's metric (both keep every block's coupled sector). Every
 /// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
@@ -2193,6 +2196,11 @@ extension_module!(
     execute_trace
 );
 
+mod leg;
+use leg::{execute_leg, LegOp, LEG_FAMILY};
+
+extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_leg);
+
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     let mut rules = SemanticExtensionRuleSet::new();
@@ -2216,6 +2224,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<TransformOp>::default(),
         LinearRule::<ScaleBlocksOp>::default(),
         LinearRule::<TraceOp>::default(),
+        LinearRule::<LegOp>::default(),
     );
     Ok(rules)
 }
@@ -2235,6 +2244,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         scale_blocks_module::extension_module::<CpuEngine>(id.clone()),
         contract_module::extension_module::<CpuEngine>(id.clone()),
         trace_module::extension_module::<CpuEngine>(id.clone()),
+        leg_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager
