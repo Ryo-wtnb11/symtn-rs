@@ -5,7 +5,7 @@ use num_traits::Zero;
 use symtn_core::{
     BlockStructure, BraidingStyleKind, CheckedGenericAdmissionMode, CheckedGenericFusion,
     CheckedGenericPivotal, CheckedGenericRigidSymbols, CoreError, FusionTreeHomSpace,
-    PermutedMemoTicket, RuleIdentity, SectorId, StructurallyValidatedFusionTreeSubset,
+    PermutedMemoTicket, SectorId, StructurallyValidatedFusionTreeSubset,
 };
 #[cfg(test)]
 use symtn_operations::OutputAxisOrder;
@@ -510,8 +510,7 @@ where
 
 /// The owned checked entries, over the dense tree backend whose owned writer
 /// their output transform uses.
-impl<D, X, BC>
-    TensorContractFusionExecutionContext<D, RuleIdentity, DenseTreeTransformOperations<X>, BC>
+impl<D, X, BC> TensorContractFusionExecutionContext<D, DenseTreeTransformOperations<X>, BC>
 where
     D: DenseRecouplingScalar
         + RecouplingCoefficientAction<f64>

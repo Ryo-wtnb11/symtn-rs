@@ -968,7 +968,7 @@ fn product_tree_transformers_are_shared_by_independent_resolutions() {
         resolve_tree_pair(&rule, &operation, dst.structure(), src.structure(), false).unwrap();
     let warm =
         resolve_tree_pair(&rule, &operation, dst.structure(), src.structure(), false).unwrap();
-    let mut context = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     let from_context = context
         .tree_structure(
             engine,
@@ -1243,7 +1243,6 @@ fn tree_transform_structure_replays_product_without_recompiling() {
 fn tree_transform_overwrite_context_ignores_destination_bits() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let (rule, src_space, dst_space, _) = fz2_u1_su2_tree_pair_fixture();
-    type RuleKey = <FpU1Su2Rule as TreeTransformRuleCacheKey>::Key;
     let operation = TreeTransformOperation::permute([1, 0], [2]);
     let src = TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space).unwrap();
     let mut expected = TestTensor::<f64>::from_vec_with_fusion_space(
@@ -1258,7 +1257,7 @@ fn tree_transform_overwrite_context_ignores_destination_bits() {
         dst_space,
     )
     .unwrap();
-    let mut context = TreeTransformExecutionContext::<f64, RuleKey>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     for _ in 0..2 {
         cached.data_mut().fill(f64::NAN);
         context_tree_transform_overwrite_into(
@@ -1392,14 +1391,13 @@ fn tree_transform_execution_context_replays_product_tree_pair_transforms() {
         su2_rule(),
     )
     .unwrap();
-    type RuleKey = <FpU1Su2Rule as TreeTransformRuleCacheKey>::Key;
     let operation = TreeTransformOperation::permute([1, 0], [2]);
     let mut src =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space.clone()).unwrap();
     let mut dst =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![1.0, 2.0], dst_space.clone()).unwrap();
     let plan = tree_pair_plan(&rule, operation.clone(), src.structure()).unwrap();
-    let mut context = TreeTransformExecutionContext::<f64, RuleKey>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     let expected_first = expected_single_tree_pair_replay(
         &plan,
         dst.structure(),
@@ -1462,7 +1460,6 @@ fn tree_transform_execution_context_replays_product_tree_pair_transforms() {
 #[test]
 fn tree_transform_execution_context_separates_tree_pair_operations() {
     let (rule, src_space, dst_space, _) = fz2_u1_su2_tree_pair_fixture();
-    type RuleKey = <FpU1Su2Rule as TreeTransformRuleCacheKey>::Key;
     let src =
         TestTensor::<f64>::from_vec_with_fusion_space(vec![10.0, 20.0], src_space.clone()).unwrap();
     let mut dst =
@@ -1471,7 +1468,7 @@ fn tree_transform_execution_context_separates_tree_pair_operations() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     mark_canonical([dst.structure().as_ref(), src.structure().as_ref()]);
-    let mut context = TreeTransformExecutionContext::<f64, RuleKey>::default();
+    let mut context = TreeTransformExecutionContext::<f64>::default();
     let permute = TreeTransformOperation::permute([1, 0], [2]);
     let braid = TreeTransformOperation::braid([1, 0], [2], [1, 0], [2]);
     for operation in [&permute, &braid] {

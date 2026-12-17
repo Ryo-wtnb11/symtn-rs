@@ -90,7 +90,7 @@ fn coupled_layout_compose_uses_direct_gemm_groups() {
     let dst_len = dst_space.required_len();
     let dst = TestTensor::<f64>::from_vec_with_fusion_space(vec![0.0; dst_len], dst_space).unwrap();
 
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let dst_dyn = dst.fusion_space().unwrap().as_ref().clone();
     let lhs_dyn = lhs.fusion_space().unwrap().as_ref().clone();
     let rhs_dyn = rhs.fusion_space().unwrap().as_ref().clone();

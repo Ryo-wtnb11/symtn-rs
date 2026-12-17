@@ -360,7 +360,7 @@ where
 /// dst` of fixtures through the context's bound dynamic entry.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn context_contract_into<R, D>(
-    context: &mut TensorContractFusionExecutionContext<D, R::Key>,
+    context: &mut TensorContractFusionExecutionContext<D>,
     rule: &R,
     dst: &mut TestTensor<D>,
     lhs: &TestTensor<D>,
@@ -370,11 +370,7 @@ pub(super) fn context_contract_into<R, D>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + MultiplicityFreeFusionRule
-        + TreeTransformRuleCacheKey
-        + Clone,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + MultiplicityFreeFusionRule + Clone,
     D: symtn_tensors::DenseRecouplingScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -413,14 +409,14 @@ pub(super) fn contract_pair<R>(
     right: &TestTensor<f64>,
 ) -> TestTensor<f64>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + Clone,
 {
     let mut reconstructed = TestTensor::<f64>::from_vec_with_fusion_space(
         vec![0.0; template.data().len()],
         template.fusion_space().clone(),
     )
     .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         &mut context,
         rule,
@@ -480,9 +476,9 @@ pub(super) fn assert_eigen_equation<R>(
     v: &TestTensor<f64>,
     d: &TestTensor<f64>,
 ) where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey + Clone,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + Clone,
 {
-    let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     // t . V
     let mut tv = TestTensor::<f64>::from_vec_with_fusion_space(
         vec![0.0; v.data().len()],
@@ -726,8 +722,8 @@ pub(super) fn assert_identity_matrices(matrices: &[(SectorId, usize, usize, Vec<
     }
 }
 
-pub(super) fn default_context() -> TensorContractFusionExecutionContext<f64, RuleIdentity> {
-    TensorContractFusionExecutionContext::<f64, RuleIdentity>::default()
+pub(super) fn default_context() -> TensorContractFusionExecutionContext<f64> {
+    TensorContractFusionExecutionContext::<f64>::default()
 }
 
 pub(super) fn u1_cross_space_map<D: FactorScalar>(

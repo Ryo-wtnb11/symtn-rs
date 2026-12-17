@@ -289,7 +289,7 @@ fn paired_axis_selector_scores_once_and_publishes_only_winner_replay() {
     );
     symtn_core::clear_structure_caches();
     let candidate_score_calls_rec = probe::record();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     crate::probe::take_completed_transformer_activity();
 
     context_contract_into(
@@ -531,13 +531,13 @@ fn reverse_winner_is_independent_of_first_cached_consumer() {
 
     for typed_first in [true, false] {
         symtn_core::clear_structure_caches();
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let mut typed_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(initial.clone(), dst_space.clone())
                 .unwrap();
         let mut dynamic_dst = initial.clone();
         let typed_call = |engine: &mut dyn Engine,
-                          context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
+                          context: &mut TensorContractFusionExecutionContext<f64>,
                           dst: &mut TestTensor<f64>| {
             context_contract_into(
                 engine,
@@ -552,23 +552,22 @@ fn reverse_winner_is_independent_of_first_cached_consumer() {
                 beta,
             )
         };
-        let dynamic_call =
-            |engine: &mut dyn Engine,
-             context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
-             dst: &mut [f64]| {
-                context.tensorcontract_prelowered_into(
-                    engine,
-                    &dst_bound,
-                    dst,
-                    crate::FusionOperand::direct(lhs_bound.space()),
-                    lhs.data(),
-                    crate::FusionOperand::direct(rhs_bound.space()),
-                    rhs.data(),
-                    axes(),
-                    alpha,
-                    crate::ContractDestinationInit::Axpby(beta),
-                )
-            };
+        let dynamic_call = |engine: &mut dyn Engine,
+                            context: &mut TensorContractFusionExecutionContext<f64>,
+                            dst: &mut [f64]| {
+            context.tensorcontract_prelowered_into(
+                engine,
+                &dst_bound,
+                dst,
+                crate::FusionOperand::direct(lhs_bound.space()),
+                lhs.data(),
+                crate::FusionOperand::direct(rhs_bound.space()),
+                rhs.data(),
+                axes(),
+                alpha,
+                crate::ContractDestinationInit::Axpby(beta),
+            )
+        };
         if typed_first {
             typed_call(engine, &mut context, &mut typed_dst).unwrap();
             dynamic_call(engine, &mut context, &mut dynamic_dst).unwrap();
@@ -586,50 +585,48 @@ fn reverse_winner_is_independent_of_first_cached_consumer() {
 
     for profiled_first in [true, false] {
         symtn_core::clear_structure_caches();
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let mut ordinary_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(initial.clone(), dst_space.clone())
                 .unwrap();
         let mut profiled_dst =
             TestTensor::<f64>::from_vec_with_fusion_space(initial.clone(), dst_space.clone())
                 .unwrap();
-        let ordinary_call =
-            |engine: &mut dyn Engine,
-             context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
-             dst: &mut TestTensor<f64>| {
-                context_contract_into(
-                    engine,
-                    context,
-                    provider.as_ref(),
-                    dst,
-                    &lhs,
-                    &rhs,
-                    axes(),
-                    (false, false),
-                    alpha,
-                    beta,
-                )
-            };
-        let profiled_call =
-            |engine: &mut dyn Engine,
-             context: &mut TensorContractFusionExecutionContext<f64, RuleIdentity>,
-             dst: &mut TestTensor<f64>| {
-                context_contract_into(
-                    engine,
-                    context,
-                    provider.as_ref(),
-                    dst,
-                    &lhs,
-                    &rhs,
-                    axes(),
-                    (false, false),
-                    alpha,
-                    beta,
-                )?;
-                assert!(!context.last_resolution_is_core());
-                assert!(context.last_resolution_orientation().is_some());
-                Ok::<_, OperationError>(())
-            };
+        let ordinary_call = |engine: &mut dyn Engine,
+                             context: &mut TensorContractFusionExecutionContext<f64>,
+                             dst: &mut TestTensor<f64>| {
+            context_contract_into(
+                engine,
+                context,
+                provider.as_ref(),
+                dst,
+                &lhs,
+                &rhs,
+                axes(),
+                (false, false),
+                alpha,
+                beta,
+            )
+        };
+        let profiled_call = |engine: &mut dyn Engine,
+                             context: &mut TensorContractFusionExecutionContext<f64>,
+                             dst: &mut TestTensor<f64>| {
+            context_contract_into(
+                engine,
+                context,
+                provider.as_ref(),
+                dst,
+                &lhs,
+                &rhs,
+                axes(),
+                (false, false),
+                alpha,
+                beta,
+            )?;
+            assert!(!context.last_resolution_is_core());
+            assert!(context.last_resolution_orientation().is_some());
+            Ok::<_, OperationError>(())
+        };
         if profiled_first {
             profiled_call(engine, &mut context, &mut profiled_dst).unwrap();
             ordinary_call(engine, &mut context, &mut ordinary_dst).unwrap();
@@ -663,7 +660,7 @@ fn paired_axis_selector_rejects_invalid_axes_before_scoring_or_mutation() {
     let rhs = TestTensor::<f64>::from_vec_with_fusion_space(vec![3.0], space.clone()).unwrap();
     let axes = TensorContractSpec::with_default_output_order(&[3, 3], &[0, 1]);
     let mut context_dst = TestTensor::<f64>::from_vec_with_fusion_space(vec![5.0], space).unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let error = context_contract_into(
         engine,
         &mut context,

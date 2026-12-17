@@ -362,8 +362,7 @@ fn check<R>(
     (lhs_axes, rhs_axes, output): (&[usize], &[usize], &[usize]),
 ) -> (StorageContractResolution<f64>, [Option<bool>; 2])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let order = OutputAxisOrder::from_axes(output);
@@ -1039,8 +1038,7 @@ fn whole_device_shares_plan() {
 /// [`whole_device_case`] on a DynamicTree fixture.
 fn whole_tree_case<R>(name: &str, case: Case<R>) -> usize
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let dst = case.dst();
     let resolution = Context::<f64>::default()

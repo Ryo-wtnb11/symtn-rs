@@ -135,8 +135,7 @@ pub(crate) use tree_transform::{
 };
 pub use tree_transform::{
     CheckedGenericPlanError, TreeTransformBlockSpec, TreeTransformGroupBlockSpec,
-    TreeTransformGroupPlan, TreeTransformKeyBlockSpec, TreeTransformOperation,
-    TreeTransformOperationKind, TreeTransformRuleCacheKey,
+    TreeTransformGroupPlan, TreeTransformOperation, TreeTransformOperationKind,
 };
 
 #[cfg(test)]

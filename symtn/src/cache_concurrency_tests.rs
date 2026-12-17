@@ -211,10 +211,7 @@ fn cache_concurrency_ambient_pool_without_a_runtime() {
         let built = (0..TASKS)
             .into_par_iter()
             .map(|_| {
-                let mut context = symtn_tensors::TreeTransformExecutionContext::<
-                    f64,
-                    symtn_core::RuleIdentity,
-                >::default();
+                let mut context = symtn_tensors::TreeTransformExecutionContext::<f64>::default();
                 context
                     .stage_tree_transform_multiplicity_free_in(
                         &mut CpuEngine::serial(),

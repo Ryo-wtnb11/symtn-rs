@@ -247,7 +247,7 @@ fn assert_non_core_form_su2_adjoint_prepared_plan_matches_reference_sequence(
         expected_dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     crate::probe::take_completed_transformer_activity();
     context_contract_into(
         engine,
@@ -477,7 +477,7 @@ fn tensorcontract_fusion_product_non_core_form_absorbs_explicit_transform() {
         dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<Complex64, _>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
     context_contract_into(
         engine,
         &mut context,
@@ -689,7 +689,7 @@ fn tensorcontract_fusion_product_no_twist_identity_rhs_is_borrowed() {
     let mut dst = TestTensor::<f64>::from_vec_with_fusion_space(vec![5.0], dst_space).unwrap();
     let lhs_before = lhs.data().to_vec();
     let rhs_before = rhs.data().to_vec();
-    let mut context = TensorContractFusionExecutionContext::<f64, _>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut context,

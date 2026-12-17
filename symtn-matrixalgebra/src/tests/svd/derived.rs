@@ -141,7 +141,7 @@ fn single_precision_svd_and_eig_work_end_to_end() {
             }
         }
     }
-    let mut context = TensorContractFusionExecutionContext::<f32, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f32>::default();
     let reconstructed =
         crate::compose::compose(engine, &mut context, &rule, &svd.u, &scaled_vh).unwrap();
     let distance = tensor_f32

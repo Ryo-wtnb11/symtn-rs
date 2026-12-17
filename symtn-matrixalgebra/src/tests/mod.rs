@@ -12,7 +12,6 @@ use symtn_core::{
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand, OperationError,
     OutputAxisOrder, TensorContractFusionExecutionContext, TensorContractSpec,
-    TreeTransformRuleCacheKey,
 };
 
 use crate::factorize::{pinv_cutoff, typed_from_bound_factor, BoundTensorMap, TestTensor};

@@ -10,7 +10,7 @@ use symtn_core::{
 use symtn_operations::ContractDestinationInit;
 use symtn_tensors::{
     BoundDynamicFusionMapSpace, DynamicFusionMapSpace, FusionOperand,
-    TensorContractFusionExecutionContext, TreeTransformRuleCacheKey,
+    TensorContractFusionExecutionContext,
 };
 
 const WORKLOADS: [([usize; 2], [usize; 2], [usize; 4]); 3] = [
@@ -49,11 +49,7 @@ fn product_sectors() -> Vec<SectorId> {
 /// `ComposePlan` in symtn's `prepared_member1_core_reuse`).
 fn assert_replay_matches_planned_eager<R>(engine: &mut dyn Engine, rule: &R, sectors: &[SectorId])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + MultiplicityFreeFusionRule
-        + TreeTransformRuleCacheKey
-        + Clone,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + MultiplicityFreeFusionRule + Clone,
 {
     let provider = Arc::new(rule.clone());
     let bind = |space: &DynamicFusionMapSpace| {
@@ -95,7 +91,7 @@ where
         .unwrap();
         let dst_space = space(dst_hom);
         let mut expected = vec![0.0; dst_space.required_len()];
-        let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let dst_bound = bind(&dst_space);
         let dst_structure = Arc::clone(dst_space.structure());
         let prepared = context
@@ -109,7 +105,7 @@ where
                 &output_axes,
             )
             .unwrap();
-        let mut replay = |context: &mut TensorContractFusionExecutionContext<f64, R::Key>,
+        let mut replay = |context: &mut TensorContractFusionExecutionContext<f64>,
                           dst: &mut [f64]| {
             context.execute_contract_resolution_host(
                 engine,

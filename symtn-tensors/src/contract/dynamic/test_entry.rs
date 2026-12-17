@@ -7,9 +7,9 @@ use symtn_dense::Engine;
 // dynamic-contraction tests compare against.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn tensorcontract_fusion_dynamic_plan_into_context<RuleKey, BT, BC, R, D>(
+pub(crate) fn tensorcontract_fusion_dynamic_plan_into_context<BT, BC, R, D>(
     engine: &mut dyn Engine,
-    tree_context: &mut TreeTransformExecutionContext<D, RuleKey, f64, BT>,
+    tree_context: &mut TreeTransformExecutionContext<D, f64, BT>,
     contract_backend: &mut BC,
     contract_workspace: &mut BC::Workspace,
     fusion_block_workspace: &mut FusionBlockContractWorkspace,
@@ -23,11 +23,10 @@ pub(crate) fn tensorcontract_fusion_dynamic_plan_into_context<RuleKey, BT, BC, R
     beta: D,
 ) -> Result<(), OperationError>
 where
-    RuleKey: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
     BT: TreeTransformBackend<D, f64>,
     BT::Workspace: Default,
     BC: TensorContractBackend<D, f64>,
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey<Key = RuleKey>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let dst_space = dst.dynamic_space().clone();
@@ -73,7 +72,7 @@ pub(crate) fn execute_dynamic_tree_execution_artifact_for_test<R, D>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let mut tree_context =
@@ -115,11 +114,10 @@ pub(crate) fn execute_prelowered_dynamic_tree_execution_artifact_for_test<R, D>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + TreeTransformRuleCacheKey<Key = crate::RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
-    let mut tree_context: TreeTransformExecutionContext<D, crate::RuleIdentity, f64, _> =
+    let mut tree_context: TreeTransformExecutionContext<D, f64, _> =
         TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     let mut contract_backend = DenseTreeTransformOperations::default();
     let mut contract_workspace = super::backend::TensorContractWorkspace::default();
@@ -160,9 +158,9 @@ where
 /// operands are (space, storage structure, raw slice) triples.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
-pub(crate) fn tensorcontract_fusion_dynamic_plan_dyn_into_context<RuleKey, BT, BC, R, D>(
+pub(crate) fn tensorcontract_fusion_dynamic_plan_dyn_into_context<BT, BC, R, D>(
     engine: &mut dyn Engine,
-    tree_context: &mut TreeTransformExecutionContext<D, RuleKey, f64, BT>,
+    tree_context: &mut TreeTransformExecutionContext<D, f64, BT>,
     contract_backend: &mut BC,
     contract_workspace: &mut BC::Workspace,
     fusion_block_workspace: &mut FusionBlockContractWorkspace,
@@ -183,11 +181,10 @@ pub(crate) fn tensorcontract_fusion_dynamic_plan_dyn_into_context<RuleKey, BT, B
     beta: D,
 ) -> Result<(), OperationError>
 where
-    RuleKey: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
     BT: TreeTransformBackend<D, f64>,
     BT::Workspace: Default,
     BC: TensorContractBackend<D, f64>,
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey<Key = RuleKey>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<f64>,
 {
     let artifact =
@@ -223,9 +220,9 @@ where
 /// The eager `DynamicTree` route executor at one member, over caller-owned
 /// test resources: the arm `execute_contract_route_host` runs.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_dynamic_tree_execution_artifact<RuleKey, BT, BC, D, C>(
+pub(crate) fn execute_dynamic_tree_execution_artifact<BT, BC, D, C>(
     engine: &mut dyn Engine,
-    tree_context: &mut TreeTransformExecutionContext<D, RuleKey, C, BT>,
+    tree_context: &mut TreeTransformExecutionContext<D, C, BT>,
     contract_backend: &mut BC,
     contract_workspace: &mut BC::Workspace,
     fusion_block_workspace: &mut FusionBlockContractWorkspace,
@@ -239,7 +236,6 @@ pub(crate) fn execute_dynamic_tree_execution_artifact<RuleKey, BT, BC, D, C>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    RuleKey: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
     BT: TreeTransformBackend<D, C>,
     BT::Workspace: Default,
     BC: TensorContractBackend<D, C>,

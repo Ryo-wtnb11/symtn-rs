@@ -1,4 +1,3 @@
-use std::hash::Hash;
 use std::sync::Arc;
 use symtn_dense::Engine;
 
@@ -14,7 +13,7 @@ use crate::mode::{
     PlanningAlgebra, StagedContraction, TreeStructureSource,
 };
 use crate::tree_context::TreeTransformExecutionContext;
-use crate::tree_transform::{TreeTransformPlanning, TreeTransformRuleCacheKey};
+use crate::tree_transform::TreeTransformPlanning;
 use crate::{
     DenseBlockScalar, DenseRecouplingScalar, DenseTreeTransformOperations, OperationError,
     RecouplingCoefficientAction, ReportsPlacement, TreeTransformBackend, ZeroBytes,
@@ -48,18 +47,16 @@ use crate::host_scratch::HostScratchBuffer;
 
 pub struct TensorContractFusionExecutionContext<
     D,
-    RuleKey,
     BT = DenseTreeTransformOperations,
     BC = DenseTreeTransformOperations,
     C = f64,
 > where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C>,
     BC: TensorContractBackend<D, C>,
 {
-    tree_context: TreeTransformExecutionContext<D, RuleKey, C, BT>,
+    tree_context: TreeTransformExecutionContext<D, C, BT>,
     /// One transform workspace per contraction stage, indexed by `Stage`.
     stage_workspaces: [BT::Workspace; 3],
     contract_backend: BC,
@@ -73,10 +70,9 @@ pub struct TensorContractFusionExecutionContext<
     last_top_level_resolution_orientation: Option<FusionContractOrientation>,
 }
 
-impl<D, RuleKey, C>
+impl<D, C>
     TensorContractFusionExecutionContext<
         D,
-        RuleKey,
         DenseTreeTransformOperations,
         DenseTreeTransformOperations,
         C,
@@ -84,7 +80,6 @@ impl<D, RuleKey, C>
 where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
 {
     /// Replays an admitted route (Core, CopyC or DynamicTree) over uniform
     /// member-major Host stacks through the one Host route executor, with
@@ -133,16 +128,15 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C>,
     BC: TensorContractBackend<D, C>,
 {
     pub(crate) fn with_parts(
-        tree_context: TreeTransformExecutionContext<D, RuleKey, C, BT>,
+        tree_context: TreeTransformExecutionContext<D, C, BT>,
         contract_backend: BC,
         contract_workspace: BC::Workspace,
     ) -> Self
@@ -165,12 +159,12 @@ where
     }
 
     #[inline]
-    pub fn tree_context(&self) -> &TreeTransformExecutionContext<D, RuleKey, C, BT> {
+    pub fn tree_context(&self) -> &TreeTransformExecutionContext<D, C, BT> {
         &self.tree_context
     }
 
     #[inline]
-    pub fn tree_context_mut(&mut self) -> &mut TreeTransformExecutionContext<D, RuleKey, C, BT> {
+    pub fn tree_context_mut(&mut self) -> &mut TreeTransformExecutionContext<D, C, BT> {
         &mut self.tree_context
     }
 
@@ -228,11 +222,10 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C, Workspace = TreeTransformWorkspace<D>>,
     BC: TensorContractBackend<D, C, Workspace = super::backend::TensorContractWorkspace<D>>,
 {
@@ -259,11 +252,10 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C> + ReportsPlacement,
     BT::Workspace: ReportsPlacement,
     BC: TensorContractBackend<D, C> + ReportsPlacement,
@@ -316,11 +308,10 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C>,
     BC: TensorContractBackend<D, C>,
     BT::Workspace: Default,
@@ -335,11 +326,10 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> Default for TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> Default for TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C> + Default,
     BC: TensorContractBackend<D, C> + Default,
     BT::Workspace: Default,
@@ -350,11 +340,10 @@ where
     }
 }
 
-impl<D, RuleKey, BT, BC, C> TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>
+impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>
 where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     BT: TreeTransformBackend<D, C>,
     BC: TensorContractBackend<D, C>,
 {
@@ -377,7 +366,7 @@ where
         beta: D,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let output_axes = spec_output_axes(axes, dst_space.rank());
@@ -417,7 +406,7 @@ where
         axes: TensorContractSpec<'_>,
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let output_axes = spec_output_axes(axes, dst_space.rank());
@@ -456,7 +445,7 @@ where
         init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let output_axes = spec_output_axes(axes, dst_space.space().rank());
@@ -497,7 +486,7 @@ where
         init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         self.tensorcontract_planned_raw_into::<MultiplicityFreeAdmissionMode, R>(
@@ -586,7 +575,7 @@ where
         init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         self.tensorcontract_planned_raw_into::<MultiplicityFreeAdmissionMode, R>(
@@ -674,9 +663,7 @@ where
         miss: CoreMiss,
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C>
-            + CheckedFusionAlgebra
-            + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C> + CheckedFusionAlgebra,
     {
         staged_plan_beyond_core::<R, MultiplicityFreeContractStage<R>>(
             engine,
@@ -714,7 +701,7 @@ where
         output_axes: &[usize],
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         self.plan_contract_raw::<R>(
@@ -738,7 +725,7 @@ where
         axes: (&[usize], &[usize], &[usize]),
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         plan_contract_in::<MultiplicityFreeAdmissionMode, R>(
@@ -765,7 +752,7 @@ where
         axes: TensorContractSpec<'_>,
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         match try_compile_storage_contract_core_route::<R>(dst_space, lhs, rhs, axes)? {
@@ -807,7 +794,7 @@ where
         axes: TensorContractSpec<'_>,
     ) -> Result<StorageContractResolution<C>, OperationError>
     where
-        R: MultiplicityFreeRigidSymbols<Scalar = C> + TreeTransformRuleCacheKey<Key = RuleKey>,
+        R: MultiplicityFreeRigidSymbols<Scalar = C>,
         D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     {
         let target = PlanTarget::bound(dst_space);
@@ -919,12 +906,10 @@ where
 
 /// The owned Host entries: their output transform writes through the dense
 /// backend's owned writer, which only [`DenseTreeTransformOperations`] has.
-impl<D, RuleKey, E, BC, C>
-    TensorContractFusionExecutionContext<D, RuleKey, DenseTreeTransformOperations<E>, BC, C>
+impl<D, E, BC, C> TensorContractFusionExecutionContext<D, DenseTreeTransformOperations<E>, BC, C>
 where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
-    RuleKey: 'static + Clone + Eq + Hash + Send + Sync,
     E: symtn_dense::DenseExecutor,
     BC: TensorContractBackend<D, C>,
 {
@@ -1123,7 +1108,7 @@ type PlannedAxes<'a> = (&'a [usize], &'a [usize], smallvec::SmallVec<[usize; 16]
 
 impl<'a, R> ContractStageParts<'a, R> for MultiplicityFreeContractStage<R>
 where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + TreeTransformRuleCacheKey + 'a,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + 'a,
     R::Scalar: MultiplicityFreePlanningScalar,
 {
     type M = MultiplicityFreeAdmissionMode;
@@ -1314,7 +1299,7 @@ where
 
 impl<'a, R> StagedContract<'a, R, MultiplicityFreeContractStage<R>>
 where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + TreeTransformRuleCacheKey + 'a,
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + 'a,
     R::Scalar: DenseBlockScalar,
 {
     /// Derives the destination of a multiplicity-free `request`: two direct
@@ -1810,7 +1795,7 @@ pub(crate) fn compile_prelowered_dynamic_tree<R>(
     plan: Option<&FusionContractPlan>,
 ) -> Result<super::dynamic::DynamicTreeExecutionArtifact<R::Scalar>, OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar + MultiplicityFreePlanningScalar,
 {
     let PlanTarget {

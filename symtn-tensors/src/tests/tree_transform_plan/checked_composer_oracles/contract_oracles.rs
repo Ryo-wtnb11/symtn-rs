@@ -291,7 +291,7 @@ where
     let lhs = space(rule, &pick(&case.lhs[0]), &pick(&case.lhs[1]));
     let rhs = space(rule, &pick(&case.rhs[0]), &pick(&case.rhs[1]));
     let (lhs_data, rhs_data) = (payload::<D>(&lhs, 0.0), payload::<D>(&rhs, 0.5));
-    let mut context = TensorContractFusionExecutionContext::<D, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<D>::default();
     crate::probe::take_completed_transformer_activity();
     let (output, data) = context
         .tensorcontract_checked_generic_in(
@@ -549,8 +549,7 @@ fn checked_contraction_with_dual_legs_matches_reference_step_composition() {
         let rhs = space(&rule, &side(rhs_duals[0]), &side(rhs_duals[1]));
         let lhs_data = payload::<Complex64>(&lhs, 0.0);
         let rhs_data = payload::<Complex64>(&rhs, 0.5);
-        let mut context =
-            TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
         let (output_space, data) = context
             .tensorcontract_checked_generic_in(
                 engine,
@@ -572,33 +571,33 @@ fn checked_contraction_with_dual_legs_matches_reference_step_composition() {
         };
         let one = Complex64::new(1.0, 0.0);
         let lhs_open = open(lhs.space().rank(), lhs_axes);
-        let (lhs_core, lhs_core_data) = crate::TreeTransformExecutionContext::<
-            Complex64,
-            RuleIdentity,
-            f64,
-        >::default()
-        .tree_transform_owned_checked_generic_in(
-            engine,
-            crate::FusionSource::Direct(&lhs),
-            &lhs_data,
-            &TreeTransformOperation::permute(lhs_open.iter().copied(), lhs_axes.iter().copied()),
-            one,
-        )
-        .unwrap();
+        let (lhs_core, lhs_core_data) =
+            crate::TreeTransformExecutionContext::<Complex64, f64>::default()
+                .tree_transform_owned_checked_generic_in(
+                    engine,
+                    crate::FusionSource::Direct(&lhs),
+                    &lhs_data,
+                    &TreeTransformOperation::permute(
+                        lhs_open.iter().copied(),
+                        lhs_axes.iter().copied(),
+                    ),
+                    one,
+                )
+                .unwrap();
         let rhs_open = open(rhs.space().rank(), rhs_axes);
-        let (rhs_core, rhs_core_data) = crate::TreeTransformExecutionContext::<
-            Complex64,
-            RuleIdentity,
-            f64,
-        >::default()
-        .tree_transform_owned_checked_generic_in(
-            engine,
-            crate::FusionSource::Direct(&rhs),
-            &rhs_data,
-            &TreeTransformOperation::permute(rhs_axes.iter().copied(), rhs_open.iter().copied()),
-            one,
-        )
-        .unwrap();
+        let (rhs_core, rhs_core_data) =
+            crate::TreeTransformExecutionContext::<Complex64, f64>::default()
+                .tree_transform_owned_checked_generic_in(
+                    engine,
+                    crate::FusionSource::Direct(&rhs),
+                    &rhs_data,
+                    &TreeTransformOperation::permute(
+                        rhs_axes.iter().copied(),
+                        rhs_open.iter().copied(),
+                    ),
+                    one,
+                )
+                .unwrap();
         let (core, core_data) = context
             .tensorcompose_checked_generic_in(
                 engine,
@@ -607,19 +606,19 @@ fn checked_contraction_with_dual_legs_matches_reference_step_composition() {
             )
             .unwrap();
         let (codomain, domain) = output.split_at(codomain_rank);
-        let (expected_space, expected) = crate::TreeTransformExecutionContext::<
-            Complex64,
-            RuleIdentity,
-            f64,
-        >::default()
-        .tree_transform_owned_checked_generic_in(
-            engine,
-            crate::FusionSource::Direct(&core),
-            &core_data,
-            &TreeTransformOperation::permute(codomain.iter().copied(), domain.iter().copied()),
-            one,
-        )
-        .unwrap();
+        let (expected_space, expected) =
+            crate::TreeTransformExecutionContext::<Complex64, f64>::default()
+                .tree_transform_owned_checked_generic_in(
+                    engine,
+                    crate::FusionSource::Direct(&core),
+                    &core_data,
+                    &TreeTransformOperation::permute(
+                        codomain.iter().copied(),
+                        domain.iter().copied(),
+                    ),
+                    one,
+                )
+                .unwrap();
         assert_eq!(
             output_space.space().homspace(),
             expected_space.space().homspace(),

@@ -3,16 +3,12 @@
 //! dense boundary.
 
 #[cfg(test)]
-use std::hash::Hash;
-
-#[cfg(test)]
 use symtn_core::MultiplicityFreeRigidSymbols;
 use symtn_dense::{DenseExecutor, DenseGemmBatchJob, DenseView, DenseViewMut, Engine, MatrixOp};
 use symtn_tensors::OperationError;
 #[cfg(test)]
 use symtn_tensors::{
     TensorContractBackend, TensorContractFusionExecutionContext, TreeTransformBackend,
-    TreeTransformRuleCacheKey,
 };
 
 use symtn_tensors::BoundDynamicFusionMapSpace;
@@ -821,18 +817,17 @@ fn validate_pinv_rcond(rcond: f64) -> Result<(), OperationError> {
 /// The context parameter is unused: inverse is context-free, and every
 /// nonempty coupled sector is one input of one dense
 /// [`symtn_dense::DenseFactorization::Inv`] destination batch.
-pub(crate) fn inv<E, RuleKey, BT, BC, R, D>(
+pub(crate) fn inv<E, BT, BC, R, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
-    context: &mut TensorContractFusionExecutionContext<D, RuleKey, BT, BC>,
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC>,
     input: &BoundTensorMapRef<'_, R, D>,
 ) -> Result<BoundTensorMap<R, D>, OperationError>
 where
     E: DenseExecutor + ?Sized,
-    RuleKey: Clone + Eq + Hash + Send + Sync + 'static,
     BT: TreeTransformBackend<D, f64>,
     BC: TensorContractBackend<D, f64>,
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey<Key = RuleKey>,
+    R: MultiplicityFreeRigidSymbols,
     D: FactorScalar + symtn_tensors::RecouplingCoefficientAction<f64>,
 {
     let _ = context;

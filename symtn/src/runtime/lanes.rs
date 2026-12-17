@@ -1,13 +1,12 @@
 use super::*;
 
-pub(crate) type CoefficientCtx<D, Key, C> = TensorContractFusionExecutionContext<
+pub(crate) type CoefficientCtx<D, C> = TensorContractFusionExecutionContext<
     D,
-    Key,
     DenseTreeTransformOperations,
     DenseTreeTransformOperations,
     C,
 >;
-pub type Ctx<D, Key> = CoefficientCtx<D, Key, f64>;
+pub type Ctx<D> = CoefficientCtx<D, f64>;
 
 mod coefficient_lane_private {
     pub trait Sealed<C> {}
@@ -23,12 +22,10 @@ mod coefficient_lane_private {
 pub(crate) trait MultiplicityFreeCoefficientLane<C: symtn_tensors::DenseBlockScalar>:
     ScalarOps + symtn_tensors::RecouplingCoefficientAction<C> + coefficient_lane_private::Sealed<C>
 {
-    fn lane(
-        context: &mut TensorExecutionContext,
-    ) -> Result<&mut CoefficientCtx<Self, RuleIdentity, C>, Error>;
+    fn lane(context: &mut TensorExecutionContext) -> Result<&mut CoefficientCtx<Self, C>, Error>;
 }
-/// The supported payload/coefficient execution contexts for one cache-key
-/// namespace. Existing operations dispatch on the stored dtype to the
+/// The supported payload/coefficient execution contexts for one rule lane
+/// (multiplicity-free or Generic). Existing operations dispatch on the stored dtype to the
 /// real-coefficient lanes. A lane is built on first use: an operation runs on
 /// one payload dtype, so building every lane would charge each call for lanes
 /// it never names. A lane holds descriptors and scratch only; every operation
@@ -36,32 +33,21 @@ pub(crate) trait MultiplicityFreeCoefficientLane<C: symtn_tensors::DenseBlockSca
 ///
 /// The first lane a context names is stored inline, so a standalone
 /// operation, which names one, allocates no lane. Later lanes of other dtypes
-/// are boxed, so moving the context copies at most one lane per namespace.
-pub struct Ctxs<Key: Clone + Eq + Hash + Send + Sync + 'static> {
-    first: Option<FirstLane<Key>>,
-    f64: Option<Box<Ctx<f64, Key>>>,
-    c64: Option<Box<Ctx<Complex64, Key>>>,
-    f32: Option<Box<Ctx<f32, Key>>>,
-    c32: Option<Box<Ctx<Complex32, Key>>>,
+/// are boxed, so moving the context copies at most one lane per `Ctxs`.
+#[derive(Default)]
+pub struct Ctxs {
+    first: Option<FirstLane>,
+    f64: Option<Box<Ctx<f64>>>,
+    c64: Option<Box<Ctx<Complex64>>>,
+    f32: Option<Box<Ctx<f32>>>,
+    c32: Option<Box<Ctx<Complex32>>>,
 }
 
-enum FirstLane<Key: Clone + Eq + Hash + Send + Sync + 'static> {
-    F64(Ctx<f64, Key>),
-    C64(Ctx<Complex64, Key>),
-    F32(Ctx<f32, Key>),
-    C32(Ctx<Complex32, Key>),
-}
-
-impl<Key: Clone + Eq + Hash + Send + Sync + 'static> Default for Ctxs<Key> {
-    fn default() -> Self {
-        Self {
-            first: None,
-            f64: None,
-            c64: None,
-            f32: None,
-            c32: None,
-        }
-    }
+enum FirstLane {
+    F64(Ctx<f64>),
+    C64(Ctx<Complex64>),
+    F32(Ctx<f32>),
+    C32(Ctx<Complex32>),
 }
 
 fn built<T: Default>(lane: &mut Option<Box<T>>) -> &mut T {
@@ -70,7 +56,7 @@ fn built<T: Default>(lane: &mut Option<Box<T>>) -> &mut T {
 
 macro_rules! lane_accessor {
     ($name:ident, $field:ident, $variant:ident, $ty:ty) => {
-        pub(crate) fn $name(&mut self) -> &mut Ctx<$ty, Key> {
+        pub(crate) fn $name(&mut self) -> &mut Ctx<$ty> {
             let first = self
                 .first
                 .get_or_insert_with(|| FirstLane::$variant(Ctx::default()));
@@ -84,11 +70,10 @@ macro_rules! lane_accessor {
 
 /// The dense executors' kept call scratch of one lane: its tree-transform
 /// and its contraction executor.
-fn dense_scratch_bytes<D, Key, C>(lane: &CoefficientCtx<D, Key, C>) -> usize
+fn dense_scratch_bytes<D, C>(lane: &CoefficientCtx<D, C>) -> usize
 where
     D: symtn_tensors::DenseBlockScalar + symtn_tensors::RecouplingCoefficientAction<C>,
     C: symtn_tensors::DenseBlockScalar,
-    Key: 'static + Clone + Eq + Hash + Send + Sync,
     DenseTreeTransformOperations:
         symtn_tensors::TreeTransformBackend<D, C> + symtn_tensors::TensorContractBackend<D, C>,
 {
@@ -101,11 +86,10 @@ where
 
 /// The whole retained ledger of one lane: its own buffers and both dense
 /// executors' staging.
-fn lane_retained_bytes<D, Key, C>(lane: &CoefficientCtx<D, Key, C>) -> usize
+fn lane_retained_bytes<D, C>(lane: &CoefficientCtx<D, C>) -> usize
 where
     D: symtn_tensors::DenseBlockScalar + symtn_tensors::RecouplingCoefficientAction<C>,
     C: symtn_tensors::DenseBlockScalar,
-    Key: 'static + Clone + Eq + Hash + Send + Sync,
     DenseTreeTransformOperations: symtn_tensors::TreeTransformBackend<
         D,
         C,
@@ -123,7 +107,7 @@ fn boxed_lane_retained_bytes<T>(lane: &Option<Box<T>>, bytes: impl Fn(&T) -> usi
     })
 }
 
-impl<Key: Clone + Eq + Hash + Send + Sync + 'static> Ctxs<Key> {
+impl Ctxs {
     /// The retained ledger of every built lane, the boxes of later lanes
     /// included (the first lane is stored inline).
     pub(crate) fn retained_bytes(&self) -> usize {
@@ -174,18 +158,18 @@ impl<Key: Clone + Eq + Hash + Send + Sync + 'static> Ctxs<Key> {
 macro_rules! rule_lanes {
     ($callback:ident) => {
         $callback! {
-            mf: symtn_core::RuleIdentity,
-            generic: symtn_core::RuleIdentity,
+            mf,
+            generic,
         }
     };
 }
 
 macro_rules! define_tensor_execution_context {
-    ($( $field:ident: $key:ty ),+ $(,)?) => {
+    ($( $field:ident ),+ $(,)?) => {
         /// Host tensor execution scratch of one operation or prepared workspace.
         pub(crate) struct TensorExecutionContext {
-            $(pub(crate) $field: Ctxs<$key>,)+
-            mf_c64_coeff_c64: Option<Box<CoefficientCtx<Complex64, RuleIdentity, Complex64>>>,
+            $(pub(crate) $field: Ctxs,)+
+            mf_c64_coeff_c64: Option<Box<CoefficientCtx<Complex64, Complex64>>>,
         }
 
         impl TensorExecutionContext {
@@ -202,7 +186,7 @@ macro_rules! define_tensor_execution_context {
             /// execution remains behind its provider-specific boundary.
             pub(crate) fn multiplicity_free_lane<D: ScalarOps>(
                 &mut self,
-            ) -> Result<&mut Ctx<D, symtn_core::RuleIdentity>, Error> {
+            ) -> Result<&mut Ctx<D>, Error> {
                 D::ctx_of(&mut self.mf)
             }
 
@@ -214,7 +198,7 @@ macro_rules! define_tensor_execution_context {
             )]
             pub(crate) fn complex_multiplicity_free_lane(
                 &mut self,
-            ) -> &mut CoefficientCtx<Complex64, RuleIdentity, Complex64> {
+            ) -> &mut CoefficientCtx<Complex64, Complex64> {
                 built(&mut self.mf_c64_coeff_c64)
             }
 
@@ -240,7 +224,7 @@ macro_rules! define_tensor_execution_context {
 
             pub(crate) fn generic_lane<D: ScalarOps>(
                 &mut self,
-            ) -> Result<&mut Ctx<D, symtn_core::RuleIdentity>, Error> {
+            ) -> Result<&mut Ctx<D>, Error> {
                 D::ctx_of(&mut self.generic)
             }
         }
@@ -248,9 +232,7 @@ macro_rules! define_tensor_execution_context {
 }
 
 impl<D: ScalarOps> MultiplicityFreeCoefficientLane<f64> for D {
-    fn lane(
-        context: &mut TensorExecutionContext,
-    ) -> Result<&mut CoefficientCtx<Self, RuleIdentity, f64>, Error> {
+    fn lane(context: &mut TensorExecutionContext) -> Result<&mut CoefficientCtx<Self, f64>, Error> {
         context.multiplicity_free_lane::<Self>()
     }
 }
@@ -258,7 +240,7 @@ impl<D: ScalarOps> MultiplicityFreeCoefficientLane<f64> for D {
 impl MultiplicityFreeCoefficientLane<Complex64> for Complex64 {
     fn lane(
         context: &mut TensorExecutionContext,
-    ) -> Result<&mut CoefficientCtx<Self, RuleIdentity, Complex64>, Error> {
+    ) -> Result<&mut CoefficientCtx<Self, Complex64>, Error> {
         Ok(context.complex_multiplicity_free_lane())
     }
 }

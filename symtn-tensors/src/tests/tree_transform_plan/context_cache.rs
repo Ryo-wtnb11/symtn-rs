@@ -48,9 +48,9 @@ fn expert_layout_transformers_are_rebuilt_per_call_and_never_published() {
         fusion_style: None,
         braiding_style: None,
     };
-    let mut first = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut first = TreeTransformExecutionContext::<f64>::default();
     crate::probe::take_completed_transformer_activity();
-    let run = |context: &mut TreeTransformExecutionContext<f64, RuleIdentity>| {
+    let run = |context: &mut TreeTransformExecutionContext<f64>| {
         let mut dst = TestTensor::<f64>::from_vec_with_structure(
             vec![1.0, 2.0],
             space.clone(),
@@ -67,7 +67,7 @@ fn expert_layout_transformers_are_rebuilt_per_call_and_never_published() {
     calls.store(0, Ordering::Relaxed);
     let again = run(&mut first);
     assert!(calls.load(Ordering::Relaxed) > 0);
-    let mut second = TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut second = TreeTransformExecutionContext::<f64>::default();
     let second_data = run(&mut second);
 
     // What: a packed expert layout is not canonical (no complete-HomSpace

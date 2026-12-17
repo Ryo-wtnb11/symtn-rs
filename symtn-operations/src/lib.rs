@@ -106,9 +106,11 @@ pub use scalar::{
     WideScalar,
 };
 pub use transform_key::{TreeTransformOperation, TreeTransformOperationKind};
+#[cfg(any(test, feature = "testing"))]
+#[doc(hidden)]
+pub use transform_plan::TreeTransformKeyBlockSpec;
 pub use transform_plan::{
     TreeTransformBlockSpec, TreeTransformGroupBlockSpec, TreeTransformGroupPlan,
-    TreeTransformKeyBlockSpec,
 };
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]

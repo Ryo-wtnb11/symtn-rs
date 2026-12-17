@@ -6,7 +6,6 @@ use crate::su2::su2_rule;
 fn fusion_context_accepts_explicit_backend_type_arguments() {
     let _: TensorContractFusionExecutionContext<
         f64,
-        RuleIdentity,
         DenseTreeTransformOperations,
         DenseTreeTransformOperations,
     > = Default::default();
@@ -44,7 +43,6 @@ fn fibonacci_complex_provider_replays_crossing_free_prepared_contraction() {
     let axes = TensorContractSpec::with_default_output_order(&[1], &[0]);
     let mut context = TensorContractFusionExecutionContext::<
         Complex64,
-        RuleIdentity,
         DenseTreeTransformOperations,
         DenseTreeTransformOperations,
         Complex64,
@@ -297,7 +295,7 @@ pub(super) fn assert_complex64_bits_eq(
 
 #[test]
 fn tensor_contract_fusion_execution_context_reports_host_placement() {
-    let context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let context = TensorContractFusionExecutionContext::<f64>::default();
 
     assert_eq!(context.tree_backend_placement(), Placement::Host);
     assert_eq!(context.tree_workspace_placement(), Placement::Host);
@@ -369,7 +367,7 @@ fn z2_compose_replays() {
         dst.fusion_space().unwrap().as_ref().clone(),
     )
     .unwrap();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut context,

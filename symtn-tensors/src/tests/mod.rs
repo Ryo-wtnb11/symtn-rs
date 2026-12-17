@@ -3,6 +3,7 @@ use crate::contract::FusionContractPlan;
 #[cfg(test)]
 use crate::su2::{su2_rule, Su2Rule};
 use symtn_dense::Engine;
+use symtn_operations::TreeTransformKeyBlockSpec;
 
 mod test_tensor;
 pub(crate) use test_tensor::TestTensor;
@@ -109,7 +110,7 @@ pub(crate) fn fixture_space<T>(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn context_contract_into<BT, BC, R, D>(
     engine: &mut dyn Engine,
-    context: &mut TensorContractFusionExecutionContext<D, R::Key, BT, BC, R::Scalar>,
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC, R::Scalar>,
     rule: &R,
     dst: &mut TestTensor<D>,
     lhs: &TestTensor<D>,
@@ -122,8 +123,7 @@ pub(crate) fn context_contract_into<BT, BC, R, D>(
 where
     BT: TreeTransformBackend<D, R::Scalar>,
     BC: TensorContractBackend<D, R::Scalar>,
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
@@ -160,7 +160,7 @@ pub(crate) fn fixture_operand(
 /// Plans the eager fusion contraction of fixtures once, for
 /// replay by [`fixture_execute_prepared`] without any cache lookup.
 pub(crate) fn fixture_prepare_contract<BT, BC, R, D>(
-    context: &mut TensorContractFusionExecutionContext<D, R::Key, BT, BC, R::Scalar>,
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC, R::Scalar>,
     rule: &R,
     dst: &TestTensor<D>,
     lhs: &TestTensor<D>,
@@ -170,8 +170,7 @@ pub(crate) fn fixture_prepare_contract<BT, BC, R, D>(
 where
     BT: TreeTransformBackend<D, R::Scalar>,
     BC: TensorContractBackend<D, R::Scalar>,
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
@@ -189,8 +188,8 @@ where
 /// Replays a route [`fixture_prepare_contract`] planned:
 /// `dst = alpha * contract(lhs, rhs) + beta * dst`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn fixture_execute_prepared<BT, BC, RuleKey, C, D>(
-    context: &mut TensorContractFusionExecutionContext<D, RuleKey, BT, BC, C>,
+pub(crate) fn fixture_execute_prepared<BT, BC, C, D>(
+    context: &mut TensorContractFusionExecutionContext<D, BT, BC, C>,
     resolution: &StorageContractResolution<C>,
     dst: &mut TestTensor<D>,
     lhs: &TestTensor<D>,
@@ -201,7 +200,6 @@ pub(crate) fn fixture_execute_prepared<BT, BC, RuleKey, C, D>(
 where
     BT: TreeTransformBackend<D, C>,
     BC: TensorContractBackend<D, C>,
-    RuleKey: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
     C: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C>,
 {
@@ -233,8 +231,7 @@ pub(crate) fn fusion_contract_into<R, D>(
     beta: D,
 ) -> Result<(), OperationError>
 where
-    R: MultiplicityFreeRigidSymbols + TreeTransformRuleCacheKey,
-    R::Key: 'static + Clone + Eq + std::hash::Hash + Send + Sync,
+    R: MultiplicityFreeRigidSymbols,
     R::Scalar: DenseBlockScalar,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
@@ -242,7 +239,6 @@ where
         engine,
         &mut TensorContractFusionExecutionContext::<
             D,
-            R::Key,
             DenseTreeTransformOperations,
             DenseTreeTransformOperations,
             R::Scalar,
@@ -411,7 +407,7 @@ where
 /// The eager multiplicity-free tree transform `dst = beta * dst + alpha *
 /// operation(src)` through `context`'s dynamic entry.
 pub(crate) fn context_tree_transform_into<B, R, D>(
-    context: &mut TreeTransformExecutionContext<D, RuleIdentity, R::Scalar, B>,
+    context: &mut TreeTransformExecutionContext<D, R::Scalar, B>,
     rule: &R,
     operation: TreeTransformOperation,
     dst: &mut TestTensor<D>,
@@ -449,7 +445,7 @@ where
 
 /// Overwrite form of [`context_tree_transform_into`].
 pub(crate) fn context_tree_transform_overwrite_into<B, R, D>(
-    context: &mut TreeTransformExecutionContext<D, RuleIdentity, R::Scalar, B>,
+    context: &mut TreeTransformExecutionContext<D, R::Scalar, B>,
     rule: &R,
     operation: TreeTransformOperation,
     dst: &mut TestTensor<D>,
@@ -506,12 +502,7 @@ where
     D: DenseRecouplingScalar + RecouplingCoefficientAction<R::Scalar>,
 {
     context_tree_transform_into(
-        &mut TreeTransformExecutionContext::<
-            D,
-            RuleIdentity,
-            R::Scalar,
-            DenseTreeTransformOperations,
-        >::default(),
+        &mut TreeTransformExecutionContext::<D, R::Scalar, DenseTreeTransformOperations>::default(),
         rule,
         operation,
         dst,

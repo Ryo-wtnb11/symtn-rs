@@ -12,12 +12,12 @@ use symtn_core::{
 };
 use symtn_tensors::{
     tree_transform_subset, BoundDynamicFusionMapSpace, ContractDestinationInit, FusionOperand,
-    OutputAxisOrder, RegionDevices, RuleIdentity, TensorContractFusionExecutionContext,
+    OutputAxisOrder, RegionDevices, TensorContractFusionExecutionContext,
 };
 
 use crate::counting_alloc;
 
-type Context = TensorContractFusionExecutionContext<f64, RuleIdentity>;
+type Context = TensorContractFusionExecutionContext<f64>;
 
 /// U(1) charges `-2..=2`, degeneracy two for charge zero, else one.
 fn leg() -> SectorLeg {

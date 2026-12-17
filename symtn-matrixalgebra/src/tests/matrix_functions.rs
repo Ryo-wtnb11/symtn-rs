@@ -737,14 +737,14 @@ where
 
 fn assert_scale_separated_inverse<R>(rule: R, sectors: [SectorId; 2])
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let values = [3.0, 1e-14];
     let tensor =
         scalar_block_endomorphism(&rule, &[(sectors[0], values[0]), (sectors[1], values[1])]);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let mut context = TensorContractFusionExecutionContext::<f64, R::Key>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let inverse = inv(
         engine,
         &mut dense,
@@ -765,7 +765,7 @@ fn inv_uses_each_u1_sector_scale_for_f64_rank_and_value() {
     for dominant in [1.0, 1e12] {
         let tensor = u1_block_endomorphism(&[(0, 1, vec![dominant]), (1, 1, vec![1e-14_f64])]);
         let mut dense = symtn_dense::DefaultDenseExecutor::new();
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
 
         let inverse = inv(
             engine,
@@ -821,7 +821,7 @@ fn inv_uses_each_u1_sector_scale_for_phased_c64_values() {
     let small = Complex64::from_polar(1e-14, -0.91);
     let tensor = u1_block_endomorphism(&[(0, 1, vec![large]), (1, 1, vec![small])]);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let mut context = TensorContractFusionExecutionContext::<Complex64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<Complex64>::default();
 
     let inverse = inv(
         engine,
@@ -1036,7 +1036,7 @@ fn inv_rejects_a_genuinely_singular_sector_without_an_output() {
     // What: the dense solve reports an exact singular direction as a typed numerical failure.
     let tensor = u1_block_endomorphism(&[(0, 2, vec![1.0_f64, 0.0, 0.0, 0.0])]);
     let mut dense = symtn_dense::DefaultDenseExecutor::new();
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
 
     let error = inv(
         engine,
@@ -1085,7 +1085,7 @@ fn inv_accepts_a_zero_dimensional_endomorphism_without_dense_execution() {
     // What: the inverse of the legal empty endomorphism is the empty endomorphism.
     let tensor = rectangular_svd_tensor(0, 0);
     let mut dense = ScriptedExecutor::new(RejectExecutorCalls);
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
 
     let inverse = inv(
         engine,

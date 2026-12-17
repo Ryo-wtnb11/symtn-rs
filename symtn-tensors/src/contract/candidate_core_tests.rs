@@ -20,9 +20,9 @@ use symtn_operations::{OutputAxisOrder, TensorContractSpec};
 
 use crate::contract::fusion::FusionContractOrientation;
 use crate::tests::su2_leg;
-use crate::{BoundDynamicFusionMapSpace, FusionOperand, RuleIdentity};
+use crate::{BoundDynamicFusionMapSpace, FusionOperand};
 
-type Context = crate::TensorContractFusionExecutionContext<f64, RuleIdentity>;
+type Context = crate::TensorContractFusionExecutionContext<f64>;
 type FermionU1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
 
 #[derive(Default)]
@@ -183,8 +183,7 @@ fn operand(space: &BoundDynamicFusionMapSpace<impl Sized>, lazy: bool) -> Fusion
 /// operand, on the Host and on the device compile route.
 fn assert_probes_resolve_to_core<R>(provider: &Arc<R>, leg: &SectorLeg)
 where
-    R: MultiplicityFreeRigidSymbols<Scalar = f64>
-        + crate::TreeTransformRuleCacheKey<Key = RuleIdentity>,
+    R: MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let space = square(provider, leg, leg);

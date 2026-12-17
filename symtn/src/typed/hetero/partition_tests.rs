@@ -68,8 +68,7 @@ fn stage<R, D>(
     operation: &TreeTransformOperation,
 ) -> Case<D>
 where
-    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>
-        + symtn_tensors::TreeTransformRuleCacheKey<Key = symtn_core::RuleIdentity>,
+    R: symtn_core::MultiplicityFreeRigidSymbols<Scalar = f64>,
     D: TensorScalar + ScalarOps,
 {
     let engine = &mut CpuEngine::serial();

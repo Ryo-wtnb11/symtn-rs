@@ -79,7 +79,7 @@ fn bosonic_tensorcompose_matches_ordinary_contract() {
     .unwrap();
     let lhs = vec![1.0; source.required_len()];
     let rhs = vec![2.0; source.required_len()];
-    let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
     let mut ordinary = vec![0.0; dst.required_len()];
     context
         .tensorcontract_prelowered_into(
@@ -154,7 +154,7 @@ fn bosonic_tensorcompose_with_an_adjoint_operand_matches_the_materialized_adjoin
     .unwrap();
     let dst_bound =
         crate::BoundDynamicFusionMapSpace::bind_multiplicity_free(dst.clone(), provider).unwrap();
-    let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
 
     let mut reference = vec![0.0; dst.required_len()];
     context
@@ -209,7 +209,7 @@ fn tensorcompose_fusion_preflights_all_extents_before_mutating_destination() {
     let lhs = vec![1.0; source.required_len()];
     let rhs = vec![2.0; source.required_len()];
     let operand = crate::FusionOperand::direct(&source);
-    let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
 
     let mut valid = vec![0.0; dst.required_len()];
     context
@@ -296,7 +296,7 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
         Arc::clone(&provider),
     )
     .unwrap();
-    let mut context = crate::TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
     let mut contracted = vec![0.0; dst.required_len()];
     context
         .tensorcontract_prelowered_into(
@@ -314,22 +314,21 @@ fn fermionic_tensorcompose_keeps_coefficient_free_semantics() {
         .unwrap();
     assert_eq!(contracted, [-6.0]);
 
-    let mut compose =
-        |context: &mut crate::TensorContractFusionExecutionContext<f64, RuleIdentity>| {
-            let mut output = vec![0.0; dst.required_len()];
-            context
-                .tensorcompose_planned_into(
-                    engine,
-                    &dst_bound,
-                    &mut output,
-                    (crate::FusionOperand::direct(&lhs), &[2.0]),
-                    (crate::FusionOperand::direct(&rhs), &[3.0]),
-                    1.0,
-                    crate::ContractDestinationInit::Axpby(0.0),
-                )
-                .unwrap();
-            output
-        };
+    let mut compose = |context: &mut crate::TensorContractFusionExecutionContext<f64>| {
+        let mut output = vec![0.0; dst.required_len()];
+        context
+            .tensorcompose_planned_into(
+                engine,
+                &dst_bound,
+                &mut output,
+                (crate::FusionOperand::direct(&lhs), &[2.0]),
+                (crate::FusionOperand::direct(&rhs), &[3.0]),
+                1.0,
+                crate::ContractDestinationInit::Axpby(0.0),
+            )
+            .unwrap();
+        output
+    };
     assert_eq!(compose(&mut context), [6.0]);
     assert!(context.last_resolution_is_core());
     assert_eq!(compose(&mut context), [6.0]);

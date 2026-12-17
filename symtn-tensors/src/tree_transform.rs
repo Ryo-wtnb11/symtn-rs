@@ -16,9 +16,7 @@ pub(crate) use cache::{
     PendingCoefficientGroups, TraceKeyRef, TraceSplit, TraceTermReuse, TransformerMode,
     TreeTransformPlanning, TreeTransformScope,
 };
-pub use operation::{
-    TreeTransformOperation, TreeTransformOperationKind, TreeTransformRuleCacheKey,
-};
+pub use operation::{TreeTransformOperation, TreeTransformOperationKind};
 #[cfg(test)]
 pub(crate) use plan::{
     build_checked_generic_tree_pair_transform_group_plan,
@@ -38,5 +36,5 @@ pub(crate) use plan::{
 };
 pub use plan::{
     CheckedGenericPlanError, TreeTransformBlockSpec, TreeTransformGroupBlockSpec,
-    TreeTransformGroupPlan, TreeTransformKeyBlockSpec,
+    TreeTransformGroupPlan,
 };

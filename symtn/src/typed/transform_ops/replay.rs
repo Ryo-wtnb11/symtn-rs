@@ -1,12 +1,8 @@
 use super::*;
 
 /// The tree-transform lane of payload `D` and coefficient `C`.
-type TreeLane<D, C> = symtn_tensors::TreeTransformExecutionContext<
-    D,
-    symtn_core::RuleIdentity,
-    C,
-    symtn_tensors::DenseTreeTransformOperations,
->;
+type TreeLane<D, C> =
+    symtn_tensors::TreeTransformExecutionContext<D, C, symtn_tensors::DenseTreeTransformOperations>;
 
 /// Which execution-context lane a mode stages and replays its transforms and
 /// contractions on.
@@ -19,7 +15,7 @@ where
 {
     fn contract_lane(
         context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, symtn_core::RuleIdentity, C>, Error>;
+    ) -> Result<&mut crate::runtime::CoefficientCtx<D, C>, Error>;
 
     fn lane(
         context: &mut crate::runtime::TensorExecutionContext,
@@ -40,7 +36,7 @@ where
 {
     fn contract_lane(
         context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, symtn_core::RuleIdentity, C>, Error> {
+    ) -> Result<&mut crate::runtime::CoefficientCtx<D, C>, Error> {
         D::lane(context)
     }
 }
@@ -54,7 +50,7 @@ where
 {
     fn contract_lane(
         context: &mut crate::runtime::TensorExecutionContext,
-    ) -> Result<&mut crate::runtime::CoefficientCtx<D, symtn_core::RuleIdentity, f64>, Error> {
+    ) -> Result<&mut crate::runtime::CoefficientCtx<D, f64>, Error> {
         context.generic_lane::<D>()
     }
 }

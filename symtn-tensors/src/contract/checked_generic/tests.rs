@@ -322,12 +322,8 @@ impl TensorContractBackend<f64, f64> for FailingBackend {
     }
 }
 
-type FailingContext = TensorContractFusionExecutionContext<
-    f64,
-    RuleIdentity,
-    DenseTreeTransformOperations,
-    FailingBackend,
->;
+type FailingContext =
+    TensorContractFusionExecutionContext<f64, DenseTreeTransformOperations, FailingBackend>;
 
 fn failing_context(fail_at: Option<usize>) -> FailingContext {
     let mut context = FailingContext::new(
@@ -348,7 +344,7 @@ fn contract(
     axes: TensorContractSpec<'_>,
     codomain_rank: usize,
 ) -> CheckedContractResult<CheckedGenericSpy, f64> {
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context.tensorcontract_checked_generic_in(
         engine,
         direct_side(lhs, lhs_data),
@@ -359,12 +355,7 @@ fn contract(
 }
 
 fn last_route<BC>(
-    context: &TensorContractFusionExecutionContext<
-        f64,
-        RuleIdentity,
-        DenseTreeTransformOperations,
-        BC,
-    >,
+    context: &TensorContractFusionExecutionContext<f64, DenseTreeTransformOperations, BC>,
 ) -> Route
 where
     BC: TensorContractBackend<f64, f64>,
@@ -445,7 +436,7 @@ fn checked_compose_core_route() {
     symtn_core::clear_structure_caches();
     let lhs_data = vec![1.0; lhs.space().required_len()];
     let rhs_data = vec![2.0; rhs.space().required_len()];
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     // A failing destination query surfaces exactly and publishes nothing.
     left.fail.set(Some(Query::Channel));
     let error = context
@@ -505,7 +496,7 @@ fn checked_contraction_core_route() {
     let lhs_data = ramp(lhs.space().required_len(), 0.5, -1.0);
     let rhs_data = ramp(rhs.space().required_len(), -0.25, 2.0);
     let axes = || TensorContractSpec::with_default_output_order(&[1], &[0]);
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     left.fail.set(Some(Query::Channel));
     let error = context
         .tensorcontract_checked_generic_in(
@@ -573,7 +564,7 @@ fn checked_contraction_rejects_local_errors_before_provider_queries() {
     for (name, lhs_side, axes, nout, rhs_data) in cases {
         left.reset();
         right.reset();
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let error = context
             .tensorcontract_checked_generic_in(
                 engine,
@@ -609,7 +600,7 @@ fn checked_contraction_executes_one_transforming_candidate() {
     symtn_core::clear_structure_caches();
     let lhs_data = vec![1.0; lhs.space().required_len()];
     let rhs_data = vec![2.0; rhs.space().required_len()];
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     crate::probe::take_completed_transformer_activity();
     let (output, data) = context
         .tensorcontract_checked_generic_in(
@@ -1044,7 +1035,7 @@ fn intermediates_sharing_a_homspace_converge_on_one_id_within_the_call() {
     symtn_core::clear_structure_caches();
     let lhs_data = ramp(lhs.space().required_len(), 0.75, -1.5);
     let rhs_data = ramp(rhs.space().required_len(), -0.5, 2.0);
-    let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let mut run = || {
         let result = context
             .tensorcontract_checked_generic_in(
@@ -1122,7 +1113,7 @@ fn checked_contraction_requires_symmetric_braiding_and_compose_does_not() {
         assert_eq!(left.algebra_calls(), 0);
         assert_eq!(right.algebra_calls(), 0);
 
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let (_, data) = context
             .tensorcompose_checked_generic_in(
                 engine,
@@ -1240,16 +1231,15 @@ fn lazy_and_owned_adjoint(
         logical.logical().space().nout(),
         logical.logical().space().rank(),
     );
-    let (owned, owned_data) =
-        crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
-            .tree_transform_owned_checked_generic_in(
-                engine,
-                FusionSource::Adjoint(&logical),
-                data,
-                &crate::TreeTransformOperation::permute(0..nout, nout..rank),
-                1.0,
-            )
-            .unwrap();
+    let (owned, owned_data) = crate::TreeTransformExecutionContext::<f64, f64>::default()
+        .tree_transform_owned_checked_generic_in(
+            engine,
+            FusionSource::Adjoint(&logical),
+            data,
+            &crate::TreeTransformOperation::permute(0..nout, nout..rank),
+            1.0,
+        )
+        .unwrap();
     (logical, owned, owned_data)
 }
 
@@ -1319,7 +1309,7 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
                     direct_side(&rhs, &rhs_data)
                 },
             );
-            let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+            let mut context = TensorContractFusionExecutionContext::<f64>::default();
             crate::probe::take_completed_transformer_activity();
             let (space, data) = context
                 .tensorcontract_checked_generic_in(
@@ -1336,16 +1326,15 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
             if route == Route::DynamicTree {
                 continue;
             }
-            let (expected_space, expected) =
-                TensorContractFusionExecutionContext::<f64, RuleIdentity>::default()
-                    .tensorcontract_checked_generic_in(
-                        engine,
-                        lhs_oracle,
-                        rhs_oracle,
-                        entry_axes(axes()),
-                        nout,
-                    )
-                    .unwrap();
+            let (expected_space, expected) = TensorContractFusionExecutionContext::<f64>::default()
+                .tensorcontract_checked_generic_in(
+                    engine,
+                    lhs_oracle,
+                    rhs_oracle,
+                    entry_axes(axes()),
+                    nout,
+                )
+                .unwrap();
             assert_close(&what, (&space, &data), (&expected_space, &expected));
         }
         if name == "lhs_only" {
@@ -1380,15 +1369,14 @@ fn checked_adjoint_operands_take_every_route_and_match_the_materialized_parent()
             (owned, direct_side(&lhs, &lhs_data)),
         ),
     ] {
-        let mut context = TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+        let mut context = TensorContractFusionExecutionContext::<f64>::default();
         let (space, data) = context
             .tensorcompose_checked_generic_in(engine, actual.0, actual.1)
             .unwrap();
         assert_eq!(last_route(&context), Route::Core, "{what}");
-        let (expected_space, expected) =
-            TensorContractFusionExecutionContext::<f64, RuleIdentity>::default()
-                .tensorcompose_checked_generic_in(engine, expected.0, expected.1)
-                .unwrap();
+        let (expected_space, expected) = TensorContractFusionExecutionContext::<f64>::default()
+            .tensorcompose_checked_generic_in(engine, expected.0, expected.1)
+            .unwrap();
         assert_close(what, (&space, &data), (&expected_space, &expected));
     }
 }
@@ -1497,8 +1485,7 @@ fn a_warm_checked_generic_contraction_converts_at_most_one_pack_per_stage() {
     let rhs_data = (0..rhs.space().required_len())
         .map(|index| 2.0 - index as f64)
         .collect::<Vec<_>>();
-    let mut context =
-        TensorContractFusionExecutionContext::<f64, symtn_core::RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let mut run = || {
         let (_, data) = context
             .tensorcontract_checked_generic_in(
@@ -1573,7 +1560,7 @@ fn assert_inactive_sector_zero_and_active_product<D>(
     let rhs = bound_space(homspace_with(&[(1, 3)], &[(0, 1), (1, 2)]));
     let lhs_data = vec![one; lhs.space().required_len()];
     let rhs_data = vec![two; rhs.space().required_len()];
-    let mut context = TensorContractFusionExecutionContext::<D, RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<D>::default();
     let (output, data) = context
         .tensorcontract_checked_generic_in(
             engine,
@@ -1635,8 +1622,7 @@ fn a_reset_straddling_the_publication_leaves_nothing_resident() {
     let rhs_data = (0..rhs.space().required_len())
         .map(|index| 2.0 - index as f64)
         .collect::<Vec<_>>();
-    let mut context =
-        TensorContractFusionExecutionContext::<f64, symtn_core::RuleIdentity>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     let mut run = || {
         context
             .tensorcontract_checked_generic_in(
@@ -1683,7 +1669,7 @@ fn transform(
     data: &[f64],
     operation: &crate::TreeTransformOperation,
 ) -> Result<(SpySpace, Vec<f64>), CheckedGenericPlanError<SpyError>> {
-    crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+    crate::TreeTransformExecutionContext::<f64, f64>::default()
         .tree_transform_owned_checked_generic_in(engine, source, data, operation, 1.0)
 }
 
@@ -1865,8 +1851,7 @@ fn warm_checked_contraction_derives_no_staged_operand() {
             let mut run = || {
                 left.reset();
                 right.reset();
-                let mut context =
-                    TensorContractFusionExecutionContext::<f64, RuleIdentity>::default();
+                let mut context = TensorContractFusionExecutionContext::<f64>::default();
                 let (space, out) = context
                     .tensorcontract_checked_generic_in(
                         engine,

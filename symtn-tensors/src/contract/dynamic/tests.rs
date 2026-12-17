@@ -118,27 +118,26 @@ fn run_nan_poisoned_destination_case(
     let rhs_data = (0..rhs.space().required_len())
         .map(|index| (index as f64 * 0.23 + 0.2).cos())
         .collect::<Vec<_>>();
-    let mut execute =
-        |tree_context: &mut TreeTransformExecutionContext<f64, crate::RuleIdentity>,
-         scratch: &mut DynamicFusionScratchWorkspace<f64>,
-         output: &mut [f64]| {
-            execute_dynamic_tree_execution_artifact(
-                engine,
-                tree_context,
-                &mut DenseTreeTransformOperations::default(),
-                &mut super::super::backend::TensorContractWorkspace::default(),
-                &mut FusionBlockContractWorkspace::default(),
-                scratch,
-                &artifact,
-                dst.space().structure(),
-                output,
-                &lhs_data,
-                &rhs_data,
-                1.0,
-                0.0,
-            )
-            .unwrap();
-        };
+    let mut execute = |tree_context: &mut TreeTransformExecutionContext<f64>,
+                       scratch: &mut DynamicFusionScratchWorkspace<f64>,
+                       output: &mut [f64]| {
+        execute_dynamic_tree_execution_artifact(
+            engine,
+            tree_context,
+            &mut DenseTreeTransformOperations::default(),
+            &mut super::super::backend::TensorContractWorkspace::default(),
+            &mut FusionBlockContractWorkspace::default(),
+            scratch,
+            &artifact,
+            dst.space().structure(),
+            output,
+            &lhs_data,
+            &rhs_data,
+            1.0,
+            0.0,
+        )
+        .unwrap();
+    };
     let mut expected = vec![0.0; dst.space().required_len()];
     execute(
         &mut tree_context,
@@ -213,12 +212,8 @@ fn direct_prelowered_source_reuses_ordinary_transform_entry() {
         .unwrap();
     assert!(layout.is_direct());
     let operation = TreeTransformOperation::transpose([1], [0]);
-    let mut tree_context: TreeTransformExecutionContext<
-        f64,
-        <U1FusionRule as TreeTransformRuleCacheKey>::Key,
-        f64,
-        _,
-    > = TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
+    let mut tree_context: TreeTransformExecutionContext<f64, f64, _> =
+        TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -312,20 +307,19 @@ fn execution_layout_primer_runs_once_per_derivation() {
     let mut tree_context =
         TreeTransformExecutionContext::new(DenseTreeTransformOperations::default_executor());
     reset_execution_primer_calls();
-    let mut derive_source =
-        |tree_context: &mut TreeTransformExecutionContext<f64, crate::RuleIdentity>| {
-            compile_transformed_source(
-                engine,
-                tree_context.planning(),
-                &rule,
-                &source,
-                source.structure(),
-                &operation,
-                false,
-                counting_su2_primer,
-            )
-            .unwrap()
-        };
+    let mut derive_source = |tree_context: &mut TreeTransformExecutionContext<f64>| {
+        compile_transformed_source(
+            engine,
+            tree_context.planning(),
+            &rule,
+            &source,
+            source.structure(),
+            &operation,
+            false,
+            counting_su2_primer,
+        )
+        .unwrap()
+    };
     let cold_transform = derive_source(&mut tree_context);
     assert_eq!(execution_primer_calls(), 1);
     let warm_transform = derive_source(&mut tree_context);
@@ -348,20 +342,19 @@ fn execution_layout_primer_runs_once_per_derivation() {
 
     symtn_core::clear_structure_caches();
     reset_execution_primer_calls();
-    let mut derive_core =
-        |tree_context: &mut TreeTransformExecutionContext<f64, crate::RuleIdentity>| {
-            compile_core_dst(
-                engine,
-                tree_context.planning(),
-                &rule,
-                &source,
-                &scalar,
-                &plan,
-                &output,
-                counting_su2_primer,
-            )
-            .unwrap()
-        };
+    let mut derive_core = |tree_context: &mut TreeTransformExecutionContext<f64>| {
+        compile_core_dst(
+            engine,
+            tree_context.planning(),
+            &rule,
+            &source,
+            &scalar,
+            &plan,
+            &output,
+            counting_su2_primer,
+        )
+        .unwrap()
+    };
     let cold_core = derive_core(&mut tree_context);
     assert_eq!(execution_primer_calls(), 1);
     let warm_core = derive_core(&mut tree_context);
@@ -377,23 +370,21 @@ fn execution_layout_primer_runs_once_per_derivation() {
     let output_bound = output_bound
         .clone()
         .with_test_layout_primer(counting_su2_primer);
-    let mut compile =
-        |context: &mut crate::TensorContractFusionExecutionContext<f64, crate::RuleIdentity>,
-         output: &super::super::dynamic_space::BoundDynamicFusionMapSpace<_>,
-         axes| {
-            let resolution = context
-                .compile_storage_contract_resolution(
-                    engine,
-                    output,
-                    crate::FusionOperand::direct(source_bound.space()),
-                    crate::FusionOperand::direct(scalar_bound.space()),
-                    axes,
-                )
-                .unwrap();
-            assert!(resolution.is_dynamic_tree());
-        };
-    let mut context =
-        crate::TensorContractFusionExecutionContext::<f64, crate::RuleIdentity>::default();
+    let mut compile = |context: &mut crate::TensorContractFusionExecutionContext<f64>,
+                       output: &super::super::dynamic_space::BoundDynamicFusionMapSpace<_>,
+                       axes| {
+        let resolution = context
+            .compile_storage_contract_resolution(
+                engine,
+                output,
+                crate::FusionOperand::direct(source_bound.space()),
+                crate::FusionOperand::direct(scalar_bound.space()),
+                axes,
+            )
+            .unwrap();
+        assert!(resolution.is_dynamic_tree());
+    };
+    let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
     compile(&mut context, &output_bound, axes);
     let cold_calls = execution_primer_calls();
     assert!(cold_calls > 0);

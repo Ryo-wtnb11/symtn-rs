@@ -311,7 +311,7 @@ fn checked_runtime_failure_order_is_stable_and_publishes_nothing() {
         "{standalone:?}"
     );
     assert_eq!(standalone_r, vec![[a, a, v], [a, a, a]]);
-    let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TreeTransformExecutionContext::<f64>::default();
     owner_activity();
     crate::probe::take_coefficient_group_activity();
     for _attempt in 0..2 {

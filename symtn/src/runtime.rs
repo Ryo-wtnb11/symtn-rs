@@ -2,7 +2,6 @@
 //! tensor code never passes explicit contexts around.
 
 use std::any::Any;
-use std::hash::Hash;
 use std::sync::{Arc, Mutex, Weak};
 
 use num_complex::{Complex32, Complex64};

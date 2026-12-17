@@ -134,6 +134,8 @@ impl<T: Copy> TreeTransformStructure<T> {
     /// Compiles keyed (Dense, Opaque or FusionTree label) specs against
     /// shared structures; the result keeps these `Arc`s, so no structure is
     /// copied.
+    #[cfg(any(test, feature = "testing"))]
+    #[doc(hidden)]
     pub fn compile_keyed_shared_structures(
         dst_structure: Arc<BlockStructure>,
         src_structure: Arc<BlockStructure>,

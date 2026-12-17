@@ -384,8 +384,7 @@ fn an_identity_side_is_free_in_selection_over_canonical_layouts() {
         } else {
             crate::FusionOperand::direct(canonical.space())
         };
-        let mut context =
-            crate::TensorContractFusionExecutionContext::<f64, crate::RuleIdentity>::default();
+        let mut context = crate::TensorContractFusionExecutionContext::<f64>::default();
         let resolution = context
             .compile_storage_contract_resolution(
                 engine,

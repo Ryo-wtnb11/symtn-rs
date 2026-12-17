@@ -471,9 +471,7 @@ pub(crate) trait ScalarOps:
     /// Returns the execution lane for this payload dtype, building it if the
     /// execution context has not needed it yet. Building a lane cannot fail
     /// today; the `Result` is the facade's error path for lane selection.
-    fn ctx_of<Key: Clone + Eq + Hash + Send + Sync + 'static>(
-        ctxs: &mut Ctxs<Key>,
-    ) -> Result<&mut Ctx<Self, Key>, Error>;
+    fn ctx_of(ctxs: &mut Ctxs) -> Result<&mut Ctx<Self>, Error>;
     fn rand_unit(state: &mut u64) -> Self;
     fn abs_value(self) -> f64;
     fn exp_value(self) -> Self;

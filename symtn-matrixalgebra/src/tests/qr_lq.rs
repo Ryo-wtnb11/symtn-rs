@@ -297,7 +297,7 @@ fn compact_lq_c64_reconstructs_mixed_tall_and_wide_sectors() {
 
 fn assert_compact_qr_reconstructs_rule<R>(rule: &R, sectors: &[SectorId])
 where
-    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = tsvd_test_tensor(rule, sectors);
@@ -350,7 +350,7 @@ fn compact_qr_reconstructs_u1_fermion_parity_and_product_rules() {
 
 fn assert_compact_lq_reconstructs_rule<R>(rule: &R, sectors: &[SectorId])
 where
-    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64> + TreeTransformRuleCacheKey,
+    R: Clone + MultiplicityFreeRigidSymbols<Scalar = f64>,
 {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let tensor = tsvd_test_tensor(rule, sectors);

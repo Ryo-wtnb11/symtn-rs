@@ -25,7 +25,7 @@ fn checked_generic_shared_provider_builds_identical_plans_concurrently() {
                 scope.spawn(move || {
                     // One caller engine per thread, sharing the provider.
                     let engine = &mut symtn_dense::CpuEngine::serial();
-                    crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+                    crate::TreeTransformExecutionContext::<f64, f64>::default()
                         .tree_transform_owned_checked_generic_in(
                             engine,
                             crate::FusionSource::Direct(&source),
@@ -76,7 +76,7 @@ fn checked_generic_runtime_reuses_completed_structure_after_checked_admission() 
         .map(|index| index as f64 + 1.0)
         .collect::<Vec<_>>();
     let operation = TreeTransformOperation::braid([0, 2], [1], [0, 1], [2]);
-    let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TreeTransformExecutionContext::<f64>::default();
     owner_activity();
 
     provider.calls.set([0; CheckedPlanCall::COUNT]);
@@ -171,8 +171,7 @@ fn checked_generic_adjoint_storage_matches_literal_dense_braid() {
         .collect::<Vec<_>>();
     let operation = TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]);
     let alpha = Complex64::new(0.5, -1.25);
-    let mut context =
-        crate::TreeTransformExecutionContext::<Complex64, RuleIdentity, f64>::default();
+    let mut context = crate::TreeTransformExecutionContext::<Complex64, f64>::default();
 
     let actual = context
         .tree_transform_owned_checked_generic_in(
@@ -217,7 +216,7 @@ fn checked_generic_adjoint_failures_do_not_consume_or_publish_cache_entries() {
             .unwrap();
     let data = vec![1.0; parent.space().required_len()];
     let operation = TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]);
-    let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default();
+    let mut context = crate::TreeTransformExecutionContext::<f64, f64>::default();
     owner_activity();
     context
         .tree_transform_owned_checked_generic_in(
@@ -278,7 +277,7 @@ fn checked_generic_direct_transform_does_not_prepare_fusion_operand_projection()
     let data = vec![1.0; source.space().required_len()];
     let fusion_operand_projection_prepares_rec = probe::record();
 
-    crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+    crate::TreeTransformExecutionContext::<f64, f64>::default()
         .tree_transform_owned_checked_generic_in(
             engine,
             crate::FusionSource::Direct(&source),
@@ -314,8 +313,7 @@ fn checked_generic_adjoint_storage_handles_empty_layouts() {
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
     assert_eq!(parent.space().required_len(), 0);
-    let mut context =
-        crate::TreeTransformExecutionContext::<Complex64, RuleIdentity, f64>::default();
+    let mut context = crate::TreeTransformExecutionContext::<Complex64, f64>::default();
 
     for operation in [
         TreeTransformOperation::braid([1, 0], [2], [0, 1], [2]),
@@ -352,7 +350,7 @@ fn checked_generic_commit_failure_publishes_no_composed_coefficients() {
     .unwrap();
     let data = vec![1.0; source.space().required_len()];
     let operation = TreeTransformOperation::braid([0, 2], [1], [0, 1], [2]);
-    let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity>::default();
+    let mut context = crate::TreeTransformExecutionContext::<f64>::default();
     crate::probe::take_coefficient_group_activity();
 
     provider.calls.set([0; CheckedPlanCall::COUNT]);
@@ -419,7 +417,7 @@ fn checked_generic_adjoint_late_provider_failure_does_not_publish_cache() {
         crate::LazyAdjointSpace::new::<symtn_core::CheckedGenericAdmissionMode>(parent.clone())
             .unwrap();
     let data = vec![1.0; parent.space().required_len()];
-    let mut context = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default();
+    let mut context = crate::TreeTransformExecutionContext::<f64, f64>::default();
     owner_activity();
     provider.calls.set([0; CheckedPlanCall::COUNT]);
     provider.fail.set(Some((CheckedPlanCall::F, 1)));
@@ -489,7 +487,7 @@ fn checked_generic_owned_failure_does_not_publish_destination_state() {
         let complete_before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
         owner_activity();
 
-        let error = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+        let error = crate::TreeTransformExecutionContext::<f64, f64>::default()
             .tree_transform_owned_checked_generic_in(
                 engine,
                 crate::FusionSource::Direct(&test_space),
@@ -560,7 +558,7 @@ fn checked_generic_owned_failure_does_not_publish_destination_state() {
         let complete_before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
         owner_activity();
 
-        let error = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+        let error = crate::TreeTransformExecutionContext::<f64, f64>::default()
             .tree_transform_owned_checked_generic_in(
                 engine,
                 crate::FusionSource::Direct(&bound_src),
@@ -621,7 +619,7 @@ fn checked_generic_owned_failure_does_not_publish_destination_state() {
     provider
         .fail
         .set(Some((CheckedPlanCall::FrobeniusSchur, 1)));
-    let error = crate::TreeTransformExecutionContext::<f64, RuleIdentity, f64>::default()
+    let error = crate::TreeTransformExecutionContext::<f64, f64>::default()
         .tree_transform_owned_checked_generic_in(
             engine,
             crate::FusionSource::Direct(&dense_space),

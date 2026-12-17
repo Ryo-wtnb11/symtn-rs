@@ -8,9 +8,9 @@ use crate::host_scalar_kernels::strided_extrema;
 use crate::kernel_adapter::{normalize_fused_layout, BakedFusedLayout, FusedLayoutScratch};
 use crate::strided::{offset_to_isize, stride_to_isize};
 use crate::structure_identity::validate_structure_identity;
-use crate::transform_plan::{
-    ResolvedTreeTransformBlockSpec, TreeTransformBlockSpec, TreeTransformKeyBlockSpec,
-};
+#[cfg(any(test, feature = "testing"))]
+use crate::transform_plan::TreeTransformKeyBlockSpec;
+use crate::transform_plan::{ResolvedTreeTransformBlockSpec, TreeTransformBlockSpec};
 use crate::OperationError;
 
 mod coefficients;

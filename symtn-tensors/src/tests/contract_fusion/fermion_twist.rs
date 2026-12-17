@@ -217,7 +217,7 @@ fn tensorcontract_fusion_fermion_twist_deg2_matches_tensorkit_reference() {
     }
 
     dst.data_mut().copy_from_slice(&initial);
-    let mut context = TensorContractFusionExecutionContext::<f64, _>::default();
+    let mut context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut context,
@@ -346,7 +346,7 @@ fn fermion_twist_folds_into_core_alpha_by_hand_calculation() {
     // The same entry through an explicit context: it records the route the
     // eager call takes.
     let mut artifact = new_dst();
-    let mut artifact_context = TensorContractFusionExecutionContext::<f64, _>::default();
+    let mut artifact_context = TensorContractFusionExecutionContext::<f64>::default();
     context_contract_into(
         engine,
         &mut artifact_context,
