@@ -163,7 +163,6 @@ fn mf_one_sided_pair_errors_precede_tree_traversal() {
         right_leading: 1,
     };
 
-    let placement_index_rec = crate::probe::record();
     let error = build_bound_factor_with_placement(
         &authority,
         &homspace,
@@ -180,116 +179,6 @@ fn mf_one_sided_pair_errors_precede_tree_traversal() {
             message: "factor sector absent from the source tensor"
         }
     ));
-    assert_eq!(
-        placement_index_rec.placement_index(),
-        PlacementIndexProbe::default()
-    );
-}
-
-#[test]
-fn one_sided_row_placement_uses_the_first_matching_duplicate() {
-    let a = generic_pair(1, 1, 1).codomain_tree().clone();
-    let b = generic_pair(1, 2, 1).codomain_tree().clone();
-    let c = generic_pair(0, 1, 1).codomain_tree().clone();
-    let matrix = SectorMatricization {
-        sector: SectorId::new(1),
-        rows: 7,
-        cols: 0,
-        row_trees: vec![
-            (a.clone(), 0, vec![2]),
-            (b.clone(), 2, vec![2]),
-            (a.clone(), 4, vec![2]),
-            (c.clone(), 6, vec![1]),
-        ],
-        col_trees: Vec::new(),
-        data: Vec::<f64>::new(),
-    };
-    let index = PlacementIndex::new(std::slice::from_ref(&matrix), &[FactorSide::Left]);
-    let offsets = [&b, &c, &a].map(|tree| {
-        index
-            .placement(SectorId::new(1), FactorSide::Left, tree)
-            .unwrap()
-            .0
-    });
-
-    assert_eq!(offsets, [2, 6, 0]);
-}
-
-#[test]
-fn placement_index_distinguishes_dual_innerline_and_vertex_trees() {
-    let base = full_identity_pair(7, false, 11, false);
-    let dual = full_identity_pair(7, true, 11, true);
-    let inner = full_identity_pair(8, false, 12, false);
-    // Same sectors, duals and inner lines as `base`; only the vertices differ.
-    let vertex = FusionTreePairKey::try_pair_from_sector_ids(
-        [1, 2, 3],
-        [4, 5, 6],
-        9,
-        [false, false, false],
-        [true, false, false],
-        [7],
-        [11],
-        [2, 2],
-        [1, 1],
-    )
-    .unwrap();
-    let (row_vertex, col_vertex) = (vertex.codomain_tree().clone(), vertex.domain_tree().clone());
-    let matrix = SectorMatricization {
-        sector: SectorId::new(9),
-        rows: 4,
-        cols: 4,
-        row_trees: vec![
-            (base.codomain_tree().clone(), 0, vec![1]),
-            (dual.codomain_tree().clone(), 1, vec![1]),
-            (inner.codomain_tree().clone(), 2, vec![1]),
-            (row_vertex.clone(), 3, vec![1]),
-        ],
-        col_trees: vec![
-            (base.domain_tree().clone(), 0, vec![1]),
-            (dual.domain_tree().clone(), 1, vec![1]),
-            (inner.domain_tree().clone(), 2, vec![1]),
-            (col_vertex.clone(), 3, vec![1]),
-        ],
-        data: Vec::<f64>::new(),
-    };
-    let index = PlacementIndex::new(
-        std::slice::from_ref(&matrix),
-        &[FactorSide::Left, FactorSide::Right],
-    );
-    let sector = SectorId::new(9);
-    assert_eq!(
-        [
-            base.codomain_tree(),
-            dual.codomain_tree(),
-            inner.codomain_tree(),
-            &row_vertex
-        ]
-        .map(|tree| index.placement(sector, FactorSide::Left, tree).unwrap().0),
-        [0, 1, 2, 3]
-    );
-    assert_eq!(
-        [
-            base.domain_tree(),
-            dual.domain_tree(),
-            inner.domain_tree(),
-            &col_vertex
-        ]
-        .map(|tree| index.placement(sector, FactorSide::Right, tree).unwrap().0),
-        [0, 1, 2, 3]
-    );
-    // A domain tree is never a codomain tree of this matrix and vice versa.
-    assert!(matches!(
-        index.placement(sector, FactorSide::Left, base.domain_tree()),
-        Err(OperationError::SpaceMismatch {
-            message: "factor codomain tree absent from the source matricization"
-        })
-    ));
-    assert!(matches!(
-        index.placement(sector, FactorSide::Right, base.codomain_tree()),
-        Err(OperationError::SpaceMismatch {
-            message: "factor domain tree absent from the source matricization"
-        })
-    ));
 }
 
 /// Z_8 with every leg carrying all eight charges: every coupled sector has
@@ -300,7 +189,7 @@ fn z8_many_tree_legs() -> [Vec<(SectorId, usize)>; 4] {
 }
 
 #[test]
-fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
+fn mf_one_sided_many_tree_publication_is_canonical() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
         let fresh = || {
             two_leg_geometry::<_, D>(
@@ -324,7 +213,6 @@ fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
                 .collect::<BTreeMap<_, _>>();
             let build = |matrices: &[SectorMatricization<D>], pairs: &mut [FactorPair<D>]| {
                 let one_sided_rec = crate::probe::record();
-                let placement_index_rec = crate::probe::record();
                 let factor = build_bound_factor_with_placement(
                     &authority,
                     authority.space().homspace(),
@@ -338,7 +226,6 @@ fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
                 (
                     factor.data().to_vec(),
                     one_sided_rec.one_sided_publication(),
-                    placement_index_rec.placement_index(),
                 )
             };
             let staged = |matrices: &[SectorMatricization<D>]| {
@@ -346,12 +233,11 @@ fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
             };
 
             let mut pairs = staged(&matrices);
-            let (reference, probe, index) = build(&matrices, &mut pairs);
+            let (reference, probe) = build(&matrices, &mut pairs);
             assert_eq!(probe.canonical_publications, 1);
-            assert_eq!(index, PlacementIndexProbe::default());
 
             // Identity-only sectors 0 (before), 3 (between) and 7 (after)
-            // publish canonically without any placement index.
+            // publish canonically.
             let (_, kept) = fresh();
             let kept = kept
                 .into_iter()
@@ -362,9 +248,8 @@ fn mf_one_sided_many_tree_publication_builds_no_placement_index() {
                 .iter()
                 .map(|pair| selected_of(pair, side).clone())
                 .collect::<Vec<_>>();
-            let (data, probe, index) = build(&kept, &mut pairs);
+            let (data, probe) = build(&kept, &mut pairs);
             assert_eq!(probe.canonical_publications, 1);
-            assert_eq!(index, PlacementIndexProbe::default());
             let mut start = 0usize;
             for matrix in &matrices {
                 let len = source_extent(matrix, source_trees) * dimensions[&matrix.sector];

@@ -155,25 +155,30 @@ where
         | (FactorSide::Left, FactorPlacement::Adjoint) => FactorSide::Right,
     };
     let staged = authority.stage(output_hom)?;
-    let sources = matricizations
-        .iter()
-        .map(SectorGeometry::sector)
-        .collect::<FxHashSet<SectorId>>();
+    let sources = SectorRegionIndex::new(matricizations)?;
     let space = authority.commit(staged, |structure| {
-        let placements = PlacementIndex::new(matricizations, &[source_trees]);
-        for block in structure.blocks() {
-            let BlockKey::FusionTree(key) = block.key() else {
-                continue;
-            };
+        let ranks = matricizations
+            .iter()
+            .map(|matrix| SectorRank {
+                sector: matrix.sector(),
+                kept: dimensions.get(&matrix.sector()).copied().unwrap_or(0),
+            })
+            .collect::<Vec<_>>();
+        // Identity-completed sectors have no source trees to validate.
+        let keys = staged_fusion_tree_keys(structure).filter(|key| {
             let tree = match side {
                 FactorSide::Left => key.codomain_tree(),
                 FactorSide::Right => key.domain_tree(),
             };
-            let sector = coupled_of(tree);
-            if sources.contains(&sector) {
-                placements.placement(sector, source_trees, tree)?;
-            }
-        }
+            sources.get(coupled_of(tree)).is_some()
+        });
+        validate_generic_factor_keys(
+            keys,
+            side,
+            source_trees,
+            &mut FactorTreeCursor::new(matricizations, &ranks),
+            matricizations,
+        )?;
         Ok(())
     })?;
     let required_len = space.space().required_len();
@@ -183,7 +188,7 @@ where
         FactorSide::Right => crate::probe::Event::RightFactorBufferBuilds,
     });
     for index in 0..pairs.len() {
-        if !sources.contains(&pairs.pair(index).sector) {
+        if sources.get(pairs.pair(index).sector).is_none() {
             return Err(OperationError::SpaceMismatch {
                 message: "factor sector absent from the source tensor",
             }
@@ -246,86 +251,4 @@ pub(crate) fn reorder_columns_in_place_for_test<D: Copy>(
     column_scratch: &mut [D],
 ) {
     reorder_columns_in_place(vectors, n, order, visited, column_scratch);
-}
-
-/// Call-local first-match index of source trees by `(sector, side, key)`,
-/// built once per publication call over every matricization.
-///
-/// Why not scan `tree(side, i)` per output block: the references reach a
-/// block in O(1) (TensorKit's hashed sector dictionary, QSpace's cumulative
-/// offsets), while the scan cost O(T_c·K) per block. Why one table for the
-/// whole call rather than one per matricization and side: with one or two
-/// trees per sector a per-table allocation costs more than the lookup it
-/// saves, once per sector. For a handful of trees the scan's early exit can
-/// still beat the hash plus this single allocation; that constant is
-/// disclosed, not dispatched on. Why not key
-/// by matricization instead of sector: `sector_matricizations*` produce one
-/// matricization per coupled sector and region admission rejects duplicate
-/// sectors, so the sector already identifies the matricization.
-pub(super) struct PlacementIndex<'a> {
-    pub(super) by_tree: FxHashMap<(SectorId, FactorSide, &'a FusionTreeKey), (usize, &'a [usize])>,
-}
-
-impl<'a> PlacementIndex<'a> {
-    pub(super) fn new<M: SectorGeometry>(matricizations: &'a [M], sides: &[FactorSide]) -> Self {
-        debug_assert_eq!(
-            matricizations
-                .iter()
-                .map(SectorGeometry::sector)
-                .collect::<FxHashSet<_>>()
-                .len(),
-            matricizations.len(),
-            "placement index requires one matricization per coupled sector"
-        );
-        let capacity = matricizations
-            .iter()
-            .map(|matrix| {
-                sides
-                    .iter()
-                    .map(|&side| matrix.tree_count(side))
-                    .sum::<usize>()
-            })
-            .sum();
-        let mut by_tree = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
-        for matrix in matricizations {
-            let sector = matrix.sector();
-            for &side in sides {
-                let count = matrix.tree_count(side);
-                for index in 0..count {
-                    if let Some(extent) = matrix.tree(side, index) {
-                        by_tree
-                            .entry((sector, side, extent.tree))
-                            .or_insert((extent.offset, extent.shape));
-                    }
-                }
-                #[cfg(test)]
-                {
-                    crate::probe::hit(crate::probe::Event::PlacementIndexedSides);
-                    crate::probe::add(crate::probe::Event::PlacementIndexedTrees, count);
-                }
-            }
-        }
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::PlacementIndexBuilds);
-        Self { by_tree }
-    }
-
-    pub(super) fn placement(
-        &self,
-        sector: SectorId,
-        side: FactorSide,
-        tree: &FusionTreeKey,
-    ) -> Result<(usize, &'a [usize]), OperationError> {
-        #[cfg(test)]
-        crate::probe::hit(crate::probe::Event::PlacementLookups);
-        self.by_tree
-            .get(&(sector, side, tree))
-            .copied()
-            .ok_or(OperationError::SpaceMismatch {
-                message: match side {
-                    FactorSide::Left => "factor codomain tree absent from the source matricization",
-                    FactorSide::Right => "factor domain tree absent from the source matricization",
-                },
-            })
-    }
 }

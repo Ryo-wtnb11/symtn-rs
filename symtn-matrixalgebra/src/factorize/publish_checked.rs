@@ -72,54 +72,67 @@ pub(super) fn staged_fusion_tree_keys(
         })
 }
 
-pub(super) fn validate_generic_factor_keys<'a, 'k, M: SectorGeometry>(
+/// Validates `side`'s tree of each key against the `source_side` trees of
+/// `matricizations` (the opposite side under adjoint placement) and reports
+/// whether the keys are exactly the cursor's ordered sequence.
+pub(super) fn validate_generic_factor_keys<'k, M: SectorGeometry>(
     keys: impl IntoIterator<Item = &'k FusionTreePairKey>,
     side: FactorSide,
-    mut cursor: Option<&mut FactorTreeCursor<'_, M>>,
-    matricizations: &'a [M],
+    source_side: FactorSide,
+    cursor: &mut FactorTreeCursor<'_, M>,
+    matricizations: &[M],
 ) -> Result<bool, OperationError> {
     let mut ordered = true;
-    let mut index: Option<PlacementIndex<'a>> = None;
     for key in keys {
         // Why not build the final layout first: missing source placements must
-        // fail before output construction. The cursor only skips the index
-        // lookup for the unique, sector-ordered sequence produced by the
-        // canonical matricization path.
+        // fail before output construction.
         let tree = match side {
             FactorSide::Left => key.codomain_tree(),
             FactorSide::Right => key.domain_tree(),
         };
-        let aligned = cursor
-            .as_deref_mut()
-            .map(|cursor| cursor.matches(side, tree));
-        if aligned != Some(true) {
-            #[cfg(test)]
-            crate::probe::hit(match side {
-                FactorSide::Left => crate::probe::Event::PairFallbackRowLookups,
-                FactorSide::Right => crate::probe::Event::PairFallbackColLookups,
+        if cursor.matches(source_side, tree) {
+            continue;
+        }
+        ordered = false;
+        #[cfg(test)]
+        crate::probe::hit(match source_side {
+            FactorSide::Left => crate::probe::Event::PairFallbackRowLookups,
+            FactorSide::Right => crate::probe::Event::PairFallbackColLookups,
+        });
+        let sector = coupled_of_generic(tree);
+        // Why a scan, not a placement index: canonical layouts never reach
+        // here, and a misaligned key fails the caller's canonical proof, so
+        // the scan only picks the typed error of a call that already fails.
+        let present = matricizations
+            .iter()
+            .filter(|matrix| matrix.sector() == sector)
+            .any(|matrix| {
+                (0..matrix.tree_count(source_side)).any(|index| {
+                    matrix
+                        .tree(source_side, index)
+                        .is_some_and(|e| e.tree == tree)
+                })
             });
-            let sector = coupled_of_generic(tree);
-            let index = index.get_or_insert_with(|| PlacementIndex::new(matricizations, &[side]));
-            if let Err(missing_tree) = index.placement(sector, side, tree) {
-                // Why the sector lookup only on failure: the placement index is
-                // keyed by sector, so a found placement proves the sector.
-                return Err(match SectorRegionIndex::new(matricizations)?.get(sector) {
-                    Some(_) => missing_tree,
-                    None => OperationError::SpaceMismatch {
-                        message:
-                            "factor tree references a coupled sector absent from the source tensor",
+        if !present {
+            return Err(match SectorRegionIndex::new(matricizations)?.get(sector) {
+                Some(_) => OperationError::SpaceMismatch {
+                    message: match source_side {
+                        FactorSide::Left => {
+                            "factor codomain tree absent from the source matricization"
+                        }
+                        FactorSide::Right => {
+                            "factor domain tree absent from the source matricization"
+                        }
                     },
-                });
-            }
-        }
-        if let Some(aligned) = aligned {
-            ordered &= aligned;
+                },
+                None => OperationError::SpaceMismatch {
+                    message:
+                        "factor tree references a coupled sector absent from the source tensor",
+                },
+            });
         }
     }
-    if let Some(cursor) = cursor {
-        ordered &= cursor.is_exhausted(side);
-    }
-    Ok(ordered)
+    Ok(ordered && cursor.is_exhausted(source_side))
 }
 
 pub(super) fn checked_extent(shape: &[usize]) -> Option<usize> {
@@ -876,7 +889,8 @@ where
         left_ordered = validate_generic_factor_keys(
             staged_fusion_tree_keys(structure),
             FactorSide::Left,
-            Some(&mut cursor),
+            FactorSide::Left,
+            &mut cursor,
             matricizations,
         )?;
         Ok(())
@@ -892,7 +906,8 @@ where
         right_ordered = validate_generic_factor_keys(
             staged_fusion_tree_keys(structure),
             FactorSide::Right,
-            Some(&mut cursor),
+            FactorSide::Right,
+            &mut cursor,
             matricizations,
         )?;
         Ok(())

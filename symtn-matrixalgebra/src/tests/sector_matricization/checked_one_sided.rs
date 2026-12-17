@@ -4,7 +4,7 @@ use super::*;
 /// coupled sector 1 has 14 trees per side and sector 0 has 6, counting
 /// inner lines and vertices, so F_c = T_c per sector (unit degeneracies).
 #[test]
-fn checked_one_sided_many_tree_publication_indexes_each_tree_once() {
+fn checked_one_sided_many_tree_publication_validates_in_order() {
     fn run<D: FactorScalar + fmt::Debug>(values: impl Fn(usize) -> D) {
         let rule = ToyGenericRule::<0>;
         let provider = Arc::new(InfallibleGeneric::new(&rule));
@@ -36,7 +36,7 @@ fn checked_one_sided_many_tree_publication_indexes_each_tree_once() {
                 .collect::<BTreeMap<_, _>>();
             let build = |matrices: &[SectorMatricization<D>], pairs: &mut [FactorPair<D>]| {
                 let one_sided_rec = crate::probe::record();
-                let placement_index_rec = crate::probe::record();
+                let validation_rec = crate::probe::record();
                 let factor = build_bound_factor_generic_checked(
                     &provider,
                     &homspace,
@@ -49,31 +49,30 @@ fn checked_one_sided_many_tree_publication_indexes_each_tree_once() {
                 (
                     factor.data().to_vec(),
                     one_sided_rec.one_sided_publication(),
-                    placement_index_rec.placement_index(),
+                    validation_rec.generic_pair_publication(),
                 )
             };
             let staged = |matrices: &[SectorMatricization<D>]| {
                 staged_one_sided_pairs(matrices, &dimensions, side, side, &values)
             };
 
-            // Canonical transfer: prevalidation alone, one lookup per key,
-            // and no plan allocation for the all-populated input.
+            // Canonical transfer: one ordered cursor step per key, no
+            // lookup, and no plan allocation for the all-populated input.
             let mut pairs = staged(&matrices);
-            let (reference, probe, index) = build(&matrices, &mut pairs);
+            let (reference, probe, validation) = build(&matrices, &mut pairs);
             assert_eq!(probe.canonical_publications, 1);
             assert_eq!(probe.plan_bytes, 0);
             assert_eq!(
-                index,
-                PlacementIndexProbe {
-                    index_builds: 1,
-                    indexed_sides: matrices.len(),
-                    indexed_trees: trees,
-                    lookups: trees,
-                }
+                (
+                    validation.ordered_key_validation_events,
+                    validation.fallback_row_lookups,
+                    validation.fallback_col_lookups
+                ),
+                (trees, 0, 0)
             );
 
             // Identity-only sector after (keep 0) and before (keep 1) the
-            // populated sector: only the populated sector is indexed.
+            // populated sector: only the populated sector is validated.
             let lens = matrices
                 .iter()
                 .map(|m| source_extent(m, side) * dimensions[&m.sector])
@@ -88,16 +87,15 @@ fn checked_one_sided_many_tree_publication_indexes_each_tree_once() {
                     .iter()
                     .map(|pair| selected_of(pair, side).clone())
                     .collect::<Vec<_>>();
-                let (data, probe, index) = build(&kept, &mut pairs);
+                let (data, probe, validation) = build(&kept, &mut pairs);
                 assert_eq!(probe.canonical_publications, 1);
                 assert_eq!(
-                    index,
-                    PlacementIndexProbe {
-                        index_builds: 1,
-                        indexed_sides: 1,
-                        indexed_trees: kept[0].row_trees.len(),
-                        lookups: kept[0].row_trees.len(),
-                    }
+                    (
+                        validation.ordered_key_validation_events,
+                        validation.fallback_row_lookups,
+                        validation.fallback_col_lookups
+                    ),
+                    (kept[0].row_trees.len(), 0, 0)
                 );
                 let (first, second) = data.split_at(lens[0]);
                 let (reference_first, reference_second) = reference.split_at(lens[0]);
@@ -487,7 +485,6 @@ fn checked_one_sided_placement_error_precedes_bound_space() {
         }
         let recorder = Arc::new(RecordingGeneric::new());
         let one_sided_rec = crate::probe::record();
-        let placement_index_rec = crate::probe::record();
         let error = build_bound_factor_generic_checked(
             &recorder,
             &homspace,
@@ -512,12 +509,6 @@ fn checked_one_sided_placement_error_precedes_bound_space() {
             one_sided_rec.one_sided_publication().canonical_publications,
             0
         );
-        let index = placement_index_rec.placement_index();
-        assert_eq!(
-            (index.index_builds, index.indexed_sides, index.indexed_trees),
-            (1, 1, 1)
-        );
-        assert_eq!(index.lookups, 2);
         assert_eq!(pair.left, reference.left);
         assert_eq!(pair.right, reference.right);
     }

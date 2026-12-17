@@ -657,9 +657,9 @@ pub(super) fn aligned_diagonal_spectrum_by_sector<'a, D>(
 /// error.
 pub(super) enum SectorRegionIndex<'a, M> {
     // Why a cursor and not only the binary search: every caller queries the
-    // sectors of another canonical table in sector order, so the next region
-    // is the hit and a lookup stays O(1), as the hash map's was.
-    Sorted { regions: &'a [M], next: Cell<usize> },
+    // sectors of another canonical table in sector order, so the last or the
+    // next region is the hit and a lookup stays O(1), as the hash map's was.
+    Sorted { regions: &'a [M], last: Cell<usize> },
     Map(FxHashMap<SectorId, usize>),
 }
 
@@ -671,7 +671,7 @@ impl<'a, M: SectorGeometry> SectorRegionIndex<'a, M> {
         {
             return Ok(Self::Sorted {
                 regions,
-                next: Cell::new(0),
+                last: Cell::new(0),
             });
         }
         let mut by_sector = FxHashMap::with_capacity_and_hasher(regions.len(), Default::default());
@@ -685,23 +685,21 @@ impl<'a, M: SectorGeometry> SectorRegionIndex<'a, M> {
         Ok(Self::Map(by_sector))
     }
 
-    /// Queries in ascending sector order are O(1), any other order
-    /// O(log G); the result is correct in every order.
+    /// Queries in ascending (non-decreasing) sector order are O(1), any
+    /// other order O(log G); the result is correct in every order.
     pub(super) fn get(&self, sector: SectorId) -> Option<usize> {
         match self {
-            Self::Sorted { regions, next } => {
-                let hint = next.get();
-                let index = if regions
-                    .get(hint)
-                    .is_some_and(|region| region.sector() == sector)
+            Self::Sorted { regions, last } => {
+                let hint = last.get();
+                let index = match (hint..regions.len().min(hint + 2))
+                    .find(|&index| regions[index].sector() == sector)
                 {
-                    hint
-                } else {
-                    regions
+                    Some(index) => index,
+                    None => regions
                         .binary_search_by_key(&sector, SectorGeometry::sector)
-                        .ok()?
+                        .ok()?,
                 };
-                next.set(index + 1);
+                last.set(index);
                 Some(index)
             }
             Self::Map(map) => map.get(&sector).copied(),
