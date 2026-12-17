@@ -449,6 +449,15 @@ impl CudaFactorizationPayload for f32 {}
 #[cfg(feature = "cuda")]
 impl CudaFactorizationPayload for num_complex::Complex32 {}
 
+/// A tracked payload is a tenferro tensor of the same dtype, so with
+/// `autodiff` every payload dtype is a tenferro scalar too.
+#[cfg(feature = "autodiff")]
+pub(crate) use tenferro_tensor::TensorScalar as AdPayload;
+#[cfg(not(feature = "autodiff"))]
+pub(crate) trait AdPayload {}
+#[cfg(not(feature = "autodiff"))]
+impl<T> AdPayload for T {}
+
 /// Internal scalar operations shared by typed tensor execution.
 /// The reduction accumulator is [`symtn_tensors::WideScalar::Wide`], which
 /// owns that decision for every crate: `Self` for the double-precision pair
@@ -464,6 +473,7 @@ pub(crate) trait ScalarOps:
     + symtn_tensors::RecouplingCoefficientAction<f64>
     + symtn_tensors::ZeroBytes
     + symtn_tensors::WideScalar<Wide: FactorScalar>
+    + AdPayload
 {
     /// Whether `FactorScalar::adjoint` is the identity (a real dtype).
     const CONJUGATION_IS_IDENTITY: bool;

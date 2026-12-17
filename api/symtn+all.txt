@@ -365,6 +365,7 @@ pub fn symtn::typed::EncodeError<C, P>::fmt(&self, &mut core::fmt::Formatter<'_>
 impl<C: core::fmt::Display, P: core::fmt::Display> core::fmt::Display for symtn::typed::EncodeError<C, P>
 pub fn symtn::typed::EncodeError<C, P>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum symtn::typed::Error
+pub symtn::typed::Error::Autodiff(alloc::string::String)
 pub symtn::typed::Error::BatchMemberOutOfRange
 pub symtn::typed::Error::BatchMemberOutOfRange::len: usize
 pub symtn::typed::Error::BatchMemberOutOfRange::member: usize
@@ -387,6 +388,8 @@ pub symtn::typed::Error::RuntimeMismatch
 pub symtn::typed::Error::Unsupported
 pub symtn::typed::Error::Unsupported::alternative: symtn::typed::Alternative
 pub symtn::typed::Error::Unsupported::operation: &'static str
+pub symtn::typed::Error::UnsupportedAutodiff
+pub symtn::typed::Error::UnsupportedAutodiff::operation: &'static str
 pub symtn::typed::Error::UnsupportedBatchMember
 pub symtn::typed::Error::UnsupportedBatchMember::member: usize
 pub symtn::typed::Error::UnsupportedBatchMember::representation: symtn::typed::PayloadRepresentation
@@ -536,6 +539,27 @@ pub symtn::typed::TransformIntoSource::Bond
 pub symtn::typed::TransformIntoSource::Bond::dense_source: &'s dyn core::ops::function::Fn() -> core::result::Result<alloc::vec::Vec<D>, symtn_operations::error::OperationError>
 pub symtn::typed::TransformIntoSource::Bond::read: &'s mut dyn core::ops::function::FnMut(&symtn_operations::transform_structure::TreeTransformStructure<C>, &symtn_core::block_structure::structure::BlockStructure, &mut [D]) -> core::result::Result<bool, symtn::typed::Error>
 pub symtn::typed::TransformIntoSource::Stored(&'s S)
+pub struct symtn::typed::AdRuntime
+impl symtn::typed::AdRuntime
+pub fn symtn::typed::AdRuntime::new() -> core::result::Result<Self, symtn::typed::Error>
+pub fn symtn::typed::AdRuntime::session<T, E: core::convert::From<symtn::typed::Error>>(&self, &mut tenferro_cpu::engine::CpuEngine, impl core::ops::function::FnOnce(&mut symtn::typed::AdSession<'_>) -> core::result::Result<T, E>) -> core::result::Result<T, E>
+impl core::fmt::Debug for symtn::typed::AdRuntime
+pub fn symtn::typed::AdRuntime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn::typed::AdScalar
+impl core::fmt::Debug for symtn::typed::AdScalar
+pub fn symtn::typed::AdScalar::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn::typed::AdSession<'a>
+impl symtn::typed::AdSession<'_>
+pub fn symtn::typed::AdSession<'_>::constant<R, D: symtn::typed::TensorScalar>(&mut self, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, symtn::typed::Error>
+pub fn symtn::typed::AdSession<'_>::grad<R, D: symtn::typed::TensorScalar>(&mut self, &symtn::typed::AdScalar, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+pub fn symtn::typed::AdSession<'_>::jvp<R, D: symtn::typed::TensorScalar>(&mut self, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+pub fn symtn::typed::AdSession<'_>::value<R, D: symtn::typed::TensorScalar>(&self, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+pub fn symtn::typed::AdSession<'_>::variable<R, D: symtn::typed::TensorScalar>(&mut self, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, symtn::typed::Error>
+pub fn symtn::typed::AdSession<'_>::vjp<R, D: symtn::typed::TensorScalar>(&mut self, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, &symtn::typed::TensorMap<R, D, symtn::typed::Tracked>, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+impl core::fmt::Debug for symtn::typed::AdSession<'_>
+pub fn symtn::typed::AdSession<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl symtn::typed::ExecContext for symtn::typed::AdSession<'_>
+pub fn symtn::typed::AdSession<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
 pub struct symtn::typed::BlockFusionTrees<S>
 impl<S> symtn::typed::BlockFusionTrees<S>
 pub fn symtn::typed::BlockFusionTrees<S>::codomain_innerlines(&self) -> &[S]
@@ -791,8 +815,12 @@ pub fn symtn::typed::Mixed<D>::with_factor_view<T>(&mut symtn::typed::Engines<'_
 impl<R, D> symtn::typed::MaterializeExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
 pub fn symtn::typed::Mixed<D>::materialize(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &Self, core::option::Option<&symtn_tensors::adjoint::AdjointBlockMap<'_>>) -> core::result::Result<Self, symtn::typed::Error>
 impl<R, D> symtn::typed::ReduceExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R> + symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::CudaPayload
+pub type symtn::typed::Mixed<D>::Inner = D
+pub type symtn::typed::Mixed<D>::Norm = f64
 pub fn symtn::typed::Mixed<D>::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
 pub fn symtn::typed::Mixed<D>::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Mixed<D>::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<D, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<f64, symtn::typed::Error>
 impl<R, D> symtn::typed::TraceExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
 pub fn symtn::typed::Mixed<D>::trace_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn_tensors::tensortrace::TensorTraceFusionStructure<f64>, core::option::Option<D>, &symtn::typed::TensorMap<R, D, Self>, &mut Self, D, D) -> core::result::Result<(), symtn::typed::TransformExecError>
 pub fn symtn::typed::Mixed<D>::trace_owned(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn_tensors::tensortrace::TensorTraceFusionStructure<f64>, usize, core::option::Option<D>, &symtn::typed::TensorMap<R, D, Self>, D) -> core::result::Result<Self, symtn::typed::TransformExecError>
@@ -876,8 +904,8 @@ pub fn symtn::typed::TensorMap<R, D, S>::scale(&self, &mut impl symtn::typed::Ex
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedAdjointSpace<R>, D: symtn::typed::TensorScalar, S: symtn::typed::TypedStorage<R, D>
 pub fn symtn::typed::TensorMap<R, D, S>::adjoint(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::TensorScalar, S: symtn::typed::ReduceExec<R, D>
-pub fn symtn::typed::TensorMap<R, D, S>::inner(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
-pub fn symtn::typed::TensorMap<R, D, S>::norm(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::TensorMap<R, D, S>::inner(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<<S as symtn::typed::ReduceExec>::Inner, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::TensorMap<R, D, S>::norm(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, f64) -> core::result::Result<<S as symtn::typed::ReduceExec>::Norm, symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorContractDispatch<R, D>, D: symtn::typed::TensorScalar, S: symtn::typed::ContractExec<R, D>
 pub fn symtn::typed::TensorMap<R, D, S>::compose(&self, &mut impl symtn::typed::ExecContext + ?core::marker::Sized, &symtn::typed::TensorMap<R, D, S>) -> core::result::Result<Self, symtn::typed::FacadeError<R>>
 impl<R, D, S> symtn::typed::TensorMap<R, D, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorContractDispatch<R, D>, D: symtn::typed::TensorScalar, S: symtn::typed::ContractExec<R, D>
@@ -1025,7 +1053,7 @@ impl<R, D, S> core::convert::AsRef<symtn::typed::TensorMap<R, D, S>> for symtn::
 pub fn symtn::typed::TensorMap<R, D, S>::as_ref(&self) -> &Self
 impl<R, D, S> core::fmt::Debug for symtn::typed::TensorMap<R, D, S> where S: symtn_core::storage::TensorStorage<D>
 pub fn symtn::typed::TensorMap<R, D, S>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f32> + symtn::typed::ReduceExec<R, f32>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f32> + symtn::typed::ReduceExec<R, f32, Norm = f64, Inner = f32>
 pub type symtn::typed::TensorMap<R, f32, S>::Context = dyn symtn::typed::ExecContext
 pub type symtn::typed::TensorMap<R, f32, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
 pub type symtn::typed::TensorMap<R, f32, S>::Scalar = f32
@@ -1034,7 +1062,7 @@ pub fn symtn::typed::TensorMap<R, f32, S>::copy_from(&mut self, &mut Self::Conte
 pub fn symtn::typed::TensorMap<R, f32, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f32, Self::Error>
 pub fn symtn::typed::TensorMap<R, f32, S>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
 pub fn symtn::typed::TensorMap<R, f32, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f64> + symtn::typed::ReduceExec<R, f64>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, f64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, f64> + symtn::typed::ReduceExec<R, f64, Norm = f64, Inner = f64>
 pub type symtn::typed::TensorMap<R, f64, S>::Context = dyn symtn::typed::ExecContext
 pub type symtn::typed::TensorMap<R, f64, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
 pub type symtn::typed::TensorMap<R, f64, S>::Scalar = f64
@@ -1043,7 +1071,7 @@ pub fn symtn::typed::TensorMap<R, f64, S>::copy_from(&mut self, &mut Self::Conte
 pub fn symtn::typed::TensorMap<R, f64, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<f64, Self::Error>
 pub fn symtn::typed::TensorMap<R, f64, S>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
 pub fn symtn::typed::TensorMap<R, f64, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex32> + symtn::typed::ReduceExec<R, num_complex::Complex32>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex32, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex32> + symtn::typed::ReduceExec<R, num_complex::Complex32, Norm = f64, Inner = num_complex::Complex32>
 pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Context = dyn symtn::typed::ExecContext
 pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
 pub type symtn::typed::TensorMap<R, num_complex::Complex32, S>::Scalar = num_complex::Complex<f32>
@@ -1052,7 +1080,7 @@ pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::copy_from(&mut sel
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex32, Self::Error>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::norm(&self, &mut Self::Context) -> core::result::Result<f32, Self::Error>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex32, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
-impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex64> + symtn::typed::ReduceExec<R, num_complex::Complex64>
+impl<R, S> krylov::traits::Vector for symtn::typed::TensorMap<R, num_complex::Complex64, S> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedSpaceModeDispatch<R> + symtn::typed::TypedAdjointSpace<R>, S: symtn::typed::ElementwiseExec<R, num_complex::Complex64> + symtn::typed::ReduceExec<R, num_complex::Complex64, Norm = f64, Inner = num_complex::Complex64>
 pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Context = dyn symtn::typed::ExecContext
 pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Error = <<R as symtn_sectors::algebra::TypedSectorAdmission>::Mode as symtn::typed::TypedTensorModeDispatch<R>>::FacadeError
 pub type symtn::typed::TensorMap<R, num_complex::Complex64, S>::Scalar = num_complex::Complex<f64>
@@ -1061,6 +1089,27 @@ pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::copy_from(&mut sel
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::inner(&self, &mut Self::Context, &Self) -> core::result::Result<num_complex::Complex64, Self::Error>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::norm(&self, &mut Self::Context) -> core::result::Result<f64, Self::Error>
 pub fn symtn::typed::TensorMap<R, num_complex::Complex64, S>::similar(&self, &mut Self::Context) -> core::result::Result<Self, Self::Error>
+pub struct symtn::typed::Tracked
+impl core::fmt::Debug for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<D> symtn_core::storage::TensorStorage<D> for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::len(&self) -> usize
+pub fn symtn::typed::Tracked::placement(&self) -> symtn_core::storage::Placement
+impl<R, D: 'static> symtn::typed::TypedStorage<R, D> for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::as_host(symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&symtn::typed::TensorMap<R, D>>
+pub fn symtn::typed::Tracked::as_host_mut(symtn::typed::storage::sealed::ExecToken, &mut symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&mut symtn::typed::TensorMap<R, D>>
+pub fn symtn::typed::Tracked::from_host(symtn::typed::storage::sealed::ExecToken, symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<R, D: symtn::typed::TensorScalar> symtn::typed::ElementwiseExec<R, D> for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &mut symtn::typed::TensorMap<R, D, Self>, D, D) -> core::result::Result<(), symtn::typed::Error>
+pub fn symtn::typed::Tracked::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, D, core::option::Option<(&symtn::typed::TensorMap<R, D, Self>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+pub fn symtn::typed::Tracked::zeros(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<R, D> symtn::typed::ReduceExec<R, D> for symtn::typed::Tracked where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::TensorScalar
+pub type symtn::typed::Tracked::Inner = symtn::typed::AdScalar
+pub type symtn::typed::Tracked::Norm = symtn::typed::AdScalar
+pub fn symtn::typed::Tracked::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Tracked::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Tracked::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::Error>
+pub fn symtn::typed::Tracked::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::Error>
 pub struct symtn::typed::TreeReplay<'a, D, C>
 pub struct symtn::typed::TruncatedSelection<R>
 pub symtn::typed::TruncatedSelection::error: f64
@@ -1104,6 +1153,10 @@ impl<R, D: symtn::typed::TensorScalar> symtn::typed::ElementwiseExec<R, D> for a
 pub fn alloc::vec::Vec<D>::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, &mut symtn::typed::TensorMap<R, D>, D, D) -> core::result::Result<(), symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, D, core::option::Option<(&symtn::typed::TensorMap<R, D>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
 pub fn alloc::vec::Vec<D>::zeros(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D>, symtn::typed::Error>
+impl<R, D: symtn::typed::TensorScalar> symtn::typed::ElementwiseExec<R, D> for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &mut symtn::typed::TensorMap<R, D, Self>, D, D) -> core::result::Result<(), symtn::typed::Error>
+pub fn symtn::typed::Tracked::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, D, core::option::Option<(&symtn::typed::TensorMap<R, D, Self>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+pub fn symtn::typed::Tracked::zeros(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
 impl<R, D> symtn::typed::ElementwiseExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R>, D: symtn::typed::CudaPayload
 pub fn symtn::typed::Mixed<D>::axpby_into(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &mut symtn::typed::TensorMap<R, D, Self>, D, D) -> core::result::Result<(), symtn::typed::Error>
 pub fn symtn::typed::Mixed<D>::combine(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, D, core::option::Option<(&symtn::typed::TensorMap<R, D, Self>, D)>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
@@ -1122,6 +1175,8 @@ impl symtn::typed::ExecContext for (dyn tenferro_tensor::backend::Engine + core:
 pub fn (dyn tenferro_tensor::backend::Engine + core::marker::Send + core::marker::Sync + '_)::engines(&mut self) -> symtn::typed::Engines<'_>
 impl symtn::typed::ExecContext for (dyn tenferro_tensor::backend::Engine + core::marker::Sync + '_)
 pub fn (dyn tenferro_tensor::backend::Engine + core::marker::Sync + '_)::engines(&mut self) -> symtn::typed::Engines<'_>
+impl symtn::typed::ExecContext for symtn::typed::AdSession<'_>
+pub fn symtn::typed::AdSession<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
 impl symtn::typed::ExecContext for symtn::typed::Engines<'_>
 pub fn symtn::typed::Engines<'_>::engines(&mut self) -> symtn::typed::Engines<'_>
 impl symtn::typed::ExecContext for symtn::typed::HeteroEngine
@@ -1258,17 +1313,40 @@ pub fn symtn_operations::cuda::CudaStorage<D>::retained_payload_bytes(symtn::typ
 pub fn symtn_operations::cuda::CudaStorage<D>::retained_scratch_bytes(symtn::typed::storage::sealed::ExecToken, &symtn::typed::ContractWorkspace<R, D, Self>) -> usize
 pub fn symtn_operations::cuda::CudaStorage<D>::zeroed_members(symtn::typed::storage::sealed::ExecToken, &mut symtn::typed::cuda_contract::CudaMembersLease<'_>, usize, usize, usize) -> core::result::Result<Self, symtn::typed::Error>
 pub trait symtn::typed::ReduceExec<R, D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R>: symtn::typed::TypedStorage<R, D>
-pub fn symtn::typed::ReduceExec::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
-pub fn symtn::typed::ReduceExec::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub type symtn::typed::ReduceExec::Inner
+pub type symtn::typed::ReduceExec::Norm
+pub fn symtn::typed::ReduceExec::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<Self::Inner, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::ReduceExec::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<Self::Norm, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::ReduceExec::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<Self::Inner, symtn::typed::Error>
+pub fn symtn::typed::ReduceExec::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<Self::Norm, symtn::typed::Error>
 impl<R, D> symtn::typed::ReduceExec<R, D> for alloc::vec::Vec<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::TensorScalar
+pub type alloc::vec::Vec<D>::Inner = D
+pub type alloc::vec::Vec<D>::Norm = f64
 pub fn alloc::vec::Vec<D>::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, &symtn::typed::TensorMap<R, D>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
 pub fn alloc::vec::Vec<D>::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub fn alloc::vec::Vec<D>::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<D, symtn::typed::Error>
+pub fn alloc::vec::Vec<D>::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<f64, symtn::typed::Error>
 impl<R, D> symtn::typed::ReduceExec<R, D> for symtn::typed::Mixed<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R> + symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::CudaPayload
+pub type symtn::typed::Mixed<D>::Inner = D
+pub type symtn::typed::Mixed<D>::Norm = f64
 pub fn symtn::typed::Mixed<D>::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
 pub fn symtn::typed::Mixed<D>::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Mixed<D>::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<D, symtn::typed::Error>
+pub fn symtn::typed::Mixed<D>::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<f64, symtn::typed::Error>
+impl<R, D> symtn::typed::ReduceExec<R, D> for symtn::typed::Tracked where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::TensorScalar
+pub type symtn::typed::Tracked::Inner = symtn::typed::AdScalar
+pub type symtn::typed::Tracked::Norm = symtn::typed::AdScalar
+pub fn symtn::typed::Tracked::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Tracked::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::FacadeError<R>>
+pub fn symtn::typed::Tracked::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::Error>
+pub fn symtn::typed::Tracked::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<symtn::typed::AdScalar, symtn::typed::Error>
 impl<R, D> symtn::typed::ReduceExec<R, D> for symtn_operations::cuda::CudaStorage<D> where R: symtn_sectors::algebra::TypedSectorAdmission, <R as symtn_sectors::algebra::TypedSectorAdmission>::Mode: symtn::typed::cuda_storage::CudaAdmission<R> + symtn::typed::TypedSpaceModeDispatch<R>, D: symtn::typed::CudaPayload
+pub type symtn_operations::cuda::CudaStorage<D>::Inner = D
+pub type symtn_operations::cuda::CudaStorage<D>::Norm = f64
 pub fn symtn_operations::cuda::CudaStorage<D>::dense_inner(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, &symtn::typed::TensorMap<R, D, Self>) -> core::result::Result<D, symtn::typed::FacadeError<R>>
 pub fn symtn_operations::cuda::CudaStorage<D>::dense_norm(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>, f64) -> core::result::Result<f64, symtn::typed::FacadeError<R>>
+pub fn symtn_operations::cuda::CudaStorage<D>::host_inner(symtn::typed::storage::sealed::ExecToken, D) -> core::result::Result<D, symtn::typed::Error>
+pub fn symtn_operations::cuda::CudaStorage<D>::host_norm(symtn::typed::storage::sealed::ExecToken, f64) -> core::result::Result<f64, symtn::typed::Error>
 pub trait symtn::typed::StackExec<D>: symtn_core::storage::TensorStorage<D> + symtn::typed::storage::sealed::Sealed + core::marker::Sized
 pub fn symtn::typed::StackExec::restrict_members<R: symtn_sectors::algebra::TypedSectorAdmission>(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>, symtn_tensors::contract::dynamic_space::BoundDynamicFusionMapSpace<R>, &[(usize, &symtn::typed::LegSelection<R>)]) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error> where D: symtn::typed::TensorScalar
 pub fn symtn::typed::StackExec::select_members<R>(&mut symtn::typed::Engines<'_>, symtn::typed::storage::sealed::ExecToken, &symtn::typed::StackedTensorMap<R, D, Self>, &[usize], usize) -> core::result::Result<symtn::typed::StackedTensorMap<R, D, Self>, symtn::typed::Error>
@@ -1344,6 +1422,10 @@ impl<R, D: 'static> symtn::typed::TypedStorage<R, D> for alloc::vec::Vec<D>
 pub fn alloc::vec::Vec<D>::as_host(symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&symtn::typed::TensorMap<R, D>>
 pub fn alloc::vec::Vec<D>::as_host_mut(symtn::typed::storage::sealed::ExecToken, &mut symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&mut symtn::typed::TensorMap<R, D>>
 pub fn alloc::vec::Vec<D>::from_host(symtn::typed::storage::sealed::ExecToken, symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
+impl<R, D: 'static> symtn::typed::TypedStorage<R, D> for symtn::typed::Tracked
+pub fn symtn::typed::Tracked::as_host(symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&symtn::typed::TensorMap<R, D>>
+pub fn symtn::typed::Tracked::as_host_mut(symtn::typed::storage::sealed::ExecToken, &mut symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&mut symtn::typed::TensorMap<R, D>>
+pub fn symtn::typed::Tracked::from_host(symtn::typed::storage::sealed::ExecToken, symtn::typed::TensorMap<R, D>) -> core::result::Result<symtn::typed::TensorMap<R, D, Self>, symtn::typed::Error>
 impl<R, D: symtn::typed::CudaPayload> symtn::typed::TypedStorage<R, D> for symtn::typed::Mixed<D>
 pub fn symtn::typed::Mixed<D>::as_host(symtn::typed::storage::sealed::ExecToken, &symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&symtn::typed::TensorMap<R, D>>
 pub fn symtn::typed::Mixed<D>::as_host_mut(symtn::typed::storage::sealed::ExecToken, &mut symtn::typed::TensorMap<R, D, Self>) -> core::option::Option<&mut symtn::typed::TensorMap<R, D>>

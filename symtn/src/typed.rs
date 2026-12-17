@@ -139,7 +139,8 @@
 //!   in `mode_dispatch.rs`. Code generic over the rule names the one public
 //!   bound [`TensorRule`], which implies all of them.
 //! - **Storage**, from the third parameter of [`TensorMap`]: `S` is `Vec<D>`
-//!   (Host) or `CudaStorage<D>`, and the sealed family traits
+//!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
+//!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
 //!   `TwistExec`, `FactorExec`, `ReduceExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
@@ -480,7 +481,12 @@ mod cuda_transform;
 mod inspection;
 #[doc(hidden)]
 pub use inspection::MaterializeExec;
+#[cfg(feature = "autodiff")]
+mod autodiff;
 mod linear_ops;
+/// Tracked tensors and their automatic differentiation (feature `autodiff`).
+#[cfg(feature = "autodiff")]
+pub use autodiff::{AdRuntime, AdScalar, AdSession, Tracked};
 mod network_seam;
 #[cfg(test)]
 use network_seam::NetworkDegeneracyRestriction;

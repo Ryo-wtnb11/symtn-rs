@@ -880,6 +880,7 @@ where
     }
 
     fn adjoint_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
+        <S as super::storage::sealed::Sealed>::admit_adjoint()?;
         // A dense lazy view moves no payload, so it needs nothing of the
         // engine; a compact spectrum is conjugated into a new one here, Host
         // arithmetic the engine admits like any other.

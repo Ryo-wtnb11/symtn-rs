@@ -670,6 +670,17 @@ where
     R::Mode: CudaAdmission<R> + TypedSpaceModeDispatch<R>,
     D: CudaPayload,
 {
+    type Norm = f64;
+    type Inner = D;
+
+    fn host_norm(_: ExecToken, _: f64) -> Result<f64, Error> {
+        Err(Error::Internal("a device tensor has no compact arm"))
+    }
+
+    fn host_inner(_: ExecToken, _: D) -> Result<D, Error> {
+        Err(Error::Internal("a device tensor has no compact arm"))
+    }
+
     fn dense_norm(
         engines: &mut Engines<'_>,
         _: ExecToken,

@@ -106,6 +106,18 @@ pub enum Error {
         /// The observed payload bytes.
         required: usize,
     },
+    /// The operation has no derivative rule for tracked tensors (feature
+    /// `autodiff`): it names the refusing operation. A tracked tensor is
+    /// never computed on untracked, so its gradient would be lost.
+    #[cfg(feature = "autodiff")]
+    UnsupportedAutodiff {
+        /// The refusing operation.
+        operation: &'static str,
+    },
+    /// The automatic-differentiation engine refused or failed a tracked
+    /// computation (feature `autodiff`); the message says why.
+    #[cfg(feature = "autodiff")]
+    Autodiff(String),
     /// `place` would allocate more on `device` than it has available, so it
     /// allocated and transferred nothing. `available` is the device's total
     /// memory less a headroom of `max(512 MiB, total / 10)` less the bytes
@@ -180,6 +192,12 @@ impl fmt::Display for Error {
                 f,
                 "{operation} cannot consume this input without copying it; call `{alternative}` on it first"
             ),
+            #[cfg(feature = "autodiff")]
+            Self::UnsupportedAutodiff { operation } => {
+                write!(f, "{operation} has no derivative rule for tracked tensors")
+            }
+            #[cfg(feature = "autodiff")]
+            Self::Autodiff(message) => write!(f, "automatic differentiation failed: {message}"),
             Self::WorkspaceLimitExceeded { limit, required } => write!(
                 f,
                 "observed {required} payload bytes, the workspace ceiling is {limit}"

@@ -1361,8 +1361,10 @@ dependencies = [
  "symtn-operations",
  "symtn-sectors",
  "symtn-tensors",
+ "tenferro-ad",
  "tenferro-cpu",
  "tenferro-runtime",
+ "tenferro-tensor",
 ]
 
 [[package]]

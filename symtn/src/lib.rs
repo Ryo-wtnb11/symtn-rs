@@ -50,6 +50,9 @@
 //!   labels, category adapters and codecs, and the sealed capability bounds
 //!   used by generic tensor code;
 //! - [`expert`]: storage, block views and transfer observability;
+//! - feature `autodiff`: [`typed`] gains `AdRuntime`, `AdSession`, `Tracked`
+//!   and `AdScalar`, gradients of tracked tensors in TensorKit's
+//!   dimension-weighted inner product;
 //! - `krylov` (feature `krylov`): the [krylov](https://docs.rs/krylov)
 //!   crate re-exported, with [`typed::TensorMap`] on every storage as its vector type
 //!   and the caller's [`typed::ExecContext`] as its execution context.

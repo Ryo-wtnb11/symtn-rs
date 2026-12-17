@@ -135,7 +135,7 @@ macro_rules! vector {
         where
             R: TypedSectorAdmission,
             R::Mode: TypedTensorModeDispatch<R> + TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
-            S: ElementwiseExec<R, $d> + ReduceExec<R, $d>,
+            S: ElementwiseExec<R, $d> + ReduceExec<R, $d, Norm = f64, Inner = $d>,
         {
             type Scalar = $d;
             type Error = FacadeError<R>;

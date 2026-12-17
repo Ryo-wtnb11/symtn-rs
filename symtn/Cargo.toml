@@ -17,13 +17,16 @@ default = ["cpu-faer"]
 cpu-faer = ["symtn-tensors/cpu-faer", "symtn-matrixalgebra/cpu-faer"]
 cuda = ["symtn-dense/cuda", "symtn-tensors/cuda"]
 cgc-gen = ["symtn-core/cgc-gen", "symtn-tensors/cgc-gen"]
-# `TensorMap` on every storage as a `krylov::Vector`, re-exported as `symtn::krylov`.
+# `TensorMap` on every untracked storage as a `krylov::Vector`, re-exported as `symtn::krylov`.
 krylov = ["dep:krylov"]
 # Unstable, internal: the CPU engine's ledger, which records the execution
 # resources an operation takes from its engine; production code never uses it.
 # Its per-token record allocates, so only in-workspace tests may enable it,
 # never a `--workspace` run whose allocation tests it would break.
 ledger-roots = ["dep:tenferro-cpu"]
+# Reverse- and forward-mode automatic differentiation of tracked tensors
+# (`symtn::typed::AdRuntime`), driven by tenferro's eager AD.
+autodiff = ["dep:tenferro-ad", "dep:tenferro-runtime", "dep:tenferro-tensor"]
 
 # The CUDA batch timing harness needs a device runtime.
 [[bench]]
@@ -36,6 +39,11 @@ required-features = ["cuda"]
 name = "hetero_overlap"
 harness = false
 
+[[bench]]
+name = "autodiff_overhead"
+harness = false
+required-features = ["autodiff"]
+
 [[example]]
 name = "cuda_transfer"
 required-features = ["cuda"]
@@ -43,6 +51,14 @@ required-features = ["cuda"]
 [dependencies]
 krylov = { version = "0.4", optional = true, default-features = false }
 tenferro-cpu = { version = "0.14.0", optional = true, features = ["ledger"] }
+# The eager AD engine of the `autodiff` feature; only the dtypes symtn tracks.
+tenferro-ad = { version = "0.14.0", optional = true, default-features = false, features = ["autodiff", "dtype-f32", "dtype-f64", "dtype-c32", "dtype-c64"] }
+# Why direct dependencies: tenferro-ad's derivative-rule traits take
+# `tenferro_runtime::program` values, and `define_extension_runtime!` expands
+# to `tenferro_runtime::`/`tenferro_tensor::` paths; the versions symtn-dense
+# already links.
+tenferro-runtime = { version = "=0.14.0", optional = true }
+tenferro-tensor = { version = "0.14.0", optional = true, default-features = false }
 num-complex = "0.4"
 smallvec = { version = "1", features = ["const_generics", "union"] }
 symtn-core = { version = "0.1.1", path = "../symtn-core" }

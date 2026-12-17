@@ -24,6 +24,13 @@ pub(super) mod sealed {
         ) -> &'e mut dyn symtn_dense::Engine {
             engines.host()
         }
+
+        /// Admits `TensorMap::adjoint`'s lazy view of this storage: every
+        /// storage but a tracked one, whose adjoint has no derivative rule
+        /// yet.
+        fn admit_adjoint() -> Result<(), crate::typed::Error> {
+            Ok(())
+        }
     }
 
     /// The proof that a family kernel is called from inside this crate.
