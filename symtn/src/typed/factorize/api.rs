@@ -353,6 +353,20 @@ where
     /// permute's `UnsupportedBraidingStyle` error is returned before any
     /// factorization work, as are its errors for malformed axes.
     ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
+    /// Host kernel after the same admission, and `s` is a dense tracked
+    /// tensor (a tracked payload is dense). It differentiates in reverse mode
+    /// by MatrixAlgebraKit's `svd_pullback!` on every coupled sector, under
+    /// the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
+    /// required before the call); forward mode is refused. A truncated SVD
+    /// is this call, the detached spectrum (`AdSession::value` of `s`, then
+    /// [`Self::diagview`]), [`GradedSpace::find_truncated`] and
+    /// [`Self::restrict_leg`] on `u`, `s` and `vh`: the selection is not
+    /// differentiated, and the gradient is MatrixAlgebraKit's truncated one
+    /// for every [`Truncation`].
+    ///
     /// # CUDA storage
     ///
     /// Owned dense device storage is factored on the device. The returned
