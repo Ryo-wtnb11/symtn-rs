@@ -114,6 +114,23 @@ where
         (f(engine, &plus) - f(engine, &minus)) / (2.0 * STEP)
     }
 
+    /// [`Self::central`] extrapolated from steps `h` and `h/2`, exact up to
+    /// rounding for a loss of degree at most four in the step.
+    fn central_quartic(
+        &self,
+        engine: &mut CpuEngine,
+        phase: D,
+        f: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> f64,
+    ) -> f64 {
+        let at = |engine: &mut CpuEngine, step: f64| {
+            let plus = self.moved(engine, step, phase);
+            let minus = self.moved(engine, -step, phase);
+            (f(engine, &plus) - f(engine, &minus)) / (2.0 * step)
+        };
+        let (full, half) = (at(engine, STEP), at(engine, STEP / 2.0));
+        (4.0 * half - full) / 3.0
+    }
+
     /// [`Self::central`] of a complex function.
     fn central_complex(
         &self,
@@ -233,6 +250,43 @@ where
             let got = tk_inner(&grad, &tangent, &self.dim).re;
             assert_close_scaled("grad", got, expected, terms, 1.0 / STEP);
             assert_close_scaled("jvp", jvp.widen_complex().re, expected, terms, 1.0 / STEP);
+        }
+    }
+
+    /// A payload scaled by a tracked scalar: `y = α(x)·x` with
+    /// `α(x) = inner(c, x)` and the loss `inner(y, y)`, so the gradient
+    /// reaches `x` through the payload and through `α`. The transpose toward
+    /// `α` is the weighted inner product; a flat one misses `dim(c)` and
+    /// fails on SU(2) and Fibonacci.
+    fn check_scale_by_tracked(&self, engine: &mut CpuEngine) {
+        let ad = AdRuntime::new().unwrap();
+        let grad = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x).unwrap();
+                let c = s.constant(&self.cotangent).unwrap();
+                let alpha = c.inner(s, &x).unwrap();
+                let op = ScaleByOp(Weighted::of(x.logical_space()).unwrap());
+                let value = record(
+                    &mut s.engines(),
+                    Arc::new(op),
+                    &[payload(&x)?, &alpha.value],
+                )?;
+                let y = x.published(x.logical_space().clone(), Tracked { value });
+                let loss = y.inner(s, &y).unwrap();
+                Ok::<_, Error>(s.grad(&loss, &x).unwrap())
+            })
+            .unwrap();
+        for &phase in &self.phases {
+            let loss = |engine: &mut CpuEngine, x: &TensorMap<R, D>| {
+                let alpha = D::from_complex64(tk_inner(&self.cotangent, x, &self.dim));
+                let y = x.scale(engine, alpha).unwrap();
+                tk_inner(&y, &y, &self.dim).re
+            };
+            let expected = self.central_quartic(engine, phase, loss);
+            let tangent = self.delta.scale(engine, phase).unwrap();
+            let got = tk_inner(&grad, &tangent, &self.dim).re;
+            let terms = self.x.dense_data().unwrap().len();
+            assert_close_scaled("grad", got, expected, terms, 2.0 / STEP);
         }
     }
 }
@@ -413,6 +467,21 @@ fn tracked_axpby_unsupported() {
         })
         .unwrap();
     assert_eq!(error, Error::UnsupportedAutodiff { operation: "axpby" });
+}
+
+#[test]
+fn scale_by_tracked_scalar_su2() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_scale_by_tracked(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
+        .check_scale_by_tracked(engine);
+}
+
+#[test]
+fn scale_by_tracked_scalar_fibonacci() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim)
+        .check_scale_by_tracked(engine);
 }
 
 #[test]
