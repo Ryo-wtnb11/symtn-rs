@@ -101,7 +101,7 @@ fn sector_of<'a>(
 }
 
 /// One coupled sector of `R` (`k × n`): its rank `p`, the last pivot
-/// `|R_ii|` at or above `degeneracy_atol` (MatrixAlgebraKit `qr_rank`,
+/// `|R_ii|` at or above `rank_atol` (MatrixAlgebraKit `qr_rank`,
 /// `src/pullbacks/qr.jl:1-2`), and its gauge residual.
 struct Sector {
     coupled: crate::sector::SectorId,
@@ -160,7 +160,7 @@ where
                     r_data[region.range().start + i * (k + 1)]
                         .widen_complex()
                         .norm()
-                        >= tol.degeneracy_atol
+                        >= tol.rank_atol
                 })
                 .map_or(0, |i| i + 1);
             Sector {

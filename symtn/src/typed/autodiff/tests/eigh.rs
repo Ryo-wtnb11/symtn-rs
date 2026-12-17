@@ -10,10 +10,11 @@
 use super::*;
 
 /// The tolerances of every nondegenerate check: a degenerate pair would
-/// have a gap below `1e-10`; a gauge-invariant loss has a gauge part at
-/// rounding level.
+/// have a gap below `1e-10`, a zero singular value or pivot would be below
+/// `1e-10`; a gauge-invariant loss has a gauge part at rounding level.
 pub(super) const STRICT: FactorizationAdTol = FactorizationAdTol {
     degeneracy_atol: 1e-10,
+    rank_atol: 1e-10,
     gauge_atol: 1e-8,
     policy: DegeneracyPolicy::Strict,
 };

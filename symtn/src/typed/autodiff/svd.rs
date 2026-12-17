@@ -90,7 +90,7 @@ impl<R, D> std::fmt::Debug for SvdMap<R, D> {
 }
 
 /// One coupled sector of the bond: its singular values, its rank `r` (the
-/// values at least `degeneracy_atol`, MatrixAlgebraKit `svd_rank`,
+/// values at least `rank_atol`, MatrixAlgebraKit `svd_rank`,
 /// `src/pullbacks/svd.jl:1`), `S⁺` (`1/σ_i` below `r`, zero from it on),
 /// and its findings.
 struct Sector {
@@ -318,7 +318,7 @@ where
             let values = diagonal(s);
             let rank = values
                 .iter()
-                .take_while(|&&value| value >= tol.degeneracy_atol)
+                .take_while(|&&value| value >= tol.rank_atol)
                 .count();
             let mut sector = Sector {
                 coupled: region.coupled(),

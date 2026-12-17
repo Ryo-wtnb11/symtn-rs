@@ -310,6 +310,7 @@ pub(super) struct FactorPullbackOp {
 
 fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     hasher.write_u64(tol.degeneracy_atol.to_bits());
+    hasher.write_u64(tol.rank_atol.to_bits());
     hasher.write_u64(tol.gauge_atol.to_bits());
     match tol.policy {
         DegeneracyPolicy::Strict => hasher.write_u8(0),

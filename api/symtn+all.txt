@@ -754,6 +754,7 @@ pub struct symtn::typed::FactorizationAdTol
 pub symtn::typed::FactorizationAdTol::degeneracy_atol: f64
 pub symtn::typed::FactorizationAdTol::gauge_atol: f64
 pub symtn::typed::FactorizationAdTol::policy: symtn::typed::DegeneracyPolicy
+pub symtn::typed::FactorizationAdTol::rank_atol: f64
 impl core::clone::Clone for symtn::typed::FactorizationAdTol
 pub fn symtn::typed::FactorizationAdTol::clone(&self) -> symtn::typed::FactorizationAdTol
 impl core::clone::TrivialClone for symtn::typed::FactorizationAdTol
