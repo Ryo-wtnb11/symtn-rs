@@ -1,9 +1,8 @@
+use tenferro_tensor::DotGeneralConfig;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DenseDotConfig {
-    lhs_contracting_dims: Vec<usize>,
-    rhs_contracting_dims: Vec<usize>,
-    lhs_batch_dims: Vec<usize>,
-    rhs_batch_dims: Vec<usize>,
+    dims: DotGeneralConfig,
     // Elementwise conjugation of the operands, folded into the contraction
     // kernel (BLAS Aᴴ forms / conjugating accumulator) rather than
     // materialized. Flags are in dot-operand order, i.e. `lhs_conj` applies to
@@ -21,10 +20,12 @@ impl DenseDotConfig {
         rhs_batch_dims: Vec<usize>,
     ) -> Self {
         Self {
-            lhs_contracting_dims,
-            rhs_contracting_dims,
-            lhs_batch_dims,
-            rhs_batch_dims,
+            dims: DotGeneralConfig {
+                lhs_contracting_dims: lhs_contracting_dims.into_iter().collect(),
+                rhs_contracting_dims: rhs_contracting_dims.into_iter().collect(),
+                lhs_batch_dims: lhs_batch_dims.into_iter().collect(),
+                rhs_batch_dims: rhs_batch_dims.into_iter().collect(),
+            },
             lhs_conj: false,
             rhs_conj: false,
         }
@@ -52,22 +53,7 @@ impl DenseDotConfig {
     }
 
     #[inline]
-    pub(crate) fn lhs_contracting_dims(&self) -> &[usize] {
-        &self.lhs_contracting_dims
-    }
-
-    #[inline]
-    pub(crate) fn rhs_contracting_dims(&self) -> &[usize] {
-        &self.rhs_contracting_dims
-    }
-
-    #[inline]
-    pub(crate) fn lhs_batch_dims(&self) -> &[usize] {
-        &self.lhs_batch_dims
-    }
-
-    #[inline]
-    pub(crate) fn rhs_batch_dims(&self) -> &[usize] {
-        &self.rhs_batch_dims
+    pub(crate) fn dims(&self) -> &DotGeneralConfig {
+        &self.dims
     }
 }
