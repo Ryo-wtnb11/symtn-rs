@@ -523,6 +523,9 @@ where
     /// ([`Truncation::Tolerance`], [`Truncation::ToleranceInf`],
     /// [`Truncation::ToleranceBelow`]: one norm and one pass) and for the
     /// error; and `O(K + G log G)` to build the selection.
+    /// [`Truncation::RankMaxWeight`] adds its knapsack over the same keep
+    /// orders; `select_truncation` states its cost, which for `rtol = 0` and
+    /// non-integer quantum dimensions can be exponential in their number.
     ///
     /// # Errors
     ///

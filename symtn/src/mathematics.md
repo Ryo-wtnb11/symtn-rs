@@ -594,6 +594,12 @@ Likewise, a rank budget is a quantum-dimension budget:
 where `k_c` is the number of kept singular values in coupled sector `c`.
 For SU(2), keeping one spin-`j` singular vector consumes `2j + 1` units of
 rank budget.
+`Truncation::rank` fills that budget greedily in descending order, as
+TensorKit's `truncrank` does; `Truncation::rank_max_weight(rank, rtol)`
+instead picks counts `k_c` whose retained weight
+`Σ_c d_c Σ_{i ≤ k_c} σ_{c,i}²` is at least `1 − rtol` times the largest that
+fits the same budget (`rtol = 0` is exact), which can keep one large-`d_c`
+multiplet where the greedy walk stops early.
 
 ## Operations In This Language
 
