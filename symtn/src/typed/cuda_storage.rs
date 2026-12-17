@@ -10,8 +10,8 @@ impl<D: CudaPayload> sealed::Sealed for CudaStorage<D> {
     }
 
     fn admit_shortcut_engine(engines: &mut Engines<'_>, storage: &Self) -> Result<(), Error> {
-        let lease = crate::runtime::cuda_call(cuda_engine(engines, storage))?;
-        ensure_cuda_owns(&lease, "shortcut", &[&storage.0])
+        let cuda = crate::runtime::cuda_context(cuda_engine(engines, storage))?;
+        ensure_cuda_owns(&cuda, "shortcut", &[&storage.0])
     }
 }
 

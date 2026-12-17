@@ -36,11 +36,10 @@ impl<R, D: CudaPayload> TensorMap<R, D, CudaStorage<D>> {
         required_len: usize,
         source: &CudaStorage<D>,
     ) -> Result<CudaStorage<D>, Error> {
-        let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
-        let cuda = &mut *lease;
-        ensure_cuda_owns(cuda, "zeros_like", &[&source.0])?;
+        let mut cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, source))?;
+        ensure_cuda_owns(&cuda, "zeros_like", &[&source.0])?;
         Self::validate_cuda_owned_len(required_len, source.len())?;
-        let output = CudaStorage::zeros(cuda, required_len)?;
+        let output = CudaStorage::zeros(&mut cuda, required_len)?;
         #[cfg(test)]
         probe::hit(probe::Event::CudaZeroOutput);
         Ok(output)

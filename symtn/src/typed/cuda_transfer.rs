@@ -68,24 +68,23 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D>,
     ) -> Result<TensorMap<R, D, CudaStorage<D>>, Error> {
-        let mut lease = crate::runtime::cuda_call(engine)?;
+        let cuda = crate::runtime::cuda_context(engine)?;
         let body = tensor.storage_body();
         let elements = match body.data.as_ref() {
             TypedData::Dense(data) => data.len(),
             TypedData::Diagonal(_) => body.space.space().required_len(),
         };
-        admit_device_bytes::<D>(&lease, elements)?;
-        let cuda = &mut *lease;
+        admit_device_bytes::<D>(&cuda, elements)?;
         let upload = |body: &Arc<TypedTensorBody<R, D>>| {
             let storage = match body.data.as_ref() {
-                TypedData::Dense(data) => CudaStorage::upload(cuda, data)?,
+                TypedData::Dense(data) => CudaStorage::upload(&cuda, data)?,
                 TypedData::Diagonal(spectrum) => {
                     let dense = symtn_matrixalgebra::seam::diagonal_bond_data(
                         body.space.space(),
                         spectrum,
                         &|value| value,
                     )?;
-                    CudaStorage::upload_owned(cuda, dense)?
+                    CudaStorage::upload_owned(&cuda, dense)?
                 }
             };
             Ok::<_, Error>(Arc::new(TypedTensorBody::dense(
@@ -111,10 +110,10 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for Vec<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D>,
     ) -> Result<StackedTensorMap<R, D, CudaStorage<D>>, Error> {
-        let lease = crate::runtime::cuda_call(engine)?;
-        admit_device_bytes::<D>(&lease, stack.storage.len())?;
+        let cuda = crate::runtime::cuda_context(engine)?;
+        admit_device_bytes::<D>(&cuda, stack.storage.len())?;
         let storage = CudaStorage::upload_members(
-            &lease,
+            &cuda,
             stack.storage.clone(),
             stack.member_len,
             stack.members,
@@ -131,11 +130,11 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
         _: ExecToken,
         tensor: &TensorMap<R, D, Self>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        let lease = crate::runtime::cuda_call(engine)?;
+        let cuda = crate::runtime::cuda_context(engine)?;
         let TypedData::Dense(storage) = tensor.storage_body().data.as_ref() else {
             unreachable!("typed CUDA storage is never compact")
         };
-        ensure_cuda_owns(&lease, "place", &[&storage.0])?;
+        ensure_cuda_owns(&cuda, "place", &[&storage.0])?;
         Ok(tensor.clone())
     }
 
@@ -144,18 +143,18 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
         _: ExecToken,
         stack: &StackedTensorMap<R, D, Self>,
     ) -> Result<StackedTensorMap<R, D, Self>, Error> {
-        let mut lease = crate::runtime::cuda_call(engine)?;
-        ensure_cuda_owns(&lease, "place", &[&stack.storage.0])?;
-        admit_device_bytes::<D>(&lease, stack.member_len * stack.members)?;
+        let mut cuda = crate::runtime::cuda_context(engine)?;
+        ensure_cuda_owns(&cuda, "place", &[&stack.storage.0])?;
+        admit_device_bytes::<D>(&cuda, stack.member_len * stack.members)?;
         // Why not an identity `gather_members`: it uploads its index table,
         // so staying put would cross the boundary. One device-to-device
         // copy of the `[member_len, members]` buffer moves nothing to or
         // from the Host. The new buffer is zeroed first only because the
         // backend allocates no uninitialized device buffer.
         let mut storage =
-            CudaStorage::<D>::zeros_members(&mut lease, stack.member_len, stack.members)?;
+            CudaStorage::<D>::zeros_members(&mut cuda, stack.member_len, stack.members)?;
         cuda_copy_region_into::<D>(
-            &mut lease,
+            &mut cuda,
             &mut storage.0,
             0,
             stack.member_len,
