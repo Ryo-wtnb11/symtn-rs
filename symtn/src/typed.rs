@@ -142,7 +142,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
-//!   `TwistExec`, `FactorExec`, `ReduceExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FactorExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls.
@@ -492,7 +492,7 @@ mod network_seam;
 use network_seam::NetworkDegeneracyRestriction;
 mod reduction_ops;
 #[doc(hidden)]
-pub use reduction_ops::ReduceExec;
+pub use reduction_ops::{ReduceExec, ScalarExec};
 mod restrict;
 mod storage;
 pub(crate) use storage::sealed::{ExecToken, EXEC};
