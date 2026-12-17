@@ -1614,12 +1614,15 @@ where
     case
 }
 
-/// SU(3) through checked Generic fusion: `8 ⊗ 8 → 8` with multiplicity 2
-/// and the non-self-dual `3`, `3̄`; and the flat payload metric fails the
-/// adjoint identity of a `repartition` there, as on SU(2).
+/// SU(3) through checked Generic fusion, `8 ⊕ 1 ⊕ 3 ⊕ 3̄`: `8 ⊗ 8 → 8`
+/// has multiplicity 2 and `3`, `3̄` are not self-dual; with its Weyl
+/// dimension `dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2`.
 #[cfg(feature = "cgc-gen")]
-#[test]
-fn tree_transform_derivatives_su3() {
+#[allow(clippy::type_complexity)]
+fn su3_leg() -> (
+    GradedSpace<crate::sector::LieGroupFusionRule<crate::sector::CheckedGenericAdmissionMode>>,
+    fn(&crate::sector::LieIrrep) -> f64,
+) {
     use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
     let group = || fusion_symbols::lie::GroupId::su(3).unwrap();
     let irrep = |labels: &[i64]| {
@@ -1638,12 +1641,21 @@ fn tree_transform_derivatives_su3() {
         ],
     )
     .unwrap();
-    // Weyl: dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2.
     fn su3_dim(sector: &crate::sector::LieIrrep) -> f64 {
         let mut dynkin = sector.dynkin();
         let (p, q) = (dynkin.next().unwrap() as f64, dynkin.next().unwrap() as f64);
         (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0
     }
+    (leg, su3_dim)
+}
+
+/// SU(3) through checked Generic fusion: `8 ⊗ 8 → 8` with multiplicity 2
+/// and the non-self-dual `3`, `3̄`; and the flat payload metric fails the
+/// adjoint identity of a `repartition` there, as on SU(2).
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn tree_transform_derivatives_su3() {
+    let (leg, su3_dim) = su3_leg();
     let engine = &mut CpuEngine::serial();
     let real = case(engine, leg.clone(), REAL_ALPHA, vec![1.0], su3_dim);
     let complex = case(engine, leg, COMPLEX_ALPHA, complex_phases(), su3_dim);
@@ -2737,3 +2749,6 @@ fn tracked_trace_into_refused() {
         }
     );
 }
+
+mod eigh;
+mod leg;

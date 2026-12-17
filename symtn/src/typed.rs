@@ -142,7 +142,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
-//!   `TwistExec`, `FlipExec`, `FactorExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FlipExec`, `FactorExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls. `ScaleByInverse` is implemented by the type a
@@ -489,7 +489,10 @@ mod autodiff;
 mod linear_ops;
 /// Tracked tensors and their automatic differentiation (feature `autodiff`).
 #[cfg(feature = "autodiff")]
-pub use autodiff::{AdOperand, AdRuntime, AdScalar, AdSession, Tracked};
+pub use autodiff::{
+    AdOperand, AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol,
+    Tracked,
+};
 mod network_seam;
 #[cfg(test)]
 use network_seam::NetworkDegeneracyRestriction;
@@ -497,6 +500,8 @@ mod reduction_ops;
 #[doc(hidden)]
 pub use reduction_ops::{ReduceExec, ScalarExec, ScaleByInverse};
 mod restrict;
+#[doc(hidden)]
+pub use restrict::RestrictExec;
 mod storage;
 pub(crate) use storage::sealed::{ExecToken, EXEC};
 #[doc(hidden)]

@@ -118,6 +118,21 @@ pub enum Error {
     /// computation (feature `autodiff`); the message says why.
     #[cfg(feature = "autodiff")]
     Autodiff(String),
+    /// A factorization pullback under
+    /// [`crate::typed::DegeneracyPolicy::Strict`] received a cotangent with a
+    /// gauge-dependent part above `gauge_atol` (feature `autodiff`): the loss
+    /// depends on the arbitrary basis of a degenerate subspace, so it has no
+    /// gradient. MatrixAlgebraKit only warns here.
+    #[cfg(feature = "autodiff")]
+    GaugeDependentCotangent {
+        /// The factorization, e.g. `"eigh_full"`.
+        operation: &'static str,
+        /// The first coupled sector, in sector order, whose part exceeds the
+        /// tolerance.
+        sector: crate::sector::SectorId,
+        /// That part's largest magnitude.
+        magnitude: f64,
+    },
     /// `place` would allocate more on `device` than it has available, so it
     /// allocated and transferred nothing. `available` is the device's total
     /// memory less a headroom of `max(512 MiB, total / 10)` less the bytes
@@ -198,6 +213,16 @@ impl fmt::Display for Error {
             }
             #[cfg(feature = "autodiff")]
             Self::Autodiff(message) => write!(f, "automatic differentiation failed: {message}"),
+            #[cfg(feature = "autodiff")]
+            Self::GaugeDependentCotangent {
+                operation,
+                sector,
+                magnitude,
+            } => write!(
+                f,
+                "the {operation} cotangent depends on the gauge of a degenerate subspace in \
+                 sector {sector:?} (magnitude {magnitude:e})"
+            ),
             Self::WorkspaceLimitExceeded { limit, required } => write!(
                 f,
                 "observed {required} payload bytes, the workspace ceiling is {limit}"

@@ -40,73 +40,6 @@ where
         })
     }
 
-    /// Restricts each listed leg to the subspace its selection names.
-    ///
-    /// `legs` is a set of `(axis, selection)` pairs on distinct axes; a
-    /// single-leg restriction is `&[(axis, &selection)]`. Each pair is
-    /// composition with the inclusion isometry `ι_σ` of [`LegSelection`] on
-    /// that leg — `ι_σ^† ∘ t` for a codomain leg, `t ∘ ι_σ` for a domain leg.
-    /// Isometries on distinct legs commute, so the result equals any order of
-    /// one-pair restrictions, bit for bit. The tensor stays invariant, every
-    /// leg keeps its dual flag, and every surviving fusion tree keeps its
-    /// inner lines and vertices: `ι_σ` is the identity on irreps, so no
-    /// structural coefficient, braid or fermionic sign enters. Selecting a
-    /// single degeneracy index of sector `q` leaves a leg equal to the
-    /// one-dimensional space of `q`, so the charge stays explicit on the leg.
-    ///
-    /// A compact diagonal `bond <- bond` map (the `s` of an SVD, the `d` of
-    /// an `eigh`) stays compact when both legs get the same selection,
-    /// `&[(0, &sel), (1, &sel)]`: the result is again an endomorphism of the
-    /// kept subspace (TensorKit `truncate_diagonal!`). This is the third of
-    /// the three calls that turn a compact factorization plus a
-    /// [`GradedSpace::find_truncated`] decision into a truncated one.
-    ///
-    /// [`Self::embed_leg`] is the adjoint: `restrict_leg` after `embed_leg` is
-    /// the identity, `embed_leg` after `restrict_leg` is the orthogonal
-    /// projector onto the subspace.
-    ///
-    /// # Cost
-    ///
-    /// One strided copy per destination block and piece for all `k` legs at
-    /// once, where a block's pieces are the product of the kept-position runs
-    /// of its sectors (one for a contiguous selection, at most two per leg for
-    /// a selection of the largest `|λ|` of an ascending spectrum, at most the
-    /// kept count in general). `O(selected payload)` data movement, no matrix
-    /// multiplication and no recoupling. One payload allocation plus
-    /// `O(rank + blocks + rank · pieces)` structural work, independent of the
-    /// degeneracy dimensions. (TensorKit pays a
-    /// contraction with an explicit isometry tensor for an arbitrary leg;
-    /// symtn addresses the degeneracy axes inside each reduced block
-    /// directly.) A compact input copies only the `O(sum_c k'_c)` kept
-    /// values; the discarded ones are never touched.
-    ///
-    /// Defined for Host payloads: device storage has no such method, so an
-    /// unsupported placement is a compile-time absence rather than a runtime
-    /// error. A lazy adjoint is read in place.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidArgument`] when `legs` is empty, an axis is out of
-    /// range or appears twice, or an axis is not the leg its selection was
-    /// built from; [`Error::RuleMismatch`] when a selection belongs to a
-    /// different rule; [`Error::Unsupported`] with
-    /// [`Alternative::Materialize`] for a compact diagonal payload with any
-    /// set other than both legs and one selection (call
-    /// [`Self::materialize`] first for a dense result). Nothing is allocated
-    /// before every check has passed.
-    pub fn restrict_leg(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        legs: &[(usize, &LegSelection<R>)],
-    ) -> Result<Self, FacadeError<R>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: TypedTensorRootDispatch<R>,
-    {
-        let engines = &mut cx.engines();
-        self.restrict_leg_impl(engines, legs)
-    }
-
     fn restrict_leg_impl(
         &self,
         engines: &mut Engines<'_>,
@@ -178,46 +111,6 @@ where
         })
     }
 
-    /// Embeds leg `axis` back into the parent leg of `selection`, zero-padding
-    /// the degeneracy indices the selection does not name.
-    ///
-    /// This is the adjoint of [`Self::restrict_leg`]: composition with `ι_σ`
-    /// on a codomain leg and with `ι_σ^†` on a domain leg. The receiver's leg
-    /// `axis` must equal [`LegSelection::subspace`]; the result carries
-    /// [`LegSelection::parent`] on that axis. No target space is passed
-    /// separately — the selection already owns both legs, so they cannot
-    /// disagree.
-    ///
-    /// # Cost
-    ///
-    /// `O(source payload)` data movement into an allocator-zeroed output of
-    /// `O(destination payload)`, no matrix multiplication and no recoupling:
-    /// one strided add per source block and piece of the kept-position runs,
-    /// as [`Self::restrict_leg`] reads them.
-    ///
-    /// Defined for Host payloads only, as [`Self::restrict_leg`].
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidArgument`] when the payload is a compact diagonal one,
-    /// `axis` is out of range, or `axis` is not [`LegSelection::subspace`];
-    /// [`Error::RuleMismatch`] when the selection belongs to a different rule.
-    /// Every block is preflighted before the first destination element is
-    /// written.
-    pub fn embed_leg(
-        &self,
-        cx: &mut (impl ExecContext + ?Sized),
-        axis: usize,
-        selection: &LegSelection<R>,
-    ) -> Result<Self, FacadeError<R>>
-    where
-        R: TypedSectorAdmission,
-        R::Mode: TypedTensorRootDispatch<R>,
-    {
-        let engines = &mut cx.engines();
-        self.embed_leg_impl(engines, axis, selection)
-    }
-
     fn embed_leg_impl(
         &self,
         engines: &mut Engines<'_>,
@@ -252,5 +145,167 @@ where
             runtime: self.runtime.clone(),
             repr: owned_repr(TypedTensorBody::dense(destination, data)),
         })
+    }
+}
+
+impl<R, D, S> TensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: TensorScalar,
+    S: RestrictExec<R, D>,
+{
+    /// Restricts each listed leg to the subspace its selection names.
+    ///
+    /// `legs` is a set of `(axis, selection)` pairs on distinct axes; a
+    /// single-leg restriction is `&[(axis, &selection)]`. Each pair is
+    /// composition with the inclusion isometry `ι_σ` of [`LegSelection`] on
+    /// that leg — `ι_σ^† ∘ t` for a codomain leg, `t ∘ ι_σ` for a domain leg.
+    /// Isometries on distinct legs commute, so the result equals any order of
+    /// one-pair restrictions, bit for bit. The tensor stays invariant, every
+    /// leg keeps its dual flag, and every surviving fusion tree keeps its
+    /// inner lines and vertices: `ι_σ` is the identity on irreps, so no
+    /// structural coefficient, braid or fermionic sign enters. Selecting a
+    /// single degeneracy index of sector `q` leaves a leg equal to the
+    /// one-dimensional space of `q`, so the charge stays explicit on the leg.
+    ///
+    /// A compact diagonal `bond <- bond` map (the `s` of an SVD, the `d` of
+    /// an `eigh`) stays compact when both legs get the same selection,
+    /// `&[(0, &sel), (1, &sel)]`: the result is again an endomorphism of the
+    /// kept subspace (TensorKit `truncate_diagonal!`). This is the third of
+    /// the three calls that turn a compact factorization plus a
+    /// [`GradedSpace::find_truncated`] decision into a truncated one.
+    ///
+    /// [`Self::embed_leg`] is the adjoint: `restrict_leg` after `embed_leg` is
+    /// the identity, `embed_leg` after `restrict_leg` is the orthogonal
+    /// projector onto the subspace.
+    ///
+    /// # Cost
+    ///
+    /// One strided copy per destination block and piece for all `k` legs at
+    /// once, where a block's pieces are the product of the kept-position runs
+    /// of its sectors (one for a contiguous selection, at most two per leg for
+    /// a selection of the largest `|λ|` of an ascending spectrum, at most the
+    /// kept count in general). `O(selected payload)` data movement, no matrix
+    /// multiplication and no recoupling. One payload allocation plus
+    /// `O(rank + blocks + rank · pieces)` structural work, independent of the
+    /// degeneracy dimensions. (TensorKit pays a
+    /// contraction with an explicit isometry tensor for an arbitrary leg;
+    /// symtn addresses the degeneracy axes inside each reduced block
+    /// directly.) A compact input copies only the `O(sum_c k'_c)` kept
+    /// values; the discarded ones are never touched.
+    ///
+    /// Defined for Host and `Tracked` payloads (feature `autodiff`; a
+    /// tracked restriction pulls back through `embed_leg`): device storage
+    /// has no such method, so an unsupported placement is a compile-time
+    /// absence rather than a runtime error. A lazy adjoint is read in place.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] when `legs` is empty, an axis is out of
+    /// range or appears twice, or an axis is not the leg its selection was
+    /// built from; [`Error::RuleMismatch`] when a selection belongs to a
+    /// different rule; [`Error::Unsupported`] with
+    /// [`Alternative::Materialize`] for a compact diagonal payload with any
+    /// set other than both legs and one selection (call
+    /// [`Self::materialize`] first for a dense result). Nothing is allocated
+    /// before every check has passed.
+    pub fn restrict_leg(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        legs: &[(usize, &LegSelection<R>)],
+    ) -> Result<Self, FacadeError<R>> {
+        let engines = &mut cx.engines();
+        S::restrict_leg(engines, EXEC, self, legs)
+    }
+
+    /// Embeds leg `axis` back into the parent leg of `selection`, zero-padding
+    /// the degeneracy indices the selection does not name.
+    ///
+    /// This is the adjoint of [`Self::restrict_leg`]: composition with `ι_σ`
+    /// on a codomain leg and with `ι_σ^†` on a domain leg. The receiver's leg
+    /// `axis` must equal [`LegSelection::subspace`]; the result carries
+    /// [`LegSelection::parent`] on that axis. No target space is passed
+    /// separately — the selection already owns both legs, so they cannot
+    /// disagree.
+    ///
+    /// # Cost
+    ///
+    /// `O(source payload)` data movement into an allocator-zeroed output of
+    /// `O(destination payload)`, no matrix multiplication and no recoupling:
+    /// one strided add per source block and piece of the kept-position runs,
+    /// as [`Self::restrict_leg`] reads them.
+    ///
+    /// Defined for Host and `Tracked` payloads, as [`Self::restrict_leg`];
+    /// a tracked embedding pulls back through `restrict_leg`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] when the payload is a compact diagonal one,
+    /// `axis` is out of range, or `axis` is not [`LegSelection::subspace`];
+    /// [`Error::RuleMismatch`] when the selection belongs to a different rule.
+    /// Every block is preflighted before the first destination element is
+    /// written.
+    pub fn embed_leg(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        axis: usize,
+        selection: &LegSelection<R>,
+    ) -> Result<Self, FacadeError<R>> {
+        let engines = &mut cx.engines();
+        S::embed_leg(engines, EXEC, self, axis, selection)
+    }
+}
+
+/// The `restrict_leg` and `embed_leg` kernels of one storage: the Host
+/// payload moves the selected degeneracy positions, and a tracked one
+/// records the same move for differentiation.
+#[doc(hidden)]
+pub trait RestrictExec<R, D>: TypedStorage<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
+    /// [`TensorMap::restrict_leg`] of `t`.
+    fn restrict_leg(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        legs: &[(usize, &LegSelection<R>)],
+    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>>;
+
+    /// [`TensorMap::embed_leg`] of `t`.
+    fn embed_leg(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        axis: usize,
+        selection: &LegSelection<R>,
+    ) -> Result<TensorMap<R, D, Self>, FacadeError<R>>;
+}
+
+impl<R, D> RestrictExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: TensorScalar,
+{
+    fn restrict_leg(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        legs: &[(usize, &LegSelection<R>)],
+    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+        t.restrict_leg_impl(engines, legs)
+    }
+
+    fn embed_leg(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        axis: usize,
+        selection: &LegSelection<R>,
+    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+        t.embed_leg_impl(engines, axis, selection)
     }
 }
