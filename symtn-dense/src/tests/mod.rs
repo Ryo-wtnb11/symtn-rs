@@ -21,6 +21,7 @@ mod numerics;
 mod placement;
 mod solve_batch;
 mod tensor;
+mod triangular_solve;
 mod view;
 
 /// The CUDA engine on device 0.

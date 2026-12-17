@@ -284,17 +284,26 @@ impl LogHandle {
 /// it records a tracked factorization ([`AdSession::set_factorization_tol`]).
 /// Every field is required; there is no default.
 ///
-/// They follow MatrixAlgebraKit's pullbacks: eigenvalues `λ_i`, `λ_j` with
-/// `|λ_i − λ_j| < degeneracy_atol` are degenerate, and the gauge-dependent
-/// part of a cotangent (for `eigh_full`, the anti-Hermitian part of `V†ΔV`
-/// on degenerate pairs, the diagonal phase included) is its largest
-/// magnitude there, compared against `gauge_atol` (MatrixAlgebraKit
-/// `src/pullbacks/eigh.jl:25-30`, which only warns). `policy` decides what
-/// a degenerate pair does.
+/// They follow MatrixAlgebraKit's pullbacks: eigenvalues or singular values
+/// `λ_i`, `λ_j` with `|λ_i − λ_j| < degeneracy_atol` are degenerate, and the
+/// gauge-dependent part of a cotangent is its largest magnitude along the
+/// gauge directions, compared against `gauge_atol` (MatrixAlgebraKit
+/// `src/pullbacks/eigh.jl:25-30`, `svd.jl:87-98`, which only warn): for
+/// `eigh_full`, the anti-Hermitian part of `V†ΔV` on degenerate pairs, the
+/// diagonal phase included; for `svd_compact`, that of `U†ΔU + VᴴΔVᴴ†`, and
+/// every cotangent component on a singular value or vector past the rank;
+/// for `qr_compact` (`lq_compact`), every component on the columns (rows)
+/// of `Q` past the rank and on the trailing triangle of `R` (`L`),
+/// `qr.jl:24-44`, `lq.jl:24-45`. `degeneracy_atol` is also the rank cutoff:
+/// a singular value or a diagonal `|R_ii|` (`|L_ii|`) below it counts as
+/// zero (MatrixAlgebraKit's `rank_atol`, whose default is the same as
+/// `degeneracy_atol`'s, `src/pullbacks/svd.jl:128-129`, `qr.jl:75`).
+/// `policy` decides what a degenerate pair does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FactorizationAdTol {
-    /// The gap below which two eigenvalues are degenerate; finite and
-    /// positive.
+    /// The gap below which two eigenvalues or singular values are
+    /// degenerate, and the singular value or triangular pivot below which
+    /// one counts as zero; finite and positive.
     pub degeneracy_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
@@ -303,8 +312,15 @@ pub struct FactorizationAdTol {
     pub policy: DegeneracyPolicy,
 }
 
-/// How a factorization pullback treats the inverse eigenvalue gaps
-/// `1/(λ_j − λ_i)`.
+/// How a factorization pullback treats the inverse gaps `1/(λ_j − λ_i)`
+/// between eigenvalues or singular values.
+///
+/// Neither policy recovers what an exactly degenerate subspace hides: inside
+/// such a block only the diagonal `Re ΔS` (`Re ΔD`) and, for `svd_compact`,
+/// the anti-Hermitian `1/(σ_i + σ_j)` term survive, so a gauge-invariant
+/// loss that rebuilds `A` through the block (`Re⟨C, U S Vᴴ⟩`,
+/// `Re⟨C, V D Vᴴ⟩`) loses the Hermitian off-diagonal part of its cotangent
+/// there, exactly as in MatrixAlgebraKit, and no gauge check detects it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DegeneracyPolicy {
     /// MatrixAlgebraKit's hard cutoff: a degenerate pair's factor is zero
@@ -318,7 +334,7 @@ pub enum DegeneracyPolicy {
     /// that the broadening changed materially records a [`Caution`]
     /// ([`AdSession::cautions`]). `epsilon` is finite and positive.
     Broadened {
-        /// The broadening `ε`, in squared eigenvalue units.
+        /// The broadening `ε`, in squared eigenvalue (singular value) units.
         epsilon: f64,
     },
 }
@@ -364,7 +380,9 @@ pub struct Caution {
     /// The coupled sector.
     pub sector: crate::sector::SectorId,
     /// The smallest gap `|λ_i − λ_j|`, `i ≠ j`, of the sector's spectrum
-    /// (infinite for a one-dimensional block).
+    /// (for `svd_compact`, among the values at or above the rank cutoff;
+    /// infinite when there is no pair, and for `qr_compact` and
+    /// `lq_compact`, which have no spectrum).
     pub smallest_gap: f64,
     /// The broadening `ε` that was applied.
     pub epsilon: f64,
@@ -409,11 +427,19 @@ impl ExecContext for AdSession<'_> {
 /// [`TensorMap::restrict_leg`] and [`TensorMap::embed_leg`] run the
 /// untracked kernels and pull back through each other, their adjoint in
 /// TensorKit's metric (both keep every block's coupled sector).
-/// [`TensorMap::eigh_full`] runs the untracked decomposition, returns a dense
-/// `d`, and pulls back through MatrixAlgebraKit's `eigh_pullback!` per
-/// coupled sector under the session's [`FactorizationAdTol`]; it has no
-/// forward mode, and [`TensorMap::qr_compact`] and [`TensorMap::svd_compact`]
-/// return [`Error::UnsupportedAutodiff`]. Every
+/// [`TensorMap::eigh_full`] and [`TensorMap::svd_compact`] run the untracked
+/// decomposition, return a dense `d` (`s`), and pull back through
+/// MatrixAlgebraKit's `eigh_pullback!` (`svd_pullback!`) per coupled sector
+/// under the session's [`FactorizationAdTol`]; they have no forward mode. A
+/// truncated SVD is the composition `svd_compact`, the detached spectrum
+/// (`AdSession::value` of `s`, then [`TensorMap::diagview`]),
+/// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
+/// `s` and `vh`, for every [`Truncation`]: the selection is not
+/// differentiated, and the composed pullback is MatrixAlgebraKit's with the
+/// kept indices `ind`. [`TensorMap::qr_compact`] and
+/// [`TensorMap::lq_compact`] run the untracked factorization and pull back
+/// through MatrixAlgebraKit's `qr_pullback!` (`lq_pullback!`) per coupled
+/// sector under the same tolerances, with no forward mode. Every
 /// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
@@ -2445,18 +2471,27 @@ use leg::{execute_leg, LegOp, LEG_FAMILY};
 extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_leg);
 
 mod eigh;
-use eigh::{
-    execute_eigh, execute_eigh_pullback, EighOp, EighPullbackOp, EighRule, EIGH_FAMILY,
-    EIGH_PULLBACK_FAMILY,
+mod factor;
+mod qr;
+mod svd;
+use factor::{
+    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorRule, FACTOR_FAMILY,
+    FACTOR_PULLBACK_FAMILY,
 };
 
-extension_module!(eigh_module, EighRuntime, EighOp, EIGH_FAMILY, execute_eigh);
 extension_module!(
-    eigh_pullback_module,
-    EighPullbackRuntime,
-    EighPullbackOp,
-    EIGH_PULLBACK_FAMILY,
-    execute_eigh_pullback
+    factor_module,
+    FactorRuntime,
+    FactorOp,
+    FACTOR_FAMILY,
+    execute_factor
+);
+extension_module!(
+    factor_pullback_module,
+    FactorPullbackRuntime,
+    FactorPullbackOp,
+    FACTOR_PULLBACK_FAMILY,
+    execute_factor_pullback
 );
 
 /// The rule set: a linearize and a transpose rule for every family.
@@ -2485,8 +2520,8 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<LegOp>::default(),
     );
     rules = rules
-        .with_linearize(Arc::new(EighRule))?
-        .with_primal_vjp(Arc::new(EighRule))?;
+        .with_linearize(Arc::new(FactorRule))?
+        .with_primal_vjp(Arc::new(FactorRule))?;
     Ok(rules)
 }
 
@@ -2506,8 +2541,8 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         contract_module::extension_module::<CpuEngine>(id.clone()),
         trace_module::extension_module::<CpuEngine>(id.clone()),
         leg_module::extension_module::<CpuEngine>(id.clone()),
-        eigh_module::extension_module::<CpuEngine>(id.clone()),
-        eigh_pullback_module::extension_module::<CpuEngine>(id.clone()),
+        factor_module::extension_module::<CpuEngine>(id.clone()),
+        factor_pullback_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

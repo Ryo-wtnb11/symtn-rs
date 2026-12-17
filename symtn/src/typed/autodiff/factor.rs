@@ -1,0 +1,556 @@
+//! The tracked factorizations: one extension op whose executor runs the
+//! untracked decomposition, and one pullback op that applies
+//! MatrixAlgebraKit's pullback to every coupled sector. Each factorization
+//! supplies a [`PayloadFactor`]; the ops, their executors, the rule and the
+//! degeneracy policy are shared. Reverse mode only.
+
+use super::*;
+
+pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
+pub(super) const FACTOR_PULLBACK_FAMILY: &str = "symtn.factorization_pullback.v1";
+
+impl<R, D> FactorExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn with_factor_view<T>(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        op: impl FnOnce(&TensorMap<R, D, Self>, &mut Engines<'_>) -> Result<T, FacadeError<R>>,
+    ) -> Result<T, FacadeError<R>>
+    where
+        D: TensorScalar,
+        R::Mode: TypedTensorTransformDispatch<R, D>,
+    {
+        t.with_leg_roles(engines, rows, cols, op)
+    }
+
+    fn qr_compact(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<Qr<TensorMap<R, D, Self>>, FacadeError<R>> {
+        let [q, r] = super::qr::record_qr(engines, t, false)?;
+        Ok(Qr { q, r })
+    }
+
+    fn svd_compact(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
+        super::svd::record_svd(engines, t)
+    }
+
+    fn eigh_full(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        hermitian_tol: HermitianTol,
+    ) -> Result<Eigh<TensorMap<R, D, Self>>, FacadeError<R>> {
+        super::eigh::record_eigh(engines, t, hermitian_tol)
+    }
+
+    fn eigh_full_stack(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: &EighFullPlan<R, D, Self>,
+        _: &StackedTensorMap<R, D, Self>,
+        _: &mut Option<super::super::batched::StackPair<R, D, Self>>,
+        _: &mut EighFullWorkspace<R, D, Self>,
+    ) -> Result<(), BatchError>
+    where
+        R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    {
+        Err(unsupported("EighFullPlan").into())
+    }
+}
+
+impl<R, D> LqExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn lq_compact(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<Lq<TensorMap<R, D, Self>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [l, q] = super::qr::record_qr(engines, t, true)?;
+            Ok(Lq { l, q })
+        })
+    }
+}
+
+/// The tolerances of the session `engines` came from, which a tracked
+/// factorization records with its op.
+pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTol, Error> {
+    let state = engines.ad_state().ok_or_else(|| {
+        Error::InvalidArgument(
+            "a tracked tensor runs only with its AdSession as the execution context".into(),
+        )
+    })?;
+    state.factorization_tol.ok_or_else(|| {
+        Error::InvalidArgument(
+            "a tracked factorization needs AdSession::set_factorization_tol first".into(),
+        )
+    })
+}
+
+/// Records the factorization `map` of `t`'s payload under `tol`, returning
+/// one eager value per output.
+pub(super) fn record_factor<const N: usize>(
+    engines: &mut Engines<'_>,
+    input: &EagerTensor,
+    map: Arc<dyn PayloadFactor>,
+    tol: FactorizationAdTol,
+) -> Result<[EagerTensor; N], Error> {
+    let outputs = apply_eager(
+        ad_engine(engines)?,
+        Arc::new(FactorOp { map, tol }),
+        &[input],
+    )
+    .map_err(ad_error)?;
+    outputs
+        .try_into()
+        .map_err(|_| Error::Internal("a tracked factorization returns each of its factors"))
+}
+
+/// What [`FactorOp`] and [`FactorPullbackOp`] need of a factorization's
+/// rule-typed map.
+pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+
+    /// The factorization, as errors and cautions name it.
+    fn operation(&self) -> &'static str;
+
+    /// The payload lengths of the outputs, in order.
+    fn output_lens(&self) -> Vec<usize>;
+
+    /// The payload length of the source.
+    fn source_len(&self) -> usize;
+
+    fn key(&self, hasher: &mut dyn Hasher);
+
+    fn same(&self, other: &dyn PayloadFactor) -> bool;
+
+    /// The untracked factorization of `input`, one tensor per output.
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        input: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+
+    /// MatrixAlgebraKit's pullback from every output and the output
+    /// cotangents (`None` where absent). A refused cotangent
+    /// ([`Error::GaugeDependentCotangent`]) and every [`Caution`] go to
+    /// `log`, the running session's.
+    fn pullback(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        outputs: &[TensorRead<'_>],
+        cotangents: &[Option<&TensorRead<'_>>],
+        tol: FactorizationAdTol,
+        log: &LogHandle,
+    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+}
+
+/// A Host tensor on `space` holding a copy of `data`.
+pub(super) fn host<R, D: TensorScalar>(
+    runtime: &Runtime,
+    space: &BoundDynamicFusionMapSpace<R>,
+    data: &[D],
+) -> TensorMap<R, D> {
+    TensorMap {
+        runtime: runtime.clone(),
+        repr: owned_repr(TypedTensorBody::dense(space.clone(), data.to_vec())),
+    }
+}
+
+/// Each coupled sector of a dense payload on `space`, with its contiguous
+/// column-major region.
+pub(super) fn regions<R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+) -> Result<Arc<[symtn_core::CoupledSectorRegion]>, Error> {
+    super::super::numeric::sector_regions(space.space().structure(), space.space().nout())
+}
+
+/// A backend failure of the pullback op, carrying `error`'s text.
+pub(super) fn pullback_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
+    tenferro_tensor::Error::backend_failure(FACTOR_PULLBACK_FAMILY, error.to_string())
+}
+
+/// A backend failure of the forward op, carrying `error`'s text.
+pub(super) fn forward_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
+    tenferro_tensor::Error::backend_failure(FACTOR_FAMILY, error.to_string())
+}
+
+/// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
+/// (`src/common/safemethods.jl:20`).
+pub(super) fn inv_safe(x: f64, tol: f64) -> f64 {
+    if x.abs() < tol {
+        0.0
+    } else {
+        x.recip()
+    }
+}
+
+/// The relative change `ε/(x² + ε)` of a broadened factor above which a
+/// [`Caution`] is recorded: one part in a million.
+const MATERIAL_BROADENING: f64 = 1e-6;
+
+/// The inverse gap `1/gap` of a term of magnitude `term` under `tol`'s
+/// policy, and whether broadening changed it materially (see [`Caution`]).
+pub(super) fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
+    match tol.policy {
+        DegeneracyPolicy::Strict => (inv_safe(gap, tol.degeneracy_atol), false),
+        DegeneracyPolicy::Broadened { epsilon } => {
+            let square = gap * gap;
+            let material = gap.abs() >= tol.degeneracy_atol
+                && term > tol.gauge_atol
+                && epsilon / (square + epsilon) > MATERIAL_BROADENING;
+            (gap / (square + epsilon), material)
+        }
+    }
+}
+
+/// One coupled sector's findings of a pullback.
+pub(super) struct Finding {
+    /// The smallest gap of the sector's spectrum (infinite when it has
+    /// none).
+    pub(super) smallest_gap: f64,
+    /// The largest gauge-dependent cotangent component.
+    pub(super) gauge_residual: f64,
+    /// Whether broadening changed the factor of a present nondegenerate
+    /// term by more than [`MATERIAL_BROADENING`], relatively.
+    pub(super) broadened_materially: bool,
+}
+
+impl Finding {
+    pub(super) fn new() -> Self {
+        Self {
+            smallest_gap: f64::INFINITY,
+            gauge_residual: 0.0,
+            broadened_materially: false,
+        }
+    }
+
+    /// Applies `tol`'s policy to `sector`'s findings: `Strict` refuses a
+    /// gauge residual above `gauge_atol`, recording the typed error in
+    /// `log`; `Broadened` records a [`Caution`] for it or for a material
+    /// broadening.
+    pub(super) fn judge(
+        &self,
+        operation: &'static str,
+        sector: crate::sector::SectorId,
+        tol: FactorizationAdTol,
+        log: &LogHandle,
+    ) -> tenferro_tensor::Result<()> {
+        match tol.policy {
+            DegeneracyPolicy::Strict if self.gauge_residual > tol.gauge_atol => {
+                let error = Error::GaugeDependentCotangent {
+                    operation,
+                    sector,
+                    magnitude: self.gauge_residual,
+                };
+                let failure = pullback_failure(&error);
+                log.fail(error);
+                Err(failure)
+            }
+            DegeneracyPolicy::Broadened { epsilon }
+                if self.gauge_residual > tol.gauge_atol || self.broadened_materially =>
+            {
+                log.with(|log| {
+                    log.caution(Caution {
+                        operation,
+                        sector,
+                        smallest_gap: self.smallest_gap,
+                        epsilon,
+                        gauge_residual: self.gauge_residual,
+                    })
+                });
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A factorization of a payload, erased over the rule and payload dtype it
+/// was recorded with; one output per factor.
+#[derive(Clone, Debug)]
+pub(super) struct FactorOp {
+    map: Arc<dyn PayloadFactor>,
+    tol: FactorizationAdTol,
+}
+
+/// The pullback of a [`FactorOp`]: inputs every output, then the present
+/// output cotangents in output order.
+#[derive(Clone, Debug)]
+pub(super) struct FactorPullbackOp {
+    map: Arc<dyn PayloadFactor>,
+    tol: FactorizationAdTol,
+    present: Box<[bool]>,
+}
+
+fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
+    hasher.write_u64(tol.degeneracy_atol.to_bits());
+    hasher.write_u64(tol.gauge_atol.to_bits());
+    match tol.policy {
+        DegeneracyPolicy::Strict => hasher.write_u8(0),
+        DegeneracyPolicy::Broadened { epsilon } => {
+            hasher.write_u8(1);
+            hasher.write_u64(epsilon.to_bits());
+        }
+    }
+}
+
+impl ExtensionOp for FactorOp {
+    fn family_id(&self) -> &'static str {
+        FACTOR_FAMILY
+    }
+
+    fn payload_hash(&self, hasher: &mut dyn Hasher) {
+        self.map.key(hasher);
+        hash_tol(hasher, self.tol);
+    }
+
+    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
+    }
+
+    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
+        Arc::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn input_count(&self) -> usize {
+        1
+    }
+
+    fn output_count(&self) -> usize {
+        self.map.output_lens().len()
+    }
+
+    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
+        ExtensionEffectDeclaration::Declared(&[])
+    }
+
+    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
+        ExtensionAliasDeclaration::AllFresh
+    }
+
+    fn infer_output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+        let dtype = ctx.input_dtype(0)?;
+        Ok(self
+            .map
+            .output_lens()
+            .into_iter()
+            .map(|len| (dtype, vec![SymDim::from(len)]))
+            .collect())
+    }
+}
+
+impl SymtnOp for FactorPullbackOp {
+    const FAMILY: &'static str = FACTOR_PULLBACK_FAMILY;
+
+    fn arity(&self) -> usize {
+        self.present.len() + self.present.iter().filter(|&&present| present).count()
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.map.key(hasher);
+        hash_tol(hasher, self.tol);
+        for &present in self.present.iter() {
+            hasher.write_u8(u8::from(present));
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.map.same(&*other.map) && self.tol == other.tol && self.present == other.present
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        Ok((
+            ctx.input_dtype(0)?,
+            vec![SymDim::from(self.map.source_len())],
+        ))
+    }
+}
+
+extension_op!(FactorPullbackOp);
+
+/// The executor of [`FactorOp`]: the untracked factorization, which leases
+/// its context from the engine's store.
+pub(super) fn execute_factor(
+    op: &FactorOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    store: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(FACTOR_FAMILY, inputs)?;
+    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
+        op.map.execute(engine, input)
+    })
+}
+
+/// The executor of [`FactorPullbackOp`].
+pub(super) fn execute_factor_pullback(
+    op: &FactorPullbackOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    store: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    if inputs.len() != op.arity() {
+        return Err(tenferro_tensor::Error::invalid_argument(
+            FACTOR_PULLBACK_FAMILY,
+            "inputs",
+            "every output and one input per present cotangent",
+        ));
+    }
+    let (outputs, rest) = inputs.split_at(op.present.len());
+    let mut rest = rest.iter();
+    let cotangents: Vec<Option<&TensorRead<'_>>> = op
+        .present
+        .iter()
+        .map(|&present| if present { rest.next() } else { None })
+        .collect();
+    // A refusal or caution belongs to the session whose derivative call
+    // runs; outside one it would be lost, so the pullback does not run.
+    let log = active_log().ok_or_else(|| {
+        tenferro_tensor::Error::backend_failure(
+            FACTOR_PULLBACK_FAMILY,
+            "a factorization pullback runs only inside AdSession::grad, vjp or jvp".to_string(),
+        )
+    })?;
+    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
+        op.map.pullback(engine, outputs, &cotangents, op.tol, &log)
+    })
+}
+
+/// The rules of every tracked factorization: reverse mode through
+/// MatrixAlgebraKit's pullback as a direct VJP; forward mode is refused.
+#[derive(Debug)]
+pub(super) struct FactorRule;
+
+impl SemanticLinearizeRule for FactorRule {
+    fn family_id(&self) -> &'static str {
+        FACTOR_FAMILY
+    }
+
+    /// Forward mode through a factorization is not derived (MatrixAlgebraKit
+    /// `src/pushforwards/*` has no symtn counterpart yet).
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        _: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        let operation = request
+            .op()
+            .as_any()
+            .downcast_ref::<FactorOp>()
+            .map_or("a factorization in forward mode", |op| {
+                forward_mode_name(op.map.operation())
+            });
+        if let Some(log) = active_log() {
+            log.fail(unsupported(operation));
+        }
+        Err(SemanticAdError::Unsupported {
+            family_id: FACTOR_FAMILY,
+            role: SemanticAdRuleRole::Linearize,
+            message: "a factorization has no forward-mode rule".into(),
+        })
+    }
+}
+
+/// The name [`Error::UnsupportedAutodiff`] gives forward mode through
+/// `operation`.
+fn forward_mode_name(operation: &'static str) -> &'static str {
+    match operation {
+        "eigh_full" => "eigh_full in forward mode",
+        "svd_compact" => "svd_compact in forward mode",
+        "qr_compact" => "qr_compact in forward mode",
+        "lq_compact" => "lq_compact in forward mode",
+        _ => "a factorization in forward mode",
+    }
+}
+
+impl SemanticPrimalVjpRule for FactorRule {
+    fn family_id(&self) -> &'static str {
+        FACTOR_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::all_outputs()
+    }
+
+    fn primal_vjp(
+        &self,
+        request: SemanticPrimalVjpRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        let op = request
+            .op()
+            .as_any()
+            .downcast_ref::<FactorOp>()
+            .ok_or_else(|| SemanticAdError::Unsupported {
+                family_id: FACTOR_FAMILY,
+                role: SemanticAdRuleRole::LinearTranspose,
+                message: "symtn rule received another family's payload".into(),
+            })?;
+        let cotangents = request.cotangent_outputs();
+        if !request.active_inputs()[0]
+            || cotangents
+                .iter()
+                .all(|cotangent| matches!(cotangent, AdValue::Absent))
+        {
+            return Ok(Box::new([AdValue::Absent]));
+        }
+        let mut inputs = (0..cotangents.len())
+            .map(|index| request.primal_output_value(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        for cotangent in cotangents {
+            if let AdValue::Value(value) = cotangent {
+                inputs.push(*value);
+            }
+        }
+        let pullback = FactorPullbackOp {
+            map: Arc::clone(&op.map),
+            tol: op.tol,
+            present: cotangents
+                .iter()
+                .map(|cotangent| matches!(cotangent, AdValue::Value(_)))
+                .collect(),
+        };
+        Ok(Box::new([AdValue::Value(emit(
+            builder, pullback, &inputs,
+        )?)]))
+    }
+}

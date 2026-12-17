@@ -12,7 +12,7 @@ use super::*;
 /// The tolerances of every nondegenerate check: a degenerate pair would
 /// have a gap below `1e-10`; a gauge-invariant loss has a gauge part at
 /// rounding level.
-const STRICT: FactorizationAdTol = FactorizationAdTol {
+pub(super) const STRICT: FactorizationAdTol = FactorizationAdTol {
     degeneracy_atol: 1e-10,
     gauge_atol: 1e-8,
     policy: DegeneracyPolicy::Strict,
@@ -55,14 +55,17 @@ where
     }
 }
 
-fn roles<R, D, S: TensorStorage<D>>(a: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
+pub(super) fn roles<R, D, S: TensorStorage<D>>(a: &TensorMap<R, D, S>) -> (Vec<usize>, Vec<usize>) {
     let nout = a.codomain_rank();
     ((0..nout).collect(), (nout..a.rank()).collect())
 }
 
 /// `values(n)` written on the diagonal of each sector of a dense
 /// `bond <- bond` tensor, zero elsewhere.
-fn with_diagonal<R, D>(d: &TensorMap<R, D>, values: &dyn Fn(usize) -> Vec<f64>) -> TensorMap<R, D>
+pub(super) fn with_diagonal<R, D>(
+    d: &TensorMap<R, D>,
+    values: &dyn Fn(usize) -> Vec<f64>,
+) -> TensorMap<R, D>
 where
     R: TypedSectorAdmission,
     D: TensorScalar,
