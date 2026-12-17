@@ -56,9 +56,11 @@ impl<C: DenseBlockScalar> ContractRoute<C> {
         }
     }
 
-    /// The core writes a temporary that an output transform carrying alpha
-    /// adds into the destination: CopyC's stage sequence, whole or as a
-    /// device part with that output folded in.
+    /// Where alpha rides, for the Host, CUDA and mixed-residency executors
+    /// alike: on the output transform for CopyC, whole or as a device part
+    /// with that output folded in (TensorKit `copyC`: `mul!` into the
+    /// temporary, then `tensoradd!(C, Cnew, α, β)`); on the core GEMMs for
+    /// every other route, a DynamicTree with an output transform included.
     pub(crate) fn output_alpha(&self) -> bool {
         match self {
             Self::CopyC(_) => true,
@@ -125,7 +127,7 @@ pub(crate) struct PartOutput<C> {
     pub(crate) core: Arc<BlockStructure>,
     /// The destination's codomain rank.
     pub(crate) nout: usize,
-    /// Alpha rides the output transform (CopyC), else the core GEMMs.
+    /// The parent route's [`ContractRoute::output_alpha`].
     pub(crate) alpha: bool,
 }
 

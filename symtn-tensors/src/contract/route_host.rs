@@ -621,9 +621,8 @@ pub(super) struct RouteView<'r, C> {
     pub(super) output: Option<(&'r TreeTransformStructure<C>, &'r Arc<BlockStructure>)>,
     /// The destination's codomain rank, read only with `output`.
     output_nout: usize,
-    /// Alpha rides the output transform (CopyC: `mul!` into the temporary,
-    /// then `tensoradd!(C, Cnew, α, β)`), else the core GEMMs.
-    output_alpha: bool,
+    /// [`ContractRoute::output_alpha`], read by every executor.
+    pub(super) output_alpha: bool,
     /// A device part's own destination and core-plan structures, in place of
     /// the caller's destination structure: `(output destination, the
     /// structure the core plan is bound to)`. `None` for a whole route.
@@ -683,7 +682,6 @@ impl<'r, C: DenseBlockScalar> RouteView<'r, C> {
             plan,
             output,
             output_nout,
-            // CopyC (an output transform) carries alpha in its `tensoradd!`.
             output_alpha: route.output_alpha(),
             part_structures: None,
         };
@@ -761,8 +759,8 @@ impl<C> RouteView<'_, C> {
 /// `dst`, so a validation error leaves `dst` unchanged at every `B`.
 ///
 /// Beta rides the stage that writes `dst`: the core for Core and an identity
-/// output, else the output transform. Alpha rides the core GEMMs, except
-/// for CopyC, where it rides the output transform.
+/// output, else the output transform. Alpha rides as
+/// [`ContractRoute::output_alpha`] says.
 #[allow(clippy::too_many_arguments)]
 fn execute_route_view<S, G, D, C>(
     engine: &mut dyn Engine,

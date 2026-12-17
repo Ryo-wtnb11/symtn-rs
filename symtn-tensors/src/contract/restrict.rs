@@ -92,8 +92,9 @@ pub struct ContractStages<'a, C> {
     /// The core's left operand is the caller's rhs.
     swapped: bool,
     plan: &'a Arc<FusionBlockContractPlan<C>>,
-    /// The output transform, whether alpha rides it (CopyC), and the
-    /// destination's codomain rank.
+    /// The output transform, whether alpha rides it
+    /// ([`ContractRoute::output_alpha`]), and the destination's codomain
+    /// rank.
     output: Option<(&'a TreeTransformStructure<C>, bool, usize)>,
 }
 
@@ -179,7 +180,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
                 rhs: borrowed(rhs)?,
                 swapped: copy.swapped,
                 plan: &copy.core,
-                output: Some((&copy.transform, true, copy.nout)),
+                output: Some((&copy.transform, self.route.output_alpha(), copy.nout)),
             },
             ContractRoute::DynamicTree(artifact) => {
                 let [lhs_scales, rhs_scales] = artifact.stage_scales();
@@ -227,8 +228,13 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
                     )?,
                     swapped: artifact.core_order(false, true).0,
                     plan: &artifact.block_plan,
-                    output: core_dst
-                        .map(|entry| (&entry.output_transform_structure, false, entry.output_nout)),
+                    output: core_dst.map(|entry| {
+                        (
+                            &entry.output_transform_structure,
+                            self.route.output_alpha(),
+                            entry.output_nout,
+                        )
+                    }),
                 }
             }
             ContractRoute::Part(_) => return Err(PART_IS_PLANNED_WHOLE),
@@ -246,7 +252,7 @@ impl<C: DenseBlockScalar> ContractStages<'_, C> {
     }
 
     /// The output transform, the core destination's layout it reads, and
-    /// whether alpha rides it (CopyC) rather than the core GEMMs.
+    /// whether alpha rides it ([`ContractRoute::output_alpha`]).
     #[doc(hidden)]
     pub fn output(&self) -> Option<(&TreeTransformStructure<C>, Layout<'_>, bool)> {
         self.output
