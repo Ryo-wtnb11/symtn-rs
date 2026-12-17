@@ -154,7 +154,9 @@ where
 /// a canonical structure lists each coupled sector as one contiguous run of
 /// blocks, so this asks once per coupled sector with no allocation and no
 /// hashing.
-fn run_cached_dim<R>(provider: &R) -> impl FnMut(SectorId) -> Result<f64, FacadeError<R>> + '_
+pub(super) fn run_cached_dim<R>(
+    provider: &R,
+) -> impl FnMut(SectorId) -> Result<f64, FacadeError<R>> + '_
 where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
@@ -261,18 +263,19 @@ where
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         p: f64,
-    ) -> Result<f64, FacadeError<R>> {
+    ) -> Result<S::Norm, FacadeError<R>> {
         let engines = &mut cx.engines();
         self.norm_impl(engines, p)
     }
 
-    fn norm_impl(&self, engines: &mut Engines<'_>, p: f64) -> Result<f64, FacadeError<R>> {
+    fn norm_impl(&self, engines: &mut Engines<'_>, p: f64) -> Result<S::Norm, FacadeError<R>> {
         // Checked before any dispatch so an invalid `p` is rejected the same
         // way on every representation and storage.
         validate_norm_p(p)?;
         if let Some(spectrum) = S::as_host(EXEC, self).and_then(TensorMap::spectrum) {
             admit_host_engine(engines)?;
-            return compact_norm(spectrum, self.logical_space().provider(), p);
+            let norm = compact_norm(spectrum, self.logical_space().provider(), p)?;
+            return Ok(S::host_norm(EXEC, norm)?);
         }
         // Every entrywise norm is adjoint invariant: reduce the parent's
         // payload without materializing the logical adjoint.
@@ -322,12 +325,15 @@ where
     /// plus one table upload on the engine's first call with a block
     /// structure. A lazy adjoint CUDA operand returns
     /// [`Error::UnsupportedOnDevice`].
+    ///
+    /// On tracked storage (feature `autodiff`) the product is recorded and
+    /// returned as an `AdScalar`; there `norm` has no derivative rule yet.
     #[doc(alias = "dot")]
     pub fn inner(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
         other: &TensorMap<R, D, S>,
-    ) -> Result<D, FacadeError<R>> {
+    ) -> Result<S::Inner, FacadeError<R>> {
         let engines = &mut cx.engines();
         self.inner_impl(engines, other)
     }
@@ -336,14 +342,14 @@ where
         &self,
         engines: &mut Engines<'_>,
         other: &TensorMap<R, D, S>,
-    ) -> Result<D, FacadeError<R>> {
+    ) -> Result<S::Inner, FacadeError<R>> {
         super::linear_ops::require_same_runtime_and_space(self, other)?;
         if let (Some(lhs), Some(rhs)) = (S::as_host(EXEC, self), S::as_host(EXEC, other)) {
             if lhs.spectrum().is_some() || rhs.spectrum().is_some() {
                 admit_host_engine(engines)?;
             }
             if let Some(value) = lhs.compact_inner_arms(rhs)? {
-                return Ok(value);
+                return Ok(S::host_inner(EXEC, value)?);
             }
         }
         S::dense_inner(engines, EXEC, self, other)
@@ -432,13 +438,28 @@ where
     R: TypedSectorAdmission,
     R::Mode: TypedSpaceModeDispatch<R>,
 {
+    /// What [`TensorMap::norm`] returns: `f64`, or a recorded scalar on
+    /// tracked storage.
+    type Norm;
+    /// What [`TensorMap::inner`] returns: `D`, or a recorded scalar on
+    /// tracked storage.
+    type Inner;
+
+    /// A compact arm's norm as [`Self::Norm`]. Reached only after `as_host`
+    /// returned `Some`, so a storage without Host tensors never builds one.
+    fn host_norm(_: ExecToken, value: f64) -> Result<Self::Norm, Error>;
+
+    /// A compact arm's inner product as [`Self::Inner`], as
+    /// [`Self::host_norm`].
+    fn host_inner(_: ExecToken, value: D) -> Result<Self::Inner, Error>;
+
     /// `norm(t, p)` of an owned dense tensor, `p` already validated.
     fn dense_norm(
         engines: &mut Engines<'_>,
         _: ExecToken,
         t: &TensorMap<R, D, Self>,
         p: f64,
-    ) -> Result<f64, FacadeError<R>>;
+    ) -> Result<Self::Norm, FacadeError<R>>;
 
     /// `inner(x, y)` of two dense operands, owned or lazy adjoint, on one
     /// runtime and one space.
@@ -447,7 +468,7 @@ where
         _: ExecToken,
         x: &TensorMap<R, D, Self>,
         y: &TensorMap<R, D, Self>,
-    ) -> Result<D, FacadeError<R>>;
+    ) -> Result<Self::Inner, FacadeError<R>>;
 }
 
 impl<R, D> ReduceExec<R, D> for Vec<D>
@@ -456,6 +477,17 @@ where
     R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
+    type Norm = f64;
+    type Inner = D;
+
+    fn host_norm(_: ExecToken, value: f64) -> Result<f64, Error> {
+        Ok(value)
+    }
+
+    fn host_inner(_: ExecToken, value: D) -> Result<D, Error> {
+        Ok(value)
+    }
+
     fn dense_norm(
         engines: &mut Engines<'_>,
         _: ExecToken,
@@ -586,25 +618,41 @@ where
             .owned_body()
             .expect("owned inner input")
             .materialized_dense_data();
-        let (lhs, rhs): (&[D], &[D]) = (&lhs, &rhs);
-        let structure = x.logical_space().space().structure();
-        let nout = x.logical_space().space().nout();
-        let value = vector_region(crate::typed::host_engine(engines), lhs.len(), |exec| {
-            dense_weighted_inner(
-                unique,
-                structure,
-                nout,
-                lhs,
-                rhs,
-                run_cached_dim(provider),
-                exec,
-            )
-        })
-        .map_err(Error::from)??;
-        // `D::from_complex64` is `.re` for the real scalar and the identity for
-        // the complex one, so one static conversion covers both scalar types.
-        Ok(D::from_complex64(value))
+        host_weighted_inner(
+            crate::typed::host_engine(engines),
+            unique,
+            x.logical_space().space().structure(),
+            x.logical_space().space().nout(),
+            &lhs,
+            &rhs,
+            run_cached_dim(provider),
+        )
     }
+}
+
+/// The owned dense Host kernel of `inner`, shared by [`ReduceExec::dense_inner`]
+/// and the tracked `inner` executor: [`dense_weighted_inner`] on the engine's
+/// team when the payload pays for it, narrowed to `D` once.
+pub(super) fn host_weighted_inner<D, E>(
+    engine: &mut dyn Engine,
+    unique: bool,
+    structure: &BlockStructure,
+    nout: usize,
+    lhs: &[D],
+    rhs: &[D],
+    weight_of: impl FnMut(SectorId) -> Result<f64, E>,
+) -> Result<D, E>
+where
+    D: TensorScalar,
+    E: From<Error>,
+{
+    let value = vector_region(engine, lhs.len(), |exec| {
+        dense_weighted_inner(unique, structure, nout, lhs, rhs, weight_of, exec)
+    })
+    .map_err(Error::from)??;
+    // `D::from_complex64` is `.re` for the real scalar and the identity for
+    // the complex one, so one static conversion covers both scalar types.
+    Ok(D::from_complex64(value))
 }
 
 impl<R, D> TensorMap<R, D>

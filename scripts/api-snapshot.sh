@@ -46,7 +46,7 @@ COMBOS=(
     "symtn-matrixalgebra default -"
     "symtn-matrixalgebra all cgc-gen"
     "symtn default -"
-    "symtn all cuda,cgc-gen,krylov"
+    "symtn all cuda,cgc-gen,krylov,autodiff"
     "symtn-network default -"
     "symtn-network all cuda,cgc-gen,omeco"
 )

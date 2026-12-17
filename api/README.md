@@ -26,7 +26,7 @@ this table together.
 | `symtn-operations+all.txt` | `symtn-operations` | default + `cuda,testing` |
 | `symtn-tensors+all.txt` | `symtn-tensors` | default + `cuda,cgc-gen,testing` |
 | `symtn-matrixalgebra+all.txt` | `symtn-matrixalgebra` | default + `cgc-gen` |
-| `symtn+all.txt` | `symtn` | default + `cuda,cgc-gen,krylov` |
+| `symtn+all.txt` | `symtn` | default + `cuda,cgc-gen,krylov,autodiff` |
 | `symtn-network+all.txt` | `symtn-network` | default + `cuda,cgc-gen,omeco` |
 
 The `+all` file of a crate enables every additive feature that widens its

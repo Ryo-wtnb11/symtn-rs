@@ -34,6 +34,10 @@ enum Slots<'a> {
         cuda: &'a mut [symtn_dense::CudaEngine],
         ordinals: &'a [usize],
     },
+    /// An [`super::AdSession`]'s engine: Host payloads run on it, and a
+    /// tracked operation records on it.
+    #[cfg(feature = "autodiff")]
+    Ad(&'a mut dyn tenferro_runtime::ExecutionEngine),
 }
 
 impl<'a> Engines<'a> {
@@ -59,6 +63,23 @@ impl<'a> Engines<'a> {
         }
     }
 
+    #[cfg(feature = "autodiff")]
+    pub(crate) fn ad(engine: &'a mut dyn tenferro_runtime::ExecutionEngine) -> Self {
+        Self {
+            slots: Slots::Ad(engine),
+        }
+    }
+
+    /// The engine a tracked operation records on: `None` outside an
+    /// [`super::AdSession`].
+    #[cfg(feature = "autodiff")]
+    pub(crate) fn ad_engine(&mut self) -> Option<&mut dyn tenferro_runtime::ExecutionEngine> {
+        match &mut self.slots {
+            Slots::Ad(engine) => Some(&mut **engine),
+            _ => None,
+        }
+    }
+
     /// The slot that runs Host payloads. Callers reach it only through
     /// `Sealed::resolve`.
     pub(crate) fn host(&mut self) -> &mut dyn Engine {
@@ -66,6 +87,8 @@ impl<'a> Engines<'a> {
             Slots::Single(engine) => &mut **engine,
             #[cfg(feature = "cuda")]
             Slots::Hetero { cpu, .. } => &mut **cpu,
+            #[cfg(feature = "autodiff")]
+            Slots::Ad(engine) => &mut **engine,
         }
     }
 
@@ -82,6 +105,8 @@ impl<'a> Engines<'a> {
     pub(crate) fn cuda(&mut self, ordinal: Option<usize>) -> &mut dyn Engine {
         match &mut self.slots {
             Slots::Single(engine) => &mut **engine,
+            #[cfg(feature = "autodiff")]
+            Slots::Ad(engine) => &mut **engine,
             Slots::Hetero {
                 cpu,
                 cuda,
@@ -104,6 +129,8 @@ impl Engines<'_> {
     ) -> super::hetero::StageEngines<'_, symtn_core::Device, symtn_dense::CudaEngine> {
         match &mut self.slots {
             Slots::Single(engine) => super::hetero::StageEngines::Shared(&mut **engine),
+            #[cfg(feature = "autodiff")]
+            Slots::Ad(engine) => super::hetero::StageEngines::Shared(&mut **engine),
             Slots::Hetero {
                 cpu,
                 cuda,
@@ -145,6 +172,8 @@ impl ExecContext for Engines<'_> {
                 cuda,
                 ordinals,
             },
+            #[cfg(feature = "autodiff")]
+            Slots::Ad(engine) => Slots::Ad(&mut **engine),
         };
         Engines { slots }
     }
