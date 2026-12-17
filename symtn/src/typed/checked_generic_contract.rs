@@ -786,6 +786,60 @@ where
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         contract_owned_multiplicity_free(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
     }
+
+    #[cfg(feature = "autodiff")]
+    fn contracted_space(
+        engines: &mut Engines<'_>,
+        lhs: &BoundDynamicFusionMapSpace<R>,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        contracted_space_multiplicity_free::<R, Self>(engines, lhs, rhs, spec)
+    }
+}
+
+/// The multiplicity-free [`TypedTensorContractDispatch::contracted_space`]:
+/// [`contract_owned_multiplicity_free`]'s staging, planning and commit,
+/// without its replay.
+#[cfg(feature = "autodiff")]
+#[allow(private_bounds)]
+fn contracted_space_multiplicity_free<R, D>(
+    engines: &mut Engines<'_>,
+    lhs: &BoundDynamicFusionMapSpace<R>,
+    rhs: &BoundDynamicFusionMapSpace<R>,
+    spec: Option<&ContractSpec<'_>>,
+) -> Result<BoundDynamicFusionMapSpace<R>, Error>
+where
+    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R::Scalar: CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+    D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
+{
+    let output_axes = spec.map(ContractSpec::output_axes);
+    let request = crate::typed::contract_or_compose_request(spec, &output_axes);
+    let mut staged = symtn_tensors::StagedContract::multiplicity_free(
+        (
+            symtn_tensors::FusionSource::Direct(lhs),
+            lhs.space().required_len(),
+        ),
+        (
+            symtn_tensors::FusionSource::Direct(rhs),
+            rhs.space().required_len(),
+        ),
+        request,
+    )?;
+    let core = staged.try_core()?;
+    crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+        let resolution = match core {
+            symtn_tensors::CoreRoute::Hit(core) => core,
+            symtn_tensors::CoreRoute::Miss(miss) => D::lane(lease.context())?
+                .plan_staged_contract_beyond_core::<R>(
+                    crate::typed::host_engine(engines),
+                    &mut staged,
+                    miss,
+                )?,
+        };
+        Ok(staged.commit(&resolution)?)
+    })
 }
 
 /// Writes TensorKit's `one!` into every coupled-sector block: `δ_ij` with

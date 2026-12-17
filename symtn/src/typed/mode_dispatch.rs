@@ -764,7 +764,9 @@ where
         + CheckedFusionAlgebra
         + SectorCodec,
     <R as MultiplicityFreeFusionSymbols>::Scalar:
-        CategoricalScalar + symtn_tensors::DenseRecouplingScalar,
+        CategoricalScalar + symtn_tensors::DenseRecouplingScalar + TwistCoefficient<D>,
+    MultiplicityFreeAdmissionMode: symtn_tensors::RigidCoefficientAlgebra<R>
+        + symtn_tensors::CoefficientAlgebra<R, Error = symtn_tensors::OperationError>,
     D: TensorScalar + MultiplicityFreeContractExecution<R> + MultiplicityFreeTransformExecution<R>,
 {
     fn contract<S: ContractExec<R, D>>(
@@ -799,6 +801,17 @@ where
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error> {
         D::compose(engines, lhs, rhs)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn contracted_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        lhs: &BoundDynamicFusionMapSpace<R>,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        D::contracted_space(engines, lhs, rhs, spec)
     }
 }
 
@@ -878,6 +891,36 @@ where
         rhs: &TensorMap<R, D, S>,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError> {
         checked_generic_contract_owned(engines, lhs, rhs, symtn_tensors::ContractRequest::Compose)
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn contracted_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        lhs: &BoundDynamicFusionMapSpace<R>,
+        rhs: &BoundDynamicFusionMapSpace<R>,
+        spec: Option<&ContractSpec<'_>>,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        let output_axes = spec.map(ContractSpec::output_axes);
+        let request = crate::typed::contract_or_compose_request(spec, &output_axes);
+        let mut staged = symtn_tensors::StagedContract::checked_generic(
+            (
+                symtn_tensors::FusionSource::Direct(lhs),
+                lhs.space().required_len(),
+            ),
+            (
+                symtn_tensors::FusionSource::Direct(rhs),
+                rhs.space().required_len(),
+            ),
+            request,
+        )?;
+        let resolution = match staged.try_core()? {
+            symtn_tensors::CoreRoute::Hit(core) => core,
+            symtn_tensors::CoreRoute::Miss(miss) => {
+                staged.plan_beyond_core(crate::typed::host_engine(engines), miss)?
+            }
+        };
+        Ok(staged.commit(&resolution)?)
     }
 }
 

@@ -203,13 +203,19 @@ impl ExecContext for AdSession<'_> {
 /// through the inverse transform, TensorKit's rule, which is their adjoint
 /// for the unitary categories symtn admits; [`TensorMap::twist`] and
 /// [`TensorMap::flip`] pull back through their inverse, the conjugate
-/// factors. Every other
+/// factors. [`TensorMap::contract`] and [`TensorMap::compose`] run the
+/// untracked contraction and pull back through TensorKit's rule: the output
+/// cotangent contracted against the twisted adjoint of the other operand
+/// (`compose`: `Δ·B†` and `A†·Δ`). Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
-/// [`TensorMap::norm`] with `p != 2`, and [`TensorMap::axpby_into`] and the
-/// transforms into a destination ([`TensorMap::permute_into`] and its
-/// twins), whose in-place destination contract an immutable eager value
-/// cannot keep (it would silently allocate a new value instead). The other
+/// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
+/// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
+/// destination ([`TensorMap::permute_into`] and its twins) and
+/// [`TensorMap::contract_into`], whose in-place destination contract an
+/// immutable eager value cannot keep (it would silently allocate a new
+/// value instead). A gradient through `contract` or `compose` is first
+/// order only: differentiating a pullback again is refused. The other
 /// families do not exist for it.
 #[derive(Debug)]
 pub struct Tracked {
@@ -2136,6 +2142,17 @@ extension_module!(
     execute_scalar
 );
 
+mod contract;
+use contract::{execute_contract, ContractOp, ContractRule, CONTRACT_FAMILY};
+
+extension_module!(
+    contract_module,
+    ContractRuntime,
+    ContractOp,
+    CONTRACT_FAMILY,
+    execute_contract
+);
+
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     let mut rules = SemanticExtensionRuleSet::new();
@@ -2151,6 +2168,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         InnerRule,
         ScaleByRule,
         NormRule,
+        ContractRule,
         LinearRule::<AdjointOp>::default(),
         LinearRule::<TrOp>::default(),
         LinearRule::<TraceIdentityOp>::default(),
@@ -2174,6 +2192,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         scalar_module::extension_module::<CpuEngine>(id.clone()),
         transform_module::extension_module::<CpuEngine>(id.clone()),
         scale_blocks_module::extension_module::<CpuEngine>(id.clone()),
+        contract_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager
