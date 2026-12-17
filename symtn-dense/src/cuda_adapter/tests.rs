@@ -617,11 +617,11 @@ fn admission_launches_do_not_grow() {
             .collect();
         let src = CudaDenseStorage::upload::<f64>(&ctx, &data).unwrap();
         let regions: Vec<_> = (0..count).map(|region| (region * n * n, n)).collect();
-        let before = ctx.runtime.stats().retirement;
+        let before = ctx.runtime.stats().unwrap().retirement;
         let decisions =
             cuda_hermitian_regions::<f64>(&mut ctx, &src, &regions, default_tolerance::<f64>())
                 .unwrap();
-        let after = ctx.runtime.stats().retirement;
+        let after = ctx.runtime.stats().unwrap().retirement;
         assert_eq!(decisions, vec![true; count]);
         deltas.push((
             after.launches - before.launches,
@@ -645,7 +645,7 @@ fn block_dot_launches_do_not_grow() {
         let data = vec![1.0_f64; count * len];
         let src = CudaDenseStorage::upload::<f64>(&ctx, &data).unwrap();
         let blocks: Vec<_> = (0..count).map(|b| (b * len, 0, b * len, len)).collect();
-        let before = ctx.runtime.stats().retirement;
+        let before = ctx.runtime.stats().unwrap().retirement;
         let dots = cuda_block_dots::<f64>(
             &mut ctx,
             &mut CudaBlockDotTables::default(),
@@ -654,7 +654,7 @@ fn block_dot_launches_do_not_grow() {
             &blocks,
         )
         .unwrap();
-        let after = ctx.runtime.stats().retirement;
+        let after = ctx.runtime.stats().unwrap().retirement;
         assert_eq!(dots, vec![Complex64::new(len as f64, 0.0); count]);
         deltas.push((
             after.launches - before.launches,

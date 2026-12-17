@@ -72,7 +72,13 @@ pub fn cuda_download_spectra<D: CudaScalar>(
         _ => {
             let gathered = ctx
                 .backend
-                .concatenate(&parts, 0)
+                .concatenate_read(
+                    &parts
+                        .iter()
+                        .map(|&part| TensorRead::from_tensor(part))
+                        .collect::<Vec<_>>(),
+                    0,
+                )
                 .map_err(|err| cuda_error(OP, err))?;
             download_values::<D::Real>(ctx, &gathered)?
         }
@@ -127,7 +133,7 @@ pub fn cuda_copy_spectrum_into<D: CudaScalar>(
     let src = if D::IS_COMPLEX {
         let cast = ctx
             .backend
-            .cast(&spectrum.tensor, D::dtype())
+            .cast_read(TensorRead::from_tensor(&spectrum.tensor), D::dtype())
             .map_err(|err| cuda_error(OP, err))?;
         CudaDenseStorage::from_tensor::<D>(OP, cast, ctx)?
     } else {
@@ -361,7 +367,13 @@ pub fn cuda_download_batched_spectra<D: CudaScalar>(
         _ => {
             let gathered = ctx
                 .backend
-                .concatenate(&parts, 0)
+                .concatenate_read(
+                    &parts
+                        .iter()
+                        .map(|&part| TensorRead::from_tensor(part))
+                        .collect::<Vec<_>>(),
+                    0,
+                )
                 .map_err(|err| cuda_error(OP, err))?;
             download_values::<D::Real>(ctx, &gathered)?
         }
@@ -469,7 +481,11 @@ pub fn cuda_gather_columns_batched_into<D: CudaScalar>(
     record(|stats| stats.copy_calls += 1);
     let gathered = ctx
         .backend
-        .gather(&src.tensor, &indices, &config)
+        .gather_read(
+            TensorRead::from_tensor(&src.tensor),
+            TensorRead::from_tensor(&indices),
+            &config,
+        )
         .map_err(|err| cuda_error(OP, err))?;
     // `[n, kept * members]`, member-major: the compact `[n, kept, members]`.
     let gathered = CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)?;

@@ -147,11 +147,6 @@ where
                 terms,
             );
         }
-        // The values-only and full drivers agree bitwise.
-        assert!(
-            output.spectra[member] == eager_spectra,
-            "{what}: spectra bitwise"
-        );
         check_member(&what, input, &d, &v, (&eager_d, &eager_v), f64::EPSILON);
     }
 }

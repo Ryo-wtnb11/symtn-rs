@@ -736,7 +736,11 @@ pub fn cuda_gather_members<D: CudaScalar>(
     record(|stats| stats.copy_calls += 1);
     let gathered = ctx
         .backend
-        .gather(&src.tensor, &indices, &config)
+        .gather_read(
+            TensorRead::from_tensor(&src.tensor),
+            TensorRead::from_tensor(&indices),
+            &config,
+        )
         .map_err(|err| cuda_error(OP, err))?;
     CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }
@@ -801,7 +805,11 @@ pub fn cuda_gather_member_elements<D: CudaScalar>(
     };
     let gathered = ctx
         .backend
-        .gather(&src.tensor, &indices, &config)
+        .gather_read(
+            TensorRead::from_tensor(&src.tensor),
+            TensorRead::from_tensor(&indices),
+            &config,
+        )
         .map_err(|err| cuda_error(OP, err))?;
     CudaDenseStorage::from_tensor::<D>(OP, gathered, ctx)
 }

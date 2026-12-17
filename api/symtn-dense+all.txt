@@ -702,7 +702,7 @@ impl core::default::Default for symtn_dense::CudaBlockDotTables
 pub fn symtn_dense::CudaBlockDotTables::default() -> symtn_dense::CudaBlockDotTables
 pub struct symtn_dense::CudaDenseContext<'e>
 impl<'e> symtn_dense::CudaDenseContext<'e>
-pub fn symtn_dense::CudaDenseContext<'e>::available_bytes(&self) -> usize
+pub fn symtn_dense::CudaDenseContext<'e>::available_bytes(&self) -> core::result::Result<usize, symtn_dense::DenseError>
 pub fn symtn_dense::CudaDenseContext<'e>::device(&self) -> usize
 pub fn symtn_dense::CudaDenseContext<'e>::engine_mut(&mut self) -> &mut dyn tenferro_tensor::backend::Engine
 pub fn symtn_dense::CudaDenseContext<'e>::ensure_owns(&self, &'static str, &[&symtn_dense::CudaDenseStorage]) -> core::result::Result<(), symtn_dense::DenseError>

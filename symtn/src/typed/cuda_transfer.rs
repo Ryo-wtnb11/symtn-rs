@@ -229,7 +229,7 @@ pub(super) fn admit_device_bytes<D>(
         return Ok(());
     }
     let needed = elements.saturating_mul(std::mem::size_of::<D>());
-    let available = lease.available_bytes();
+    let available = lease.available_bytes().map_err(dense_err)?;
     if needed > available {
         return Err(Error::DeviceMemory {
             device: symtn_core::Device::Cuda(lease.device()),
