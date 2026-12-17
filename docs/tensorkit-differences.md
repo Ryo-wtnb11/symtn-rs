@@ -30,8 +30,8 @@ this page records intentional differences.
   eager methods remain primary.
 - **Destination grammar.** `_into` methods take one `Dest` value
   (`overwrite`, `accumulate`, `scaled(out, α, β)`), tenferro's call grammar,
-  in place of TensorKit's trailing `(tdst, …, α, β)`; `scale!` is
-  `scale_in_place`.
+  in place of TensorKit's trailing `(tdst, …, α, β)`; `scale!` and
+  `normalize!` are `scale_in_place` and `normalize_in_place`.
 - **Nested products.** Provider order and association remain in the Rust type
   and nested `ProductSector` label. TensorKit flattens product association.
 - **Narrow index macro.** `contract!` wraps `Network::contract`; traces,
@@ -46,6 +46,8 @@ this page records intentional differences.
 - **Checked failures.** Fallible methods return `Result`. `qr_compact`,
   `svd_compact` and `eigh_full` reject nonfinite inputs with an `InvalidArgument`
   operation error before factorization on supported storage.
+  `normalize` of a zero-norm tensor is `InvalidArgument`; TensorKit scales by
+  `inv(0)` and returns NaN entries.
 - **Distinct `flip` legs.** Repeated legs are `InvalidArgument` before provider
   queries. `twist` applies one factor per occurrence.
 - **Compiled traces are cached.** A fusion-aware trace over canonical

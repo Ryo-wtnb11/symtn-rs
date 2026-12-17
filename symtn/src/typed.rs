@@ -145,7 +145,8 @@
 //!   `TwistExec`, `FactorExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
-//!   the shared body calls.
+//!   the shared body calls. `ScaleByInverse` is implemented by the type a
+//!   storage's `norm` returns, which scales its tensor for `normalize`.
 //!
 //! Each kernel and each `Typed*Dispatch` method takes an `ExecToken`
 //! (`storage.rs`), a value only this crate can construct, so a caller outside
@@ -486,13 +487,13 @@ mod autodiff;
 mod linear_ops;
 /// Tracked tensors and their automatic differentiation (feature `autodiff`).
 #[cfg(feature = "autodiff")]
-pub use autodiff::{AdRuntime, AdScalar, AdSession, Tracked};
+pub use autodiff::{AdOperand, AdRuntime, AdScalar, AdSession, Tracked};
 mod network_seam;
 #[cfg(test)]
 use network_seam::NetworkDegeneracyRestriction;
 mod reduction_ops;
 #[doc(hidden)]
-pub use reduction_ops::{ReduceExec, ScalarExec};
+pub use reduction_ops::{ReduceExec, ScalarExec, ScaleByInverse};
 mod restrict;
 mod storage;
 pub(crate) use storage::sealed::{ExecToken, EXEC};

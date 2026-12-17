@@ -366,6 +366,129 @@ where
     }
 }
 
+impl<R, D, S> TensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
+    D: TensorScalar,
+    S: ReduceExec<R, D> + ElementwiseExec<R, D>,
+    S::Norm: ScaleByInverse<R, D, S>,
+{
+    /// TensorKit `normalize(t, p)`: `self` scaled by `1 / norm(self, p)`,
+    /// composed from [`Self::norm`] and [`Self::scale`], so it has their
+    /// storages, representations, costs and `p` domain. The result has unit
+    /// `p`-norm up to rounding.
+    ///
+    /// On tracked storage (feature `autodiff`) it is the tracked `scale` by
+    /// the reciprocal of the tracked norm, so it differentiates through the
+    /// norm (`p = 2` only, as [`Self::norm`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Self::norm`]'s errors, and [`Error::InvalidArgument`] when the norm
+    /// is zero. TensorKit scales by `inv(0) = Inf` there and returns NaN
+    /// entries; symtn refuses instead, as [`Self::inv`] refuses a zero
+    /// divisor. A NaN or infinite norm is not refused: its reciprocal scales
+    /// as in TensorKit.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::typed::{Error, GradedSpace, Runtime, TensorMap};
+    ///
+    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let runtime = Runtime::new();
+    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 2)])?;
+    /// let id: TensorMap<_, f64> = TensorMap::isomorphism(engine, &runtime, [&v], [&v])?;
+    /// let unit = id.normalize(engine, 2.0)?;
+    /// assert!((unit.norm(engine, 2.0)? - 1.0).abs() < 1e-12);
+    /// let zero = id.scale(engine, 0.0)?;
+    /// assert!(matches!(zero.normalize(engine, 2.0), Err(Error::InvalidArgument(_))));
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn normalize(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        p: f64,
+    ) -> Result<Self, FacadeError<R>> {
+        let engines = &mut cx.engines();
+        let norm = self.norm_impl(engines, p)?;
+        norm.scale_by_inverse(engines, EXEC, self)
+    }
+}
+
+impl<R, D> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R> + TypedAdjointSpace<R>,
+    D: TensorScalar,
+{
+    /// TensorKit `normalize!(t, p)`: [`Self::normalize`] in place, through
+    /// [`Self::scale_in_place`], so nothing is allocated.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::normalize`], checked before the receiver is written, then
+    /// [`Self::scale_in_place`]'s [`Error::DestinationShared`]; an error
+    /// leaves the receiver unchanged.
+    pub fn normalize_in_place(
+        &mut self,
+        cx: &mut (impl ExecContext + ?Sized),
+        p: f64,
+    ) -> Result<(), FacadeError<R>> {
+        let engines = &mut cx.engines();
+        let factor = inverse_norm(self.norm_impl(engines, p)?)?;
+        self.scale_in_place(engines, D::from_real(factor))
+    }
+}
+
+/// `1 / norm`, refused for a zero norm (see [`TensorMap::normalize`]).
+pub(super) fn inverse_norm(norm: f64) -> Result<f64, Error> {
+    if norm == 0.0 {
+        return Err(Error::InvalidArgument(
+            "normalize of a tensor whose norm is zero".into(),
+        ));
+    }
+    Ok(norm.recip())
+}
+
+/// What [`TensorMap::norm`] returns on a storage, as the factor
+/// [`TensorMap::normalize`] divides by: an `f64` scales through
+/// [`TensorMap::scale`], a tracked scalar through the tracked scale by a
+/// scalar.
+#[doc(hidden)]
+pub trait ScaleByInverse<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    /// `t / self`.
+    fn scale_by_inverse(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, S>,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
+}
+
+impl<R, D, S> ScaleByInverse<R, D, S> for f64
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedAdjointSpace<R>,
+    D: TensorScalar,
+    S: ElementwiseExec<R, D>,
+{
+    fn scale_by_inverse(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, S>,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
+        let factor = inverse_norm(self)?;
+        t.scale(engines, D::from_real(factor))
+    }
+}
+
 /// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload: on the
 /// calling thread for a serial `exec` ([`coupled_region_weighted_sum`]),
 /// split across it otherwise.

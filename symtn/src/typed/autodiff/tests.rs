@@ -1,4 +1,4 @@
-//! Tracked `scale` and `inner` against independent oracles: central finite
+//! Tracked operations against independent oracles: central finite
 //! differences of untracked evaluations, read through TensorKit's
 //! dimension-weighted inner product written out here from the blocks and
 //! hand-coded quantum dimensions (U(1): 1; SU(2): 2j + 1; Fibonacci: 1 and
@@ -355,8 +355,10 @@ where
     }
 
     /// The VJP and JVP of a tensor-valued tracked op against central
-    /// differences of its untracked twin `reference`: `Re inner(vjp, δ) = d Re
-    /// inner(c, f(x))` with `c` on the output space, and `jvp(δ) = df(x)`.
+    /// differences of its untracked twin `reference`, extrapolated from
+    /// steps `h` and `h/2` so a nonlinear op is checked too: `Re inner(vjp,
+    /// δ) = d Re inner(c, f(x))` with `c` on the output space, and `jvp(δ) =
+    /// df(x)`.
     fn check_map(
         &self,
         engine: &mut CpuEngine,
@@ -384,23 +386,29 @@ where
         let terms = self.x.dense_data().unwrap().len();
         for (&phase, jvp) in self.phases.iter().zip(&jvps) {
             let loss = |engine: &mut CpuEngine, x: &TensorMap<R, D>| {
-                tk_inner(cotangent, &reference(engine, x), &self.dim).re
+                tk_inner(cotangent, &reference(engine, x), &self.dim)
             };
-            let expected = self.central(engine, phase, loss);
+            let expected = self.central_extrapolated(engine, phase, &loss).re;
             let tangent = self.delta.scale(engine, phase).unwrap();
             let got = tk_inner(&vjp, &tangent, &self.dim).re;
-            assert_close_scaled("vjp", got, expected, terms, 1.0 / STEP);
+            assert_close_scaled("vjp", got, expected, terms, 2.0 / STEP);
 
-            let plus = self.moved(engine, STEP, phase);
-            let plus = reference(engine, &plus);
-            let minus = self.moved(engine, -STEP, phase);
-            let minus = reference(engine, &minus);
-            let difference = plus
+            let at = |engine: &mut CpuEngine, step: f64| {
+                let plus = self.moved(engine, step, phase);
+                let plus = reference(engine, &plus);
+                let minus = self.moved(engine, -step, phase);
+                let minus = reference(engine, &minus);
+                let half = 0.5 / step;
+                plus.axpby(engine, D::from_real(half), &minus, D::from_real(-half))
+                    .unwrap()
+            };
+            let (full, half) = (at(engine, STEP), at(engine, STEP / 2.0));
+            let difference = half
                 .axpby(
                     engine,
-                    D::from_real(0.5 / STEP),
-                    &minus,
-                    D::from_real(-0.5 / STEP),
+                    D::from_real(4.0 / 3.0),
+                    &full,
+                    D::from_real(-1.0 / 3.0),
                 )
                 .unwrap();
             assert_slices_close_scaled(
@@ -408,7 +416,7 @@ where
                 jvp.dense_data().unwrap(),
                 difference.dense_data().unwrap(),
                 1,
-                1.0 / STEP,
+                2.0 / STEP,
             );
         }
     }
@@ -568,6 +576,92 @@ where
                 let a = x.adjoint(e).unwrap().materialize(e).unwrap();
                 let y = a.axpby(e, alpha, &c, D::from_real(-0.7)).unwrap();
                 Complex64::new(y.norm(e, 2.0).unwrap(), 0.0)
+            },
+        );
+    }
+
+    /// Tracked `normalize` against central differences of the untracked
+    /// one, and its VJP of a cotangent `c` against TensorKit's
+    /// `(c − Re inner(x̂, c)·x̂) / n`, `n = norm(x)` and `x̂ = x / n` written out
+    /// from the weighted inner product: the gradient of `Re inner(c,
+    /// normalize(x))`, orthogonal to `x`. Returns that VJP.
+    fn check_normalize(&self, engine: &mut CpuEngine) -> TensorMap<R, D> {
+        let c = &self.cotangent;
+        self.check_map(
+            engine,
+            c,
+            |s, x| x.normalize(s, 2.0).unwrap(),
+            |e, x| x.normalize(e, 2.0).unwrap(),
+        );
+        let ad = AdRuntime::new().unwrap();
+        let vjp = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x)?;
+                let y = x.normalize(s, 2.0).unwrap();
+                s.vjp(&y, &x, c)
+            })
+            .unwrap();
+        let n = tk_inner(&self.x, &self.x, &self.dim).re.sqrt();
+        let unit = self.x.scale(engine, D::from_real(1.0 / n)).unwrap();
+        let along = tk_inner(&unit, c, &self.dim).re;
+        let expected = c
+            .axpby(
+                engine,
+                D::from_real(1.0 / n),
+                &unit,
+                D::from_real(-along / n),
+            )
+            .unwrap();
+        let terms = self.x.dense_data().unwrap().len();
+        assert_slices_close_scaled(
+            "projected",
+            vjp.dense_data().unwrap(),
+            expected.dense_data().unwrap(),
+            terms,
+            1.0,
+        );
+        let size = tk_inner(&vjp, &vjp, &self.dim).re.sqrt() * n;
+        let orthogonal = tk_inner(&vjp, &self.x, &self.dim).re;
+        assert_close_scaled("orthogonal", orthogonal, 0.0, terms, size);
+        vjp
+    }
+
+    /// Losses composed with `AdScalar` arithmetic, against central
+    /// differences: `inner(c, x) / norm(x)` (a payload-dtype scalar over the
+    /// `f64` norm) and `-(3 r - inner(x, x) r)` with `r = 1 / (norm(x) +
+    /// 0.5)`, which reach `add`, `sub`, `mul`, `div`, `neg` and `recip` with
+    /// tracked and plain operands.
+    fn check_scalar_arithmetic(&self, engine: &mut CpuEngine) {
+        let c = &self.cotangent;
+        self.check_scalar(
+            engine,
+            |s, x| {
+                let c = s.constant(c).unwrap();
+                let n = x.norm(s, 2.0).unwrap();
+                c.inner(s, x).unwrap().div(s, &n).unwrap()
+            },
+            |e, x| tk_inner(c, x, &self.dim) / x.norm(e, 2.0).unwrap(),
+        );
+        self.check_scalar(
+            engine,
+            |s, x| {
+                let n = x.norm(s, 2.0).unwrap();
+                let squared = x.inner(s, x).unwrap();
+                let shifted = n.add(s, 0.5).unwrap().recip(s).unwrap();
+                let product = squared.mul(s, &shifted).unwrap();
+                shifted
+                    .mul(s, 3.0)
+                    .unwrap()
+                    .sub(s, &product)
+                    .unwrap()
+                    .neg(s)
+                    .unwrap()
+            },
+            |e, x| {
+                let n = x.norm(e, 2.0).unwrap();
+                let squared = tk_inner(x, x, &self.dim);
+                let shifted = 1.0 / (n + 0.5);
+                -(Complex64::new(3.0 * shifted, 0.0) - squared * shifted)
             },
         );
     }
@@ -1114,6 +1208,132 @@ fn flat_metric_gradient_fails_su2() {
     let flat = flat_metric(&grad, su2_dim);
     let loss = |engine: &mut CpuEngine, x: &TensorMap<_, f64>| {
         Complex64::new(x.norm(engine, 2.0).unwrap(), 0.0)
+    };
+    let expected = fixture.central_extrapolated(engine, 1.0, &loss).re;
+    let got = tk_inner(&flat, &fixture.delta, &su2_dim).re;
+    assert!(
+        (got - expected).abs() > 1e-3 * expected.abs(),
+        "the flat-metric gradient {got} passed the oracle {expected}"
+    );
+}
+
+#[test]
+fn normalize_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_normalize(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_normalize(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_normalize(engine);
+}
+
+/// Tracked `normalize` refuses a zero tensor as the untracked one does,
+/// and computes bit for bit what the untracked one does in single
+/// precision too (the reciprocal is rounded once, to the payload dtype).
+#[test]
+fn tracked_normalize_matches_untracked() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    let zero = x.scale(engine, 0.0).unwrap();
+    let untracked = x.normalize(engine, 2.0).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let (tracked, refused) = ad
+        .session(engine, |s| {
+            let x = s.variable(&x)?;
+            let zero = s.variable(&zero)?;
+            let refused = zero.normalize(s, 2.0).unwrap_err();
+            let y = x.normalize(s, 2.0)?;
+            Ok::<_, Error>((s.value(&y)?, refused))
+        })
+        .unwrap();
+    assert_eq!(
+        tracked.dense_data().unwrap(),
+        untracked.dense_data().unwrap()
+    );
+    assert!(
+        matches!(&refused, Error::InvalidArgument(reason) if reason.contains("norm is zero")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn scalar_arithmetic_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_scalar_arithmetic(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
+        .check_scalar_arithmetic(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim)
+        .check_scalar_arithmetic(engine);
+}
+
+/// Single-precision arithmetic: `2 / (inner(x, x) + 0.5)` with `f32`
+/// literals stays in the payload's precision (`f32`, `Complex32`), and its
+/// gradient is TensorKit's `-4x / (inner(x, x) + 0.5)²`, written out here.
+fn check_single_precision_arithmetic<R, D>(
+    engine: &mut CpuEngine,
+    x: &TensorMap<R, D>,
+    dim: fn(&R::Sector) -> f64,
+) where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar + Numeric,
+{
+    let ad = AdRuntime::new().unwrap();
+    let (dtype, grad) = ad
+        .session(engine, |s| {
+            let x = s.variable(x)?;
+            let loss = x
+                .inner(s, &x)
+                .unwrap()
+                .add(s, 0.5_f32)?
+                .recip(s)?
+                .mul(s, 2.0_f32)?;
+            Ok::<_, Error>((loss.value.dtype(), s.grad(&loss, &x)?))
+        })
+        .unwrap();
+    assert_eq!(dtype, payload_dtype::<D>());
+    let shifted = tk_inner(x, x, &dim).re + 0.5;
+    let expected = x
+        .scale(engine, D::from_real(-4.0 / (shifted * shifted)))
+        .unwrap();
+    let data = expected.dense_data().unwrap();
+    assert_slices_close_scaled("grad", grad.dense_data().unwrap(), data, data.len(), 4.0);
+}
+
+/// The tenferro dtype of a payload scalar.
+fn payload_dtype<D: TensorScalar>() -> DType {
+    host_tensor(&[D::zero()]).unwrap().dtype()
+}
+
+#[test]
+fn scalar_arithmetic_single_precision() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    check_single_precision_arithmetic(engine, &x, su2_dim);
+    let z = case(
+        engine,
+        su2_leg(),
+        Complex32::new(1.3, -0.6),
+        vec![],
+        su2_dim,
+    )
+    .x;
+    check_single_precision_arithmetic(engine, &z, su2_dim);
+}
+
+/// Negative control: the flat-metric gradient of `Re inner(c,
+/// normalize(x))` fails the TensorKit-metric oracle on SU(2), though the
+/// TensorKit one passes it (`normalize_derivatives`).
+#[test]
+fn flat_metric_normalize_fails_su2() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let flat = flat_metric(&fixture.check_normalize(engine), su2_dim);
+    let loss = |engine: &mut CpuEngine, x: &TensorMap<_, f64>| {
+        tk_inner(
+            &fixture.cotangent,
+            &x.normalize(engine, 2.0).unwrap(),
+            &su2_dim,
+        )
     };
     let expected = fixture.central_extrapolated(engine, 1.0, &loss).re;
     let got = tk_inner(&flat, &fixture.delta, &su2_dim).re;

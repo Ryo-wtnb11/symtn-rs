@@ -156,3 +156,113 @@ fn typed_norm_p_rejects_non_positive_and_non_finite_p() {
         );
     }
 }
+
+/// `t ≈ normalize(t, p) · norm` entry by entry, `norm` TensorKit's value.
+fn assert_normalized<R, D>(
+    engine: &mut symtn_dense::CpuEngine,
+    what: &str,
+    t: &TensorMap<R, D>,
+    norms: &[f64; 4],
+) where
+    R: symtn::typed::TensorRule<D>,
+    D: symtn::typed::TensorScalar + numerics::Numeric + std::ops::Mul<f64, Output = D>,
+{
+    for (&p, &norm) in POWERS.iter().zip(norms) {
+        let unit = t.normalize(engine, p).unwrap();
+        let rescaled: Vec<D> = unit
+            .dense_data()
+            .unwrap()
+            .iter()
+            .map(|&value| value * norm)
+            .collect();
+        numerics::assert_slices_close(
+            &format!("{what} p={p}"),
+            &rescaled,
+            t.dense_data().unwrap(),
+            TERMS,
+        );
+    }
+}
+
+/// `normalize(t, p)` is `t / norm(t, p)` with TensorKit's norms above, for
+/// every exponent, U(1) and SU(2), real and complex.
+#[test]
+fn normalize_divides_by_tensorkit_norm() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let rt = host_runtime();
+    let (u1_v, u1_w) = u1_norm_legs();
+    let (su2_v, su2_w) = su2_norm_legs();
+    let u1_f64: TensorMap<U1FusionRule, f64> =
+        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, i| real_fill(i)).unwrap();
+    let u1_c64: TensorMap<U1FusionRule, Complex64> =
+        TensorMap::from_subblock_fn(engine, &rt, [&u1_v], [&u1_w], |_, i| complex_fill(i)).unwrap();
+    let su2_f64: TensorMap<Su2Rule, f64> =
+        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, i| real_fill(i)).unwrap();
+    let su2_c64: TensorMap<Su2Rule, Complex64> =
+        TensorMap::from_subblock_fn(engine, &rt, [&su2_v], [&su2_w], |_, i| complex_fill(i))
+            .unwrap();
+    assert_normalized(engine, "u1 f64", &u1_f64, &U1_F64);
+    assert_normalized(engine, "u1 c64", &u1_c64, &U1_C64);
+    assert_normalized(engine, "su2 f64", &su2_f64, &SU2_F64);
+    assert_normalized(engine, "su2 c64", &su2_c64, &SU2_C64);
+}
+
+/// On Fibonacci, where `dim(τ)` is the golden ratio, `normalize(t, 2)` has
+/// `Σ_c dim(c) Σ |t_c[i,j]|² = 1`, written out from the blocks; the owned and
+/// in-place forms agree.
+#[test]
+fn normalize_fibonacci_unit_norm() {
+    use crate::tables::{fib_object, table_fibonacci};
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let leg = symtn::typed::GradedSpace::try_new(
+        std::sync::Arc::new(table_fibonacci()),
+        [(fib_object(1), 2), (fib_object(2), 3)],
+    )
+    .unwrap();
+    let t: TensorMap<_, Complex64> =
+        TensorMap::rand_with_seed(engine, &host_runtime(), [&leg, &leg], [&leg], 7).unwrap();
+    let unit = t.normalize(engine, 2.0).unwrap();
+    let golden = (1.0 + 5.0_f64.sqrt()) / 2.0;
+    let mut squared = 0.0;
+    for (sector, block) in unit.blocks().unwrap() {
+        let dim = if sector == fib_object(2) { golden } else { 1.0 };
+        for row in 0..block.rows() {
+            for col in 0..block.cols() {
+                squared += dim * block.get(row, col).unwrap().norm_sqr();
+            }
+        }
+    }
+    let terms = unit.dense_data().unwrap().len();
+    numerics::assert_close("fibonacci", squared, 1.0, terms);
+
+    let mut in_place = t.clone();
+    drop(t);
+    in_place.normalize_in_place(engine, 2.0).unwrap();
+    numerics::assert_slices_close(
+        "in place",
+        in_place.dense_data().unwrap(),
+        unit.dense_data().unwrap(),
+        1,
+    );
+}
+
+/// A zero tensor has no reciprocal norm: both forms refuse it (TensorKit
+/// would return NaN entries), and the in-place one leaves it unwritten.
+#[test]
+fn normalize_zero_rejected() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let (v, w) = su2_norm_legs();
+    let mut zero: TensorMap<Su2Rule, f64> =
+        TensorMap::from_subblock_fn(engine, &host_runtime(), [&v], [&w], |_, _| 0.0).unwrap();
+    for p in POWERS {
+        assert!(matches!(
+            zero.normalize(engine, p),
+            Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
+        ));
+        assert!(matches!(
+            zero.normalize_in_place(engine, p),
+            Err(Error::InvalidArgument(reason)) if reason.contains("norm is zero")
+        ));
+        assert!(zero.dense_data().unwrap().iter().all(|&x| x == 0.0));
+    }
+}

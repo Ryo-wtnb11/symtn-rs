@@ -193,7 +193,9 @@ impl ExecContext for AdSession<'_> {
 /// [`TensorMap::axpby`], [`TensorMap::adjoint`] (recorded materialized, not
 /// as a lazy view), and the scalar-valued [`TensorMap::inner`],
 /// [`TensorMap::norm`] (`p = 2`), [`TensorMap::tr`] and
-/// [`TensorMap::scalar`], which return an [`AdScalar`]. Every other
+/// [`TensorMap::scalar`], which return an [`AdScalar`], and
+/// [`TensorMap::normalize`] (`p = 2`), the payload scaled by the tracked
+/// reciprocal of its norm. Every other
 /// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, and [`TensorMap::axpby_into`], whose
@@ -209,9 +211,272 @@ pub struct Tracked {
 /// [`TensorMap::norm`], [`TensorMap::tr`] and [`TensorMap::scalar`] return
 /// it on [`Tracked`] storage; [`AdSession::grad`] differentiates it. It is
 /// the payload dtype, except `norm`, which is `f64` like the untracked norm.
+///
+/// Its arithmetic ([`Self::add`], [`Self::sub`], [`Self::mul`],
+/// [`Self::div`], [`Self::neg`], [`Self::recip`]) records tenferro's scalar
+/// operations, so a loss composed from several scalars differentiates by
+/// composition. A rank-0 value has the unit sector alone, whose dimension is
+/// 1, so tenferro's flat metric is TensorKit's there. Each operation takes the
+/// session like every tracked operation, so it is a method rather than a
+/// `std::ops` operator: an operator has no execution context to run on. The
+/// right operand is another `AdScalar` or a plain scalar; a plain left
+/// operand is written with the method of the inverse (`c - a` is
+/// `a.neg(s)?.add(s, c)`, `c / a` is `a.recip(s)?.mul(s, c)`). The result is
+/// complex when either operand is, and double precision when either is.
 #[derive(Debug)]
 pub struct AdScalar {
     value: EagerTensor,
+}
+
+mod operand {
+    use super::{AdScalar, DType, EagerTensor, Tensor};
+
+    /// How an operand enters [`AdScalar`] arithmetic.
+    pub trait Sealed {
+        /// The operand's eager value: a tracked scalar's own, or a plain
+        /// scalar as a rank-0 constant.
+        fn eager(
+            self,
+            session: &mut tenferro_ad::EagerSession<'_>,
+        ) -> tenferro_ad::Result<EagerTensor>;
+    }
+
+    impl Sealed for &AdScalar {
+        fn eager(self, _: &mut tenferro_ad::EagerSession<'_>) -> tenferro_ad::Result<EagerTensor> {
+            Ok(self.value.clone())
+        }
+    }
+
+    macro_rules! plain {
+        ($($t:ty),*) => {$(
+            impl Sealed for $t {
+                fn eager(
+                    self,
+                    session: &mut tenferro_ad::EagerSession<'_>,
+                ) -> tenferro_ad::Result<EagerTensor> {
+                    session.constant_from(Tensor::from_vec_col_major(Vec::new(), vec![self])?)
+                }
+            }
+            impl super::AdOperand for $t {}
+        )*};
+    }
+    plain!(f32, f64, num_complex::Complex32, num_complex::Complex64);
+
+    /// The dtype both operands of a binary operation are widened to.
+    pub(super) fn join(lhs: DType, rhs: DType) -> DType {
+        let complex = |dtype| matches!(dtype, DType::C32 | DType::C64);
+        let double = |dtype| matches!(dtype, DType::F64 | DType::C64);
+        match (complex(lhs) || complex(rhs), double(lhs) || double(rhs)) {
+            (false, false) => DType::F32,
+            (false, true) => DType::F64,
+            (true, false) => DType::C32,
+            (true, true) => DType::C64,
+        }
+    }
+}
+
+/// The right operand of [`AdScalar`] arithmetic: `&AdScalar`, or a plain
+/// `f32`, `f64`, `Complex32` or `Complex64`, which enters as a constant.
+pub trait AdOperand: operand::Sealed {}
+
+impl AdOperand for &AdScalar {}
+
+impl AdScalar {
+    /// `self + rhs`.
+    ///
+    /// An unsuffixed float literal is `f64` and widens an `f32` scalar to
+    /// `f64`, so `f32` code writes `0.5_f32`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] when `cx` is not an [`AdSession`];
+    /// [`Error::Autodiff`] when tenferro refuses the operation (operands of
+    /// another [`AdRuntime`]).
+    pub fn add(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rhs: impl AdOperand,
+    ) -> Result<AdScalar, Error> {
+        self.binary(cx, rhs, |s, a, b| s.add(a, b))
+    }
+
+    /// `self - rhs`.
+    ///
+    /// An unsuffixed float literal is `f64` and widens an `f32` scalar to
+    /// `f64`, so `f32` code writes `0.5_f32`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn sub(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rhs: impl AdOperand,
+    ) -> Result<AdScalar, Error> {
+        self.binary(cx, rhs, |s, a, b| s.sub(a, b))
+    }
+
+    /// `self · rhs`.
+    ///
+    /// An unsuffixed float literal is `f64` and widens an `f32` scalar to
+    /// `f64`, so `f32` code writes `0.5_f32`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn mul(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rhs: impl AdOperand,
+    ) -> Result<AdScalar, Error> {
+        self.binary(cx, rhs, |s, a, b| s.mul(a, b))
+    }
+
+    /// `self / rhs`, IEEE division: a zero `rhs` gives an infinite or NaN
+    /// value, as `f64` division does.
+    ///
+    /// An unsuffixed float literal is `f64` and widens an `f32` scalar to
+    /// `f64`, so `f32` code writes `0.5_f32`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn div(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rhs: impl AdOperand,
+    ) -> Result<AdScalar, Error> {
+        self.binary(cx, rhs, |s, a, b| s.div(a, b))
+    }
+
+    /// `-self`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn neg(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<AdScalar, Error> {
+        self.unary(cx, |s, a| s.neg(a))
+    }
+
+    /// `1 / self`, as `f64::recip`: IEEE division of one by `self`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn recip(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<AdScalar, Error> {
+        self.unary(cx, |s, a| {
+            let one = scalar_constant(s, a.dtype(), 1.0)?;
+            s.div(&one, a)
+        })
+    }
+
+    /// `f(self)` recorded on `cx`'s session.
+    fn unary(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        f: impl FnOnce(
+            &mut tenferro_ad::EagerSession<'_>,
+            &EagerTensor,
+        ) -> tenferro_ad::Result<EagerTensor>,
+    ) -> Result<AdScalar, Error> {
+        let engines = &mut cx.engines();
+        let value = Arc::clone(self.value.runtime())
+            .with_eager_session(ad_engine(engines)?, |s| f(s, &self.value))
+            .map_err(ad_error)?;
+        Ok(AdScalar { value })
+    }
+
+    /// `f(self, rhs)` on operands widened to their joint dtype.
+    fn binary(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rhs: impl AdOperand,
+        f: impl FnOnce(
+            &mut tenferro_ad::EagerSession<'_>,
+            &EagerTensor,
+            &EagerTensor,
+        ) -> tenferro_ad::Result<EagerTensor>,
+    ) -> Result<AdScalar, Error> {
+        self.unary(cx, |s, lhs| {
+            let rhs = operand::Sealed::eager(rhs, s)?;
+            let to = operand::join(lhs.dtype(), rhs.dtype());
+            let (lhs, rhs) = (widen(s, lhs, to)?, widen(s, &rhs, to)?);
+            f(s, &lhs, &rhs)
+        })
+    }
+}
+
+/// `value` converted to `to`, a dtype it widens into.
+fn widen(
+    session: &mut tenferro_ad::EagerSession<'_>,
+    value: &EagerTensor,
+    to: DType,
+) -> tenferro_ad::Result<EagerTensor> {
+    if value.dtype() == to {
+        return Ok(value.clone());
+    }
+    session.convert(value, to)
+}
+
+/// The rank-0 constant `value` of `dtype`.
+fn scalar_constant(
+    session: &mut tenferro_ad::EagerSession<'_>,
+    dtype: DType,
+    value: f64,
+) -> tenferro_ad::Result<EagerTensor> {
+    let tensor = match dtype {
+        DType::F32 => Tensor::from_vec_col_major(Vec::new(), vec![value as f32]),
+        DType::C32 => Tensor::from_vec_col_major(
+            Vec::new(),
+            vec![num_complex::Complex32::new(value as f32, 0.0)],
+        ),
+        DType::C64 => {
+            Tensor::from_vec_col_major(Vec::new(), vec![num_complex::Complex64::new(value, 0.0)])
+        }
+        _ => Tensor::from_vec_col_major(Vec::new(), vec![value]),
+    }?;
+    session.constant_from(tensor)
+}
+
+/// Tracked `normalize`: the payload scaled by the reciprocal of its tracked
+/// norm through `symtn.scale_by.v1`, so the derivative is the composition of
+/// the norm, `recip` and scale-by rules (TensorKit has no `normalize` rule
+/// and differentiates `scale(t, inv(norm(t)))` the same way). A zero norm is
+/// refused as on the Host.
+impl<R, D> ScaleByInverse<R, D, Tracked> for AdScalar
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    fn scale_by_inverse(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Tracked>,
+    ) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>> {
+        admit_host_engine(engines)?;
+        let norm = {
+            let guard = self.value.value().map_err(ad_error)?;
+            match guard.as_slice::<f64>().map_err(ad_error)? {
+                [norm] => *norm,
+                _ => return Err(Error::Internal("a tracked norm is one f64").into()),
+            }
+        };
+        super::reduction_ops::inverse_norm(norm)?;
+        let x = payload(t)?;
+        let factor = self.recip(&mut *engines)?;
+        // A cast, not a checked convert: an `f32` payload rounds the `f64`
+        // reciprocal once, exactly as the untracked `normalize` does.
+        let factor = AdScalar {
+            value: Arc::clone(factor.value.runtime())
+                .with_eager_session(ad_engine(engines)?, |s| s.cast(&factor.value, x.dtype()))
+                .map_err(ad_error)?,
+        };
+        let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
+        let value = record(engines, Arc::new(op), &[x, &factor.value])?;
+        Ok(t.published(t.logical_space().clone(), Tracked { value }))
+    }
 }
 
 impl<D> TensorStorage<D> for Tracked {
@@ -573,18 +838,24 @@ fn differentiable<R, D>(wrt: &TensorMap<R, D, Tracked>) -> Result<&EagerTensor, 
     Ok(value)
 }
 
+/// The engine of the [`AdSession`] `engines` came from.
+fn ad_engine<'e>(
+    engines: &'e mut Engines<'_>,
+) -> Result<&'e mut dyn tenferro_runtime::ExecutionEngine, Error> {
+    engines.ad_engine().ok_or_else(|| {
+        Error::InvalidArgument(
+            "a tracked tensor runs only with its AdSession as the execution context".into(),
+        )
+    })
+}
+
 /// Applies `op` to tracked payloads, recording it on the session's engine.
 fn record(
     engines: &mut Engines<'_>,
     op: Arc<dyn ExtensionOp>,
     inputs: &[&EagerTensor],
 ) -> Result<EagerTensor, Error> {
-    let engine = engines.ad_engine().ok_or_else(|| {
-        Error::InvalidArgument(
-            "a tracked tensor runs only with its AdSession as the execution context".into(),
-        )
-    })?;
-    apply_eager(engine, op, inputs)
+    apply_eager(ad_engine(engines)?, op, inputs)
         .map_err(ad_error)?
         .pop()
         .ok_or(Error::Internal("an extension op returns its one output"))
@@ -707,7 +978,7 @@ impl Weighted {
 }
 
 /// One symtn extension op: its family, payload identity and output metadata.
-/// [`extension_op!`] derives the [`ExtensionOp`] impl from it; every symtn op
+/// `extension_op!` derives the [`ExtensionOp`] impl from it; every symtn op
 /// is pure, has one output, and allocates it fresh.
 trait SymtnOp: Clone + std::fmt::Debug + Send + Sync + 'static {
     const FAMILY: &'static str;
