@@ -489,7 +489,10 @@ mod autodiff;
 mod linear_ops;
 /// Tracked tensors and their automatic differentiation (feature `autodiff`).
 #[cfg(feature = "autodiff")]
-pub use autodiff::{AdOperand, AdRuntime, AdScalar, AdSession, Tracked};
+pub use autodiff::{
+    AdOperand, AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol,
+    Tracked,
+};
 mod network_seam;
 #[cfg(test)]
 use network_seam::NetworkDegeneracyRestriction;

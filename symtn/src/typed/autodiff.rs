@@ -31,6 +31,7 @@ use tenferro_ad::semantic_extension::{
     AdValue, ResidualSpec, SemanticAdError, SemanticAdRuleRole, SemanticExtensionRegistryError,
     SemanticExtensionRuleSet, SemanticLinearTransposeRequest, SemanticLinearTransposeRule,
     SemanticLinearizeRequest, SemanticLinearizeResult, SemanticLinearizeRule,
+    SemanticPrimalVjpRequest, SemanticPrimalVjpRule,
 };
 use tenferro_ad::{AdContext, EagerRuntime, EagerTensor};
 use tenferro_runtime::extension::{
@@ -135,6 +136,7 @@ impl AdRuntime {
         f(&mut AdSession {
             runtime: self,
             engine,
+            state: SessionState::default(),
         })
     }
 
@@ -174,6 +176,201 @@ impl AdRuntime {
 pub struct AdSession<'a> {
     runtime: &'a AdRuntime,
     engine: &'a mut CpuEngine,
+    state: SessionState,
+}
+
+/// What a session's tracked operations read and record beyond their
+/// payloads: the factorization tolerances set on it, and the log its
+/// pullbacks write.
+#[derive(Debug, Default)]
+pub(crate) struct SessionState {
+    factorization_tol: Option<FactorizationAdTol>,
+    log: Arc<Mutex<AdLog>>,
+}
+
+/// The session's record of what its pullbacks reported: the cautions, and
+/// the typed error of the last failed executor, which tenferro carries
+/// only as text.
+#[derive(Debug, Default)]
+struct AdLog {
+    cautions: Vec<Caution>,
+    failure: Option<Error>,
+}
+
+impl AdLog {
+    /// Records `caution`, merged with the one already kept for its
+    /// operation and sector so a session keeps at most one per pair, the
+    /// worst: the larger gauge residual, the smaller gap, and the `ε` of the
+    /// record with the larger residual (the later one on a tie).
+    fn caution(&mut self, caution: Caution) {
+        let Some(kept) = self
+            .cautions
+            .iter_mut()
+            .find(|kept| (kept.operation, kept.sector) == (caution.operation, caution.sector))
+        else {
+            self.cautions.push(caution);
+            return;
+        };
+        if caution.gauge_residual >= kept.gauge_residual {
+            kept.gauge_residual = caution.gauge_residual;
+            kept.epsilon = caution.epsilon;
+        }
+        kept.smallest_gap = kept.smallest_gap.min(caution.smallest_gap);
+    }
+}
+
+/// A shared handle on a session's [`AdLog`].
+#[derive(Clone, Debug, Default)]
+struct LogHandle(Arc<Mutex<AdLog>>);
+
+// Why the log reaches executors and rules through the running thread and
+// not through the ops: tenferro caches a derivative program per
+// `EagerRuntime` (one per `AdRuntime`, shared by its sessions), keyed by op
+// equality, so a log inside an op would be the first session's in every
+// later session that hits the cache. Keying the ops by session would
+// defeat that cache instead. tenferro runs a CPU engine's extension
+// executors and rules synchronously on the thread of the `grad`, `vjp` or
+// `jvp` call, which installs its session's log for exactly that call.
+thread_local! {
+    static ACTIVE_LOG: std::cell::RefCell<Option<LogHandle>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The log of the session whose derivative call is running on this
+/// thread, if any.
+fn active_log() -> Option<LogHandle> {
+    ACTIVE_LOG.with(|active| active.borrow().clone())
+}
+
+/// Restores the previously active log when a derivative call ends, on
+/// return and on unwind.
+struct Activation(Option<LogHandle>);
+
+impl Drop for Activation {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        ACTIVE_LOG.with(|active| *active.borrow_mut() = previous);
+    }
+}
+
+impl LogHandle {
+    fn with<T>(&self, f: impl FnOnce(&mut AdLog) -> T) -> T {
+        // A poisoned log still holds every entry written before the panic.
+        f(&mut self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
+    /// Makes this the active log until the returned guard drops.
+    fn activate(&self) -> Activation {
+        Activation(ACTIVE_LOG.with(|active| active.replace(Some(self.clone()))))
+    }
+
+    /// Records `error` as the reason of the failure tenferro is about to
+    /// report as text.
+    fn fail(&self, error: Error) {
+        self.with(|log| log.failure = Some(error));
+    }
+
+    /// `error` as the typed error an executor recorded for it, if any.
+    fn take(&self, error: impl std::fmt::Display) -> Error {
+        self.with(|log| log.failure.take())
+            .unwrap_or_else(|| ad_error(error))
+    }
+}
+
+/// The tolerances of a factorization pullback, which a session needs before
+/// it records a tracked factorization ([`AdSession::set_factorization_tol`]).
+/// Every field is required; there is no default.
+///
+/// They follow MatrixAlgebraKit's pullbacks: eigenvalues `λ_i`, `λ_j` with
+/// `|λ_i − λ_j| < degeneracy_atol` are degenerate, and the gauge-dependent
+/// part of a cotangent (for `eigh_full`, the anti-Hermitian part of `V†ΔV`
+/// on degenerate pairs, the diagonal phase included) is its largest
+/// magnitude there, compared against `gauge_atol` (MatrixAlgebraKit
+/// `src/pullbacks/eigh.jl:25-30`, which only warns). `policy` decides what
+/// a degenerate pair does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FactorizationAdTol {
+    /// The gap below which two eigenvalues are degenerate; finite and
+    /// positive.
+    pub degeneracy_atol: f64,
+    /// The largest gauge-dependent cotangent component accepted; finite and
+    /// non-negative.
+    pub gauge_atol: f64,
+    /// What a degenerate or nearly degenerate pair does.
+    pub policy: DegeneracyPolicy,
+}
+
+/// How a factorization pullback treats the inverse eigenvalue gaps
+/// `1/(λ_j − λ_i)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DegeneracyPolicy {
+    /// MatrixAlgebraKit's hard cutoff: a degenerate pair's factor is zero
+    /// (`inv_safe`, `src/common/safemethods.jl:20`), and a cotangent whose
+    /// gauge-dependent part exceeds `gauge_atol` is refused with
+    /// [`Error::GaugeDependentCotangent`].
+    Strict,
+    /// Lorentzian broadening `1/x → x/(x² + ε)` of every inverse gap, after
+    /// Liao, Liu, Wang and Xiang, "Differentiable Programming Tensor
+    /// Networks", arXiv:1903.09650. No cotangent is refused; a pullback
+    /// that the broadening changed materially records a [`Caution`]
+    /// ([`AdSession::cautions`]). `epsilon` is finite and positive.
+    Broadened {
+        /// The broadening `ε`, in squared eigenvalue units.
+        epsilon: f64,
+    },
+}
+
+impl FactorizationAdTol {
+    fn check(self) -> Result<Self, Error> {
+        let epsilon_ok = match self.policy {
+            DegeneracyPolicy::Strict => true,
+            DegeneracyPolicy::Broadened { epsilon } => epsilon.is_finite() && epsilon > 0.0,
+        };
+        if !(self.degeneracy_atol.is_finite() && self.degeneracy_atol > 0.0)
+            || !(self.gauge_atol.is_finite() && self.gauge_atol >= 0.0)
+            || !epsilon_ok
+        {
+            return Err(Error::InvalidArgument(
+                "factorization AD tolerances: degeneracy_atol and epsilon must be finite and \
+                 positive, gauge_atol finite and non-negative"
+                    .into(),
+            ));
+        }
+        Ok(self)
+    }
+}
+
+/// A pullback that [`DegeneracyPolicy::Broadened`] changed materially, as
+/// [`AdSession::cautions`] reports it: a gradient through it is the
+/// broadened one, not the exact (or the refused) one.
+///
+/// It is recorded for a coupled sector when the cotangent's
+/// gauge-dependent part exceeds `gauge_atol` (the case
+/// [`DegeneracyPolicy::Strict`] refuses), or when the broadening changes the
+/// factor of a present term materially: for a pair with gap `x` at least
+/// `degeneracy_atol` whose anti-Hermitian cotangent component exceeds
+/// `gauge_atol` (the noise floor of the gauge check), the broadened factor
+/// `x/(x² + ε)` differs from `1/x` by more than one part in a million,
+/// `ε/(x² + ε) > 1e-6`. The criterion is relative, so it does not depend on
+/// the scale of the spectrum or of the cotangent. Repeated records of one
+/// operation and sector merge into the worst ([`AdSession::cautions`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caution {
+    /// The factorization, e.g. `"eigh_full"`.
+    pub operation: &'static str,
+    /// The coupled sector.
+    pub sector: crate::sector::SectorId,
+    /// The smallest gap `|λ_i − λ_j|`, `i ≠ j`, of the sector's spectrum
+    /// (infinite for a one-dimensional block).
+    pub smallest_gap: f64,
+    /// The broadening `ε` that was applied.
+    pub epsilon: f64,
+    /// The gauge-dependent part of the cotangent, as [`Error::GaugeDependentCotangent`]
+    /// would report it.
+    pub gauge_residual: f64,
 }
 
 impl std::fmt::Debug for AdSession<'_> {
@@ -184,7 +381,7 @@ impl std::fmt::Debug for AdSession<'_> {
 
 impl ExecContext for AdSession<'_> {
     fn engines(&mut self) -> Engines<'_> {
-        Engines::ad(&mut *self.engine)
+        Engines::ad(&mut *self.engine, &self.state)
     }
 }
 
@@ -211,7 +408,12 @@ impl ExecContext for AdSession<'_> {
 /// cotangent tensored with the twisted identity on the traced pairs.
 /// [`TensorMap::restrict_leg`] and [`TensorMap::embed_leg`] run the
 /// untracked kernels and pull back through each other, their adjoint in
-/// TensorKit's metric (both keep every block's coupled sector). Every
+/// TensorKit's metric (both keep every block's coupled sector).
+/// [`TensorMap::eigh_full`] runs the untracked decomposition, returns a dense
+/// `d`, and pulls back through MatrixAlgebraKit's `eigh_pullback!` per
+/// coupled sector under the session's [`FactorizationAdTol`]; it has no
+/// forward mode, and [`TensorMap::qr_compact`] and [`TensorMap::svd_compact`]
+/// return [`Error::UnsupportedAutodiff`]. Every
 /// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
@@ -825,6 +1027,34 @@ fn record_scale_blocks<R, D: TensorScalar>(
 }
 
 impl AdSession<'_> {
+    /// Sets the tolerances of the factorization pullbacks recorded from now
+    /// on; a tracked factorization is refused until they are set. Each
+    /// recorded factorization keeps the tolerances it was recorded with.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] unless `degeneracy_atol` (and a broadened
+    /// `epsilon`) are finite and positive and `gauge_atol` is finite and
+    /// non-negative.
+    pub fn set_factorization_tol(&mut self, tol: FactorizationAdTol) -> Result<(), Error> {
+        self.state.factorization_tol = Some(tol.check()?);
+        Ok(())
+    }
+
+    /// The [`Caution`]s this session's pullbacks recorded, in the order
+    /// their (operation, sector) pairs first occurred.
+    ///
+    /// A session keeps one caution per operation and coupled sector, the
+    /// worst it has seen: the largest gauge residual, the smallest gap, and
+    /// the `ε` of the record with the largest residual (the latest on a
+    /// tie). So a session that differentiates repeatedly (an optimization
+    /// loop) holds at most one per pair, and a milder later pullback never
+    /// hides a worse one. Reading does not clear them; they are dropped with
+    /// the session.
+    pub fn cautions(&self) -> Vec<Caution> {
+        self.state.log().with(|log| log.cautions.clone())
+    }
+
     /// A tracked copy of `t` that gradients are taken with respect to.
     ///
     /// # Errors
@@ -896,8 +1126,10 @@ impl AdSession<'_> {
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] when `wrt` carries no gradient (a constant,
-    /// or computed only from constants); [`Error::Autodiff`] when `loss` does
-    /// not depend on `wrt`, a rule is missing, or the tensors belong to
+    /// or computed only from constants); [`Error::GaugeDependentCotangent`]
+    /// when a factorization pullback under [`DegeneracyPolicy::Strict`]
+    /// receives a gauge-dependent cotangent; [`Error::Autodiff`] when `loss`
+    /// does not depend on `wrt`, a rule is missing, or the tensors belong to
     /// another [`AdRuntime`].
     pub fn grad<R, D: TensorScalar>(
         &mut self,
@@ -905,13 +1137,14 @@ impl AdSession<'_> {
         wrt: &TensorMap<R, D, Tracked>,
     ) -> Result<TensorMap<R, D>, Error> {
         let wrt_value = differentiable(wrt)?;
+        let _active = self.state.log().activate();
         let grad = self
             .runtime
             .eager
             .with_eager_session(&mut *self.engine, |session| {
                 session.grad(&loss.value, wrt_value)
             })
-            .map_err(ad_error)?;
+            .map_err(|error| self.state.log().take(error))?;
         untracked(wrt, &grad)
     }
 
@@ -930,6 +1163,7 @@ impl AdSession<'_> {
     ) -> Result<TensorMap<R, D>, Error> {
         let seed = self.seed(out, cotangent)?;
         let (out, wrt_value) = (payload(out)?, differentiable(wrt)?);
+        let _active = self.state.log().activate();
         let result = self
             .runtime
             .eager
@@ -937,7 +1171,7 @@ impl AdSession<'_> {
                 let seed = session.constant_from(seed)?;
                 session.vjp(out, wrt_value, &seed)
             })
-            .map_err(ad_error)?;
+            .map_err(|error| self.state.log().take(error))?;
         untracked(wrt, &result)
     }
 
@@ -947,7 +1181,9 @@ impl AdSession<'_> {
     /// # Errors
     ///
     /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when `tangent` is not on
-    /// `wrt`'s runtime and space; otherwise as [`Self::grad`].
+    /// `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`] when `out`
+    /// depends on `wrt` through a factorization, which has no forward-mode
+    /// rule; otherwise as [`Self::grad`].
     pub fn jvp<R, D: TensorScalar>(
         &mut self,
         out: &TensorMap<R, D, Tracked>,
@@ -956,6 +1192,7 @@ impl AdSession<'_> {
     ) -> Result<TensorMap<R, D>, Error> {
         let seed = self.seed(wrt, tangent)?;
         let (out_value, wrt) = (payload(out)?, differentiable(wrt)?);
+        let _active = self.state.log().activate();
         let result = self
             .runtime
             .eager
@@ -963,7 +1200,7 @@ impl AdSession<'_> {
                 let seed = session.constant_from(seed)?;
                 session.jvp(out_value, wrt, &seed)
             })
-            .map_err(ad_error)?;
+            .map_err(|error| self.state.log().take(error))?;
         untracked(out, &result)
     }
 
@@ -983,6 +1220,12 @@ impl AdSession<'_> {
             }));
         }
         host_tensor(seed.dense_data()?)
+    }
+}
+
+impl SessionState {
+    fn log(&self) -> LogHandle {
+        LogHandle(Arc::clone(&self.log))
     }
 }
 
@@ -2201,6 +2444,21 @@ use leg::{execute_leg, LegOp, LEG_FAMILY};
 
 extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_leg);
 
+mod eigh;
+use eigh::{
+    execute_eigh, execute_eigh_pullback, EighOp, EighPullbackOp, EighRule, EIGH_FAMILY,
+    EIGH_PULLBACK_FAMILY,
+};
+
+extension_module!(eigh_module, EighRuntime, EighOp, EIGH_FAMILY, execute_eigh);
+extension_module!(
+    eigh_pullback_module,
+    EighPullbackRuntime,
+    EighPullbackOp,
+    EIGH_PULLBACK_FAMILY,
+    execute_eigh_pullback
+);
+
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     let mut rules = SemanticExtensionRuleSet::new();
@@ -2226,6 +2484,9 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<TraceOp>::default(),
         LinearRule::<LegOp>::default(),
     );
+    rules = rules
+        .with_linearize(Arc::new(EighRule))?
+        .with_primal_vjp(Arc::new(EighRule))?;
     Ok(rules)
 }
 
@@ -2245,6 +2506,8 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         contract_module::extension_module::<CpuEngine>(id.clone()),
         trace_module::extension_module::<CpuEngine>(id.clone()),
         leg_module::extension_module::<CpuEngine>(id.clone()),
+        eigh_module::extension_module::<CpuEngine>(id.clone()),
+        eigh_pullback_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

@@ -477,6 +477,15 @@ where
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
     ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
+    /// Host kernel after the same admission, and `d` is a dense tracked
+    /// tensor (a tracked payload is dense). It differentiates in reverse mode
+    /// by MatrixAlgebraKit's `eigh_pullback!` on every coupled sector, under
+    /// the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
+    /// required before the call); forward mode is refused.
+    ///
     /// # CUDA storage
     ///
     /// Owned dense device storage is decomposed with both factors left on the
