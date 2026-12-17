@@ -243,6 +243,18 @@ where
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Self::FacadeError>;
 
+    /// The space [`Self::transform`] publishes for `operation` of a tensor
+    /// on `space`: the same staging, from the same plan cache, committed
+    /// without a replay, for a storage that records the transform and runs
+    /// it later (tracked).
+    #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
+
     /// `destination = alpha · operation(source) + beta · destination` for a
     /// `source` of any representation (a lazy adjoint read through its
     /// parent's storage, a compact diagonal through its bond structure) and a
@@ -308,6 +320,13 @@ where
         tensor: &TensorMap<R, Self, S>,
         operation: TreeTransformOperation,
     ) -> Result<(BoundDynamicFusionMapSpace<R>, S), Error>;
+
+    #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error>;
 
     #[allow(clippy::too_many_arguments)]
     fn transform_into<S: TransformExec<R, Self>>(

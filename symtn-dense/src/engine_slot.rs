@@ -156,6 +156,54 @@ mod store {
         }
     }
 
+    /// Puts the lent `store` back into `engine` until drop, then takes it
+    /// back out into the lender's slot, on unwind too.
+    struct ReturnTxn<'e, E: ExecutionEngine> {
+        engine: &'e mut E,
+        store: &'e mut ExtensionCacheStore,
+    }
+
+    impl<E: ExecutionEngine> Drop for ReturnTxn<'_, E> {
+        fn drop(&mut self) {
+            *self.store = self.engine.take_extension_caches();
+        }
+    }
+
+    fn give_back<E: ExecutionEngine + Engine, R>(
+        engine: &mut E,
+        store: &mut ExtensionCacheStore,
+        f: impl FnOnce(&mut dyn Engine) -> R,
+    ) -> R {
+        engine.restore_extension_caches(std::mem::take(store));
+        let txn = ReturnTxn { engine, store };
+        f(&mut *txn.engine)
+    }
+
+    /// Runs `f` on `engine` with its lent `store` back in it; `f` runs
+    /// directly on an engine that keeps no store.
+    pub(super) fn with_store_returned<R>(
+        engine: &mut dyn Engine,
+        store: &mut ExtensionCacheStore,
+        f: impl FnOnce(&mut dyn Engine) -> R,
+    ) -> R {
+        let mut f = Some(f);
+        let mut out = None;
+        with_cpu_engine(engine, |cpu: &mut CpuEngine| {
+            out = f.take().map(|f| give_back(cpu, store, f));
+        });
+        #[cfg(feature = "cuda")]
+        if out.is_none() {
+            with_cuda_engine(engine, |cuda| {
+                out = f.take().map(|f| give_back(cuda, store, f));
+            });
+        }
+        match (out, f) {
+            (Some(result), _) => result,
+            (None, Some(f)) => f(engine),
+            (None, None) => unreachable!("the callback that takes `f` sets the result"),
+        }
+    }
+
     pub(super) fn retained_bytes(store: &ExtensionCacheStore) -> usize {
         store.stats(SELECTOR).retained_bytes
     }
@@ -177,6 +225,20 @@ pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
 /// writer of that type wins); other payload types keep their own slots.
 pub fn checkin<T: Send + 'static>(engine: &mut dyn Engine, value: T, charge: fn(&T) -> usize) {
     store::with_store(engine, |s| store::checkin(s, value, charge));
+}
+
+/// Runs `f` with `store`, which tenferro lent out of `engine` to an
+/// extension executor, back in `engine`, and takes it out again into `store`
+/// when `f` returns or unwinds: a symtn kernel an executor calls keeps its
+/// scratch in the engine's store through the engine, which would otherwise
+/// find the store already taken. On an engine that keeps no store, `f` runs
+/// directly.
+pub fn with_store_returned<R>(
+    engine: &mut dyn Engine,
+    store: &mut tenferro_runtime::ExtensionCacheStore,
+    f: impl FnOnce(&mut dyn Engine) -> R,
+) -> R {
+    store::with_store_returned(engine, store, f)
 }
 
 /// The sum of the slots' charges in the engine's store: each slot's fixed

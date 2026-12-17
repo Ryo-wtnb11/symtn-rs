@@ -832,6 +832,11 @@ where
 {
     /// Admits `category` under `codec`.
     ///
+    /// `category` must be unitary in a unitary gauge (unitary F and R, phase
+    /// twists); symtn does not check this, and its inverse twist and flip,
+    /// lazy-adjoint transforms and the gradients of tracked tree transforms
+    /// rely on it.
+    ///
     /// # Errors
     ///
     /// Multiplicity-free admission of a category whose fusion has

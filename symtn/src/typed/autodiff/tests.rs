@@ -1342,3 +1342,470 @@ fn flat_metric_normalize_fails_su2() {
         "the flat-metric gradient {got} passed the oracle {expected}"
     );
 }
+
+impl<R, D> Case<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar + Numeric,
+{
+    /// A tracked tree transform against its untracked twin `reference`
+    /// and TensorKit's pullback `pullback`, written out with the untracked
+    /// operation on the output cotangent `y = reference(c)`: the VJP and JVP
+    /// match central differences ([`Self::check_map`]); the value and the
+    /// JVP are the untracked transform's bit for bit (one kernel); the VJP
+    /// is `pullback(y)` bit for bit; and the adjoint identity
+    /// `Re inner(T δ, y) = Re inner(δ, T† y)` holds in TensorKit's metric.
+    fn check_transform(
+        &self,
+        engine: &mut CpuEngine,
+        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> TensorMap<R, D, Tracked>,
+        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+        pullback: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+    ) {
+        let y = reference(engine, &self.cotangent);
+        self.check_map(engine, &y, &tracked, &reference);
+        let ad = AdRuntime::new().unwrap();
+        let (value, vjp, jvps) = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x).unwrap();
+                let out = tracked(s, &x);
+                let vjp = s.vjp(&out, &x, &y).unwrap();
+                let jvps = self
+                    .phases
+                    .iter()
+                    .map(|&phase| {
+                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                        let jvp = s.jvp(&out, &x, &tangent).unwrap();
+                        (tangent, jvp)
+                    })
+                    .collect::<Vec<_>>();
+                Ok::<_, Error>((s.value(&out)?, vjp, jvps))
+            })
+            .unwrap();
+        assert_eq!(
+            value.dense_data().unwrap(),
+            reference(engine, &self.x).dense_data().unwrap()
+        );
+        assert_eq!(
+            vjp.dense_data().unwrap(),
+            pullback(engine, &y).dense_data().unwrap()
+        );
+        let terms = self.x.dense_data().unwrap().len();
+        for (tangent, jvp) in &jvps {
+            assert_eq!(
+                jvp.dense_data().unwrap(),
+                reference(engine, tangent).dense_data().unwrap()
+            );
+            let forward = tk_inner(jvp, &y, &self.dim).re;
+            let backward = tk_inner(tangent, &vjp, &self.dim).re;
+            assert_close_scaled("adjoint identity", backward, forward, terms, 4.0);
+        }
+    }
+
+    /// `|Re inner(T δ, y) - Re inner(δ, z)|` relative to the first, in the
+    /// metric with sector weights `dim`: zero (to rounding) exactly when
+    /// `z = T† y` in that metric.
+    fn adjoint_defect(
+        &self,
+        engine: &mut CpuEngine,
+        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+        z: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+        dim: &dyn Fn(&R::Sector) -> f64,
+    ) -> f64 {
+        let y = reference(engine, &self.cotangent);
+        let forward = tk_inner(&reference(engine, &self.delta), &y, dim).re;
+        let backward = tk_inner(&self.delta, &z(engine, &y), dim).re;
+        (forward - backward).abs() / forward.abs()
+    }
+}
+
+/// `ℤ₂ᶠ × U(1)` with odd-parity charged sectors: its permutations carry
+/// fermionic signs and its odd legs twist by `-1`.
+fn fermion_leg() -> GradedSpace<
+    crate::sector::ProductFusionRule<
+        crate::sector::FermionParityFusionRule,
+        crate::sector::U1FusionRule,
+    >,
+> {
+    use crate::sector::{
+        FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
+        U1FusionRule, U1Irrep,
+    };
+    let sector = |odd: bool, charge| {
+        let parity = if odd {
+            FermionParityIrrep::ODD
+        } else {
+            FermionParityIrrep::EVEN
+        };
+        ProductSector::new(parity, U1Irrep::new(charge).unwrap())
+    };
+    GradedSpace::try_new(
+        Arc::new(ProductFusionRule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap()),
+        [
+            (sector(false, 0), 2),
+            (sector(true, 1), 2),
+            (sector(true, -1), 1),
+        ],
+    )
+    .unwrap()
+}
+
+/// The fixture is `V ⊗ V ← V` (axes `0, 1 | 2`). `permute((2, 0), (1,))`
+/// moves a leg across the boundary each way; TensorKit's pullback permutes
+/// back with `invperm((2, 0, 1)) = (1, 2, 0)` split at the source codomain
+/// rank 2.
+fn check_permute<R, D>(engine: &mut CpuEngine, case: &Case<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorConstructionDispatch<R, D>
+        + TypedAdjointSpace<R>
+        + TypedSpaceModeDispatch<R>
+        + TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    case.check_transform(
+        engine,
+        |s, x| x.permute(s, &[2, 0], &[1]).unwrap(),
+        |e, x| x.permute(e, &[2, 0], &[1]).unwrap(),
+        |e, y| y.permute(e, &[1, 2], &[0]).unwrap(),
+    );
+}
+
+/// The planar rotation `transpose((1, 2), (0,))` and TensorKit's pullback
+/// `transpose(invperm((1, 2, 0)) = (2, 0, 1))`, split at rank 2; and
+/// `repartition` to one and to three codomain legs, pulled back by
+/// `repartition` to two.
+fn check_planar<R, D>(engine: &mut CpuEngine, case: &Case<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorConstructionDispatch<R, D>
+        + TypedAdjointSpace<R>
+        + TypedSpaceModeDispatch<R>
+        + TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    case.check_transform(
+        engine,
+        |s, x| x.transpose(s, &[1, 2], &[0]).unwrap(),
+        |e, x| x.transpose(e, &[1, 2], &[0]).unwrap(),
+        |e, y| y.transpose(e, &[2, 0], &[1]).unwrap(),
+    );
+    for n in [1, 3] {
+        case.check_transform(
+            engine,
+            |s, x| x.repartition(s, n).unwrap(),
+            |e, x| x.repartition(e, n).unwrap(),
+            |e, y| y.repartition(e, 2).unwrap(),
+        );
+    }
+}
+
+/// `braid((2, 0), (1,), levels = (2, 0, 1))`: TensorKit's `braid_pb` braids
+/// back with `invperm` and the levels carried to the output axes,
+/// `levels[p] = (1, 2, 0)`, so each strand keeps its level.
+fn check_braid<R, D>(engine: &mut CpuEngine, case: &Case<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorConstructionDispatch<R, D>
+        + TypedAdjointSpace<R>
+        + TypedSpaceModeDispatch<R>
+        + TypedTensorTransformDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    case.check_transform(
+        engine,
+        |s, x| x.braid(s, &[2, 0], &[1], &[2, 0, 1]).unwrap(),
+        |e, x| x.braid(e, &[2, 0], &[1], &[2, 0, 1]).unwrap(),
+        |e, y| y.braid(e, &[1, 2], &[0], &[1, 2, 0]).unwrap(),
+    );
+}
+
+/// `twist` of a codomain and a domain leg, pulled back by the inverse twist
+/// (TensorKit `inv = !inv`).
+fn check_twist<R, D>(engine: &mut CpuEngine, case: &Case<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorConstructionDispatch<R, D>
+        + TypedAdjointSpace<R>
+        + TypedSpaceModeDispatch<R>
+        + TypedTensorTwistDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    case.check_transform(
+        engine,
+        |s, x| x.twist(s, &[0, 2], Direction::Forward).unwrap(),
+        |e, x| x.twist(e, &[0, 2], Direction::Forward).unwrap(),
+        |e, y| y.twist(e, &[0, 2], Direction::Inverse).unwrap(),
+    );
+}
+
+/// `flip` of a codomain and a domain leg, pulled back by the inverse flip
+/// on the flipped space (TensorKit `inv = !inv`).
+fn check_flip<R, D>(engine: &mut CpuEngine, case: &Case<R, D>)
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorConstructionDispatch<R, D>
+        + TypedAdjointSpace<R>
+        + TypedSpaceModeDispatch<R>
+        + TypedTensorFlipDispatch<R, D>,
+    D: TensorScalar + Numeric,
+{
+    case.check_transform(
+        engine,
+        |s, x| x.flip(s, &[1, 2], Direction::Forward).unwrap(),
+        |e, x| x.flip(e, &[1, 2], Direction::Forward).unwrap(),
+        |e, y| y.flip(e, &[1, 2], Direction::Inverse).unwrap(),
+    );
+}
+
+#[test]
+fn tree_transform_derivatives_u1() {
+    let engine = &mut CpuEngine::serial();
+    let real = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let complex = case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    check_permute(engine, &real);
+    check_permute(engine, &complex);
+    check_planar(engine, &real);
+    check_flip(engine, &complex);
+}
+
+/// SU(2): nontrivial F (recoupling across the boundary changes the coupled
+/// sector, so `dim(c)` enters the adjoint); `flip` of legs already flipped
+/// to dual takes TensorKit's `isdual` branch, the Frobenius-Schur phase
+/// `χ = -1` of half-integer spins.
+#[test]
+fn tree_transform_derivatives_su2() {
+    let engine = &mut CpuEngine::serial();
+    let real = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let complex = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    check_permute(engine, &real);
+    check_planar(engine, &real);
+    check_braid(engine, &real);
+    check_flip(engine, &real);
+    check_permute(engine, &complex);
+    check_planar(engine, &complex);
+    check_braid(engine, &complex);
+    check_flip(engine, &complex);
+    let dual = dual_legs(engine, real);
+    let flipped = dual.x.flip(engine, &[1, 2], Direction::Forward).unwrap();
+    assert_ne!(
+        flipped.dense_data().unwrap(),
+        dual.x.dense_data().unwrap(),
+        "no χ = -1 block: the isdual branch is not exercised"
+    );
+    check_flip(engine, &dual);
+    let dual = dual_legs(engine, complex);
+    check_flip(engine, &dual);
+}
+
+/// `case` with legs 1 and 2 of every tensor flipped to dual, so a further
+/// `flip` of them takes TensorKit's `isdual` coefficient branch.
+fn dual_legs<R, D>(engine: &mut CpuEngine, mut case: Case<R, D>) -> Case<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorFlipDispatch<R, D>,
+    D: TensorScalar,
+{
+    for t in [&mut case.x, &mut case.cotangent, &mut case.delta] {
+        *t = t.flip(engine, &[1, 2], Direction::Forward).unwrap();
+    }
+    case
+}
+
+/// SU(3) through checked Generic fusion: `8 ⊗ 8 → 8` with multiplicity 2
+/// and the non-self-dual `3`, `3̄`; and the flat payload metric fails the
+/// adjoint identity of a `repartition` there, as on SU(2).
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn tree_transform_derivatives_su3() {
+    use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    let group = || fusion_symbols::lie::GroupId::su(3).unwrap();
+    let irrep = |labels: &[i64]| {
+        fusion_symbols::lie::LieGroup::new(group())
+            .unwrap()
+            .irrep(labels)
+            .unwrap()
+    };
+    let leg = GradedSpace::try_new(
+        Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group()).unwrap()),
+        [
+            (irrep(&[1, 1]), 2),
+            (irrep(&[0, 0]), 1),
+            (irrep(&[1, 0]), 2),
+            (irrep(&[0, 1]), 1),
+        ],
+    )
+    .unwrap();
+    // Weyl: dim(p, q) = (p + 1)(q + 1)(p + q + 2) / 2.
+    fn su3_dim(sector: &crate::sector::LieIrrep) -> f64 {
+        let mut dynkin = sector.dynkin();
+        let (p, q) = (dynkin.next().unwrap() as f64, dynkin.next().unwrap() as f64);
+        (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0
+    }
+    let engine = &mut CpuEngine::serial();
+    let real = case(engine, leg.clone(), REAL_ALPHA, vec![1.0], su3_dim);
+    let complex = case(engine, leg, COMPLEX_ALPHA, complex_phases(), su3_dim);
+    check_permute(engine, &real);
+    check_planar(engine, &real);
+    check_braid(engine, &real);
+    check_flip(engine, &real);
+    check_permute(engine, &complex);
+    check_planar(engine, &complex);
+    check_braid(engine, &complex);
+    check_flip(engine, &complex);
+    let repartition = |e: &mut CpuEngine, x: &TensorMap<_, f64>| x.repartition(e, 1).unwrap();
+    let back = |e: &mut CpuEngine, y: &TensorMap<_, f64>| y.repartition(e, 2).unwrap();
+    assert!(real.adjoint_defect(engine, repartition, back, &su3_dim) < 1e-12);
+    assert!(real.adjoint_defect(engine, repartition, back, &|_| 1.0) > 1e-3);
+}
+
+/// Fibonacci: anyonic R in `braid`, complex θ in `twist`, both with F.
+#[test]
+fn tree_transform_derivatives_fibonacci() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim);
+    check_braid(engine, &fixture);
+    check_planar(engine, &fixture);
+    check_twist(engine, &fixture);
+    check_flip(engine, &fixture);
+}
+
+/// `ℤ₂ᶠ × U(1)`: fermionic signs in `permute` and `braid`, `θ = -1` on odd
+/// legs in `twist`.
+#[test]
+fn tree_transform_derivatives_fermionic() {
+    let engine = &mut CpuEngine::serial();
+    let real = case(engine, fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let complex = case(
+        engine,
+        fermion_leg(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
+    check_permute(engine, &real);
+    check_twist(engine, &real);
+    check_permute(engine, &complex);
+    check_braid(engine, &complex);
+    check_twist(engine, &complex);
+    check_planar(engine, &complex);
+    check_flip(engine, &complex);
+}
+
+/// Composed losses: `norm(permute(x))` on SU(2) and `inner(c, braid(x))`
+/// on Fibonacci, against central differences of the untracked losses.
+#[test]
+fn composed_tree_transform_losses() {
+    let engine = &mut CpuEngine::serial();
+    let su2 = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    su2.check_scalar(
+        engine,
+        |s, x| x.permute(s, &[2, 0], &[1]).unwrap().norm(s, 2.0).unwrap(),
+        |e, x| {
+            let norm = x.permute(e, &[2, 0], &[1]).unwrap().norm(e, 2.0).unwrap();
+            Complex64::new(norm, 0.0)
+        },
+    );
+    let fib = case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim);
+    let levels = [2, 0, 1];
+    let c = fib.cotangent.braid(engine, &[2, 0], &[1], &levels).unwrap();
+    fib.check_scalar(
+        engine,
+        |s, x| {
+            let c = s.constant(&c).unwrap();
+            let y = x.braid(s, &[2, 0], &[1], &levels).unwrap();
+            c.inner(s, &y).unwrap()
+        },
+        |e, x| tk_inner(&c, &x.braid(e, &[2, 0], &[1], &levels).unwrap(), &fib_dim),
+    );
+}
+
+/// Negative controls of the adjoint identity, each of which the tracked
+/// VJP passes (`tree_transform_derivatives_*`): the inverse transform is
+/// not the adjoint in the flat payload metric once a leg crosses the
+/// boundary of an SU(2) tensor; braiding back with the levels reversed
+/// (`R` where `R⁻¹ = R†` belongs) and twisting back with `θ` instead of
+/// `θ̄` both fail on Fibonacci.
+#[test]
+fn tree_transform_wrong_adjoints_fail() {
+    let engine = &mut CpuEngine::serial();
+    let su2 = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let repartition = |e: &mut CpuEngine, x: &TensorMap<_, f64>| x.repartition(e, 1).unwrap();
+    let back = |e: &mut CpuEngine, y: &TensorMap<_, f64>| y.repartition(e, 2).unwrap();
+    assert!(su2.adjoint_defect(engine, repartition, back, &su2_dim) < 1e-12);
+    assert!(su2.adjoint_defect(engine, repartition, back, &|_| 1.0) > 1e-3);
+
+    let fib = case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim);
+    let braid = |e: &mut CpuEngine, x: &TensorMap<_, Complex64>| {
+        x.braid(e, &[2, 0], &[1], &[2, 0, 1]).unwrap()
+    };
+    let back = |e: &mut CpuEngine, y: &TensorMap<_, Complex64>| {
+        y.braid(e, &[1, 2], &[0], &[1, 2, 0]).unwrap()
+    };
+    let reversed = |e: &mut CpuEngine, y: &TensorMap<_, Complex64>| {
+        y.braid(e, &[1, 2], &[0], &[1, 0, 2]).unwrap()
+    };
+    assert!(fib.adjoint_defect(engine, braid, back, &fib_dim) < 1e-12);
+    assert!(fib.adjoint_defect(engine, braid, reversed, &fib_dim) > 1e-3);
+
+    let twist = |e: &mut CpuEngine, x: &TensorMap<_, Complex64>| {
+        x.twist(e, &[0, 2], Direction::Forward).unwrap()
+    };
+    assert!(fib.adjoint_defect(engine, twist, twist, &fib_dim) > 1e-3);
+}
+
+/// The tracked transform runs the untracked multiplicity-free seam once
+/// forward (its executor) and once more for the VJP (the inverse
+/// transform's executor): no second implementation, and recording itself
+/// replays nothing.
+#[test]
+fn tracked_transform_runs_the_untracked_seam() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let ad = AdRuntime::new().unwrap();
+    ad.session(engine, |s| {
+        let x = s.variable(&fixture.x)?;
+        let calls = crate::typed::probe::record();
+        let y = x.permute(s, &[2, 0], &[1])?;
+        assert_eq!(
+            calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
+            1
+        );
+        let cotangent = fixture.cotangent.permute(&mut *s.engine, &[2, 0], &[1])?;
+        let calls = crate::typed::probe::record();
+        s.vjp(&y, &x, &cotangent)?;
+        assert_eq!(
+            calls.get(crate::typed::probe::Event::TreeTransformSeamCall),
+            1
+        );
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+}
+
+/// A transform into a destination has no tracked form: an eager value is
+/// immutable, so the `_into` family is refused by name.
+#[test]
+fn tracked_transform_into_refused() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let ad = AdRuntime::new().unwrap();
+    let error = ad
+        .session(engine, |s| {
+            let x = s.variable(&fixture.x)?;
+            let mut y = x.permute(s, &[1, 0], &[2])?;
+            Ok::<_, Error>(
+                x.permute_into(s, &[1, 0], &[2], Dest::scaled(&mut y, 1.0, 0.0))
+                    .unwrap_err(),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        error,
+        Error::UnsupportedAutodiff {
+            operation: "permute_into, braid_into, transpose_into and repartition_into"
+        }
+    );
+}

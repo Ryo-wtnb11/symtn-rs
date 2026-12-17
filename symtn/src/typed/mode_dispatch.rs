@@ -348,6 +348,16 @@ where
         D::transform(engines, tensor, operation)
     }
 
+    #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Error> {
+        D::transformed_space(engines, space, operation)
+    }
+
     fn transform_into<S: TransformExec<R, D>>(
         _: ExecToken,
         engines: &mut Engines<'_>,
@@ -460,6 +470,28 @@ where
             )
             .map_err(checked_generic_exec_error)?;
             Ok((staged.commit()?, data))
+        })
+    }
+
+    #[cfg(feature = "autodiff")]
+    fn transformed_space(
+        _: ExecToken,
+        engines: &mut Engines<'_>,
+        space: &BoundDynamicFusionMapSpace<R>,
+        operation: &TreeTransformOperation,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError> {
+        crate::typed::with_context_lease::<Vec<D>, _>(engines, |engines, lease| {
+            let staged = lease
+                .context()
+                .generic_lane::<D>()?
+                .tree_context_mut()
+                .stage_tree_transform_checked_generic_in(
+                    crate::typed::host_engine(engines),
+                    symtn_tensors::FusionSource::Direct(space),
+                    space.space().required_len(),
+                    operation,
+                )?;
+            Ok(staged.commit()?)
         })
     }
 
