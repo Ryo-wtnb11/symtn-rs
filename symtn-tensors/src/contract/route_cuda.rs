@@ -96,7 +96,8 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
     /// Every check of this call that precedes the first submission.
     /// `core_init` is the destination init [`core_step`] will apply to the
     /// core destination, so a provider sizes its inactive-region list from
-    /// the same decision the fill uses.
+    /// the same decision the fill uses; `output_alpha` is the alpha the
+    /// output transform, if any, will apply.
     #[allow(clippy::too_many_arguments)]
     fn admit(
         &mut self,
@@ -106,7 +107,7 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
         members: usize,
-        alpha: D,
+        output_alpha: D,
         init: ContractDestinationInit<D>,
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError>;
@@ -173,13 +174,8 @@ pub(super) trait CudaRouteStage<D: CudaScalar, C> {
 /// `dst = alpha * contract(lhs, rhs) + init(dst)` per member.
 ///
 /// Every check that can reject the call runs in `admit`, before the first
-/// submission; the last stage is the only one that writes `dst`.
-///
-/// Why alpha rides the output transform whenever there is one, and the core
-/// otherwise: that is TensorKit's `copyC` placement (`mul!` into the
-/// temporary, then `tensoradd!(C, Cnew, α, β)`). The Host DynamicTree puts
-/// alpha on its core instead; both are equal within tolerance, and moving
-/// either changes either route's numerics.
+/// submission; the last stage is the only one that writes `dst`. Alpha
+/// rides as [`RouteView::output_alpha`] says, as on the Host.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn execute_route_cuda<St, D, C>(
     stage: &mut St,
@@ -201,10 +197,15 @@ where
     ctx.ensure_owns("cuda_contract", &[&lhs.0, &rhs.0, &dst.0])
         .map_err(OperationError::Dense)?;
     let dst_structure = route.part_structures.map_or(dst_structure, |(dst, _)| dst);
-    let (core_alpha, core_init) = match route.output {
-        None => (alpha, init),
-        Some(_) if St::STALE_CORE_DESTINATION => (D::ONE, ContractDestinationInit::Axpby(D::ZERO)),
-        Some(_) => (D::ONE, ContractDestinationInit::Zeroed),
+    let (core_alpha, output_alpha) = if route.output_alpha {
+        (D::ONE, alpha)
+    } else {
+        (alpha, D::ONE)
+    };
+    let core_init = match route.output {
+        None => init,
+        Some(_) if St::STALE_CORE_DESTINATION => ContractDestinationInit::Axpby(D::ZERO),
+        Some(_) => ContractDestinationInit::Zeroed,
     };
     stage.admit(
         ctx,
@@ -213,7 +214,7 @@ where
         lhs,
         rhs,
         members,
-        alpha,
+        output_alpha,
         init,
         core_init,
     )?;
@@ -228,7 +229,7 @@ where
             dst_structure,
             core_structure,
             dst,
-            alpha,
+            output_alpha,
             init,
         )?;
     }
@@ -901,7 +902,7 @@ where
         lhs: &CudaStorage<D>,
         rhs: &CudaStorage<D>,
         members: usize,
-        alpha: D,
+        output_alpha: D,
         init: ContractDestinationInit<D>,
         core_init: ContractDestinationInit<D>,
     ) -> Result<(), OperationError> {
@@ -952,7 +953,7 @@ where
             Some(output) if scaled(output_beta) => {
                 // An `alpha = 0` output scales every written region instead of
                 // reading the core.
-                let written = if alpha == D::ZERO {
+                let written = if output_alpha == D::ZERO {
                     output.max_write_len()
                 } else {
                     0
@@ -971,8 +972,8 @@ where
                 .map_err(OperationError::Dense)?;
         }
         let output_contracts = route.output.is_some()
-            && alpha != D::ZERO
-            && (alpha != D::ONE || output_beta != D::ZERO);
+            && output_alpha != D::ZERO
+            && (output_alpha != D::ONE || output_beta != D::ZERO);
         if output_contracts || zero_len > 0 {
             ctx.reserve_ones_template::<D>(1)
                 .map_err(OperationError::Dense)?;
