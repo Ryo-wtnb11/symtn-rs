@@ -18,7 +18,7 @@ strided-kernel.workspace = true
 rustc-hash = "2"
 # Recovers the caller's `CpuEngine` behind `&mut dyn Engine` for Host
 # regions (`host_pool::region`); the version symtn-dense uses.
-tenferro-cpu = "0.13.0"
+tenferro-cpu = "0.14.0"
 
 [features]
 default = ["cpu-faer"]

@@ -388,16 +388,25 @@ impl<'e> CudaDenseContext<'e> {
     /// memory less a headroom of `max(512 MiB, total / 10)` less the bytes
     /// this engine's runtime already holds. Other processes on the device
     /// are not seen.
+    ///
+    /// # Errors
+    ///
+    /// [`DenseError::Backend`] when the runtime refuses its counters (called
+    /// from inside one of its raw scopes on this thread).
     #[doc(hidden)]
-    pub fn available_bytes(&self) -> usize {
-        // Why not a public tenferro API: tenferro 0.13 exposes this runtime's
+    pub fn available_bytes(&self) -> Result<usize, DenseError> {
+        // Why not a public tenferro API: tenferro 0.14 exposes this runtime's
         // live bytes only through the doc-hidden `CudaRuntime::stats()`, and
         // device-wide free memory (`cuMemGetInfo`) not at all. Replace both
         // once tenferro exposes a public memory query.
-        crate::cuda_memory::available_device_bytes(
+        let stats = self
+            .runtime
+            .stats()
+            .map_err(|error| super::cuda_error("cuda_available_bytes", error))?;
+        Ok(crate::cuda_memory::available_device_bytes(
             self.runtime.device_info().total_memory_bytes(),
-            self.runtime.stats().live_bytes,
-        )
+            stats.live_bytes,
+        ))
     }
 
     /// Runs the smallest real operation against each backend library this
