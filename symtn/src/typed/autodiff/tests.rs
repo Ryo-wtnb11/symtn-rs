@@ -2423,3 +2423,317 @@ fn tracked_contract_into_and_planar_refused() {
         }
     );
 }
+
+/// A `trace_pairs` fixture: the source spaces, the pairs, and TensorKit's
+/// pullback derived by hand from
+/// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:152-199` — the legs
+/// `W = space(A, q₁)` of the identity `E`, the legs of `E` that
+/// `twist!(E, filter(!isdual ∘ space(E), codomainind(E)))` twists, and
+/// `pdA = invperm((p..., q₁..., q₂...))` as a [`ContractSpec`] over `ΔC`'s
+/// open legs then `E`'s.
+struct TraceSpec {
+    pairs: &'static [(usize, usize)],
+    /// Each leg of `W` as `(source axis, read dualized)`.
+    identity: &'static [(usize, bool)],
+    twist: &'static [usize],
+    codomain: &'static [usize],
+    domain: &'static [usize],
+}
+
+/// `A = V ⊗ V ⊗ V ← V ⊗ V ⊗ V`, two pairs crossing the boundary in opposite
+/// order, `(0, 5)` and `(2, 3)`, so `C = V ← V` on axes `p = (1, 4)`.
+/// `q₁ = (0, 2)`: `W = (V, V)`, both non-dual, both twisted. Over
+/// `(p..., q₁..., q₂...) = (1, 4, 0, 2, 5, 3)`, `pdA = invperm = (2, 0, 3,
+/// 5, 1, 4)`, split at 3.
+const TRACE_TWO: TraceSpec = TraceSpec {
+    pairs: &[(0, 5), (2, 3)],
+    identity: &[(0, false), (2, false)],
+    twist: &[0, 1],
+    codomain: &[2, 0, 3],
+    domain: &[5, 1, 4],
+};
+
+/// `A = V ⊗ V* ⊗ V ← V` traced over `(1, 0)` (two codomain legs, `q₁` the
+/// dual one) and `(2, 3)`: a rank-0 `C`. `W = (V*, V)`, so only `E`'s second
+/// leg is twisted. Over `(q₁..., q₂...) = (1, 2, 0, 3)`, `pdA = (2, 0, 1,
+/// 3)`, split at 3.
+const TRACE_ALL: TraceSpec = TraceSpec {
+    pairs: &[(1, 0), (2, 3)],
+    identity: &[(1, true), (2, false)],
+    twist: &[1],
+    codomain: &[2, 0, 1],
+    domain: &[3],
+};
+
+/// `A = V ⊗ V* ⊗ V ← V ⊗ V` traced over `(3, 0)` and `(2, 1)`: the first
+/// `q₁` leg is a domain leg, read dualized, so `W = (V*, V)` and only `E`'s
+/// second leg is twisted; `C = () ← V` on axis `p = (4,)`. Over `(p...,
+/// q₁..., q₂...) = (4, 3, 2, 0, 1)`, `pdA = (3, 4, 2, 1, 0)`, split at 3.
+const TRACE_DOMAIN: TraceSpec = TraceSpec {
+    pairs: &[(3, 0), (2, 1)],
+    identity: &[(3, true), (2, false)],
+    twist: &[1],
+    codomain: &[3, 4, 2],
+    domain: &[1, 0],
+};
+
+/// The [`TRACE_TWO`], [`TRACE_ALL`] and [`TRACE_DOMAIN`] sources on `leg`.
+fn trace_cases<R, D>(
+    engine: &mut CpuEngine,
+    leg: &GradedSpace<R>,
+    alpha: D,
+    phases: Vec<D>,
+    dim: fn(&R::Sector) -> f64,
+) -> [(Case<R, D>, TraceSpec); 3]
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    let dual = leg.dual().unwrap();
+    [
+        (
+            case_spaces(
+                engine,
+                (&[leg, leg, leg], &[leg, leg, leg]),
+                alpha,
+                phases.clone(),
+                dim,
+            ),
+            TRACE_TWO,
+        ),
+        (
+            case_spaces(
+                engine,
+                (&[leg, &dual, leg], &[leg]),
+                alpha,
+                phases.clone(),
+                dim,
+            ),
+            TRACE_ALL,
+        ),
+        (
+            case_spaces(
+                engine,
+                (&[leg, &dual, leg], &[leg, leg]),
+                alpha,
+                phases,
+                dim,
+            ),
+            TRACE_DOMAIN,
+        ),
+    ]
+}
+
+/// TensorKit's pullback of `spec` written with untracked public operations:
+/// `ΔA = contract(ΔC, twist(isomorphism(W ← W), twist), pdA)` over no pair.
+fn trace_pullback<R, D>(
+    engine: &mut CpuEngine,
+    a: &TensorMap<R, D>,
+    delta: &TensorMap<R, D>,
+    spec: &TraceSpec,
+    twist: &[usize],
+) -> TensorMap<R, D>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+{
+    let (codomain, domain) = (a.codomain(), a.domain());
+    let w: Vec<_> = spec
+        .identity
+        .iter()
+        .map(|&(axis, _)| match axis.checked_sub(codomain.len()) {
+            None => codomain[axis].clone(),
+            Some(axis) => domain[axis].dual().unwrap(),
+        })
+        .collect();
+    for (leg, &(_, dual)) in w.iter().zip(spec.identity) {
+        assert_eq!(leg.is_dual(), dual, "the hand-derived isdual of W");
+    }
+    let e = TensorMap::<R, D>::isomorphism(engine, a.runtime(), &w, &w).unwrap();
+    let e = e.twist(engine, twist, Direction::Forward).unwrap();
+    delta
+        .contract(
+            engine,
+            &e,
+            &ContractSpec {
+                lhs: &[],
+                rhs: &[],
+                codomain: spec.codomain,
+                domain: spec.domain,
+            },
+        )
+        .unwrap()
+}
+
+/// Tracked `trace_pairs` through [`Case::check_transform`]: central
+/// differences, the value and JVP equal the untracked trace bit for bit, the
+/// VJP equals TensorKit's pullback written out ([`trace_pullback`]), and the
+/// adjoint identity holds in TensorKit's metric; and the gradient of the
+/// scalar of a full trace (`scalar` after `trace_pairs`) against central
+/// differences.
+fn check_trace<R, D>(engine: &mut CpuEngine, (case, spec): &(Case<R, D>, TraceSpec))
+where
+    R: TensorRule<D> + Send + Sync,
+    D: TensorScalar + Numeric,
+{
+    let x = &case.x;
+    case.check_transform(
+        engine,
+        |s, t| t.trace_pairs(s, spec.pairs).unwrap(),
+        |e, t| t.trace_pairs(e, spec.pairs).unwrap(),
+        |e, y| trace_pullback(e, x, y, spec, spec.twist),
+    );
+    if x.trace_pairs(engine, spec.pairs).unwrap().rank() == 0 {
+        case.check_scalar(
+            engine,
+            |s, t| t.trace_pairs(s, spec.pairs).unwrap().scalar(s).unwrap(),
+            |e, t| {
+                t.trace_pairs(e, spec.pairs)
+                    .unwrap()
+                    .scalar(e)
+                    .unwrap()
+                    .widen_complex()
+            },
+        );
+    }
+}
+
+#[test]
+fn trace_derivatives_u1() {
+    let engine = &mut CpuEngine::serial();
+    for fixture in trace_cases(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0) {
+        check_trace(engine, &fixture);
+    }
+    for fixture in trace_cases(engine, &u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0) {
+        check_trace(engine, &fixture);
+    }
+}
+
+/// SU(2): the trace weights `dim(g₁.coupled) / dim(g₁.uncoupled[1])` and
+/// the pullback's identity on several pairs map between coupled sectors of
+/// different `dim(c)`, so a flat-metric rule fails here.
+#[test]
+fn trace_derivatives_su2() {
+    let engine = &mut CpuEngine::serial();
+    for fixture in trace_cases(engine, &su2_leg(), REAL_ALPHA, vec![1.0], su2_dim) {
+        check_trace(engine, &fixture);
+    }
+    for fixture in trace_cases(engine, &su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim) {
+        check_trace(engine, &fixture);
+    }
+}
+
+/// `ℤ₂ᶠ × U(1)`: the forward trace twists each non-dual `q₁` leg and the
+/// pullback's `E` twists the same legs, `-1` on odd sectors.
+#[test]
+fn trace_derivatives_fermionic() {
+    let engine = &mut CpuEngine::serial();
+    for fixture in trace_cases(engine, &fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0) {
+        check_trace(engine, &fixture);
+    }
+    let complex = trace_cases(
+        engine,
+        &fermion_leg(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
+    for fixture in complex {
+        check_trace(engine, &fixture);
+    }
+}
+
+/// SU(3) through checked Generic fusion, with multiplicity 2 in `8 ⊗ 8`
+/// and the non-self-dual `3`, `3̄`.
+#[cfg(feature = "cgc-gen")]
+#[test]
+fn trace_derivatives_su3() {
+    use crate::sector::{CheckedGenericAdmissionMode, LieGroupFusionRule};
+    let group = || fusion_symbols::lie::GroupId::su(3).unwrap();
+    let irrep = |labels: &[i64]| {
+        fusion_symbols::lie::LieGroup::new(group())
+            .unwrap()
+            .irrep(labels)
+            .unwrap()
+    };
+    let leg = GradedSpace::try_new(
+        Arc::new(LieGroupFusionRule::<CheckedGenericAdmissionMode>::new(group()).unwrap()),
+        [
+            (irrep(&[1, 1]), 1),
+            (irrep(&[1, 0]), 1),
+            (irrep(&[0, 1]), 1),
+        ],
+    )
+    .unwrap();
+    fn su3_dim(sector: &crate::sector::LieIrrep) -> f64 {
+        let mut dynkin = sector.dynkin();
+        let (p, q) = (dynkin.next().unwrap() as f64, dynkin.next().unwrap() as f64);
+        (p + 1.0) * (q + 1.0) * (p + q + 2.0) / 2.0
+    }
+    let engine = &mut CpuEngine::serial();
+    for fixture in trace_cases(engine, &leg, REAL_ALPHA, vec![1.0], su3_dim) {
+        check_trace(engine, &fixture);
+    }
+    for fixture in trace_cases(engine, &leg, COMPLEX_ALPHA, complex_phases(), su3_dim) {
+        check_trace(engine, &fixture);
+    }
+}
+
+/// Negative controls of the adjoint identity of `trace_pairs`, each of which
+/// the tracked VJP passes (`trace_derivatives_*`): TensorKit's pullback is
+/// not the adjoint in the flat payload metric on SU(2); without `E`'s twist
+/// it fails on `ℤ₂ᶠ × U(1)`; and twisting the dual leg of `W` as well (the
+/// `isdual` filter dropped) fails there too.
+#[test]
+fn trace_wrong_pullbacks_fail() {
+    let engine = &mut CpuEngine::serial();
+    let [(su2, spec), _, _] = trace_cases(engine, &su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let trace = |e: &mut CpuEngine, t: &TensorMap<_, f64>| t.trace_pairs(e, spec.pairs).unwrap();
+    let tk =
+        |e: &mut CpuEngine, y: &TensorMap<_, f64>| trace_pullback(e, &su2.x, y, &spec, spec.twist);
+    assert!(su2.adjoint_defect(engine, trace, tk, &su2_dim) < 1e-12);
+    assert!(su2.adjoint_defect(engine, trace, tk, &|_| 1.0) > 1e-3);
+
+    for (fermionic, spec) in trace_cases(engine, &fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0) {
+        let a = &fermionic.x;
+        let trace =
+            |e: &mut CpuEngine, t: &TensorMap<_, f64>| t.trace_pairs(e, spec.pairs).unwrap();
+        let defect = |engine: &mut CpuEngine, twist: &[usize]| {
+            let z =
+                |e: &mut CpuEngine, y: &TensorMap<_, f64>| trace_pullback(e, a, y, &spec, twist);
+            fermionic.adjoint_defect(engine, trace, z, &|_| 1.0)
+        };
+        assert!(defect(engine, spec.twist) < 1e-12);
+        assert!(defect(engine, &[]) > 1e-3);
+        if spec.twist.len() < spec.identity.len() {
+            assert!(defect(engine, &[0, 1]) > 1e-3);
+        }
+    }
+}
+
+/// `trace_pairs_into` has no tracked form (an eager value is immutable): it
+/// is refused by name after the checks it shares with the untracked one.
+#[test]
+fn tracked_trace_into_refused() {
+    let engine = &mut CpuEngine::serial();
+    let [(case, spec), _, _] = trace_cases(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let ad = AdRuntime::new().unwrap();
+    let error = ad
+        .session(engine, |s| {
+            let x = s.variable(&case.x)?;
+            let mut y = x.trace_pairs(s, spec.pairs)?;
+            Ok::<_, Error>(
+                x.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut y, 1.0, 0.0))
+                    .unwrap_err(),
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        error,
+        Error::UnsupportedAutodiff {
+            operation: "trace_pairs_into"
+        }
+    );
+}

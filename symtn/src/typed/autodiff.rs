@@ -206,15 +206,17 @@ impl ExecContext for AdSession<'_> {
 /// factors. [`TensorMap::contract`] and [`TensorMap::compose`] run the
 /// untracked contraction and pull back through TensorKit's rule: the output
 /// cotangent contracted against the twisted adjoint of the other operand
-/// (`compose`: `Δ·B†` and `A†·Δ`). Every other
-/// operation of the families it shares with Host storage returns
+/// (`compose`: `Δ·B†` and `A†·Δ`). [`TensorMap::trace_pairs`] runs the
+/// untracked trace and pulls back through TensorKit's rule: the output
+/// cotangent tensored with the twisted identity on the traced pairs. Every
+/// other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
-/// destination ([`TensorMap::permute_into`] and its twins) and
-/// [`TensorMap::contract_into`], whose in-place destination contract an
-/// immutable eager value cannot keep (it would silently allocate a new
-/// value instead). A gradient through `contract` or `compose` is first
+/// destination ([`TensorMap::permute_into`] and its twins),
+/// [`TensorMap::contract_into`] and [`TensorMap::trace_pairs_into`], whose
+/// in-place destination contract an immutable eager value cannot keep (it
+/// would silently allocate a new value instead). A gradient through `contract` or `compose` is first
 /// order only: differentiating a pullback again is refused. The other
 /// families do not exist for it.
 #[derive(Debug)]
@@ -1271,7 +1273,8 @@ struct ScalarOp;
 #[derive(Clone, Debug)]
 struct TransformOp(Arc<dyn PayloadTransform>);
 
-/// What [`TransformOp`] needs of its rule-typed transform.
+/// What [`TransformOp`] (and `trace_pairs`' op) needs of its rule-typed
+/// structural linear map.
 trait PayloadTransform: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
@@ -1281,14 +1284,14 @@ trait PayloadTransform: std::fmt::Debug + Send + Sync {
 
     fn same(&self, other: &dyn PayloadTransform) -> bool;
 
-    /// The untracked transform of `input`.
+    /// The untracked map of `input`.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 
-    /// The adjoint in TensorKit's metric: the inverse transform.
+    /// The adjoint in TensorKit's metric: a tree transform's inverse.
     fn adjoint(&self) -> Arc<dyn PayloadTransform>;
 }
 
@@ -2179,6 +2182,17 @@ extension_module!(
     execute_contract
 );
 
+mod trace;
+use trace::{execute_trace, TraceOp, TRACE_FAMILY};
+
+extension_module!(
+    trace_module,
+    TraceRuntime,
+    TraceOp,
+    TRACE_FAMILY,
+    execute_trace
+);
+
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     let mut rules = SemanticExtensionRuleSet::new();
@@ -2201,6 +2215,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<ScalarOp>::default(),
         LinearRule::<TransformOp>::default(),
         LinearRule::<ScaleBlocksOp>::default(),
+        LinearRule::<TraceOp>::default(),
     );
     Ok(rules)
 }
@@ -2219,6 +2234,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         transform_module::extension_module::<CpuEngine>(id.clone()),
         scale_blocks_module::extension_module::<CpuEngine>(id.clone()),
         contract_module::extension_module::<CpuEngine>(id.clone()),
+        trace_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

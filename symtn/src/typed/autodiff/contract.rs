@@ -262,7 +262,7 @@ impl<R, D> std::fmt::Debug for ContractMap<R, D> {
 }
 
 /// `invperm(p)`.
-fn inverse(p: impl IntoIterator<Item = usize>) -> Vec<usize> {
+pub(super) fn inverse(p: impl IntoIterator<Item = usize>) -> Vec<usize> {
     let p: Vec<usize> = p.into_iter().collect();
     let mut inverse = vec![0; p.len()];
     for (position, &axis) in p.iter().enumerate() {

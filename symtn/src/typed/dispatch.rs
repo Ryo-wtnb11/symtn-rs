@@ -588,6 +588,18 @@ where
         alpha: D,
         beta: D,
     ) -> Result<(), Self::FacadeError>;
+
+    /// The space [`Self::trace`] publishes for `axes` of an owned source on
+    /// `space`: the same staging and compile, committed without running a
+    /// kernel, for a storage that records the trace and runs it later
+    /// (tracked).
+    #[cfg(feature = "autodiff")]
+    fn traced_space(
+        _: ExecToken,
+        space: &BoundDynamicFusionMapSpace<R>,
+        axes: symtn_tensors::TensorTraceAxisSpec<'_>,
+        dst_nout: usize,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, Self::FacadeError>;
 }
 
 mod typed_admission_private {
