@@ -253,8 +253,8 @@ where
         {
             // Preflight only: opens no device work; a non-CUDA engine is
             // refused here, before any output exists.
-            let lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
-            ensure_cuda_owns(&lease, operation, &[&source.0])?;
+            let cuda = crate::runtime::cuda_context(crate::typed::cuda_engine(engines, source))?;
+            ensure_cuda_owns(&cuda, operation, &[&source.0])?;
             Self::validate_cuda_owned_len(required_len, source.len())?;
         }
         Ok((source, self.compact_factor_plan()?))
