@@ -842,12 +842,9 @@ where
             exact_len(data.len(), member_len::<D>(payload, members)?)?;
         }
         exact_len(dst_data.as_deref().map_or(0, <[D]>::len), dst_len)?;
-        if !slot.replay.replays(plan, members) {
-            stacked = Some(stage.stacked_replay(plan, members)?);
-        }
-        let replay = match (&stacked, &slot.replay) {
-            (Some(replay), _) | (None, CoreReplay::Stacked(replay)) => replay,
-            (None, _) => unreachable!("a matching B > 1 replay is stacked"),
+        let replay = match &slot.replay {
+            CoreReplay::Stacked(replay) if slot.replay.replays(plan, members) => replay,
+            _ => stacked.insert(stage.stacked_replay(plan, members)?),
         };
         let (left_structure, right_structure) = route.core_order(lhs_core, rhs_core);
         // The stacked lengths above are the plan's own, so the structures
@@ -1029,7 +1026,9 @@ where
         }?;
     } else {
         let Some(CoreReplay::Stacked(replay)) = core.as_deref().map(|slot| &slot.replay) else {
-            unreachable!("B > 1 installed its stacked replay");
+            return Err(OperationError::Internal {
+                message: "member contraction lost its installed stacked replay",
+            });
         };
         let Some(core_out) = core_out else {
             return Err(EAGER_IS_ONE_MEMBER);
