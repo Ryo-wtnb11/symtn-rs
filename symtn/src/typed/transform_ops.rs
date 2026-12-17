@@ -854,6 +854,8 @@ where
     /// returns the original owned parent. Compact diagonal storage instead
     /// performs an owned `O(sum_c k_c)` conjugation and stays compact, as
     /// TensorKit `adjoint(::DiagonalTensorMap)` does.
+    /// Tracked storage (feature `autodiff`) has no lazy view: its adjoint is
+    /// recorded materialized, one pass over the payload.
     /// Every result keeps the source's exact provider `Arc`, and a lazy view
     /// shares the parent's storage, so on CUDA it reads the same device
     /// allocation without any transfer.
@@ -880,7 +882,6 @@ where
     }
 
     fn adjoint_impl(&self, engines: &mut Engines<'_>) -> Result<Self, FacadeError<R>> {
-        <S as super::storage::sealed::Sealed>::admit_adjoint()?;
         // A dense lazy view moves no payload, so it needs nothing of the
         // engine; a compact spectrum is conjugated into a new one here, Host
         // arithmetic the engine admits like any other.
@@ -890,7 +891,10 @@ where
         {
             admit_host_engine(engines)?;
         }
-        self.lazy_adjoint()
+        let view = self.lazy_adjoint()?;
+        Ok(<S as super::storage::sealed::Sealed>::finish_adjoint(
+            engines, view,
+        )?)
     }
 
     /// [`Self::adjoint`] without an engine: a lazy view or a compact

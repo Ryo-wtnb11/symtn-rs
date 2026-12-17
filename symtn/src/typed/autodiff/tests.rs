@@ -69,9 +69,35 @@ where
         TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
     D: TensorScalar,
 {
+    case_on(engine, &leg, (2, 1), alpha, phases, dim)
+}
+
+/// [`case`] on `legs.0` copies of `leg` in the codomain and `legs.1` in the
+/// domain.
+fn case_on<R, D>(
+    engine: &mut CpuEngine,
+    leg: &GradedSpace<R>,
+    legs: (usize, usize),
+    alpha: D,
+    phases: Vec<D>,
+    dim: fn(&R::Sector) -> f64,
+) -> Case<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
     let runtime = Runtime::new();
     let rand = |engine: &mut CpuEngine, seed| {
-        TensorMap::<R, D>::rand_with_seed(engine, &runtime, [&leg, &leg], [&leg], seed).unwrap()
+        TensorMap::<R, D>::rand_with_seed(
+            engine,
+            &runtime,
+            vec![leg; legs.0],
+            vec![leg; legs.1],
+            seed,
+        )
+        .unwrap()
     };
     Case {
         x: rand(engine, 1),
@@ -81,6 +107,26 @@ where
         phases,
         dim,
     }
+}
+
+/// [`case`] on rank-0 tensors. A rank-0 tensor has no leg to name its
+/// provider, so each is the trace of a random `V ← V`.
+fn rank0_case<R, D>(
+    engine: &mut CpuEngine,
+    leg: &GradedSpace<R>,
+    alpha: D,
+    phases: Vec<D>,
+    dim: fn(&R::Sector) -> f64,
+) -> Case<R, D>
+where
+    R: TensorRule<D>,
+    D: TensorScalar,
+{
+    let mut case = case_on(engine, leg, (1, 1), alpha, phases, dim);
+    for t in [&mut case.x, &mut case.cotangent, &mut case.delta] {
+        *t = t.trace_pairs(engine, &[(0, 1)]).unwrap();
+    }
+    case
 }
 
 impl<R, D> Case<R, D>
@@ -112,6 +158,23 @@ where
         let plus = self.moved(engine, STEP, phase);
         let minus = self.moved(engine, -STEP, phase);
         (f(engine, &plus) - f(engine, &minus)) / (2.0 * STEP)
+    }
+
+    /// [`Self::central`] extrapolated from steps `h` and `h/2`, exact up to
+    /// rounding for a loss of degree at most four in the step.
+    fn central_quartic(
+        &self,
+        engine: &mut CpuEngine,
+        phase: D,
+        f: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> f64,
+    ) -> f64 {
+        let at = |engine: &mut CpuEngine, step: f64| {
+            let plus = self.moved(engine, step, phase);
+            let minus = self.moved(engine, -step, phase);
+            (f(engine, &plus) - f(engine, &minus)) / (2.0 * step)
+        };
+        let (full, half) = (at(engine, STEP), at(engine, STEP / 2.0));
+        (4.0 * half - full) / 3.0
     }
 
     /// [`Self::central`] of a complex function.
@@ -234,6 +297,309 @@ where
             assert_close_scaled("grad", got, expected, terms, 1.0 / STEP);
             assert_close_scaled("jvp", jvp.widen_complex().re, expected, terms, 1.0 / STEP);
         }
+    }
+
+    /// A payload scaled by a tracked scalar: `y = α(x)·x` with
+    /// `α(x) = inner(c, x)` and the loss `inner(y, y)`, so the gradient
+    /// reaches `x` through the payload and through `α`. The transpose toward
+    /// `α` is the weighted inner product; a flat one misses `dim(c)` and
+    /// fails on SU(2) and Fibonacci.
+    fn check_scale_by_tracked(&self, engine: &mut CpuEngine) {
+        let ad = AdRuntime::new().unwrap();
+        let grad = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x).unwrap();
+                let c = s.constant(&self.cotangent).unwrap();
+                let alpha = c.inner(s, &x).unwrap();
+                let op = ScaleByOp(Weighted::of(x.logical_space(), false).unwrap());
+                let value = record(
+                    &mut s.engines(),
+                    Arc::new(op),
+                    &[payload(&x)?, &alpha.value],
+                )?;
+                let y = x.published(x.logical_space().clone(), Tracked { value });
+                let loss = y.inner(s, &y).unwrap();
+                Ok::<_, Error>(s.grad(&loss, &x).unwrap())
+            })
+            .unwrap();
+        for &phase in &self.phases {
+            let loss = |engine: &mut CpuEngine, x: &TensorMap<R, D>| {
+                let alpha = D::from_complex64(tk_inner(&self.cotangent, x, &self.dim));
+                let y = x.scale(engine, alpha).unwrap();
+                tk_inner(&y, &y, &self.dim).re
+            };
+            let expected = self.central_quartic(engine, phase, loss);
+            let tangent = self.delta.scale(engine, phase).unwrap();
+            let got = tk_inner(&grad, &tangent, &self.dim).re;
+            let terms = self.x.dense_data().unwrap().len();
+            assert_close_scaled("grad", got, expected, terms, 2.0 / STEP);
+        }
+    }
+
+    /// [`Self::central`] of a complex function, extrapolated from steps `h`
+    /// and `h/2` so the truncation error of a non-quadratic loss drops to
+    /// `O(h⁴)`.
+    fn central_extrapolated(
+        &self,
+        engine: &mut CpuEngine,
+        phase: D,
+        f: &dyn Fn(&mut CpuEngine, &TensorMap<R, D>) -> Complex64,
+    ) -> Complex64 {
+        let at = |engine: &mut CpuEngine, step: f64| {
+            let plus = self.moved(engine, step, phase);
+            let minus = self.moved(engine, -step, phase);
+            (f(engine, &plus) - f(engine, &minus)) / (2.0 * step)
+        };
+        let (full, half) = (at(engine, STEP), at(engine, STEP / 2.0));
+        (half * 4.0 - full) / 3.0
+    }
+
+    /// The VJP and JVP of a tensor-valued tracked op against central
+    /// differences of its untracked twin `reference`: `Re inner(vjp, δ) = d Re
+    /// inner(c, f(x))` with `c` on the output space, and `jvp(δ) = df(x)`.
+    fn check_map(
+        &self,
+        engine: &mut CpuEngine,
+        cotangent: &TensorMap<R, D>,
+        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> TensorMap<R, D, Tracked>,
+        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> TensorMap<R, D>,
+    ) {
+        let ad = AdRuntime::new().unwrap();
+        let (vjp, jvps) = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x).unwrap();
+                let y = tracked(s, &x);
+                let vjp = s.vjp(&y, &x, cotangent).unwrap();
+                let jvps = self
+                    .phases
+                    .iter()
+                    .map(|&phase| {
+                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                        s.jvp(&y, &x, &tangent).unwrap()
+                    })
+                    .collect::<Vec<_>>();
+                Ok::<_, Error>((vjp, jvps))
+            })
+            .unwrap();
+        let terms = self.x.dense_data().unwrap().len();
+        for (&phase, jvp) in self.phases.iter().zip(&jvps) {
+            let loss = |engine: &mut CpuEngine, x: &TensorMap<R, D>| {
+                tk_inner(cotangent, &reference(engine, x), &self.dim).re
+            };
+            let expected = self.central(engine, phase, loss);
+            let tangent = self.delta.scale(engine, phase).unwrap();
+            let got = tk_inner(&vjp, &tangent, &self.dim).re;
+            assert_close_scaled("vjp", got, expected, terms, 1.0 / STEP);
+
+            let plus = self.moved(engine, STEP, phase);
+            let plus = reference(engine, &plus);
+            let minus = self.moved(engine, -STEP, phase);
+            let minus = reference(engine, &minus);
+            let difference = plus
+                .axpby(
+                    engine,
+                    D::from_real(0.5 / STEP),
+                    &minus,
+                    D::from_real(-0.5 / STEP),
+                )
+                .unwrap();
+            assert_slices_close_scaled(
+                "jvp",
+                jvp.dense_data().unwrap(),
+                difference.dense_data().unwrap(),
+                1,
+                1.0 / STEP,
+            );
+        }
+    }
+
+    /// The gradient, JVP and (for a complex result) non-real-seed VJP of a
+    /// scalar-valued tracked op against central differences of its
+    /// untracked twin `reference`: `Re inner(grad, δ) = d Re f`, `jvp(δ) = df`, and
+    /// `Re inner(vjp, δ) = Re(conj(seed)·df)`.
+    fn check_scalar(
+        &self,
+        engine: &mut CpuEngine,
+        tracked: impl Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked>) -> AdScalar,
+        reference: impl Fn(&mut CpuEngine, &TensorMap<R, D>) -> Complex64,
+    ) -> TensorMap<R, D> {
+        let seed = Complex64::new(0.4, -1.1);
+        let ad = AdRuntime::new().unwrap();
+        let (grad, jvps, vjp) = ad
+            .session(engine, |s| {
+                let x = s.variable(&self.x).unwrap();
+                let loss = tracked(s, &x);
+                let grad = s.grad(&loss, &x).unwrap();
+                let jvps = self
+                    .phases
+                    .iter()
+                    .map(|&phase| {
+                        let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
+                        let tangent = host_tensor(tangent.dense_data().unwrap()).unwrap();
+                        let value = s
+                            .runtime
+                            .eager
+                            .with_eager_session(&mut *s.engine, |session| {
+                                let tangent = session.constant_from(tangent)?;
+                                session.jvp(&loss.value, payload(&x).unwrap(), &tangent)
+                            })
+                            .unwrap();
+                        read_scalar(&value)
+                    })
+                    .collect::<Vec<_>>();
+                let vjp = (loss.value.dtype() == DType::C64).then(|| {
+                    let cotangent = Tensor::from_vec_col_major(Vec::new(), vec![seed]).unwrap();
+                    let value = s
+                        .runtime
+                        .eager
+                        .with_eager_session(&mut *s.engine, |session| {
+                            let cotangent = session.constant_from(cotangent)?;
+                            session.vjp(&loss.value, payload(&x).unwrap(), &cotangent)
+                        })
+                        .unwrap();
+                    untracked(&x, &value).unwrap()
+                });
+                Ok::<_, Error>((grad, jvps, vjp))
+            })
+            .unwrap();
+        let terms = self.x.dense_data().unwrap().len();
+        for (&phase, &jvp) in self.phases.iter().zip(&jvps) {
+            let expected = self.central_extrapolated(engine, phase, &reference);
+            let tangent = self.delta.scale(engine, phase).unwrap();
+            let got = tk_inner(&grad, &tangent, &self.dim).re;
+            assert_close_scaled("grad", got, expected.re, terms, 2.0 / STEP);
+            assert_close_scaled("jvp", jvp, expected, terms, 2.0 / STEP);
+            if let Some(vjp) = &vjp {
+                let got = tk_inner(vjp, &tangent, &self.dim).re;
+                let want = (seed.conj() * expected).re;
+                assert_close_scaled("vjp", got, want, terms, 2.0 / STEP);
+            }
+        }
+        grad
+    }
+
+    /// `axpby` in each slot, the other operand a constant `c`.
+    fn check_axpby(&self, engine: &mut CpuEngine) {
+        let (alpha, beta) = (self.alpha, self.alpha * self.alpha + D::from_real(0.5));
+        let c = &self.cotangent;
+        self.check_map(
+            engine,
+            c,
+            |s, x| {
+                let c = s.constant(c).unwrap();
+                x.axpby(s, alpha, &c, beta).unwrap()
+            },
+            |e, x| x.axpby(e, alpha, c, beta).unwrap(),
+        );
+        self.check_map(
+            engine,
+            c,
+            |s, x| {
+                let c = s.constant(c).unwrap();
+                c.axpby(s, alpha, x, beta).unwrap()
+            },
+            |e, x| c.axpby(e, alpha, x, beta).unwrap(),
+        );
+    }
+
+    /// `adjoint` onto the swapped space; its output cotangent lives there.
+    fn check_adjoint(&self, engine: &mut CpuEngine) {
+        let cotangent = self
+            .cotangent
+            .adjoint(engine)
+            .unwrap()
+            .materialize(engine)
+            .unwrap();
+        self.check_map(
+            engine,
+            &cotangent,
+            |s, x| x.adjoint(s).unwrap(),
+            |e, x| x.adjoint(e).unwrap().materialize(e).unwrap(),
+        );
+    }
+
+    fn check_norm(&self, engine: &mut CpuEngine) -> TensorMap<R, D> {
+        self.check_scalar(
+            engine,
+            |s, x| x.norm(s, 2.0).unwrap(),
+            |e, x| Complex64::new(x.norm(e, 2.0).unwrap(), 0.0),
+        )
+    }
+
+    /// `tr` of an endomorphism.
+    fn check_tr(&self, engine: &mut CpuEngine) {
+        self.check_scalar(
+            engine,
+            |s, x| x.tr(s).unwrap(),
+            |e, x| x.tr(e).unwrap().widen_complex(),
+        );
+    }
+
+    /// `scalar` of a rank-0 tensor.
+    fn check_scalar_value(&self, engine: &mut CpuEngine) {
+        self.check_scalar(
+            engine,
+            |s, x| x.scalar(s).unwrap(),
+            |e, x| x.scalar(e).unwrap().widen_complex(),
+        );
+    }
+
+    /// A composed loss, `norm(alpha·x† + beta·c†)`: adjoint, axpby and norm
+    /// chained through their rules.
+    fn check_composed_norm(&self, engine: &mut CpuEngine) {
+        let alpha = self.alpha;
+        let c = self
+            .cotangent
+            .adjoint(engine)
+            .unwrap()
+            .materialize(engine)
+            .unwrap();
+        self.check_scalar(
+            engine,
+            |s, x| {
+                let c = s.constant(&c).unwrap();
+                let a = x.adjoint(s).unwrap();
+                a.axpby(s, alpha, &c, D::from_real(-0.7))
+                    .unwrap()
+                    .norm(s, 2.0)
+                    .unwrap()
+            },
+            |e, x| {
+                let a = x.adjoint(e).unwrap().materialize(e).unwrap();
+                let y = a.axpby(e, alpha, &c, D::from_real(-0.7)).unwrap();
+                Complex64::new(y.norm(e, 2.0).unwrap(), 0.0)
+            },
+        );
+    }
+
+    /// A composed loss on an endomorphism, `tr(alpha·x† + beta·x)`.
+    fn check_composed_tr(&self, engine: &mut CpuEngine) {
+        let alpha = self.alpha;
+        self.check_scalar(
+            engine,
+            |s, x| {
+                let a = x.adjoint(s).unwrap();
+                a.axpby(s, alpha, x, D::from_real(0.3))
+                    .unwrap()
+                    .tr(s)
+                    .unwrap()
+            },
+            |e, x| {
+                let a = x.adjoint(e).unwrap().materialize(e).unwrap();
+                let y = a.axpby(e, alpha, x, D::from_real(0.3)).unwrap();
+                y.tr(e).unwrap().widen_complex()
+            },
+        );
+    }
+}
+
+/// The value of a rank-0 eager result, widened.
+fn read_scalar(value: &EagerTensor) -> Complex64 {
+    let guard = value.value().unwrap();
+    match value.dtype() {
+        DType::F64 => Complex64::new(guard.as_slice::<f64>().unwrap()[0], 0.0),
+        DType::C64 => guard.as_slice::<Complex64>().unwrap()[0],
+        other => panic!("unexpected scalar dtype {other:?}"),
     }
 }
 
@@ -400,19 +766,50 @@ fn norm2_gradient_fibonacci() {
 }
 
 /// An operation without a derivative rule refuses a tracked tensor by name
-/// rather than computing on it untracked.
+/// rather than computing on it untracked: `norm` with `p != 2` (TensorKit's
+/// rule is `p = 2` only) and `axpby_into`, whose in-place destination an
+/// eager value cannot honour.
 #[test]
-fn tracked_axpby_unsupported() {
+fn tracked_unsupported_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let ad = AdRuntime::new().unwrap();
-    let error = ad
+    let (norm, into) = ad
         .session(engine, |s| {
             let x = s.variable(&fixture.x).unwrap();
-            Ok::<_, Error>(x.axpby(s, 1.0, &x, 1.0).unwrap_err())
+            let mut y = s.variable(&fixture.cotangent).unwrap();
+            let norm = x.norm(s, f64::INFINITY).unwrap_err();
+            let into = x.axpby_into(s, Dest::scaled(&mut y, 1.0, 1.0)).unwrap_err();
+            Ok::<_, Error>((norm, into))
         })
         .unwrap();
-    assert_eq!(error, Error::UnsupportedAutodiff { operation: "axpby" });
+    assert_eq!(
+        norm,
+        Error::UnsupportedAutodiff {
+            operation: "norm with p != 2"
+        }
+    );
+    assert_eq!(
+        into,
+        Error::UnsupportedAutodiff {
+            operation: "axpby_into"
+        }
+    );
+}
+
+#[test]
+fn scale_by_tracked_scalar_su2() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_scale_by_tracked(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
+        .check_scale_by_tracked(engine);
+}
+
+#[test]
+fn scale_by_tracked_scalar_fibonacci() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim)
+        .check_scale_by_tracked(engine);
 }
 
 #[test]
@@ -427,23 +824,38 @@ fn inner_slots_fibonacci() {
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_inner_slots(engine);
 }
 
-/// `value` returns the tracked payload unchanged, and a tracked `scale`
-/// computes bit for bit what the untracked one does (one kernel).
+/// `value` returns the tracked payload unchanged, and tracked `scale`,
+/// `adjoint` and `norm` compute bit for bit what the untracked ones do (one
+/// kernel each).
 #[test]
 fn value_matches_untracked() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
     let scaled = fixture.x.scale(engine, COMPLEX_ALPHA).unwrap();
+    let adjoint = fixture
+        .x
+        .adjoint(engine)
+        .unwrap()
+        .materialize(engine)
+        .unwrap();
+    let norm = fixture.x.norm(engine, 2.0).unwrap();
     let ad = AdRuntime::new().unwrap();
-    let (leaf, result) = ad
+    let (leaf, result, tracked_adjoint, tracked_norm) = ad
         .session(engine, |s| {
             let x = s.variable(&fixture.x).unwrap();
             let y = x.scale(s, COMPLEX_ALPHA).unwrap();
-            Ok::<_, Error>((s.value(&x).unwrap(), s.value(&y).unwrap()))
+            let a = x.adjoint(s).unwrap();
+            let n = read_scalar(&x.norm(s, 2.0).unwrap().value).re;
+            Ok::<_, Error>((s.value(&x)?, s.value(&y)?, s.value(&a)?, n))
         })
         .unwrap();
     assert_eq!(leaf.dense_data().unwrap(), fixture.x.dense_data().unwrap());
     assert_eq!(result.dense_data().unwrap(), scaled.dense_data().unwrap());
+    assert_eq!(
+        tracked_adjoint.dense_data().unwrap(),
+        adjoint.dense_data().unwrap()
+    );
+    assert_eq!(tracked_norm.to_bits(), norm.to_bits());
 }
 
 /// A constant carries no gradient: differentiating with respect to it is
@@ -475,4 +887,238 @@ fn second_engine_id_refused() {
     let other = &mut CpuEngine::serial().with_runtime_engine_id(id);
     let error = ad.session(other, |_| Ok::<_, Error>(())).unwrap_err();
     assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
+}
+
+#[test]
+fn axpby_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_axpby(engine);
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_axpby(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_axpby(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_axpby(engine);
+}
+
+#[test]
+fn adjoint_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_adjoint(engine);
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_adjoint(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_adjoint(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_adjoint(engine);
+}
+
+#[test]
+fn norm_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_norm(engine);
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_norm(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_norm(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_norm(engine);
+}
+
+/// At `x = 0` the norm's gradient is zero, not NaN: TensorKit divides by
+/// `hypot(norm, eps)`.
+#[test]
+fn norm_gradient_at_zero() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let zero = fixture.x.scale(engine, 0.0).unwrap();
+    let ad = AdRuntime::new().unwrap();
+    let grad = ad
+        .session(engine, |s| {
+            let x = s.variable(&zero).unwrap();
+            let loss = x.norm(s, 2.0).unwrap();
+            s.grad(&loss, &x)
+        })
+        .unwrap();
+    assert!(grad.dense_data().unwrap().iter().all(|&value| value == 0.0));
+}
+
+/// The tracked gradient of `norm(x)` against TensorKit's
+/// `x / hypot(norm(x), eps)`, `eps` the payload's machine epsilon; returns
+/// the gradient.
+fn check_norm_gradient<R, D>(engine: &mut CpuEngine, x: &TensorMap<R, D>) -> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode:
+        TypedTensorConstructionDispatch<R, D> + TypedAdjointSpace<R> + TypedSpaceModeDispatch<R>,
+    D: TensorScalar + Numeric,
+{
+    let ad = AdRuntime::new().unwrap();
+    let grad = ad
+        .session(engine, |s| {
+            let x = s.variable(x).unwrap();
+            let loss = x.norm(s, 2.0).unwrap();
+            s.grad(&loss, &x)
+        })
+        .unwrap();
+    let h = x.norm(engine, 2.0).unwrap().hypot(D::EPS);
+    let expected = x.scale(engine, D::from_real(1.0 / h)).unwrap();
+    let data = expected.dense_data().unwrap();
+    assert_slices_close_scaled("grad", grad.dense_data().unwrap(), data, data.len(), 1.0);
+    grad
+}
+
+/// The norm's gradient is scale-invariant far above `sqrt(f64::MAX)`, where
+/// `sqrt(n² + eps²)` would overflow, and is `x / eps` far below `eps`.
+#[test]
+fn norm_gradient_extreme_scales_su2() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).x;
+    let unit = check_norm_gradient(engine, &x);
+    let large = x.scale(engine, 1e160).unwrap();
+    let large = check_norm_gradient(engine, &large);
+    let data = unit.dense_data().unwrap();
+    assert_slices_close_scaled("scale", large.dense_data().unwrap(), data, data.len(), 1.0);
+    let small = x.scale(engine, 1e-170).unwrap();
+    check_norm_gradient(engine, &small);
+}
+
+/// Single precision: the `f32` epsilon and the conversions between the
+/// payload dtype and the `f64` norm.
+#[test]
+fn norm_gradient_single_precision_su2() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    check_norm_gradient(engine, &x);
+    let z = case(
+        engine,
+        su2_leg(),
+        Complex32::new(1.3, -0.6),
+        vec![],
+        su2_dim,
+    )
+    .x;
+    check_norm_gradient(engine, &z);
+}
+
+/// A unique-fusion norm whose squared sum leaves the `f64` range takes the
+/// rescaling pass, which reads `dim(c)`: the tracked norm still equals the
+/// untracked one bit for bit.
+#[test]
+fn norm_value_out_of_range_u1() {
+    let engine = &mut CpuEngine::serial();
+    let x = case_on(engine, &u1_leg(), (1, 1), REAL_ALPHA, vec![1.0], |_| 1.0).x;
+    for scale in [1e-170, 1e170] {
+        let x = x.scale(engine, scale).unwrap();
+        let untracked = x.norm(engine, 2.0).unwrap();
+        let ad = AdRuntime::new().unwrap();
+        let tracked = ad
+            .session(engine, |s| {
+                let x = s.variable(&x).unwrap();
+                Ok::<_, Error>(read_scalar(&x.norm(s, 2.0)?.value).re)
+            })
+            .unwrap();
+        assert_eq!(tracked.to_bits(), untracked.to_bits(), "scale {scale:e}");
+    }
+}
+
+/// `tr` on `V ⊗ V ← V ⊗ V`, where several fusion trees share a coupled
+/// sector, so the identity it transposes to has off-diagonal tree blocks.
+#[test]
+fn tr_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    let endo = (2, 2);
+    case_on(engine, &u1_leg(), endo, REAL_ALPHA, vec![1.0], |_| 1.0).check_tr(engine);
+    case_on(engine, &su2_leg(), endo, REAL_ALPHA, vec![1.0], su2_dim).check_tr(engine);
+    case_on(
+        engine,
+        &su2_leg(),
+        endo,
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_tr(engine);
+    case_on(
+        engine,
+        &fib_leg(),
+        endo,
+        COMPLEX_ALPHA,
+        complex_phases(),
+        fib_dim,
+    )
+    .check_tr(engine);
+}
+
+#[test]
+fn scalar_derivatives() {
+    let engine = &mut CpuEngine::serial();
+    rank0_case(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_scalar_value(engine);
+    rank0_case(engine, &su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
+        .check_scalar_value(engine);
+}
+
+#[test]
+fn composed_norm_gradient() {
+    let engine = &mut CpuEngine::serial();
+    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_composed_norm(engine);
+    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_composed_norm(engine);
+    case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_composed_norm(engine);
+}
+
+#[test]
+fn composed_tr_gradient() {
+    let engine = &mut CpuEngine::serial();
+    let endo = (2, 2);
+    case_on(
+        engine,
+        &su2_leg(),
+        endo,
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_composed_tr(engine);
+    case_on(
+        engine,
+        &fib_leg(),
+        endo,
+        COMPLEX_ALPHA,
+        complex_phases(),
+        fib_dim,
+    )
+    .check_composed_tr(engine);
+}
+
+/// `W·g` with `W = diag(dim(c))`: the gradient a rule set written in the
+/// flat payload metric would return in place of the TensorKit one `g`.
+fn flat_metric<R, D>(g: &TensorMap<R, D>, dim: fn(&R::Sector) -> f64) -> TensorMap<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    let space = g.logical_space();
+    let mut data = g.dense_data().unwrap().to_vec();
+    let regions =
+        crate::typed::numeric::sector_regions(space.space().structure(), space.space().nout())
+            .unwrap();
+    for region in regions.iter() {
+        let sector = space.provider().try_decode_label(region.coupled()).unwrap();
+        for value in &mut data[region.range()] {
+            *value = *value * D::from_real(dim(&sector));
+        }
+    }
+    g.with_data(data)
+}
+
+/// Negative control: the flat-metric gradient of `norm(x)` fails the
+/// TensorKit-metric oracle on SU(2), where `dim(c)` reaches 3, though the
+/// same check passes for the TensorKit gradient (`norm_derivatives`).
+#[test]
+fn flat_metric_gradient_fails_su2() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let grad = fixture.check_norm(engine);
+    let flat = flat_metric(&grad, su2_dim);
+    let loss = |engine: &mut CpuEngine, x: &TensorMap<_, f64>| {
+        Complex64::new(x.norm(engine, 2.0).unwrap(), 0.0)
+    };
+    let expected = fixture.central_extrapolated(engine, 1.0, &loss).re;
+    let got = tk_inner(&flat, &fixture.delta, &su2_dim).re;
+    assert!(
+        (got - expected).abs() > 1e-3 * expected.abs(),
+        "the flat-metric gradient {got} passed the oracle {expected}"
+    );
 }

@@ -25,11 +25,14 @@ pub(super) mod sealed {
             engines.host()
         }
 
-        /// Admits `TensorMap::adjoint`'s lazy view of this storage: every
-        /// storage but a tracked one, whose adjoint has no derivative rule
-        /// yet.
-        fn admit_adjoint() -> Result<(), crate::typed::Error> {
-            Ok(())
+        /// Finishes `TensorMap::adjoint` from its lazy view: the view itself
+        /// for every storage but a tracked one, whose payload is one eager
+        /// value with no view, so it records the materialized adjoint.
+        fn finish_adjoint<R, D>(
+            _engines: &mut crate::typed::Engines<'_>,
+            view: crate::typed::TensorMap<R, D, Self>,
+        ) -> Result<crate::typed::TensorMap<R, D, Self>, crate::typed::Error> {
+            Ok(view)
         }
     }
 

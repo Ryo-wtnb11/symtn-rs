@@ -12,12 +12,11 @@
 //! [`TensorMap::inner`], `Σ_c dim(c) · Σ conj(Δ_c) δx_c`. On the flat payload
 //! that is `W Δ` in tenferro's Euclidean metric, `W = diag(dim(c))`, so every
 //! rule here is written in the TensorKit metric and a rule that crosses to a
-//! tenferro scalar (`inner`) carries `W` itself. Inside a first-order
-//! rule, a core operation on a tracked payload only multiplies it by a
-//! broadcast scalar, which commutes with `W`, so tenferro's own transposition
-//! toward that payload agrees with the TensorKit metric too. Toward the
-//! scalar it does not (see `scale_by_scalar`), so second order is not
-//! supported yet.
+//! tenferro scalar (`inner`, and a payload scaled by a tracked scalar) carries
+//! `W` itself. No rule applies a core tenferro operation to a payload whose
+//! transpose would need `W`: a payload is scaled by a tracked scalar only
+//! through `symtn.scale_by.v1`, whose transpose toward the scalar is the
+//! weighted `inner`.
 //!
 //! **One engine id per runtime.** tenferro installs one extension module per
 //! family, bound to one engine id, so an [`AdRuntime`] serves the engines of
@@ -29,9 +28,9 @@ use std::sync::Mutex;
 
 use tenferro_ad::extension::{apply_eager, ExtensionOp};
 use tenferro_ad::semantic_extension::{
-    AdValue, ResidualSpec, SemanticAdError, SemanticAdRuleRole, SemanticExtensionRuleSet,
-    SemanticLinearTransposeRequest, SemanticLinearTransposeRule, SemanticLinearizeRequest,
-    SemanticLinearizeResult, SemanticLinearizeRule,
+    AdValue, ResidualSpec, SemanticAdError, SemanticAdRuleRole, SemanticExtensionRegistryError,
+    SemanticExtensionRuleSet, SemanticLinearTransposeRequest, SemanticLinearTransposeRule,
+    SemanticLinearizeRequest, SemanticLinearizeResult, SemanticLinearizeRule,
 };
 use tenferro_ad::{AdContext, EagerRuntime, EagerTensor};
 use tenferro_runtime::extension::{
@@ -41,12 +40,19 @@ use tenferro_runtime::program::{CoreSemanticOp, ProgramValue, SemanticProgramBui
 use tenferro_runtime::{DType, DimExpr, EngineId, ExecutionEngine, SymDim, Tensor, TensorRead};
 
 use super::linear_ops::host_combine;
-use super::reduction_ops::{host_weighted_inner, run_cached_dim};
+use super::numeric::weighted_trace;
+use super::reduction_ops::{host_dense_norm, host_weighted_inner, rank0_value, run_cached_dim};
 use super::storage::sealed;
 use super::*;
 
-const SCALE_FAMILY: &str = "symtn.scale.v1";
+const COMBINE_FAMILY: &str = "symtn.combine.v1";
 const INNER_FAMILY: &str = "symtn.inner.v1";
+const SCALE_BY_FAMILY: &str = "symtn.scale_by.v1";
+const ADJOINT_FAMILY: &str = "symtn.adjoint.v1";
+const NORM_FAMILY: &str = "symtn.norm.v1";
+const TR_FAMILY: &str = "symtn.tr.v1";
+const TRACE_IDENTITY_FAMILY: &str = "symtn.trace_identity.v1";
+const SCALAR_FAMILY: &str = "symtn.scalar.v1";
 
 /// Owns the eager AD engine and symtn's derivative rules; tracked tensors
 /// are made and differentiated in its [`AdSession`]s.
@@ -97,12 +103,7 @@ impl AdRuntime {
     ///
     /// [`Error::Autodiff`] when tenferro refuses the rules or the runtime.
     pub fn new() -> Result<Self, Error> {
-        let rules = SemanticExtensionRuleSet::new()
-            .with_linearize(Arc::new(ScaleRule))
-            .and_then(|rules| rules.with_linear_transpose(Arc::new(ScaleRule)))
-            .and_then(|rules| rules.with_linearize(Arc::new(InnerRule)))
-            .and_then(|rules| rules.with_linear_transpose(Arc::new(InnerRule)))
-            .map_err(ad_error)?;
+        let rules = rules().map_err(ad_error)?;
         let Ok(ad) = AdContext::builder()
             .with_semantic_extension_rules(rules)
             .map_err(ad_error)?
@@ -158,15 +159,7 @@ impl AdRuntime {
         self.eager
             .with_eager_session(engine, |_| Ok::<_, tenferro_ad::Error>(()))
             .map_err(ad_error)?;
-        let modules = [
-            scale_module::extension_module::<CpuEngine>(id.clone()),
-            inner_module::extension_module::<CpuEngine>(id.clone()),
-        ];
-        for module in modules {
-            self.eager
-                .install_extension_module(module.map_err(ad_error)?)
-                .map_err(ad_error)?;
-        }
+        install_modules(&self.eager, &id)?;
         *installed = Some(id);
         Ok(())
     }
@@ -196,19 +189,26 @@ impl ExecContext for AdSession<'_> {
 /// The storage of a tracked tensor: its reduced-block payload as one eager
 /// value of an [`AdRuntime`].
 ///
-/// `TensorMap<R, D, Tracked>` supports [`TensorMap::scale`] and
-/// [`TensorMap::inner`]. Every other operation of the families it shares
-/// with Host storage ([`TensorMap::axpby`], [`TensorMap::axpby_into`],
-/// [`TensorMap::zeros_like`], [`TensorMap::norm`], [`TensorMap::adjoint`])
-/// returns [`Error::UnsupportedAutodiff`]; the other families do not exist
-/// for it.
+/// `TensorMap<R, D, Tracked>` supports [`TensorMap::scale`],
+/// [`TensorMap::axpby`], [`TensorMap::adjoint`] (recorded materialized, not
+/// as a lazy view), and the scalar-valued [`TensorMap::inner`],
+/// [`TensorMap::norm`] (`p = 2`), [`TensorMap::tr`] and
+/// [`TensorMap::scalar`], which return an [`AdScalar`]. Every other
+/// operation of the families it shares with Host storage returns
+/// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
+/// [`TensorMap::norm`] with `p != 2`, and [`TensorMap::axpby_into`], whose
+/// in-place destination contract an immutable eager value cannot keep (it
+/// would silently allocate a new value instead). The other families do not
+/// exist for it.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
 }
 
-/// A scalar computed from tracked tensors, as [`TensorMap::inner`] returns
-/// it on [`Tracked`] storage; [`AdSession::grad`] differentiates it.
+/// A scalar computed from tracked tensors, as [`TensorMap::inner`],
+/// [`TensorMap::norm`], [`TensorMap::tr`] and [`TensorMap::scalar`] return
+/// it on [`Tracked`] storage; [`AdSession::grad`] differentiates it. It is
+/// the payload dtype, except `norm`, which is `f64` like the untracked norm.
 #[derive(Debug)]
 pub struct AdScalar {
     value: EagerTensor,
@@ -225,8 +225,29 @@ impl<D> TensorStorage<D> for Tracked {
 }
 
 impl sealed::Sealed for Tracked {
-    fn admit_adjoint() -> Result<(), Error> {
-        Err(unsupported("adjoint"))
+    fn finish_adjoint<R, D>(
+        engines: &mut Engines<'_>,
+        view: TensorMap<R, D, Self>,
+    ) -> Result<TensorMap<R, D, Self>, Error> {
+        let TypedTensorRepr::Adjoint(lazy) = &view.repr else {
+            return Ok(view);
+        };
+        admit_host_engine(engines)?;
+        let TypedData::Dense(parent) = lazy.parent.data.as_ref() else {
+            return Err(Error::Internal("a tracked tensor is dense"));
+        };
+        let op = AdjointOp {
+            parent: lazy.adjoint.parent().space().clone(),
+            adjoint: lazy.adjoint.logical().space().clone(),
+        };
+        let value = record(engines, Arc::new(op), &[&parent.value])?;
+        Ok(TensorMap {
+            runtime: view.runtime.clone(),
+            repr: owned_repr(TypedTensorBody::dense(
+                lazy.logical_space().clone(),
+                Tracked { value },
+            )),
+        })
     }
 }
 
@@ -260,14 +281,15 @@ impl<R, D: TensorScalar> ElementwiseExec<R, D> for Tracked {
         alpha: D,
         y: Option<(&TensorMap<R, D, Self>, D)>,
     ) -> Result<TensorMap<R, D, Self>, Error> {
-        if y.is_some() {
-            return Err(unsupported("axpby"));
-        }
         admit_host_engine(engines)?;
-        let op = ScaleOp {
-            factor: alpha.widen_complex(),
+        let op = CombineOp {
+            alpha: alpha.widen_complex(),
+            beta: y.map(|(_, beta)| beta.widen_complex()),
         };
-        let value = record(engines, Arc::new(op), &[payload(x)?])?;
+        let value = match y {
+            Some((y, _)) => record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?,
+            None => record(engines, Arc::new(op), &[payload(x)?])?,
+        };
         Ok(x.published(x.logical_space().clone(), Tracked { value }))
     }
 
@@ -301,12 +323,21 @@ where
     }
 
     fn dense_norm(
-        _: &mut Engines<'_>,
+        engines: &mut Engines<'_>,
         _: ExecToken,
-        _: &TensorMap<R, D, Self>,
-        _: f64,
+        t: &TensorMap<R, D, Self>,
+        p: f64,
     ) -> Result<AdScalar, FacadeError<R>> {
-        Err(unsupported("norm").into())
+        // TensorKit's norm rule is for `p = 2` only.
+        if p != 2.0 {
+            return Err(unsupported("norm with p != 2").into());
+        }
+        admit_host_engine(engines)?;
+        // Every weight: the norm's out-of-range rescue pass reads `dim(c)`
+        // for unique fusion too, as the untracked norm does.
+        let op = NormOp(Weighted::of(t.logical_space(), true)?);
+        let value = record(engines, Arc::new(op), &[payload(t)?])?;
+        Ok(AdScalar { value })
     }
 
     fn dense_inner(
@@ -316,29 +347,35 @@ where
         y: &TensorMap<R, D, Self>,
     ) -> Result<AdScalar, FacadeError<R>> {
         admit_host_engine(engines)?;
-        let space = x.logical_space();
-        let provider = space.provider();
-        let structure = space.space().structure();
-        let nout = space.space().nout();
-        let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
-            == symtn_core::FusionStyleKind::Unique;
-        // Unique fusion never reads a weight (every `dim(c)` is one).
-        let mut weights = Vec::new();
-        if !unique {
-            let mut dim = run_cached_dim(provider);
-            for region in super::numeric::sector_regions(structure, nout)?.iter() {
-                weights.push((region.coupled(), dim(region.coupled())?));
-            }
-            weights.sort_by_key(|&(sector, _)| sector);
-            weights.dedup_by_key(|&mut (sector, _)| sector);
-        }
-        let op = InnerOp {
-            structure: structure.clone(),
-            nout,
-            unique,
-            weights: weights.into(),
-        };
+        let op = InnerOp(Weighted::of(x.logical_space(), false)?);
         let value = record(engines, Arc::new(op), &[payload(x)?, payload(y)?])?;
+        Ok(AdScalar { value })
+    }
+}
+
+impl<R, D> ScalarExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    fn dense_tr(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<AdScalar, FacadeError<R>> {
+        // `tr` reads `dim(c)` for unique fusion too, as the untracked one.
+        let op = TrOp(Weighted::of(t.logical_space(), true)?);
+        let value = record(engines, Arc::new(op), &[payload(t)?])?;
+        Ok(AdScalar { value })
+    }
+
+    fn dense_scalar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<AdScalar, Error> {
+        let value = record(engines, Arc::new(ScalarOp), &[payload(t)?])?;
         Ok(AdScalar { value })
     }
 }
@@ -521,7 +558,7 @@ fn payload<R, D>(t: &TensorMap<R, D, Tracked>) -> Result<&EagerTensor, Error> {
             TypedData::Dense(tracked) => Ok(&tracked.value),
             TypedData::Diagonal(_) => Err(Error::Internal("a tracked tensor is dense")),
         },
-        TypedTensorRepr::Adjoint(_) => Err(unsupported("adjoint")),
+        TypedTensorRepr::Adjoint(_) => Err(Error::Internal("a tracked adjoint is recorded owned")),
     }
 }
 
@@ -577,79 +614,57 @@ fn untracked<R, D: TensorScalar>(
     })
 }
 
-/// `factor * x` on a flat payload.
+/// The layout a weighted reduction reads: the block structure, its codomain
+/// arity and `dim(c)` per coupled sector.
 #[derive(Clone, Debug)]
-struct ScaleOp {
-    /// The factor widened exactly from the payload dtype.
-    factor: num_complex::Complex64,
-}
-
-/// `Σ_c dim(c) · Σ conj(a_c) b_c` of two flat payloads on one structure.
-#[derive(Clone, Debug)]
-struct InnerOp {
+struct Weighted {
     structure: Arc<BlockStructure>,
     nout: usize,
     unique: bool,
-    /// `dim(c)` per coupled sector, sorted by sector; empty for unique
-    /// fusion.
+    /// `dim(c)` per coupled sector, sorted by sector; empty when `unique`
+    /// and the operation does not ask for them (`inner` never reads a
+    /// unique-fusion weight; `tr` and the rescue pass of `norm` do).
     weights: Arc<[(SectorId, f64)]>,
 }
 
-impl ExtensionOp for ScaleOp {
-    fn family_id(&self) -> &'static str {
-        SCALE_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
-        hasher.write_u64(self.factor.re.to_bits());
-        hasher.write_u64(self.factor.im.to_bits());
-    }
-
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.factor.re.to_bits() == other.factor.re.to_bits()
-                && self.factor.im.to_bits() == other.factor.im.to_bits()
+impl Weighted {
+    /// The layout of `space`, with `dim(c)` read for every coupled sector
+    /// when `every`, else only for non-unique fusion.
+    fn of<R>(space: &BoundDynamicFusionMapSpace<R>, every: bool) -> Result<Self, FacadeError<R>>
+    where
+        R: TypedSectorAdmission,
+        R::Mode: TypedSpaceModeDispatch<R>,
+    {
+        let provider = space.provider();
+        let structure = space.space().structure();
+        let nout = space.space().nout();
+        let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
+            == symtn_core::FusionStyleKind::Unique;
+        let mut weights = Vec::new();
+        if every || !unique {
+            let mut dim = run_cached_dim(provider);
+            for region in super::numeric::sector_regions(structure, nout)?.iter() {
+                weights.push((region.coupled(), dim(region.coupled())?));
+            }
+            weights.sort_by_key(|&(sector, _)| sector);
+            weights.dedup_by_key(|&mut (sector, _)| sector);
+        }
+        Ok(Self {
+            structure: structure.clone(),
+            nout,
+            unique,
+            weights: weights.into(),
         })
     }
 
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
+    fn weight_of(&self, sector: SectorId) -> Result<f64, Error> {
+        self.weights
+            .binary_search_by_key(&sector, |&(key, _)| key)
+            .map(|index| self.weights[index].1)
+            .map_err(|_| Error::Internal("every coupled sector has a weight"))
     }
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn input_count(&self) -> usize {
-        1
-    }
-
-    fn output_count(&self) -> usize {
-        1
-    }
-
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
-
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
-
-    fn infer_output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        Ok(vec![(ctx.input_dtype(0)?, ctx.input_shape(0)?.to_vec())])
-    }
-}
-
-impl ExtensionOp for InnerOp {
-    fn family_id(&self) -> &'static str {
-        INNER_FAMILY
-    }
-
-    fn payload_hash(&self, hasher: &mut dyn Hasher) {
+    fn hash(&self, hasher: &mut dyn Hasher) {
         hasher.write_usize(self.structure.required_len());
         hasher.write_usize(self.nout);
         hasher.write_u8(u8::from(self.unique));
@@ -659,48 +674,237 @@ impl ExtensionOp for InnerOp {
         }
     }
 
-    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.nout == other.nout
-                && self.unique == other.unique
-                && self.structure == other.structure
-                && self.weights.len() == other.weights.len()
-                && self.weights.iter().zip(other.weights.iter()).all(
-                    |(&(lhs_sector, lhs), &(rhs_sector, rhs))| {
-                        lhs_sector == rhs_sector && lhs.to_bits() == rhs.to_bits()
-                    },
-                )
-        })
+    fn same(&self, other: &Self) -> bool {
+        self.nout == other.nout
+            && self.unique == other.unique
+            && self.structure == other.structure
+            && self.weights.len() == other.weights.len()
+            && self.weights.iter().zip(other.weights.iter()).all(
+                |(&(lhs_sector, lhs), &(rhs_sector, rhs))| {
+                    lhs_sector == rhs_sector && lhs.to_bits() == rhs.to_bits()
+                },
+            )
     }
 
-    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
-        Arc::new(self.clone())
+    /// `Σ_c dim(c) · Σ conj(a_c) b_c` on `engine`: the untracked `inner`
+    /// kernel.
+    fn inner<D: TensorScalar>(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        lhs: &[D],
+        rhs: &[D],
+    ) -> Result<D, Error> {
+        host_weighted_inner(
+            engine,
+            self.unique,
+            &self.structure,
+            self.nout,
+            lhs,
+            rhs,
+            |sector| self.weight_of(sector),
+        )
     }
+}
 
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
+/// One symtn extension op: its family, payload identity and output metadata.
+/// [`extension_op!`] derives the [`ExtensionOp`] impl from it; every symtn op
+/// is pure, has one output, and allocates it fresh.
+trait SymtnOp: Clone + std::fmt::Debug + Send + Sync + 'static {
+    const FAMILY: &'static str;
 
-    fn input_count(&self) -> usize {
-        2
-    }
-
-    fn output_count(&self) -> usize {
+    fn arity(&self) -> usize {
         1
     }
 
-    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
-        ExtensionEffectDeclaration::Declared(&[])
-    }
+    fn key(&self, hasher: &mut dyn Hasher);
 
-    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
-        ExtensionAliasDeclaration::AllFresh
-    }
+    fn same(&self, other: &Self) -> bool;
 
-    fn infer_output_meta(
+    fn output_meta(
         &self,
         ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)>;
+}
+
+macro_rules! extension_op {
+    ($($op:ty),* $(,)?) => {$(
+        impl ExtensionOp for $op {
+            fn family_id(&self) -> &'static str {
+                <$op as SymtnOp>::FAMILY
+            }
+
+            fn payload_hash(&self, hasher: &mut dyn Hasher) {
+                SymtnOp::key(self, hasher);
+            }
+
+            fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
+                other
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .is_some_and(|other| SymtnOp::same(self, other))
+            }
+
+            fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
+                Arc::new(self.clone())
+            }
+
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+
+            fn input_count(&self) -> usize {
+                SymtnOp::arity(self)
+            }
+
+            fn output_count(&self) -> usize {
+                1
+            }
+
+            fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
+                ExtensionEffectDeclaration::Declared(&[])
+            }
+
+            fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
+                ExtensionAliasDeclaration::AllFresh
+            }
+
+            fn infer_output_meta(
+                &self,
+                ctx: &mut ExtensionShapeContext<'_>,
+            ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+                Ok(vec![SymtnOp::output_meta(self, ctx)?])
+            }
+        }
+    )*};
+}
+
+/// `alpha·x`, or `alpha·x + beta·y`, on flat payloads.
+#[derive(Clone, Debug)]
+struct CombineOp {
+    /// The coefficients widened exactly from the payload dtype.
+    alpha: num_complex::Complex64,
+    beta: Option<num_complex::Complex64>,
+}
+
+/// `Σ_c dim(c) · Σ conj(a_c) b_c` of two flat payloads on one structure.
+#[derive(Clone, Debug)]
+struct InnerOp(Weighted);
+
+/// `payload · scalar`: a flat payload scaled by a rank-0 tracked scalar.
+/// It carries the payload's layout because its transpose toward the scalar
+/// is the weighted inner product.
+#[derive(Clone, Debug)]
+struct ScaleByOp(Weighted);
+
+/// The materialized adjoint: the payload on `parent` written as the payload
+/// on its adjoint space `adjoint`, every block conjugate-transposed.
+#[derive(Clone, Debug)]
+struct AdjointOp {
+    parent: DynamicFusionMapSpace,
+    adjoint: DynamicFusionMapSpace,
+}
+
+/// `norm(x, 2)`, an `f64` like the untracked norm for every payload dtype.
+#[derive(Clone, Debug)]
+struct NormOp(Weighted);
+
+/// `tr(x) = Σ_c dim(c) · tr(x_c)` of an endomorphism's payload.
+#[derive(Clone, Debug)]
+struct TrOp(Weighted);
+
+/// `s · id` on an endomorphism's layout, from a rank-0 `s`: the transpose
+/// of [`TrOp`].
+#[derive(Clone, Debug)]
+struct TraceIdentityOp(Weighted);
+
+/// The value of a rank-0 tensor's payload.
+#[derive(Clone, Debug)]
+struct ScalarOp;
+
+fn hash_bits(hasher: &mut dyn Hasher, value: num_complex::Complex64) {
+    hasher.write_u64(value.re.to_bits());
+    hasher.write_u64(value.im.to_bits());
+}
+
+fn same_bits(lhs: num_complex::Complex64, rhs: num_complex::Complex64) -> bool {
+    lhs.re.to_bits() == rhs.re.to_bits() && lhs.im.to_bits() == rhs.im.to_bits()
+}
+
+/// The first input's dtype and shape, the output of a payload-to-payload op.
+fn same_as_input(
+    ctx: &mut ExtensionShapeContext<'_>,
+) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+    Ok((ctx.input_dtype(0)?, ctx.input_shape(0)?.to_vec()))
+}
+
+/// A rank-0 output of the first input's dtype.
+fn scalar_of_input(
+    ctx: &mut ExtensionShapeContext<'_>,
+) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+    Ok((ctx.input_dtype(0)?, Vec::new()))
+}
+
+impl SymtnOp for CombineOp {
+    const FAMILY: &'static str = COMBINE_FAMILY;
+
+    fn arity(&self) -> usize {
+        1 + usize::from(self.beta.is_some())
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        hash_bits(hasher, self.alpha);
+        if let Some(beta) = self.beta {
+            hash_bits(hasher, beta);
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        same_bits(self.alpha, other.alpha)
+            && match (self.beta, other.beta) {
+                (None, None) => true,
+                (Some(lhs), Some(rhs)) => same_bits(lhs, rhs),
+                _ => false,
+            }
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        if self.beta.is_some() {
+            let (lhs, rhs) = (ctx.input_shape(0)?.to_vec(), ctx.input_shape(1)?.to_vec());
+            if lhs.len() != 1 || rhs.len() != 1 {
+                return Err(tenferro_tensor::Error::rank_mismatch(
+                    COMBINE_FAMILY,
+                    1,
+                    lhs.len().max(rhs.len()),
+                ));
+            }
+            ctx.require_equal(lhs[0].clone(), rhs[0].clone())?;
+        }
+        same_as_input(ctx)
+    }
+}
+
+impl SymtnOp for InnerOp {
+    const FAMILY: &'static str = INNER_FAMILY;
+
+    fn arity(&self) -> usize {
+        2
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.hash(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&other.0)
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
         let (lhs, rhs) = (ctx.input_shape(0)?.to_vec(), ctx.input_shape(1)?.to_vec());
         if lhs.len() != 1 || rhs.len() != 1 {
             return Err(tenferro_tensor::Error::rank_mismatch(
@@ -710,9 +914,153 @@ impl ExtensionOp for InnerOp {
             ));
         }
         ctx.require_equal(lhs[0].clone(), rhs[0].clone())?;
-        Ok(vec![(ctx.input_dtype(0)?, Vec::new())])
+        scalar_of_input(ctx)
     }
 }
+
+impl SymtnOp for ScaleByOp {
+    const FAMILY: &'static str = SCALE_BY_FAMILY;
+
+    fn arity(&self) -> usize {
+        2
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.hash(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&other.0)
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        let scalar = ctx.input_shape(1)?.len();
+        if scalar != 0 {
+            return Err(tenferro_tensor::Error::rank_mismatch(
+                SCALE_BY_FAMILY,
+                0,
+                scalar,
+            ));
+        }
+        same_as_input(ctx)
+    }
+}
+
+impl SymtnOp for AdjointOp {
+    const FAMILY: &'static str = ADJOINT_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        for space in [&self.parent, &self.adjoint] {
+            hasher.write_usize(space.required_len());
+            hasher.write_usize(space.nout());
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.parent == other.parent && self.adjoint == other.adjoint
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        Ok((
+            ctx.input_dtype(0)?,
+            vec![SymDim::from(self.adjoint.required_len())],
+        ))
+    }
+}
+
+impl SymtnOp for NormOp {
+    const FAMILY: &'static str = NORM_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.hash(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&other.0)
+    }
+
+    fn output_meta(
+        &self,
+        _: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        Ok((DType::F64, Vec::new()))
+    }
+}
+
+impl SymtnOp for TrOp {
+    const FAMILY: &'static str = TR_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.hash(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&other.0)
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        scalar_of_input(ctx)
+    }
+}
+
+impl SymtnOp for TraceIdentityOp {
+    const FAMILY: &'static str = TRACE_IDENTITY_FAMILY;
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        self.0.hash(hasher);
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        self.0.same(&other.0)
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        Ok((
+            ctx.input_dtype(0)?,
+            vec![SymDim::from(self.0.structure.required_len())],
+        ))
+    }
+}
+
+impl SymtnOp for ScalarOp {
+    const FAMILY: &'static str = SCALAR_FAMILY;
+
+    fn key(&self, _: &mut dyn Hasher) {}
+
+    fn same(&self, _: &Self) -> bool {
+        true
+    }
+
+    fn output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
+        scalar_of_input(ctx)
+    }
+}
+
+extension_op!(
+    CombineOp,
+    InnerOp,
+    ScaleByOp,
+    AdjointOp,
+    NormOp,
+    TrOp,
+    TraceIdentityOp,
+    ScalarOp,
+);
 
 /// `&mut dyn Hasher` as a `Hasher`, so a key type's `Hash` feeds it.
 struct HasherRef<'a>(&'a mut dyn Hasher);
@@ -760,28 +1108,71 @@ fn kernel_error(family: &'static str) -> impl Fn(Error) -> tenferro_tensor::Erro
     move |error| tenferro_tensor::Error::backend_failure(family, error.to_string())
 }
 
-/// The executor of [`ScaleOp`]: the untracked `scale` kernel.
-fn execute_scale(
-    op: &ScaleOp,
+/// The inputs of a `N`-input op.
+fn exact<'a, 'b, const N: usize>(
+    family: &'static str,
+    inputs: &'a [TensorRead<'b>],
+) -> tenferro_tensor::Result<&'a [TensorRead<'b>; N]> {
+    inputs.try_into().map_err(|_| {
+        tenferro_tensor::Error::invalid_argument(family, "inputs", "unexpected input count")
+    })
+}
+
+/// The one value of a rank-0 input.
+fn one_value<D: TensorScalar>(
+    family: &'static str,
+    input: &TensorRead<'_>,
+) -> tenferro_tensor::Result<D> {
+    match input.as_slice::<D>()? {
+        [value] => Ok(*value),
+        _ => Err(tenferro_tensor::Error::invalid_argument(
+            family,
+            "scalar",
+            "a scalar input is one value",
+        )),
+    }
+}
+
+fn payload_output<D: TensorScalar>(data: Vec<D>) -> tenferro_tensor::Result<Vec<Tensor>> {
+    Ok(vec![Tensor::from_vec_col_major(vec![data.len()], data)?])
+}
+
+fn scalar_output<D: TensorScalar>(value: D) -> tenferro_tensor::Result<Vec<Tensor>> {
+    Ok(vec![Tensor::from_vec_col_major(Vec::new(), vec![value])?])
+}
+
+/// The executor of [`CombineOp`]: the untracked `scale`/`axpby` kernel.
+fn execute_combine(
+    op: &CombineOp,
     engine: &mut dyn tenferro_tensor::Engine,
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let [input] = inputs else {
-        return Err(tenferro_tensor::Error::invalid_argument(
-            SCALE_FAMILY,
-            "inputs",
-            "scale takes one payload",
-        ));
+    let (x, y) = match (inputs, op.beta) {
+        ([x], None) => (x, None),
+        ([x, y], Some(beta)) => (x, Some((y, beta))),
+        _ => {
+            return Err(tenferro_tensor::Error::invalid_argument(
+                COMBINE_FAMILY,
+                "inputs",
+                "one payload per coefficient",
+            ))
+        }
     };
-    let output = with_dtype!(input.dtype(), SCALE_FAMILY, |D| {
-        let data = input.as_slice::<D>()?;
-        let factor = <D as FactorScalar>::from_complex64(op.factor);
-        let output =
-            host_combine(engine, data, factor, None).map_err(kernel_error(SCALE_FAMILY))?;
-        Tensor::from_vec_col_major(vec![output.len()], output)
-    })?;
-    Ok(vec![output])
+    with_dtype!(x.dtype(), COMBINE_FAMILY, |D| {
+        let alpha = <D as FactorScalar>::from_complex64(op.alpha);
+        let rhs = match y {
+            Some((y, beta)) => Some((
+                y.as_slice::<D>()?,
+                <D as FactorScalar>::from_complex64(beta),
+            )),
+            None => None,
+        };
+        payload_output(
+            host_combine(engine, x.as_slice::<D>()?, alpha, rhs)
+                .map_err(kernel_error(COMBINE_FAMILY))?,
+        )
+    })
 }
 
 /// The executor of [`InnerOp`]: the untracked `inner` kernel.
@@ -791,33 +1182,166 @@ fn execute_inner(
     _: &mut tenferro_runtime::ExtensionCacheStore,
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let [lhs, rhs] = inputs else {
-        return Err(tenferro_tensor::Error::invalid_argument(
-            INNER_FAMILY,
-            "inputs",
-            "inner takes two payloads",
-        ));
-    };
-    let weight_of = |sector: SectorId| -> Result<f64, Error> {
-        op.weights
-            .binary_search_by_key(&sector, |&(key, _)| key)
-            .map(|index| op.weights[index].1)
-            .map_err(|_| Error::Internal("every coupled sector has a weight"))
-    };
-    let output = with_dtype!(lhs.dtype(), INNER_FAMILY, |D| {
-        let value: D = host_weighted_inner(
-            engine,
-            op.unique,
-            &op.structure,
-            op.nout,
-            lhs.as_slice::<D>()?,
-            rhs.as_slice::<D>()?,
-            weight_of,
+    let [lhs, rhs] = exact(INNER_FAMILY, inputs)?;
+    with_dtype!(lhs.dtype(), INNER_FAMILY, |D| {
+        let value: D =
+            op.0.inner(engine, lhs.as_slice::<D>()?, rhs.as_slice::<D>()?)
+                .map_err(kernel_error(INNER_FAMILY))?;
+        scalar_output(value)
+    })
+}
+
+/// The executor of [`ScaleByOp`]: the untracked `scale` kernel with the
+/// scalar's value as the factor.
+fn execute_scale_by(
+    _: &ScaleByOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input, scalar] = exact(SCALE_BY_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), SCALE_BY_FAMILY, |D| {
+        let factor = one_value::<D>(SCALE_BY_FAMILY, scalar)?;
+        payload_output(
+            host_combine(engine, input.as_slice::<D>()?, factor, None)
+                .map_err(kernel_error(SCALE_BY_FAMILY))?,
         )
-        .map_err(kernel_error(INNER_FAMILY))?;
-        Tensor::from_vec_col_major(Vec::new(), vec![value])
-    })?;
-    Ok(vec![output])
+    })
+}
+
+/// The executor of [`AdjointOp`]: the untracked lazy adjoint's
+/// materialization kernel.
+fn execute_adjoint(
+    op: &AdjointOp,
+    _: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(ADJOINT_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), ADJOINT_FAMILY, |D| {
+        payload_output(
+            symtn_tensors::materialize_adjoint_data_dyn(
+                &op.parent,
+                &op.adjoint,
+                input.as_slice::<D>()?,
+                symtn_core::AllRegions,
+                symtn_core::AllRegions,
+            )
+            .map_err(|error| kernel_error(ADJOINT_FAMILY)(Error::from(error)))?,
+        )
+    })
+}
+
+/// The executor of [`NormOp`]: the untracked `norm` kernel at `p = 2`.
+fn execute_norm(
+    op: &NormOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(NORM_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), NORM_FAMILY, |D| {
+        let layout = &op.0;
+        scalar_output(
+            host_dense_norm(
+                engine,
+                layout.unique,
+                &layout.structure,
+                layout.nout,
+                input.as_slice::<D>()?,
+                |sector| layout.weight_of(sector),
+                2.0,
+            )
+            .map_err(kernel_error(NORM_FAMILY))?,
+        )
+    })
+}
+
+/// The executor of [`TrOp`]: the untracked `tr` kernel.
+fn execute_tr(
+    op: &TrOp,
+    _: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(TR_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), TR_FAMILY, |D| {
+        let layout = &op.0;
+        let value = weighted_trace(
+            &layout.structure,
+            layout.nout,
+            input.as_slice::<D>()?,
+            |sector| layout.weight_of(sector),
+        )
+        .map_err(kernel_error(TR_FAMILY))?;
+        scalar_output(<D as FactorScalar>::from_complex64(value))
+    })
+}
+
+/// `value · id` on an endomorphism's payload, the adjoint of
+/// `weighted_trace` in TensorKit's metric (TensorKit's `tr` pullback,
+/// `scale!!(id!(similar(A)), Δtr)`): `value` on the degeneracy diagonal of
+/// every block whose codomain and domain trees coincide, zero elsewhere.
+fn trace_identity<D: ScalarOps>(
+    structure: &BlockStructure,
+    nout: usize,
+    value: D,
+) -> Result<Vec<D>, Error> {
+    let mut data = vec![D::zero(); structure.required_len()];
+    for index in 0..structure.block_count() {
+        let block = structure.block(index).map_err(Error::from)?;
+        let BlockKey::FusionTree(key) = block.key() else {
+            return Err(Error::InvalidArgument(
+                "tr() requires fusion-tree blocks".to_string(),
+            ));
+        };
+        if key.codomain_tree() != key.domain_tree() {
+            continue;
+        }
+        let (shape, strides) = (block.shape(), block.strides());
+        let count: usize = shape[..nout].iter().product();
+        for linear in 0..count {
+            let mut remainder = linear;
+            let mut position = block.offset();
+            for axis in 0..nout {
+                let coordinate = remainder % shape[axis];
+                remainder /= shape[axis];
+                position += coordinate * (strides[axis] + strides[nout + axis]);
+            }
+            data[position] = value;
+        }
+    }
+    Ok(data)
+}
+
+/// The executor of [`TraceIdentityOp`].
+fn execute_trace_identity(
+    op: &TraceIdentityOp,
+    _: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(TRACE_IDENTITY_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), TRACE_IDENTITY_FAMILY, |D| {
+        let value = one_value::<D>(TRACE_IDENTITY_FAMILY, input)?;
+        payload_output(
+            trace_identity(&op.0.structure, op.0.nout, value)
+                .map_err(kernel_error(TRACE_IDENTITY_FAMILY))?,
+        )
+    })
+}
+
+/// The executor of [`ScalarOp`]: the untracked `scalar` kernel.
+fn execute_scalar(
+    _: &ScalarOp,
+    _: &mut dyn tenferro_tensor::Engine,
+    _: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [input] = exact(SCALAR_FAMILY, inputs)?;
+    with_dtype!(input.dtype(), SCALAR_FAMILY, |D| {
+        scalar_output(rank0_value(input.as_slice::<D>()?))
+    })
 }
 
 /// Only the CPU engine runs the Host kernels; any other engine has no
@@ -826,53 +1350,196 @@ fn cpu_engine_only<B: tenferro_tensor::Engine + 'static>(_: &dyn Any) -> bool {
     std::any::TypeId::of::<B>() == std::any::TypeId::of::<CpuEngine>()
 }
 
-mod scale_module {
-    use super::{cpu_engine_only, execute_scale, ScaleOp, SCALE_FAMILY};
+macro_rules! extension_module {
+    ($module:ident, $runtime:ident, $op:ident, $family:ident, $execute:ident) => {
+        mod $module {
+            use super::{cpu_engine_only, $execute, $family, $op};
 
-    tenferro_runtime::extension::define_extension_runtime! {
-        runtime = ScaleRuntime,
-        family_id = SCALE_FAMILY,
-        op_type = ScaleOp,
-        execute_on_borrowed_engine = execute_scale,
-        borrowed_engine_supported = cpu_engine_only,
-    }
+            tenferro_runtime::extension::define_extension_runtime! {
+                runtime = $runtime,
+                family_id = $family,
+                op_type = $op,
+                execute_on_borrowed_engine = $execute,
+                borrowed_engine_supported = cpu_engine_only,
+            }
+        }
+    };
 }
 
-mod inner_module {
-    use super::{cpu_engine_only, execute_inner, InnerOp, INNER_FAMILY};
+extension_module!(
+    combine_module,
+    CombineRuntime,
+    CombineOp,
+    COMBINE_FAMILY,
+    execute_combine
+);
+extension_module!(
+    inner_module,
+    InnerRuntime,
+    InnerOp,
+    INNER_FAMILY,
+    execute_inner
+);
+extension_module!(
+    scale_by_module,
+    ScaleByRuntime,
+    ScaleByOp,
+    SCALE_BY_FAMILY,
+    execute_scale_by
+);
+extension_module!(
+    adjoint_module,
+    AdjointRuntime,
+    AdjointOp,
+    ADJOINT_FAMILY,
+    execute_adjoint
+);
+extension_module!(norm_module, NormRuntime, NormOp, NORM_FAMILY, execute_norm);
+extension_module!(tr_module, TrRuntime, TrOp, TR_FAMILY, execute_tr);
+extension_module!(
+    trace_identity_module,
+    TraceIdentityRuntime,
+    TraceIdentityOp,
+    TRACE_IDENTITY_FAMILY,
+    execute_trace_identity
+);
+extension_module!(
+    scalar_module,
+    ScalarRuntime,
+    ScalarOp,
+    SCALAR_FAMILY,
+    execute_scalar
+);
 
-    tenferro_runtime::extension::define_extension_runtime! {
-        runtime = InnerRuntime,
-        family_id = INNER_FAMILY,
-        op_type = InnerOp,
-        execute_on_borrowed_engine = execute_inner,
-        borrowed_engine_supported = cpu_engine_only,
+/// The rule set: a linearize and a transpose rule for every family.
+fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
+    let mut rules = SemanticExtensionRuleSet::new();
+    macro_rules! both {
+        ($($rule:expr),* $(,)?) => {$(
+            rules = rules
+                .with_linearize(Arc::new($rule))?
+                .with_linear_transpose(Arc::new($rule))?;
+        )*};
     }
+    both!(
+        CombineRule,
+        InnerRule,
+        ScaleByRule,
+        NormRule,
+        LinearRule::<AdjointOp>::default(),
+        LinearRule::<TrOp>::default(),
+        LinearRule::<TraceIdentityOp>::default(),
+        LinearRule::<ScalarOp>::default(),
+    );
+    Ok(rules)
 }
 
-fn rule_payload<'a, T: 'static>(
-    op: &'a dyn ExtensionOp,
-    family_id: &'static str,
+/// Installs every family's module for engine id `id`.
+fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
+    let modules = [
+        combine_module::extension_module::<CpuEngine>(id.clone()),
+        inner_module::extension_module::<CpuEngine>(id.clone()),
+        scale_by_module::extension_module::<CpuEngine>(id.clone()),
+        adjoint_module::extension_module::<CpuEngine>(id.clone()),
+        norm_module::extension_module::<CpuEngine>(id.clone()),
+        tr_module::extension_module::<CpuEngine>(id.clone()),
+        trace_identity_module::extension_module::<CpuEngine>(id.clone()),
+        scalar_module::extension_module::<CpuEngine>(id.clone()),
+    ];
+    for module in modules {
+        eager
+            .install_extension_module(module.map_err(ad_error)?)
+            .map_err(ad_error)?;
+    }
+    Ok(())
+}
+
+fn rule_payload<T: SymtnOp>(
+    op: &dyn ExtensionOp,
     role: SemanticAdRuleRole,
-) -> Result<&'a T, SemanticAdError> {
+) -> Result<&T, SemanticAdError> {
     op.as_any()
         .downcast_ref::<T>()
         .ok_or_else(|| SemanticAdError::Unsupported {
-            family_id,
+            family_id: T::FAMILY,
             role,
             message: "symtn rule received another family's payload".into(),
         })
 }
 
-/// `scale` is linear: its tangent is the same scaling, and its transpose in
-/// the TensorKit metric scales by `conj(factor)` (TensorKit
-/// `ChainRulesCore.rrule(::typeof(scale), …)`: `ΔA = conj(α) Δ`).
-#[derive(Debug)]
-struct ScaleRule;
+fn emit(
+    builder: &mut SemanticProgramBuilder,
+    op: impl ExtensionOp,
+    inputs: &[ProgramValue],
+) -> Result<ProgramValue, SemanticAdError> {
+    Ok(builder.add_extension(Arc::new(op), inputs)?[0])
+}
 
-impl SemanticLinearizeRule for ScaleRule {
+/// `Σ terms`, absent for no term.
+fn sum(
+    builder: &mut SemanticProgramBuilder,
+    terms: impl IntoIterator<Item = ProgramValue>,
+) -> Result<AdValue, SemanticAdError> {
+    let mut total = None;
+    for term in terms {
+        total = Some(match total {
+            None => term,
+            Some(sum) => builder.add_op(CoreSemanticOp::Add, &[sum, term])?[0],
+        });
+    }
+    Ok(total.map_or(AdValue::Absent, AdValue::Value))
+}
+
+/// The tangent of a bilinear op `f(a, b)`: `f(δa, b) + f(a, δb)` over the
+/// present tangents.
+fn bilinear_tangent(
+    request: SemanticLinearizeRequest<'_>,
+    builder: &mut SemanticProgramBuilder,
+    mut apply: impl FnMut(
+        &mut SemanticProgramBuilder,
+        [ProgramValue; 2],
+    ) -> Result<ProgramValue, SemanticAdError>,
+) -> Result<SemanticLinearizeResult, SemanticAdError> {
+    if !request.active_outputs()[0] {
+        return Ok(SemanticLinearizeResult::new([AdValue::Absent], []));
+    }
+    let mut terms = Vec::new();
+    for (active, &input) in request.tangent_inputs().iter().enumerate() {
+        let AdValue::Value(input) = input else {
+            continue;
+        };
+        let mut operands = [request.primal_inputs()[0], request.primal_inputs()[1]];
+        operands[active] = input;
+        terms.push(apply(builder, operands)?);
+    }
+    Ok(SemanticLinearizeResult::new([sum(builder, terms)?], []))
+}
+
+/// A one-input op that is linear (or, for `adjoint`, conjugate-linear) in
+/// its input: its tangent is the op applied to the tangent, and
+/// [`Self::transpose`] emits its adjoint in the TensorKit metric.
+trait LinearOp: SymtnOp + ExtensionOp {
+    fn transpose(
+        &self,
+        request: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError>;
+}
+
+/// The rules of a [`LinearOp`].
+#[derive(Debug)]
+struct LinearRule<T>(std::marker::PhantomData<fn() -> T>);
+
+impl<T> Default for LinearRule<T> {
+    fn default() -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
+impl<T: LinearOp> SemanticLinearizeRule for LinearRule<T> {
     fn family_id(&self) -> &'static str {
-        SCALE_FAMILY
+        T::FAMILY
     }
 
     fn linearize(
@@ -880,11 +1547,10 @@ impl SemanticLinearizeRule for ScaleRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let op =
-            rule_payload::<ScaleOp>(request.op(), SCALE_FAMILY, SemanticAdRuleRole::Linearize)?;
+        let op = rule_payload::<T>(request.op(), SemanticAdRuleRole::Linearize)?;
         let tangent = match (request.active_outputs()[0], request.tangent_inputs()[0]) {
             (true, AdValue::Value(tangent)) => {
-                AdValue::Value(builder.add_extension(Arc::new(op.clone()), &[tangent])?[0])
+                AdValue::Value(emit(builder, op.clone(), &[tangent])?)
             }
             _ => AdValue::Absent,
         };
@@ -892,9 +1558,9 @@ impl SemanticLinearizeRule for ScaleRule {
     }
 }
 
-impl SemanticLinearTransposeRule for ScaleRule {
+impl<T: LinearOp> SemanticLinearTransposeRule for LinearRule<T> {
     fn family_id(&self) -> &'static str {
-        SCALE_FAMILY
+        T::FAMILY
     }
 
     fn residual_mask(&self) -> ResidualSpec {
@@ -906,17 +1572,10 @@ impl SemanticLinearTransposeRule for ScaleRule {
         request: SemanticLinearTransposeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        let op = rule_payload::<ScaleOp>(
-            request.op(),
-            SCALE_FAMILY,
-            SemanticAdRuleRole::LinearTranspose,
-        )?;
+        let op = rule_payload::<T>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
         let cotangent = match (request.active_inputs()[0], request.cotangent_outputs()[0]) {
             (true, AdValue::Value(cotangent)) => {
-                let adjoint = ScaleOp {
-                    factor: op.factor.conj(),
-                };
-                AdValue::Value(builder.add_extension(Arc::new(adjoint), &[cotangent])?[0])
+                AdValue::Value(op.transpose(&request, builder, cotangent)?)
             }
             _ => AdValue::Absent,
         };
@@ -924,11 +1583,196 @@ impl SemanticLinearTransposeRule for ScaleRule {
     }
 }
 
+/// `adjoint` is conjugate-linear and an isometry of the TensorKit inner
+/// product (`Re inner(Δ, δA†) = Re inner(Δ†, δA)` blockwise), so its
+/// transpose is the adjoint back onto the input's space: `ΔA = adjoint(Δ)`
+/// (TensorKit `ext/TensorKitChainRulesCoreExt/linalg.jl:88-91`, and
+/// `constructors.jl:138-140` for `AdjointTensorMap`).
+impl LinearOp for AdjointOp {
+    fn transpose(
+        &self,
+        _: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let back = AdjointOp {
+            parent: self.adjoint.clone(),
+            adjoint: self.parent.clone(),
+        };
+        emit(builder, back, &[cotangent])
+    }
+}
+
+/// `tr(x) = Σ_c dim(c) tr(x_c) = inner(id, x)`, so in the TensorKit metric
+/// `Δx = Δ·id` (TensorKit `ext/TensorKitChainRulesCoreExt/linalg.jl:83-86`,
+/// `scale!!(id!(similar(A)), Δtr)`); the weight stays in the forward trace.
+impl LinearOp for TrOp {
+    fn transpose(
+        &self,
+        _: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        emit(builder, TraceIdentityOp(self.0.clone()), &[cotangent])
+    }
+}
+
+/// `s ↦ s·id` is the transpose of `tr`, so its own transpose is `tr`:
+/// `Re inner(Y, δs·id) = Re(conj(tr(Y)) δs)`.
+impl LinearOp for TraceIdentityOp {
+    fn transpose(
+        &self,
+        _: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        emit(builder, TrOp(self.0.clone()), &[cotangent])
+    }
+}
+
+/// `scalar` reads the one entry of a rank-0 payload, whose only coupled
+/// sector is the unit with `dim = 1`, so the TensorKit and flat metrics
+/// agree there and `Δx` is `Δ` in that entry (TensorKit
+/// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:201-209`). The
+/// broadcast's own flat transpose (a sum) is then also the TensorKit one,
+/// which is why a core op serves here and nowhere a weight is not one.
+impl LinearOp for ScalarOp {
+    fn transpose(
+        &self,
+        request: &SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+        cotangent: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let shape = request
+            .primal_input_meta(0)?
+            .shape()
+            .iter()
+            .map(|extent| {
+                extent
+                    .bound_expr()
+                    .cloned()
+                    .ok_or_else(|| SemanticAdError::Unsupported {
+                        family_id: SCALAR_FAMILY,
+                        role: SemanticAdRuleRole::LinearTranspose,
+                        message: "a tracked payload has a known length".into(),
+                    })
+            })
+            .collect::<Result<Vec<DimExpr>, _>>()?;
+        let mut inputs = vec![cotangent];
+        let shape = builder.translate_input_shape_payload(&shape, &mut inputs);
+        Ok(builder.add_op(
+            CoreSemanticOp::BroadcastInDim {
+                shape,
+                dims: Vec::new(),
+            },
+            &inputs,
+        )?[0])
+    }
+}
+
+/// `alpha·x + beta·y` is linear in each payload; in the TensorKit metric
+/// `Δx = conj(alpha)·Δ` and `Δy = conj(beta)·Δ` (TensorKit
+/// `ext/TensorKitChainRulesCoreExt/tensoroperations.jl:8-58`, the
+/// `tensoradd!` pullback `dA = conj(α)ΔC`, `dC = conj(β)ΔC`; `linalg.jl:3-12`
+/// for `+` and `-`). `scale` is the one-payload case.
+#[derive(Debug)]
+struct CombineRule;
+
+impl CombineOp {
+    fn coefficients(&self) -> [Option<num_complex::Complex64>; 2] {
+        [Some(self.alpha), self.beta]
+    }
+}
+
+impl SemanticLinearizeRule for CombineRule {
+    fn family_id(&self) -> &'static str {
+        COMBINE_FAMILY
+    }
+
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        let op = rule_payload::<CombineOp>(request.op(), SemanticAdRuleRole::Linearize)?;
+        if !request.active_outputs()[0] {
+            return Ok(SemanticLinearizeResult::new([AdValue::Absent], []));
+        }
+        let present: Vec<_> = request
+            .tangent_inputs()
+            .iter()
+            .zip(op.coefficients())
+            .filter_map(|(tangent, coefficient)| match (tangent, coefficient) {
+                (AdValue::Value(tangent), Some(coefficient)) => Some((*tangent, coefficient)),
+                _ => None,
+            })
+            .collect();
+        let tangent = match present.as_slice() {
+            [] => AdValue::Absent,
+            &[(x, alpha)] => AdValue::Value(emit(builder, CombineOp { alpha, beta: None }, &[x])?),
+            &[(x, alpha), (y, beta)] => AdValue::Value(emit(
+                builder,
+                CombineOp {
+                    alpha,
+                    beta: Some(beta),
+                },
+                &[x, y],
+            )?),
+            _ => {
+                return Err(SemanticAdError::Invariant {
+                    family_id: COMBINE_FAMILY,
+                    role: SemanticAdRuleRole::Linearize,
+                    message: "a combination has at most two payloads".into(),
+                })
+            }
+        };
+        Ok(SemanticLinearizeResult::new([tangent], []))
+    }
+}
+
+impl SemanticLinearTransposeRule for CombineRule {
+    fn family_id(&self) -> &'static str {
+        COMBINE_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::none()
+    }
+
+    fn linear_transpose(
+        &self,
+        request: SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        let op = rule_payload::<CombineOp>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
+        let arity = op.arity();
+        let AdValue::Value(cotangent) = request.cotangent_outputs()[0] else {
+            return Ok(vec![AdValue::Absent; arity].into_boxed_slice());
+        };
+        let mut result = Vec::with_capacity(arity);
+        for (&active, coefficient) in request.active_inputs().iter().zip(op.coefficients()) {
+            let Some(coefficient) = coefficient else {
+                break;
+            };
+            result.push(if active {
+                let adjoint = CombineOp {
+                    alpha: coefficient.conj(),
+                    beta: None,
+                };
+                AdValue::Value(emit(builder, adjoint, &[cotangent])?)
+            } else {
+                AdValue::Absent
+            });
+        }
+        Ok(result.into_boxed_slice())
+    }
+}
+
 /// `inner(a, b)` is conjugate-linear in `a` and linear in `b`: its tangent
 /// is `inner(δa, b) + inner(a, δb)`, and in the TensorKit metric the
 /// cotangents of a scalar cotangent `Δ` are `Δa = b·conj(Δ)` and `Δb = a·Δ`
-/// (TensorKit `ChainRulesCore.rrule(::typeof(inner), …)`). The flat
-/// Euclidean cotangents would be `W` times these; the `W` is carried by
+/// (TensorKit `ext/TensorKitChainRulesCoreExt/linalg.jl:105-108`, `dot`). The
+/// flat Euclidean cotangents would be `W` times these; the `W` is carried by
 /// `inner` itself.
 #[derive(Debug)]
 struct InnerRule;
@@ -943,28 +1787,10 @@ impl SemanticLinearizeRule for InnerRule {
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let op =
-            rule_payload::<InnerOp>(request.op(), INNER_FAMILY, SemanticAdRuleRole::Linearize)?;
-        if !request.active_outputs()[0] {
-            return Ok(SemanticLinearizeResult::new([AdValue::Absent], []));
-        }
-        let mut tangent = None;
-        for (active, &input) in request.tangent_inputs().iter().enumerate() {
-            let AdValue::Value(input) = input else {
-                continue;
-            };
-            let mut operands = [request.primal_inputs()[0], request.primal_inputs()[1]];
-            operands[active] = input;
-            let term = builder.add_extension(Arc::new(op.clone()), &operands)?[0];
-            tangent = Some(match tangent {
-                None => term,
-                Some(sum) => builder.add_op(CoreSemanticOp::Add, &[sum, term])?[0],
-            });
-        }
-        Ok(SemanticLinearizeResult::new(
-            [tangent.map_or(AdValue::Absent, AdValue::Value)],
-            [],
-        ))
+        let op = rule_payload::<InnerOp>(request.op(), SemanticAdRuleRole::Linearize)?;
+        bilinear_tangent(request, builder, |builder, operands| {
+            emit(builder, op.clone(), &operands)
+        })
     }
 }
 
@@ -982,11 +1808,7 @@ impl SemanticLinearTransposeRule for InnerRule {
         request: SemanticLinearTransposeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        rule_payload::<InnerOp>(
-            request.op(),
-            INNER_FAMILY,
-            SemanticAdRuleRole::LinearTranspose,
-        )?;
+        let op = rule_payload::<InnerOp>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
         let AdValue::Value(cotangent) = request.cotangent_outputs()[0] else {
             return Ok(Box::new([AdValue::Absent, AdValue::Absent]));
         };
@@ -1002,7 +1824,7 @@ impl SemanticLinearTransposeRule for InnerRule {
             } else {
                 cotangent
             };
-            *slot = AdValue::Value(scale_by_scalar(builder, other, factor)?);
+            *slot = AdValue::Value(scale_by(builder, &op.0, other, factor)?);
         }
         Ok(Box::new(result))
     }
@@ -1022,46 +1844,184 @@ fn conj_if_complex(
     }
 }
 
-/// `payload · scalar`: the rank-0 `scalar` broadcast to `payload`'s shape.
-///
-/// Correct toward `payload` only: tenferro transposes the broadcast with a
-/// flat sum, so a cotangent reaching `scalar` would miss `dim(c)`. Only
-/// first-order rules emit this, and no first-order pass differentiates the
-/// scalar it multiplies by.
-// ponytail: core Mul/BroadcastInDim on a payload; before any rule that
-// differentiates the scalar factor (further scalar-valued ops, second order
-// or HVP), replace them with a symtn extension op whose transpose toward the
-// scalar is the W-weighted inner.
-fn scale_by_scalar(
+/// `value` converted from `from` to `to` (for a complex `from` and a real
+/// `to`, its real part); `value` itself when they agree.
+fn convert(
     builder: &mut SemanticProgramBuilder,
+    value: ProgramValue,
+    from: DType,
+    to: DType,
+) -> Result<ProgramValue, SemanticAdError> {
+    if from == to {
+        return Ok(value);
+    }
+    Ok(builder.add_op(CoreSemanticOp::Convert { from, to }, &[value])?[0])
+}
+
+/// `payload · scalar` on `layout`, recorded as [`ScaleByOp`].
+fn scale_by(
+    builder: &mut SemanticProgramBuilder,
+    layout: &Weighted,
     payload: ProgramValue,
     scalar: ProgramValue,
 ) -> Result<ProgramValue, SemanticAdError> {
-    let shape = builder
-        .value_metadata(payload)?
-        .shape()
-        .iter()
-        .map(|extent| {
-            extent
-                .bound_expr()
-                .cloned()
-                .ok_or_else(|| SemanticAdError::Unsupported {
-                    family_id: INNER_FAMILY,
-                    role: SemanticAdRuleRole::LinearTranspose,
-                    message: "a tracked payload has a known length".into(),
-                })
+    emit(builder, ScaleByOp(layout.clone()), &[payload, scalar])
+}
+
+/// `y = α·x` is bilinear: its tangent is `α·δx + δα·x`, and in the TensorKit
+/// metric `Δx = conj(α)·Δ` and `Δα = inner(x, Δ) = Σ_c dim(c) conj(x_c)·Δ_c`
+/// (TensorKit `ext/TensorKitChainRulesCoreExt/linalg.jl:19-27`,
+/// `Δb = dot(a, Δc)`). The flat transpose toward `α` would drop `dim(c)`.
+#[derive(Debug)]
+struct ScaleByRule;
+
+impl SemanticLinearizeRule for ScaleByRule {
+    fn family_id(&self) -> &'static str {
+        SCALE_BY_FAMILY
+    }
+
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        let op = rule_payload::<ScaleByOp>(request.op(), SemanticAdRuleRole::Linearize)?;
+        bilinear_tangent(request, builder, |builder, [payload, scalar]| {
+            scale_by(builder, &op.0, payload, scalar)
         })
-        .collect::<Result<Vec<DimExpr>, _>>()?;
-    let mut inputs = vec![scalar];
-    let shape = builder.translate_input_shape_payload(&shape, &mut inputs);
-    let broadcast = builder.add_op(
-        CoreSemanticOp::BroadcastInDim {
-            shape,
-            dims: Vec::new(),
+    }
+}
+
+impl SemanticLinearTransposeRule for ScaleByRule {
+    fn family_id(&self) -> &'static str {
+        SCALE_BY_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::all_inputs()
+    }
+
+    fn linear_transpose(
+        &self,
+        request: SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        let op = rule_payload::<ScaleByOp>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
+        let AdValue::Value(cotangent) = request.cotangent_outputs()[0] else {
+            return Ok(Box::new([AdValue::Absent, AdValue::Absent]));
+        };
+        let mut result = [AdValue::Absent, AdValue::Absent];
+        if request.active_inputs()[0] {
+            let factor = conj_if_complex(builder, request.primal_input_value(1)?)?;
+            result[0] = AdValue::Value(scale_by(builder, &op.0, cotangent, factor)?);
+        }
+        if request.active_inputs()[1] {
+            let payload = request.primal_input_value(0)?;
+            result[1] =
+                AdValue::Value(emit(builder, InnerOp(op.0.clone()), &[payload, cotangent])?);
+        }
+        Ok(Box::new(result))
+    }
+}
+
+/// `n = norm(x)` has `δn = Re inner(x, δx) / h` and, in the TensorKit metric,
+/// `Δx = x·Re(Δ) / h` with `h = hypot(n, eps)` (TensorKit
+/// `ext/TensorKitChainRulesCoreExt/linalg.jl:110-117`, `p = 2` only). `eps`
+/// is the machine epsilon of the payload's real type, `eps(one(n))` there:
+/// it keeps the derivative finite at `x = 0`, where it is zero.
+#[derive(Debug)]
+struct NormRule;
+
+/// `hypot(n, eps)` of the `f64` norm `n` of a `payload` payload.
+fn regularized_norm(
+    builder: &mut SemanticProgramBuilder,
+    n: ProgramValue,
+    payload: DType,
+) -> Result<ProgramValue, SemanticAdError> {
+    let eps = match payload {
+        DType::F32 | DType::C32 => f64::from(f32::EPSILON),
+        _ => f64::EPSILON,
+    };
+    let eps = builder.add_op(
+        CoreSemanticOp::Constant {
+            dtype: DType::F64,
+            bytes: eps.to_le_bytes().to_vec(),
         },
-        &inputs,
+        &[],
     )?[0];
-    Ok(builder.add_op(CoreSemanticOp::Mul, &[payload, broadcast])?[0])
+    // `m·sqrt(1 + (r/m)²)` with `m = max(n, eps)`, `r = min(n, eps)`: the
+    // textbook `sqrt(n² + eps²)` overflows to `inf` (and a zero gradient)
+    // once `n` passes about `1.3e154`.
+    let large = builder.add_op(CoreSemanticOp::Maximum, &[n, eps])?[0];
+    let small = builder.add_op(CoreSemanticOp::Minimum, &[n, eps])?[0];
+    let ratio = builder.add_op(CoreSemanticOp::Div, &[small, large])?[0];
+    let square = builder.add_op(CoreSemanticOp::Mul, &[ratio, ratio])?[0];
+    let one = builder.add_op(
+        CoreSemanticOp::Constant {
+            dtype: DType::F64,
+            bytes: 1.0_f64.to_le_bytes().to_vec(),
+        },
+        &[],
+    )?[0];
+    let sum = builder.add_op(CoreSemanticOp::Add, &[one, square])?[0];
+    let root = builder.add_op(CoreSemanticOp::Sqrt, &[sum])?[0];
+    Ok(builder.add_op(CoreSemanticOp::Mul, &[large, root])?[0])
+}
+
+impl SemanticLinearizeRule for NormRule {
+    fn family_id(&self) -> &'static str {
+        NORM_FAMILY
+    }
+
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        let op = rule_payload::<NormOp>(request.op(), SemanticAdRuleRole::Linearize)?;
+        let tangent = match (request.active_outputs()[0], request.tangent_inputs()[0]) {
+            (true, AdValue::Value(tangent)) => {
+                let x = request.primal_inputs()[0];
+                let dtype = builder.value_metadata(x)?.dtype();
+                let dot = emit(builder, InnerOp(op.0.clone()), &[x, tangent])?;
+                let dot = convert(builder, dot, dtype, DType::F64)?;
+                let h = regularized_norm(builder, request.primal_outputs()[0], dtype)?;
+                AdValue::Value(builder.add_op(CoreSemanticOp::Div, &[dot, h])?[0])
+            }
+            _ => AdValue::Absent,
+        };
+        Ok(SemanticLinearizeResult::new([tangent], []))
+    }
+}
+
+impl SemanticLinearTransposeRule for NormRule {
+    fn family_id(&self) -> &'static str {
+        NORM_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::input(0).with_output(0)
+    }
+
+    fn linear_transpose(
+        &self,
+        request: SemanticLinearTransposeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        let op = rule_payload::<NormOp>(request.op(), SemanticAdRuleRole::LinearTranspose)?;
+        let cotangent = match (request.active_inputs()[0], request.cotangent_outputs()[0]) {
+            (true, AdValue::Value(cotangent)) => {
+                let x = request.primal_input_value(0)?;
+                let dtype = request.primal_input_meta(0)?.dtype();
+                let h = regularized_norm(builder, request.primal_output_value(0)?, dtype)?;
+                let factor = builder.add_op(CoreSemanticOp::Div, &[cotangent, h])?[0];
+                let factor = convert(builder, factor, DType::F64, dtype)?;
+                AdValue::Value(scale_by(builder, &op.0, x, factor)?)
+            }
+            _ => AdValue::Absent,
+        };
+        Ok(Box::new([cotangent]))
+    }
 }
 
 #[cfg(test)]

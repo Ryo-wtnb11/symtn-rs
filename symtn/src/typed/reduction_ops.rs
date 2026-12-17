@@ -1,28 +1,32 @@
 use super::*;
 use symtn_operations::host_pool::{vector_region, Exec};
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
-    R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec,
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
+    S: ScalarExec<R, D>,
 {
     /// The single element of a rank-0 (scalar) tensor, e.g. the result of
     /// contracting every leg — TensorKit `scalar` (an empty payload reads
     /// as zero there too).
     ///
-    /// Returns `D` directly: the value is the sum of the coupled payload. A
-    /// lazy adjoint is materialized operation-locally; a rank-0 payload holds
-    /// at most one value per coupled sector.
+    /// Returns `D` directly on Host storage: the value is the sum of the
+    /// coupled payload. A lazy adjoint is materialized operation-locally; a
+    /// rank-0 payload holds at most one value per coupled sector. On tracked
+    /// storage (feature `autodiff`) the value is recorded and returned as an
+    /// `AdScalar`.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] on a tensor with legs.
-    pub fn scalar(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<D, Error> {
+    pub fn scalar(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Inner, Error> {
         let engines = &mut cx.engines();
         self.scalar_impl(engines)
     }
 
-    fn scalar_impl(&self, engines: &mut Engines<'_>) -> Result<D, Error> {
+    fn scalar_impl(&self, engines: &mut Engines<'_>) -> Result<S::Inner, Error> {
         if self.rank() != 0 {
             return Err(Error::InvalidArgument(format!(
                 "scalar() requires a rank-0 tensor, got rank {}",
@@ -30,15 +34,15 @@ where
             )));
         }
         admit_host_engine(engines)?;
-        // A rank-0 payload holds at most one element; summing gives the empty
-        // payload its zero for free.
-        Ok(self
-            .materialized_body_uncached(engines)?
-            .materialized_dense_data()
-            .as_ref()
-            .iter()
-            .fold(D::from_real(0.0), |acc, &value| acc + value))
+        S::dense_scalar(engines, EXEC, self)
     }
+}
+
+/// The value of a rank-0 payload: its at most one element, summed so the
+/// empty payload reads as zero.
+pub(super) fn rank0_value<D: TensorScalar>(data: &[D]) -> D {
+    data.iter()
+        .fold(D::from_real(0.0), |acc, &value| acc + value)
 }
 
 /// The quantum-dimension-weighted inner product of two compact spectra,
@@ -225,10 +229,16 @@ where
     /// `inf` once the squared norm exceeds `f64::MAX` and loses accuracy
     /// below `f64::MIN_POSITIVE`.
     ///
+    /// On tracked storage (feature `autodiff`) the `p = 2` norm is recorded
+    /// and returned as an `f64` `AdScalar`; its gradient at a zero tensor is
+    /// zero (TensorKit divides by `hypot(norm, eps)`).
+    ///
     /// # Errors
     ///
     /// - [`Error::InvalidArgument`] when `p` is NaN, zero, negative, or
     ///   `-inf`; TensorKit throws `ArgumentError` over the same domain.
+    /// - `Error::UnsupportedAutodiff` for any other `p` on tracked
+    ///   storage: TensorKit's derivative rule is for `p = 2` only.
     /// - [`Error::UnsupportedOnDevice`] for any other `p != 2` on CUDA
     ///   storage, rather than a hidden Host transfer.
     /// - If a checked provider cannot supply a quantum dimension, its original
@@ -327,7 +337,7 @@ where
     /// [`Error::UnsupportedOnDevice`].
     ///
     /// On tracked storage (feature `autodiff`) the product is recorded and
-    /// returned as an `AdScalar`; there `norm` has no derivative rule yet.
+    /// returned as an `AdScalar`.
     #[doc(alias = "dot")]
     pub fn inner(
         &self,
@@ -359,27 +369,26 @@ where
 /// `Σ_c dim(c) · Σ_{x ∈ block_c} term(x)` of one dense payload: on the
 /// calling thread for a serial `exec` ([`coupled_region_weighted_sum`]),
 /// split across it otherwise.
-fn region_power_sum<R, D>(
+fn region_power_sum<D, E>(
     structure: &BlockStructure,
     nout: usize,
     data: &[D],
-    provider: &R,
+    weight_of: impl FnMut(SectorId) -> Result<f64, E>,
     exec: Exec<'_>,
     term: impl Fn(D) -> f64 + Sync,
-) -> Result<f64, FacadeError<R>>
+) -> Result<f64, E>
 where
-    R: TypedSectorAdmission,
-    R::Mode: TypedSpaceModeDispatch<R>,
     D: TensorScalar,
+    E: From<Error>,
 {
     if exec.is_serial() {
-        return coupled_region_weighted_sum(structure, nout, data, run_cached_dim(provider), term);
+        return coupled_region_weighted_sum(structure, nout, data, weight_of, term);
     }
     super::numeric::chunked_region_sum(
         structure,
         nout,
         data.len(),
-        run_cached_dim(provider),
+        weight_of,
         exec,
         0.0,
         |piece, weight| weight * data[piece].iter().map(|&value| term(value)).sum::<f64>(),
@@ -500,78 +509,17 @@ where
             .owned_body()
             .expect("owned norm input")
             .materialized_dense_data();
-        let data: &[D] = &payload;
-        let structure = t.logical_space().space().structure();
-        let nout = t.logical_space().space().nout();
         let unique = <R::Mode as TypedTensorModeDispatch<R>>::fusion_style(EXEC, provider)
             == symtn_core::FusionStyleKind::Unique;
-        // One token for every pass: the sum and, out of range, the rescue's
-        // maximum and scaled sum.
-        vector_region(crate::typed::host_engine(engines), data.len(), |exec| {
-            let exec = std::cell::RefCell::new(exec);
-            let max = || -> Result<f64, Error> {
-                let mut exec = exec.borrow_mut();
-                if exec.is_serial() {
-                    Ok(max_abs(data.iter().copied()))
-                } else {
-                    super::numeric::chunked_max_abs(data, exec.reborrow())
-                }
-            };
-            let weighted_sum = |term: &dyn Fn(Exec<'_>) -> Result<f64, FacadeError<R>>| {
-                term(exec.borrow_mut().reborrow())
-            };
-            if p.is_infinite() {
-                return Ok(max()?);
-            }
-            let sum = if p == 2.0 {
-                // Why not `t.inner(t)`: it narrows the wide sum to `D`, which
-                // for `f32`/`Complex32` rounds `|t|²` to single precision and can
-                // leave it subnormal, above the rescaling threshold.
-                let mut exec = exec.borrow_mut();
-                dense_weighted_inner(
-                    unique,
-                    structure,
-                    nout,
-                    data,
-                    data,
-                    run_cached_dim(provider),
-                    exec.reborrow(),
-                )?
-                .re
-            } else {
-                weighted_sum(&|exec| {
-                    region_power_sum(structure, nout, data, provider, exec, |value: D| {
-                        value.widen_complex().norm().powf(p)
-                    })
-                })?
-            };
-            // `rescaled_power_norm` takes an infallible scale; a failed
-            // maximum returns NaN there (which ends the rescue) and is
-            // reported here.
-            let mut failed = None;
-            let norm = rescaled_power_norm(
-                sum,
-                p,
-                || {
-                    max().unwrap_or_else(|error| {
-                        failed = Some(error);
-                        f64::NAN
-                    })
-                },
-                |max| {
-                    weighted_sum(&|exec| {
-                        region_power_sum(structure, nout, data, provider, exec, |value: D| {
-                            scaled_power(value, max, p)
-                        })
-                    })
-                },
-            )?;
-            match failed {
-                Some(error) => Err(error.into()),
-                None => Ok(norm),
-            }
-        })
-        .map_err(Error::from)?
+        host_dense_norm(
+            crate::typed::host_engine(engines),
+            unique,
+            t.logical_space().space().structure(),
+            t.logical_space().space().nout(),
+            &payload,
+            run_cached_dim(provider),
+            p,
+        )
     }
 
     fn dense_inner(
@@ -653,6 +601,83 @@ where
     // `D::from_complex64` is `.re` for the real scalar and the identity for
     // the complex one, so one static conversion covers both scalar types.
     Ok(D::from_complex64(value))
+}
+
+/// The owned dense Host kernel of `norm(t, p)`, `p` validated, shared by
+/// [`ReduceExec::dense_norm`] and the tracked `norm` executor.
+pub(super) fn host_dense_norm<D, E>(
+    engine: &mut dyn Engine,
+    unique: bool,
+    structure: &BlockStructure,
+    nout: usize,
+    data: &[D],
+    weight_of: impl FnMut(SectorId) -> Result<f64, E>,
+    p: f64,
+) -> Result<f64, E>
+where
+    D: TensorScalar,
+    E: From<Error>,
+{
+    // Every pass asks `weight_of` on the calling thread, one after another.
+    let weight_of = std::cell::RefCell::new(weight_of);
+    let weight = |sector| (weight_of.borrow_mut())(sector);
+    // One token for every pass: the sum and, out of range, the rescue's
+    // maximum and scaled sum.
+    vector_region(engine, data.len(), |exec| {
+        let exec = std::cell::RefCell::new(exec);
+        let max = || -> Result<f64, Error> {
+            let mut exec = exec.borrow_mut();
+            if exec.is_serial() {
+                Ok(max_abs(data.iter().copied()))
+            } else {
+                super::numeric::chunked_max_abs(data, exec.reborrow())
+            }
+        };
+        let weighted_sum =
+            |term: &dyn Fn(Exec<'_>) -> Result<f64, E>| term(exec.borrow_mut().reborrow());
+        if p.is_infinite() {
+            return Ok(max()?);
+        }
+        let sum = if p == 2.0 {
+            // Why not `t.inner(t)`: it narrows the wide sum to `D`, which
+            // for `f32`/`Complex32` rounds `|t|²` to single precision and can
+            // leave it subnormal, above the rescaling threshold.
+            let mut exec = exec.borrow_mut();
+            dense_weighted_inner(unique, structure, nout, data, data, weight, exec.reborrow())?.re
+        } else {
+            weighted_sum(&|exec| {
+                region_power_sum(structure, nout, data, weight, exec, |value: D| {
+                    value.widen_complex().norm().powf(p)
+                })
+            })?
+        };
+        // `rescaled_power_norm` takes an infallible scale; a failed
+        // maximum returns NaN there (which ends the rescue) and is
+        // reported here.
+        let mut failed = None;
+        let norm = rescaled_power_norm(
+            sum,
+            p,
+            || {
+                max().unwrap_or_else(|error| {
+                    failed = Some(error);
+                    f64::NAN
+                })
+            },
+            |max| {
+                weighted_sum(&|exec| {
+                    region_power_sum(structure, nout, data, weight, exec, |value: D| {
+                        scaled_power(value, max, p)
+                    })
+                })
+            },
+        )?;
+        match failed {
+            Some(error) => Err(error.into()),
+            None => Ok(norm),
+        }
+    })
+    .map_err(Error::from)?
 }
 
 impl<R, D> TensorMap<R, D>
@@ -768,7 +793,15 @@ where
             repr: TypedTensorRepr::Owned(Arc::clone(&view.parent)),
         }
     }
+}
 
+impl<R, D, S> TensorMap<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+    S: ScalarExec<R, D>,
+{
     /// Returns the quantum-dimension-weighted block trace
     /// `sum_c dim(c) * Tr(self_c)` of an endomorphism.
     ///
@@ -780,7 +813,9 @@ where
     ///
     /// Compact diagonal input is summed directly in `O(sum_c k_c)`. A
     /// lazy adjoint returns the conjugate of its parent's trace without
-    /// materializing. See [`Self::norm`] for a runnable example.
+    /// materializing. On tracked storage (feature `autodiff`) the trace is
+    /// recorded and returned as an `AdScalar`. See [`Self::norm`] for a
+    /// runnable example.
     ///
     /// The weight is the real quantum dimension also for a rule with
     /// complex categorical coefficients (TensorKit's real `dimscalartype`):
@@ -812,12 +847,12 @@ where
     /// assert!((id.tr(engine)? - Complex64::new(golden_ratio, 0.0)).norm() < 1e-15);
     /// # Ok::<(), symtn::typed::Error>(())
     /// ```
-    pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<D, FacadeError<R>> {
+    pub fn tr(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<S::Inner, FacadeError<R>> {
         let engines = &mut cx.engines();
         self.tr_impl(engines)
     }
 
-    fn tr_impl(&self, engines: &mut Engines<'_>) -> Result<D, FacadeError<R>> {
+    fn tr_impl(&self, engines: &mut Engines<'_>) -> Result<S::Inner, FacadeError<R>> {
         admit_host_engine(engines)?;
         let hom = self.logical_space().space().homspace();
         // The weighted trace below indexes codomain axis `i` together with
@@ -828,34 +863,88 @@ where
             })
             .into());
         }
-        let provider = self.logical_space().provider();
-        if let Some(spectrum) = self.spectrum() {
-            // `Σ_c dim(c) * Σ_i d_i`: TensorKit's block trace on a
-            // `DiagonalTensorMap`, read straight off the stored values.
-            let mut weight_of = run_cached_dim(provider);
-            let mut total = num_complex::Complex64::new(0.0, 0.0);
-            for entry in spectrum {
-                let mut partial = D::Wide::from_real(0.0);
-                for &value in &entry.values {
-                    partial = partial + value.widen();
+        if let Some(host) = S::as_host(EXEC, self) {
+            if let Some(spectrum) = host.spectrum() {
+                // `Σ_c dim(c) * Σ_i d_i`: TensorKit's block trace on a
+                // `DiagonalTensorMap`, read straight off the stored values.
+                let mut weight_of = run_cached_dim(self.logical_space().provider());
+                let mut total = num_complex::Complex64::new(0.0, 0.0);
+                for entry in spectrum {
+                    let mut partial = D::Wide::from_real(0.0);
+                    for &value in &entry.values {
+                        partial = partial + value.widen();
+                    }
+                    total += partial.widen_complex() * weight_of(entry.sector)?;
                 }
-                total += partial.widen_complex() * weight_of(entry.sector)?;
+                return Ok(S::host_inner(EXEC, D::from_complex64(total))?);
             }
-            return Ok(D::from_complex64(total));
+            if let TypedTensorRepr::Adjoint(view) = &host.repr {
+                let parent = TensorMap::adjoint_parent(view, &host.runtime).tr(&mut *engines)?;
+                return Ok(S::host_inner(EXEC, FactorScalar::adjoint(parent))?);
+            }
         }
-        if let TypedTensorRepr::Adjoint(view) = &self.repr {
-            return Ok(FactorScalar::adjoint(
-                Self::adjoint_parent(view, &self.runtime).tr(&mut *engines)?,
-            ));
-        }
+        S::dense_tr(engines, EXEC, self)
+    }
+}
+
+/// The dense kernels of `tr` and `scalar` for one storage: Host and tracked
+/// storage have them, device storage does not.
+///
+/// [`TensorMap::tr`] and [`TensorMap::scalar`] own admission and the Host
+/// compact and lazy-adjoint arms; each calls exactly one of these kernels
+/// last.
+#[doc(hidden)]
+pub trait ScalarExec<R, D>: ReduceExec<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+{
+    /// `tr(t)` of an owned dense endomorphism.
+    fn dense_tr(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<Self::Inner, FacadeError<R>>;
+
+    /// `scalar(t)` of a rank-0 tensor, owned or lazy adjoint.
+    fn dense_scalar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+    ) -> Result<Self::Inner, Error>;
+}
+
+impl<R, D> ScalarExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    fn dense_tr(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+    ) -> Result<D, FacadeError<R>> {
         Ok(D::from_complex64(weighted_trace(
-            self.logical_space().space().structure(),
-            self.logical_space().space().nout(),
-            self.owned_body()
+            t.logical_space().space().structure(),
+            t.logical_space().space().nout(),
+            t.owned_body()
                 .expect("owned trace input")
                 .materialized_dense_data()
                 .as_ref(),
-            run_cached_dim(provider),
+            run_cached_dim(t.logical_space().provider()),
         )?))
+    }
+
+    fn dense_scalar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+    ) -> Result<D, Error> {
+        Ok(rank0_value(
+            t.materialized_body_uncached(engines)?
+                .materialized_dense_data()
+                .as_ref(),
+        ))
     }
 }
