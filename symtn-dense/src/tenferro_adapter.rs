@@ -601,7 +601,7 @@ impl DenseExecutor for DefaultDenseExecutor {
         let lhs = TensorRead::from_view(tenferro_view(lhs)?);
         let rhs = TensorRead::from_view(tenferro_view(rhs)?);
         let output = TensorWrite::from_view(tenferro_view_mut(output)?);
-        let dot_config = tenferro_dot_config(config);
+        let dot_config = config.dims();
         // Non-conjugating path stays byte-identical to the plain read_into
         // (which itself just wraps an overwrite accumulation). Conjugation is
         // folded into the kernel via the accumulation's conj flags — no
@@ -612,12 +612,12 @@ impl DenseExecutor for DefaultDenseExecutor {
             accumulation.lhs_conj = config.lhs_conj();
             accumulation.rhs_conj = config.rhs_conj();
             with_cpu_linalg(engine, "dot_general_accum", |cpu| {
-                cpu.dot_general_read_into_accum(lhs, rhs, &dot_config, accumulation, output)
+                cpu.dot_general_read_into_accum(lhs, rhs, dot_config, accumulation, output)
             })
             .map_err(|err| tenferro_error("dot_general_accum", err))
         } else {
             with_cpu_linalg(engine, "dot_general_read_into", |cpu| {
-                cpu.dot_general_read_into(lhs, rhs, &dot_config, output)
+                cpu.dot_general_read_into(lhs, rhs, dot_config, output)
             })
             .map_err(|err| tenferro_error("dot_general_read_into", err))
         }
@@ -988,15 +988,6 @@ fn typed_tenferro_view_mut<'a, T: 'static>(
     let strides = strides_to_isize(strides)?;
     TypedTensorViewMut::from_slice(shape, strides, offset, data)
         .map_err(|err| tenferro_error("TypedTensorViewMut::from_slice", err))
-}
-
-fn tenferro_dot_config(config: &DenseDotConfig) -> DotGeneralConfig {
-    DotGeneralConfig {
-        lhs_contracting_dims: config.lhs_contracting_dims().iter().copied().collect(),
-        rhs_contracting_dims: config.rhs_contracting_dims().iter().copied().collect(),
-        lhs_batch_dims: config.lhs_batch_dims().iter().copied().collect(),
-        rhs_batch_dims: config.rhs_batch_dims().iter().copied().collect(),
-    }
 }
 
 pub(crate) fn tenferro_error(op: &'static str, err: tenferro_tensor::Error) -> DenseError {
