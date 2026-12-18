@@ -500,8 +500,9 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
     };
     let (dynamic_out, copy_c_out) = run(engine, &large);
     let after_large = symtn::scratch::retained_bytes(engine);
-    // What: both destinations and the transformed operand are kept.
-    assert!(after_large >= dynamic_out + copy_c_out + payload_bytes(&large.0));
+    // What: the larger core destination and the transformed operand are
+    // kept; the two routes share one core destination.
+    assert!(after_large >= dynamic_out.max(copy_c_out) + payload_bytes(&large.0));
     run(engine, &small);
     assert_eq!(
         symtn::scratch::retained_bytes(engine),
@@ -679,9 +680,9 @@ fn dense_contract(
 }
 
 /// Stale scratch: right before every checked call, a call of the same route
-/// over NaN/Inf operands of the full shapes fills the engine-kept scratch
-/// (the transformed operand, the DynamicTree destination, the `copyC`
-/// temporary). The finite owned and destination calls that follow, of the
+/// and then one of the other route over NaN/Inf operands of the full shapes
+/// fill the engine-kept scratch (the transformed operand and the core
+/// destination the DynamicTree and `copyC` routes share). The finite owned and destination calls that follow, of the
 /// same shapes, of a smaller prefix, and with inactive core blocks, still
 /// match the dense expansion.
 #[test]
@@ -754,23 +755,30 @@ fn stale_engine_scratch_never_reaches_the_output() {
     // With `w` of charge 0 only, the output blocks whose last leg has charge
     // ±1 have no contributing term, though the poisoned run wrote them.
     let neutral = leg(&[(0, 3)]);
-    for (route, wide, spec) in routes {
-        let operands = |v: &GradedSpace<U1FusionRule>,
-                        w: &GradedSpace<U1FusionRule>,
-                        value: &dyn Fn(usize) -> f64| {
-            let a = if wide {
-                filled(&[v, v], &[w, v], value)
-            } else {
-                filled(&[v, v], &[w], value)
-            };
-            (a, filled(&[w], &[v], value))
+    let operands = |wide: bool,
+                    v: &GradedSpace<U1FusionRule>,
+                    w: &GradedSpace<U1FusionRule>,
+                    value: &dyn Fn(usize) -> f64| {
+        let a = if wide {
+            filled(&[v, v], &[w, v], value)
+        } else {
+            filled(&[v, v], &[w], value)
         };
-        let poisoned = operands(&large, &w, &poison);
+        (a, filled(&[w], &[v], value))
+    };
+    let poisoned = routes.map(|(_, wide, _)| operands(wide, &large, &w, &poison));
+    for (checked, &(route, wide, ref spec)) in routes.iter().enumerate() {
+        // The routes share the lane's core destination, so the other route's
+        // poisoned run comes last: a CopyC read follows a DynamicTree write
+        // and the reverse.
         let poison_scratch = |engine: &mut CpuEngine| {
-            let (a, b) = &poisoned;
-            let mut dst = a.contract(engine, b, &spec).unwrap();
-            a.contract_into(engine, b, &spec, Dest::overwrite(&mut dst))
-                .unwrap();
+            for poisoner in [checked, 1 - checked] {
+                let (a, b) = &poisoned[poisoner];
+                let spec = &routes[poisoner].2;
+                let mut dst = a.contract(engine, b, spec).unwrap();
+                a.contract_into(engine, b, spec, Dest::overwrite(&mut dst))
+                    .unwrap();
+            }
         };
         let order: Vec<usize> = spec.codomain.iter().chain(spec.domain).copied().collect();
         for (case, v, w) in [
@@ -779,7 +787,7 @@ fn stale_engine_scratch_never_reaches_the_output() {
             ("inactive core blocks", &large, &neutral),
         ] {
             let what = format!("{route}, {case}");
-            let (a, b) = operands(v, w, &finite);
+            let (a, b) = operands(wide, v, w, &finite);
             let want = dense_contract(
                 &a.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
                 &b.to_physical_dense(&mut CpuEngine::serial()).unwrap(),
@@ -788,7 +796,7 @@ fn stale_engine_scratch_never_reaches_the_output() {
             );
             let dense = |t: &U1Map| t.to_physical_dense(&mut CpuEngine::serial()).unwrap().data;
             poison_scratch(engine);
-            let owned = a.contract(engine, &b, &spec).unwrap();
+            let owned = a.contract(engine, &b, spec).unwrap();
             crate::numerics::assert_slices_close(
                 &format!("{what}: owned"),
                 &dense(&owned),
@@ -796,10 +804,10 @@ fn stale_engine_scratch_never_reaches_the_output() {
                 16,
             );
             // A destination of the right space that holds non-finite values.
-            let (pa, pb) = operands(v, w, &poison);
-            let mut dst = pa.contract(&mut CpuEngine::serial(), &pb, &spec).unwrap();
+            let (pa, pb) = operands(wide, v, w, &poison);
+            let mut dst = pa.contract(&mut CpuEngine::serial(), &pb, spec).unwrap();
             poison_scratch(engine);
-            a.contract_into(engine, &b, &spec, Dest::overwrite(&mut dst))
+            a.contract_into(engine, &b, spec, Dest::overwrite(&mut dst))
                 .unwrap();
             crate::numerics::assert_slices_close(&format!("{what}: into"), &dense(&dst), &want, 16);
         }

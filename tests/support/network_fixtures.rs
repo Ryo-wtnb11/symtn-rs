@@ -26,9 +26,37 @@ use symtn::sector::{
     U1FusionRule, U1Irrep,
 };
 use symtn::typed::{CpuEngine, GradedSpace, Runtime, TensorMap};
-use symtn_network::Network;
+use symtn_network::{
+    ActivePair, ContractionPlan, ContractionStep, DenseContractionOptimizer, DenseCostModel,
+    Network, NetworkIR,
+};
 
 pub type Fz2U1 = ProductFusionRule<FermionParityFusionRule, U1FusionRule>;
+
+/// A given order as `(lhs, rhs)` tensor ids, taken as given through
+/// [`ContractionPlan::from_active_pair_path`].
+pub struct PathOrder(pub Vec<(usize, usize)>);
+
+impl DenseContractionOptimizer for PathOrder {
+    fn optimize(
+        &self,
+        ir: &NetworkIR,
+        cost: &DenseCostModel,
+    ) -> symtn_network::Result<Vec<ContractionStep>> {
+        let n = ir.tensors().len();
+        let mut active: Vec<usize> = (0..n).collect();
+        let mut path = Vec::with_capacity(self.0.len());
+        for (k, &(l, r)) in self.0.iter().enumerate() {
+            let at = |id| active.iter().position(|&x| x == id).unwrap();
+            path.push(ActivePair::new(at(l), at(r)));
+            active.retain(|&x| x != l && x != r);
+            active.push(n + k);
+        }
+        Ok(ContractionPlan::from_active_pair_path(ir, &path, cost)?
+            .steps()
+            .to_vec())
+    }
+}
 
 /// `heff`'s operands as indices into the builder's tensors.
 pub const HEFF_OPERANDS: [usize; 5] = [0, 1, 1, 2, 3];

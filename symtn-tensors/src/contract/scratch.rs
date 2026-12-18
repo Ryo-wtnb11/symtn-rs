@@ -5,7 +5,8 @@ use crate::{host_scratch::HostScratchBuffer, ReportsPlacement};
 use super::route_host::HostRouteScratch;
 
 /// Host scratch workspace of the eager contraction routes: the owned source
-/// copies and the core destination of a `DynamicTree` replay.
+/// copies and the one core destination, which a CopyC temporary and a
+/// `DynamicTree` core destination share (one route per call).
 ///
 /// The route artifact is the single structure authority of each buffer, so
 /// the buffers carry no space tag. Device lowering uses a separate device

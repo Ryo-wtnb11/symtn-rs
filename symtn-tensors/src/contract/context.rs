@@ -43,7 +43,6 @@ use super::resolution::{
 };
 use super::route_host::RouteDestination;
 use super::scratch::DynamicFusionScratchWorkspace;
-use crate::host_scratch::HostScratchBuffer;
 
 pub struct TensorContractFusionExecutionContext<
     D,
@@ -63,7 +62,6 @@ pub struct TensorContractFusionExecutionContext<
     contract_workspace: BC::Workspace,
     fusion_block_workspace: FusionBlockContractWorkspace,
     fusion_scratch: DynamicFusionScratchWorkspace<D>,
-    copy_c_scratch: HostScratchBuffer<D>,
     #[cfg(test)]
     last_top_level_resolution_was_core: bool,
     #[cfg(test)]
@@ -150,7 +148,6 @@ where
             contract_workspace,
             fusion_block_workspace: FusionBlockContractWorkspace::default(),
             fusion_scratch: DynamicFusionScratchWorkspace::default(),
-            copy_c_scratch: HostScratchBuffer::default(),
             #[cfg(test)]
             last_top_level_resolution_was_core: false,
             #[cfg(test)]
@@ -230,7 +227,7 @@ where
     BC: TensorContractBackend<D, C, Workspace = super::backend::TensorContractWorkspace<D>>,
 {
     /// Allocated Host capacity this lane retains between calls: the fusion
-    /// lhs/rhs/destination scratch, the `copyC` temporary, the fusion-core
+    /// lhs/rhs/core-destination scratch, the fusion-core
     /// replay bookkeeping, the tree-transform workspaces (the tree
     /// context's and one per contraction stage, coefficient packs included),
     /// and the planning scratch. The dense executors'
@@ -242,9 +239,6 @@ where
             .map(TreeTransformWorkspace::retained_bytes)
             .chain([
                 self.fusion_scratch.retained_bytes(),
-                self.copy_c_scratch
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<D>()),
                 self.fusion_block_workspace.retained_bytes(),
                 self.tree_context.planning_retained_bytes(),
             ])
@@ -815,7 +809,7 @@ where
     ///
     /// `CopyC` is TensorKit 0.17.0 (cfaa073) `blas_contract!`'s `copyC`
     /// (`tensoroperations.jl:436-446`): `mul!(Cnew, A, B)` into the
-    /// context's `copyC` temporary, then
+    /// context's core-destination scratch, then
     /// `tensoradd!(C, Cnew, pAB, false, α, β)`. TensorKit allocates `Cnew` per
     /// call (`tensoralloc_add(..., Val(true))`); here the context, and with it
     /// the temporary, is reused: an eager call's context is kept in the
@@ -850,8 +844,7 @@ where
     }
 
     /// The eager arm of every route: the one route executor at one member,
-    /// over this context's tree workspace and scratch (the context's `copyC`
-    /// temporary as a CopyC core destination).
+    /// over this context's tree workspace and scratch.
     #[allow(clippy::too_many_arguments)]
     fn execute_route_host(
         &mut self,
@@ -875,16 +868,13 @@ where
             contract_workspace,
             fusion_block_workspace,
             fusion_scratch,
-            copy_c_scratch,
             ..
         } = self;
-        let mut scratch = fusion_scratch.route_scratch();
-        // Chosen by stage sequence, not variant, so a device part of a CopyC
-        // route reuses the same temporary. Not `fusion_scratch.dst`: the
-        // contraction that fills the temporary may use that scratch itself.
-        if resolution.route.output_alpha() {
-            scratch.core_dst = copy_c_scratch;
-        }
+        // One core destination per lane, as TensorKit `blas_contract!` has one
+        // `Cnew`: a call runs one route, whose core writes either the CopyC
+        // temporary or a DynamicTree core destination, never both, and no
+        // route reads the buffer before its own core writes it.
+        let scratch = fusion_scratch.route_scratch();
         super::route_host::execute_route_host(
             engine,
             &mut super::route_host::EagerTreeStage {

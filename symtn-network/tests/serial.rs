@@ -17,6 +17,8 @@ mod injected_generic;
 #[cfg(feature = "cgc-gen")]
 #[path = "../../tests/support/isolation.rs"]
 mod isolation;
+#[path = "../../tests/support/network_fixtures.rs"]
+mod network_fixtures;
 #[path = "../../tests/support/network.rs"]
 mod network_support;
 #[path = "../../tests/support/numerics.rs"]
