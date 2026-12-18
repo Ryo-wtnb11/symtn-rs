@@ -2,7 +2,7 @@
 //! Each loss is checked against its closed-form second derivative
 //! `d² Re L(x + tδ) / dt²` at `t = 0`, written out with untracked operations
 //! and TensorKit's dimension-weighted inner product, through all three
-//! compositions: `jvp_scalar` of `jvp_scalar`, `jvp` of `grad` (a
+//! compositions: `jvp` of `jvp`, `jvp` of `grad` (a
 //! Hessian-vector product `Hδ`) and `grad` of `Re inner(δ, grad)` (`Hδ`
 //! again). `Re inner(c, Hδ) = Re inner(δ, Hc)` checks that the Hessian is
 //! symmetric in that metric.
@@ -43,8 +43,8 @@ where
             .session(engine, |s| {
                 let x = s.variable(&self.x)?;
                 let l = loss(s, &x);
-                let dl = s.jvp_scalar(&l, &x, &self.delta)?;
-                let ddl = s.jvp_scalar(&dl, &x, &self.delta)?;
+                let dl = s.jvp(&l, &x, &self.delta)?;
+                let ddl = s.jvp(&dl, &x, &self.delta)?;
                 let g = s.grad(&l, &x)?;
                 let hd = s.jvp(&g, &x, &self.delta)?;
                 let hc = s.jvp(&g, &x, &self.cotangent)?;
@@ -293,7 +293,7 @@ fn second_derivatives() {
 /// Derivatives of `g`, the gradient with respect to `a` of `z · norm(f₀)`,
 /// `f₀` the first factor of `F(a)` and `z` a scalar variable: `jvp` of `g`
 /// along `a`, `grad` of `inner(δ, g)` with respect to `a`, and its
-/// `jvp_scalar` along `z`, where only the pullback's cotangent moves.
+/// `jvp` along `z`, where only the pullback's cotangent moves.
 fn nested_through<F, R>(
     s: &mut AdSession<'_>,
     a: &TensorMap<R, f64>,
@@ -313,7 +313,7 @@ where
     [
         forward,
         s.grad(&projected, &a).unwrap_err(),
-        s.jvp_scalar(&projected, &z, &1.0).unwrap_err(),
+        s.jvp(&projected, &z, &1.0).unwrap_err(),
     ]
 }
 
@@ -405,13 +405,13 @@ fn inactive_factorization_nests() {
 /// so `T` is `2 cosh βJ`, `2 sinh βJ`) and `E = 2` on even, 0 on odd, the
 /// uniform boundary vectors: `ln`, `exp`, `scale` by a tracked scalar,
 /// `axpby`, `compose` and `tr`. The second derivative is taken as
-/// `jvp_scalar` of `jvp_scalar`, `jvp_scalar` of `grad` and `grad` of
+/// `jvp` of `jvp`, `jvp` of `grad` and `grad` of
 /// `grad` with respect to β; `jvp` of the tensor `T` along β is
 /// `dT/dβ = 2J sinh βJ, 2J cosh βJ`.
 #[test]
 fn ising_specific_heat() {
     use crate::sector::{ZNFusionRule, ZNIrrep};
-    let (j, beta) = (0.8_f64, 0.6_f64);
+    let (j, beta_value) = (0.8_f64, 0.6_f64);
     let engine = &mut CpuEngine::serial();
     let runtime = Runtime::new();
     let even = ZNIrrep::new(0, 2).unwrap();
@@ -431,14 +431,14 @@ fn ising_specific_heat() {
         .unwrap()
     };
     let (one, parity, boundary) = (diagonal(1.0, 1.0), diagonal(1.0, -1.0), diagonal(2.0, 0.0));
-    let (bj, jj) = (beta * j, 2.0 * j);
+    let (bj, jj) = (beta_value * j, 2.0 * j);
     let tangent_t = diagonal(jj * bj.sinh(), jj * bj.cosh());
     let (first, seconds, dt) = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
-            let b = s.scalar_variable(beta)?;
-            let up = b.mul(s, j)?.exp(s)?;
-            let down = b.mul(s, -j)?.exp(s)?;
+            let beta = s.scalar_variable(beta_value)?;
+            let up = beta.mul(s, j)?.exp(s)?;
+            let down = beta.mul(s, -j)?.exp(s)?;
             let (one, parity, boundary) = (
                 s.constant(&one)?,
                 s.constant(&parity)?,
@@ -453,14 +453,14 @@ fn ising_specific_heat() {
                 .compose(s, &boundary)?
                 .tr(s)?;
             let ln_z = z.ln(s)?;
-            let forward = s.jvp_scalar(&ln_z, &b, &1.0)?;
-            let reverse = s.grad(&ln_z, &b)?;
+            let forward = s.jvp(&ln_z, &beta, &1.0)?;
+            let reverse = s.grad(&ln_z, &beta)?;
             let seconds = [
-                s.jvp_scalar(&forward, &b, &1.0)?,
-                s.jvp_scalar(&reverse, &b, &1.0)?,
-                s.grad(&reverse, &b)?,
+                s.jvp(&forward, &beta, &1.0)?,
+                s.jvp(&reverse, &beta, &1.0)?,
+                s.grad(&reverse, &beta)?,
             ];
-            let dt = s.jvp(&t, &b, &1.0)?;
+            let dt = s.jvp(&t, &beta, &1.0)?;
             Ok::<_, Error>((
                 [s.value(&forward)?, s.value(&reverse)?],
                 seconds.map(|second| s.value(&second).unwrap()),

@@ -465,8 +465,8 @@ impl ExecContext for AdSession<'_> {
 ///
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
-/// gradient's scalar or [`AdSession::jvp_scalar`] of a `jvp_scalar` reach
-/// any order, through every operation above except the factorizations. A
+/// gradient's scalar or `jvp` of a `jvp` reach any order, through every
+/// operation above except the factorizations. A
 /// derivative through a factorization is first order: differentiating it
 /// again returns [`Error::UnsupportedAutodiff`].
 #[derive(Debug)]
@@ -477,10 +477,9 @@ pub struct Tracked {
 /// A scalar computed from tracked tensors, as [`TensorMap::inner`],
 /// [`TensorMap::norm`], [`TensorMap::tr`] and [`TensorMap::scalar`] return
 /// it on [`Tracked`] storage, or a parameter from
-/// [`AdSession::scalar_variable`]; [`AdSession::grad`] and
-/// [`AdSession::jvp_scalar`] differentiate it, and
-/// [`AdSession::value`] reads it. It is
-/// the payload dtype, except `norm`, which is `f64` like the untracked norm.
+/// [`AdSession::scalar_variable`]; [`AdSession::grad`], [`AdSession::vjp`]
+/// and [`AdSession::jvp`] differentiate it, and [`AdSession::value`] reads
+/// it. It is the payload dtype, except `norm`, which is `f64` like the untracked norm.
 ///
 /// Its arithmetic ([`Self::add`], [`Self::sub`], [`Self::mul`],
 /// [`Self::div`], [`Self::neg`], [`Self::recip`], [`Self::ln`],
@@ -1295,7 +1294,8 @@ impl AdSession<'_> {
     /// Re inner(grad, δwrt)` (for a scalar, `Re(conj(grad) δwrt)`).
     ///
     /// The gradient is tracked: it differentiates again ([`Self::jvp`] of it
-    /// is a Hessian-vector product), and [`Self::value`] reads it.
+    /// is a Hessian-vector product), and [`Self::value`] reads it. It is
+    /// [`Self::vjp`] of `loss` with the cotangent one in `loss`'s dtype.
     ///
     /// # Errors
     ///
@@ -1312,22 +1312,26 @@ impl AdSession<'_> {
         Ok(wrt.with_eager(grad))
     }
 
-    /// The vector-Jacobian product: the cotangent of `wrt` (a tracked tensor
-    /// or a [`Self::scalar_variable`]) given the cotangent of `out`, both in
-    /// TensorKit's convention; tracked, as [`Self::grad`].
+    /// The vector-Jacobian product: the cotangent of `wrt` given the
+    /// cotangent of `out`, both in TensorKit's convention. `out` and `wrt`
+    /// are each a tracked tensor or an [`AdScalar`]; a cotangent is an
+    /// [`AdTangent`] of `out`. Tracked, as [`Self::grad`], and of `wrt`'s
+    /// kind.
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when `cotangent` is not
-    /// on `out`'s runtime and space; otherwise as [`Self::grad`].
-    pub fn vjp<R, D: TensorScalar, W: AdTracked>(
+    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor
+    /// `cotangent` is not on `out`'s runtime and space; [`Error::Autodiff`]
+    /// when a scalar cotangent has another dtype than `out`; otherwise as
+    /// [`Self::grad`].
+    pub fn vjp<O: AdTracked + ?Sized, W: AdTracked>(
         &mut self,
-        out: &TensorMap<R, D, Tracked>,
+        out: &O,
         wrt: &W,
-        cotangent: &TensorMap<R, D>,
+        cotangent: &(impl AdTangent<O> + ?Sized),
     ) -> Result<W, Error> {
-        let seed = seed(out, cotangent)?;
-        let (out, wrt_value) = (payload(out)?, differentiable(wrt.eager()?)?);
+        let seed = cotangent.seed(out)?;
+        let (out, wrt_value) = (out.eager()?, differentiable(wrt.eager()?)?);
         let result = self.derivative(|session| {
             let seed = session.constant_from(seed)?;
             session.vjp(out, wrt_value, &seed)
@@ -1336,43 +1340,26 @@ impl AdSession<'_> {
     }
 
     /// The Jacobian-vector product: the tangent of `out` given the tangent
-    /// of `wrt`, a tracked tensor (`tangent` a tensor on its space) or a
-    /// [`Self::scalar_variable`] (`tangent` a plain scalar of its dtype);
-    /// tracked, as [`Self::grad`].
+    /// of `wrt`. `out` and `wrt` are each a tracked tensor or an
+    /// [`AdScalar`] (a [`Self::scalar_variable`] as `wrt`); a tangent is an
+    /// [`AdTangent`] of `wrt`. Tracked, as [`Self::grad`], and of `out`'s
+    /// kind, so `jvp` of it is a second directional derivative.
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when `tangent` is not on
-    /// `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`] when `out`
-    /// depends on `wrt` through a factorization, which has no forward-mode
-    /// rule; [`Error::Autodiff`] when a scalar tangent has another dtype
-    /// than `wrt`, or `wrt` is not a variable itself; otherwise as
-    /// [`Self::grad`].
-    pub fn jvp<R, D: TensorScalar, W: AdTracked + ?Sized>(
+    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor `tangent`
+    /// is not on `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`]
+    /// when `out` depends on `wrt` through a factorization, which has no
+    /// forward-mode rule; [`Error::Autodiff`] when a scalar tangent has
+    /// another dtype than `wrt`, or `wrt` is not a variable itself;
+    /// otherwise as [`Self::grad`].
+    pub fn jvp<O: AdTracked, W: AdTracked + ?Sized>(
         &mut self,
-        out: &TensorMap<R, D, Tracked>,
+        out: &O,
         wrt: &W,
         tangent: &(impl AdTangent<W> + ?Sized),
-    ) -> Result<TensorMap<R, D, Tracked>, Error> {
-        let value = self.jvp_value(payload(out)?, wrt, tangent)?;
-        Ok(out.published(out.logical_space().clone(), Tracked { value }))
-    }
-
-    /// The Jacobian-vector product of a scalar `y`, as [`Self::jvp`]:
-    /// tracked, so `jvp_scalar` of it is a second directional derivative.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::jvp`].
-    pub fn jvp_scalar<W: AdTracked + ?Sized>(
-        &mut self,
-        y: &AdScalar,
-        wrt: &W,
-        tangent: &(impl AdTangent<W> + ?Sized),
-    ) -> Result<AdScalar, Error> {
-        Ok(AdScalar {
-            value: self.jvp_value(&y.value, wrt, tangent)?,
-        })
+    ) -> Result<O, Error> {
+        Ok(out.with_eager(self.jvp_value(out.eager()?, wrt, tangent)?))
     }
 
     /// The tracked tangent of `out` along `tangent` of `wrt`.

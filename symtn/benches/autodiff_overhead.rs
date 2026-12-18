@@ -6,7 +6,7 @@
 //! (recorded for AD), `grad` (`scale`, `inner` and the reverse pass), and
 //! the nested derivatives of the same loss: `jvp(grad)` (a Hessian-vector
 //! product), `grad(grad)` (the gradient of `inner(v, grad)`) and
-//! `jvp(jvp)` (`jvp_scalar` twice). Each nested row records the loss and
+//! `jvp(jvp)` (`jvp` of a scalar loss twice). Each nested row records the loss and
 //! both derivative calls; the JVP path has no prepared-program cache, so it
 //! compiles its derivative program on every call.
 use std::hint::black_box;
@@ -76,8 +76,8 @@ fn main() -> Result<(), Error> {
             time(&format!("{name},jvp(jvp)"), len, || {
                 let y = variable.scale(s, 1.5).unwrap();
                 let loss = y.inner(s, &y).unwrap();
-                let first = s.jvp_scalar(&loss, &variable, &x).unwrap();
-                black_box(s.jvp_scalar(&first, &variable, &x).unwrap());
+                let first = s.jvp(&loss, &variable, &x).unwrap();
+                black_box(s.jvp(&first, &variable, &x).unwrap());
             });
             Ok::<_, Error>(())
         })?;

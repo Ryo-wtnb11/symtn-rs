@@ -220,29 +220,13 @@ where
                     .iter()
                     .map(|&phase| {
                         let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        let tangent = host_tensor(tangent.dense_data().unwrap()).unwrap();
-                        let value = s
-                            .runtime
-                            .eager
-                            .with_eager_session(&mut *s.engine, |session| {
-                                let tangent = session.constant_from(tangent)?;
-                                session.jvp(&loss.value, payload(&x).unwrap(), &tangent)
-                            })
-                            .unwrap();
-                        read_scalar(&value)
+                        let jvp = s.jvp(&loss, &x, &tangent).unwrap();
+                        s.value(&jvp).unwrap()
                     })
                     .collect::<Vec<_>>();
                 let vjp = (loss.value.dtype() == DType::C64).then(|| {
-                    let cotangent = Tensor::from_vec_col_major(Vec::new(), vec![seed]).unwrap();
-                    let value = s
-                        .runtime
-                        .eager
-                        .with_eager_session(&mut *s.engine, |session| {
-                            let cotangent = session.constant_from(cotangent)?;
-                            session.vjp(&loss.value, payload(&x).unwrap(), &cotangent)
-                        })
-                        .unwrap();
-                    untracked(&x, &value).unwrap()
+                    let vjp = s.vjp(&loss, &x, &seed).unwrap();
+                    s.value(&vjp).unwrap()
                 });
                 Ok::<_, Error>((grad, jvps, vjp))
             })
@@ -815,8 +799,8 @@ fn wrt_refused() {
             let beta = s.scalar_variable(0.5_f64)?;
             Ok::<_, Error>([
                 s.grad(&loss, &c).unwrap_err(),
-                s.jvp_scalar(&loss, &computed, &fixture.delta).unwrap_err(),
-                s.jvp_scalar(&beta, &beta, &1.0_f32).unwrap_err(),
+                s.jvp(&loss, &computed, &fixture.delta).unwrap_err(),
+                s.jvp(&beta, &beta, &1.0_f32).unwrap_err(),
             ])
         })
         .unwrap();
