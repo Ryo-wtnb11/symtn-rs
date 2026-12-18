@@ -55,6 +55,8 @@ mod cuda_small_factor_table;
 mod cuda_table_words;
 mod block_kernel {
     pub(crate) mod gemm;
+    // The block GEMM a Host region's lane runs on its own token.
+    pub(crate) mod lane_gemm;
     // The one lane driver, cost function and block-op trait every native
     // kernel runs through.
     pub(crate) mod driver;
@@ -83,6 +85,8 @@ mod tenferro_adapter;
 #[cfg(test)]
 mod tests;
 
+#[doc(hidden)]
+pub use block_kernel::lane_gemm::LaneGemm;
 #[doc(hidden)]
 pub use cuda_gemm_table::{
     grouped_coefficient, CudaGemmBounds, CudaGemmJob, CudaGemmTableError, CudaGemmTableHost,
