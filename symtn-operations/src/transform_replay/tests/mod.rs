@@ -13,6 +13,7 @@ mod chunk;
 mod compile_validation;
 mod counters;
 mod destination_scales;
+mod lanes;
 mod members;
 mod overwrite;
 mod profile;

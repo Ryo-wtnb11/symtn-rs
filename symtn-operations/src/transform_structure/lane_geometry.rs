@@ -15,9 +15,6 @@
 //! the column index, so cutting the column index is cutting that leg first
 //! and moving inward only as far as needed.
 
-// The lane replay reads the cut; until it does, only the tests do.
-#![allow(dead_code)]
-
 use super::*;
 use symtn_core::BlockKey;
 

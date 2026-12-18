@@ -2,6 +2,7 @@
 //! initialized destination (`T = D`) and the owned uninitialized one
 //! (`T = MaybeUninit<D>`): every replay phase writes through these.
 
+use super::lanes::for_each_box;
 use super::*;
 use crate::transform_structure::TreeTransformDirectItem;
 
@@ -84,7 +85,10 @@ pub(super) trait DestinationWriter<T, D>: Sync {
     fn kernels(&self) -> Self::Kernels;
 
     /// The write of direct item `item` from the replayed source `src` (one
-    /// member's, in a member replay).
+    /// member's, in a member replay): the whole item on its compiled path
+    /// when `rows` is `None`, else only the index rows `rows` of its role,
+    /// box by box ([`super::lanes::for_each_box`]) on the strided kernel,
+    /// without consulting `gate`.
     ///
     /// Each writer forces inlining into the item loops in `batched.rs` and
     /// `chunk.rs`: measured owned permutes pay visible per-item call overhead
@@ -101,6 +105,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError>;
 
     /// The scatter of destination layout `dst_layout` from `packed`, whose
@@ -164,7 +169,21 @@ where
         exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {
+        if let Some(rows) = rows {
+            return self.direct_rows(
+                kernels,
+                zero_strides,
+                item,
+                src,
+                dst,
+                dst_start,
+                exec,
+                index,
+                rows,
+            );
+        }
         let layouts = self.task.layouts;
         match item {
             TreeTransformDirectItem::Inactive { layout, .. } => {
@@ -290,7 +309,11 @@ where
         exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {
+        if let Some(rows) = rows {
+            return self.direct_rows(item, src, dst, dst_start, index, rows);
+        }
         let layouts = self.task.layouts;
         match item {
             TreeTransformDirectItem::Inactive { layout, .. } => {
@@ -369,5 +392,174 @@ where
                 map,
             )
         })
+    }
+}
+
+/// The fused-index scratch of `layout`'s rank.
+fn box_index<'i>(
+    index: &'i mut [usize],
+    layout: &crate::BakedFusedLayout<'_>,
+) -> Result<&'i mut [usize], OperationError> {
+    index
+        .get_mut(..layout.dims().len())
+        .ok_or(OperationError::InvalidArgument {
+            message: "fused traversal scratch is shorter than the normalized rank",
+        })
+}
+
+impl<A, D, C> InitializedWriter<'_, A, D, C>
+where
+    A: HostKernelAdapter<D> + Clone + Send + Sync,
+    D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
+    C: Copy + Sync,
+{
+    /// [`DestinationWriter::direct`] of the index rows `rows` of `item`.
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn direct_rows(
+        &self,
+        kernels: &mut A,
+        zero_strides: &mut Vec<isize>,
+        item: TreeTransformDirectItem,
+        src: &[D],
+        dst: &mut [D],
+        dst_start: isize,
+        mut exec: Exec<'_>,
+        index: &mut [usize],
+        rows: core::ops::Range<usize>,
+    ) -> Result<(), OperationError> {
+        let layouts = self.task.layouts;
+        match item {
+            TreeTransformDirectItem::Inactive { layout, .. } => {
+                let role = inactive_role(layouts, layout)?;
+                let offset = layouts.entry(layout).offset - dst_start;
+                match self.mode {
+                    DestinationMode::Axpby(beta) if beta.is_one() => Ok(()),
+                    DestinationMode::Axpby(beta) => for_each_box(role, rows, |part, shift, _| {
+                        kernels.scale_strided(
+                            exec.reborrow(),
+                            dst,
+                            part.dims(),
+                            part.dst_strides(),
+                            offset + shift,
+                            beta,
+                        )
+                    }),
+                    DestinationMode::Overwrite => for_each_box(role, rows, |part, shift, _| {
+                        kernels.copy_scale_strided_baked(
+                            exec.reborrow(),
+                            dst,
+                            &[D::zero()],
+                            part.dims(),
+                            part.dst_strides(),
+                            part.src_strides(),
+                            offset + shift,
+                            0,
+                            false,
+                            D::one(),
+                            Some(part),
+                            Some(&mut *index),
+                        )
+                    }),
+                }
+            }
+            TreeTransformDirectItem::Single { block, .. } => {
+                let (dst_layout, src_layout, coefficient) =
+                    scheduled_single(self.task.blocks, block)?;
+                let coefficient = self.task.single_coefficients[coefficient];
+                let dst_offset = layouts.entry(dst_layout).offset;
+                let scale = TransformScale::new(self.alpha.at(dst_offset), coefficient);
+                let (dst_offset, src_offset) =
+                    (dst_offset - dst_start, layouts.entry(src_layout).offset);
+                let beta = match self.mode {
+                    DestinationMode::Axpby(beta) => Some(beta),
+                    DestinationMode::Overwrite => None,
+                };
+                for_each_box(
+                    layouts.role(dst_layout)?,
+                    rows,
+                    |part, dst_shift, src_shift| {
+                        kernels.transform_strided_baked(
+                            exec.reborrow(),
+                            zero_strides,
+                            dst,
+                            src,
+                            part.dims(),
+                            part.dst_strides(),
+                            part.src_strides(),
+                            dst_offset + dst_shift,
+                            src_offset + src_shift,
+                            self.task.storage_conjugate,
+                            scale,
+                            beta,
+                            Some(part),
+                            Some(&mut *index),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+impl<D, C> OwnedWriter<'_, D, C>
+where
+    D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
+    C: Copy + Sync,
+{
+    /// [`DestinationWriter::direct`] of the index rows `rows` of `item`.
+    #[inline]
+    fn direct_rows(
+        &self,
+        item: TreeTransformDirectItem,
+        src: &[D],
+        dst: &mut [MaybeUninit<D>],
+        dst_start: isize,
+        index: &mut [usize],
+        rows: core::ops::Range<usize>,
+    ) -> Result<(), OperationError> {
+        let layouts = self.task.layouts;
+        match item {
+            TreeTransformDirectItem::Inactive { layout, .. } => {
+                let offset = layouts.entry(layout).offset - dst_start;
+                for_each_box(inactive_role(layouts, layout)?, rows, |part, shift, _| {
+                    span::<Uninit, _, D>(
+                        dst,
+                        &[D::zero()],
+                        part,
+                        offset + shift,
+                        0,
+                        box_index(index, &part)?,
+                        &Write(|value: D| value),
+                    );
+                    Ok(())
+                })
+            }
+            TreeTransformDirectItem::Single { block, .. } => {
+                let (dst_layout, src_layout, coefficient) =
+                    scheduled_single(self.task.blocks, block)?;
+                let role = layouts.role(dst_layout)?;
+                let (dst_offset, src_offset) = (
+                    layouts.entry(dst_layout).offset - dst_start,
+                    layouts.entry(src_layout).offset,
+                );
+                let scale =
+                    TransformScale::new(self.alpha, self.task.single_coefficients[coefficient]);
+                with_transform_map!(D, scale, self.task.storage_conjugate, |map| {
+                    for_each_box(role, rows, |part, dst_shift, src_shift| {
+                        span::<Uninit, _, D>(
+                            dst,
+                            src,
+                            part,
+                            dst_offset + dst_shift,
+                            src_offset + src_shift,
+                            box_index(index, &part)?,
+                            &Write(&map),
+                        );
+                        Ok(())
+                    })
+                })
+            }
+        }
     }
 }

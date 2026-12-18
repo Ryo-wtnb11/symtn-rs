@@ -480,7 +480,6 @@ impl<T: Copy> TreeTransformStructure<T> {
 
     /// The lane cut of this canonical destination, `None` otherwise;
     /// compiled on the first call. O(B log B) once, then O(1).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn lane_geometry(
         &self,
     ) -> Result<Option<&TreeTransformLaneGeometry>, OperationError> {

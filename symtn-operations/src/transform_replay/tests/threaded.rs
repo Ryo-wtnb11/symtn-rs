@@ -902,7 +902,7 @@ fn interleaved_coupled_matrices_replay_the_dense_oracle() {
 /// specs as `(destination blocks, source blocks, coefficients)`, the
 /// groups and the inactive blocks.
 #[allow(clippy::type_complexity)]
-fn canonical_runs() -> (
+pub(super) fn canonical_runs() -> (
     Arc<BlockStructure>,
     Vec<(Vec<usize>, Vec<usize>, Vec<f64>)>,
     Vec<[usize; 2]>,

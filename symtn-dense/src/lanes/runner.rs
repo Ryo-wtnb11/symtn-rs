@@ -38,13 +38,14 @@ pub trait Work: Sync {
 type ParkedRef = (usize, &'static mut ());
 
 /// `vec`'s allocation, emptied, for elements of another lifetime or type of
-/// the same layout.
+/// the same layout. Shared with symtn-operations, whose lane tables keep
+/// their allocation the same way.
 ///
 /// Why not a transmute: this crate forbids unsafe code. std collects a mapped
 /// `vec::IntoIter` in place when the layouts match; that is an optimization,
 /// not a documented guarantee, so the warm allocation tests pin it (a
 /// regression would reallocate, never misbehave).
-pub(crate) fn recycle<A, B>(mut vec: Vec<A>) -> Vec<B> {
+pub fn recycle<A, B>(mut vec: Vec<A>) -> Vec<B> {
     vec.clear();
     vec.into_iter().map(|_| unreachable!("emptied")).collect()
 }

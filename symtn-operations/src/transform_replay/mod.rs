@@ -31,6 +31,7 @@ mod chunk;
 mod coefficients;
 mod entry;
 mod kernels;
+mod lanes;
 mod member;
 pub(crate) mod movement_width;
 mod owned;
@@ -195,6 +196,9 @@ pub struct TreeTransformWorkspace<T> {
     // resolved once per call before any member range forks.
     member_alpha: Vec<T>,
     member_ranges: Vec<(usize, usize)>,
+    // The lane-sliced replay's per-call destination table, kept for its
+    // allocation only.
+    lane_pieces: lanes::LanePieces,
 }
 
 impl<T> Default for TreeTransformWorkspace<T> {
@@ -219,6 +223,7 @@ impl<T> Default for TreeTransformWorkspace<T> {
             member_scratch: Vec::new(),
             member_alpha: Vec::new(),
             member_ranges: Vec::new(),
+            lane_pieces: lanes::LanePieces::default(),
         }
     }
 }
@@ -259,6 +264,7 @@ impl<T> TreeTransformWorkspace<T> {
                 self.member_ranges.capacity(),
                 std::mem::size_of::<(usize, usize)>(),
             )
+            + self.lane_pieces.retained_bytes()
     }
 
     /// Offers each payload-sized buffer (the source and destination packs)

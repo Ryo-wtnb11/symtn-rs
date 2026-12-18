@@ -125,6 +125,33 @@ where
             let serial = workspace.movement_memo.current().serial;
             workspace
                 .prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
+            // The one dispatch point of the lane-sliced replay: a canonical
+            // destination (`lane_geometry`) at a width above one. Every other
+            // structure, a restricted part included, splits on hull runs, and
+            // a width of one keeps the inline item loop below.
+            if let Some(geometry) = task.lane_geometry()?.filter(|_| singles_width > 1) {
+                let TreeTransformWorkspace {
+                    fused_indices,
+                    split_tables,
+                    lane_pieces,
+                    ..
+                } = &mut *workspace;
+                super::lanes::lane_direct(
+                    exec,
+                    geometry,
+                    singles_width,
+                    layouts,
+                    task.blocks(),
+                    schedule,
+                    dst,
+                    src,
+                    writer,
+                    fused_indices,
+                    lane_pieces,
+                    split_tables,
+                )?;
+                return Ok((threads, false, true, modeled));
+            }
             let split_inactive = inactive_width > 1;
             let split_singles = singles_width > 1;
             let TreeTransformWorkspace {
@@ -303,11 +330,38 @@ where
                 .forced_width(jobs.len())
                 .unwrap_or_else(|| key.budget.min(jobs.len()))
                 .max(1);
-            widths.extend([
-                threads,
-                fixed(&schedule.single_movement),
-                fixed(&schedule.inactive_movement),
-            ]);
+            let direct = match task.lane_geometry()? {
+                // Why one width for both lists: they run in one lane fork,
+                // in which every lane visits every item, so the setup does
+                // not divide and the payload does.
+                Some(geometry) => {
+                    let summary = crate::movement_counts::Summary::totals([
+                        &schedule.single_movement,
+                        &schedule.inactive_movement,
+                    ])?;
+                    let lanes = movement_width::width::<D, _>(
+                        pricing,
+                        constants,
+                        geometry.lane_cap(),
+                        summary.working_set as u128,
+                        summary.logical_traffic(key.reads_destination) as u128,
+                        || summary.counts.map(|count| count.elements as f64),
+                        |_, _| false,
+                        |costs| {
+                            let (setup, work) = movement_width::components(&summary.counts, costs);
+                            move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
+                                setup + work / q as f64
+                            }
+                        },
+                    );
+                    [lanes, lanes]
+                }
+                None => [
+                    fixed(&schedule.single_movement),
+                    fixed(&schedule.inactive_movement),
+                ],
+            };
+            widths.extend([threads, direct[0], direct[1]]);
             let (_, destination_len) = chunk_scratch(jobs, threads)?;
             let mut fill =
                 key.destination_len < destination_len && key.destination_capacity < destination_len;
@@ -1012,6 +1066,7 @@ where
                         exec.reborrow(),
                         gate,
                         index,
+                        None,
                     )?;
                 }
                 Ok(())

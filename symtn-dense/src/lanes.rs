@@ -90,7 +90,8 @@ mod runner;
 
 pub(crate) use placement::{allocate, lane_allocations, searchable, slots, LaneAllocationCache};
 use placement::{words, PlaceScratch};
-pub(crate) use runner::recycle;
+#[doc(hidden)]
+pub use runner::recycle;
 use runner::Arena;
 pub(crate) use runner::Placed;
 pub use runner::{
