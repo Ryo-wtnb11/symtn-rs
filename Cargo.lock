@@ -1429,6 +1429,7 @@ dependencies = [
  "symtn",
  "symtn-core",
  "symtn-macros",
+ "tenferro-cpu",
  "tenferro-runtime",
 ]
 

@@ -63,6 +63,11 @@
 //! bound of its kept scratch, `symtn::scratch`) to `N` MiB; without it the
 //! engine keeps its default. The header prints the limit in effect.
 //!
+//! `--strategy auto|inner|outer|sequential|split:N` sets the CPU engine's
+//! batch policy (`CpuEngine::set_batch_policy`), which network execution
+//! follows; `auto` (the default) keeps the engine's own choice. The header
+//! prints it.
+//!
 //! Timings are evidence, never a CI gate. Run
 //! `cargo bench -p symtn-network --bench order_l0 --features omeco --
 //! --arm S --row heff-u1:64 --threads 8`.
@@ -89,6 +94,7 @@ use symtn_network::{
     clear_plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,
 };
+use tenferro_cpu::{CpuBatchPolicy, CpuBatchStrategy};
 use tenferro_runtime::ExecutionEngine;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -151,6 +157,23 @@ struct Config {
     /// The engine's extension-store byte limit in MiB; `None` keeps the
     /// engine's default.
     store_limit_mib: Option<usize>,
+    /// `--strategy` as written and the batch strategy it names.
+    strategy: (String, CpuBatchStrategy),
+}
+
+fn parse_strategy(value: &str) -> CpuBatchStrategy {
+    match value {
+        "auto" => CpuBatchStrategy::Auto,
+        "inner" => CpuBatchStrategy::Inner,
+        "outer" => CpuBatchStrategy::Outer,
+        "sequential" => CpuBatchStrategy::Sequential,
+        _ => CpuBatchStrategy::Split {
+            lanes: value
+                .strip_prefix("split:")
+                .and_then(|lanes| lanes.parse().ok())
+                .expect("--strategy is auto, inner, outer, sequential or split:N with N >= 1"),
+        },
+    }
 }
 
 fn parse_config() -> Config {
@@ -166,6 +189,7 @@ fn parse_config() -> Config {
         rule_order: RuleOrder::Forward,
         plans: 1000,
         store_limit_mib: None,
+        strategy: ("auto".into(), CpuBatchStrategy::Auto),
     };
     let mut arm = None;
     let mut args = std::env::args().skip(1).filter(|arg| arg != "--bench");
@@ -186,6 +210,7 @@ fn parse_config() -> Config {
             "--rule-order" => config.rule_order = RuleOrder::parse(&value),
             "--plans" => config.plans = value.parse().unwrap(),
             "--store-limit-mib" => config.store_limit_mib = Some(value.parse().unwrap()),
+            "--strategy" => config.strategy = (value.clone(), parse_strategy(&value)),
             _ => panic!("unknown flag {flag}"),
         }
     }
@@ -680,6 +705,8 @@ fn main() {
         },
         runtime: Runtime::new(),
     };
+    ctx.cpu
+        .set_batch_policy(CpuBatchPolicy::new(config.strategy.1));
     if let Some(mib) = config.store_limit_mib {
         let bytes = NonZeroUsize::new(mib << 20).expect("--store-limit-mib is positive");
         let mut store = ctx.cpu.take_extension_caches();
@@ -706,7 +733,7 @@ fn main() {
     );
     println!(
         "# order_l0: arm={} cpu_threads={} provider=cpu-faer dtype=f64 build={} omeco={} \
-         min_reps={} max_reps={} budget_ms={} plans={} store_limit_bytes={store_limit}",
+         min_reps={} max_reps={} budget_ms={} plans={} store_limit_bytes={store_limit} strategy={}",
         config.arm.name(),
         config.threads,
         if cfg!(debug_assertions) {
@@ -719,6 +746,7 @@ fn main() {
         config.limits.max_reps,
         config.limits.budget.as_millis(),
         config.plans,
+        config.strategy.0,
     );
     println!(
         "# plan_us = warm median of the same order at degeneracy 1; search rows: median_us = search_us"
