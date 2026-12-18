@@ -77,7 +77,7 @@ where
 #[test]
 fn eigh_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2, fermion) = (u1_leg(), su2_leg(), fermion_leg());
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
     let f = factor_fixture::<EighOp, _, f64>(engine, &u1, (2, 2), |_| 1.0, Some(&separated));
     check(engine, &f, STRICT);
     let f = factor_fixture::<EighOp, _, Complex64>(engine, &u1, (2, 2), |_| 1.0, Some(&separated));
@@ -146,7 +146,7 @@ fn degenerate_gauge_invariant() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<EighOp, _, Complex64>(
         engine,
-        &su2_leg(),
+        &su2_leg_2_2_1(),
         (2, 2),
         su2_dim,
         Some(&|n| (0..n).map(|i| if i < 2 { 1.0 } else { 2.0 }).collect()),
@@ -166,8 +166,13 @@ fn degenerate_gauge_invariant() {
 #[test]
 fn broadened_change_cautioned() {
     let engine = &mut CpuEngine::serial();
-    let fixture =
-        factor_fixture::<EighOp, _, f64>(engine, &u1_leg(), (2, 2), |_| 1.0, Some(&separated));
+    let fixture = factor_fixture::<EighOp, _, f64>(
+        engine,
+        &u1_leg_2_3_2(),
+        (2, 2),
+        |_| 1.0,
+        Some(&separated),
+    );
     let gap = separated(2)[1] - separated(2)[0];
     let (_, cautions) = fixture
         .grad(engine, broadened(0.1), &|s, f| {
@@ -195,10 +200,16 @@ fn degenerate_subspace_projector() {
             .map(|i| if i < 2 { 0.5 } else { 0.75 * i as f64 })
             .collect()
     };
-    let real = factor_fixture::<EighOp, _, f64>(engine, &su2_leg(), (2, 2), su2_dim, Some(&values));
+    let real =
+        factor_fixture::<EighOp, _, f64>(engine, &su2_leg_2_2_1(), (2, 2), su2_dim, Some(&values));
     real.check_projector(engine, STRICT, 2);
-    let complex =
-        factor_fixture::<EighOp, _, Complex64>(engine, &su2_leg(), (2, 2), su2_dim, Some(&values));
+    let complex = factor_fixture::<EighOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 2),
+        su2_dim,
+        Some(&values),
+    );
     complex.check_projector(engine, STRICT, 2);
 }
 
@@ -210,7 +221,7 @@ fn session_records_isolated() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<EighOp, _, Complex64>(
         engine,
-        &u1_leg(),
+        &u1_leg_2_3_2(),
         (2, 2),
         |_| 1.0,
         Some(&degenerate),

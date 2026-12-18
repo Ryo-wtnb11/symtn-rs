@@ -91,7 +91,7 @@ fn check_both<R, D>(
 #[test]
 fn qr_lq_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2, fermion) = (u1_leg(), su2_leg(), fermion_leg());
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
     for shape in [(2, 1), (1, 2)] {
         check_both::<_, f64>(engine, &u1, shape, |_| 1.0);
         check_both::<_, Complex64>(engine, &u1, shape, |_| 1.0);
@@ -161,7 +161,7 @@ fn check_rank_deficient<R, D, const LQ: bool>(
 #[test]
 fn rank_deficient_qr_lq() {
     let engine = &mut CpuEngine::serial();
-    let leg = su2_leg();
+    let leg = su2_leg_2_2_1();
     check_rank_deficient::<_, Complex64, false>(engine, &leg, (2, 1), su2_dim);
     check_rank_deficient::<_, Complex64, true>(engine, &leg, (1, 2), su2_dim);
 }

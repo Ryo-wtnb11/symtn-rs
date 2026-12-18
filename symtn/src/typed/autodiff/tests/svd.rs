@@ -112,7 +112,7 @@ where
 #[test]
 fn svd_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2) = (u1_leg(), su2_leg());
+    let (u1, su2) = (u1_leg_2_3_2(), su2_leg_2_2_1());
     for shape in [(2, 1), (1, 2)] {
         let f = factor_fixture::<SvdOp, _, f64>(engine, &u1, shape, |_| 1.0, Some(&descending));
         check(engine, &f, STRICT);
@@ -125,7 +125,7 @@ fn svd_derivatives() {
             factor_fixture::<SvdOp, _, Complex64>(engine, &su2, shape, su2_dim, Some(&descending));
         check(engine, &f, STRICT);
     }
-    let fermion = fermion_leg();
+    let fermion = fz2_u1_legs().0;
     let f = factor_fixture::<SvdOp, _, f64>(engine, &fermion, (2, 1), |_| 1.0, Some(&descending));
     check(engine, &f, STRICT);
     let f =
@@ -209,7 +209,7 @@ fn rank_deficient_gauge_invariant() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
-        &su2_leg(),
+        &su2_leg_2_2_1(),
         (2, 1),
         su2_dim,
         Some(&deficient),
@@ -238,7 +238,7 @@ fn past_rank_cotangent_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
-        &su2_leg(),
+        &su2_leg_2_2_1(),
         (2, 1),
         su2_dim,
         Some(&deficient),
@@ -299,8 +299,13 @@ fn rank_atol_sets_rank() {
         values[k - 1] = 0.01;
         values
     };
-    let fixture =
-        factor_fixture::<SvdOp, _, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, Some(&small));
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 1),
+        su2_dim,
+        Some(&small),
+    );
     let tol = FactorizationAdTol {
         degeneracy_atol: 0.1,
         rank_atol: 1e-3,
@@ -426,13 +431,23 @@ where
 fn truncated_svd_derivatives() {
     let engine = &mut CpuEngine::serial();
     let fixture =
-        factor_fixture::<SvdOp, _, f64>(engine, &u1_leg(), (2, 1), |_| 1.0, Some(&gapped));
+        factor_fixture::<SvdOp, _, f64>(engine, &u1_leg_2_3_2(), (2, 1), |_| 1.0, Some(&gapped));
     check_truncated(engine, &fixture);
-    let fixture =
-        factor_fixture::<SvdOp, _, Complex64>(engine, &u1_leg(), (1, 2), |_| 1.0, Some(&gapped));
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &u1_leg_2_3_2(),
+        (1, 2),
+        |_| 1.0,
+        Some(&gapped),
+    );
     check_truncated(engine, &fixture);
-    let fixture =
-        factor_fixture::<SvdOp, _, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, Some(&gapped));
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 1),
+        su2_dim,
+        Some(&gapped),
+    );
     check_truncated(engine, &fixture);
 }
 
@@ -480,11 +495,21 @@ where
 #[test]
 fn kept_path_matches_full() {
     let engine = &mut CpuEngine::serial();
-    let fixture =
-        factor_fixture::<SvdOp, _, Complex64>(engine, &u1_leg(), (1, 2), |_| 1.0, Some(&gapped));
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &u1_leg_2_3_2(),
+        (1, 2),
+        |_| 1.0,
+        Some(&gapped),
+    );
     check_kept_matches_full(engine, &fixture);
-    let fixture =
-        factor_fixture::<SvdOp, _, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, Some(&gapped));
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 1),
+        su2_dim,
+        Some(&gapped),
+    );
     check_kept_matches_full(engine, &fixture);
 }
 
@@ -507,7 +532,7 @@ fn inv_safe_needed() {
     let engine = &mut CpuEngine::serial();
     let fixture = factor_fixture::<SvdOp, _, Complex64>(
         engine,
-        &su2_leg(),
+        &su2_leg_2_2_1(),
         (2, 1),
         su2_dim,
         Some(&degenerate_top),

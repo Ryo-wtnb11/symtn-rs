@@ -679,7 +679,7 @@ where
 #[test]
 fn factor_values_match_untracked() {
     let engine = &mut CpuEngine::serial();
-    let leg = su2_leg();
+    let leg = su2_leg_2_2_1();
     let eigh = factor_fixture::<EighOp, _, Complex64>(engine, &leg, (2, 2), su2_dim, None);
     check_values(engine, &eigh);
     let svd = factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, None);
@@ -720,7 +720,7 @@ where
 #[test]
 fn factor_bad_input_refused() {
     let engine = &mut CpuEngine::serial();
-    let leg = su2_leg();
+    let leg = su2_leg_2_2_1();
     let eigh = factor_fixture::<EighOp, _, Complex64>(engine, &leg, (2, 2), su2_dim, None);
     let skewed = eigh
         .a
@@ -737,7 +737,7 @@ fn factor_bad_input_refused() {
 #[test]
 fn tolerance_required() {
     let engine = &mut CpuEngine::serial();
-    let fixture = factor_fixture::<EighOp, _, f64>(engine, &u1_leg(), (1, 1), |_| 1.0, None);
+    let fixture = factor_fixture::<EighOp, _, f64>(engine, &u1_leg_2_3_2(), (1, 1), |_| 1.0, None);
     let refused = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
@@ -770,7 +770,7 @@ fn malformed_tolerance_refused() {
 #[test]
 fn degenerate_gauge_refused() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2) = (u1_leg(), su2_leg());
+    let (u1, su2) = (u1_leg_2_3_2(), su2_leg_2_2_1());
     let some: Option<&dyn Fn(usize) -> Vec<f64>> = Some(&degenerate);
     let f = factor_fixture::<EighOp, _, Complex64>(engine, &u1, (2, 2), |_| 1.0, some);
     f.check_gauge(engine);
@@ -787,7 +787,7 @@ fn degenerate_gauge_refused() {
 #[test]
 fn broadened_small_epsilon_exact() {
     let engine = &mut CpuEngine::serial();
-    let leg = su2_leg();
+    let leg = su2_leg_2_2_1();
     let tol = broadened(1e-12);
     let separated: Option<&dyn Fn(usize) -> Vec<f64>> = Some(&super::eigh::separated);
     let f = factor_fixture::<EighOp, _, Complex64>(engine, &leg, (2, 2), su2_dim, separated);

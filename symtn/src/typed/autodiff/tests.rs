@@ -10,7 +10,7 @@ use std::sync::Arc;
 use num_complex::Complex64;
 
 use super::*;
-use crate::su2::{su2_irrep, su2_rule};
+use crate::legs::{fz2_u1_legs, su2_dim, su2_leg_2_2_1, u1_leg_2_3_2};
 use crate::tables::{fib_object, table_fibonacci, TableObject};
 use crate::test_numerics::numerics::{assert_close_scaled, assert_slices_close_scaled, Numeric};
 use factor::{factor_fixture, EighOp, Factorization, QrOp, SvdOp, STRICT};
@@ -521,60 +521,6 @@ fn read_scalar(value: &EagerTensor) -> Complex64 {
     }
 }
 
-/// Twice-spin 0, 1, 2; the domain is this one leg, so the coupled sectors
-/// are spin 0, 1/2 and 1 with `dim(c)` 1, 2 and 3.
-fn su2_leg() -> GradedSpace<crate::su2::Su2Rule> {
-    GradedSpace::try_new(
-        Arc::new(su2_rule()),
-        [(0, 2), (1, 2), (2, 1)].map(|(doubled, n)| (su2_irrep(doubled), n)),
-    )
-    .unwrap()
-}
-
-fn su2_dim(sector: &crate::sector::LieIrrep) -> f64 {
-    sector.dynkin().next().unwrap() as f64 + 1.0
-}
-
-fn u1_leg() -> GradedSpace<crate::sector::U1FusionRule> {
-    use crate::sector::{U1FusionRule, U1Irrep};
-    GradedSpace::try_new(
-        Arc::new(U1FusionRule),
-        [(-1, 2), (0, 3), (1, 2)].map(|(charge, n)| (U1Irrep::new(charge).unwrap(), n)),
-    )
-    .unwrap()
-}
-
-/// `ℤ₂ᶠ × U(1)` with odd-parity charged sectors: its permutations carry
-/// fermionic signs and its odd legs twist by `-1`.
-fn fermion_leg() -> GradedSpace<
-    crate::sector::ProductFusionRule<
-        crate::sector::FermionParityFusionRule,
-        crate::sector::U1FusionRule,
-    >,
-> {
-    use crate::sector::{
-        FermionParityFusionRule, FermionParityIrrep, ProductFusionRule, ProductSector,
-        U1FusionRule, U1Irrep,
-    };
-    let sector = |odd: bool, charge| {
-        let parity = if odd {
-            FermionParityIrrep::ODD
-        } else {
-            FermionParityIrrep::EVEN
-        };
-        ProductSector::new(parity, U1Irrep::new(charge).unwrap())
-    };
-    GradedSpace::try_new(
-        Arc::new(ProductFusionRule::try_new(FermionParityFusionRule::new(), U1FusionRule).unwrap()),
-        [
-            (sector(false, 0), 2),
-            (sector(true, 1), 2),
-            (sector(true, -1), 1),
-        ],
-    )
-    .unwrap()
-}
-
 fn fib_leg() -> GradedSpace<crate::tables::TableCategoryRule> {
     GradedSpace::try_new(
         Arc::new(table_fibonacci()),
@@ -630,27 +576,62 @@ fn complex_phases() -> Vec<Complex64> {
 #[test]
 fn scale_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_scale(engine);
-    case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0).check_scale(engine);
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_scale(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_scale(engine);
+    case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_scale(engine);
+    case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    )
+    .check_scale(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_scale(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_scale(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_scale(engine);
 }
 
 #[test]
 fn norm2_gradient() {
     let engine = &mut CpuEngine::serial();
-    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_norm2(engine);
-    case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0).check_norm2(engine);
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_norm2(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_norm2(engine);
+    case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_norm2(engine);
+    case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    )
+    .check_norm2(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_norm2(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_norm2(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_norm2(engine);
 }
 
 #[test]
 fn inner_slots() {
     let engine = &mut CpuEngine::serial();
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_inner_slots(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_inner_slots(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_inner_slots(engine);
 }
 
@@ -676,9 +657,10 @@ where
 #[test]
 fn unsupported_refused() {
     let engine = &mut CpuEngine::serial();
-    let fixture = contract_fixture(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let [(traced, spec), _, _] = trace_cases(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let square = factor_fixture::<EighOp, _, f64>(engine, &u1_leg(), (1, 1), |_| 1.0, None);
+    let fixture = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let [(traced, spec), _, _] =
+        trace_cases(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let square = factor_fixture::<EighOp, _, f64>(engine, &u1_leg_2_3_2(), (1, 1), |_| 1.0, None);
     let delta = &fixture.a.delta;
     let refusals = AdRuntime::new()
         .unwrap()
@@ -747,7 +729,13 @@ fn unsupported_refused() {
 #[test]
 fn values_match_untracked() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    let fixture = case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    );
     let x = &fixture.x;
     let scaled = x.scale(engine, COMPLEX_ALPHA).unwrap();
     let adjoint = x.adjoint(engine).unwrap().materialize(engine).unwrap();
@@ -770,7 +758,7 @@ fn values_match_untracked() {
     }
     assert_eq!(tracked_norm.to_bits(), norm.to_bits());
 
-    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    let x = case(engine, su2_leg_2_2_1(), 1.7_f32, vec![1.0], su2_dim).x;
     let untracked = x.normalize(engine, 2.0).unwrap();
     let tracked = ad
         .session(engine, |s| {
@@ -789,7 +777,7 @@ fn values_match_untracked() {
 #[test]
 fn normalize_zero_refused() {
     let engine = &mut CpuEngine::serial();
-    let x = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).x;
+    let x = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).x;
     let zero = x.scale(engine, 0.0).unwrap();
     let refused = AdRuntime::new()
         .unwrap()
@@ -809,7 +797,7 @@ fn normalize_zero_refused() {
 #[test]
 fn constant_has_no_gradient() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let fixture = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let ad = AdRuntime::new().unwrap();
     let error = ad
         .session(engine, |s| {
@@ -838,27 +826,48 @@ fn second_engine_id_refused() {
 #[test]
 fn axpby_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_axpby(engine);
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_axpby(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_axpby(engine);
+    case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_axpby(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_axpby(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_axpby(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_axpby(engine);
 }
 
 #[test]
 fn adjoint_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_adjoint(engine);
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_adjoint(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_adjoint(engine);
+    case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_adjoint(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_adjoint(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_adjoint(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_adjoint(engine);
 }
 
 #[test]
 fn norm_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_norm(engine);
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_norm(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_norm(engine);
+    case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_norm(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_norm(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_norm(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_norm(engine);
 }
 
@@ -867,7 +876,7 @@ fn norm_derivatives() {
 #[test]
 fn norm_gradient_at_zero() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let zero = fixture.x.scale(engine, 0.0).unwrap();
     let ad = AdRuntime::new().unwrap();
     let grad = ad
@@ -910,7 +919,7 @@ where
 #[test]
 fn norm_gradient_extreme_scales() {
     let engine = &mut CpuEngine::serial();
-    let x = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).x;
+    let x = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).x;
     let unit = check_norm_gradient(engine, &x);
     let large = x.scale(engine, 1e160).unwrap();
     let large = check_norm_gradient(engine, &large);
@@ -925,11 +934,11 @@ fn norm_gradient_extreme_scales() {
 #[test]
 fn norm_gradient_f32() {
     let engine = &mut CpuEngine::serial();
-    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    let x = case(engine, su2_leg_2_2_1(), 1.7_f32, vec![1.0], su2_dim).x;
     check_norm_gradient(engine, &x);
     let z = case(
         engine,
-        su2_leg(),
+        su2_leg_2_2_1(),
         Complex32::new(1.3, -0.6),
         vec![],
         su2_dim,
@@ -944,7 +953,15 @@ fn norm_gradient_f32() {
 #[test]
 fn norm_value_out_of_range() {
     let engine = &mut CpuEngine::serial();
-    let x = case_on(engine, &u1_leg(), (1, 1), REAL_ALPHA, vec![1.0], |_| 1.0).x;
+    let x = case_on(
+        engine,
+        &u1_leg_2_3_2(),
+        (1, 1),
+        REAL_ALPHA,
+        vec![1.0],
+        |_| 1.0,
+    )
+    .x;
     for scale in [1e-170, 1e170] {
         let x = x.scale(engine, scale).unwrap();
         let untracked = x.norm(engine, 2.0).unwrap();
@@ -965,7 +982,7 @@ fn norm_value_out_of_range() {
 fn tr_derivatives() {
     let engine = &mut CpuEngine::serial();
     let endo = (2, 2);
-    let (u1, su2, fib) = (u1_leg(), su2_leg(), fib_leg());
+    let (u1, su2, fib) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fib_leg());
     case_on(engine, &u1, endo, REAL_ALPHA, vec![1.0], |_| 1.0).check_tr(engine);
     case_on(engine, &su2, endo, REAL_ALPHA, vec![1.0], su2_dim).check_tr(engine);
     case_on(engine, &su2, endo, COMPLEX_ALPHA, complex_phases(), su2_dim).check_tr(engine);
@@ -975,9 +992,15 @@ fn tr_derivatives() {
 #[test]
 fn scalar_derivatives() {
     let engine = &mut CpuEngine::serial();
-    rank0_case(engine, &u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0).check_scalar_value(engine);
-    rank0_case(engine, &su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
-        .check_scalar_value(engine);
+    rank0_case(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).check_scalar_value(engine);
+    rank0_case(
+        engine,
+        &su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_scalar_value(engine);
 }
 
 /// Losses chained through several rules: `norm(α·x† + β·c†)` and, on an
@@ -986,7 +1009,7 @@ fn scalar_derivatives() {
 #[test]
 fn composed_losses() {
     let engine = &mut CpuEngine::serial();
-    let (su2, fib) = (su2_leg(), fib_leg());
+    let (su2, fib) = (su2_leg_2_2_1(), fib_leg());
     case(engine, su2.clone(), REAL_ALPHA, vec![1.0], su2_dim).check_composed_norm(engine);
     let complex = case(
         engine,
@@ -1034,17 +1057,30 @@ fn composed_losses() {
 #[test]
 fn normalize_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_normalize(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim).check_normalize(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_normalize(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_normalize(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_normalize(engine);
 }
 
 #[test]
 fn scalar_arithmetic_derivatives() {
     let engine = &mut CpuEngine::serial();
-    case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim).check_scalar_arithmetic(engine);
-    case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim)
-        .check_scalar_arithmetic(engine);
+    case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim).check_scalar_arithmetic(engine);
+    case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    )
+    .check_scalar_arithmetic(engine);
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim)
         .check_scalar_arithmetic(engine);
 }
@@ -1092,11 +1128,11 @@ fn payload_dtype<D: TensorScalar>() -> DType {
 #[test]
 fn scalar_arithmetic_f32() {
     let engine = &mut CpuEngine::serial();
-    let x = case(engine, su2_leg(), 1.7_f32, vec![1.0], su2_dim).x;
+    let x = case(engine, su2_leg_2_2_1(), 1.7_f32, vec![1.0], su2_dim).x;
     check_single_precision_arithmetic(engine, &x, su2_dim);
     let z = case(
         engine,
-        su2_leg(),
+        su2_leg_2_2_1(),
         Complex32::new(1.3, -0.6),
         vec![],
         su2_dim,
@@ -1300,15 +1336,27 @@ where
 #[test]
 fn tree_transform_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let real = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let complex = case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    let real = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let complex = case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
     check_permute(engine, &real);
     check_permute(engine, &complex);
     check_planar(engine, &real);
     check_flip(engine, &complex);
 
-    let real = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
-    let complex = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    let real = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
+    let complex = case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    );
     check_permute(engine, &real);
     check_planar(engine, &real);
     check_braid(engine, &real);
@@ -1334,10 +1382,10 @@ fn tree_transform_derivatives() {
     check_twist(engine, &fib);
     check_flip(engine, &fib);
 
-    let real = case(engine, fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let real = case(engine, fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
     let complex = case(
         engine,
-        fermion_leg(),
+        fz2_u1_legs().0,
         COMPLEX_ALPHA,
         complex_phases(),
         |_| 1.0,
@@ -1373,7 +1421,7 @@ fn tree_transform_derivatives() {
 #[test]
 fn transform_one_seam_call() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
     ad.session(engine, |s| {
         let x = s.variable(&fixture.x)?;
@@ -1747,7 +1795,7 @@ where
 #[test]
 fn contract_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2, fermion) = (u1_leg(), su2_leg(), fermion_leg());
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
     let real = contract_fixture(engine, &u1, REAL_ALPHA, vec![1.0], |_| 1.0);
     let complex = contract_fixture(engine, &u1, COMPLEX_ALPHA, complex_phases(), |_| 1.0);
     for check in [check_contract, check_compose, check_contract_network] {
@@ -1813,7 +1861,7 @@ fn compose_derivatives_fibonacci() {
 #[test]
 fn contract_one_seam_call() {
     let engine = &mut CpuEngine::serial();
-    let fixture = contract_fixture(engine, &su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let fixture = contract_fixture(engine, &su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let ad = AdRuntime::new().unwrap();
     ad.session(engine, |s| {
         let (a, b) = (s.variable(&fixture.a.x)?, s.constant(&fixture.b.x)?);
@@ -1993,7 +2041,7 @@ where
 #[test]
 fn trace_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let (u1, su2, fermion) = (u1_leg(), su2_leg(), fermion_leg());
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
     for fixture in trace_cases(engine, &u1, REAL_ALPHA, vec![1.0], |_| 1.0) {
         check_trace(engine, &fixture);
     }

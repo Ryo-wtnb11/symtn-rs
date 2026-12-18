@@ -73,21 +73,33 @@ where
 #[test]
 fn leg_selection_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let real = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let real = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     check_legs(engine, real);
-    let complex = case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    let complex = case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
     let complex = dual_legs(engine, complex);
     check_legs(engine, complex);
-    let real = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let real = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     check_legs(engine, real);
-    let complex = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    let complex = case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    );
     check_legs(engine, complex);
-    let real = case(engine, fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let real = case(engine, fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
     let real = dual_legs(engine, real);
     check_legs(engine, real);
     let complex = case(
         engine,
-        fermion_leg(),
+        fz2_u1_legs().0,
         COMPLEX_ALPHA,
         complex_phases(),
         |_| 1.0,
@@ -108,7 +120,7 @@ fn leg_selection_derivatives() {
 #[test]
 fn restrict_after_permute() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let leg = fixture.x.codomain()[1].clone();
     let kept = selection(&leg);
     let legs = [(1, &kept)];
