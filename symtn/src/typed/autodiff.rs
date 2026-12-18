@@ -2842,11 +2842,13 @@ extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_map);
 mod eigh;
 mod factor;
 mod qr;
+mod spectral;
 mod svd;
 use factor::{
     execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
     FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
 };
+use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
 
 extension_module!(
     factor_module,
@@ -2861,6 +2863,13 @@ extension_module!(
     FactorPullbackOp,
     FACTOR_PULLBACK_FAMILY,
     execute_factor_pullback
+);
+extension_module!(
+    spectral_scale_module,
+    SpectralScaleRuntime,
+    SpectralScaleOp,
+    SPECTRAL_SCALE_FAMILY,
+    execute_spectral_scale
 );
 
 /// The rule set: a linearize and a transpose rule for every family.
@@ -2887,6 +2896,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<ScaleBlocksOp>::default(),
         LinearRule::<TraceOp>::default(),
         LinearRule::<LegOp>::default(),
+        SpectralScaleRule,
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
@@ -2914,6 +2924,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         leg_module::extension_module::<CpuEngine>(id.clone()),
         factor_module::extension_module::<CpuEngine>(id.clone()),
         factor_pullback_module::extension_module::<CpuEngine>(id.clone()),
+        spectral_scale_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager
