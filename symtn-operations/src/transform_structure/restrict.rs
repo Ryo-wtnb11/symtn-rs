@@ -723,6 +723,10 @@ impl<T: Copy> TreeTransformStructure<T> {
                     physical_overwrite_len,
                     recoupling_plan,
                     parallel_schedule,
+                    // A restricted part is rebased into its own compacted
+                    // payload, so the parent's cut does not apply; it replays
+                    // on the hull-run schedule.
+                    lane_geometry: std::sync::OnceLock::from(None),
                 }),
                 Arc::new(dst_structure),
                 Arc::new(src_structure),

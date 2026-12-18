@@ -374,6 +374,7 @@ impl<T: Copy> TreeTransformStructure<T> {
                 physical_overwrite_len,
                 recoupling_plan,
                 parallel_schedule,
+                lane_geometry: std::sync::OnceLock::new(),
             }),
             dst_structure,
             src_structure,

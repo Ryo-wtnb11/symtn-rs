@@ -125,6 +125,34 @@ where
             let serial = workspace.movement_memo.current().serial;
             workspace
                 .prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
+            // The one dispatch point of the lane-sliced replay: a canonical
+            // destination (`lane_geometry`) at a width above one. Every other
+            // structure, a restricted part included, splits on hull runs, and
+            // a width of one keeps the inline item loop below.
+            if let Some(geometry) = task.lane_geometry()?.filter(|_| singles_width > 1) {
+                let TreeTransformWorkspace {
+                    fused_indices,
+                    split_tables,
+                    lane_pieces,
+                    movement_memo,
+                    ..
+                } = &mut *workspace;
+                super::lanes::lane_direct(
+                    exec,
+                    geometry,
+                    &movement_memo.current().lane_plan,
+                    singles_width,
+                    layouts,
+                    task.blocks(),
+                    dst,
+                    src,
+                    writer,
+                    fused_indices,
+                    lane_pieces,
+                    split_tables,
+                )?;
+                return Ok((threads, false, true, modeled));
+            }
             let split_inactive = inactive_width > 1;
             let split_singles = singles_width > 1;
             let TreeTransformWorkspace {
@@ -267,6 +295,9 @@ where
         ..
     } = workspace;
     let mut built = false;
+    // The direct items' unit costs the lane width was priced with: the
+    // lane plan's bounds balance the same costs.
+    let lane_costs = core::cell::Cell::new(None);
     movement_memo.update(
         key,
         task.admission_identity(),
@@ -303,11 +334,42 @@ where
                 .forced_width(jobs.len())
                 .unwrap_or_else(|| key.budget.min(jobs.len()))
                 .max(1);
-            widths.extend([
-                threads,
-                fixed(&schedule.single_movement),
-                fixed(&schedule.inactive_movement),
-            ]);
+            let direct = match task.lane_geometry()? {
+                // Why one width for both lists: they run in one lane fork.
+                // Its time is the slowest lane's: the fixed cost of every
+                // item of each class the lane writes a part of, plus that
+                // part of the class's work, so whole classes price as
+                // `(setup + work) / q` and a split class as
+                // `setup + work / q`.
+                Some(geometry) => {
+                    let summary = crate::movement_counts::Summary::totals([
+                        &schedule.single_movement,
+                        &schedule.inactive_movement,
+                    ])?;
+                    let lanes = movement_width::width::<D, _>(
+                        pricing,
+                        constants,
+                        geometry.lane_cap(),
+                        summary.working_set as u128,
+                        summary.logical_traffic(key.reads_destination) as u128,
+                        || summary.counts.map(|count| count.elements as f64),
+                        |_, _| false,
+                        |costs| {
+                            let (setup, work) = movement_width::components(&summary.counts, costs);
+                            lane_costs.set(Some(geometry.unit_costs(setup, work)));
+                            move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
+                                geometry.slowest_lane(q, setup, work)
+                            }
+                        },
+                    );
+                    [lanes, lanes]
+                }
+                None => [
+                    fixed(&schedule.single_movement),
+                    fixed(&schedule.inactive_movement),
+                ],
+            };
+            widths.extend([threads, direct[0], direct[1]]);
             let (_, destination_len) = chunk_scratch(jobs, threads)?;
             let mut fill =
                 key.destination_len < destination_len && key.destination_capacity < destination_len;
@@ -411,6 +473,18 @@ where
         let current = movement_memo.current_mut();
         current.serial = movement_width::fails_closed(pricing, constants);
         current.widens = movement_width::widens(pricing, gate_keys, key.replays_plans, bound);
+        current.lane_plan.bounds.clear();
+        current.lane_plan.parts.clear();
+        if let Some(geometry) = task.lane_geometry()?.filter(|_| current.widths[1] > 1) {
+            // Unpriced (a forced width): balance the elements alone.
+            let (per_item, per_element) = lane_costs.get().unwrap_or((0.0, 1.0));
+            geometry.plan(
+                current.widths[1],
+                per_item,
+                per_element,
+                &mut current.lane_plan,
+            );
+        }
     }
     Ok(())
 }
@@ -1012,6 +1086,7 @@ where
                         exec.reborrow(),
                         gate,
                         index,
+                        None,
                     )?;
                 }
                 Ok(())

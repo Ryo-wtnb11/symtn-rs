@@ -1,14 +1,17 @@
 //! Host parallel regions on the caller's engine.
 //!
 //! Every numerical entry receives the caller's `engine: &mut dyn Engine`.
-//! A backend-free Host region (plan compile, strided kernels) takes that
-//! engine's placement token through [`region`]; a fan-out of independent
-//! jobs places and runs them on `symtn_dense::lanes`, and leaf kernels take
-//! a token argument and pass it to strided, whose own cost rule decides
-//! whether to fan out. symtn keeps no
-//! engine, pool or token anywhere: the token lives only inside [`region`]'s
-//! callback, so a region cannot call the dense backend on the same engine,
-//! and the next dense call can borrow the engine again once it returns.
+//! A Host region (plan compile, strided kernels, a lane-sliced replay) takes
+//! that engine's placement token through [`region`]; a fan-out of independent
+//! jobs places and runs them on `symtn_dense::lanes`, and leaf kernels take a
+//! token argument. symtn keeps no engine, pool or token anywhere: the token
+//! lives only inside [`region`]'s callback.
+//!
+//! Inside a region a lane may run a dense kernel on its own serial `Exec`
+//! token: that is what the team's lanes are for. A region never re-enters
+//! the engine and never enters a nested pool: its callback holds no engine,
+//! every dense call it makes was prepared before the region, and the next
+//! engine call can borrow the engine again once the region returns.
 //!
 //! A CPU engine supplies its team's token (a one-thread engine a serial
 //! one). Without a compiled CPU provider there is no CPU engine type, so
@@ -28,7 +31,8 @@ use symtn_dense::{DenseError, Engine};
 use crate::OperationError;
 
 /// Runs `op` with the placement token of the caller's CPU engine. `op` must
-/// not call the dense backend; it returns before the engine is used again.
+/// not re-enter the engine; it may run token-level dense kernels prepared
+/// before it, and it returns before the engine is used again.
 #[doc(hidden)]
 pub fn region<R>(
     engine: &mut dyn Engine,

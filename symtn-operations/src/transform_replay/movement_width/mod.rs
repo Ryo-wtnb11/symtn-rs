@@ -282,6 +282,10 @@ pub(super) struct WidthDecision {
     /// ([`GateKeys::widens`](crate::kernel_adapter::sealed::GateKeys::widens)):
     /// a phase at width one still forks when it can.
     pub widens: bool,
+    /// The lane-sliced direct replay's parts at the decided width, for a
+    /// canonical destination whose direct width is above one; empty
+    /// otherwise.
+    pub lane_plan: crate::transform_structure::LanePlan,
     /// Whether a token's pricing built the decision.
     minted: bool,
 }
@@ -387,6 +391,7 @@ impl WidthMemo {
                         + entry.widths.capacity() * core::mem::size_of::<usize>()
                         + entry.dispatch.capacity() * core::mem::size_of::<Duration>()
                         + entry.chunks.capacity() * core::mem::size_of::<chunk::ChunkMovement>()
+                        + entry.lane_plan.retained_bytes()
                         + entry
                             .chunks
                             .iter()

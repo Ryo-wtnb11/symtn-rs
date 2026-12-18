@@ -15,6 +15,7 @@ use crate::OperationError;
 
 mod coefficients;
 mod compile;
+mod lane_geometry;
 mod layout_table;
 mod ownership;
 mod restrict;
@@ -22,6 +23,7 @@ mod schedule;
 
 pub(crate) use self::coefficients::*;
 pub use self::compile::*;
+pub(crate) use self::lane_geometry::{LaneBound, LanePlan, TreeTransformLaneGeometry};
 pub use self::layout_table::*;
 use self::ownership::*;
 pub use self::restrict::*;
@@ -81,7 +83,7 @@ pub struct TreeTransformStructure<T> {
 /// Its identity marker keys device-side preparation, so every handle bound
 /// to one core shares that preparation.
 #[doc(hidden)]
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct TreeTransformReplay<T> {
     rank: usize,
     storage_conjugate: bool,
@@ -93,9 +95,47 @@ pub struct TreeTransformReplay<T> {
     physical_overwrite_len: Option<usize>,
     recoupling_plan: TreeTransformRecouplingPlan,
     parallel_schedule: TreeTransformParallelSchedule,
+    /// The lane cut of a canonical destination, compiled by the first replay
+    /// that splits into lanes; `None` replays on the hull-run schedule.
+    ///
+    /// Why not compiled with the structure: the cut reads the destination's
+    /// coupled-region memo, whose first build charges the structure cache,
+    /// and a call refused after compiling its transform must publish
+    /// nothing. Its bytes are charged up front ([`Self::charged_bytes`]).
+    lane_geometry: std::sync::OnceLock<Option<TreeTransformLaneGeometry>>,
+}
+
+/// Why not compare `lane_geometry`: it is a pure function of the layouts
+/// and destination the other fields compare, built on first use, so a
+/// replayed core stays equal to an identical fresh one.
+impl<T: PartialEq> PartialEq for TreeTransformReplay<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.rank == other.rank
+            && self.storage_conjugate == other.storage_conjugate
+            && self.identity == other.identity
+            && self.blocks == other.blocks
+            && self.layouts == other.layouts
+            && self.coefficients == other.coefficients
+            && self.inactive_dst_layouts == other.inactive_dst_layouts
+            && self.physical_overwrite_len == other.physical_overwrite_len
+            && self.recoupling_plan == other.recoupling_plan
+            && self.parallel_schedule == other.parallel_schedule
+    }
 }
 
 impl<T> TreeTransformReplay<T> {
+    /// The destination blocks: every Single's, Multi's and inactive one.
+    fn destination_blocks(&self) -> usize {
+        self.blocks
+            .iter()
+            .map(|block| match *block {
+                TreeTransformBlock::Single { .. } => 1,
+                TreeTransformBlock::Multi { dst_count, .. } => dst_count,
+            })
+            .sum::<usize>()
+            + self.inactive_dst_layouts.len()
+    }
+
     /// Conservative retained-byte charge of this core: its own allocation
     /// (inline value and `Arc` control), every owned capacity and the
     /// identity control block. It retains no structure.
@@ -154,6 +194,10 @@ impl<T> TreeTransformReplay<T> {
                 core::mem::size_of::<DenseGemmBatchJob>(),
             ))
             .saturating_add(self.parallel_schedule.retained_bytes())
+            .saturating_add(TreeTransformLaneGeometry::bytes_bound(
+                self.destination_blocks(),
+                self.layouts.entries.len(),
+            ))
     }
 }
 
@@ -432,6 +476,24 @@ impl<T: Copy> TreeTransformStructure<T> {
     #[inline]
     pub(crate) fn parallel_schedule(&self) -> &TreeTransformParallelSchedule {
         &self.core.parallel_schedule
+    }
+
+    /// The lane cut of this canonical destination, `None` otherwise;
+    /// compiled on the first call. O(B log B) once, then O(1).
+    pub(crate) fn lane_geometry(
+        &self,
+    ) -> Result<Option<&TreeTransformLaneGeometry>, OperationError> {
+        let core = &self.core;
+        if let Some(geometry) = core.lane_geometry.get() {
+            return Ok(geometry.as_ref());
+        }
+        let geometry = TreeTransformLaneGeometry::compile(
+            &self.dst_structure,
+            &core.blocks,
+            &core.inactive_dst_layouts,
+            &core.layouts,
+        )?;
+        Ok(core.lane_geometry.get_or_init(|| geometry).as_ref())
     }
 
     pub fn validate_replay_structures(

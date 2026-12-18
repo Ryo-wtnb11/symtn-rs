@@ -60,6 +60,10 @@ harness = false
 name = "order_l0"
 harness = false
 
+[[bench]]
+name = "tree_transform_l0"
+harness = false
+
 [[test]]
 name = "integration"
 path = "tests/integration.rs"

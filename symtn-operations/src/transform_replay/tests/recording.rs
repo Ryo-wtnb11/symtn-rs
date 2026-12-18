@@ -100,20 +100,36 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         exec: crate::host_pool::Exec<'_>,
         _: &mut crate::kernel_adapter::sealed::LeafGate<'_>,
         index: &mut [usize],
+        rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {
         let layouts = self.parts.layouts;
+        let mut record =
+            |role: crate::BakedFusedLayout<'_>, src: &[f64], dst_offset, src_offset| {
+                let mut write = |part: crate::BakedFusedLayout<'_>, dst_shift, src_shift| {
+                    span::<Record, _, f64>(
+                        dst,
+                        src,
+                        part,
+                        dst_offset - dst_start + dst_shift,
+                        src_offset + src_shift,
+                        &mut index[..part.dims().len()],
+                        &Write(|value: f64| value),
+                    );
+                    Ok(())
+                };
+                match rows.clone() {
+                    None => write(role, 0, 0),
+                    Some(rows) => super::super::lanes::for_each_box(role, rows, write),
+                }
+            };
         match item {
             TreeTransformDirectItem::Inactive { layout, .. } => {
-                let role = inactive_role(layouts, layout)?;
-                span::<Record, _, f64>(
-                    dst,
+                record(
+                    inactive_role(layouts, layout)?,
                     &[0.0],
-                    role,
-                    layouts.entry(layout).offset - dst_start,
+                    layouts.entry(layout).offset,
                     0,
-                    &mut index[..role.dims().len()],
-                    &Write(|value: f64| value),
-                );
+                )?;
             }
             TreeTransformDirectItem::Single { block, .. } => {
                 let (dst_layout, src_layout, _) = scheduled_single(self.parts.blocks, block)?;
@@ -121,16 +137,12 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
                     .lock()
                     .unwrap()
                     .push((layouts.entry(dst_layout).offset, exec.budget().get()));
-                let role = layouts.role(dst_layout)?;
-                span::<Record, _, f64>(
-                    dst,
+                record(
+                    layouts.role(dst_layout)?,
                     src,
-                    role,
-                    layouts.entry(dst_layout).offset - dst_start,
+                    layouts.entry(dst_layout).offset,
                     layouts.entry(src_layout).offset,
-                    &mut index[..role.dims().len()],
-                    &Write(|value: f64| value),
-                );
+                )?;
             }
         }
         Ok(())

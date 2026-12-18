@@ -69,6 +69,15 @@ impl<'a, C: Copy> TreeTransformTaskView<'a, C> {
         self.structure.layouts()
     }
 
+    /// The lane cut of a canonical destination, `None` otherwise.
+    #[inline]
+    pub(crate) fn lane_geometry(
+        self,
+    ) -> Result<Option<&'a crate::transform_structure::TreeTransformLaneGeometry>, OperationError>
+    {
+        self.structure.lane_geometry()
+    }
+
     /// Scalars of the Single blocks, indexed by their `coefficient`.
     #[inline]
     pub(crate) fn single_coefficients(self) -> &'a [C] {

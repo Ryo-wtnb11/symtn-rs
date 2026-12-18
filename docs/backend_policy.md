@@ -669,6 +669,28 @@ admitted roles between the two are priced serially (an upper bound). No
 runtime pass over individual roles is needed. This policy can withhold inner
 fan-out credit, but never grants it to a rejected role or accumulation.
 
+A canonical FusionTree destination (contiguous coupled-sector matrices)
+replays its inactive fills and Singles in one lane fork instead of hull-run
+splits. Its pieces are the domain-tree column slabs (a row range of each block
+of a one-column tree); pieces of one strip count form a class, cut alike. The
+classes, in order, form one sequence of strips, and lane j of W writes the
+part between two strip boundaries nearest to an equal split of the direct
+items' modeled cost (a fixed cost per item plus a cost per element); a
+boundary moves to the nearer edge of its class when that edge is closer than
+the class's fixed cost, since a split class has every item's fixed cost paid
+again by a second lane. A class lying inside one part is written whole by one
+lane, and only a class a boundary falls in is split, across consecutive
+lanes. The bounds and every piece's nonempty lane parts are decided once with
+the width and kept in the retained decision; a call hands the parts out with
+`split_at_mut` before the fork, and each lane visits only the items of its
+classes. One decision prices the two lists together as the slowest lane's time: the fixed
+cost of every item of each class it writes a part of, plus that part of the
+class's work, so whole classes price as `(setup + work) / q` and a split class
+as `setup + work / q`. At W = 1 the inline item loop above runs unchanged. A
+restricted (mixed-residency) part and a non-canonical destination keep the
+hull-run split, and a member batch (more than one member, or a nonzero
+`beta`) keeps its own member-range driver.
+
 Plan groups have no width model. A group phase runs its chunks one after
 another (`for chunk in jobs.chunks(threads)`), and each chunk pays its engine
 entries, its pack, one dense batch call over its groups and its scatter, so
