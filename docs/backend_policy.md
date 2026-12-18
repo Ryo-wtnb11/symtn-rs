@@ -723,9 +723,10 @@ so whole classes price as `(setup + work) / q` and a split class as
 the groups follow it in whole-row tiles on the same token. A group's result
 is each row's `k`-term sum, computed by the tile product, so it matches the
 chunk replay within dtype rounding, not bit for bit, and may differ in the
-last place across lane counts. A restricted (mixed-residency) part and a
-non-canonical destination keep the hull-run split and group chunks, and a
-member batch (more than one member, or a nonzero `beta`) keeps its own
+last place across lane counts. A restricted (mixed-residency) part is
+itself a canonical destination, compacted region by region, and has its own
+cut. A non-canonical destination keeps the hull-run split and group chunks,
+and a member batch (more than one member, or a nonzero `beta`) keeps its own
 member-range driver.
 
 Plan groups of a destination without a lane cut have no width model. A

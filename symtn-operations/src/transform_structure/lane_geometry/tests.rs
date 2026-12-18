@@ -23,9 +23,13 @@ fn leg_of(pairs: &[(i32, usize)]) -> SectorLeg {
 /// - several row trees per coupled matrix, columns of two legs;
 /// - an empty domain: every column tree has one column (row cuts);
 /// - a domain whose outer leg has degeneracy one per charge;
-/// - one heavy column tree beside light ones (degeneracies 12 against 1).
+/// - one heavy column tree beside light ones (degeneracies 12 against 1);
+///
+/// and a restricted part (`without_middle_sector`) of the first shape
+/// whose blocks of one shape form recoupling groups of up to three, some of
+/// them straddling a held and the dropped coupled sector.
 fn fixtures() -> Vec<(Arc<BlockStructure>, TreeTransformStructure<f64>)> {
-    [
+    let mut fixtures = [
         (
             vec![leg(0..=1, 2), leg(0..=1, 3)],
             vec![leg(0..=2, 2), leg(0..=1, 3)],
@@ -59,7 +63,38 @@ fn fixtures() -> Vec<(Arc<BlockStructure>, TreeTransformStructure<f64>)> {
             TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
         (structure, transform)
     })
-    .collect()
+    .collect::<Vec<_>>();
+    let structure = &fixtures[0].0;
+    let mut shapes = std::collections::BTreeMap::<Vec<usize>, Vec<usize>>::new();
+    for block in 0..structure.block_count() {
+        shapes
+            .entry(structure.block(block).unwrap().shape().to_vec())
+            .or_default()
+            .push(block);
+    }
+    let specs = shapes
+        .values()
+        .flat_map(|blocks| blocks.chunks(3))
+        .map(|group| match group {
+            [block] => crate::TreeTransformBlockSpec::single(*block, *block, 1.0),
+            _ => {
+                let k = group.len();
+                let c = (0..k * k).map(|at| 1.0 + at as f64 / 4.0).collect();
+                crate::TreeTransformBlockSpec::multi(group.to_vec(), group.to_vec(), c)
+            }
+        })
+        .collect::<Vec<_>>();
+    let grouped = TreeTransformStructure::compile_structures(structure, structure, &specs).unwrap();
+    let part = crate::transform_structure::without_middle_sector(&grouped, 2);
+    assert!(
+        part.blocks().iter().any(|block| matches!(
+            *block,
+            TreeTransformBlock::Multi { dst_count, src_count, .. } if dst_count < src_count
+        )),
+        "a group straddles a held and the dropped sector"
+    );
+    fixtures.push((Arc::clone(part.dst_structure()), part));
+    fixtures
 }
 
 /// The destination layout entries of `transform`: its Singles' and its

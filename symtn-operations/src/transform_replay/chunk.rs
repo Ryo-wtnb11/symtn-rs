@@ -146,7 +146,7 @@ where
                 .prepare_fused_indices(threads.max(singles_width).max(inactive_width), rank)?;
             // The one dispatch point of the lane-sliced replay: a canonical
             // destination (`lane_geometry`) at a width above one. Every other
-            // structure, a restricted part included, splits on hull runs, and
+            // structure splits on hull runs, and
             // a width of one keeps the inline item loop below.
             if let Some(geometry) = task.lane_geometry()?.filter(|_| singles_width > 1) {
                 let TreeTransformWorkspace {

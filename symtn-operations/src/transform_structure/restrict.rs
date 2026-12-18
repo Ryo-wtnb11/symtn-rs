@@ -723,10 +723,7 @@ impl<T: Copy> TreeTransformStructure<T> {
                     physical_overwrite_len,
                     recoupling_plan,
                     parallel_schedule,
-                    // A restricted part is rebased into its own compacted
-                    // payload, so the parent's cut does not apply; it replays
-                    // on the hull-run schedule.
-                    lane_geometry: std::sync::OnceLock::from(None),
+                    lane_geometry: std::sync::OnceLock::new(),
                 }),
                 Arc::new(dst_structure),
                 Arc::new(src_structure),
@@ -747,6 +744,48 @@ fn coefficient_mismatch() -> OperationError {
     OperationError::InvalidArgument {
         message: "tree transform block names a coefficient its payload lacks",
     }
+}
+
+/// `transform` restricted to every coupled sector of its destination but
+/// the middle one, compacted in sector order, its source held whole: the
+/// restricted-part fixture of the lane-cut and lane-replay test matrices.
+#[cfg(test)]
+pub(crate) fn without_middle_sector(
+    transform: &TreeTransformStructure<f64>,
+    nout: usize,
+) -> TreeTransformStructure<f64> {
+    let regions =
+        |structure: &BlockStructure| structure.coupled_sector_regions(nout).unwrap().unwrap();
+    let (dst, src) = (
+        regions(transform.dst_structure()),
+        regions(transform.src_structure()),
+    );
+    assert!(dst.len() >= 3, "a middle sector between two held ones");
+    let mut len = 0;
+    let dst_starts = (0..dst.len())
+        .map(|region| {
+            (region != dst.len() / 2).then(|| {
+                len += dst[region].range().len();
+                len - dst[region].range().len()
+            })
+        })
+        .collect::<Vec<_>>();
+    let src_starts = src
+        .iter()
+        .map(|region| Some(region.range().start))
+        .collect::<Vec<_>>();
+    transform
+        .restrict(
+            &dst,
+            &dst_starts,
+            len,
+            &src,
+            &src_starts,
+            transform.src_structure().required_len(),
+        )
+        .unwrap()
+        .transform()
+        .clone()
 }
 
 #[cfg(test)]
