@@ -20,6 +20,15 @@
 //! tracked `svd_compact` of a random `A`, recording and executing the
 //! factorization and the derivative pass, on square blocks (`leg ← leg`)
 //! and tall ones (`leg ⊗ leg ← leg`), the same legs, `n` = 2, 8, 32.
+//!
+//! The `qr` and `lq` rows time `jvp` and `grad` of `Re inner(C, Q R)` (`Re
+//! inner(C, L Q)`) through tracked `qr_compact` (`lq_compact`) of a random
+//! `A`, likewise, on square, tall and wide (`leg ← leg ⊗ leg`) blocks. On a
+//! revision without forward mode through them the `jvp` row prints
+//! `unsupported` and the `grad` row still runs.
+//!
+//! `AUTODIFF_OVERHEAD_ROWS=prefix;prefix…` times only the rows whose label
+//! starts with one of the prefixes.
 #[path = "../../tests/support/su2.rs"]
 mod su2;
 
@@ -116,7 +125,82 @@ macro_rules! svd_rows {
     }};
 }
 
+/// `jvp` along a random `δ` and `grad` of `Re inner(C, left · right)`
+/// through tracked `qr_compact` (`lq_compact` when `$lq`) of `A` on
+/// `codomain ← domain`.
+macro_rules! qr_rows {
+    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $lq:expr) => {{
+        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let random = |engine: &mut CpuEngine, seed| {
+            TensorMap::<_, $scalar>::rand_with_seed(
+                engine,
+                &runtime,
+                $codomain.clone(),
+                $domain.clone(),
+                seed,
+            )
+        };
+        let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
+        let len = a.dense_data()?.len();
+        let tol = FactorizationAdTol {
+            degeneracy_atol: 1e-10,
+            rank_atol: 1e-10,
+            gauge_atol: 1e-8,
+            policy: DegeneracyPolicy::Strict,
+        };
+        let rows = (0..$codomain.len()).collect::<Vec<_>>();
+        let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
+        $ad.session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+            let loss = |s: &mut _| {
+                let y = if $lq {
+                    let f = variable.lq_compact(s, &rows, &cols).unwrap();
+                    f.l.compose(s, &f.q).unwrap()
+                } else {
+                    let f = variable.qr_compact(s, &rows, &cols).unwrap();
+                    f.q.compose(s, &f.r).unwrap()
+                };
+                c.inner(s, &y).unwrap()
+            };
+            let l = loss(s);
+            match s.jvp(&l, &variable, &delta) {
+                Err(Error::UnsupportedAutodiff { .. }) => {
+                    let label = format!("{},jvp", $label);
+                    if selected(&label) {
+                        println!("{label},len={len},unsupported");
+                    }
+                }
+                first => {
+                    black_box(first?);
+                    time(&format!("{},jvp", $label), len, || {
+                        let l = loss(s);
+                        black_box(s.jvp(&l, &variable, &delta).unwrap());
+                    });
+                }
+            }
+            time(&format!("{},grad", $label), len, || {
+                let l = loss(s);
+                black_box(s.grad(&l, &variable).unwrap());
+            });
+            Ok::<_, Error>(())
+        })?;
+    }};
+}
+
+/// Whether row `label` runs: always, unless `AUTODIFF_OVERHEAD_ROWS` is set
+/// and names none of its prefixes (`;`-separated), so an A/B run can
+/// alternate the two builds row by row.
+fn selected(label: &str) -> bool {
+    std::env::var("AUTODIFF_OVERHEAD_ROWS").map_or(true, |rows| {
+        rows.split(';').any(|row| label.starts_with(row))
+    })
+}
+
 fn time(label: &str, len: usize, mut call: impl FnMut()) {
+    if !selected(label) {
+        return;
+    }
     let warm = Instant::now();
     while warm.elapsed() < Duration::from_millis(50) {
         call();
@@ -230,6 +314,34 @@ fn main() -> Result<(), Error> {
                 &su2,
                 Complex64
             );
+        }
+        for (shape, codomain, domain) in [("square", 1, 1), ("tall", 2, 1), ("wide", 1, 2)] {
+            for (name, lq) in [("qr", false), ("lq", true)] {
+                let label = format!("{name},u1,{shape},n={n}");
+                let (rows, cols) = (vec![&u1; codomain], vec![&u1; domain]);
+                qr_rows!(engine, ad, &format!("{label},f64"), rows, cols, f64, lq);
+                qr_rows!(
+                    engine,
+                    ad,
+                    &format!("{label},c64"),
+                    rows,
+                    cols,
+                    Complex64,
+                    lq
+                );
+                let label = format!("{name},su2,{shape},n={n}");
+                let (rows, cols) = (vec![&su2; codomain], vec![&su2; domain]);
+                qr_rows!(engine, ad, &format!("{label},f64"), rows, cols, f64, lq);
+                qr_rows!(
+                    engine,
+                    ad,
+                    &format!("{label},c64"),
+                    rows,
+                    cols,
+                    Complex64,
+                    lq
+                );
+            }
         }
     }
     Ok(())
