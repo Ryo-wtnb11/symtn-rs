@@ -96,8 +96,7 @@ fn tile_gemm<D: DenseBlockScalar, C: Copy>(
         })
     })?;
     let shape = [rows, job.contracted, job.cols];
-    if let Some((known, gemm)) = last.as_ref().filter(|(known, _)| *known == shape) {
-        debug_assert_eq!(*known, shape);
+    if let Some((_, gemm)) = last.as_ref().filter(|(known, _)| *known == shape) {
         return Ok(gemm.clone());
     }
     let gemm = LaneGemm::prepare(dense_dtype::<D>(), rows, job.contracted, job.cols)
@@ -110,7 +109,7 @@ fn tile_gemm<D: DenseBlockScalar, C: Copy>(
 /// `j`, one per group of [`TreeTransformLaneGeometry::lane_groups`], in that
 /// order, sized to the lane's share of the group, at
 /// `gemms[starts[j]..starts[j + 1]]`. Prepared with the lane plan, before
-/// the region that runs them.
+/// the lane fork, on the caller thread.
 pub(super) fn lane_gemms<D: DenseBlockScalar, C: Copy>(
     task: TreeTransformTaskView<'_, C>,
     geometry: &TreeTransformLaneGeometry,
@@ -174,7 +173,7 @@ pub(super) fn product_cost<D: DenseBlockScalar>() -> f64 {
 }
 
 /// The width-one tile product of each recoupling plan job of one structure
-/// (sized to the whole group), prepared before any region and kept while
+/// (sized to the whole group), prepared before the replay's region and kept while
 /// the workspace replays that structure.
 #[derive(Clone, Debug, Default)]
 pub(super) struct LaneGemms {
@@ -211,6 +210,28 @@ impl LaneGemms {
 
     pub(super) fn retained_bytes(&self) -> usize {
         self.gemms.capacity() * core::mem::size_of::<LaneGemm>()
+            + self
+                .gemms
+                .iter()
+                .map(LaneGemm::retained_bytes)
+                .sum::<usize>()
+    }
+}
+
+/// Test observation of the widest token a tile product was offered on the
+/// calling thread since [`product_budget::take`].
+#[cfg(test)]
+pub(super) mod product_budget {
+    use std::cell::Cell;
+
+    thread_local!(static WIDEST: Cell<usize> = const { Cell::new(0) });
+
+    pub(crate) fn observe(budget: usize) {
+        WIDEST.with(|widest| widest.set(widest.get().max(budget)));
+    }
+
+    pub(crate) fn take() -> usize {
+        WIDEST.with(|widest| widest.replace(0))
     }
 }
 
@@ -256,7 +277,10 @@ where
     }
 
     /// Every group whole, in plan order, into `dst` on the caller's `exec`
-    /// with `gemms` ([`LaneGemms::prepare`]): the width-one replay.
+    /// with `gemms` ([`LaneGemms::prepare`]): the width-one replay. Its
+    /// products get the caller's whole token, so a forced `Inner` policy
+    /// keeps their own threading; Sequential and one-worker tokens have one
+    /// slot.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn serial<W, T>(
         &self,
@@ -281,6 +305,7 @@ where
                 zero_strides,
                 index,
                 exec,
+                NonZeroUsize::MAX,
                 job,
                 gemm,
                 0..plan.rows,
@@ -293,9 +318,10 @@ where
     }
 
     /// The rows `rows` of group `job` (a recoupling plan job), tile by
-    /// tile with the tile product `gemm`: pack the tile's rows of the sources into `scratch`, run the
-    /// product on `exec` at width one, scatter the product's rows into the
-    /// destinations. `slot(entry)` names the slice of `pieces` that holds
+    /// tile with the tile product `gemm`: pack the tile's rows of the
+    /// sources into `scratch`, run the product on `exec` limited to
+    /// `product_width`, scatter the product's rows into the destinations.
+    /// `scratch` also holds the destinations' scales, resolved once. `slot(entry)` names the slice of `pieces` that holds
     /// destination entry `entry`'s rows, and the destination element that
     /// slice starts at.
     ///
@@ -311,6 +337,7 @@ where
         zero_strides: &mut Vec<isize>,
         index: &mut [usize],
         exec: &mut lanes::Exec<'_>,
+        product_width: NonZeroUsize,
         job: usize,
         gemm: &LaneGemm,
         rows: Range<usize>,
@@ -332,20 +359,21 @@ where
             ..
         } = recoupling_multi_block(self.blocks, self.plan.block_indices()[job])?;
         let (m, k, n) = (gemm.rows(), src_count, dst_count);
-        let len = (k + n) * m;
+        let len = n + (k + n) * m;
         // The lane's first touch of its scratch.
         if scratch.len() < len {
             scratch.resize(len, D::zero());
         }
-        let (x, y) = scratch[..len].split_at_mut(k * m);
+        let (alphas, tiles) = scratch[..len].split_at_mut(n);
+        let (x, y) = tiles.split_at_mut(k * m);
         let u = self
             .coefficients
             .get(self.plan.jobs()[job].rhs_offset..)
             .and_then(|u| u.get(..k * n))
             .ok_or(OperationError::ElementCountOverflow)?;
-        let alphas = (dst_layout_start..dst_layout_start + n)
-            .map(|entry| writer.alpha(entry))
-            .collect::<smallvec::SmallVec<[D; 8]>>();
+        for (i, alpha) in alphas.iter_mut().enumerate() {
+            *alpha = writer.alpha(dst_layout_start + i);
+        }
         let mut gate = LeafGate::new(0);
         let mut r = rows.start;
         while r < rows.end {
@@ -375,13 +403,18 @@ where
                     )?;
                 }
             });
-            gemm.run(
-                &mut exec.reborrow().limit(NonZeroUsize::MIN),
-                D::dense_write(DenseViewMut::new_trusted(y, &[n * m], &[1], 0)),
-                D::dense_read(DenseView::new_trusted(x, &[k * m], &[1], 0)),
-                D::dense_read(DenseView::new_trusted(u, &[k * n], &[1], 0)),
-            )
-            .map_err(OperationError::Dense)?;
+            {
+                let mut product = exec.reborrow().limit(product_width);
+                #[cfg(test)]
+                product_budget::observe(product.budget());
+                gemm.run(
+                    &mut product,
+                    D::dense_write(DenseViewMut::new_trusted(y, &[n * m], &[1], 0)),
+                    D::dense_read(DenseView::new_trusted(x, &[k * m], &[1], 0)),
+                    D::dense_read(DenseView::new_trusted(u, &[k * n], &[1], 0)),
+                )
+                .map_err(OperationError::Dense)?;
+            }
             for (i, &alpha) in alphas.iter().enumerate() {
                 let entry = dst_layout_start + i;
                 let (piece, start) = slot(entry)?;
@@ -751,6 +784,8 @@ where
                 zero_strides,
                 index,
                 &mut exec,
+                // A tile is cache-sized: within a lane it never forks.
+                NonZeroUsize::MIN,
                 group,
                 gemm,
                 per_strip * strips.start..per_strip * strips.end,

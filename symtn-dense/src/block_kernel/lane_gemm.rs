@@ -27,7 +27,8 @@ pub struct LaneGemm {
 }
 
 impl LaneGemm {
-    /// Outside any region: the plan of `(rows, contracted, cols)` at
+    /// Before the lane fork, on the caller thread: the plan of
+    /// `(rows, contracted, cols)` at
     /// `dtype` from the process-global `StructureCacheKind::GemmPlans`
     /// cache, built on a miss. Only `F32`, `F64`, `C32` and `C64` are
     /// products.
@@ -75,6 +76,24 @@ impl LaneGemm {
         tcontract_kernel::blocking::hierarchy().l1d.size / 2
     }
 
+    /// The bytes this handle keeps alive: itself and its plan, as the plan
+    /// counts its own allocations. A plan shared by several handles, or also
+    /// held by the `GemmPlans` cache, is counted by each.
+    pub fn retained_bytes(&self) -> usize {
+        fn plan<T: tcontract::api::Scalar>(plan: &ErasedPlan) -> usize {
+            plan.downcast_ref::<tcontract::Plan<T>>()
+                .map_or(0, tcontract::Plan::retained_bytes)
+        }
+        core::mem::size_of::<Self>()
+            + match self.dtype {
+                DenseDType::F32 => plan::<f32>(&*self.plan),
+                DenseDType::F64 => plan::<f64>(&*self.plan),
+                DenseDType::C32 => plan::<Complex32>(&*self.plan),
+                DenseDType::C64 => plan::<Complex64>(&*self.plan),
+                DenseDType::I32 | DenseDType::I64 | DenseDType::Bool => 0,
+            }
+    }
+
     /// The product's rows `m`.
     pub fn rows(&self) -> usize {
         self.mkn[0]
@@ -94,8 +113,9 @@ impl LaneGemm {
     }
 
     /// Inside a region, on the lane's token. `a`, `b` and `d` are flat
-    /// views (offset zero) of exactly `m·k`, `k·n` and `m·n` elements of the
-    /// prepared dtype; anything else is refused before any write.
+    /// views (one axis of unit stride) of exactly `m·k`, `k·n` and `m·n`
+    /// elements of the prepared dtype; anything else is refused before any
+    /// write.
     pub fn run(
         &self,
         exec: &mut Exec<'_>,
@@ -166,14 +186,29 @@ impl LaneGemm {
     }
 }
 
-/// A view's elements from its offset: a flat view's whole operand.
+/// A flat view's elements: one axis of unit stride from its offset, or
+/// none for any other view, which the length check then refuses.
 fn flat<'a, T>(view: &crate::DenseView<'a, T>) -> &'a [T] {
-    view.data().get(view.offset()..).unwrap_or_default()
+    match (view.shape(), view.strides()) {
+        (&[len], &[1]) => view
+            .data()
+            .get(view.offset()..)
+            .and_then(|data| data.get(..len))
+            .unwrap_or_default(),
+        _ => &[],
+    }
 }
 
 fn flat_mut<'b, T>(view: &'b mut crate::DenseViewMut<'_, T>) -> &'b mut [T] {
-    let offset = view.offset();
-    view.data_mut().get_mut(offset..).unwrap_or_default()
+    let (shape, strides, offset) = (view.shape(), view.strides(), view.offset());
+    match (shape, strides) {
+        (&[len], &[1]) => view
+            .data_mut()
+            .get_mut(offset..)
+            .and_then(|data| data.get_mut(..len))
+            .unwrap_or_default(),
+        _ => &mut [],
+    }
 }
 
 fn unsupported(dtype: DenseDType) -> DenseError {

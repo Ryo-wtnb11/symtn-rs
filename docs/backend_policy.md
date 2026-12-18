@@ -699,11 +699,15 @@ L1d; a hand-written product, flat to 512 KiB, a cliff at the 1 MiB L2) and
 up to 1.4x slower on one thread from the kernels' fixed cost per call. It
 packs the tile's rows of
 the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
-at width one, and scatters the `n` product rows, so each source element is
-read and each destination element written once, and a lane's scratch is one
-tile. The tile products are prepared from the `GemmPlans` cache before the
-region and kept in the workspace with each lane's tile buffer, which its lane
-grows and first writes. One decision prices the direct lists and the groups
+(at width one in a fork; on the caller's whole token at lane width one, so a
+forced `Inner` policy keeps the product's own threading), and scatters the
+`n` product rows, so each source element is read and each destination
+element written once, and a lane's scratch is one tile. The tile products
+are prepared from the `GemmPlans` cache before the lane fork, on the caller
+thread, and kept with the width decision (per structure at lane width one);
+each lane's tile buffer, which its lane grows and first writes, is the
+workspace's. The handles' plans are charged to the workspace's retained
+bytes. One decision prices the direct lists and the groups
 together as the slowest lane's time: the fixed cost of every item and group
 role of each class it writes a part of, plus that part of the class's moved
 elements and products (`rows k n` multiply-adds at tcontract's `ns_per_flop`),

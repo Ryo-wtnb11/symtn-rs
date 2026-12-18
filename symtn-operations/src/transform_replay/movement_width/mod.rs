@@ -399,6 +399,11 @@ impl WidthMemo {
                         + entry.lane_plan.retained_bytes()
                         + entry.lane_gemms.capacity()
                             * core::mem::size_of::<symtn_dense::LaneGemm>()
+                        + entry
+                            .lane_gemms
+                            .iter()
+                            .map(symtn_dense::LaneGemm::retained_bytes)
+                            .sum::<usize>()
                         + entry.lane_gemm_starts.capacity() * core::mem::size_of::<u32>()
                         + entry
                             .chunks

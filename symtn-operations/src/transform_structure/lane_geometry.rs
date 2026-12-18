@@ -246,8 +246,11 @@ impl TreeTransformLaneGeometry {
             };
             // A lane's rows of an entry are `E / count` times its strips only
             // when the entry spans its whole piece and its role keeps the raw
-            // axis order. `coupled_sector_strides` already proved both for a
-            // canonical region; this re-checks them on the compiled roles.
+            // axis order. `coupled_sector_regions` guarantees both for a
+            // canonical region, and that guarantee is what the cut rests on;
+            // this guard only re-checks two of its consequences on the
+            // compiled roles (a whole number of rows per strip, ascending
+            // strides) and would not by itself detect every reordering.
             if !layout.element_count.is_multiple_of(pieces[index].count)
                 || strides.windows(2).any(|pair| pair[0] >= pair[1])
             {

@@ -506,15 +506,59 @@ fn lane_replay_writes_each_element_once() {
     assert!(eight, "a fixture splits its Singles eight ways");
 }
 
+/// `case` with the active blocks of its most common shape as one recoupling
+/// group and the others Singles.
+fn widest_group(case: &Case) -> TreeTransformStructure<f64> {
+    let rank = case.dst.rank();
+    let axes = (0..rank).map(|a| (a + 1) % rank).collect::<Vec<_>>();
+    let mut shapes = std::collections::BTreeMap::<Vec<usize>, Vec<usize>>::new();
+    for b in (0..case.dst.block_count()).filter(|b| b % 4 != 3) {
+        shapes
+            .entry(case.dst.block(b).unwrap().shape().to_vec())
+            .or_default()
+            .push(b);
+    }
+    let widest = shapes.values().max_by_key(|blocks| blocks.len()).unwrap();
+    let specs = shapes
+        .values()
+        .flat_map(|blocks| {
+            if blocks == widest {
+                let k = blocks.len();
+                let c = (0..k * k).map(|at| coefficient(at % 7) - (at / k) as f64 / 9.0);
+                vec![TreeTransformBlockSpec::multi(
+                    blocks.clone(),
+                    blocks.clone(),
+                    c.collect(),
+                )]
+            } else {
+                blocks
+                    .iter()
+                    .map(|&b| TreeTransformBlockSpec::single(b, b, coefficient(b)))
+                    .collect()
+            }
+        })
+        .map(|spec| spec.with_source_axes(axes.clone()))
+        .collect::<Vec<_>>();
+    TreeTransformStructure::compile_structures(&case.dst, &case.src, &specs).unwrap()
+}
+
 /// What: a warm overwrite through the lane fork (four lanes on a canonical
-/// U(1) destination with recoupling groups) allocates nothing on the caller
-/// or on the team's members: the per-call piece table, the lanes' tile
-/// scratch and the tile products are the workspace's.
+/// U(1) destination with recoupling groups, one of them of more than eight
+/// destinations) allocates nothing on the caller or on the team's members:
+/// the per-call piece table, the lanes' tile scratch (with the groups'
+/// destination scales) and the tile products are the workspace's.
 #[test]
 fn warm_lane_replay_allocates_nothing() {
     let case = cases().swap_remove(1);
+    let wide = widest_group(&case);
+    assert!(wide.recoupling_plan().jobs().iter().any(|job| job.cols > 8));
+    for transform in [&case.grouped[0], &wide] {
+        warm_lane_replay(&case, transform);
+    }
+}
+
+fn warm_lane_replay(case: &Case, transform: &TreeTransformStructure<f64>) {
     let lanes = 4;
-    let transform = &case.grouped[0];
     assert!(!transform.recoupling_plan().is_empty());
     assert!(transform.lane_geometry().unwrap().unwrap().lane_cap() >= lanes);
     let source = (0..case.src.required_len())
@@ -554,6 +598,34 @@ fn warm_lane_replay_allocates_nothing() {
     let ((), calls) = crate::counting_alloc::measure_joined(|| replay(&mut engine));
     members(&mut engine, crate::counting_alloc::leave);
     assert_eq!(calls, 0);
+}
+
+/// What: under a forced `Inner` policy on four workers, a canonical
+/// destination's recoupling products run on the caller's whole token, not
+/// one slot: `Inner` gives each product the engine's threads.
+#[test]
+fn inner_policy_offers_products_every_worker() {
+    let case = cases().swap_remove(1);
+    let transform = &case.grouped[0];
+    assert!(!transform.recoupling_plan().is_empty());
+    let source = vec![1.0; case.src.required_len()];
+    let mut dst = vec![f64::NAN; case.dst.required_len()];
+    super::super::lanes::product_budget::take();
+    tree_transform_structure_overwrite_with_structural_recoupling_raw(
+        &mut flat_engine(4, 1, CpuBatchStrategy::Inner),
+        &mut StridedHostKernelAdapter::default(),
+        &mut DefaultDenseExecutor::new(),
+        &mut TreeTransformWorkspace::default(),
+        transform,
+        &case.dst,
+        &case.src,
+        &mut dst,
+        &source,
+        1.0,
+        &[],
+    )
+    .unwrap();
+    assert!(super::super::lanes::product_budget::take() > 1);
 }
 
 /// The per-block oracle's overwrite (`beta = None`) or accumulation of
