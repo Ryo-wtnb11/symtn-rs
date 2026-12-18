@@ -81,7 +81,6 @@ where
     R::Mode: TypedTensorContractDispatch<R, D>,
     D: TensorScalar,
 {
-    admit_host_engine(engines)?;
     let target = <R::Mode as TypedTensorContractDispatch<R, D>>::contracted_space(
         EXEC,
         engines,
@@ -261,16 +260,6 @@ impl<R, D> std::fmt::Debug for ContractMap<R, D> {
     }
 }
 
-/// `invperm(p)`.
-pub(super) fn inverse(p: impl IntoIterator<Item = usize>) -> Vec<usize> {
-    let p: Vec<usize> = p.into_iter().collect();
-    let mut inverse = vec![0; p.len()];
-    for (position, &axis) in p.iter().enumerate() {
-        inverse[axis] = position;
-    }
-    inverse
-}
-
 impl<R, D> ContractMap<R, D>
 where
     R: TypedSectorAdmission + Send + Sync,
@@ -401,16 +390,8 @@ where
         operand: &ContractOperand<R>,
         input: &TensorRead<'_>,
     ) -> Result<TensorMap<R, D>, FacadeError<R>> {
-        let mut t = TensorMap::<R, D> {
-            runtime: self.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(
-                operand.space.clone(),
-                input
-                    .as_slice::<D>()
-                    .map_err(|error| Error::Autodiff(error.to_string()))?
-                    .to_vec(),
-            )),
-        };
+        let data = input.as_slice::<D>().map_err(ad_error)?.to_vec();
+        let mut t = host(&self.runtime, &operand.space, data);
         if !operand.twist.is_empty() {
             t = t.twist(&mut *engines, &operand.twist, Direction::Forward)?;
         }
@@ -473,18 +454,8 @@ where
         lhs: &TensorRead<'_>,
         rhs: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = |error: &dyn std::fmt::Display| {
-            tenferro_tensor::Error::backend_failure(CONTRACT_FAMILY, error.to_string())
-        };
-        let output = self
-            .contract(&mut Engines::single(engine), lhs, rhs)
-            .map_err(|error| fail(&error))?;
-        if output.logical_space().space() != self.target.space() {
-            return Err(fail(
-                &"the contraction published another space than it staged",
-            ));
-        }
-        payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
+        let output = self.contract(&mut Engines::single(engine), lhs, rhs);
+        finish(CONTRACT_FAMILY, output, &self.target)
     }
 
     /// TensorKit's pullbacks: [`Self::contract_pullback`] for `contract`;

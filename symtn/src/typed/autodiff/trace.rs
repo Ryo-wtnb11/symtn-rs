@@ -2,10 +2,20 @@
 //! trace, and TensorKit's pullback, the output cotangent tensored with the
 //! twisted identity on the traced legs.
 
-use super::contract::inverse;
 use super::*;
 
 pub(super) const TRACE_FAMILY: &str = "symtn.trace.v1";
+
+/// `trace_pairs` and its pullback.
+#[derive(Clone, Debug)]
+pub(super) struct Trace;
+
+impl MapFamily for Trace {
+    const FAMILY: &'static str = TRACE_FAMILY;
+}
+
+/// `trace_pairs` of a payload, or its pullback.
+pub(super) type TraceOp = MapOp<Trace>;
 
 impl<R, D> TraceExec<R, D> for Tracked
 where
@@ -70,7 +80,6 @@ where
         + TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
-    admit_host_engine(engines)?;
     let axes = super::super::checked_generic_contract::trace_pair_axes(
         t.rank(),
         t.codomain_rank(),
@@ -129,7 +138,7 @@ where
         adjoint: false,
         dtype: std::marker::PhantomData,
     };
-    let value = record(engines, Arc::new(TraceOp(Arc::new(map))), &[payload(t)?])?;
+    let value = record_map(engines, map, payload(t)?)?;
     Ok(t.published(target, Tracked { value }))
 }
 
@@ -214,25 +223,48 @@ where
     }
 }
 
-impl<R, D> PayloadTransform for TraceMap<R, D>
+impl<R, D> StructuralMap for TraceMap<R, D>
 where
-    R: TypedSectorAdmission + Send + Sync,
+    R: TypedSectorAdmission + Send + Sync + 'static,
     R::Mode: TypedTensorTraceDispatch<R, D>
         + TypedTensorContractDispatch<R, D>
         + TypedTensorConstructionDispatch<R, D>,
     D: TensorScalar,
 {
-    fn as_any(&self) -> &dyn Any {
-        self
+    type Family = Trace;
+    type Rule = R;
+    type Scalar = D;
+
+    fn runtime(&self) -> &Runtime {
+        &self.runtime
     }
 
-    fn output_len(&self) -> usize {
-        let output = if self.adjoint {
+    fn input_space(&self) -> &BoundDynamicFusionMapSpace<R> {
+        if self.adjoint {
+            &self.target
+        } else {
+            &self.source
+        }
+    }
+
+    fn output_space(&self) -> &BoundDynamicFusionMapSpace<R> {
+        if self.adjoint {
             &self.source
         } else {
             &self.target
-        };
-        output.space().required_len()
+        }
+    }
+
+    fn apply(
+        &self,
+        engines: &mut Engines<'_>,
+        input: TensorMap<R, D>,
+    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+        if self.adjoint {
+            self.embed(engines, &input)
+        } else {
+            input.trace_pairs(engines, &self.pairs)
+        }
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
@@ -242,53 +274,17 @@ where
         hasher.write_u8(u8::from(self.adjoint));
     }
 
-    fn same(&self, other: &dyn PayloadTransform) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.pairs == other.pairs
-                && self.adjoint == other.adjoint
-                && self.source.space() == other.source.space()
-                && self.target.space() == other.target.space()
-        })
-    }
-
-    fn execute(
-        &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = |error: &dyn std::fmt::Display| {
-            tenferro_tensor::Error::backend_failure(TRACE_FAMILY, error.to_string())
-        };
-        let (from, to) = if self.adjoint {
-            (&self.target, &self.source)
-        } else {
-            (&self.source, &self.target)
-        };
-        let input = TensorMap::<R, D> {
-            runtime: self.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(
-                from.clone(),
-                input.as_slice::<D>()?.to_vec(),
-            )),
-        };
-        let engines = &mut Engines::single(engine);
-        let output = if self.adjoint {
-            self.embed(engines, &input)
-        } else {
-            input.trace_pairs(engines, &self.pairs)
-        }
-        .map_err(|error| fail(&error))?;
-        if output.logical_space().space() != to.space() {
-            return Err(fail(&"the trace published another space than it staged"));
-        }
-        payload_output(into_dense_payload(output).map_err(|error| fail(&error))?)
+    fn same(&self, other: &Self) -> bool {
+        self.pairs == other.pairs
+            && self.adjoint == other.adjoint
+            && self.source.space() == other.source.space()
+            && self.target.space() == other.target.space()
     }
 
     /// The trace and its pullback ([`TraceMap::embed`]) are each other's
     /// adjoint in TensorKit's metric.
-    fn adjoint(&self) -> Arc<dyn PayloadTransform> {
-        Arc::new(Self {
+    fn adjoint(&self) -> Self {
+        Self {
             runtime: self.runtime.clone(),
             source: self.source.clone(),
             target: self.target.clone(),
@@ -298,60 +294,6 @@ where
             embedding: self.embedding.clone(),
             adjoint: !self.adjoint,
             dtype: std::marker::PhantomData,
-        })
+        }
     }
-}
-
-/// `trace_pairs` of a payload, or its pullback, erased over the rule and
-/// payload dtype it was recorded with.
-#[derive(Clone, Debug)]
-pub(super) struct TraceOp(Arc<dyn PayloadTransform>);
-
-impl SymtnOp for TraceOp {
-    const FAMILY: &'static str = TRACE_FAMILY;
-
-    fn key(&self, hasher: &mut dyn Hasher) {
-        self.0.key(hasher);
-    }
-
-    fn same(&self, other: &Self) -> bool {
-        self.0.same(&*other.0)
-    }
-
-    fn output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
-        Ok((ctx.input_dtype(0)?, vec![SymDim::from(self.0.output_len())]))
-    }
-}
-
-extension_op!(TraceOp);
-
-/// The trace is linear; its transpose is [`PayloadTransform::adjoint`], the
-/// pullback, whose own transpose is the trace again.
-impl LinearOp for TraceOp {
-    fn transpose(
-        &self,
-        _: &SemanticLinearTransposeRequest<'_>,
-        builder: &mut SemanticProgramBuilder,
-        cotangent: ProgramValue,
-    ) -> Result<ProgramValue, SemanticAdError> {
-        emit(builder, TraceOp(self.0.adjoint()), &[cotangent])
-    }
-}
-
-/// The executor of [`TraceOp`]: the untracked trace or its pullback's
-/// contraction, which lease their context from the engine's store, so the
-/// store tenferro lent the executor goes back into the engine for them.
-pub(super) fn execute_trace(
-    op: &TraceOp,
-    engine: &mut dyn tenferro_tensor::Engine,
-    store: &mut tenferro_runtime::ExtensionCacheStore,
-    inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let [input] = exact(TRACE_FAMILY, inputs)?;
-    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
-        op.0.execute(engine, input)
-    })
 }

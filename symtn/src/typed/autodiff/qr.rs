@@ -6,18 +6,18 @@
 use num_complex::Complex64;
 
 use super::factor::{
-    forward_failure, host, pullback_failure, record_factor, regions, session_tol, Finding,
-    PayloadFactor,
+    forward_failure, pullback_failure, record_factor, regions, session_tol, Finding, PayloadFactor,
 };
 use super::*;
 use symtn_dense::{DenseView, DenseViewMut};
 use symtn_matrixalgebra::seam::ExecutorLease;
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current
-/// split as one factorization op: the untracked call's admission (finite
-/// input, then the compact-factor plan that stages both factor spaces), and
-/// an executor that runs the untracked factorization. Returns `[q, r]`
-/// (`[l, q]`).
+/// split as one factorization op: the untracked call's input checks
+/// (finite input, then the compact-factor plan that stages both factor
+/// spaces), and an executor that runs the untracked factorization; the
+/// engine is admitted when the op records, after these checks. Returns
+/// `[q, r]` (`[l, q]`).
 pub(super) fn record_qr<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -31,7 +31,6 @@ where
         + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
-    admit_host_engine(engines)?;
     let tol = session_tol(engines)?;
     let source = t.logical_space().clone();
     {
@@ -197,9 +196,9 @@ where
                 }
             }
         }
-        t = Some(host(runtime, r.logical_space(), &first).compose(&mut *engines, &r_adjoint)?);
+        t = Some(r.with_data(first).compose(&mut *engines, &r_adjoint)?);
         if wide {
-            let second = host(runtime, r.logical_space(), &second);
+            let second = r.with_data(second);
             g = Some(second.compose(&mut *engines, &r_adjoint)?);
             q_r2 = Some(q.compose(&mut *engines, &second)?);
         }
@@ -221,7 +220,7 @@ where
                 }
             }
         }
-        let masked = host(runtime, q.logical_space(), &data);
+        let masked = q.with_data(data);
         x = Some(q.adjoint(&mut *engines)?.compose(&mut *engines, &masked)?);
         delta_q1 = Some(masked);
     }
@@ -256,7 +255,7 @@ where
         }
     }
     // `B = ΔQ₁ + Q N`: its first `p` columns are `ΔQ₁' + Q₁M`.
-    let mut b = q.compose(&mut *engines, &host(runtime, bond, &n_data))?;
+    let mut b = q.compose(&mut *engines, &host(runtime, bond, n_data))?;
     if let Some(delta_q1) = &delta_q1 {
         b = b.axpby(
             &mut *engines,
@@ -421,7 +420,7 @@ where
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let fail = forward_failure;
         let engines = &mut Engines::single(engine);
-        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?);
+        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?.to_vec());
         let nout = self.source.space().nout();
         let rows: Vec<usize> = (0..nout).collect();
         let cols: Vec<usize> = (nout..self.source.space().rank()).collect();
@@ -478,7 +477,7 @@ where
         let on = |space: &BoundDynamicFusionMapSpace<R>, input: &TensorRead<'_>| {
             input
                 .as_slice::<D>()
-                .map(|data| host(&self.runtime, space, data))
+                .map(|data| host(&self.runtime, space, data.to_vec()))
         };
         let left = on(&self.left_space, left)?;
         let right = on(&self.right_space, right)?;

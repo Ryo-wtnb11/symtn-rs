@@ -101,11 +101,7 @@ where
 /// The tolerances of the session `engines` came from, which a tracked
 /// factorization records with its op.
 pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTol, Error> {
-    let state = engines.ad_state().ok_or_else(|| {
-        Error::InvalidArgument(
-            "a tracked tensor runs only with its AdSession as the execution context".into(),
-        )
-    })?;
+    let state = engines.ad_state().ok_or_else(outside_session)?;
     state.factorization_tol.ok_or_else(|| {
         Error::InvalidArgument(
             "a tracked factorization needs AdSession::set_factorization_tol first".into(),
@@ -121,13 +117,7 @@ pub(super) fn record_factor<const N: usize>(
     map: Arc<dyn PayloadFactor>,
     tol: FactorizationAdTol,
 ) -> Result<[EagerTensor; N], Error> {
-    let outputs = apply_eager(
-        ad_engine(engines)?,
-        Arc::new(FactorOp { map, tol }),
-        &[input],
-    )
-    .map_err(ad_error)?;
-    outputs
+    record_all(engines, Arc::new(FactorOp { map, tol }), &[input])?
         .try_into()
         .map_err(|_| Error::Internal("a tracked factorization returns each of its factors"))
 }
@@ -171,18 +161,6 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 }
 
-/// A Host tensor on `space` holding a copy of `data`.
-pub(super) fn host<R, D: TensorScalar>(
-    runtime: &Runtime,
-    space: &BoundDynamicFusionMapSpace<R>,
-    data: &[D],
-) -> TensorMap<R, D> {
-    TensorMap {
-        runtime: runtime.clone(),
-        repr: owned_repr(TypedTensorBody::dense(space.clone(), data.to_vec())),
-    }
-}
-
 /// Each coupled sector of a dense payload on `space`, with its contiguous
 /// column-major region.
 pub(super) fn regions<R>(
@@ -193,12 +171,12 @@ pub(super) fn regions<R>(
 
 /// A backend failure of the pullback op, carrying `error`'s text.
 pub(super) fn pullback_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
-    tenferro_tensor::Error::backend_failure(FACTOR_PULLBACK_FAMILY, error.to_string())
+    failure(FACTOR_PULLBACK_FAMILY)(error)
 }
 
 /// A backend failure of the forward op, carrying `error`'s text.
 pub(super) fn forward_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
-    tenferro_tensor::Error::backend_failure(FACTOR_FAMILY, error.to_string())
+    failure(FACTOR_FAMILY)(error)
 }
 
 /// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
@@ -447,10 +425,7 @@ pub(super) fn execute_factor_pullback(
     // A refusal or caution belongs to the session whose derivative call
     // runs; outside one it would be lost, so the pullback does not run.
     let log = active_log().ok_or_else(|| {
-        tenferro_tensor::Error::backend_failure(
-            FACTOR_PULLBACK_FAMILY,
-            "a factorization pullback runs only inside AdSession::grad, vjp or jvp".to_string(),
-        )
+        pullback_failure(&"a factorization pullback runs only inside AdSession::grad, vjp or jvp")
     })?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.map.pullback(engine, outputs, &cotangents, op.tol, &log)

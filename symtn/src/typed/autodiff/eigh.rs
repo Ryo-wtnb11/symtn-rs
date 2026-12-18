@@ -7,8 +7,8 @@ use num_complex::Complex64;
 use super::*;
 
 use super::factor::{
-    forward_failure, host, inverse_gap, pullback_failure, record_factor, regions, session_tol,
-    Finding, PayloadFactor,
+    forward_failure, inverse_gap, pullback_failure, record_factor, regions, session_tol, Finding,
+    PayloadFactor,
 };
 
 /// Records `eigh_full` of `t`'s current split as one factorization op: the factor
@@ -26,12 +26,12 @@ where
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
-    admit_host_engine(engines)?;
     let tol = session_tol(engines)?;
     let source = t.logical_space().clone();
     let map_error = |error| R::Mode::map_factor_error(EXEC, error);
-    // The untracked call's admission, in its order, before anything is
-    // recorded: the executor then fails only where the solver does.
+    // The untracked call's input checks, in its order, before anything is
+    // recorded (the engine is admitted when the op records, after them):
+    // the executor then fails only where the solver does.
     let family = symtn_matrixalgebra::seam::EndomorphismFamily::EighFull;
     family
         .require_endomorphism(source.space().homspace())
@@ -179,7 +179,7 @@ where
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let fail = forward_failure;
         let engines = &mut Engines::single(engine);
-        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?);
+        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?.to_vec());
         let nout = self.source.space().nout();
         let rows: Vec<usize> = (0..nout).collect();
         let cols: Vec<usize> = (nout..self.source.space().rank()).collect();
@@ -222,18 +222,19 @@ where
         let ([d, v], [delta_d, delta_v]) = (outputs, cotangents) else {
             return Err(fail(&"eigh_full pulls back from d, v and their cotangents"));
         };
-        let v = host(&self.runtime, &self.v_space, v.as_slice::<D>()?);
+        let v = host(&self.runtime, &self.v_space, v.as_slice::<D>()?.to_vec());
         let d = d.as_slice::<D>()?;
         let v_adjoint = v.adjoint(&mut *engines).map_err(|error| fail(&error))?;
         // `x = V†ΔV` on `bond <- bond`, or zero there without a `ΔV`.
         let x = match delta_v {
             Some(delta_v) => {
-                let delta_v = host(&self.runtime, &self.v_space, delta_v.as_slice::<D>()?);
+                let delta_v = delta_v.as_slice::<D>()?.to_vec();
+                let delta_v = host(&self.runtime, &self.v_space, delta_v);
                 v_adjoint
                     .compose(&mut *engines, &delta_v)
                     .map_err(|error| fail(&error))?
             }
-            None => host(&self.runtime, &self.d_space, &vec![D::zero(); d.len()]),
+            None => host(&self.runtime, &self.d_space, vec![D::zero(); d.len()]),
         };
         if x.logical_space().space() != self.d_space.space() {
             return Err(fail(&"V†ΔV lives on the eigenvalue bond"));

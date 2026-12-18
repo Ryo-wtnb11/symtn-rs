@@ -17,16 +17,17 @@
 use num_complex::Complex64;
 
 use super::factor::{
-    forward_failure, host, inv_safe, inverse_gap, pullback_failure, record_factor, regions,
-    session_tol, Finding, PayloadFactor,
+    forward_failure, inv_safe, inverse_gap, pullback_failure, record_factor, regions, session_tol,
+    Finding, PayloadFactor,
 };
 use super::*;
 use crate::sector::SectorId;
 
 /// Records `svd_compact` of `t`'s current split as one factorization op:
-/// the untracked call's admission (finite input, then the compact-factor
-/// plan, whose bond and factor spaces the untracked call publishes), and
-/// an executor that runs the untracked decomposition. `s` is a dense
+/// the untracked call's input checks (finite input, then the
+/// compact-factor plan, whose bond and factor spaces the untracked call
+/// publishes), and an executor that runs the untracked decomposition; the
+/// engine is admitted when the op records, after these checks. `s` is a dense
 /// tracked tensor (a tracked payload is dense), the singular values on its
 /// diagonal.
 pub(super) fn record_svd<R, D>(
@@ -38,7 +39,6 @@ where
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
-    admit_host_engine(engines)?;
     let tol = session_tol(engines)?;
     let source = t.logical_space().clone();
     {
@@ -218,7 +218,7 @@ where
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
         let fail = forward_failure;
         let engines = &mut Engines::single(engine);
-        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?);
+        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?.to_vec());
         let nout = self.source.space().nout();
         let rows: Vec<usize> = (0..nout).collect();
         let cols: Vec<usize> = (nout..self.source.space().rank()).collect();
@@ -281,8 +281,8 @@ where
                 &"svd_compact pulls back from u, s, vh and their cotangents",
             ));
         };
-        let u = host(&self.runtime, &self.u_space, u.as_slice::<D>()?);
-        let vh = host(&self.runtime, &self.vh_space, vh.as_slice::<D>()?);
+        let u = host(&self.runtime, &self.u_space, u.as_slice::<D>()?.to_vec());
+        let vh = host(&self.runtime, &self.vh_space, vh.as_slice::<D>()?.to_vec());
         let s = s.as_slice::<D>()?;
         let delta_s = delta_s.map(|input| input.as_slice::<D>()).transpose()?;
         let delta_u = delta_u.map(|input| input.as_slice::<D>()).transpose()?;
@@ -352,18 +352,8 @@ where
                 }
             }
         }
-        let zero_gradient = || {
-            payload_output(
-                into_dense_payload(host(
-                    &self.runtime,
-                    &self.source,
-                    &vec![D::zero(); self.source_len()],
-                ))
-                .map_err(|error| fail(&error))?,
-            )
-        };
         if sectors.iter().all(|sector| !sector.kept.contains(&true)) {
-            return zero_gradient();
+            return payload_output(vec![D::zero(); self.source_len()]);
         }
         let leg = u
             .domain()
@@ -407,7 +397,7 @@ where
         let delta_u = match delta_u {
             Some(data) => Some(restrict(
                 engines,
-                &host(&self.runtime, &self.u_space, data),
+                &host(&self.runtime, &self.u_space, data.to_vec()),
                 &[(bond_axis, &kept)],
             )?),
             None => None,
@@ -415,14 +405,14 @@ where
         let delta_vh = match delta_vh {
             Some(data) => Some(restrict(
                 engines,
-                &host(&self.runtime, &self.vh_space, data),
+                &host(&self.runtime, &self.vh_space, data.to_vec()),
                 &[(0, &kept)],
             )?),
             None => None,
         };
         // `x = U†ΔU` and `y = VᴴΔVᴴ†` on the bond, computed on the columns
         // `W` and zero filled back, or zero there.
-        let zero = || host(&self.runtime, &self.s_space, &vec![D::zero(); s.len()]);
+        let zero = || host(&self.runtime, &self.s_space, vec![D::zero(); s.len()]);
         let x = match &delta_u {
             Some(delta_u) => u
                 .adjoint(&mut *engines)
@@ -502,7 +492,7 @@ where
                         }
                     }
                 }
-                Some(host(&self.runtime, delta_u.logical_space(), &data))
+                Some(delta_u.with_data(data))
             }
             None => None,
         };
@@ -533,7 +523,7 @@ where
                         }
                     }
                 }
-                Some(host(&self.runtime, delta_vh.logical_space(), &data))
+                Some(delta_vh.with_data(data))
             }
             None => None,
         };
@@ -543,7 +533,7 @@ where
                 .judge("svd_compact", sector.coupled, tol, log)?;
         }
         let one = D::from_real(1.0);
-        let n = host(&self.runtime, &self.s_space, &n_data);
+        let n = host(&self.runtime, &self.s_space, n_data);
         let n_kept = restrict(engines, &n, &[(1, &kept)])?;
         let mut left = u
             .compose(&mut *engines, &n_kept)
