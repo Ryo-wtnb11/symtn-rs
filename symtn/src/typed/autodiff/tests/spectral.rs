@@ -1,8 +1,10 @@
 //! `SpectralScaleOp` against a dense per-sector oracle written out here:
 //! `S(X) ∘ G` with the closed forms of `g⁽ᵏ⁾` for `k ≤ 2` typed in by hand,
-//! and its derivatives against central differences of that oracle. The
-//! perturbation of the spectrum is a dense random tensor, so a rule that
-//! read more of `D` than its real diagonal would fail.
+//! and its derivatives against central differences of that oracle, on
+//! blocks of the bond and, for the column and row factors, on blocks whose
+//! columns (rows) are the bond's. The perturbation of the spectrum is a
+//! dense random tensor, so a rule that read more of `D` than its real
+//! diagonal would fail.
 
 use super::super::spectral::{spectral_scale, Check, Kernel, Part, Spectral};
 use super::factor::{broadened, descending, with_diagonal, STRICT};
@@ -23,16 +25,13 @@ fn spec(kernel: Kernel, order: u8, part: Part) -> Spectral {
     }
 }
 
-/// `g⁽ᵏ⁾(x)`: `inv_safe`'s derivatives above the cut (zero below), or those
-/// of `x/(x² + ε)`.
+/// `g⁽ᵏ⁾(x)`: `inv_safe`'s derivatives above the cut `degeneracy_atol`
+/// (zero below), or those of `x/(x² + ε)`.
 fn g(x: f64, order: u8, epsilon: Option<f64>) -> f64 {
     let e = epsilon.unwrap_or_default();
     let q = x * x + e;
     match (epsilon, order) {
-        (None, _) if x.abs() < STRICT.degeneracy_atol => 0.0,
-        (None, 0) => 1.0 / x,
-        (None, 1) => -1.0 / (x * x),
-        (None, 2) => 2.0 / (x * x * x),
+        (None, _) => reciprocal(x, order, STRICT.degeneracy_atol),
         (Some(_), 0) => x / q,
         (Some(_), 1) => (e - x * x) / (q * q),
         (Some(_), 2) => 2.0 * x * (x * x - 3.0 * e) / (q * q * q),
@@ -40,10 +39,11 @@ fn g(x: f64, order: u8, epsilon: Option<f64>) -> f64 {
     }
 }
 
-/// `(1/x)⁽ᵏ⁾` exactly, zero at `x = 0`: the column factor has no cut.
-fn reciprocal(x: f64, order: u8) -> f64 {
+/// `(1/x)⁽ᵏ⁾`, zero below `cut` and at `x = 0`: the column factor has no
+/// cut (`0`), the inverse singular values cut at `rank_atol`.
+fn reciprocal(x: f64, order: u8, cut: f64) -> f64 {
     match order {
-        _ if x == 0.0 => 0.0,
+        _ if x.abs() < cut || x == 0.0 => 0.0,
         0 => 1.0 / x,
         1 => -1.0 / (x * x),
         2 => 2.0 / (x * x * x),
@@ -60,8 +60,8 @@ fn part_of(part: Part, at: &dyn Fn(usize, usize) -> Complex64, i: usize, j: usiz
     }
 }
 
-/// Each coupled sector's `(sector, start, k)` of a dense endomorphism.
-fn sectors<R, D>(t: &TensorMap<R, D>) -> Vec<(crate::sector::SectorId, usize, usize)>
+/// Each coupled sector's `(sector, start, rows, cols)` of a dense payload.
+fn sectors<R, D>(t: &TensorMap<R, D>) -> Vec<(crate::sector::SectorId, usize, usize, usize)>
 where
     R: TypedSectorAdmission,
 {
@@ -69,11 +69,19 @@ where
     crate::typed::numeric::sector_regions(space.structure(), space.nout())
         .unwrap()
         .iter()
-        .map(|region| (region.coupled(), region.range().start, region.rows()))
+        .map(|region| {
+            (
+                region.coupled(),
+                region.range().start,
+                region.rows(),
+                region.cols(),
+            )
+        })
         .collect()
 }
 
-/// `S(x) ∘ G(d)` per coupled sector, `G` from the real diagonal of `d`.
+/// `S(x) ∘ G(d)` per coupled sector of `x`, `G` from the real diagonal of
+/// `d`'s block of that sector.
 fn oracle<R, D>(
     x: &TensorMap<R, D>,
     d: &TensorMap<R, D>,
@@ -89,12 +97,15 @@ where
         DegeneracyPolicy::Strict => None,
         DegeneracyPolicy::Broadened { epsilon } => Some(epsilon),
     };
+    let bond = sectors(d);
     let mut out = xs.to_vec();
-    for (_, start, k) in sectors(x) {
-        let at = |i: usize, j: usize| xs[start + i + j * k].widen_complex();
-        let lambda = |i: usize| ds[start + i * (k + 1)].widen_complex().re;
-        for j in 0..k {
-            for i in 0..k {
+    for (sector, start, rows, cols) in sectors(x) {
+        let &(_, d_start, k, _) = bond.iter().find(|b| b.0 == sector).unwrap();
+        let at = |i: usize, j: usize| xs[start + i + j * rows].widen_complex();
+        let lambda = |i: usize| ds[d_start + i * (k + 1)].widen_complex().re;
+        let inside = |i: usize| lambda(i) >= tol.rank_atol;
+        for j in 0..cols {
+            for i in 0..rows {
                 let z = part_of(spec.part, &at, i, j);
                 let value = match spec.kernel {
                     Kernel::DiagRe if i == j => Complex64::new(z.re, 0.0),
@@ -102,9 +113,28 @@ where
                     Kernel::Diff if i == j => Complex64::ZERO,
                     Kernel::Diff => z * g(lambda(j) - lambda(i), spec.order, epsilon),
                     Kernel::Sum => z * g(lambda(i) + lambda(j), spec.order, None),
-                    Kernel::Col => z * reciprocal(lambda(j), spec.order),
+                    Kernel::Col => z * reciprocal(lambda(j), spec.order, 0.0),
+                    Kernel::ColValue => match spec.order {
+                        0 => z * lambda(j),
+                        1 => z,
+                        _ => Complex64::ZERO,
+                    },
+                    // The complement factors vanish on a block with no
+                    // more rows (columns) than the bond.
+                    Kernel::RankCol if rows == k => Complex64::ZERO,
+                    Kernel::RankRow if cols == k => Complex64::ZERO,
+                    Kernel::RankCol => z * reciprocal(lambda(j), spec.order, tol.rank_atol),
+                    Kernel::RankRow => z * reciprocal(lambda(i), spec.order, tol.rank_atol),
+                    Kernel::BelowRank if inside(i) && inside(j) => z,
+                    Kernel::FromRank if inside(i) && !inside(j) => {
+                        z * reciprocal(lambda(i), spec.order, 0.0)
+                    }
+                    Kernel::ToRank if !inside(i) && inside(j) => {
+                        z * reciprocal(lambda(j), spec.order, 0.0)
+                    }
+                    Kernel::BelowRank | Kernel::FromRank | Kernel::ToRank => Complex64::ZERO,
                 };
-                out[start + i + j * k] = <D as FactorScalar>::from_complex64(value);
+                out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
             }
         }
     }
@@ -139,10 +169,11 @@ fn in_derivative_call<T>(
     f(s).map_err(|error| log.take(error))
 }
 
-/// A block `x`, a spectrum `d` (real diagonal, `values(k)` per sector), a
-/// constant `c`, and per parameter `t₁`, `t₂` a direction `[δX, δD]`, `δD`
-/// dense and scaled by `0.1` to keep the high derivatives of `g` out of the
-/// extrapolated central differences.
+/// A block `x` on `x_legs` copies of the leg (codomain, domain), a
+/// spectrum `d` (real diagonal, `values(k)` per sector) on the bond `legs ←
+/// legs`, a constant `c` on `x`'s space, and per parameter `t₁`, `t₂` a
+/// direction `[δX, δD]`, `δD` dense and scaled by `0.1` to keep the high
+/// derivatives of `g` out of the extrapolated central differences.
 struct Fixture<R: TypedSectorAdmission, D> {
     x: TensorMap<R, D>,
     d: TensorMap<R, D>,
@@ -162,12 +193,36 @@ where
     R: TensorRule<D>,
     D: FactorizationScalar,
 {
+    fixture_on(engine, leg, legs, (legs, legs), values, dim)
+}
+
+fn fixture_on<R, D>(
+    engine: &mut CpuEngine,
+    leg: &GradedSpace<R>,
+    legs: usize,
+    (codomain, domain): (usize, usize),
+    values: &dyn Fn(usize) -> Vec<f64>,
+    dim: fn(&R::Sector) -> f64,
+) -> Fixture<R, D>
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar,
+{
     let runtime = Runtime::new();
-    let mut rand = |seed| {
-        TensorMap::<R, D>::rand_with_seed(engine, &runtime, vec![leg; legs], vec![leg; legs], seed)
-            .unwrap()
+    let mut rand = |seed, (codomain, domain): (usize, usize)| {
+        TensorMap::<R, D>::rand_with_seed(
+            engine,
+            &runtime,
+            vec![leg; codomain],
+            vec![leg; domain],
+            seed,
+        )
+        .unwrap()
     };
-    let [x, d, c, dx1, dd1, dx2, dd2] = [1, 2, 3, 4, 5, 6, 7].map(&mut rand);
+    let (on_x, on_bond) = ((codomain, domain), (legs, legs));
+    let [x, c, dx1, dx2] =
+        [(1, on_x), (3, on_x), (4, on_x), (6, on_x)].map(|(seed, shape)| rand(seed, shape));
+    let [d, dd1, dd2] = [2, 5, 7].map(|seed| rand(seed, on_bond));
     let small = D::from_real(0.1);
     Fixture {
         x,
@@ -299,9 +354,11 @@ where
     }
 
     /// The dot-product test toward each input: `Re inner(C, J δ) = Re
-    /// inner(Jᵀ C, δ)` for `jvp` and `vjp` toward `X` and toward `D`.
+    /// inner(Jᵀ C, δ)` for `jvp` and `vjp` toward `X` and, unless `G` is
+    /// constant in it, toward `D`.
     fn check_transpose(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol) {
-        let inputs = if spec.kernel == Kernel::DiagRe { 1 } else { 2 };
+        let constant = matches!(spec.kernel, Kernel::DiagRe | Kernel::BelowRank);
+        let inputs = if constant { 1 } else { 2 };
         let pairs = AdRuntime::new()
             .unwrap()
             .session(engine, |s| {
@@ -405,6 +462,86 @@ fn spectral_scale_against_oracle() {
     check_all(engine, &f);
 }
 
+/// The tolerances of the rank kernels' checks: `rank_atol` far above
+/// rounding, so a value past the rank stays past it under the central
+/// differences' steps.
+const RANKED: FactorizationAdTol = FactorizationAdTol {
+    rank_atol: 0.3,
+    ..STRICT
+};
+
+/// [`descending`] with the smallest value of every sector of order at least
+/// 2 set to `0.1`, below [`RANKED`]'s `rank_atol`: past the rank.
+fn ranked(k: usize) -> Vec<f64> {
+    let mut values = descending(k);
+    if k > 1 {
+        values[k - 1] = 0.1;
+    }
+    values
+}
+
+/// Values, derivatives (first and second, both modes) and the dot-product
+/// test of each of `specs` under `tol`.
+fn check_specs<R, D>(
+    engine: &mut CpuEngine,
+    f: &Fixture<R, D>,
+    specs: &[Spectral],
+    tol: FactorizationAdTol,
+) where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
+{
+    for &spec in specs {
+        f.check_values(engine, spec, tol);
+        f.check_derivatives(engine, spec, tol);
+        f.check_transpose(engine, spec, tol);
+    }
+}
+
+/// The SVD's kernels on a spectrum with a value past the rank in every
+/// sector of order at least 2: the rank mask and the scaled blocks across
+/// the rank on blocks of the bond, and the column (row) factors on blocks
+/// whose columns (rows) are the bond's, `U`'s shape `V ⊗ V ← V` (`Vᴴ`'s `V
+/// ← V ⊗ V`), and on the bond itself, where they vanish (no complement); on
+/// U(1), SU(2) and fℤ₂ ⊠ U(1), real and complex.
+#[test]
+fn spectral_scale_rank_kernels() {
+    let engine = &mut CpuEngine::serial();
+    let (u1, su2, fermion) = (u1_leg_2_3_2(), su2_leg_2_2_1(), fz2_u1_legs().0);
+    let square = [
+        spec(Kernel::BelowRank, 0, Part::All),
+        spec(Kernel::FromRank, 0, Part::All),
+        spec(Kernel::FromRank, 1, Part::All),
+        spec(Kernel::ToRank, 0, Part::All),
+        spec(Kernel::ToRank, 1, Part::All),
+        spec(Kernel::RankCol, 0, Part::All),
+        spec(Kernel::RankRow, 0, Part::All),
+    ];
+    let cols = [
+        spec(Kernel::Col, 0, Part::All),
+        spec(Kernel::Col, 1, Part::All),
+        spec(Kernel::ColValue, 0, Part::All),
+        spec(Kernel::ColValue, 1, Part::All),
+        spec(Kernel::RankCol, 0, Part::All),
+        spec(Kernel::RankCol, 1, Part::All),
+    ];
+    let rows = [
+        spec(Kernel::RankRow, 0, Part::All),
+        spec(Kernel::RankRow, 1, Part::All),
+    ];
+    macro_rules! run {
+        ($leg:expr, $dim:expr, $($scalar:ty),*) => {$(
+            for (shape, specs) in [((1, 1), &square[..]), ((2, 1), &cols[..]), ((1, 2), &rows[..])] {
+                let f = fixture_on::<_, $scalar>(engine, $leg, 1, shape, &ranked, $dim);
+                check_specs(engine, &f, specs, RANKED);
+            }
+        )*};
+    }
+    run!(&u1, |_| 1.0, f64, Complex64);
+    run!(&su2, su2_dim, f64, Complex64);
+    run!(&fermion, |_| 1.0, f64, Complex64);
+}
+
 /// Negative controls of the oracles above. A rule toward `D` that kept the
 /// kernel's order (`C(X) ∘ g⁽ᵏ⁾` instead of `g⁽ᵏ⁺¹⁾`) fails the central
 /// difference that the tracked `jvp` passes, and the hand-built correct
@@ -500,7 +637,7 @@ where
 {
     let (xs, ds) = (x.dense_data().unwrap(), d.dense_data().unwrap());
     let mut over = Vec::new();
-    for (sector, start, k) in sectors(x) {
+    for (sector, start, k, _) in sectors(x) {
         let at = |i: usize, j: usize| xs[start + i + j * k].widen_complex();
         let lambda = |i: usize| ds[start + i * (k + 1)].widen_complex().re;
         let mut residual: f64 = 0.0;
@@ -637,22 +774,96 @@ fn spectral_scale_degeneracy_policy() {
     check_policies(engine, &f);
 }
 
-/// A tangent on a nondegenerate spectrum is cautioned under neither
-/// policy: its diagonal `K_ii` is the value's tangent, not a gauge
-/// direction, so neither a sector of order 1 nor any other has a residual.
+/// A tangent on a nondegenerate spectrum inside the rank is cautioned under
+/// neither policy, by the gap factor or the rank mask: its diagonal `K_ii`
+/// is the value's tangent, not a gauge direction, so neither a sector of
+/// order 1 nor any other has a residual.
 #[test]
 fn spectral_scale_tangent_nondegenerate_quiet() {
     let engine = &mut CpuEngine::serial();
-    let tangent = Spectral {
-        check: Check::Tangent,
-        ..spec(Kernel::Diff, 0, Part::All)
-    };
     let f = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &descending, |_| 1.0);
     let g = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &descending, su2_dim);
-    for tol in [STRICT, broadened(1e-12)] {
-        let (_, cautions) = run_checked(engine, &f, tangent, tol, true).unwrap();
-        assert!(cautions.is_empty(), "{cautions:?}");
-        let (_, cautions) = run_checked(engine, &g, tangent, tol, true).unwrap();
-        assert!(cautions.is_empty(), "{cautions:?}");
+    for kernel in [Kernel::Diff, Kernel::BelowRank] {
+        let tangent = Spectral {
+            check: Check::Tangent,
+            ..spec(kernel, 0, Part::All)
+        };
+        for tol in [STRICT, broadened(1e-12)] {
+            let (_, cautions) = run_checked(engine, &f, tangent, tol, true).unwrap();
+            assert!(cautions.is_empty(), "{cautions:?}");
+            let (_, cautions) = run_checked(engine, &g, tangent, tol, true).unwrap();
+            assert!(cautions.is_empty(), "{cautions:?}");
+        }
+    }
+}
+
+/// The rank mask checked as the SVD's tangent `K`: on a spectrum with a
+/// degenerate pair in one sector and a value past the rank in another, both policies caution every
+/// sector whose largest entry past the rank, or Hermitian part on a
+/// degenerate pair inside it, exceeds `gauge_atol` (written out here from
+/// the blocks), with the smallest gap inside the rank and the policy's `ε`,
+/// and the values are the plain mask's.
+#[test]
+fn spectral_scale_rank_tangent_cautioned() {
+    let engine = &mut CpuEngine::serial();
+    // Order 2: a degenerate pair; order 3: a value past the rank.
+    let values = |k: usize| {
+        let mut values = descending(k);
+        match k {
+            2 => values[1] = values[0],
+            3 => values[2] = 0.1,
+            _ => {}
+        }
+        values
+    };
+    let f = fixture::<_, Complex64>(engine, &u1_leg_2_3_2(), 1, &values, |_| 1.0);
+    let terms = f.x.dense_data().unwrap().len();
+    let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
+    let mut want = Vec::new();
+    for (sector, start, k, _) in sectors(&f.x) {
+        let at = |i: usize, j: usize| xs[start + i + j * k].widen_complex();
+        let lambda = |i: usize| ds[start + i * (k + 1)].widen_complex().re;
+        let inside = |i: usize| lambda(i) >= RANKED.rank_atol;
+        let (mut residual, mut gap) = (0.0_f64, f64::INFINITY);
+        for j in 0..k {
+            for i in 0..k {
+                if !(inside(i) && inside(j)) {
+                    residual = residual.max(at(i, j).norm());
+                } else if i != j {
+                    let distance = (lambda(j) - lambda(i)).abs();
+                    gap = gap.min(distance);
+                    if distance < RANKED.degeneracy_atol {
+                        residual = residual.max(part_of(Part::Hermitian, &at, i, j).norm());
+                    }
+                }
+            }
+        }
+        if residual > RANKED.gauge_atol {
+            want.push((sector, residual, gap));
+        }
+    }
+    assert!(want.iter().any(|w| w.2 < RANKED.degeneracy_atol));
+    assert!(want.iter().any(|w| w.2 > RANKED.degeneracy_atol));
+    let tangent = Spectral {
+        check: Check::Tangent,
+        ..spec(Kernel::BelowRank, 0, Part::All)
+    };
+    let broadened = FactorizationAdTol {
+        policy: DegeneracyPolicy::Broadened { epsilon: 1e-12 },
+        ..RANKED
+    };
+    for (tol, epsilon) in [(RANKED, 0.0), (broadened, 1e-12)] {
+        let (y, cautions) = run_checked(engine, &f, tangent, tol, true).unwrap();
+        assert_eq!(cautions.len(), want.len(), "{cautions:?}");
+        for (caution, &(sector, residual, gap)) in cautions.iter().zip(&want) {
+            assert_eq!(
+                (caution.operation, caution.sector, caution.epsilon),
+                ("eigh_full", sector, epsilon)
+            );
+            assert_eq!(caution.smallest_gap, gap);
+            assert_close_scaled("residual", caution.gauge_residual, residual, terms, 1.0);
+        }
+        let plain = oracle(&f.x, &f.d, tangent, tol);
+        assert_eq!(y.dense_data().unwrap(), plain.dense_data().unwrap());
     }
 }

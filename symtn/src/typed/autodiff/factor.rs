@@ -1,12 +1,13 @@
 //! The tracked factorizations: one extension op whose executor runs the
 //! untracked decomposition, and its derivative rules. Each factorization
 //! supplies a [`PayloadFactor`]; the op, its executor, the rule and the
-//! degeneracy policy are shared. A family whose rules are composed
-//! (`eigh_full`) emits MatrixAlgebraKit's pushforward and pullback as tracked
-//! ops, so its derivatives differentiate again; the others (`svd_compact`,
-//! `qr_compact`, `lq_compact`) still pull back through one fused pullback op
-//! that applies MatrixAlgebraKit's pullback to every coupled sector, reverse
-//! mode and first order only.
+//! degeneracy policy are shared. A family whose rules are composed emits
+//! MatrixAlgebraKit's pushforward and pullback as tracked ops, so its
+//! derivatives differentiate again: both for `eigh_full`, the pushforward
+//! for `svd_compact`. A pullback that is not composed (`svd_compact`,
+//! `qr_compact`, `lq_compact`) runs one fused pullback op that applies
+//! MatrixAlgebraKit's pullback to every coupled sector, first order only;
+//! `qr_compact` and `lq_compact` have no forward mode.
 
 use num_complex::Complex64;
 
@@ -898,6 +899,15 @@ impl SemanticLinearizeRule for FactorRule {
                 op.map.operation().forward_mode(),
             )),
         }
+    }
+}
+
+/// A typed failure while a factorization's rule `role` builds its ops.
+pub(super) fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
+    SemanticAdError::Invariant {
+        family_id: FACTOR_FAMILY,
+        role,
+        message: message.into(),
     }
 }
 

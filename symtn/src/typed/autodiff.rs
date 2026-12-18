@@ -396,7 +396,15 @@ impl FactorizationAdTol {
 /// through a degenerate pair records nothing, and its `δd = diag(Re V†δA
 /// V)` depends on the basis chosen inside the degenerate block, exactly as
 /// MatrixAlgebraKit's pushforward and the reverse mode (whose cotangent on
-/// `d` alone is never gauge-dependent) give it.
+/// `d` alone is never gauge-dependent) give it. A tangent through
+/// `svd_compact` is judged likewise when it reaches `u` or `vh`: with `K =
+/// U†δA V`, the Hermitian part of `K` on a degenerate pair inside the rank,
+/// and every entry of `K` in a row or column past the rank, are its
+/// gauge-dependent part. A rank-deficient sector's singular vectors past
+/// the rank are a gauge (the pushforward drops only the block of `K` past
+/// the rank on both sides and reads the mixed blocks, but those depend on
+/// the vectors the decomposition chose), so such a sector is cautioned. A
+/// tangent of `s` alone is zero past the rank and is not cautioned.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.
@@ -458,18 +466,23 @@ impl ExecContext for AdSession<'_> {
 /// [`FactorizationAdTol`]; a forward-mode tangent through a degenerate pair
 /// records a [`Caution`] under either policy and is never refused.
 /// [`TensorMap::svd_compact`] runs the untracked decomposition, returns a
-/// dense `s`, and pulls back through MatrixAlgebraKit's `svd_pullback!` per
-/// coupled sector under the same tolerances; it has no forward mode. A
+/// dense `s`, and differentiates by MatrixAlgebraKit's `svd_pushforward!`
+/// and `svd_pullback!` per coupled sector under the same tolerances; a
+/// forward-mode tangent through a degenerate pair or a rank-deficient
+/// sector records a [`Caution`] and is never refused. A
 /// truncated SVD is the composition `svd_compact`, the detached spectrum
 /// (`AdSession::value` of `s`, then [`TensorMap::diagview`]),
 /// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
 /// `s` and `vh`, for every [`Truncation`]: the selection is not
 /// differentiated, and the composed pullback is MatrixAlgebraKit's with the
-/// kept indices `ind`. [`TensorMap::qr_compact`] and
-/// [`TensorMap::lq_compact`] run the untracked factorization and pull back
-/// through MatrixAlgebraKit's `qr_pullback!` (`lq_pullback!`) per coupled
-/// sector under the same tolerances, with no forward mode. Every
-/// other operation of the families it shares with Host storage returns
+/// kept indices `ind`, costing `O(m n p)` for `p` kept of `k` bond
+/// positions; in forward mode it is the compact pushforward followed by
+/// `restrict_leg`'s, `O(m n k)` (MatrixAlgebraKit has no truncated
+/// pushforward, and the compact factors' tangent is dense).
+/// [`TensorMap::qr_compact`] and [`TensorMap::lq_compact`] run the
+/// untracked factorization and pull back through MatrixAlgebraKit's
+/// `qr_pullback!` (`lq_pullback!`) per coupled sector under the same
+/// tolerances, with no forward mode. Every other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
@@ -483,8 +496,15 @@ impl ExecContext for AdSession<'_> {
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
 /// operation above, `eigh_full` included, except the other factorizations.
-/// A derivative through `svd_compact`, `qr_compact` or `lq_compact` is first
-/// order: differentiating it again returns [`Error::UnsupportedAutodiff`].
+/// Through `svd_compact` (compact or truncated) its pushforward is made of
+/// tracked operations, so any number of nested `jvp`s, optionally followed
+/// by one `grad` of the result, differentiate through it; its pullback is
+/// one fused kernel without a derivative, so `jvp` or `grad` of a `grad`
+/// through it returns [`Error::UnsupportedAutodiff`] (`"svd_compact at
+/// second order"`). A
+/// derivative through `qr_compact` or `lq_compact` is first order and
+/// reverse mode: differentiating it again returns
+/// [`Error::UnsupportedAutodiff`].
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,

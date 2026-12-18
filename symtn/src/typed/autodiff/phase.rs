@@ -15,7 +15,8 @@
 
 use num_complex::Complex64;
 
-use super::factor::regions;
+use super::factor::{invariant, regions};
+use super::spectral::{Kernel, Spectral, SpectralScaleOp};
 use super::*;
 
 pub(super) const PHASE_ENTRY_FAMILY: &str = "symtn.phase_entry.v1";
@@ -81,6 +82,48 @@ impl PhaseEntryOp {
             ..self.clone()
         }
     }
+}
+
+/// `i diag(φ)` on `bond`, `φ_j = Im(δV_{I_j j} / V_{I_j j})` for the rows
+/// `I_j` the phase gauge fixed in column `j` of the factor `V` on `factor`:
+/// MatrixAlgebraKit's infinitesimal phases (`src/pushforwards/eigh.jl:
+/// 15-17`, `src/pushforwards/svd.jl:63-65`), emitted for `operation`'s
+/// rule `role` under `tol`. `φ_j` is formed as `δV_{I_j j}/V_{I_j j}` minus
+/// its real part on the bond diagonal: `V_{I_j j}` is real at every point
+/// of the gauged factor, so its real part is all the column factor reads,
+/// and every derivative of it is real too.
+pub(super) fn infinitesimal_phases<R, D>(
+    builder: &mut SemanticProgramBuilder,
+    runtime: &Runtime,
+    [factor, bond]: [&BoundDynamicFusionMapSpace<R>; 2],
+    operation: &'static str,
+    tol: FactorizationAdTol,
+    [v, delta_v]: [ProgramValue; 2],
+    role: SemanticAdRuleRole,
+) -> Result<ProgramValue, SemanticAdError>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    let invariant = |error: Error| invariant(role, &error.to_string());
+    let gather = PhaseEntryOp::gather(factor, bond).map_err(invariant)?;
+    let entries = emit(builder, gather.clone(), &[v, delta_v])?;
+    let largest = emit(builder, gather, &[v, v])?;
+    let spectral = |spec| {
+        SpectralScaleOp::new::<R, D>(runtime, bond, bond, spec, operation, tol).map_err(invariant)
+    };
+    let ratio = emit(
+        builder,
+        spectral(Spectral::plain(Kernel::Col))?,
+        &[entries, largest],
+    )?;
+    let real = emit(builder, spectral(Spectral::diag_re())?, &[ratio])?;
+    let difference = CombineOp {
+        alpha: Complex64::ONE,
+        beta: Some(-Complex64::ONE),
+    };
+    emit(builder, difference, &[ratio, real])
 }
 
 /// Records the gather of `x` onto the diagonal of payloads on `bond`, at the

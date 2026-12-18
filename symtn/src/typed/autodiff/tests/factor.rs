@@ -422,6 +422,60 @@ where
     kept.compose(&mut *cx, &adjoint).unwrap()
 }
 
+/// Which reverse-mode second derivatives [`FactorFixture::check_second`]
+/// checks besides `jvp` of `jvp`.
+#[derive(Clone, Copy)]
+pub(super) enum Reverse {
+    None,
+    /// `grad` of a `jvp`: reverse over the pushforward.
+    OverForward,
+    /// Every composition: `jvp` and `grad` of a `grad`, and `grad` of a
+    /// `jvp`.
+    Full,
+}
+
+/// A real oracle and the magnitude its error scales with: for a central
+/// difference ([`richardson_scaled`]), the largest value of the function it
+/// differenced, whose rounding over the step dominates; for a closed form,
+/// its own size.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Oracle {
+    pub(super) value: f64,
+    pub(super) scale: f64,
+}
+
+impl From<f64> for Oracle {
+    fn from(value: f64) -> Self {
+        Self {
+            value,
+            scale: value.abs(),
+        }
+    }
+}
+
+impl Oracle {
+    fn central((value, scale): (Complex64, f64)) -> Self {
+        Self {
+            value: value.re,
+            scale,
+        }
+    }
+}
+
+/// `|got − oracle| ≤ K √terms eps max(1, |oracle|, scale) · conditioning`:
+/// the workspace rule ([`crate::test_numerics::numerics::tolerance`]) at
+/// the oracle's own error scale, `conditioning` the step's amplification.
+#[track_caller]
+pub(super) fn assert_oracle(what: &str, got: f64, oracle: Oracle, terms: usize, conditioning: f64) {
+    let scale = oracle.scale.max(oracle.value.abs());
+    let bound = crate::test_numerics::numerics::tolerance::<f64>(terms, scale) * conditioning;
+    let error = (got - oracle.value).abs();
+    assert!(
+        error <= bound,
+        "{what}: {got:?} against the oracle {oracle:?} (error {error:e} > tolerance {bound:e})"
+    );
+}
+
 pub(super) type TrackedLoss<'a, R, D, F> = &'a dyn Fn(
     &mut AdSession<'_>,
     &<F as Factorization>::Factors<TensorMap<R, D, Tracked>>,
@@ -571,7 +625,7 @@ where
         assert!(cautions.is_empty(), "{cautions:?}");
         let expected = self.central(engine, loss);
         let terms = self.a.dense_data().unwrap().len();
-        assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+        assert_oracle("jvp", got, expected, terms, 2.0 / STEP);
     }
 
     /// `d² Re L(A + tδ) / dt²` at `t = 0` as the central difference of the
@@ -581,31 +635,32 @@ where
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-    ) -> f64 {
-        richardson(|step| {
+    ) -> Oracle {
+        Oracle::central(richardson_scaled(|step| {
             let a = self
                 .a
                 .axpby(engine, D::from_real(1.0), &self.delta, D::from_real(step))
                 .unwrap();
             Complex64::from(self.jvp_at(engine, &a, tol, tracked).unwrap().0)
-        })
-        .re
+        }))
     }
 
     /// The second derivative of `tracked` along `δ` under `tol` against
-    /// `want`: `jvp` of `jvp`; with `reverse`, also `jvp` of `grad` (`Hδ`),
-    /// `grad` of `Re inner(δ, grad)` and `grad` of the `jvp` (`Hδ` again,
-    /// each of which must equal it), and the Hessian's symmetry `Re
-    /// inner(c, Hδ) = Re inner(δ, Hc)`. Under `Strict` no caution is
-    /// recorded.
+    /// `want`: `jvp` of `jvp`; with [`Reverse::Full`], also `jvp` of `grad`
+    /// (`Hδ`), `grad` of `Re inner(δ, grad)` and `grad` of the `jvp` (`Hδ`
+    /// again, each of which must equal it); with [`Reverse::OverForward`],
+    /// `grad` of the `jvp` alone as `Hδ`; with either, the Hessian's
+    /// symmetry `Re inner(c, Hδ) = Re inner(δ, Hc)`. Under `Strict` no
+    /// caution is recorded.
     pub(super) fn check_second(
         &self,
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-        want: f64,
-        reverse: bool,
+        want: impl Into<Oracle>,
+        reverse: Reverse,
     ) {
+        let want = want.into();
         let (forward, hessian, cautions) = AdRuntime::new()
             .unwrap()
             .session(engine, |s| {
@@ -615,17 +670,27 @@ where
                 let loss = tracked(s, &f);
                 let dl = s.jvp(&loss, &a, &self.delta)?;
                 let ddl = s.jvp(&dl, &a, &self.delta)?;
-                let hessian = if reverse {
-                    let g = s.grad(&loss, &a)?;
-                    let hd = s.jvp(&g, &a, &self.delta)?;
-                    let hc = s.jvp(&g, &a, &self.c)?;
-                    let delta = s.constant(&self.delta)?;
-                    let projected = delta.inner(s, &g).unwrap();
-                    let hd_reverse = s.grad(&projected, &a)?;
-                    let hd_over_forward = s.grad(&dl, &a)?;
-                    Some([hd, hc, hd_reverse, hd_over_forward].map(|t| s.value(&t).unwrap()))
-                } else {
-                    None
+                let values = |s: &mut AdSession<'_>, ts: &[TensorMap<R, D, Tracked>]| {
+                    ts.iter().map(|t| s.value(t).unwrap()).collect::<Vec<_>>()
+                };
+                let hessian = match reverse {
+                    Reverse::None => None,
+                    Reverse::OverForward => {
+                        let hd = s.grad(&dl, &a)?;
+                        let dc = s.jvp(&loss, &a, &self.c)?;
+                        let hc = s.grad(&dc, &a)?;
+                        Some(values(s, &[hd, hc]))
+                    }
+                    Reverse::Full => {
+                        let g = s.grad(&loss, &a)?;
+                        let hd = s.jvp(&g, &a, &self.delta)?;
+                        let hc = s.jvp(&g, &a, &self.c)?;
+                        let delta = s.constant(&self.delta)?;
+                        let projected = delta.inner(s, &g).unwrap();
+                        let hd_reverse = s.grad(&projected, &a)?;
+                        let hd_over_forward = s.grad(&dl, &a)?;
+                        Some(values(s, &[hd, hc, hd_reverse, hd_over_forward]))
+                    }
                 };
                 Ok::<_, Error>((s.value(&ddl)?.re, hessian, s.cautions()))
             })
@@ -635,13 +700,18 @@ where
         }
         let terms = self.a.dense_data().unwrap().len();
         let conditioning = 4.0 / STEP;
-        assert_close_scaled("jvp(jvp)", forward, want, terms, conditioning);
-        let Some([hd, hc, hd_reverse, hd_over_forward]) = hessian else {
+        assert_oracle("jvp(jvp)", forward, want, terms, conditioning);
+        let Some(hessian) = hessian else {
             return;
         };
-        let got = tk_inner(&self.delta, &hd, &self.dim).re;
-        assert_close_scaled("jvp(grad)", got, want, terms, conditioning);
-        for (what, other) in [("grad(grad)", hd_reverse), ("grad(jvp)", hd_over_forward)] {
+        let (hd, hc) = (&hessian[0], &hessian[1]);
+        let what = match reverse {
+            Reverse::Full => "jvp(grad)",
+            _ => "grad(jvp)",
+        };
+        let got = tk_inner(&self.delta, hd, &self.dim).re;
+        assert_oracle(what, got, want, terms, conditioning);
+        for (what, other) in ["grad(grad)", "grad(jvp)"].into_iter().zip(&hessian[2..]) {
             assert_slices_close_scaled(
                 what,
                 other.dense_data().unwrap(),
@@ -650,22 +720,21 @@ where
                 64.0,
             );
         }
-        let lhs = tk_inner(&self.c, &hd, &self.dim).re;
-        let rhs = tk_inner(&self.delta, &hc, &self.dim).re;
+        let lhs = tk_inner(&self.c, hd, &self.dim).re;
+        let rhs = tk_inner(&self.delta, hc, &self.dim).re;
         assert_close_scaled("symmetric", lhs, rhs, terms, 64.0);
     }
 
     /// `d Re L(A + tδ) / dt` at `t = 0`.
-    pub(super) fn central(&self, engine: &mut CpuEngine, loss: Loss<'_, R, D, F>) -> f64 {
-        richardson(|step| {
+    pub(super) fn central(&self, engine: &mut CpuEngine, loss: Loss<'_, R, D, F>) -> Oracle {
+        Oracle::central(richardson_scaled(|step| {
             let a = self
                 .a
                 .axpby(engine, D::from_real(1.0), &self.delta, D::from_real(step))
                 .unwrap();
             let f = F::untracked(engine, &a).unwrap();
             loss(engine, &f)
-        })
-        .re
+        }))
     }
 
     /// `Re inner(grad, δ)` in TensorKit's metric against the central
@@ -682,7 +751,7 @@ where
         let expected = self.central(engine, loss);
         let got = tk_inner(&grad, &self.delta, &self.dim).re;
         let terms = self.a.dense_data().unwrap().len();
-        assert_close_scaled("grad", got, expected, terms, 2.0 / STEP);
+        assert_oracle("grad", got, expected, terms, 2.0 / STEP);
     }
 
     /// A gauge-dependent loss whose per-sector gauge residuals over

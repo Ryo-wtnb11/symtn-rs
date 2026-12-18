@@ -7,10 +7,10 @@ use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
-    FactorOperation, FACTOR_FAMILY,
+    check_payload, current_split, invariant, record_factor, session_tol, FactorKind, FactorMap,
+    FactorOperation,
 };
-use super::phase::PhaseEntryOp;
+use super::phase::infinitesimal_phases;
 use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
 use super::*;
 
@@ -104,10 +104,7 @@ where
     ///   its tangent stays real there and `δV` is the derivative of the
     ///   gauged `V`, not of another gauge.
     ///
-    /// `φ_j` is formed as `δV_{I_j j}/V_{I_j j}` minus its real part on the
-    /// bond diagonal: `V_{I_j j}` is real at every point of the gauged
-    /// factor, so its real part is all the column factor reads, and every
-    /// derivative of it is real too.
+    /// `φ` is [`infinitesimal_phases`].
     ///
     /// Every factor keeps the source's coupled sectors, so TensorKit's
     /// `dim(c)` weights cancel and the rule applies blockwise, as TensorKit
@@ -296,6 +293,7 @@ where
         SpectralScaleOp::new::<R, D>(
             &self.map.runtime,
             &self.map.outputs[0],
+            &self.map.outputs[0],
             spec,
             FactorOperation::EighFull.name(),
             self.tol,
@@ -316,35 +314,24 @@ where
         v: ProgramValue,
         delta_v: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let gather = PhaseEntryOp::gather(&self.map.outputs[1], &self.map.outputs[0])
-            .map_err(|error| invariant(self.role, &error.to_string()))?;
-        let entries = emit(builder, gather.clone(), &[v, delta_v])?;
-        let largest = emit(builder, gather, &[v, v])?;
-        let ratio = emit(
+        let phases = infinitesimal_phases::<R, D>(
             builder,
-            self.spectral(Spectral::plain(Kernel::Col))?,
-            &[entries, largest],
+            &self.map.runtime,
+            [&self.map.outputs[1], &self.map.outputs[0]],
+            FactorOperation::EighFull.name(),
+            self.tol,
+            [v, delta_v],
+            self.role,
         )?;
-        let real = emit(builder, self.diag_re()?, &[ratio])?;
-        let difference = CombineOp {
-            alpha: Complex64::ONE,
-            beta: Some(-Complex64::ONE),
-        };
-        let phases = emit(builder, difference.clone(), &[ratio, real])?;
         let rotation = emit(
             builder,
             self.compose([Space::V, Space::D], false),
             &[v, phases],
         )?;
+        let difference = CombineOp {
+            alpha: Complex64::ONE,
+            beta: Some(-Complex64::ONE),
+        };
         emit(builder, difference, &[delta_v, rotation])
-    }
-}
-
-/// A typed failure while `eigh_full`'s rules build their ops.
-fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
-    SemanticAdError::Invariant {
-        family_id: FACTOR_FAMILY,
-        role,
-        message: message.into(),
     }
 }

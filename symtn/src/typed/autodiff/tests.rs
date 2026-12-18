@@ -13,7 +13,7 @@ use super::*;
 use crate::legs::{fz2_u1_legs, su2_dim, su2_leg_2_2_1, u1_leg_2_3_2};
 use crate::tables::{fib_object, table_fibonacci, TableObject};
 use crate::test_numerics::numerics::{assert_close_scaled, assert_slices_close_scaled, Numeric};
-use factor::{factor_fixture, EighOp, Factorization, QrOp, SvdOp, STRICT};
+use factor::{factor_fixture, EighOp, Factorization, QrOp, STRICT};
 
 /// The finite-difference step. Rounding, amplified by `1 / STEP`, is the
 /// error left after [`richardson`] extrapolation.
@@ -26,6 +26,21 @@ fn richardson(mut f: impl FnMut(f64) -> Complex64) -> Complex64 {
     let mut central = |h: f64| (f(h) - f(-h)) / (2.0 * h);
     let (full, half) = (central(STEP), central(STEP / 2.0));
     (half * 4.0 - full) / 3.0
+}
+
+/// [`richardson`] and the largest `|f(h)|` it evaluated. Its rounding error
+/// is about `eps · max|f| / STEP` (each evaluation rounds relative to its own
+/// magnitude, and the differences divide by the step), independent of the
+/// derivative's size: a loss far larger than its derivative is compared at
+/// that scale, not the derivative's.
+fn richardson_scaled(mut f: impl FnMut(f64) -> Complex64) -> (Complex64, f64) {
+    let mut scale = 0.0_f64;
+    let value = richardson(|h| {
+        let y = f(h);
+        scale = scale.max(y.norm());
+        y
+    });
+    (value, scale)
 }
 
 /// `Σ_c dim(c) · Σ_ij conj(a_c[i,j]) b_c[i,j]`, TensorKit's `inner`.
@@ -684,10 +699,6 @@ fn unsupported_refused() {
                     t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
                         .unwrap_err(),
                     "trace_pairs_into",
-                ),
-                (
-                    forward_refusal::<SvdOp, _>(s, &x, delta),
-                    "svd_compact in forward mode",
                 ),
                 (
                     forward_refusal::<QrOp<false>, _>(s, &x, delta),
