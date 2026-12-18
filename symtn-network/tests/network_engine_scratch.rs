@@ -143,10 +143,13 @@ fn warm_mixed_route_network_allocates_no_step_scratch() {
         warm < dynamic_only + temporary,
         "max, not sum: {warm} >= {dynamic_only} + {temporary}"
     );
+    let stats = symtn::scratch::stats(engine);
     for call in 0..3 {
         let ((), allocs) =
             counting_alloc::measure_matching(temporary..=usize::MAX, || execute(engine, &mixed));
         assert_eq!(allocs.matched_calls, 0, "call {call}: {allocs:?}");
         assert_eq!(symtn::scratch::retained_bytes(engine), warm, "call {call}");
     }
+    // No step went cold, shed or was dropped.
+    assert_eq!(symtn::scratch::stats(engine), stats);
 }

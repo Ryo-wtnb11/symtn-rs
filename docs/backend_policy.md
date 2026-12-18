@@ -919,7 +919,9 @@ network step) and eager Host tree transforms (`permute`, `braid`, `transpose`,
 entry of the caller's `CpuEngine` extension store, kept between calls under that
 store's entry and byte limits (64 MiB by default) and released by
 [`symtn::scratch::trim`](../symtn/src/scratch.rs); a ledger that does not
-fit is dropped, so that workload allocates its scratch per call. Movement
+fit is dropped, so that workload allocates its scratch per call, and
+[`symtn::scratch::stats`](../symtn/src/scratch.rs) counts each drop and each
+cold call. Movement
 widths live in that context's replay workspace. Movement constants use
 another typed entry under the same bounded store and trim
 lifecycle; retaining either payload never replaces the other. Structural

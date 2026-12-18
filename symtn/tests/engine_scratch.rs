@@ -538,6 +538,86 @@ fn set_byte_limit(engine: &mut CpuEngine, bytes: usize) {
     engine.restore_extension_caches(store);
 }
 
+/// A byte limit below any contraction lease (its context box alone exceeds
+/// it) that still fits the empty slot recording a refusal.
+const REFUSING_LIMIT: usize = 4096;
+
+/// One owned U(1) f64 contraction with an output transform, on `engine`.
+fn u1_contraction(runtime: &Runtime) -> impl Fn(&mut CpuEngine) + '_ {
+    let setup = &mut CpuEngine::serial();
+    let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
+    let a = TensorMap::<_, f64>::rand_with_seed(setup, runtime, [&p, &q], [&c, &r], 1).unwrap();
+    let b = TensorMap::<_, f64>::rand_with_seed(setup, runtime, [&c], [&s], 2).unwrap();
+    move |engine| {
+        let spec = ContractSpec {
+            lhs: &[2],
+            rhs: &[0],
+            codomain: &[0, 3],
+            domain: &[1, 2],
+        };
+        drop(a.contract(engine, &b, &spec).unwrap());
+    }
+}
+
+/// The counts of `stats` after `calls` more contractions.
+fn counts_after(engine: &mut CpuEngine, call: &dyn Fn(&mut CpuEngine), calls: usize) -> [u64; 3] {
+    for _ in 0..calls {
+        call(engine);
+    }
+    let stats = symtn::scratch::stats(engine);
+    [
+        stats.cold_checkouts,
+        stats.shed_checkins,
+        stats.dropped_checkins,
+    ]
+}
+
+/// `[cold, shed, dropped]`: a check-in the store's limits refuse is counted,
+/// the first one (no slot yet) as every later one.
+#[test]
+fn refused_checkin_counted() {
+    let _serial = counting_alloc::serial();
+    let runtime = Runtime::new();
+    let call = u1_contraction(&runtime);
+    let engine = &mut CpuEngine::serial();
+    set_byte_limit(engine, REFUSING_LIMIT);
+    assert_eq!(counts_after(engine, &call, 1), [0, 0, 1], "first");
+    assert_eq!(counts_after(engine, &call, 1), [1, 0, 2], "second");
+}
+
+/// `[cold, shed, dropped]` over an eager sequence: a warm engine counts
+/// nothing; after a refusal each call is cold until the limit admits the
+/// lease again, and then warm again.
+#[test]
+fn cold_checkouts_counted() {
+    let _serial = counting_alloc::serial();
+    let runtime = Runtime::new();
+    let call = u1_contraction(&runtime);
+    let engine = &mut CpuEngine::serial();
+    assert_eq!(counts_after(engine, &call, 3), [0, 0, 0], "warm");
+    set_byte_limit(engine, REFUSING_LIMIT);
+    assert_eq!(counts_after(engine, &call, 2), [1, 0, 2], "refused");
+    set_byte_limit(engine, 64 << 20);
+    assert_eq!(counts_after(engine, &call, 1), [2, 0, 2], "admitted again");
+    assert_eq!(counts_after(engine, &call, 2), [2, 0, 2], "warm again");
+}
+
+/// `trim` removes the slots and with them their counts.
+#[test]
+fn trim_resets_stats() {
+    let _serial = counting_alloc::serial();
+    let runtime = Runtime::new();
+    let call = u1_contraction(&runtime);
+    let engine = &mut CpuEngine::serial();
+    set_byte_limit(engine, REFUSING_LIMIT);
+    assert_ne!(counts_after(engine, &call, 2), [0; 3]);
+    symtn::scratch::trim(engine);
+    assert_eq!(
+        symtn::scratch::stats(engine),
+        symtn::scratch::ScratchStats::default()
+    );
+}
+
 /// Whole-lease dropping: with a budget that fits the f64 lane alone and the
 /// c64 lane alone but not both, alternating the two keeps both cold, until
 /// the limit is raised.

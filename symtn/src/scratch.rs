@@ -53,7 +53,7 @@
 //! scratch is kept only if its whole ledger
 //! fits those limits next to every other entry; otherwise it is dropped, and
 //! that workload stays correct and cold (it allocates its scratch on every
-//! call). On a CUDA engine the cache slot is checked in before the scratch
+//! call), which [`stats`] counts. On a CUDA engine the cache slot is checked in before the scratch
 //! slot, so an oversized scratch is dropped while the prepared structures and
 //! templates stay warm. A warm repeated eager contraction allocates no operand or core
 //! scratch **when the engine's retained ledger, including that call's
@@ -109,10 +109,61 @@ pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
     symtn_dense::engine_slot::retained_bytes(engine)
 }
 
+/// What [`stats`] reports for one engine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ScratchStats {
+    /// [`retained_bytes`] of the engine.
+    pub retained_bytes: usize,
+    /// Slot checkouts that found their kept scratch, calibration or device
+    /// state gone, so the call built it again: it was dropped at an earlier
+    /// check-in, or an enclosing call holds it. One call checks out one slot
+    /// per kind of state it uses, so it may count more than once: a movement
+    /// region whose calibration does not fit counts 2 cold checkouts and 1
+    /// dropped check-in. The first checkout after the engine is built or
+    /// [`trim`]med finds nothing kept yet and is not counted.
+    pub cold_checkouts: u64,
+    /// Check-ins kept only after releasing payload-sized buffers to fit the
+    /// store's limits (see [Bound](self#bound)).
+    pub shed_checkins: u64,
+    /// Check-ins dropped whole because they did not fit the store's limits.
+    /// A refusal is counted only when its slot exists or its empty slot
+    /// fits: below one slot's fixed size plus the other entries' bytes, or
+    /// when the store's entries are all taken by other owners, every call
+    /// drops and stays cold while all counts stay zero.
+    pub dropped_checkins: u64,
+}
+
+/// The engine's [`retained_bytes`] and the counts of every slot those bytes
+/// cover (scratch, movement calibration and device state), summed.
+/// The counts start at zero when the engine is built and when it is
+/// [`trim`]med, which removes the slots that hold them: they cover the calls
+/// since then. All zero on an engine other than the CPU and CUDA engines.
+/// Reading them records lookups in the engine store's own hit and miss
+/// statistics: one hit per existing slot, and one miss per payload type that
+/// has a slot in some engine but none in this one.
+///
+/// A workload whose working set fits the store reads zero cold checkouts and
+/// zero dropped check-ins once warm; nonzero counts mean it pays for
+/// rebuilding scratch, and raising the store's byte limit (see
+/// [Bound](self#bound)) removes them.
+///
+/// `&mut` only because the engine's store is reachable solely by moving it
+/// out and back.
+pub fn stats(engine: &mut dyn Engine) -> ScratchStats {
+    let (retained_bytes, slots) = symtn_dense::engine_slot::stats(engine);
+    ScratchStats {
+        retained_bytes,
+        cold_checkouts: slots.cold_checkouts,
+        shed_checkins: slots.shed_checkins,
+        dropped_checkins: slots.dropped_checkins,
+    }
+}
+
 /// Releases retained scratch, movement calibration and device state with their
 /// slots; the next contraction or transform is cold (on a CUDA engine it
 /// uploads its coefficients, templates and scratch again) and the next
-/// eligible movement phase calibrates again. Checked-out values are unaffected
+/// eligible movement phase calibrates again. Resets [`stats`]. Checked-out values are unaffected
 /// and return under the store's limits. Does nothing on an engine other than
 /// the CPU and CUDA engines.
 pub fn trim(engine: &mut dyn Engine) {
