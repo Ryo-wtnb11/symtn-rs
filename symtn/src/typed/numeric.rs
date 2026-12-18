@@ -480,74 +480,127 @@ where
     W: FnMut(SectorId) -> Result<f64, E>,
     E: From<Error>,
 {
+    let mut total = Complex64::new(0.0, 0.0);
+    for_each_trace_diagonal(structure, nout, |coupled, runs| {
+        let weight = weight_of(coupled)?;
+        for run in runs {
+            let mut partial = D::Wide::from_real(0.0);
+            run.for_each(|position| partial = partial + data[position].widen());
+            total += partial.widen_complex() * weight;
+        }
+        Ok::<_, E>(())
+    })?;
+    Ok(total)
+}
+
+/// The positions of one diagonal piece of an endomorphism's payload.
+pub(crate) enum DiagonalRun<'a> {
+    /// `len` entries from `start`, `step` apart: one tree's diagonal in an
+    /// aligned coupled-sector region.
+    Strided {
+        start: usize,
+        step: usize,
+        len: usize,
+    },
+    /// The degeneracy diagonal of a block at `offset`: codomain axis `i`
+    /// indexed together with domain axis `nout + i`.
+    Block {
+        offset: usize,
+        shape: &'a [usize],
+        strides: &'a [usize],
+        nout: usize,
+    },
+}
+
+impl DiagonalRun<'_> {
+    pub(crate) fn for_each(self, mut f: impl FnMut(usize)) {
+        match self {
+            Self::Strided { start, step, len } => {
+                for diagonal in 0..len {
+                    f(start + diagonal * step);
+                }
+            }
+            Self::Block {
+                offset,
+                shape,
+                strides,
+                nout,
+            } => {
+                let count: usize = shape[..nout].iter().product();
+                for linear in 0..count {
+                    let mut remainder = linear;
+                    let mut position = offset;
+                    for axis in 0..nout {
+                        let coordinate = remainder % shape[axis];
+                        remainder /= shape[axis];
+                        position += coordinate * (strides[axis] + strides[nout + axis]);
+                    }
+                    f(position);
+                }
+            }
+        }
+    }
+}
+
+/// Walks the coupled-block diagonal of an endomorphism's payload, the
+/// entries `tr` sums and its adjoint `s · id` writes: `visit(c, runs)` once
+/// per aligned coupled-sector region (one run per tree), or, on any other
+/// layout, once per block whose codomain and domain trees coincide (its
+/// degeneracy diagonal). Every other block is off the diagonal of `b_c`.
+pub(crate) fn for_each_trace_diagonal<E: From<Error>>(
+    structure: &BlockStructure,
+    nout: usize,
+    mut visit: impl FnMut(SectorId, &mut dyn Iterator<Item = DiagonalRun<'_>>) -> Result<(), E>,
+) -> Result<(), E> {
     if let Ok(Some(regions)) = structure.coupled_sector_regions(nout) {
         if regions
             .iter()
             .all(CoupledSectorRegion::has_aligned_diagonal)
         {
-            let mut total = Complex64::new(0.0, 0.0);
             for region in regions.iter() {
-                let weight = weight_of(region.coupled())?;
                 let step = region.rows() + 1;
-                for (tree_index, (row, col)) in region
+                let mut runs = region
                     .row_trees()
                     .iter()
                     .zip(region.col_trees())
                     .enumerate()
-                {
-                    let mut partial = D::Wide::from_real(0.0);
-                    let start = region.range().start + row.offset() + region.rows() * col.offset();
-                    let row_end = region
-                        .row_trees()
-                        .get(tree_index + 1)
-                        .map_or(region.rows(), CoupledTreeExtent::offset);
-                    for diagonal in 0..row_end - row.offset() {
-                        partial = partial + data[start + diagonal * step].widen();
-                    }
-                    total += partial.widen_complex() * weight;
-                }
+                    .map(|(tree_index, (row, col))| {
+                        let row_end = region
+                            .row_trees()
+                            .get(tree_index + 1)
+                            .map_or(region.rows(), CoupledTreeExtent::offset);
+                        DiagonalRun::Strided {
+                            start: region.range().start
+                                + row.offset()
+                                + region.rows() * col.offset(),
+                            step,
+                            len: row_end - row.offset(),
+                        }
+                    });
+                visit(region.coupled(), &mut runs)?;
             }
-            return Ok(total);
+            return Ok(());
         }
     }
-    let mut total = Complex64::new(0.0, 0.0);
     for index in 0..structure.block_count() {
         let block = structure.block(index).map_err(Error::from)?;
-        let key = match block.key() {
-            BlockKey::FusionTree(key) => key,
-            _ => {
-                return Err(
-                    Error::InvalidArgument("tr() requires fusion-tree blocks".to_string()).into(),
-                )
-            }
+        let BlockKey::FusionTree(key) = block.key() else {
+            return Err(
+                Error::InvalidArgument("tr() requires fusion-tree blocks".to_string()).into(),
+            );
         };
-        // Off the coupled-block diagonal (codomain tree != domain tree): not on
-        // the matrix diagonal of b_c, so it drops out of tr(b_c).
         if key.codomain_tree() != key.domain_tree() {
             continue;
         }
-        let weight = weight_of(key.codomain_tree().coupled())?;
-        let shape = block.shape();
-        let strides = block.strides();
-        let offset = block.offset();
-        // Walk only the codomain degeneracy multi-index and index both halves
-        // diagonally (axis i and axis nout+i share the index) — the degeneracy
-        // trace of this coupled sub-block.
-        let count: usize = shape[..nout].iter().product();
-        let mut partial = D::Wide::from_real(0.0);
-        for linear in 0..count {
-            let mut remainder = linear;
-            let mut position = offset;
-            for axis in 0..nout {
-                let coordinate = remainder % shape[axis];
-                remainder /= shape[axis];
-                position += coordinate * (strides[axis] + strides[nout + axis]);
-            }
-            partial = partial + data[position].widen();
-        }
-        total += partial.widen_complex() * weight;
+        let run = DiagonalRun::Block {
+            offset: block.offset(),
+            shape: block.shape(),
+            strides: block.strides(),
+            nout,
+        };
+        visit(key.codomain_tree().coupled(), &mut std::iter::once(run))?;
     }
-    Ok(total)
+    Ok(())
 }
 
 /// TensorKit `_norm`'s domain check on `p` (`linalg.jl:271-274`): only finite

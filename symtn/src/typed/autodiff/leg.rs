@@ -6,6 +6,17 @@ use super::*;
 
 pub(super) const LEG_FAMILY: &str = "symtn.leg_selection.v1";
 
+/// `restrict_leg` and `embed_leg`.
+#[derive(Clone, Debug)]
+pub(super) struct Leg;
+
+impl MapFamily for Leg {
+    const FAMILY: &'static str = LEG_FAMILY;
+}
+
+/// `restrict_leg` or `embed_leg` of a payload.
+pub(super) type LegOp = MapOp<Leg>;
+
 impl<R, D> RestrictExec<R, D> for Tracked
 where
     R: TypedSectorAdmission + Send + Sync,
@@ -18,7 +29,6 @@ where
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
-        admit_host_engine(engines)?;
         require_restriction_set(t.logical_space(), legs)?;
         let restricted = restricted_space(t.logical_space(), legs)?;
         let map = LegMap::<R, D> {
@@ -32,7 +42,7 @@ where
             embed: false,
             dtype: std::marker::PhantomData,
         };
-        let value = record(engines, Arc::new(LegOp(Arc::new(map))), &[payload(t)?])?;
+        let value = record_map(engines, map, payload(t)?)?;
         Ok(t.published(restricted, Tracked { value }))
     }
 
@@ -43,7 +53,6 @@ where
         axis: usize,
         selection: &LegSelection<R>,
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
-        admit_host_engine(engines)?;
         require_selected_leg_of(t.logical_space(), axis, selection.subspace(), "embed_leg")?;
         let parent = space_with_replaced_legs(t.logical_space(), |candidate| {
             (candidate == axis).then_some(selection.parent().leg())
@@ -56,7 +65,7 @@ where
             embed: true,
             dtype: std::marker::PhantomData,
         };
-        let value = record(engines, Arc::new(LegOp(Arc::new(map))), &[payload(t)?])?;
+        let value = record_map(engines, map, payload(t)?)?;
         Ok(t.published(parent, Tracked { value }))
     }
 }
@@ -82,23 +91,56 @@ impl<R, D> std::fmt::Debug for LegMap<R, D> {
     }
 }
 
-impl<R, D> PayloadTransform for LegMap<R, D>
+impl<R, D> StructuralMap for LegMap<R, D>
 where
-    R: TypedSectorAdmission + Send + Sync,
+    R: TypedSectorAdmission + Send + Sync + 'static,
     R::Mode: TypedTensorRootDispatch<R>,
     D: TensorScalar,
 {
-    fn as_any(&self) -> &dyn Any {
-        self
+    type Family = Leg;
+    type Rule = R;
+    type Scalar = D;
+
+    fn runtime(&self) -> &Runtime {
+        &self.runtime
     }
 
-    fn output_len(&self) -> usize {
-        let output = if self.embed {
+    fn input_space(&self) -> &BoundDynamicFusionMapSpace<R> {
+        if self.embed {
+            &self.restricted
+        } else {
+            &self.parent
+        }
+    }
+
+    fn output_space(&self) -> &BoundDynamicFusionMapSpace<R> {
+        if self.embed {
             &self.parent
         } else {
             &self.restricted
-        };
-        output.space().required_len()
+        }
+    }
+
+    fn apply(
+        &self,
+        engines: &mut Engines<'_>,
+        mut t: TensorMap<R, D>,
+    ) -> Result<TensorMap<R, D>, FacadeError<R>> {
+        if self.embed {
+            // Embeddings of distinct legs commute, as the restrictions they
+            // invert do, so one leg at a time is the whole embedding.
+            for (axis, selection) in &self.legs {
+                t = t.embed_leg(&mut *engines, *axis, selection)?;
+            }
+            Ok(t)
+        } else {
+            let legs: Vec<_> = self
+                .legs
+                .iter()
+                .map(|(axis, selection)| (*axis, selection))
+                .collect();
+            t.restrict_leg(engines, &legs)
+        }
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
@@ -111,66 +153,14 @@ where
         hasher.write_u8(u8::from(self.embed));
     }
 
-    fn same(&self, other: &dyn PayloadTransform) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.embed == other.embed
-                && self.parent.space() == other.parent.space()
-                && self.restricted.space() == other.restricted.space()
-                && self.legs.len() == other.legs.len()
-                && self.legs.iter().zip(&other.legs).all(|(lhs, rhs)| {
-                    lhs.0 == rhs.0
-                        && lhs.1.entries == rhs.1.entries
-                        && lhs.1.parent() == rhs.1.parent()
-                })
-        })
-    }
-
-    fn execute(
-        &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = |error: &dyn std::fmt::Display| {
-            tenferro_tensor::Error::backend_failure(LEG_FAMILY, error.to_string())
-        };
-        let (from, to) = if self.embed {
-            (&self.restricted, &self.parent)
-        } else {
-            (&self.parent, &self.restricted)
-        };
-        let mut t = TensorMap::<R, D> {
-            runtime: self.runtime.clone(),
-            repr: owned_repr(TypedTensorBody::dense(
-                from.clone(),
-                input.as_slice::<D>()?.to_vec(),
-            )),
-        };
-        let engines = &mut Engines::single(engine);
-        if self.embed {
-            // Embeddings of distinct legs commute, as the restrictions they
-            // invert do, so one leg at a time is the whole embedding.
-            for (axis, selection) in &self.legs {
-                t = t
-                    .embed_leg(&mut *engines, *axis, selection)
-                    .map_err(|error| fail(&error))?;
-            }
-        } else {
-            let legs: Vec<_> = self
-                .legs
-                .iter()
-                .map(|(axis, selection)| (*axis, selection))
-                .collect();
-            t = t
-                .restrict_leg(&mut *engines, &legs)
-                .map_err(|error| fail(&error))?;
-        }
-        if t.logical_space().space() != to.space() {
-            return Err(fail(
-                &"the leg selection published another space than it staged",
-            ));
-        }
-        payload_output(into_dense_payload(t).map_err(|error| fail(&error))?)
+    fn same(&self, other: &Self) -> bool {
+        self.embed == other.embed
+            && self.parent.space() == other.parent.space()
+            && self.restricted.space() == other.restricted.space()
+            && self.legs.len() == other.legs.len()
+            && self.legs.iter().zip(&other.legs).all(|(lhs, rhs)| {
+                lhs.0 == rhs.0 && lhs.1.entries == rhs.1.entries && lhs.1.parent() == rhs.1.parent()
+            })
     }
 
     /// `restrict_leg` composes with the coordinate inclusion `ι_σ` on each
@@ -183,64 +173,14 @@ where
     /// the kept indices `ind` to MatrixAlgebraKit, which zero-fills the
     /// discarded columns exactly as `embed_leg` does
     /// (`src/factorizations/pullbacks.jl:27-44`).
-    fn adjoint(&self) -> Arc<dyn PayloadTransform> {
-        Arc::new(Self {
+    fn adjoint(&self) -> Self {
+        Self {
             runtime: self.runtime.clone(),
             parent: self.parent.clone(),
             restricted: self.restricted.clone(),
             legs: self.legs.clone(),
             embed: !self.embed,
             dtype: std::marker::PhantomData,
-        })
+        }
     }
-}
-
-/// `restrict_leg` or `embed_leg` of a payload, erased over the rule and
-/// payload dtype it was recorded with.
-#[derive(Clone, Debug)]
-pub(super) struct LegOp(Arc<dyn PayloadTransform>);
-
-impl SymtnOp for LegOp {
-    const FAMILY: &'static str = LEG_FAMILY;
-
-    fn key(&self, hasher: &mut dyn Hasher) {
-        self.0.key(hasher);
-    }
-
-    fn same(&self, other: &Self) -> bool {
-        self.0.same(&*other.0)
-    }
-
-    fn output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
-        Ok((ctx.input_dtype(0)?, vec![SymDim::from(self.0.output_len())]))
-    }
-}
-
-extension_op!(LegOp);
-
-/// Restriction and embedding are linear; each one's transpose is the
-/// other ([`PayloadTransform::adjoint`]).
-impl LinearOp for LegOp {
-    fn transpose(
-        &self,
-        _: &SemanticLinearTransposeRequest<'_>,
-        builder: &mut SemanticProgramBuilder,
-        cotangent: ProgramValue,
-    ) -> Result<ProgramValue, SemanticAdError> {
-        emit(builder, LegOp(self.0.adjoint()), &[cotangent])
-    }
-}
-
-/// The executor of [`LegOp`]: the untracked restriction or embedding.
-pub(super) fn execute_leg(
-    op: &LegOp,
-    engine: &mut dyn tenferro_tensor::Engine,
-    _: &mut tenferro_runtime::ExtensionCacheStore,
-    inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    let [input] = exact(LEG_FAMILY, inputs)?;
-    op.0.execute(engine, input)
 }

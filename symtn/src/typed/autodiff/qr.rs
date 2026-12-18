@@ -6,18 +6,19 @@
 use num_complex::Complex64;
 
 use super::factor::{
-    forward_failure, host, pullback_failure, record_factor, regions, session_tol, Finding,
-    PayloadFactor,
+    check_payload, current_split, diagonal_entries, record_factor, regions, session_tol,
+    FactorKind, FactorMap, FactorOperation, Finding, Sectors,
 };
 use super::*;
 use symtn_dense::{DenseView, DenseViewMut};
 use symtn_matrixalgebra::seam::ExecutorLease;
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current
-/// split as one factorization op: the untracked call's admission (finite
-/// input, then the compact-factor plan that stages both factor spaces), and
-/// an executor that runs the untracked factorization. Returns `[q, r]`
-/// (`[l, q]`).
+/// split as one factorization op: the untracked call's input checks
+/// (finite input, then the compact-factor plan that stages both factor
+/// spaces), and an executor that runs the untracked factorization; the
+/// engine is admitted when the op records, after these checks. Returns
+/// `[q, r]` (`[l, q]`).
 pub(super) fn record_qr<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
@@ -31,82 +32,49 @@ where
         + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
-    admit_host_engine(engines)?;
     let tol = session_tol(engines)?;
-    let source = t.logical_space().clone();
-    {
-        let value = payload(t)?;
-        let guard = value.value().map_err(ad_error)?;
-        let data = guard.as_slice::<D>().map_err(ad_error)?;
+    let source = t.logical_space();
+    check_payload(t, |data| {
         let family = if lq {
             symtn_matrixalgebra::seam::FactorFamily::Lq
         } else {
             symtn_matrixalgebra::seam::FactorFamily::Qr
         };
-        symtn_matrixalgebra::seam::require_finite_factor_input(data, family)
-            .map_err(Error::from)?;
-    }
+        Ok(symtn_matrixalgebra::seam::require_finite_factor_input(
+            data, family,
+        )?)
+    })?;
     let map_error = |error| R::Mode::map_factor_error(EXEC, error);
-    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<R::Mode, R>(&source)
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<R::Mode, R>(source)
         .map_err(map_error)?;
-    let left_space = plan.left_space(&source).map_err(Error::from)?;
-    let right_space = plan.right_space(&source).map_err(Error::from)?;
-    let bond_space = plan.bond_space::<R::Mode, R>(&source).map_err(map_error)?;
-    let map = QrMap::<R, D> {
-        runtime: t.runtime.clone(),
-        source,
-        left_space: left_space.clone(),
-        right_space: right_space.clone(),
-        bond_space,
-        lq,
-        dtype: std::marker::PhantomData,
-    };
-    let [left, right] = record_factor(engines, payload(t)?, Arc::new(map), tol)?;
-    Ok([
-        t.published(left_space, Tracked { value: left }),
-        t.published(right_space, Tracked { value: right }),
-    ])
+    let outputs = [
+        plan.left_space(source).map_err(Error::from)?,
+        plan.right_space(source).map_err(Error::from)?,
+    ];
+    let bond_space = plan.bond_space::<R::Mode, R>(source).map_err(map_error)?;
+    Ok(record_factor(
+        engines,
+        t,
+        outputs,
+        QrKind { bond_space, lq },
+        tol,
+    )?)
 }
 
-/// `qr_compact` (`lq_compact` when `lq`) of a payload on `source`,
-/// publishing the left factor (`q`, `l`) on `left_space` and the right one
-/// (`r`, `q`) on `right_space`; `bond_space` is `W ← W` of their bond.
-struct QrMap<R, D> {
-    runtime: Runtime,
-    source: BoundDynamicFusionMapSpace<R>,
-    left_space: BoundDynamicFusionMapSpace<R>,
-    right_space: BoundDynamicFusionMapSpace<R>,
+/// `qr_compact` (`lq_compact` when `lq`): outputs the left factor (`q`,
+/// `l`) and the right one (`r`, `q`); `bond_space` is `W ← W` of their
+/// bond.
+struct QrKind<R> {
     bond_space: BoundDynamicFusionMapSpace<R>,
     lq: bool,
-    dtype: std::marker::PhantomData<fn() -> D>,
-}
-
-impl<R, D> std::fmt::Debug for QrMap<R, D> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("QrMap")
-            .field("lq", &self.lq)
-            .finish_non_exhaustive()
-    }
-}
-
-/// The sector of `sectors` (sorted by coupled sector) `region` belongs to.
-fn sector_of<'a>(
-    sectors: &'a mut [Sector],
-    region: &symtn_core::CoupledSectorRegion,
-) -> Result<&'a mut Sector, Error> {
-    let index = sectors
-        .binary_search_by_key(&region.coupled(), |sector| sector.coupled)
-        .map_err(|_| Error::Internal("every qr factor sector is an R sector"))?;
-    Ok(&mut sectors[index])
 }
 
 /// One coupled sector of `R` (`k × n`): its rank `p`, the last pivot
 /// `|R_ii|` at or above `rank_atol` (MatrixAlgebraKit `qr_rank`,
 /// `src/pullbacks/qr.jl:1-2`), and its gauge residual.
 struct Sector {
-    coupled: crate::sector::SectorId,
     rank: usize,
-    gauge: f64,
+    finding: Finding,
 }
 
 /// MatrixAlgebraKit's `qr_pullback!` (`src/pullbacks/qr.jl:73-120`, with
@@ -130,7 +98,7 @@ struct Sector {
 /// factor keeps the source's coupled sectors, so TensorKit's `dim(c)`
 /// weights cancel: the blockwise rule is the adjoint in TensorKit's metric.
 /// Returns `ΔA`'s blocks, keyed by coupled sector (`m × n` column-major),
-/// and each sector's gauge residual.
+/// and each sector's rank and gauge residual.
 #[allow(clippy::type_complexity)]
 fn qr_rule<R, D>(
     engines: &mut Engines<'_>,
@@ -139,7 +107,7 @@ fn qr_rule<R, D>(
     [q, r]: [&TensorMap<R, D>; 2],
     [delta_q, delta_r]: [Option<&TensorMap<R, D>>; 2],
     tol: FactorizationAdTol,
-) -> Result<(Vec<(crate::sector::SectorId, Vec<D>)>, Vec<Sector>), FacadeError<R>>
+) -> Result<(Sectors<Vec<D>>, Sectors<Sector>), FacadeError<R>>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -150,30 +118,26 @@ where
 {
     let r_data = r.dense_data()?;
     let r_regions = regions(r.logical_space())?;
-    let mut sectors: Vec<Sector> = r_regions
-        .iter()
-        .map(|region| {
-            let k = region.rows();
-            let rank = (0..k)
-                .rev()
-                .find(|&i| {
-                    r_data[region.range().start + i * (k + 1)]
-                        .widen_complex()
-                        .norm()
-                        >= tol.rank_atol
-                })
-                .map_or(0, |i| i + 1);
-            Sector {
-                coupled: region.coupled(),
-                rank,
-                gauge: 0.0,
-            }
-        })
-        .collect();
-    sectors.sort_by_key(|sector| sector.coupled);
+    let mut sectors = Sectors::new(
+        r_regions
+            .iter()
+            .map(|region| {
+                let rank = diagonal_entries(r_data, region)
+                    .rposition(|pivot| pivot.widen_complex().norm() >= tol.rank_atol)
+                    .map_or(0, |i| i + 1);
+                let finding = Finding::new();
+                (region.coupled(), Sector { rank, finding })
+            })
+            .collect(),
+    );
+    let rank_of = |sectors: &Sectors<Sector>, region: &symtn_core::CoupledSectorRegion| {
+        sectors
+            .get(region.coupled())
+            .map_or(0, |sector| sector.rank)
+    };
     let wide = r_regions
         .iter()
-        .any(|region| region.cols() > sector_rank(&sectors, region));
+        .any(|region| region.cols() > rank_of(&sectors, region));
     let r_adjoint = r.adjoint(&mut *engines)?;
     // `ΔR̃₁ = triu(ΔR₁₁)`, `ΔR̃₂ = ΔR₁₂`; the rest of rows from `p` is gauge.
     let (mut t, mut g, mut q_r2) = (None, None, None);
@@ -181,7 +145,8 @@ where
         let data = delta_r.dense_data()?;
         let (mut first, mut second) = (vec![D::zero(); data.len()], vec![D::zero(); data.len()]);
         for region in r_regions.iter() {
-            let sector = sector_of(&mut sectors, region)?;
+            let sector = sectors.of(region)?;
+            let gauge = &mut sector.finding.gauge_residual;
             let (start, k, p) = (region.range().start, region.rows(), sector.rank);
             for j in 0..region.cols() {
                 for i in 0..k {
@@ -189,17 +154,15 @@ where
                     match (i < p, j < p) {
                         (true, true) if j >= i => first[at] = data[at],
                         (true, false) => second[at] = data[at],
-                        (false, _) if j >= i => {
-                            sector.gauge = sector.gauge.max(data[at].widen_complex().norm())
-                        }
+                        (false, _) if j >= i => *gauge = gauge.max(data[at].widen_complex().norm()),
                         _ => {}
                     }
                 }
             }
         }
-        t = Some(host(runtime, r.logical_space(), &first).compose(&mut *engines, &r_adjoint)?);
+        t = Some(r.with_data(first).compose(&mut *engines, &r_adjoint)?);
         if wide {
-            let second = host(runtime, r.logical_space(), &second);
+            let second = r.with_data(second);
             g = Some(second.compose(&mut *engines, &r_adjoint)?);
             q_r2 = Some(q.compose(&mut *engines, &second)?);
         }
@@ -210,18 +173,19 @@ where
     if let Some(delta_q) = delta_q {
         let mut data = delta_q.dense_data()?.to_vec();
         for region in q_regions.iter() {
-            let sector = sector_of(&mut sectors, region)?;
+            let sector = sectors.of(region)?;
             let m = region.rows();
             for (j, column) in data[region.range()].chunks_mut(m.max(1)).enumerate() {
                 if j >= sector.rank {
                     for value in column {
-                        sector.gauge = sector.gauge.max(value.widen_complex().norm());
+                        let gauge = &mut sector.finding.gauge_residual;
+                        *gauge = gauge.max(value.widen_complex().norm());
                         *value = D::zero();
                     }
                 }
             }
         }
-        let masked = host(runtime, q.logical_space(), &data);
+        let masked = q.with_data(data);
         x = Some(q.adjoint(&mut *engines)?.compose(&mut *engines, &masked)?);
         delta_q1 = Some(masked);
     }
@@ -232,10 +196,14 @@ where
     }
     // `N = M − G` per sector, `M` the Hermitian completion of the upper
     // triangle of `T + G − X` with a real diagonal (`qr.jl:102-112`).
-    let (t_data, g_data, x_data) = (dense_of(&t)?, dense_of(&g)?, dense_of(&x)?);
+    let (t_data, g_data, x_data) = (
+        t.as_ref().map(|t| t.dense_data()).transpose()?,
+        g.as_ref().map(|g| g.dense_data()).transpose()?,
+        x.as_ref().map(|x| x.dense_data()).transpose()?,
+    );
     let mut n_data = vec![D::zero(); bond.space().required_len()];
     for region in regions(bond)?.iter() {
-        let p = sector_rank(&sectors, region);
+        let p = rank_of(&sectors, region);
         let (start, k) = (region.range().start, region.rows());
         let at = |data: Option<&[D]>, i: usize, j: usize| {
             data.map_or(Complex64::new(0.0, 0.0), |data| {
@@ -256,7 +224,7 @@ where
         }
     }
     // `B = ΔQ₁ + Q N`: its first `p` columns are `ΔQ₁' + Q₁M`.
-    let mut b = q.compose(&mut *engines, &host(runtime, bond, &n_data))?;
+    let mut b = q.compose(&mut *engines, &host(runtime, bond, n_data))?;
     if let Some(delta_q1) = &delta_q1 {
         b = b.axpby(
             &mut *engines,
@@ -272,23 +240,19 @@ where
         .as_ref()
         .map(|t| regions(t.logical_space()))
         .transpose()?;
+    let q_r2_regions = q_r2_regions.as_deref().map(by_sector);
+    let q_regions = by_sector(&q_regions);
     let mut blocks = Vec::with_capacity(r_regions.len());
     let mut pivots = Vec::with_capacity(r_regions.len());
     for r_region in r_regions.iter() {
-        let p = sector_rank(&sectors, r_region);
-        let Some(q_region) = q_regions
-            .iter()
-            .find(|region| region.coupled() == r_region.coupled())
-        else {
+        let p = rank_of(&sectors, r_region);
+        let Some(q_region) = q_regions.get(r_region.coupled()) else {
             return Err(Error::Internal("every R sector is a Q sector").into());
         };
         let (m, n, k) = (q_region.rows(), r_region.cols(), r_region.rows());
         let mut block = vec![D::zero(); m * n];
         if let (Some(data), Some(regions)) = (q_r2_data, &q_r2_regions) {
-            if let Some(region) = regions
-                .iter()
-                .find(|region| region.coupled() == r_region.coupled())
-            {
+            if let Some(region) = regions.get(r_region.coupled()) {
                 block.copy_from_slice(&data[region.range()]);
             }
         }
@@ -337,12 +301,19 @@ where
                 .map_err(OperationError::Dense)?;
         }
     }
-    Ok((blocks, sectors))
+    Ok((Sectors::new(blocks), sectors))
 }
 
-/// The payload of a product that was computed.
-fn dense_of<R, D: TensorScalar>(tensor: &Option<TensorMap<R, D>>) -> Result<Option<&[D]>, Error> {
-    tensor.as_ref().map(|t| t.dense_data()).transpose()
+/// `regions` by coupled sector.
+fn by_sector(
+    regions: &[symtn_core::CoupledSectorRegion],
+) -> Sectors<&symtn_core::CoupledSectorRegion> {
+    Sectors::new(
+        regions
+            .iter()
+            .map(|region| (region.coupled(), region))
+            .collect(),
+    )
 }
 
 /// One sector's right solve `X R₁₁ᴴ = B₁`: the offsets of `R`'s and `B`'s
@@ -356,13 +327,7 @@ struct Pivot {
     strides: [usize; 2],
 }
 
-/// The rank of `region`'s sector in `sectors` (sorted by coupled sector).
-fn sector_rank(sectors: &[Sector], region: &symtn_core::CoupledSectorRegion) -> usize {
-    sectors
-        .binary_search_by_key(&region.coupled(), |sector| sector.coupled)
-        .map_or(0, |index| sectors[index].rank)
-}
-impl<R, D> PayloadFactor for QrMap<R, D>
+impl<R, D> FactorKind<R, D> for QrKind<R>
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R>
@@ -371,83 +336,31 @@ where
         + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn operation(&self) -> &'static str {
+    fn operation(&self) -> FactorOperation {
         if self.lq {
-            "lq_compact"
+            FactorOperation::LqCompact
         } else {
-            "qr_compact"
+            FactorOperation::QrCompact
         }
     }
 
-    fn output_lens(&self) -> Vec<usize> {
-        vec![
-            self.left_space.space().required_len(),
-            self.right_space.space().required_len(),
-        ]
+    fn same(&self, other: &Self) -> bool {
+        self.lq == other.lq && self.bond_space.space() == other.bond_space.space()
     }
 
-    fn source_len(&self) -> usize {
-        self.source.space().required_len()
-    }
-
-    fn key(&self, hasher: &mut dyn Hasher) {
-        hasher.write_u8(2 + u8::from(self.lq));
-        for len in self.output_lens() {
-            hasher.write_usize(len);
-        }
-        hasher.write_usize(self.source_len());
-        hasher.write_usize(self.source.space().nout());
-    }
-
-    fn same(&self, other: &dyn PayloadFactor) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.lq == other.lq
-                && self.source.space() == other.source.space()
-                && self.left_space.space() == other.left_space.space()
-                && self.right_space.space() == other.right_space.space()
-                && self.bond_space.space() == other.bond_space.space()
-        })
-    }
-
-    fn execute(
+    fn factorize(
         &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = forward_failure;
-        let engines = &mut Engines::single(engine);
-        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?);
-        let nout = self.source.space().nout();
-        let rows: Vec<usize> = (0..nout).collect();
-        let cols: Vec<usize> = (nout..self.source.space().rank()).collect();
-        let (left, right) = if self.lq {
-            let Lq { l, q } = t
-                .lq_compact(&mut *engines, &rows, &cols)
-                .map_err(|error| fail(&error))?;
-            (l, q)
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+        let (rows, cols) = current_split(t);
+        Ok(if self.lq {
+            let Lq { l, q } = t.lq_compact(engines, &rows, &cols)?;
+            vec![l, q]
         } else {
-            let Qr { q, r } = t
-                .qr_compact(&mut *engines, &rows, &cols)
-                .map_err(|error| fail(&error))?;
-            (q, r)
-        };
-        if left.logical_space().space() != self.left_space.space()
-            || right.logical_space().space() != self.right_space.space()
-        {
-            return Err(fail(
-                &"qr_compact published other factor spaces than it staged",
-            ));
-        }
-        let mut outputs = payload_output(into_dense_payload(left).map_err(|error| fail(&error))?)?;
-        outputs.extend(payload_output(
-            into_dense_payload(right).map_err(|error| fail(&error))?,
-        )?);
-        Ok(outputs)
+            let Qr { q, r } = t.qr_compact(engines, &rows, &cols)?;
+            vec![q, r]
+        })
     }
 
     /// MatrixAlgebraKit's `qr_pullback!` (`src/pullbacks/qr.jl:73-120`) on
@@ -462,31 +375,28 @@ where
     /// of `L₂₂`).
     fn pullback(
         &self,
-        engine: &mut dyn tenferro_tensor::Engine,
+        map: &FactorMap<R, D, Self>,
+        engines: &mut Engines<'_>,
         outputs: &[TensorRead<'_>],
         cotangents: &[Option<&TensorRead<'_>>],
         tol: FactorizationAdTol,
         log: &LogHandle,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = pullback_failure;
-        let engines = &mut Engines::single(engine);
-        let ([left, right], [delta_left, delta_right]) = (outputs, cotangents) else {
+        let fail = failure(FACTOR_PULLBACK_FAMILY);
+        let ([left, right], [delta_left, delta_right], [left_space, right_space]) =
+            (outputs, cotangents, &map.outputs[..])
+        else {
             return Err(fail(
                 &"qr_compact pulls back from both factors and their cotangents",
             ));
         };
-        let on = |space: &BoundDynamicFusionMapSpace<R>, input: &TensorRead<'_>| {
-            input
-                .as_slice::<D>()
-                .map(|data| host(&self.runtime, space, data))
-        };
-        let left = on(&self.left_space, left)?;
-        let right = on(&self.right_space, right)?;
+        let left = map.host(left_space, left)?;
+        let right = map.host(right_space, right)?;
         let delta_left = delta_left
-            .map(|input| on(&self.left_space, input))
+            .map(|input| map.host(left_space, input))
             .transpose()?;
         let delta_right = delta_right
-            .map(|input| on(&self.right_space, input))
+            .map(|input| map.host(right_space, input))
             .transpose()?;
         let (blocks, sectors) = if self.lq {
             let mut adjoint = |t: &TensorMap<R, D>| {
@@ -500,7 +410,7 @@ where
             let delta_r = delta_left.as_ref().map(&mut adjoint).transpose()?;
             qr_rule(
                 engines,
-                &self.runtime,
+                &map.runtime,
                 &self.bond_space,
                 [&q, &r],
                 [delta_q.as_ref(), delta_r.as_ref()],
@@ -509,7 +419,7 @@ where
         } else {
             qr_rule(
                 engines,
-                &self.runtime,
+                &map.runtime,
                 &self.bond_space,
                 [&left, &right],
                 [delta_left.as_ref(), delta_right.as_ref()],
@@ -517,20 +427,14 @@ where
             )
         }
         .map_err(|error| fail(&error))?;
-        for sector in &sectors {
-            Finding {
-                gauge_residual: sector.gauge,
-                ..Finding::new()
-            }
-            .judge(self.operation(), sector.coupled, tol, log)?;
+        let operation = FactorKind::<R, D>::operation(self).name();
+        for (coupled, sector) in sectors.iter() {
+            sector.finding.judge(operation, coupled, tol, log)?;
         }
         // Each sector's block of `ΔA` (of `ΔAᴴ` for LQ: adjoined in place).
-        let mut delta_a = vec![D::zero(); self.source_len()];
-        for region in regions(&self.source).map_err(|error| fail(&error))?.iter() {
-            let Some((_, block)) = blocks
-                .iter()
-                .find(|(coupled, _)| *coupled == region.coupled())
-            else {
+        let mut delta_a = vec![D::zero(); map.source.space().required_len()];
+        for region in regions(&map.source).map_err(|error| fail(&error))?.iter() {
+            let Some(block) = blocks.get(region.coupled()) else {
                 continue;
             };
             let (start, rows, cols) = (region.range().start, region.rows(), region.cols());
