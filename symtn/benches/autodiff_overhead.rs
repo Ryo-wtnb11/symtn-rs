@@ -3,7 +3,12 @@
 //! autodiff_overhead`. Setup is untimed; each row is warmed, then timed as
 //! the mean of repeated single calls. Rows: `untracked` (`scale` on Host
 //! storage), `constant` (tracked storage, nothing to record), `variable`
-//! (recorded for AD), and `grad` (`scale`, `inner` and the reverse pass).
+//! (recorded for AD), `grad` (`scale`, `inner` and the reverse pass), and
+//! the nested derivatives of the same loss: `jvp(grad)` (a Hessian-vector
+//! product), `grad(grad)` (the gradient of `inner(v, grad)`) and
+//! `jvp(jvp)` (`jvp_scalar` twice). Each nested row records the loss and
+//! both derivative calls; the JVP path has no prepared-program cache, so it
+//! compiles its derivative program on every call.
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,6 +59,25 @@ fn main() -> Result<(), Error> {
                 let y = variable.scale(s, 1.5).unwrap();
                 let loss = y.inner(s, &y).unwrap();
                 black_box(s.grad(&loss, &variable).unwrap());
+            });
+            time(&format!("{name},jvp(grad)"), len, || {
+                let y = variable.scale(s, 1.5).unwrap();
+                let loss = y.inner(s, &y).unwrap();
+                let g = s.grad(&loss, &variable).unwrap();
+                black_box(s.jvp(&g, &variable, &x).unwrap());
+            });
+            time(&format!("{name},grad(grad)"), len, || {
+                let y = variable.scale(s, 1.5).unwrap();
+                let loss = y.inner(s, &y).unwrap();
+                let g = s.grad(&loss, &variable).unwrap();
+                let projected = constant.inner(s, &g).unwrap();
+                black_box(s.grad(&projected, &variable).unwrap());
+            });
+            time(&format!("{name},jvp(jvp)"), len, || {
+                let y = variable.scale(s, 1.5).unwrap();
+                let loss = y.inner(s, &y).unwrap();
+                let first = s.jvp_scalar(&loss, &variable, &x).unwrap();
+                black_box(s.jvp_scalar(&first, &variable, &x).unwrap());
             });
             Ok::<_, Error>(())
         })?;
