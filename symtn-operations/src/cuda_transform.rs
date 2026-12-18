@@ -587,7 +587,7 @@ struct RecoupleCostsOverride(CudaRecoupleCosts);
 fn recouple_costs_override(engine: &mut dyn symtn_dense::Engine) -> Option<CudaRecoupleCosts> {
     let kept = symtn_dense::engine_slot::checkout::<RecoupleCostsOverride>(engine)?;
     let costs = kept.0;
-    symtn_dense::engine_slot::checkin(engine, kept, |_| 0);
+    symtn_dense::engine_slot::checkin(engine, kept, |_| 0, |_, _| {});
     Some(costs)
 }
 
@@ -605,7 +605,7 @@ pub fn set_cuda_recouple_costs(
 ) {
     let _ = symtn_dense::engine_slot::checkout::<RecoupleCostsOverride>(engine);
     if let Some(costs) = costs {
-        symtn_dense::engine_slot::checkin(engine, RecoupleCostsOverride(costs), |_| 0);
+        symtn_dense::engine_slot::checkin(engine, RecoupleCostsOverride(costs), |_| 0, |_, _| {});
     }
 }
 

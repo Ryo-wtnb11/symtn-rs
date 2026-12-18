@@ -175,6 +175,7 @@ fn profile_tables<R>(
         ctx.engine_mut(),
         profile,
         SmallFactorProfile::retained_bytes,
+        |_, _| {},
     );
     Ok(result)
 }
@@ -228,7 +229,7 @@ struct SmallFactorCostsOverride(CudaSmallFactorCosts);
 fn costs_override(engine: &mut dyn Engine) -> Option<CudaSmallFactorCosts> {
     let kept = crate::engine_slot::checkout::<SmallFactorCostsOverride>(engine)?;
     let costs = kept.0;
-    crate::engine_slot::checkin(engine, kept, |_| 0);
+    crate::engine_slot::checkin(engine, kept, |_| 0, |_, _| {});
     Some(costs)
 }
 
@@ -244,7 +245,7 @@ fn costs_override(engine: &mut dyn Engine) -> Option<CudaSmallFactorCosts> {
 pub fn set_cuda_small_factor_costs(engine: &mut dyn Engine, costs: Option<CudaSmallFactorCosts>) {
     let _ = crate::engine_slot::checkout::<SmallFactorCostsOverride>(engine);
     if let Some(costs) = costs {
-        crate::engine_slot::checkin(engine, SmallFactorCostsOverride(costs), |_| 0);
+        crate::engine_slot::checkin(engine, SmallFactorCostsOverride(costs), |_| 0, |_, _| {});
     }
 }
 

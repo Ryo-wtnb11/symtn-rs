@@ -142,7 +142,7 @@ impl core::fmt::Debug for symtn_dense::engine_slot::SlotStats
 pub fn symtn_dense::engine_slot::SlotStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn_dense::engine_slot::SlotStats
 impl core::marker::StructuralPartialEq for symtn_dense::engine_slot::SlotStats
-pub fn symtn_dense::engine_slot::checkin<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, T, fn(&T) -> usize)
+pub fn symtn_dense::engine_slot::checkin<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine, T, fn(&T) -> usize, fn(&mut T, usize))
 pub fn symtn_dense::engine_slot::checkout<T: core::marker::Send + 'static>(&mut dyn tenferro_tensor::backend::Engine) -> core::option::Option<T>
 pub fn symtn_dense::engine_slot::clear(&mut dyn tenferro_tensor::backend::Engine)
 pub fn symtn_dense::engine_slot::retained_bytes(&mut dyn tenferro_tensor::backend::Engine) -> usize

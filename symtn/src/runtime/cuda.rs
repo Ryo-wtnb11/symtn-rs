@@ -146,8 +146,8 @@ impl Drop for CudaCall<'_> {
         let engine = self.dense.engine_mut();
         // The cache first: when both do not fit, the small structure-derived
         // state stays and the scratch is dropped.
-        symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge);
-        symtn_dense::engine_slot::checkin(engine, scratch, CudaEngineScratch::charge);
+        symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
+        symtn_dense::engine_slot::checkin(engine, scratch, CudaEngineScratch::charge, |_, _| {});
     }
 }
 
@@ -189,6 +189,6 @@ pub(crate) fn cuda_context(
 pub(crate) fn cuda_checkouts(engine: &mut dyn symtn_dense::Engine) -> usize {
     let cache = symtn_dense::engine_slot::checkout::<CudaEngineCache>(engine).unwrap_or_default();
     let checkouts = cache.checkouts;
-    symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge);
+    symtn_dense::engine_slot::checkin(engine, cache, CudaEngineCache::charge, |_, _| {});
     checkouts
 }

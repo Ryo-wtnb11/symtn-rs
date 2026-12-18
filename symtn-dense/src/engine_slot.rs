@@ -14,13 +14,13 @@
 //!
 //! The slot is charged `size_of` of its own fixed allocation whenever it
 //! exists, plus the held value's reported charge. A check-in is admitted, or
-//! the value dropped, before anything in the store is mutated: an admitted
+//! the value shed to fit or dropped, before anything in the store is mutated: an admitted
 //! insertion evicts no foreign entry as long as foreign byte reports do not
 //! change between that preflight and the insertion. The store re-reads every
 //! dynamic reporter while it inserts, and offers no insertion that skips its
 //! own eviction.
 //!
-//! Each slot counts its cold checkouts and refused check-ins ([`SlotStats`])
+//! Each slot counts its cold checkouts, shed and refused check-ins ([`SlotStats`])
 //! next to its value, so a value dropped under the limits is never silent.
 //!
 //! On any other engine (a CUDA engine without the `cuda` feature, a custom
@@ -184,8 +184,9 @@ mod store {
 
     pub(super) fn checkin<T: Send + 'static>(
         store: &mut ExtensionCacheStore,
-        value: T,
+        mut value: T,
         charge: fn(&T) -> usize,
+        shed: fn(&mut T, usize),
     ) {
         let key = key::<T>();
         let ours_now = store
@@ -202,6 +203,17 @@ mod store {
                 .is_none_or(|limit| foreign.saturating_add(charge) <= limit.get())
         };
         let entries_fit = ours_now.is_some() || store.len() < limits.max_entries().get();
+        let mut shed_some = false;
+        if let Some(limit) = limits.max_retained_bytes() {
+            if entries_fit && !fits(slot_charge(Some(&value), charge)) {
+                let budget = limit
+                    .get()
+                    .saturating_sub(foreign)
+                    .saturating_sub(slot_charge(None, charge));
+                shed(&mut value, budget);
+                shed_some = true;
+            }
+        }
         if !(entries_fit && fits(slot_charge(Some(&value), charge))) {
             // The refusal is counted in the slot. A first refusal creates the
             // empty slot when that alone fits, under the same admission rule.
@@ -220,9 +232,19 @@ mod store {
         }
         #[cfg(test)]
         super::tests::after_admission();
+        let shed_checkins = u64::from(shed_some);
         match store.get_mut::<Slot<T>>(&key) {
-            Some(slot) => *held(slot) = Some(value),
-            None => insert(store, key, Some(value), SlotStats::default(), charge),
+            Some(slot) => {
+                *held(slot) = Some(value);
+                slot.stats.shed_checkins += shed_checkins;
+            }
+            None => {
+                let stats = SlotStats {
+                    shed_checkins,
+                    ..SlotStats::default()
+                };
+                insert(store, key, Some(value), stats, charge);
+            }
         }
     }
 
@@ -291,10 +313,21 @@ pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
 
 /// Keeps `value`, whose retained bytes are `charge(value)`, in the engine if
 /// the store's limits admit it with every other entry; otherwise drops it.
+///
+/// When the entry count fits but the bytes do not, `shed(&mut value,
+/// budget)` runs first, with `budget` the charge the value may still have,
+/// and the value is admitted if it now fits. A payload type that cannot
+/// release part of itself passes `|_, _| {}`.
+///
 /// An admitted value replaces any value of type `T` kept before (the last
 /// writer of that type wins); other payload types keep their own slots.
-pub fn checkin<T: Send + 'static>(engine: &mut dyn Engine, value: T, charge: fn(&T) -> usize) {
-    store::with_store(engine, |s| store::checkin(s, value, charge));
+pub fn checkin<T: Send + 'static>(
+    engine: &mut dyn Engine,
+    value: T,
+    charge: fn(&T) -> usize,
+    shed: fn(&mut T, usize),
+) {
+    store::with_store(engine, |s| store::checkin(s, value, charge, shed));
 }
 
 /// Runs `f` with `store`, which tenferro lent out of `engine` to an
@@ -320,7 +353,8 @@ pub struct SlotStats {
     /// Checkouts that found the slot empty: its value was dropped at
     /// check-in, or an enclosing call holds it.
     pub cold_checkouts: u64,
-    /// Check-ins admitted only after the value shed part of itself.
+    /// Check-ins admitted only after the value released part of itself to
+    /// fit (see [`checkin`]).
     pub shed_checkins: u64,
     /// Check-ins refused under the store's limits, whose value was dropped.
     /// A refusal is counted whenever the slot exists or its empty slot fits.

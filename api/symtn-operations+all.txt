@@ -379,6 +379,7 @@ pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::filled(usize, T) ->
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::is_empty(&self) -> bool
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::len(&self) -> usize
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::resize_filled(&mut self, usize, T) where T: core::clone::Clone
+pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::shed_if(&mut self, &mut dyn core::ops::function::FnMut(usize) -> bool)
 impl<T: core::clone::Clone> core::clone::Clone for symtn_operations::host_scratch::HostScratchBuffer<T>
 pub fn symtn_operations::host_scratch::HostScratchBuffer<T>::clone(&self) -> symtn_operations::host_scratch::HostScratchBuffer<T>
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::host_scratch::HostScratchBuffer<T>
@@ -608,6 +609,7 @@ pub fn symtn_operations::TreeTransformWorkspace<T>::destination_len(&self) -> us
 pub fn symtn_operations::TreeTransformWorkspace<T>::is_host_workspace(&self) -> bool
 pub fn symtn_operations::TreeTransformWorkspace<T>::placement(&self) -> symtn_core::storage::Placement
 pub fn symtn_operations::TreeTransformWorkspace<T>::retained_bytes(&self) -> usize
+pub fn symtn_operations::TreeTransformWorkspace<T>::shed_payload_buffers(&mut self, &mut dyn core::ops::function::FnMut(usize) -> bool)
 pub fn symtn_operations::TreeTransformWorkspace<T>::source_len(&self) -> usize
 impl<T: core::clone::Clone> core::clone::Clone for symtn_operations::TreeTransformWorkspace<T>
 pub fn symtn_operations::TreeTransformWorkspace<T>::clone(&self) -> symtn_operations::TreeTransformWorkspace<T>
@@ -1633,6 +1635,7 @@ pub fn symtn_operations::TreeTransformWorkspace<T>::destination_len(&self) -> us
 pub fn symtn_operations::TreeTransformWorkspace<T>::is_host_workspace(&self) -> bool
 pub fn symtn_operations::TreeTransformWorkspace<T>::placement(&self) -> symtn_core::storage::Placement
 pub fn symtn_operations::TreeTransformWorkspace<T>::retained_bytes(&self) -> usize
+pub fn symtn_operations::TreeTransformWorkspace<T>::shed_payload_buffers(&mut self, &mut dyn core::ops::function::FnMut(usize) -> bool)
 pub fn symtn_operations::TreeTransformWorkspace<T>::source_len(&self) -> usize
 impl<T: core::clone::Clone> core::clone::Clone for symtn_operations::TreeTransformWorkspace<T>
 pub fn symtn_operations::TreeTransformWorkspace<T>::clone(&self) -> symtn_operations::TreeTransformWorkspace<T>

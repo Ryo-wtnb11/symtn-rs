@@ -15,7 +15,9 @@ use symtn::typed::Dest;
 use crate::tables::*;
 use num_complex::Complex64;
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{
+    ContractSpec, CpuEngine, GradedSpace, Runtime, TensorMap, TensorRule, TensorScalar,
+};
 use tenferro_runtime::ExecutionEngine;
 
 #[cfg(feature = "cgc-gen")]
@@ -542,13 +544,26 @@ fn set_byte_limit(engine: &mut CpuEngine, bytes: usize) {
 /// it) that still fits the empty slot recording a refusal.
 const REFUSING_LIMIT: usize = 4096;
 
-/// One owned U(1) f64 contraction with an output transform, on `engine`.
-fn u1_contraction(runtime: &Runtime) -> impl Fn(&mut CpuEngine) + '_ {
+/// One owned U(1) contraction with an output transform, on `engine`, and
+/// the payload bytes of its two operands and its output.
+fn u1_contraction<D>(runtime: &Runtime) -> (impl Fn(&mut CpuEngine) + '_, [usize; 3])
+where
+    D: TensorScalar,
+    U1FusionRule: TensorRule<D>,
+{
     let setup = &mut CpuEngine::serial();
     let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
-    let a = TensorMap::<_, f64>::rand_with_seed(setup, runtime, [&p, &q], [&c, &r], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(setup, runtime, [&c], [&s], 2).unwrap();
-    move |engine| {
+    let a = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&p, &q], [&c, &r], 1).unwrap();
+    let b = TensorMap::<_, D>::rand_with_seed(setup, runtime, [&c], [&s], 2).unwrap();
+    let spec = ContractSpec {
+        lhs: &[2],
+        rhs: &[0],
+        codomain: &[0, 3],
+        domain: &[1, 2],
+    };
+    let out = payload_bytes(&a.contract(setup, &b, &spec).unwrap());
+    let payload = [payload_bytes(&a), payload_bytes(&b), out];
+    let call = move |engine: &mut CpuEngine| {
         let spec = ContractSpec {
             lhs: &[2],
             rhs: &[0],
@@ -556,7 +571,8 @@ fn u1_contraction(runtime: &Runtime) -> impl Fn(&mut CpuEngine) + '_ {
             domain: &[1, 2],
         };
         drop(a.contract(engine, &b, &spec).unwrap());
-    }
+    };
+    (call, payload)
 }
 
 /// The counts of `stats` after `calls` more contractions.
@@ -578,7 +594,7 @@ fn counts_after(engine: &mut CpuEngine, call: &dyn Fn(&mut CpuEngine), calls: us
 fn refused_checkin_counted() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
-    let call = u1_contraction(&runtime);
+    let (call, _) = u1_contraction::<f64>(&runtime);
     let engine = &mut CpuEngine::serial();
     set_byte_limit(engine, REFUSING_LIMIT);
     assert_eq!(counts_after(engine, &call, 1), [0, 0, 1], "first");
@@ -592,7 +608,7 @@ fn refused_checkin_counted() {
 fn cold_checkouts_counted() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
-    let call = u1_contraction(&runtime);
+    let (call, _) = u1_contraction::<f64>(&runtime);
     let engine = &mut CpuEngine::serial();
     assert_eq!(counts_after(engine, &call, 3), [0, 0, 0], "warm");
     set_byte_limit(engine, REFUSING_LIMIT);
@@ -607,7 +623,7 @@ fn cold_checkouts_counted() {
 fn trim_resets_stats() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
-    let call = u1_contraction(&runtime);
+    let (call, _) = u1_contraction::<f64>(&runtime);
     let engine = &mut CpuEngine::serial();
     set_byte_limit(engine, REFUSING_LIMIT);
     assert_ne!(counts_after(engine, &call, 2), [0; 3]);
@@ -618,76 +634,48 @@ fn trim_resets_stats() {
     );
 }
 
-/// Whole-lease dropping: with a budget that fits the f64 lane alone and the
-/// c64 lane alone but not both, alternating the two keeps both cold, until
-/// the limit is raised.
+/// Over the limit, a lease keeps its structure-derived state and sheds
+/// payload buffers: with the byte limit one below the charge of a warm lease
+/// holding an f64 and a c64 lane, every warm c64 call is admitted after
+/// shedding, never cold or dropped, and allocates what an unlimited warm call
+/// does plus one payload-sized buffer (the largest of both lanes, rebuilt),
+/// and nothing for planning or coefficient packs.
 #[test]
-fn whole_lease_dropping_keeps_mixed_lanes_cold_until_the_limit_is_raised() {
+fn over_limit_lease_rebuilds_only_shed_buffers() {
     let _serial = counting_alloc::serial();
     let runtime = Runtime::new();
+    let (real, _) = u1_contraction::<f64>(&runtime);
+    let (complex, payload) = u1_contraction::<Complex64>(&runtime);
+    let payload = payload.map(|bytes| bytes as u64);
     let engine = &mut CpuEngine::serial();
-    let (c, p, q, r, s) = (u1(2), u1(3), u1(4), u1(5), u1(6));
-    let a = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&p, &q], [&c, &r], 1).unwrap();
-    let b = TensorMap::<_, f64>::rand_with_seed(engine, &runtime, [&c], [&s], 2).unwrap();
-    let x =
-        TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&p, &q], [&c, &r], 3).unwrap();
-    let y = TensorMap::<_, Complex64>::rand_with_seed(engine, &runtime, [&c], [&s], 4).unwrap();
-    let spec = ContractSpec {
-        lhs: &[2],
-        rhs: &[0],
-        codomain: &[0, 3],
-        domain: &[1, 2],
-    };
-    let real = |engine: &mut CpuEngine| drop(a.contract(engine, &b, &spec).unwrap());
-    let complex = |engine: &mut CpuEngine| drop(x.contract(engine, &y, &spec).unwrap());
-    let ledger = |engine: &mut CpuEngine, calls: &[&dyn Fn(&mut CpuEngine)]| {
-        symtn::scratch::trim(engine);
-        for call in calls {
-            call(engine);
-        }
-        symtn::scratch::retained_bytes(engine)
-    };
-    let (real_alone, complex_alone) = (ledger(engine, &[&real]), ledger(engine, &[&complex]));
-    let both = ledger(engine, &[&real, &complex]);
-    let limit = real_alone.max(complex_alone);
-    assert!(limit < both, "the fixture must not fit both lanes");
-    // The core destinations, one per lane.
-    let (real_dst, complex_dst) = (
-        payload_bytes(&a.contract(engine, &b, &spec).unwrap()),
-        payload_bytes(&x.contract(engine, &y, &spec).unwrap()),
-    );
-    let core_destination = |engine: &mut CpuEngine, bytes: usize, call: &dyn Fn(&mut CpuEngine)| {
-        counting_alloc::measure_matching(bytes..=bytes, || call(engine))
-            .1
-            .matched_calls
-    };
-
-    symtn::scratch::trim(engine);
-    set_byte_limit(engine, limit);
-    for round in 0..3 {
-        // What: each call allocates its output and its core destination.
-        assert_eq!(
-            core_destination(engine, real_dst, &real),
-            2,
-            "round {round}: f64"
-        );
-        assert_eq!(
-            core_destination(engine, complex_dst, &complex),
-            2,
-            "round {round}: c64"
-        );
-    }
-
-    set_byte_limit(engine, both * 2);
+    // Two lanes, so the shed walks both: the c64 lane's buffers are the
+    // largest, and it is the boxed second lane.
     real(engine);
     complex(engine);
-    // What: both lanes fit now, so each call allocates its output alone.
-    assert_eq!(core_destination(engine, real_dst, &real), 1, "warm f64");
-    assert_eq!(
-        core_destination(engine, complex_dst, &complex),
-        1,
-        "warm c64"
-    );
+    complex(engine);
+    let ((), unlimited) = counting_alloc::measure(|| complex(engine));
+    let charge = symtn::scratch::retained_bytes(engine);
+    // Lowering the limit evicts the kept lease; build both lanes again.
+    set_byte_limit(engine, charge - 1);
+    real(engine);
+    complex(engine);
+    for round in 0..2 {
+        let before = symtn::scratch::stats(engine);
+        let ((), shed) = counting_alloc::measure(|| complex(engine));
+        let after = symtn::scratch::stats(engine);
+        assert_eq!(
+            [
+                after.cold_checkouts - before.cold_checkouts,
+                after.shed_checkins - before.shed_checkins,
+                after.dropped_checkins - before.dropped_checkins,
+            ],
+            [0, 1, 0],
+            "round {round}: [cold, shed, dropped]"
+        );
+        assert_eq!(shed.calls, unlimited.calls + 1, "round {round}: calls");
+        let rebuilt = shed.bytes - unlimited.bytes;
+        assert!(payload.contains(&rebuilt), "round {round}: {rebuilt} bytes");
+    }
 }
 
 type U1Map = TensorMap<U1FusionRule, f64>;

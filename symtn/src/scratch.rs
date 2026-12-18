@@ -49,15 +49,20 @@
 //! The scratch, movement calibration and device state occupy separate entries of the engine's
 //! extension store and are charged against that store's limits (by default 256
 //! entries and 64 MiB in all).
-//! When a contraction or transform returns, its
-//! scratch is kept only if its whole ledger
-//! fits those limits next to every other entry; otherwise it is dropped, and
-//! that workload stays correct and cold (it allocates its scratch on every
-//! call), which [`stats`] counts. On a CUDA engine the cache slot is checked in before the scratch
-//! slot, so an oversized scratch is dropped while the prepared structures and
-//! templates stay warm. A warm repeated eager contraction allocates no operand or core
-//! scratch **when the engine's retained ledger, including that call's
-//! payload type, fits the extension store's limits**.
+//! When a contraction or transform returns, its Host scratch is kept whole
+//! if its ledger fits those limits next to every other entry. Otherwise it
+//! sheds payload-sized buffers (the transformed operands, the core
+//! destination, the transform packs), largest first, until it fits, and is
+//! kept with its structure-derived state (planning scratch, coefficient
+//! packs, replay bookkeeping): the next call allocates only the buffers that
+//! were shed. Only when the rest alone does not fit is
+//! it dropped, and that workload stays correct and cold (it allocates all its
+//! scratch on every call). [`stats`] counts every shed and every drop. On a
+//! CUDA engine the cache slot is checked in before the scratch slot, so an
+//! oversized device scratch is dropped while the prepared structures and
+//! templates stay warm. A warm repeated eager contraction allocates no
+//! operand or core scratch **when the engine's retained ledger, including
+//! that call's payload type, fits the extension store's limits**.
 //!
 //! Admission never evicts another owner's entry while the other entries'
 //! byte reports stay unchanged during the check-in. A store entry whose
@@ -123,14 +128,14 @@ pub struct ScratchStats {
     /// dropped check-in. The first checkout after the engine is built or
     /// [`trim`]med finds nothing kept yet and is not counted.
     pub cold_checkouts: u64,
-    /// Check-ins kept only after releasing payload-sized buffers to fit the
+    /// Check-ins kept only after shedding payload-sized buffers to fit the
     /// store's limits (see [Bound](self#bound)).
     pub shed_checkins: u64,
-    /// Check-ins dropped whole because they did not fit the store's limits.
-    /// A refusal is counted only when its slot exists or its empty slot
-    /// fits: below one slot's fixed size plus the other entries' bytes, or
-    /// when the store's entries are all taken by other owners, every call
-    /// drops and stays cold while all counts stay zero.
+    /// Check-ins dropped whole because they did not fit the store's limits,
+    /// even after shedding. A refusal is counted only when its slot exists or
+    /// its empty slot fits: below one slot's fixed size plus the other
+    /// entries' bytes, or when the store's entries are all taken by other
+    /// owners, every call drops and stays cold while all counts stay zero.
     pub dropped_checkins: u64,
 }
 

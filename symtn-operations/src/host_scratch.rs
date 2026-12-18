@@ -64,6 +64,19 @@ impl<T> HostScratchBuffer<T> {
         self.data.capacity()
     }
 
+    /// Offers this buffer's retained bytes to `shed` when it holds any, and
+    /// releases it when `shed` returns true: the buffer is then as fresh.
+    #[doc(hidden)]
+    pub fn shed_if(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+        let bytes = self
+            .data
+            .capacity()
+            .saturating_mul(std::mem::size_of::<T>());
+        if bytes > 0 && shed(bytes) {
+            self.data = Vec::new();
+        }
+    }
+
     #[inline]
     pub fn as_slice(&self) -> &[T] {
         &self.data

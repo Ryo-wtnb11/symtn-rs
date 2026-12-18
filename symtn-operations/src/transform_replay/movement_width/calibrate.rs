@@ -449,7 +449,7 @@ pub(in crate::transform_replay) fn install_test_constants(
     constants.plan_dispatch = vec![ns; threads + 1];
     constants.calibrated = ns.is_finite();
     constants.attempts = CALIBRATION_ATTEMPTS;
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
+    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
 }
 
 /// Whether `engine`'s movement calibration has settled (calibrated, or out
@@ -461,7 +461,7 @@ pub(super) fn movement_calibration_settled(engine: &mut dyn Engine) -> bool {
         return false;
     };
     let settled = constants.calibrated || constants.attempts >= CALIBRATION_ATTEMPTS;
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
+    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
     settled
 }
 

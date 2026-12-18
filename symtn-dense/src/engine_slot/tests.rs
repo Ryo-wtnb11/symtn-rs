@@ -64,7 +64,7 @@ fn kept_len(engine: &mut CpuEngine) -> Option<usize> {
     let kept = super::checkout::<Value>(engine);
     let len = kept.as_ref().map(Vec::capacity);
     if let Some(kept) = kept {
-        super::checkin(engine, kept, charge);
+        super::checkin(engine, kept, charge, |_, _| {});
     }
     len
 }
@@ -73,7 +73,7 @@ fn kept_len(engine: &mut CpuEngine) -> Option<usize> {
 fn checkout_leaves_an_empty_slot_charged_its_fixed_allocation() {
     let engine = &mut CpuEngine::serial();
     assert_eq!(super::retained_bytes(engine), 0);
-    super::checkin(engine, value(64), charge);
+    super::checkin(engine, value(64), charge, |_, _| {});
     assert_eq!(super::retained_bytes(engine), charged(Some(&value(64))));
     assert_eq!(
         super::checkout::<Value>(engine).map(|v| v.capacity()),
@@ -88,13 +88,13 @@ fn checkout_leaves_an_empty_slot_charged_its_fixed_allocation() {
 #[test]
 fn a_nested_checkin_is_replaced_by_the_outer_one() {
     let engine = &mut CpuEngine::serial();
-    super::checkin(engine, value(8), charge);
+    super::checkin(engine, value(8), charge, |_, _| {});
     let outer = super::checkout::<Value>(engine).unwrap();
     // An inner call finds the slot empty, uses its own value, and checks in
     // first; the outer check-in replaces it.
     assert!(super::checkout::<Value>(engine).is_none());
-    super::checkin(engine, value(32), charge);
-    super::checkin(engine, outer, charge);
+    super::checkin(engine, value(32), charge, |_, _| {});
+    super::checkin(engine, outer, charge, |_, _| {});
     assert_eq!(kept_len(engine), Some(8));
     assert_eq!(super::retained_bytes(engine), charged(Some(&value(8))));
 }
@@ -106,9 +106,9 @@ fn distinct_payload_types_keep_independent_slots() {
     let first = value(64);
     let second = 7u16;
     let expected = charged(Some(&first)) + slot_charge(Some(&second), |_| 0);
-    super::checkin(engine, first, charge);
+    super::checkin(engine, first, charge, |_, _| {});
     assert!(super::checkout::<u16>(engine).is_none());
-    super::checkin(engine, second, |_| 0);
+    super::checkin(engine, second, |_| 0, |_, _| {});
     assert_eq!(super::retained_bytes(engine), expected);
     assert_eq!(super::checkout::<u16>(engine), Some(second));
     assert_eq!(kept_len(engine), Some(64));
@@ -118,8 +118,8 @@ fn distinct_payload_types_keep_independent_slots() {
 #[test]
 fn clear_removes_all_payload_types_and_keeps_foreign_entries() {
     let engine = &mut CpuEngine::serial();
-    super::checkin(engine, value(64), charge);
-    super::checkin(engine, 7u16, |_| 0);
+    super::checkin(engine, value(64), charge, |_, _| {});
+    super::checkin(engine, 7u16, |_| 0, |_, _| {});
     put_foreign(engine, 1);
     super::clear(engine);
     assert_eq!(super::retained_bytes(engine), 0);
@@ -144,11 +144,11 @@ fn foreign_reporter_panic_during_checkin_keeps_the_engine_store() {
     });
     engine.restore_extension_caches(store);
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        super::checkin(engine, value(16), charge);
+        super::checkin(engine, value(16), charge, |_, _| {});
     }));
     assert!(unwound.is_err());
     assert!(has_foreign(engine));
-    super::checkin(engine, value(16), charge);
+    super::checkin(engine, value(16), charge, |_, _| {});
     assert_eq!(kept_len(engine), Some(16));
 }
 
@@ -160,7 +160,7 @@ fn checkin_admission_never_evicts_a_foreign_entry() {
     let engine = &mut CpuEngine::serial();
     set_limits(engine, byte_limit(candidate));
     put_foreign(engine, 1);
-    super::checkin(engine, value(64), charge);
+    super::checkin(engine, value(64), charge, |_, _| {});
     assert!(has_foreign(engine), "a: foreign entry kept");
     assert_eq!(kept_len(engine), None, "a: candidate dropped");
 
@@ -172,7 +172,7 @@ fn checkin_admission_never_evicts_a_foreign_entry() {
             .with_max_retained_bytes(NonZeroUsize::new(candidate * 4).unwrap()),
     );
     put_foreign(engine, 1);
-    super::checkin(engine, value(64), charge);
+    super::checkin(engine, value(64), charge, |_, _| {});
     assert!(has_foreign(engine), "b: foreign entry kept");
     assert_eq!(kept_len(engine), None, "b: candidate dropped");
 
@@ -180,11 +180,11 @@ fn checkin_admission_never_evicts_a_foreign_entry() {
     let engine = &mut CpuEngine::serial();
     set_limits(engine, byte_limit(candidate + 1));
     put_foreign(engine, 1);
-    super::checkin(engine, value(64), charge);
+    super::checkin(engine, value(64), charge, |_, _| {});
     assert_eq!(kept_len(engine), Some(64), "c: fitting value kept");
     let mut grown = super::checkout::<Value>(engine).unwrap();
     grown.reserve_exact(128);
-    super::checkin(engine, grown, charge);
+    super::checkin(engine, grown, charge, |_, _| {});
     assert!(has_foreign(engine), "c: foreign entry kept");
     assert_eq!(kept_len(engine), None, "c: grown value dropped");
     assert_eq!(
@@ -216,7 +216,7 @@ fn a_foreign_report_changed_after_admission_is_evicted_by_the_store() {
     AFTER_ADMISSION.with(|cell| {
         *cell.borrow_mut() = Some(Box::new(move || bump.store(limit, Ordering::SeqCst)));
     });
-    super::checkin(engine, value(64), charge);
+    super::checkin(engine, value(64), charge, |_, _| {});
     assert!(!has_foreign(engine));
     assert_eq!(kept_len(engine), Some(64));
     let mut store = engine.take_extension_caches();
@@ -226,21 +226,39 @@ fn a_foreign_report_changed_after_admission_is_evicted_by_the_store() {
     engine.restore_extension_caches(store);
 }
 
-/// Whole-value dropping: a value whose charge exceeds the free budget is
+/// A value whose charge exceeds the free budget and that sheds nothing is
 /// never kept, so it stays cold on every call until the limit is raised.
 #[test]
-fn whole_value_dropping_stays_cold_until_the_limit_is_raised() {
+fn unshedding_value_stays_cold() {
     let engine = &mut CpuEngine::serial();
     let (alone, both) = (value(64), value(128));
     set_limits(engine, byte_limit(charged(Some(&alone))));
-    super::checkin(engine, alone, charge);
+    super::checkin(engine, alone, charge, |_, _| {});
     assert_eq!(kept_len(engine), Some(64));
     for _ in 0..2 {
         let _warm = super::checkout::<Value>(engine);
-        super::checkin(engine, value(128), charge);
+        super::checkin(engine, value(128), charge, |_, _| {});
         assert_eq!(kept_len(engine), None);
     }
     set_limits(engine, byte_limit(charged(Some(&both))));
-    super::checkin(engine, both, charge);
+    super::checkin(engine, both, charge, |_, _| {});
     assert_eq!(kept_len(engine), Some(128));
+}
+
+/// Shedding: a value over the free budget is offered exactly the charge it
+/// may keep next to the other entries and its slot, and is kept, and counted,
+/// once it fits.
+#[test]
+fn shed_value_kept_at_budget() {
+    let engine = &mut CpuEngine::serial();
+    let limit = charged(Some(&value(64))) + 1;
+    set_limits(engine, byte_limit(limit));
+    put_foreign(engine, 1);
+    super::checkin(engine, value(128), charge, |value, budget| {
+        *value = Value::with_capacity(budget);
+    });
+    assert_eq!(kept_len(engine), Some(64));
+    assert!(has_foreign(engine));
+    let (_, stats) = super::stats(engine);
+    assert_eq!((stats.shed_checkins, stats.dropped_checkins), (1, 0));
 }

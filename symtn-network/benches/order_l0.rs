@@ -54,6 +54,11 @@
 //! `search`), and two trailing columns: `path` (the executed or returned
 //! order) and `model_cost` (its `DenseCostModel` total).
 //!
+//! Each order and `P` row is preceded by a `# scratch` line: the engine's
+//! retained scratch bytes after the row and its cold checkouts, shed and
+//! dropped check-ins during the row (`symtn::scratch::stats`), so a row
+//! whose working set exceeds the engine's store limit shows it.
+//!
 //! Timings are evidence, never a CI gate. Run
 //! `cargo bench -p symtn-network --bench order_l0 --features omeco --
 //! --arm S --row heff-u1:64 --threads 8`.
@@ -303,6 +308,20 @@ fn print_row(
     );
 }
 
+/// One `# scratch` line: the engine's retained scratch bytes after the row,
+/// and its cold checkouts, shed and dropped check-ins during the row (cold
+/// and warm calls of every cell), from `symtn::scratch::stats`.
+fn print_scratch(cpu: &mut CpuEngine, before: symtn::scratch::ScratchStats) {
+    let after = symtn::scratch::stats(cpu);
+    println!(
+        "# scratch: retained_bytes={} cold_checkouts={} shed_checkins={} dropped_checkins={}",
+        after.retained_bytes,
+        after.cold_checkouts - before.cold_checkouts,
+        after.shed_checkins - before.shed_checkins,
+        after.dropped_checkins - before.dropped_checkins,
+    );
+}
+
 /// A timed `planned.execute` on `refs` whose workspace every clear resets.
 macro_rules! execute_cell {
     ($planned:expr, $refs:expr) => {{
@@ -375,6 +394,7 @@ macro_rules! order_arm {
             .zip(&refs)
             .map(|(planned, refs)| execute_cell!(planned, refs))
             .collect();
+        let scratch = symtn::scratch::stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,
@@ -383,6 +403,7 @@ macro_rules! order_arm {
             &mut cells,
         );
         drop(cells);
+        print_scratch(&mut $ctx.cpu, scratch);
         let steps = planned[0].plan().steps();
         print_row(
             $row,
@@ -519,6 +540,7 @@ macro_rules! step_arm {
             .iter()
             .map(|(_, _, planned, sub_refs)| execute_cell!(planned, sub_refs))
             .collect();
+        let scratch = symtn::scratch::stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,
@@ -527,6 +549,7 @@ macro_rules! step_arm {
             &mut cells,
         );
         drop(cells);
+        print_scratch(&mut $ctx.cpu, scratch);
         for ((arm, k, planned, _), warm) in subtrees.iter().zip(&measured) {
             let steps = planned.plan().steps();
             print_row(
