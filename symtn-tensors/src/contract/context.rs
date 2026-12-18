@@ -244,6 +244,21 @@ where
             ])
             .fold(0, usize::saturating_add)
     }
+
+    /// Offers each payload-sized buffer of this lane to `shed` and releases
+    /// the ones it accepts: the fusion operand copies, the core destination
+    /// and the tree-transform packs. Structure-derived state (coefficient
+    /// packs, planning scratch, replay bookkeeping) is never offered, so a
+    /// lane that sheds rebuilds only payload buffers.
+    #[doc(hidden)]
+    pub fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+        let (_, tree_workspace) = self.tree_context.backend_workspace_mut();
+        tree_workspace.shed_payload_buffers(shed);
+        for workspace in &mut self.stage_workspaces {
+            workspace.shed_payload_buffers(shed);
+        }
+        self.fusion_scratch.shed_payload_buffers(shed);
+    }
 }
 
 impl<D, BT, BC, C> TensorContractFusionExecutionContext<D, BT, BC, C>

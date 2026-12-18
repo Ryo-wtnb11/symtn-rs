@@ -335,8 +335,8 @@ fn trim_releases_the_core_gemm_tables() {
     assert_eq!(cold.2, 1, "the core step is one grouped launch");
     assert!(cold.0 >= 1, "the first call uploads its table: {cold:?}");
     assert_eq!(uploads(cuda).0, 0, "a warm call uploads nothing");
-    assert!(symtn::scratch::retained_bytes(cuda) > 0);
+    assert!(symtn::scratch::engine_stats(cuda).retained_bytes > 0);
     symtn::scratch::trim(cuda);
-    assert_eq!(symtn::scratch::retained_bytes(cuda), 0);
+    assert_eq!(symtn::scratch::engine_stats(cuda).retained_bytes, 0);
     assert_eq!(uploads(cuda), cold, "the trimmed table is prepared again");
 }

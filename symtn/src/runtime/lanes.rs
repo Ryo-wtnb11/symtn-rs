@@ -100,6 +100,22 @@ where
         .saturating_add(dense_scratch_bytes(lane))
 }
 
+/// Offers one lane's payload-sized buffers to `shed`
+/// (`TensorContractFusionExecutionContext::shed_payload_buffers`); the dense
+/// executors' staging holds GEMM geometry and plans, not payload, and is kept.
+fn shed_lane<D, C>(lane: &mut CoefficientCtx<D, C>, shed: &mut dyn FnMut(usize) -> bool)
+where
+    D: symtn_tensors::DenseBlockScalar + symtn_tensors::RecouplingCoefficientAction<C>,
+    C: symtn_tensors::DenseBlockScalar,
+    DenseTreeTransformOperations: symtn_tensors::TreeTransformBackend<
+        D,
+        C,
+        Workspace = symtn_tensors::TreeTransformWorkspace<D>,
+    >,
+{
+    lane.shed_payload_buffers(shed);
+}
+
 /// [`lane_retained_bytes`] of a boxed lane, plus its box.
 fn boxed_lane_retained_bytes<T>(lane: &Option<Box<T>>, bytes: impl Fn(&T) -> usize) -> usize {
     lane.as_deref().map_or(0, |lane| {
@@ -147,6 +163,29 @@ impl Ctxs {
         ]
         .into_iter()
         .fold(0, usize::saturating_add)
+    }
+
+    /// Offers the payload-sized buffers of every built lane to `shed`.
+    pub(crate) fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+        match &mut self.first {
+            None => {}
+            Some(FirstLane::F64(lane)) => shed_lane(lane, shed),
+            Some(FirstLane::C64(lane)) => shed_lane(lane, shed),
+            Some(FirstLane::F32(lane)) => shed_lane(lane, shed),
+            Some(FirstLane::C32(lane)) => shed_lane(lane, shed),
+        }
+        if let Some(lane) = self.f64.as_deref_mut() {
+            shed_lane(lane, shed);
+        }
+        if let Some(lane) = self.c64.as_deref_mut() {
+            shed_lane(lane, shed);
+        }
+        if let Some(lane) = self.f32.as_deref_mut() {
+            shed_lane(lane, shed);
+        }
+        if let Some(lane) = self.c32.as_deref_mut() {
+            shed_lane(lane, shed);
+        }
     }
 
     lane_accessor!(f64_lane, f64, F64, f64);
@@ -220,6 +259,15 @@ macro_rules! define_tensor_execution_context {
                     boxed_lane_retained_bytes(&self.mf_c64_coeff_c64, lane_retained_bytes)]
                 .into_iter()
                 .fold(0, usize::saturating_add)
+            }
+
+            /// Offers the payload-sized buffers of every built lane to
+            /// `shed`, which releases the ones it accepts.
+            pub(crate) fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+                $(self.$field.shed_payload_buffers(shed);)+
+                if let Some(lane) = self.mf_c64_coeff_c64.as_deref_mut() {
+                    shed_lane(lane, shed);
+                }
             }
 
             pub(crate) fn generic_lane<D: ScalarOps>(

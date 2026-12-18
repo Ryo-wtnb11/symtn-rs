@@ -54,6 +54,15 @@
 //! `search`), and two trailing columns: `path` (the executed or returned
 //! order) and `model_cost` (its `DenseCostModel` total).
 //!
+//! Each order and `P` row is preceded by a `# scratch` line: the engine's
+//! retained scratch bytes after the row and its cold checkouts, shed and
+//! dropped check-ins during the row (`symtn::scratch::engine_stats`), so a row
+//! whose working set exceeds the engine's store limit shows it.
+//!
+//! `--store-limit-mib N` sets the engine's extension-store byte limit (the
+//! bound of its kept scratch, `symtn::scratch`) to `N` MiB; without it the
+//! engine keeps its default. The header prints the limit in effect.
+//!
 //! Timings are evidence, never a CI gate. Run
 //! `cargo bench -p symtn-network --bench order_l0 --features omeco --
 //! --arm S --row heff-u1:64 --threads 8`.
@@ -67,6 +76,7 @@ mod su2;
 use symtn_core as sector_types;
 
 use std::cell::RefCell;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
@@ -79,6 +89,7 @@ use symtn_network::{
     clear_plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
     GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,
 };
+use tenferro_runtime::ExecutionEngine;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Arm {
@@ -137,6 +148,9 @@ struct Config {
     limits: Limits,
     rule_order: RuleOrder,
     plans: usize,
+    /// The engine's extension-store byte limit in MiB; `None` keeps the
+    /// engine's default.
+    store_limit_mib: Option<usize>,
 }
 
 fn parse_config() -> Config {
@@ -151,6 +165,7 @@ fn parse_config() -> Config {
         },
         rule_order: RuleOrder::Forward,
         plans: 1000,
+        store_limit_mib: None,
     };
     let mut arm = None;
     let mut args = std::env::args().skip(1).filter(|arg| arg != "--bench");
@@ -170,6 +185,7 @@ fn parse_config() -> Config {
             "--budget-ms" => config.limits.budget = Duration::from_millis(value.parse().unwrap()),
             "--rule-order" => config.rule_order = RuleOrder::parse(&value),
             "--plans" => config.plans = value.parse().unwrap(),
+            "--store-limit-mib" => config.store_limit_mib = Some(value.parse().unwrap()),
             _ => panic!("unknown flag {flag}"),
         }
     }
@@ -303,6 +319,20 @@ fn print_row(
     );
 }
 
+/// One `# scratch` line: the engine's retained scratch bytes after the row,
+/// and its cold checkouts, shed and dropped check-ins during the row (cold
+/// and warm calls of every cell), from `symtn::scratch::engine_stats`.
+fn print_scratch(cpu: &mut CpuEngine, before: symtn::scratch::ScratchStats) {
+    let after = symtn::scratch::engine_stats(cpu);
+    println!(
+        "# scratch: retained_bytes={} cold_checkouts={} shed_checkins={} dropped_checkins={}",
+        after.retained_bytes,
+        after.cold_checkouts - before.cold_checkouts,
+        after.shed_checkins - before.shed_checkins,
+        after.dropped_checkins - before.dropped_checkins,
+    );
+}
+
 /// A timed `planned.execute` on `refs` whose workspace every clear resets.
 macro_rules! execute_cell {
     ($planned:expr, $refs:expr) => {{
@@ -375,6 +405,7 @@ macro_rules! order_arm {
             .zip(&refs)
             .map(|(planned, refs)| execute_cell!(planned, refs))
             .collect();
+        let scratch = symtn::scratch::engine_stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,
@@ -383,6 +414,7 @@ macro_rules! order_arm {
             &mut cells,
         );
         drop(cells);
+        print_scratch(&mut $ctx.cpu, scratch);
         let steps = planned[0].plan().steps();
         print_row(
             $row,
@@ -519,6 +551,7 @@ macro_rules! step_arm {
             .iter()
             .map(|(_, _, planned, sub_refs)| execute_cell!(planned, sub_refs))
             .collect();
+        let scratch = symtn::scratch::engine_stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,
@@ -527,6 +560,7 @@ macro_rules! step_arm {
             &mut cells,
         );
         drop(cells);
+        print_scratch(&mut $ctx.cpu, scratch);
         for ((arm, k, planned, _), warm) in subtrees.iter().zip(&measured) {
             let steps = planned.plan().steps();
             print_row(
@@ -646,6 +680,18 @@ fn main() {
         },
         runtime: Runtime::new(),
     };
+    if let Some(mib) = config.store_limit_mib {
+        let bytes = NonZeroUsize::new(mib << 20).expect("--store-limit-mib is positive");
+        let mut store = ctx.cpu.take_extension_caches();
+        store.set_limits(store.limits().with_max_retained_bytes(bytes));
+        ctx.cpu.restore_extension_caches(store);
+    }
+    let store_limit = {
+        let store = ctx.cpu.take_extension_caches();
+        let limit = store.limits().max_retained_bytes();
+        ctx.cpu.restore_extension_caches(store);
+        limit.map_or("none".into(), |bytes| bytes.get().to_string())
+    };
     bench_protocol::prime(&mut ctx.cpu);
     let movement = bench_protocol::movement(&mut ctx.cpu);
     let (workload, d) = (config.row.0.as_str(), config.row.1);
@@ -660,7 +706,7 @@ fn main() {
     );
     println!(
         "# order_l0: arm={} cpu_threads={} provider=cpu-faer dtype=f64 build={} omeco={} \
-         min_reps={} max_reps={} budget_ms={} plans={}",
+         min_reps={} max_reps={} budget_ms={} plans={} store_limit_bytes={store_limit}",
         config.arm.name(),
         config.threads,
         if cfg!(debug_assertions) {

@@ -35,7 +35,25 @@ pub mod symtn::krylov
 pub use symtn::krylov::<<::krylov::*>>
 pub mod symtn::mathematics
 pub mod symtn::scratch
-pub fn symtn::scratch::retained_bytes(&mut dyn tenferro_tensor::backend::Engine) -> usize
+#[non_exhaustive] pub struct symtn::scratch::ScratchStats
+pub symtn::scratch::ScratchStats::cold_checkouts: u64
+pub symtn::scratch::ScratchStats::dropped_checkins: u64
+pub symtn::scratch::ScratchStats::retained_bytes: usize
+pub symtn::scratch::ScratchStats::shed_checkins: u64
+impl core::clone::Clone for symtn::scratch::ScratchStats
+pub fn symtn::scratch::ScratchStats::clone(&self) -> symtn::scratch::ScratchStats
+impl core::clone::TrivialClone for symtn::scratch::ScratchStats
+impl core::cmp::Eq for symtn::scratch::ScratchStats
+pub fn symtn::scratch::ScratchStats::assert_fields_are_eq(&self)
+impl core::cmp::PartialEq for symtn::scratch::ScratchStats
+pub fn symtn::scratch::ScratchStats::eq(&self, &symtn::scratch::ScratchStats) -> bool
+impl core::default::Default for symtn::scratch::ScratchStats
+pub fn symtn::scratch::ScratchStats::default() -> symtn::scratch::ScratchStats
+impl core::fmt::Debug for symtn::scratch::ScratchStats
+pub fn symtn::scratch::ScratchStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for symtn::scratch::ScratchStats
+impl core::marker::StructuralPartialEq for symtn::scratch::ScratchStats
+pub fn symtn::scratch::engine_stats(&mut dyn tenferro_tensor::backend::Engine) -> symtn::scratch::ScratchStats
 pub fn symtn::scratch::trim(&mut dyn tenferro_tensor::backend::Engine)
 pub mod symtn::sector
 pub use symtn::sector::BraidingStyleKind

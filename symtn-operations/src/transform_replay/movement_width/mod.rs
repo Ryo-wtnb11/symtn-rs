@@ -495,7 +495,7 @@ fn region_with<R>(
         }) {
             candidate.load(entry);
         }
-        symtn_dense::engine_slot::checkin(engine, candidate, Constants::retained_bytes);
+        symtn_dense::engine_slot::checkin(engine, candidate, Constants::retained_bytes, |_, _| {});
         retained = symtn_dense::engine_slot::checkout::<Constants>(engine);
     }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -513,7 +513,7 @@ fn region_with<R>(
         })
     }));
     if let Some(constants) = retained {
-        symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes);
+        symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
     }
     match result {
         Ok(result) => result,

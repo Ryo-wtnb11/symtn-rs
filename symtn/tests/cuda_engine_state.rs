@@ -139,7 +139,7 @@ fn report(cuda: &mut CudaEngine, when: &str) {
     println!(
         "{when}: store {} symtn {} cache {:?} scratch {:?} host {:?}",
         store_bytes(cuda),
-        symtn::scratch::retained_bytes(cuda),
+        symtn::scratch::engine_stats(cuda).retained_bytes,
         slot(cuda, CACHE_SLOT),
         slot(cuda, SCRATCH_SLOT),
         slot(cuda, HOST_SLOT),
@@ -212,7 +212,7 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     let source = tensor.place(unbounded).unwrap();
     let reference = bits(&permute(unbounded, &source));
     assert!(
-        symtn::scratch::retained_bytes(unbounded) > 0,
+        symtn::scratch::engine_stats(unbounded).retained_bytes > 0,
         "the unbounded engine keeps its state"
     );
 
@@ -221,9 +221,9 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
     set_byte_limit(starved, 1);
     let source = tensor.place(starved).unwrap();
     let (first, first_cost) = uploads(|| permute(starved, &source));
-    assert!(symtn::scratch::retained_bytes(starved) <= 1);
+    assert!(symtn::scratch::engine_stats(starved).retained_bytes <= 1);
     let (again, again_cost) = uploads(|| permute(starved, &source));
-    assert!(symtn::scratch::retained_bytes(starved) <= 1);
+    assert!(symtn::scratch::engine_stats(starved).retained_bytes <= 1);
     assert_eq!(again_cost, first_cost, "a starved engine stays cold");
     assert_eq!(bits(&first), reference);
     assert_eq!(bits(&again), reference);
@@ -249,7 +249,7 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
         cache.0 == 1 && scratch.0 == 1,
         "both device slots are kept: cache {cache:?} scratch {scratch:?}"
     );
-    let ours = symtn::scratch::retained_bytes(partial);
+    let ours = symtn::scratch::engine_stats(partial).retained_bytes;
     let whole = store_bytes(partial);
     let limit = whole - host.1 - 1;
     symtn::scratch::trim(partial);
@@ -269,10 +269,10 @@ fn state_over_the_store_limit_is_dropped_and_stays_correct() {
         slot(partial, SCRATCH_SLOT).1 < scratch.1,
         "the scratch is dropped"
     );
-    let kept = symtn::scratch::retained_bytes(partial);
+    let kept = symtn::scratch::engine_stats(partial).retained_bytes;
     assert!(0 < kept && kept <= limit, "kept {kept} of limit {limit}");
     let (again, again_cost) = uploads(|| permute(partial, &source));
-    assert!(symtn::scratch::retained_bytes(partial) <= limit);
+    assert!(symtn::scratch::engine_stats(partial).retained_bytes <= limit);
     // This permute's recoupling blocks are recoupled in the move kernel, so
     // its transform needs no device workspace: with the cache kept, the call
     // after the scratch was dropped uploads nothing and allocates only its
@@ -296,10 +296,10 @@ fn trim_makes_the_next_call_cold() {
     let cuda = &mut engine();
     let source = su2_tensor(host, &runtime, 0.0).place(cuda).unwrap();
     let warm = permute(cuda, &source);
-    assert!(symtn::scratch::retained_bytes(cuda) > 0);
+    assert!(symtn::scratch::engine_stats(cuda).retained_bytes > 0);
 
     symtn::scratch::trim(cuda);
-    assert_eq!(symtn::scratch::retained_bytes(cuda), 0);
+    assert_eq!(symtn::scratch::engine_stats(cuda).retained_bytes, 0);
     let (cold, cold_cost) = uploads(|| permute(cuda, &source));
     assert!(
         cold_cost[1] > 0,
@@ -323,11 +323,14 @@ fn two_engines_on_one_device_keep_separate_state() {
     // The upload of B's source kept only B's empty slots, no device state.
     let (on_b, b_cost) = uploads(|| permute(b, &source_b));
     assert!(b_cost[1] > 0, "B starts cold: {b_cost:?}");
-    assert!(symtn::scratch::retained_bytes(b) > 0);
+    assert!(symtn::scratch::engine_stats(b).retained_bytes > 0);
 
     symtn::scratch::trim(b);
-    assert_eq!(symtn::scratch::retained_bytes(b), 0);
-    assert!(symtn::scratch::retained_bytes(a) > 0, "trimming B keeps A");
+    assert_eq!(symtn::scratch::engine_stats(b).retained_bytes, 0);
+    assert!(
+        symtn::scratch::engine_stats(a).retained_bytes > 0,
+        "trimming B keeps A"
+    );
     let (on_a, a_cost) = uploads(|| permute(a, &source_a));
     assert_eq!(a_cost, OUTPUT_ONLY, "A stays warm");
     assert_eq!(bits(&on_a), bits(&reference));

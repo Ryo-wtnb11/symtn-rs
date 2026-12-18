@@ -351,7 +351,7 @@ pub fn with_profile<R>(engine: &mut dyn Engine, f: impl FnOnce(&MachineProfile) 
     #[cfg(any(test, feature = "testing"))]
     if let Some(installed) = crate::engine_slot::checkout::<ProfileOverride>(engine) {
         let result = f(&installed.0);
-        crate::engine_slot::checkin(engine, installed, |_| 0);
+        crate::engine_slot::checkin(engine, installed, |_| 0, |_, _| {});
         return result;
     }
     #[cfg(not(any(test, feature = "testing")))]
@@ -374,7 +374,7 @@ pub fn set_machine_profile(engine: &mut dyn Engine, profile: Option<MachineProfi
     #[cfg(feature = "cuda")]
     let _ = crate::engine_slot::checkout::<SmallFactorProfile>(engine);
     if let Some(profile) = profile {
-        crate::engine_slot::checkin(engine, ProfileOverride(profile), |_| 0);
+        crate::engine_slot::checkin(engine, ProfileOverride(profile), |_| 0, |_, _| {});
     }
 }
 

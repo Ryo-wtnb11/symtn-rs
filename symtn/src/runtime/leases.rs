@@ -43,9 +43,11 @@ impl ContextLease {
 
     /// Returns this lease to the caller's CPU or CUDA engine, which keeps it when its
     /// whole ledger, its box included, fits the engine's extension-store
-    /// limits next to every other entry, and drops it otherwise.
+    /// limits next to every other entry. Otherwise the lease first sheds
+    /// payload buffers ([`Self::engine_shed`]) and is kept if it then fits,
+    /// and dropped if not.
     fn checkin(self: EngineLease, engine: &mut dyn Engine) {
-        symtn_dense::engine_slot::checkin(engine, self, Self::engine_charge);
+        symtn_dense::engine_slot::checkin(engine, self, Self::engine_charge, Self::engine_shed);
     }
 
     /// Runs `f` on the lease the caller's CPU or CUDA engine keeps (a fresh one when it
@@ -73,6 +75,34 @@ impl ContextLease {
     )]
     fn engine_charge(lease: &EngineLease) -> usize {
         std::mem::size_of::<Self>().saturating_add(lease.retained_bytes())
+    }
+
+    /// Releases payload-sized buffers, largest first, until the engine
+    /// charge is at most `budget` or none is left; the structure-derived state
+    /// stays, so the next call rebuilds only what was released. Why largest
+    /// first: it frees the excess with the fewest buffers to rebuild, and
+    /// needs no per-buffer use clock. Ceiling: it can release the buffer the
+    /// next call needs; a use stamp would pick better if that shows up.
+    fn engine_shed(lease: &mut EngineLease, budget: usize) {
+        let target = budget.saturating_sub(std::mem::size_of::<Self>());
+        // ponytail: one pass per released buffer, O(released x buffers) over
+        // a few dozen buffers, and no allocation on the shedding path.
+        while lease.retained_bytes() > target {
+            let mut largest = 0;
+            lease.0.shed_payload_buffers(&mut |bytes| {
+                largest = largest.max(bytes);
+                false
+            });
+            if largest == 0 {
+                return;
+            }
+            let mut released = false;
+            lease.0.shed_payload_buffers(&mut |bytes| {
+                let release = !released && bytes == largest;
+                released |= release;
+                release
+            });
+        }
     }
 
     /// Every buffer this lease retains: each built lane's ledger and the

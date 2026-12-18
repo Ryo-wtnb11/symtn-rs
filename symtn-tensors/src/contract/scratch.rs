@@ -48,6 +48,14 @@ impl<T> DynamicFusionScratchWorkspace<T> {
             })
     }
 
+    /// Offers the operand copies and the core destination to `shed`
+    /// ([`HostScratchBuffer::shed_if`]).
+    pub(crate) fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+        for buffer in [&mut self.lhs, &mut self.rhs, &mut self.dst] {
+            buffer.shed_if(shed);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn dst_data_mut(&mut self) -> Option<&mut [T]> {
         (!self.dst.is_empty()).then(|| self.dst.as_mut_slice())

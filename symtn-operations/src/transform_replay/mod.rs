@@ -261,6 +261,16 @@ impl<T> TreeTransformWorkspace<T> {
             )
     }
 
+    /// Offers each payload-sized buffer (the source and destination packs)
+    /// to `shed` and releases the ones it accepts
+    /// ([`HostScratchBuffer::shed_if`]). Coefficient packs and replay
+    /// bookkeeping are structure-derived and never offered.
+    #[doc(hidden)]
+    pub fn shed_payload_buffers(&mut self, shed: &mut dyn FnMut(usize) -> bool) {
+        self.packed.source_mut().shed_if(shed);
+        self.packed.destination_mut().shed_if(shed);
+    }
+
     fn movement_retained_bytes(&self) -> usize {
         self.movement_memo
             .retained_bytes()

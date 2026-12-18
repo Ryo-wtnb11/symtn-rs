@@ -1002,7 +1002,7 @@ where
     );
     println!(
         "SYMTN_TYPED_ENGINE_SCRATCH_BYTES {}",
-        symtn::scratch::retained_bytes(engine)
+        symtn::scratch::engine_stats(engine).retained_bytes
     );
 }
 

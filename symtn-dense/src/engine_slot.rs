@@ -14,16 +14,19 @@
 //!
 //! The slot is charged `size_of` of its own fixed allocation whenever it
 //! exists, plus the held value's reported charge. A check-in is admitted, or
-//! the value dropped, before anything in the store is mutated: an admitted
+//! the value shed to fit or dropped, before anything in the store is mutated: an admitted
 //! insertion evicts no foreign entry as long as foreign byte reports do not
 //! change between that preflight and the insertion. The store re-reads every
 //! dynamic reporter while it inserts, and offers no insertion that skips its
 //! own eviction.
 //!
+//! Each slot counts its cold checkouts, shed and refused check-ins ([`SlotStats`])
+//! next to its value, so a value dropped under the limits is never silent.
+//!
 //! On any other engine (a CUDA engine without the `cuda` feature, a custom
 //! engine), nothing is kept:
 //! [`checkout`] finds nothing, [`checkin`] drops the value, [`retained_bytes`]
-//! is 0 and [`clear`] does nothing.
+//! is 0, [`stats`] all zero and [`clear`] does nothing.
 
 use tenferro_tensor::Engine;
 
@@ -38,6 +41,8 @@ mod store {
         ExecutionEngine, ExtensionCacheKey, ExtensionCacheSelector, ExtensionCacheStore,
     };
     use tenferro_tensor::Engine;
+
+    use super::SlotStats;
 
     #[cfg(feature = "cuda")]
     use tenferro_gpu::cuda::raw::with_cuda_engine;
@@ -57,6 +62,7 @@ mod store {
     /// other access goes through `&mut` (`Mutex::get_mut`).
     pub(super) struct Slot<T> {
         value: Mutex<Option<T>>,
+        stats: SlotStats,
     }
 
     pub(super) fn slot_charge<T>(value: Option<&T>, charge: fn(&T) -> usize) -> usize {
@@ -112,15 +118,75 @@ mod store {
     }
 
     pub(super) fn checkout<T: Send + 'static>(store: &mut ExtensionCacheStore) -> Option<T> {
+        let slot = store.get_mut::<Slot<T>>(&key::<T>())?;
+        let value = held(slot).take();
+        if value.is_none() {
+            slot.stats.cold_checkouts += 1;
+        }
+        value
+    }
+
+    fn slot_stats<T: Send + 'static>(store: &mut ExtensionCacheStore) -> SlotStats {
         store
-            .get_mut::<Slot<T>>(&key::<T>())
-            .and_then(|slot| held(slot).take())
+            .get::<Slot<T>>(&key::<T>())
+            .map_or_else(SlotStats::default, |slot| slot.stats)
+    }
+
+    type Reader = fn(&mut ExtensionCacheStore) -> SlotStats;
+
+    /// The counts reader of every payload type that has created a slot in
+    /// any engine, so [`stats`] sums every slot of the family without a list
+    /// of payload types that a new one could miss. Why process-global: it
+    /// holds one function pointer per payload type, a finite set the program
+    /// fixes; the store offers no walk over typed values.
+    static READERS: Mutex<Vec<(TypeId, Reader)>> = Mutex::new(Vec::new());
+
+    fn register<T: Send + 'static>() {
+        let mut readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
+        if !readers.iter().any(|&(id, _)| id == TypeId::of::<T>()) {
+            readers.push((TypeId::of::<T>(), slot_stats::<T>));
+        }
+    }
+
+    /// The family's retained bytes and its counts summed over every slot.
+    pub(super) fn stats(store: &mut ExtensionCacheStore) -> (usize, SlotStats) {
+        let readers = READERS.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut sum = SlotStats::default();
+        for (_, read) in readers.iter() {
+            let slot = read(store);
+            sum.cold_checkouts += slot.cold_checkouts;
+            sum.shed_checkins += slot.shed_checkins;
+            sum.dropped_checkins += slot.dropped_checkins;
+        }
+        (retained_bytes(store), sum)
+    }
+
+    fn insert<T: Send + 'static>(
+        store: &mut ExtensionCacheStore,
+        key: ExtensionCacheKey,
+        value: Option<T>,
+        stats: SlotStats,
+        charge: fn(&T) -> usize,
+    ) {
+        register::<T>();
+        store.put_with_retained_bytes(
+            key,
+            Slot {
+                value: Mutex::new(value),
+                stats,
+            },
+            move |slot: &Slot<T>| {
+                let value = slot.value.lock().unwrap_or_else(PoisonError::into_inner);
+                slot_charge(value.as_ref(), charge)
+            },
+        );
     }
 
     pub(super) fn checkin<T: Send + 'static>(
         store: &mut ExtensionCacheStore,
-        value: T,
+        mut value: T,
         charge: fn(&T) -> usize,
+        shed: fn(&mut T, usize),
     ) {
         let key = key::<T>();
         let ours_now = store
@@ -130,29 +196,55 @@ mod store {
             .stats(ExtensionCacheSelector::All)
             .retained_bytes
             .saturating_sub(ours_now.unwrap_or(0));
-        let candidate = slot_charge(Some(&value), charge);
         let limits = store.limits();
-        let bytes_fit = limits
-            .max_retained_bytes()
-            .is_none_or(|limit| foreign.saturating_add(candidate) <= limit.get());
+        let fits = |charge: usize| {
+            limits
+                .max_retained_bytes()
+                .is_none_or(|limit| foreign.saturating_add(charge) <= limit.get())
+        };
         let entries_fit = ours_now.is_some() || store.len() < limits.max_entries().get();
-        if !(bytes_fit && entries_fit) {
+        let mut shed_some = false;
+        if let Some(limit) = limits.max_retained_bytes() {
+            if entries_fit && !fits(slot_charge(Some(&value), charge)) {
+                let budget = limit
+                    .get()
+                    .saturating_sub(foreign)
+                    .saturating_sub(slot_charge(None, charge));
+                shed(&mut value, budget);
+                shed_some = true;
+            }
+        }
+        if !(entries_fit && fits(slot_charge(Some(&value), charge))) {
+            // The refusal is counted in the slot. A first refusal creates the
+            // empty slot when that alone fits, under the same admission rule.
+            match store.get_mut::<Slot<T>>(&key) {
+                Some(slot) => slot.stats.dropped_checkins += 1,
+                None if entries_fit && fits(slot_charge(None, charge)) => {
+                    let stats = SlotStats {
+                        dropped_checkins: 1,
+                        ..SlotStats::default()
+                    };
+                    insert(store, key, None, stats, charge);
+                }
+                None => {}
+            }
             return;
         }
         #[cfg(test)]
         super::tests::after_admission();
+        let shed_checkins = u64::from(shed_some);
         match store.get_mut::<Slot<T>>(&key) {
-            Some(slot) => *held(slot) = Some(value),
-            None => store.put_with_retained_bytes(
-                key,
-                Slot {
-                    value: Mutex::new(Some(value)),
-                },
-                move |slot: &Slot<T>| {
-                    let value = slot.value.lock().unwrap_or_else(PoisonError::into_inner);
-                    slot_charge(value.as_ref(), charge)
-                },
-            ),
+            Some(slot) => {
+                *held(slot) = Some(value);
+                slot.stats.shed_checkins += shed_checkins;
+            }
+            None => {
+                let stats = SlotStats {
+                    shed_checkins,
+                    ..SlotStats::default()
+                };
+                insert(store, key, Some(value), stats, charge);
+            }
         }
     }
 
@@ -221,10 +313,21 @@ pub fn checkout<T: Send + 'static>(engine: &mut dyn Engine) -> Option<T> {
 
 /// Keeps `value`, whose retained bytes are `charge(value)`, in the engine if
 /// the store's limits admit it with every other entry; otherwise drops it.
+///
+/// When the entry count fits but the bytes do not, `shed(&mut value,
+/// budget)` runs first, with `budget` the charge the value may still have,
+/// and the value is admitted if it now fits. A payload type that cannot
+/// release part of itself passes `|_, _| {}`.
+///
 /// An admitted value replaces any value of type `T` kept before (the last
 /// writer of that type wins); other payload types keep their own slots.
-pub fn checkin<T: Send + 'static>(engine: &mut dyn Engine, value: T, charge: fn(&T) -> usize) {
-    store::with_store(engine, |s| store::checkin(s, value, charge));
+pub fn checkin<T: Send + 'static>(
+    engine: &mut dyn Engine,
+    value: T,
+    charge: fn(&T) -> usize,
+    shed: fn(&mut T, usize),
+) {
+    store::with_store(engine, |s| store::checkin(s, value, charge, shed));
 }
 
 /// Runs `f` with `store`, which tenferro lent out of `engine` to an
@@ -239,6 +342,30 @@ pub fn with_store_returned<R>(
     f: impl FnOnce(&mut dyn Engine) -> R,
 ) -> R {
     store::with_store_returned(engine, store, f)
+}
+
+/// What happened to one payload type's slot since it was created: by its
+/// first check-in after the engine was built or [`clear`]ed, which therefore
+/// resets these counts. A checkout before that finds no slot and counts
+/// nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotStats {
+    /// Checkouts that found the slot empty: its value was dropped at
+    /// check-in, or an enclosing call holds it.
+    pub cold_checkouts: u64,
+    /// Check-ins admitted only after the value released part of itself to
+    /// fit (see [`checkin`]).
+    pub shed_checkins: u64,
+    /// Check-ins refused under the store's limits, whose value was dropped.
+    /// A refusal is counted whenever the slot exists or its empty slot fits.
+    pub dropped_checkins: u64,
+}
+
+/// The engine's [`retained_bytes`] and the counts of every slot, summed:
+/// the same slots the bytes cover. `(0, all zero)` on an engine that keeps
+/// no store.
+pub fn stats(engine: &mut dyn Engine) -> (usize, SlotStats) {
+    store::with_store(engine, store::stats).unwrap_or_default()
 }
 
 /// The sum of the slots' charges in the engine's store: each slot's fixed
