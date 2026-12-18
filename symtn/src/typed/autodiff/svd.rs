@@ -416,7 +416,9 @@ where
             None => None,
         };
         for (coupled, sector) in sectors.iter() {
-            sector.finding.judge("svd_compact", coupled, tol, log)?;
+            sector
+                .finding
+                .judge(FACTOR_PULLBACK_FAMILY, "svd_compact", coupled, tol, log)?;
         }
         let one = D::from_real(1.0);
         let n = host(&map.runtime, s_space, n_data);

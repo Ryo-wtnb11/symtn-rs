@@ -454,8 +454,8 @@ pub(super) fn diagonal<D: TensorScalar>(
 
 /// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
 /// `k × k` block `x` at `(i, j)`.
-pub(super) fn anti_hermitian(x: &[Complex64], k: usize, i: usize, j: usize) -> Complex64 {
-    (x[i + j * k] - x[j + i * k].conj()) * 0.5
+pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: usize) -> Complex64 {
+    (x[i + j * k].widen_complex() - x[j + i * k].widen_complex().conj()) * 0.5
 }
 
 /// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
@@ -474,7 +474,7 @@ const MATERIAL_BROADENING: f64 = 1e-6;
 
 /// The inverse gap `1/gap` of a term of magnitude `term` under `tol`'s
 /// policy, and whether broadening changed it materially (see [`Caution`]).
-fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
+pub(super) fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
     match tol.policy {
         DegeneracyPolicy::Strict => (inv_safe(gap, tol.degeneracy_atol), false),
         DegeneracyPolicy::Broadened { epsilon } => {
@@ -497,6 +497,11 @@ pub(super) struct Finding {
     /// Whether broadening changed the factor of a present nondegenerate
     /// term by more than [`MATERIAL_BROADENING`], relatively.
     pub(super) broadened_materially: bool,
+    /// Whether a diagonal term `(i, i)` counts toward the gauge residual:
+    /// in a cotangent it is the phase gauge of the vector
+    /// (MatrixAlgebraKit `src/pullbacks/eigh.jl:25-26`); in a tangent it
+    /// is the value's own tangent `δλ_i`, no gauge at all.
+    phase: bool,
 }
 
 impl Finding {
@@ -505,6 +510,15 @@ impl Finding {
             smallest_gap: f64::INFINITY,
             gauge_residual: 0.0,
             broadened_materially: false,
+            phase: true,
+        }
+    }
+
+    /// The findings of a tangent: the diagonal is not a gauge direction.
+    pub(super) fn of_tangent() -> Self {
+        Self {
+            phase: false,
+            ..Self::new()
         }
     }
 
@@ -523,7 +537,7 @@ impl Finding {
         if i != j {
             self.smallest_gap = self.smallest_gap.min(gap.abs());
         }
-        if gap.abs() < tol.degeneracy_atol {
+        if gap.abs() < tol.degeneracy_atol && (self.phase || i != j) {
             self.gauge_residual = self.gauge_residual.max(a.norm());
         }
         let (factor, material) = inverse_gap(gap, a.norm(), tol);
@@ -533,10 +547,11 @@ impl Finding {
 
     /// Applies `tol`'s policy to `sector`'s findings: `Strict` refuses a
     /// gauge residual above `gauge_atol`, recording the typed error in
-    /// `log`; `Broadened` records a [`Caution`] for it or for a material
-    /// broadening.
+    /// `log` and failing as `family`'s executor; `Broadened` records a
+    /// [`Caution`] for it or for a material broadening.
     pub(super) fn judge(
         &self,
+        family: &'static str,
         operation: &'static str,
         sector: crate::sector::SectorId,
         tol: FactorizationAdTol,
@@ -549,26 +564,46 @@ impl Finding {
                     sector,
                     magnitude: self.gauge_residual,
                 };
-                let refused = failure(FACTOR_PULLBACK_FAMILY)(&error);
+                let refused = failure(family)(&error);
                 log.fail(error);
                 Err(refused)
             }
-            DegeneracyPolicy::Broadened { epsilon }
-                if self.gauge_residual > tol.gauge_atol || self.broadened_materially =>
-            {
-                log.with(|log| {
-                    log.caution(Caution {
-                        operation,
-                        sector,
-                        smallest_gap: self.smallest_gap,
-                        epsilon,
-                        gauge_residual: self.gauge_residual,
-                    })
-                });
+            DegeneracyPolicy::Broadened { .. } => {
+                self.caution(operation, sector, tol, log);
                 Ok(())
             }
-            _ => Ok(()),
+            DegeneracyPolicy::Strict => Ok(()),
         }
+    }
+
+    /// Records a [`Caution`] for `sector` when its gauge residual exceeds
+    /// `gauge_atol` or broadening changed a factor materially, under either
+    /// policy and never refusing: what a tangent's findings do, because
+    /// forward mode cannot know whether the gauge-dependent part reaches
+    /// anything downstream. `epsilon` is zero under `Strict`.
+    pub(super) fn caution(
+        &self,
+        operation: &'static str,
+        sector: crate::sector::SectorId,
+        tol: FactorizationAdTol,
+        log: &LogHandle,
+    ) {
+        if self.gauge_residual <= tol.gauge_atol && !self.broadened_materially {
+            return;
+        }
+        let epsilon = match tol.policy {
+            DegeneracyPolicy::Strict => 0.0,
+            DegeneracyPolicy::Broadened { epsilon } => epsilon,
+        };
+        log.with(|log| {
+            log.caution(Caution {
+                operation,
+                sector,
+                smallest_gap: self.smallest_gap,
+                epsilon,
+                gauge_residual: self.gauge_residual,
+            })
+        });
     }
 }
 
@@ -589,7 +624,7 @@ pub(super) struct FactorPullbackOp {
     present: Box<[bool]>,
 }
 
-fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
+pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     hasher.write_u64(tol.degeneracy_atol.to_bits());
     hasher.write_u64(tol.rank_atol.to_bits());
     hasher.write_u64(tol.gauge_atol.to_bits());

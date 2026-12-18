@@ -429,7 +429,9 @@ where
         .map_err(|error| fail(&error))?;
         let operation = FactorKind::<R, D>::operation(self).name();
         for (coupled, sector) in sectors.iter() {
-            sector.finding.judge(operation, coupled, tol, log)?;
+            sector
+                .finding
+                .judge(FACTOR_PULLBACK_FAMILY, operation, coupled, tol, log)?;
         }
         // Each sector's block of `ΔA` (of `ΔAᴴ` for LQ: adjoined in place).
         let mut delta_a = vec![D::zero(); map.source.space().required_len()];

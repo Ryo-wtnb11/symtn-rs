@@ -212,6 +212,48 @@ impl<R> ContractOperand<R> {
 #[derive(Clone, Debug)]
 pub(super) struct ContractOp(Arc<dyn PayloadContract>);
 
+impl ContractOp {
+    /// `compose` of two payloads on the endomorphism `space`, published on
+    /// it: the product a rule emits between payloads of one bond.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "recorded only by the spectral scale's tests so far"
+        )
+    )]
+    pub(super) fn compose_on<R, D>(runtime: &Runtime, space: &BoundDynamicFusionMapSpace<R>) -> Self
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: TypedTensorContractDispatch<R, D>,
+        D: TensorScalar,
+    {
+        Self(Arc::new(ContractMap::<R, D> {
+            runtime: runtime.clone(),
+            operands: [
+                ContractOperand::plain(space.clone()),
+                ContractOperand::plain(space.clone()),
+            ],
+            target: space.clone(),
+            kind: ContractKind::Compose,
+            dtype: std::marker::PhantomData,
+        }))
+    }
+
+    /// Emits this contraction's transpose toward operand `slot` of the
+    /// output cotangent `delta`, given the other operand `other`: for
+    /// `compose`, `Δ·B†` (slot 0) or `A†·Δ` (slot 1).
+    pub(super) fn transpose(
+        &self,
+        slot: usize,
+        builder: &mut SemanticProgramBuilder,
+        delta: ProgramValue,
+        other: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        self.0.transpose(slot, builder, delta, other)
+    }
+}
+
 /// What [`ContractOp`] needs of its rule-typed contraction.
 trait PayloadContract: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;

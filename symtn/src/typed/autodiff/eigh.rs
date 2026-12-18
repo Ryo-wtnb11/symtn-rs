@@ -160,7 +160,13 @@ where
                 .map(|x| x.widen_complex())
                 .collect();
             let found = middle(&mut block, &eigenvalues, delta_d.as_deref(), tol);
-            found.judge("eigh_full", region.coupled(), tol, log)?;
+            found.judge(
+                FACTOR_PULLBACK_FAMILY,
+                "eigh_full",
+                region.coupled(),
+                tol,
+                log,
+            )?;
             for (slot, value) in data[range].iter_mut().zip(block) {
                 *slot = <D as FactorScalar>::from_complex64(value);
             }
