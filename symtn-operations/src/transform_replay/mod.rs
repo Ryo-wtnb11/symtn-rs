@@ -200,7 +200,7 @@ pub struct TreeTransformWorkspace<T> {
     // allocation only.
     lane_pieces: lanes::LanePieces,
     // One tile scratch per lane of the lane-sliced replay, each at most
-    // `lanes::TILE_BYTES` (or one row of its widest group), grown and first
+    // `LaneGemm::tile_bytes` (or one row of its widest group), grown and first
     // written by its lane.
     lane_scratch: Vec<Vec<T>>,
     // The tile products of the structure the lane-sliced replay last ran.

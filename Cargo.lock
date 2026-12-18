@@ -1389,6 +1389,7 @@ dependencies = [
  "symtn-core",
  "tcontract",
  "tcontract-exec",
+ "tcontract-kernel",
  "tenferro-cpu",
  "tenferro-gpu",
  "tenferro-linalg",

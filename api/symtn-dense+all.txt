@@ -1117,6 +1117,7 @@ pub fn symtn_dense::LaneGemm::estimate_ns(symtn_dense::DenseDType, usize, usize,
 pub fn symtn_dense::LaneGemm::prepare(symtn_dense::DenseDType, usize, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
 pub fn symtn_dense::LaneGemm::rows(&self) -> usize
 pub fn symtn_dense::LaneGemm::run(&self, &mut tcontract_exec::exec::Exec<'_>, symtn_dense::DenseWrite<'_>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::LaneGemm::tile_bytes() -> usize
 impl core::clone::Clone for symtn_dense::LaneGemm
 pub fn symtn_dense::LaneGemm::clone(&self) -> symtn_dense::LaneGemm
 impl core::fmt::Debug for symtn_dense::LaneGemm

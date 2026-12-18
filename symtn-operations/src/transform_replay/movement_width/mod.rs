@@ -286,6 +286,11 @@ pub(super) struct WidthDecision {
     /// canonical destination whose direct width is above one; empty
     /// otherwise.
     pub lane_plan: crate::transform_structure::LanePlan,
+    /// The lane-sliced replay's tile products at the decided width, each
+    /// lane's from its start in `lane_gemm_starts`
+    /// ([`lanes::lane_gemms`](super::lanes::lane_gemms)); empty otherwise.
+    pub lane_gemms: Vec<symtn_dense::LaneGemm>,
+    pub lane_gemm_starts: Vec<u32>,
     /// Whether a token's pricing built the decision.
     minted: bool,
 }
@@ -392,6 +397,9 @@ impl WidthMemo {
                         + entry.dispatch.capacity() * core::mem::size_of::<Duration>()
                         + entry.chunks.capacity() * core::mem::size_of::<chunk::ChunkMovement>()
                         + entry.lane_plan.retained_bytes()
+                        + entry.lane_gemms.capacity()
+                            * core::mem::size_of::<symtn_dense::LaneGemm>()
+                        + entry.lane_gemm_starts.capacity() * core::mem::size_of::<u32>()
                         + entry
                             .chunks
                             .iter()

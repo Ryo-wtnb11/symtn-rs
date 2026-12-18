@@ -60,6 +60,21 @@ impl LaneGemm {
         })
     }
 
+    /// The scratch bytes one lane's tile of products may hold: half this
+    /// host's L1 data cache (the performance cores' on a heterogeneous
+    /// part), as tcontract's kernel probes it once per process for its own
+    /// blocking (sysfs, then `CPUID`, then `sysctl`), or half of the
+    /// kernel's conservative 32 KiB default when no probe answers.
+    ///
+    /// Why half the L1d: a tile's scratch is written and read once while its
+    /// source and destination streams pass through, so it must leave L1d
+    /// room for their lines; why this host's and not the smallest in use: a
+    /// tile pays a fixed cost per kernel call, so a tile smaller than the
+    /// host allows spreads that cost over fewer rows.
+    pub fn tile_bytes() -> usize {
+        tcontract_kernel::blocking::hierarchy().l1d.size / 2
+    }
+
     /// The product's rows `m`.
     pub fn rows(&self) -> usize {
         self.mkn[0]

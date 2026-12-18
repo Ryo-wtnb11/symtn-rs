@@ -31,49 +31,131 @@ use super::writers::{box_index, scheduled_single, DestinationWriter, TileRows};
 use super::*;
 use crate::kernel_adapter::movement::{span_injective_dst, with_conjugation, Init};
 use crate::transform_structure::{
-    LaneBound, LanePlan, TreeTransformDirectItem, TreeTransformLaneGeometry,
+    LaneBound, LanePiece, LanePlan, TreeTransformDirectItem, TreeTransformLaneGeometry,
     TreeTransformRecouplingPlan,
 };
 use crate::{BakedFusedLayout, DenseBlockScalar};
 
-/// The scratch bytes of one tile, its `k` packed source rows and `n`
-/// product rows.
+/// The rows of each tile product over `share` rows of a group whose `k + n`
+/// roles `levels` visits: the share split evenly over the fewest tiles of at
+/// most [`LaneGemm::tile_bytes`] of scratch, each a multiple of the largest
+/// level of the roles not above it.
 ///
-/// Why 16 KiB: a tile's scratch is written and read once while `k` source
-/// and `n` destination streams pass through it, so it must leave room in L1d
-/// for their lines; 16 KiB is half the smallest L1d in use (32 KiB on
-/// x86-64, 48-128 KiB elsewhere). In bytes, so the tile's rows scale with the
-/// scalar size and with `k + n`.
-// ponytail: one constant; make it a machine-profile field only if a host with a smaller L1d shows a row.
-pub(super) const TILE_BYTES: usize = 16 << 10;
-
-/// The rows of a group's tile product: the most rows within [`TILE_BYTES`]
-/// of scratch that are a multiple of the largest level of the group's roles
-/// not above that cap (all of them when the group fits). `levels` visits the
-/// group's roles' axis weights.
-///
-/// Why level multiples: tiles are then the `m`-row windows of the group,
-/// and a window starting on a level is one box of every role, or two where
-/// it crosses the next level. A tile cut at an arbitrary row splits each
-/// role into up to `2 levels + 1` boxes, each its own strided kernel call
-/// (6.6 scatter calls per tile against 2.5 on the heff SU(2) transform),
-/// and those calls' fixed cost is paid per tile.
+/// Why sized to the share, not the group: a tile product computes all its
+/// rows, so a lane whose share is shorter than the group's tile would pay a
+/// full-size product for a padded tile. Why level multiples: a tile
+/// starting on a level is one box of every role, or two where it crosses
+/// the next level, while a tile cut at an arbitrary row splits each role
+/// into up to `2 levels + 1` boxes, each its own strided kernel call (6.6
+/// scatter calls per tile against 2.5 on the heff SU(2) transform), and
+/// those calls' fixed cost is paid per tile.
 fn tile_rows<D>(
     job: &DenseGemmBatchJob,
+    share: usize,
     levels: impl FnOnce(&mut dyn FnMut(usize)) -> Result<(), OperationError>,
 ) -> Result<usize, OperationError> {
     let width = (job.contracted + job.cols).max(1) * core::mem::size_of::<D>().max(1);
-    let cap = (TILE_BYTES / width).max(1);
-    if job.rows <= cap {
-        return Ok(job.rows);
+    let cap = (LaneGemm::tile_bytes() / width).max(1);
+    let share = share.max(1);
+    let tiles = share.div_ceil(cap);
+    if tiles <= 1 {
+        return Ok(share);
     }
+    let even = share.div_ceil(tiles);
     let mut largest = 1;
     levels(&mut |level| {
-        if level <= cap {
+        if level <= even {
             largest = largest.max(level);
         }
     })?;
-    Ok(cap - cap % largest)
+    let up = even.div_ceil(largest) * largest;
+    Ok(if up <= cap { up } else { even - even % largest })
+}
+
+/// The tile product over `share` rows of recoupling plan job `job` of
+/// `task`; `last` is the previous one prepared, reused for an equal shape.
+fn tile_gemm<D: DenseBlockScalar, C: Copy>(
+    task: TreeTransformTaskView<'_, C>,
+    job: usize,
+    share: usize,
+    last: &mut Option<([usize; 3], LaneGemm)>,
+) -> Result<LaneGemm, OperationError> {
+    let (plan, layouts) = (task.recoupling_plan(), task.layouts());
+    let block = recoupling_multi_block(task.blocks(), plan.block_indices()[job])?;
+    let job = &plan.jobs()[job];
+    let mut roles = (block.src_layout_start..block.src_layout_start + block.src_count)
+        .chain(block.dst_layout_start..block.dst_layout_start + block.dst_count);
+    let rows = tile_rows::<D>(job, share, |level| {
+        roles.try_for_each(|entry| {
+            let mut at = 1;
+            for &extent in layouts.role(entry)?.dims() {
+                level(at);
+                at *= extent;
+            }
+            Ok(())
+        })
+    })?;
+    let shape = [rows, job.contracted, job.cols];
+    if let Some((known, gemm)) = last.as_ref().filter(|(known, _)| *known == shape) {
+        debug_assert_eq!(*known, shape);
+        return Ok(gemm.clone());
+    }
+    let gemm = LaneGemm::prepare(dense_dtype::<D>(), rows, job.contracted, job.cols)
+        .map_err(OperationError::Dense)?;
+    *last = Some((shape, gemm.clone()));
+    Ok(gemm)
+}
+
+/// The tile products of the lanes at `lanes` lanes under `bounds`: for lane
+/// `j`, one per group of [`TreeTransformLaneGeometry::lane_groups`], in that
+/// order, sized to the lane's share of the group, at
+/// `gemms[starts[j]..starts[j + 1]]`. Prepared with the lane plan, before
+/// the region that runs them.
+pub(super) fn lane_gemms<D: DenseBlockScalar, C: Copy>(
+    task: TreeTransformTaskView<'_, C>,
+    geometry: &TreeTransformLaneGeometry,
+    bounds: &[LaneBound],
+    lanes: usize,
+    gemms: &mut Vec<LaneGemm>,
+    starts: &mut Vec<u32>,
+) -> Result<(), OperationError> {
+    gemms.clear();
+    starts.clear();
+    let mut last = None;
+    for lane in 0..lanes {
+        starts.push(u32::try_from(gemms.len()).map_err(|_| OperationError::ElementCountOverflow)?);
+        for &job in geometry.lane_groups(lane, bounds) {
+            let job = job as usize;
+            let block =
+                recoupling_multi_block(task.blocks(), task.recoupling_plan().block_indices()[job])?;
+            let (_, piece, strips) = lane_share(geometry, block.dst_layout_start, lane, bounds)?;
+            let share = block.element_count / piece.count * strips.len();
+            gemms.push(tile_gemm::<D, C>(task, job, share, &mut last)?);
+        }
+    }
+    starts.push(u32::try_from(gemms.len()).map_err(|_| OperationError::ElementCountOverflow)?);
+    Ok(())
+}
+
+/// The piece of destination entry `entry` (its index and itself) and lane
+/// `lane`'s strips of it.
+fn lane_share(
+    geometry: &TreeTransformLaneGeometry,
+    entry: usize,
+    lane: usize,
+    bounds: &[LaneBound],
+) -> Result<(usize, LanePiece, Range<usize>), OperationError> {
+    let at = geometry
+        .piece_of(entry)
+        .ok_or(OperationError::InvalidArgument {
+            message: "tree transform group destination has no lane piece",
+        })?;
+    let piece = geometry.pieces()[at];
+    Ok((
+        at,
+        piece,
+        TreeTransformLaneGeometry::strips(&piece, lane, bounds),
+    ))
 }
 
 /// The dense dtype of `D`.
@@ -91,8 +173,9 @@ pub(super) fn product_cost<D: DenseBlockScalar>() -> f64 {
     LaneGemm::estimate_ns(dense_dtype::<D>(), 1, 1, 1)
 }
 
-/// The tile product of each recoupling plan job of one structure, prepared
-/// before any region and kept while the workspace replays that structure.
+/// The width-one tile product of each recoupling plan job of one structure
+/// (sized to the whole group), prepared before any region and kept while
+/// the workspace replays that structure.
 #[derive(Clone, Debug, Default)]
 pub(super) struct LaneGemms {
     identity: Option<Weak<()>>,
@@ -100,16 +183,14 @@ pub(super) struct LaneGemms {
 }
 
 impl LaneGemms {
-    /// Prepares the products of `jobs` (the plan of the structure
-    /// `identity`) unless they are current. Jobs of one shape share one
-    /// plan.
+    /// Prepares the products of `task`'s plan unless they are current.
+    /// Jobs of one shape share one plan.
     pub(super) fn prepare<D: DenseBlockScalar, C: Copy>(
         &mut self,
         task: TreeTransformTaskView<'_, C>,
     ) -> Result<(), OperationError> {
         let identity = task.admission_identity();
-        let (plan, layouts) = (task.recoupling_plan(), task.layouts());
-        let jobs = plan.jobs();
+        let jobs = task.recoupling_plan().jobs();
         if self
             .identity
             .as_ref()
@@ -119,33 +200,10 @@ impl LaneGemms {
         }
         self.identity = None;
         self.gemms.clear();
-        let dtype = dense_dtype::<D>();
         let mut last = None;
-        for (job, &block) in jobs.iter().zip(plan.block_indices()) {
-            let block = recoupling_multi_block(task.blocks(), block)?;
-            let mut roles = (block.src_layout_start..block.src_layout_start + block.src_count)
-                .chain(block.dst_layout_start..block.dst_layout_start + block.dst_count);
-            let shape = (
-                tile_rows::<D>(job, |level| {
-                    roles.try_for_each(|entry| {
-                        let mut at = 1;
-                        for &extent in layouts.role(entry)?.dims() {
-                            level(at);
-                            at *= extent;
-                        }
-                        Ok(())
-                    })
-                })?,
-                job.contracted,
-                job.cols,
-            );
-            let gemm = match self.gemms.last() {
-                Some(gemm) if last == Some(shape) => gemm.clone(),
-                _ => LaneGemm::prepare(dtype, shape.0, shape.1, shape.2)
-                    .map_err(OperationError::Dense)?,
-            };
-            self.gemms.push(gemm);
-            last = Some(shape);
+        for (job, rows) in jobs.iter().map(|job| job.rows).enumerate() {
+            self.gemms
+                .push(tile_gemm::<D, C>(task, job, rows, &mut last)?);
         }
         self.identity = Some(identity);
         Ok(())
@@ -171,7 +229,6 @@ pub(super) struct LaneGroups<'a, D> {
     blocks: &'a [TreeTransformBlock],
     plan: &'a TreeTransformRecouplingPlan,
     coefficients: &'a [D],
-    gemms: &'a LaneGemms,
     conjugate: bool,
     src: &'a [D],
 }
@@ -181,12 +238,10 @@ where
     D: DenseRecouplingScalar + ConjugateValue,
 {
     /// The groups of `task` from `src` when its destination has a lane cut,
-    /// `None` without a cut or a group. `gemms` are the task's
-    /// ([`LaneGemms::prepare`]).
+    /// `None` without a cut or a group.
     pub(super) fn new<C: Copy>(
         task: TreeTransformTaskView<'a, C>,
         coefficients: &'a [D],
-        gemms: &'a LaneGemms,
         src: &'a [D],
     ) -> Result<Option<Self>, OperationError> {
         let lanes = task.lane_geometry()?.is_some() && !task.recoupling_plan().is_empty();
@@ -195,17 +250,17 @@ where
             blocks: task.blocks(),
             plan: task.recoupling_plan(),
             coefficients,
-            gemms,
             conjugate: task.storage_conjugate(),
             src,
         }))
     }
 
-    /// Every group whole, in plan order, into `dst` on the caller's `exec`:
-    /// the width-one replay.
+    /// Every group whole, in plan order, into `dst` on the caller's `exec`
+    /// with `gemms` ([`LaneGemms::prepare`]): the width-one replay.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn serial<W, T>(
         &self,
+        gemms: &LaneGemms,
         writer: &W,
         kernels: &mut W::Kernels,
         zero_strides: &mut Vec<isize>,
@@ -219,8 +274,7 @@ where
     {
         reserve(scratch, 1);
         let mut pieces = [dst];
-        for job in 0..self.plan.jobs().len() {
-            let rows = self.plan.jobs()[job].rows;
+        for (job, (plan, gemm)) in self.plan.jobs().iter().zip(&gemms.gemms).enumerate() {
             self.tile(
                 writer,
                 kernels,
@@ -228,7 +282,8 @@ where
                 index,
                 exec,
                 job,
-                0..rows,
+                gemm,
+                0..plan.rows,
                 &mut scratch[0],
                 &mut pieces,
                 |_| Ok((0, 0)),
@@ -238,7 +293,7 @@ where
     }
 
     /// The rows `rows` of group `job` (a recoupling plan job), tile by
-    /// tile: pack the tile's rows of the sources into `scratch`, run the
+    /// tile with the tile product `gemm`: pack the tile's rows of the sources into `scratch`, run the
     /// product on `exec` at width one, scatter the product's rows into the
     /// destinations. `slot(entry)` names the slice of `pieces` that holds
     /// destination entry `entry`'s rows, and the destination element that
@@ -257,6 +312,7 @@ where
         index: &mut [usize],
         exec: &mut lanes::Exec<'_>,
         job: usize,
+        gemm: &LaneGemm,
         rows: Range<usize>,
         scratch: &mut Vec<D>,
         pieces: &mut [&mut [T]],
@@ -275,7 +331,6 @@ where
             src_count,
             ..
         } = recoupling_multi_block(self.blocks, self.plan.block_indices()[job])?;
-        let gemm = &self.gemms.gemms[job];
         let (m, k, n) = (gemm.rows(), src_count, dst_count);
         let len = (k + n) * m;
         // The lane's first touch of its scratch.
@@ -294,10 +349,7 @@ where
         let mut gate = LeafGate::new(0);
         let mut r = rows.start;
         while r < rows.end {
-            // Tiles are the `m`-row windows of the group's rows, cut by the
-            // lane's range: a window is one box per role, or two where it
-            // crosses one level.
-            let tile = r..rows.end.min((r / m + 1) * m);
+            let tile = r..rows.end.min(r + m);
             with_conjugation!(D, self.conjugate, |map| {
                 for s in 0..k {
                     let entry = src_layout_start + s;
@@ -481,7 +533,8 @@ impl LanePieces {
 /// into `dst` in one fork of `lanes` lanes on `exec`: lane `j` writes its
 /// share of each piece of `geometry` under `plan`
 /// ([`TreeTransformLaneGeometry::plan`]), and only that, with its own
-/// buffer of `scratch`.
+/// buffer of `scratch` and its tile products of `gemms` ([`lane_gemms`]:
+/// the products and each lane's start).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lane_direct<W, T, D>(
     exec: lanes::Exec<'_>,
@@ -494,6 +547,7 @@ pub(super) fn lane_direct<W, T, D>(
     src: &[D],
     writer: &W,
     groups: Option<LaneGroups<'_, D>>,
+    gemms: (&[LaneGemm], &[u32]),
     scratch: &mut Vec<Vec<D>>,
     fused_indices: &mut [usize],
     store: &mut LanePieces,
@@ -527,6 +581,7 @@ where
     let work = LaneDirect {
         writer,
         groups,
+        gemms,
         geometry,
         layouts,
         blocks,
@@ -562,6 +617,7 @@ where
 struct LaneDirect<'a, 't, 'd, W, T, D> {
     writer: &'a W,
     groups: Option<LaneGroups<'a, D>>,
+    gemms: (&'a [LaneGemm], &'a [u32]),
     geometry: &'a TreeTransformLaneGeometry,
     layouts: &'a TreeTransformLayoutTable,
     blocks: &'a [TreeTransformBlock],
@@ -678,26 +734,16 @@ where
             return Ok(());
         };
         let scratch = &mut scratch[job - *first];
+        let (gemms, starts) = self.gemms;
+        let gemms = &gemms[starts[job] as usize..starts[job + 1] as usize];
         // Every destination of a group lies in pieces of one class, so the
         // lane's strips, and its rows, are the same for all of them.
-        let share = |entry: usize| {
-            let at = self
-                .geometry
-                .piece_of(entry)
-                .ok_or(OperationError::InvalidArgument {
-                    message: "tree transform group destination has no lane piece",
-                })?;
-            let piece = self.geometry.pieces()[at];
-            Ok::<_, OperationError>((
-                at,
-                piece,
-                TreeTransformLaneGeometry::strips(&piece, job, self.bounds),
-            ))
-        };
-        for &group in self.geometry.lane_groups(job, self.bounds) {
+        let groups_of = self.geometry.lane_groups(job, self.bounds);
+        for (&group, gemm) in groups_of.iter().zip(gemms) {
             let group = group as usize;
             let block = recoupling_multi_block(self.blocks, groups.plan.block_indices()[group])?;
-            let (_, piece, strips) = share(block.dst_layout_start)?;
+            let (_, piece, strips) =
+                lane_share(self.geometry, block.dst_layout_start, job, self.bounds)?;
             let per_strip = block.element_count / piece.count;
             groups.tile(
                 self.writer,
@@ -706,11 +752,12 @@ where
                 index,
                 &mut exec,
                 group,
+                gemm,
                 per_strip * strips.start..per_strip * strips.end,
                 scratch,
                 pieces,
                 |entry| {
-                    let (at, piece, strips) = share(entry)?;
+                    let (at, piece, strips) = lane_share(self.geometry, entry, job, self.bounds)?;
                     Ok((at, (piece.start + piece.unit * strips.start) as isize))
                 },
             )?;

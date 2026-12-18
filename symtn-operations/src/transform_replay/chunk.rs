@@ -81,9 +81,10 @@ where
             )?;
             // A canonical destination's groups at width one: the lane is the
             // whole destination.
-            let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+            let groups = LaneGroups::new(task, coefficient_scratch, src)?;
             if let Some(groups) = &groups {
                 groups.serial(
+                    lane_gemms,
                     writer,
                     kernels,
                     zero_strides,
@@ -154,11 +155,10 @@ where
                     lane_pieces,
                     movement_memo,
                     coefficient_scratch,
-                    lane_gemms,
                     lane_scratch,
                     ..
                 } = &mut *workspace;
-                let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+                let groups = LaneGroups::new(task, coefficient_scratch, src)?;
                 let grouped = groups.is_some();
                 super::lanes::lane_direct(
                     exec,
@@ -171,6 +171,10 @@ where
                     src,
                     writer,
                     groups,
+                    (
+                        &movement_memo.current().lane_gemms,
+                        &movement_memo.current().lane_gemm_starts,
+                    ),
                     lane_scratch,
                     fused_indices,
                     lane_pieces,
@@ -238,13 +242,14 @@ where
             )?;
             // A canonical destination at lane width one: its groups on the
             // same token, the lane being the whole destination.
-            let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+            let groups = LaneGroups::new(task, coefficient_scratch, src)?;
             if let Some(groups) = &groups {
                 let mut exec = exec.reborrow();
                 if serial {
                     exec = exec.limit(core::num::NonZeroUsize::MIN);
                 }
                 groups.serial(
+                    lane_gemms,
                     writer,
                     kernels,
                     zero_strides,
@@ -539,10 +544,22 @@ where
         current.widens = movement_width::widens(pricing, gate_keys, key.replays_plans, bound);
         current.lane_plan.bounds.clear();
         current.lane_plan.parts.clear();
+        current.lane_gemms.clear();
+        current.lane_gemm_starts.clear();
         if let Some(geometry) = task.lane_geometry()?.filter(|_| current.widths[1] > 1) {
             // Unpriced (a forced width): balance the elements alone.
             let costs = lane_costs.get().unwrap_or(LaneCosts::ELEMENTS);
             geometry.plan(current.widths[1], costs, &mut current.lane_plan);
+            // The lanes' tile products, sized to their shares: built with
+            // the plan, so a call that hits this decision prepares none.
+            super::lanes::lane_gemms::<D, C>(
+                task,
+                geometry,
+                &current.lane_plan.bounds,
+                current.widths[1],
+                &mut current.lane_gemms,
+                &mut current.lane_gemm_starts,
+            )?;
         }
     }
     Ok(())

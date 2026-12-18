@@ -123,7 +123,7 @@ fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>) -> Case {
 
 /// U(1), SU(2), U(1) × SU(2) and fZ2 ⊠ U(1) destinations of ranks 3 to 6:
 /// one with an empty domain, one whose outer domain leg has degeneracy one,
-/// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of 1001
+/// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of 5005
 /// rows, several tiles with a partial last one, and one of a rule with
 /// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
 /// form the groups.
@@ -226,7 +226,7 @@ fn cases() -> Vec<Case> {
             "SU(2) rank 4, one group of several tiles",
             &su2_rule,
             vec![su2_leg(&[(1, 7)]), su2_leg(&[(1, 11)]), su2_leg(&[(1, 13)])],
-            vec![su2_leg(&[(1, 1)])],
+            vec![su2_leg(&[(1, 5)])],
         ),
         case(
             "fZ2 x U(1) rank 6",
@@ -635,7 +635,7 @@ fn lane_groups_match_the_block_oracle() {
         // A group of more rows than one f64 tile of its `k + n` columns.
         tiled |= real.recoupling_plan().jobs().iter().any(|job| {
             job.rows * (job.contracted + job.cols) * core::mem::size_of::<f64>()
-                > super::super::lanes::TILE_BYTES
+                > symtn_dense::LaneGemm::tile_bytes()
         });
         let (len, src_len) = (case.dst.required_len(), case.src.required_len());
         let source = (0..src_len)

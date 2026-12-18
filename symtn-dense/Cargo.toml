@@ -38,6 +38,10 @@ symtn-core = { version = "0.1.1", path = "../symtn-core" }
 # tlinalg is the version tenferro-linalg links.
 tcontract = "=0.22.0"
 tcontract-exec = "=0.17.0"
+# The cache hierarchy tcontract's kernel probes once per process for its
+# own blocking, which also bounds a lane's recoupling tile; the version
+# tcontract 0.22.0 resolves, with tcontract's feature set.
+tcontract-kernel = { version = "=0.18.1", default-features = false, features = ["std"] }
 tlinalg = "=0.16.0"
 # The operand descriptor tlinalg's entries take (`RawStridedRef`); the version
 # tlinalg resolves, so it is tlinalg's own type.

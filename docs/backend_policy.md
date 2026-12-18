@@ -686,9 +686,18 @@ the width and kept in the retained decision; a call hands the parts out with
 `split_at_mut` before the fork, and each lane visits only the items of its
 classes. Every destination of a plan group has one shape, hence one class,
 so a lane's rows of a group are one common row range of all its roles. The
-lane runs them in tiles of at most 16 KiB of scratch (`k + n` columns; the
-tile's rows a multiple of a level of the group's roles, so a tile is one or
-two boxes of each role): it packs the tile's rows of
+lane runs them in tiles of at most half the host's L1 data cache of scratch
+(`k + n` columns), as tcontract's kernel probes the cache once per process
+for its own blocking (its conservative 32 KiB L1d when no probe answers).
+A lane's share of a group is split evenly over the fewest such tiles, each
+rounded to a multiple of a level of the group's roles, so a tile is one or
+two boxes of each role and a short share is never padded to a group-sized
+product; the products are prepared per lane with the lane plan. Measured,
+the optimum tracks half the L1d: 16-32 KiB on a Xeon Platinum 9242 (32 KiB
+L1d; a hand-written product, flat to 512 KiB, a cliff at the 1 MiB L2) and
+64 KiB on an Apple M-series P core (128 KiB L1d), where 16 KiB tiles were
+up to 1.4x slower on one thread from the kernels' fixed cost per call. It
+packs the tile's rows of
 the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
 at width one, and scatters the `n` product rows, so each source element is
 read and each destination element written once, and a lane's scratch is one

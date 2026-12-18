@@ -23,7 +23,9 @@ mod schedule;
 
 pub(crate) use self::coefficients::*;
 pub use self::compile::*;
-pub(crate) use self::lane_geometry::{LaneBound, LaneCosts, LanePlan, TreeTransformLaneGeometry};
+pub(crate) use self::lane_geometry::{
+    LaneBound, LaneCosts, LanePiece, LanePlan, TreeTransformLaneGeometry,
+};
 pub use self::layout_table::*;
 use self::ownership::*;
 pub use self::restrict::*;
