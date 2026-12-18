@@ -560,8 +560,7 @@ pub struct symtn_operations::transform_structure::TreeTransformReplay<T>
 impl<T> symtn_operations::TreeTransformReplay<T>
 pub fn symtn_operations::TreeTransformReplay<T>::charged_bytes(&self) -> usize
 impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::TreeTransformReplay<T>
-pub fn symtn_operations::TreeTransformReplay<T>::eq(&self, &symtn_operations::TreeTransformReplay<T>) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn_operations::TreeTransformReplay<T>
+pub fn symtn_operations::TreeTransformReplay<T>::eq(&self, &Self) -> bool
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::TreeTransformReplay<T>
 pub fn symtn_operations::TreeTransformReplay<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_operations::transform_structure::TreeTransformStructure<T>
@@ -1197,8 +1196,7 @@ pub struct symtn_operations::TreeTransformReplay<T>
 impl<T> symtn_operations::TreeTransformReplay<T>
 pub fn symtn_operations::TreeTransformReplay<T>::charged_bytes(&self) -> usize
 impl<T: core::cmp::PartialEq> core::cmp::PartialEq for symtn_operations::TreeTransformReplay<T>
-pub fn symtn_operations::TreeTransformReplay<T>::eq(&self, &symtn_operations::TreeTransformReplay<T>) -> bool
-impl<T: core::cmp::PartialEq> core::marker::StructuralPartialEq for symtn_operations::TreeTransformReplay<T>
+pub fn symtn_operations::TreeTransformReplay<T>::eq(&self, &Self) -> bool
 impl<T: core::fmt::Debug> core::fmt::Debug for symtn_operations::TreeTransformReplay<T>
 pub fn symtn_operations::TreeTransformReplay<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_operations::TreeTransformReplayProfile
