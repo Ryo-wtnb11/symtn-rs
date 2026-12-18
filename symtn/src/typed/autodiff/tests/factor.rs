@@ -434,6 +434,48 @@ pub(super) enum Reverse {
     Full,
 }
 
+/// A real oracle and the magnitude its error scales with: for a central
+/// difference ([`richardson_scaled`]), the largest value of the function it
+/// differenced, whose rounding over the step dominates; for a closed form,
+/// its own size.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Oracle {
+    pub(super) value: f64,
+    pub(super) scale: f64,
+}
+
+impl From<f64> for Oracle {
+    fn from(value: f64) -> Self {
+        Self {
+            value,
+            scale: value.abs(),
+        }
+    }
+}
+
+impl Oracle {
+    fn central((value, scale): (Complex64, f64)) -> Self {
+        Self {
+            value: value.re,
+            scale,
+        }
+    }
+}
+
+/// `|got − oracle| ≤ K √terms eps max(1, |oracle|, scale) · conditioning`:
+/// the workspace rule ([`crate::test_numerics::numerics::tolerance`]) at
+/// the oracle's own error scale, `conditioning` the step's amplification.
+#[track_caller]
+pub(super) fn assert_oracle(what: &str, got: f64, oracle: Oracle, terms: usize, conditioning: f64) {
+    let scale = oracle.scale.max(oracle.value.abs());
+    let bound = crate::test_numerics::numerics::tolerance::<f64>(terms, scale) * conditioning;
+    let error = (got - oracle.value).abs();
+    assert!(
+        error <= bound,
+        "{what}: {got:?} against the oracle {oracle:?} (error {error:e} > tolerance {bound:e})"
+    );
+}
+
 pub(super) type TrackedLoss<'a, R, D, F> = &'a dyn Fn(
     &mut AdSession<'_>,
     &<F as Factorization>::Factors<TensorMap<R, D, Tracked>>,
@@ -583,7 +625,7 @@ where
         assert!(cautions.is_empty(), "{cautions:?}");
         let expected = self.central(engine, loss);
         let terms = self.a.dense_data().unwrap().len();
-        assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+        assert_oracle("jvp", got, expected, terms, 2.0 / STEP);
     }
 
     /// `d² Re L(A + tδ) / dt²` at `t = 0` as the central difference of the
@@ -593,15 +635,14 @@ where
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-    ) -> f64 {
-        richardson(|step| {
+    ) -> Oracle {
+        Oracle::central(richardson_scaled(|step| {
             let a = self
                 .a
                 .axpby(engine, D::from_real(1.0), &self.delta, D::from_real(step))
                 .unwrap();
             Complex64::from(self.jvp_at(engine, &a, tol, tracked).unwrap().0)
-        })
-        .re
+        }))
     }
 
     /// The second derivative of `tracked` along `δ` under `tol` against
@@ -616,9 +657,10 @@ where
         engine: &mut CpuEngine,
         tol: FactorizationAdTol,
         tracked: TrackedLoss<'_, R, D, F>,
-        want: f64,
+        want: impl Into<Oracle>,
         reverse: Reverse,
     ) {
+        let want = want.into();
         let (forward, hessian, cautions) = AdRuntime::new()
             .unwrap()
             .session(engine, |s| {
@@ -658,7 +700,7 @@ where
         }
         let terms = self.a.dense_data().unwrap().len();
         let conditioning = 4.0 / STEP;
-        assert_close_scaled("jvp(jvp)", forward, want, terms, conditioning);
+        assert_oracle("jvp(jvp)", forward, want, terms, conditioning);
         let Some(hessian) = hessian else {
             return;
         };
@@ -668,7 +710,7 @@ where
             _ => "grad(jvp)",
         };
         let got = tk_inner(&self.delta, hd, &self.dim).re;
-        assert_close_scaled(what, got, want, terms, conditioning);
+        assert_oracle(what, got, want, terms, conditioning);
         for (what, other) in ["grad(grad)", "grad(jvp)"].into_iter().zip(&hessian[2..]) {
             assert_slices_close_scaled(
                 what,
@@ -684,16 +726,15 @@ where
     }
 
     /// `d Re L(A + tδ) / dt` at `t = 0`.
-    pub(super) fn central(&self, engine: &mut CpuEngine, loss: Loss<'_, R, D, F>) -> f64 {
-        richardson(|step| {
+    pub(super) fn central(&self, engine: &mut CpuEngine, loss: Loss<'_, R, D, F>) -> Oracle {
+        Oracle::central(richardson_scaled(|step| {
             let a = self
                 .a
                 .axpby(engine, D::from_real(1.0), &self.delta, D::from_real(step))
                 .unwrap();
             let f = F::untracked(engine, &a).unwrap();
             loss(engine, &f)
-        })
-        .re
+        }))
     }
 
     /// `Re inner(grad, δ)` in TensorKit's metric against the central
@@ -710,7 +751,7 @@ where
         let expected = self.central(engine, loss);
         let got = tk_inner(&grad, &self.delta, &self.dim).re;
         let terms = self.a.dense_data().unwrap().len();
-        assert_close_scaled("grad", got, expected, terms, 2.0 / STEP);
+        assert_oracle("grad", got, expected, terms, 2.0 / STEP);
     }
 
     /// A gauge-dependent loss whose per-sector gauge residuals over

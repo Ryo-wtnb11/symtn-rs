@@ -28,6 +28,21 @@ fn richardson(mut f: impl FnMut(f64) -> Complex64) -> Complex64 {
     (half * 4.0 - full) / 3.0
 }
 
+/// [`richardson`] and the largest `|f(h)|` it evaluated. Its rounding error
+/// is about `eps · max|f| / STEP` (each evaluation rounds relative to its own
+/// magnitude, and the differences divide by the step), independent of the
+/// derivative's size: a loss far larger than its derivative is compared at
+/// that scale, not the derivative's.
+fn richardson_scaled(mut f: impl FnMut(f64) -> Complex64) -> (Complex64, f64) {
+    let mut scale = 0.0_f64;
+    let value = richardson(|h| {
+        let y = f(h);
+        scale = scale.max(y.norm());
+        y
+    });
+    (value, scale)
+}
+
 /// `Σ_c dim(c) · Σ_ij conj(a_c[i,j]) b_c[i,j]`, TensorKit's `inner`.
 fn tk_inner<R, D>(
     a: &TensorMap<R, D>,

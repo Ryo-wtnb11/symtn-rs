@@ -401,7 +401,7 @@ fn check_second_trace<R, D>(
     if tol.policy == DegeneracyPolicy::Strict {
         let central = fixture.central_second(engine, tol, trace);
         let terms = fixture.a.dense_data().unwrap().len();
-        assert_close_scaled("oracle", want, central, terms, 4.0 / STEP);
+        assert_oracle("oracle", want, central, terms, 4.0 / STEP);
     }
     fixture.check_second(engine, tol, trace, want, Reverse::None);
 }
@@ -431,7 +431,7 @@ fn svd_forward_and_second_order() {
         run!(&su2, shape, su2_dim, f64, Complex64);
         run!(&fermion, shape, |_| 1.0, f64, Complex64);
     }
-    run!(&u1, (2, 2), |_| 1.0, f64, Complex64);
+    run!(&su2, (2, 2), su2_dim, f64, Complex64);
     let f = mixed_fixture::<f64>(engine);
     check_forward(engine, &f, STRICT);
     check_second(engine, &f);
@@ -894,6 +894,7 @@ fn inv_safe_needed() {
         let y = bond_projector(e, &f.u, 2);
         fixture.p.inner(e, &y).unwrap().widen_complex()
     });
+    let expected = expected.value;
     assert!(
         !got.is_finite() || (got - expected).abs() > 1e-3 * expected.abs(),
         "the unguarded gradient {got} passed the oracle {expected}"
@@ -1030,7 +1031,7 @@ fn deficient_and_degenerate_forward_cautioned() {
                 let (got, cautions) = fixture.jvp_at(engine, &fixture.a, STRICT, tracked).unwrap();
                 assert!(!cautions.is_empty());
                 let expected = fixture.central(engine, value);
-                assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+                assert_oracle("jvp", got, expected, terms, 2.0 / STEP);
             }
         }
     }
