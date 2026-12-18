@@ -52,7 +52,8 @@
 //! - [`expert`]: storage, block views and transfer observability;
 //! - feature `autodiff`: [`typed`] gains `AdRuntime`, `AdSession`, `Tracked`
 //!   and `AdScalar`, gradients of tracked tensors in TensorKit's
-//!   dimension-weighted inner product;
+//!   dimension-weighted inner product, which differentiate again for higher
+//!   derivatives;
 //! - `krylov` (feature `krylov`): the [krylov](https://docs.rs/krylov)
 //!   crate re-exported, with [`typed::TensorMap`] on every storage as its vector type
 //!   and the caller's [`typed::ExecContext`] as its execution context.

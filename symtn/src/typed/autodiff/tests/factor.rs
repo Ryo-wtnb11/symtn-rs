@@ -523,7 +523,7 @@ where
             let f = F::tracked(s, &a).unwrap();
             let loss = tracked(s, &f);
             let grad = s.grad(&loss, &a)?;
-            Ok((grad, s.cautions()))
+            Ok((s.value(&grad)?, s.cautions()))
         })
     }
 
