@@ -39,9 +39,7 @@ where
     // A canonical destination runs its groups in the lane fork: their tile
     // products are prepared here, before any region.
     if !plan.is_empty() && task.lane_geometry()?.is_some() {
-        workspace
-            .lane_gemms
-            .prepare::<D>(task.admission_identity(), plan.jobs())?;
+        workspace.lane_gemms.prepare::<D, C>(task)?;
     }
     let mut gate = LeafGate::new(layouts.max_planned_elements());
     let start = profile.as_ref().map(|_| std::time::Instant::now());

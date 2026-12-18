@@ -47,13 +47,33 @@ use crate::{BakedFusedLayout, DenseBlockScalar};
 // ponytail: one constant; make it a machine-profile field only if a host with a smaller L1d shows a row.
 pub(super) const TILE_BYTES: usize = 16 << 10;
 
-/// The rows of a group's tile product: its rows in the fewest tiles of at
-/// most [`TILE_BYTES`] of scratch, split evenly, so a whole group pads at
-/// most one row per tile.
-fn tile_rows<D>(job: &DenseGemmBatchJob) -> usize {
+/// The rows of a group's tile product: the most rows within [`TILE_BYTES`]
+/// of scratch that are a multiple of the largest level of the group's roles
+/// not above that cap (all of them when the group fits). `levels` visits the
+/// group's roles' axis weights.
+///
+/// Why level multiples: tiles are then the `m`-row windows of the group,
+/// and a window starting on a level is one box of every role, or two where
+/// it crosses the next level. A tile cut at an arbitrary row splits each
+/// role into up to `2 levels + 1` boxes, each its own strided kernel call
+/// (6.6 scatter calls per tile against 2.5 on the heff SU(2) transform),
+/// and those calls' fixed cost is paid per tile.
+fn tile_rows<D>(
+    job: &DenseGemmBatchJob,
+    levels: impl FnOnce(&mut dyn FnMut(usize)) -> Result<(), OperationError>,
+) -> Result<usize, OperationError> {
     let width = (job.contracted + job.cols).max(1) * core::mem::size_of::<D>().max(1);
     let cap = (TILE_BYTES / width).max(1);
-    job.rows.div_ceil(job.rows.div_ceil(cap).max(1))
+    if job.rows <= cap {
+        return Ok(job.rows);
+    }
+    let mut largest = 1;
+    levels(&mut |level| {
+        if level <= cap {
+            largest = largest.max(level);
+        }
+    })?;
+    Ok(cap - cap % largest)
 }
 
 /// The dense dtype of `D`.
@@ -83,11 +103,13 @@ impl LaneGemms {
     /// Prepares the products of `jobs` (the plan of the structure
     /// `identity`) unless they are current. Jobs of one shape share one
     /// plan.
-    pub(super) fn prepare<D: DenseBlockScalar>(
+    pub(super) fn prepare<D: DenseBlockScalar, C: Copy>(
         &mut self,
-        identity: Weak<()>,
-        jobs: &[DenseGemmBatchJob],
+        task: TreeTransformTaskView<'_, C>,
     ) -> Result<(), OperationError> {
+        let identity = task.admission_identity();
+        let (plan, layouts) = (task.recoupling_plan(), task.layouts());
+        let jobs = plan.jobs();
         if self
             .identity
             .as_ref()
@@ -99,8 +121,24 @@ impl LaneGemms {
         self.gemms.clear();
         let dtype = dense_dtype::<D>();
         let mut last = None;
-        for job in jobs {
-            let shape = (tile_rows::<D>(job), job.contracted, job.cols);
+        for (job, &block) in jobs.iter().zip(plan.block_indices()) {
+            let block = recoupling_multi_block(task.blocks(), block)?;
+            let mut roles = (block.src_layout_start..block.src_layout_start + block.src_count)
+                .chain(block.dst_layout_start..block.dst_layout_start + block.dst_count);
+            let shape = (
+                tile_rows::<D>(job, |level| {
+                    roles.try_for_each(|entry| {
+                        let mut at = 1;
+                        for &extent in layouts.role(entry)?.dims() {
+                            level(at);
+                            at *= extent;
+                        }
+                        Ok(())
+                    })
+                })?,
+                job.contracted,
+                job.cols,
+            );
             let gemm = match self.gemms.last() {
                 Some(gemm) if last == Some(shape) => gemm.clone(),
                 _ => LaneGemm::prepare(dtype, shape.0, shape.1, shape.2)
@@ -256,7 +294,10 @@ where
         let mut gate = LeafGate::new(0);
         let mut r = rows.start;
         while r < rows.end {
-            let tile = r..r + m.min(rows.end - r);
+            // Tiles are the `m`-row windows of the group's rows, cut by the
+            // lane's range: a window is one box per role, or two where it
+            // crosses one level.
+            let tile = r..rows.end.min((r / m + 1) * m);
             with_conjugation!(D, self.conjugate, |map| {
                 for s in 0..k {
                     let entry = src_layout_start + s;

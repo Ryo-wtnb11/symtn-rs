@@ -686,8 +686,9 @@ the width and kept in the retained decision; a call hands the parts out with
 `split_at_mut` before the fork, and each lane visits only the items of its
 classes. Every destination of a plan group has one shape, hence one class,
 so a lane's rows of a group are one common row range of all its roles. The
-lane runs them in tiles of at most 16 KiB of scratch (`k + n` columns, the
-group's rows split evenly over the fewest tiles): it packs the tile's rows of
+lane runs them in tiles of at most 16 KiB of scratch (`k + n` columns; the
+tile's rows a multiple of a level of the group's roles, so a tile is one or
+two boxes of each role): it packs the tile's rows of
 the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
 at width one, and scatters the `n` product rows, so each source element is
 read and each destination element written once, and a lane's scratch is one
