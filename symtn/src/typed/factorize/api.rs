@@ -373,7 +373,9 @@ where
     /// [`Self::diagview`]), [`GradedSpace::find_truncated`] and
     /// [`Self::restrict_leg`] on `u`, `s` and `vh`: the selection is not
     /// differentiated, and the gradient is MatrixAlgebraKit's truncated one
-    /// for every [`Truncation`].
+    /// for every [`Truncation`]. Its pullback multiplies on the kept
+    /// positions only: `O(m n p)` per coupled sector for `p` kept of the
+    /// compact bond, not `O(m n k)`.
     ///
     /// # CUDA storage
     ///

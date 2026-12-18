@@ -614,7 +614,7 @@ where
 }
 
 /// The canonical maximal runs of the `true` positions of `mask`, in `O(n)`.
-fn kept_runs(mask: &[bool]) -> symtn_tensors::SelectedRuns {
+pub(super) fn kept_runs(mask: &[bool]) -> symtn_tensors::SelectedRuns {
     let mut runs = symtn_tensors::SelectedRuns::new();
     for (position, &kept) in mask.iter().enumerate() {
         if !kept {
@@ -845,7 +845,7 @@ where
     /// discards everything leaves no sector to name, and that outcome is an
     /// ordinary bond leg with no sectors. An empty list from a *caller* is
     /// almost always a bug, so `try_new` keeps rejecting it.
-    fn from_runs(
+    pub(super) fn from_runs(
         parent: &GradedSpace<R>,
         entries: Vec<(SectorId, symtn_tensors::SelectedRuns)>,
     ) -> Result<Self, FacadeError<R>> {

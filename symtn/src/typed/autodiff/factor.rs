@@ -15,7 +15,8 @@ where
     R::Mode: FusionMode<R>
         + TypedAdjointSpace<R>
         + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
     fn with_factor_view<T>(
