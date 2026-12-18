@@ -511,22 +511,13 @@ fn a_forced_policy_a_custom_executor_cannot_honor_is_refused_before_any_write() 
 
 /// Purpose: a one-column inline pack keeps the serial column loop and its
 /// scatter keeps the movement runner; a public Split policy over two groups
-/// splits a multi-column pack through the pack runner instead.
+/// splits a multi-column pack through the pack runner instead. The blocks
+/// are not FusionTree-keyed, so the destination has no lane cut and its
+/// groups take the chunk replay.
 #[test]
 fn inline_pack_and_scatter_keep_their_item_paths() {
-    let structure = |columns| {
-        let leg = |degeneracy| {
-            symtn_core::SectorLeg::new(
-                (0..columns).map(|sector| (symtn_core::SectorId::new(sector), degeneracy)),
-                false,
-            )
-        };
-        symtn_core::FusionTreeHomSpace::new(
-            symtn_core::FusionProductSpace::new([leg(2)]),
-            symtn_core::FusionProductSpace::new([leg(1)]),
-        )
-        .coupled_subblock_structure_from_leg_degeneracies(&su2_rule())
-        .unwrap()
+    let structure = |blocks: usize| {
+        Arc::new(BlockStructure::packed_column_major(2, vec![vec![2, 1]; blocks]).unwrap())
     };
     let destination = structure(2);
     for (columns, strategy, specs, expected) in [
@@ -556,23 +547,25 @@ fn inline_pack_and_scatter_keep_their_item_paths() {
         let transform =
             TreeTransformStructure::compile_structures(&destination, &source_structure, &specs)
                 .unwrap();
+        assert!(transform.lane_geometry().unwrap().is_none());
         let source = (1..=2 * columns)
             .map(|value| value as f64)
             .collect::<Vec<_>>();
         super::super::chunk::replay_paths::take();
-        let out = try_tree_transform_structure_overwrite_owned_raw(
+        let mut out = vec![f64::NAN; 4];
+        tree_transform_structure_overwrite_with_structural_recoupling_raw(
             &mut engine(2, strategy),
+            &mut StridedHostKernelAdapter::default(),
             &mut DefaultDenseExecutor::new(),
             &mut TreeTransformWorkspace::default(),
             &transform,
             &destination,
             &source_structure,
-            1,
+            &mut out,
             &source,
             1.0,
-            None,
+            &[],
         )
-        .unwrap()
         .unwrap();
         let (pack, moves) = super::super::chunk::replay_paths::take();
         assert_eq!(out, expected);

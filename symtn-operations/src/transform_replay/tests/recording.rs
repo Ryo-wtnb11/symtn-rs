@@ -148,6 +148,10 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         Ok(())
     }
 
+    fn alpha(&self, _: usize) -> f64 {
+        1.0
+    }
+
     fn scatter(
         &self,
         _: &mut (),
@@ -160,6 +164,7 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         exec: crate::host_pool::Exec<'_>,
         _: &mut crate::kernel_adapter::sealed::LeafGate<'_>,
         index: &mut [usize],
+        tile: Option<super::super::writers::TileRows<f64>>,
     ) -> Result<(), OperationError> {
         let layouts = self.parts.layouts;
         self.offers
@@ -167,16 +172,27 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
             .unwrap()
             .push((layouts.entry(dst_layout).offset, exec.budget().get()));
         let role = layouts.role(dst_layout)?;
-        span::<Record, _, f64>(
-            dst,
-            packed,
-            role,
-            layouts.entry(dst_layout).offset - dst_start,
-            offset_to_isize(packed_offset)?,
-            &mut index[..role.dims().len()],
-            &Write(|value: f64| value),
-        );
-        Ok(())
+        let dst_offset = layouts.entry(dst_layout).offset - dst_start;
+        let mut write = |part: crate::BakedFusedLayout<'_>, dst_shift, packed_shift| {
+            span::<Record, _, f64>(
+                dst,
+                packed,
+                part,
+                dst_offset + dst_shift,
+                offset_to_isize(packed_offset)? + packed_shift,
+                &mut index[..part.dims().len()],
+                &Write(|value: f64| value),
+            );
+            Ok(())
+        };
+        match tile {
+            None => write(role, 0, 0),
+            Some(tile) => {
+                super::super::lanes::for_each_box(role, tile.rows.clone(), |part, d, p| {
+                    write(part, d, p - tile.rows.start as isize)
+                })
+            }
+        }
     }
 }
 

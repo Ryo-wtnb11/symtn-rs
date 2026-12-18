@@ -23,7 +23,9 @@ mod schedule;
 
 pub(crate) use self::coefficients::*;
 pub use self::compile::*;
-pub(crate) use self::lane_geometry::{LaneBound, LanePlan, TreeTransformLaneGeometry};
+pub(crate) use self::lane_geometry::{
+    LaneBound, LaneCosts, LanePiece, LanePlan, TreeTransformLaneGeometry,
+};
 pub use self::layout_table::*;
 use self::ownership::*;
 pub use self::restrict::*;
@@ -492,6 +494,7 @@ impl<T: Copy> TreeTransformStructure<T> {
             &core.blocks,
             &core.inactive_dst_layouts,
             &core.layouts,
+            &core.recoupling_plan,
         )?;
         Ok(core.lane_geometry.get_or_init(|| geometry).as_ref())
     }

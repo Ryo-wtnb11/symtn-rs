@@ -199,6 +199,12 @@ pub struct TreeTransformWorkspace<T> {
     // The lane-sliced replay's per-call destination table, kept for its
     // allocation only.
     lane_pieces: lanes::LanePieces,
+    // One tile scratch per lane of the lane-sliced replay, each at most
+    // `LaneGemm::tile_bytes` (or one row of its widest group), grown and first
+    // written by its lane.
+    lane_scratch: Vec<Vec<T>>,
+    // The tile products of the structure the lane-sliced replay last ran.
+    lane_gemms: lanes::LaneGemms,
 }
 
 impl<T> Default for TreeTransformWorkspace<T> {
@@ -224,6 +230,8 @@ impl<T> Default for TreeTransformWorkspace<T> {
             member_alpha: Vec::new(),
             member_ranges: Vec::new(),
             lane_pieces: lanes::LanePieces::default(),
+            lane_scratch: Vec::new(),
+            lane_gemms: lanes::LaneGemms::default(),
         }
     }
 }
@@ -265,6 +273,12 @@ impl<T> TreeTransformWorkspace<T> {
                 std::mem::size_of::<(usize, usize)>(),
             )
             + self.lane_pieces.retained_bytes()
+            + bytes(self.lane_scratch.capacity(), std::mem::size_of::<Vec<T>>())
+            + bytes(
+                self.lane_scratch.iter().map(Vec::capacity).sum(),
+                std::mem::size_of::<T>(),
+            )
+            + self.lane_gemms.retained_bytes()
     }
 
     /// Offers each payload-sized buffer (the source and destination packs)

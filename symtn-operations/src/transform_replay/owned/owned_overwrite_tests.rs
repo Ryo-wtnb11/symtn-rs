@@ -4,10 +4,6 @@ use crate::test_numerics::numerics::nan_folded_bits;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use num_complex::Complex64;
 use symtn_core::{FusionProductSpace, FusionTreeHomSpace, SectorLeg, ZNFusionRule, ZNIrrep};
-use symtn_dense::{
-    DenseBackend, DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar,
-    DenseWrite, MatrixOp,
-};
 
 fn canonical_structure(offset: usize) -> Arc<BlockStructure> {
     Arc::new(single_block_structure(2, 3, offset))
@@ -626,67 +622,6 @@ fn owned_overwrite_of_only_inactive_blocks_returns_zeros() {
             .unwrap();
         assert_eq!(actual, Some(vec![0.0; 6]), "threads {threads}");
     }
-}
-
-struct FailingGemm;
-
-impl DenseExecutor for FailingGemm {
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _: DenseWrite<'_>,
-        _: DenseRead<'_>,
-        _: DenseRead<'_>,
-        _: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        unreachable!("owned transform replay uses the accumulate-form GEMM")
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        ops: [MatrixOp; 2],
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        let _ = (engine, output, lhs, rhs, jobs, runs, ops, alpha, beta);
-        Err(DenseError::Backend {
-            backend: DenseBackend::Tenferro,
-            op: "matmul_batch_axpby_into",
-            message: "injected recoupling failure".to_string(),
-        })
-    }
-}
-
-#[test]
-fn owned_writer_error_after_parallel_singles_returns_err_without_publishing() {
-    // What: a GEMM failure after the parallel singles phase has written
-    // part of the uninitialised buffer surfaces as `Err`; no owned payload
-    // escapes and nothing panics on the joined workers.
-    let (structure, transform, source) = mixed_fixture();
-    let result = pool(3).install(|engine| {
-        try_tree_transform_structure_overwrite_owned_raw(
-            engine,
-            &mut FailingGemm,
-            &mut TreeTransformWorkspace::default(),
-            &transform,
-            &structure,
-            &structure,
-            1,
-            &source,
-            1.0,
-            None,
-        )
-    });
-    assert!(matches!(
-        result,
-        Err(OperationError::Dense(DenseError::Backend { .. }))
-    ));
 }
 
 #[test]

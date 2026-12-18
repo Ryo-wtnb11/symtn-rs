@@ -1111,6 +1111,18 @@ pub fn symtn_dense::FactorDest<'a>::placement(&self) -> symtn_dense::FactorPlace
 pub fn symtn_dense::FactorDest<'a>::with_gauge(self, symtn_dense::FactorGauge) -> Self
 impl<'a> core::fmt::Debug for symtn_dense::FactorDest<'a>
 pub fn symtn_dense::FactorDest<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct symtn_dense::LaneGemm
+impl symtn_dense::LaneGemm
+pub fn symtn_dense::LaneGemm::estimate_ns(symtn_dense::DenseDType, usize, usize, usize) -> f64
+pub fn symtn_dense::LaneGemm::prepare(symtn_dense::DenseDType, usize, usize, usize) -> core::result::Result<Self, symtn_dense::DenseError>
+pub fn symtn_dense::LaneGemm::retained_bytes(&self) -> usize
+pub fn symtn_dense::LaneGemm::rows(&self) -> usize
+pub fn symtn_dense::LaneGemm::run(&self, &mut tcontract_exec::exec::Exec<'_>, symtn_dense::DenseWrite<'_>, symtn_dense::DenseRead<'_>, symtn_dense::DenseRead<'_>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::LaneGemm::tile_bytes() -> usize
+impl core::clone::Clone for symtn_dense::LaneGemm
+pub fn symtn_dense::LaneGemm::clone(&self) -> symtn_dense::LaneGemm
+impl core::fmt::Debug for symtn_dense::LaneGemm
+pub fn symtn_dense::LaneGemm::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub const symtn_dense::EIGH_EIGENVALUE_CHECK: &str
 pub const symtn_dense::RECOUPLE_MAX_RANK: usize
 pub const symtn_dense::STATUS_CONVERGED: i64

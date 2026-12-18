@@ -8,10 +8,11 @@
 //! lives only inside [`region`]'s callback.
 //!
 //! Inside a region a lane may run a dense kernel on its own serial `Exec`
-//! token: that is what the team's lanes are for. A region never re-enters
-//! the engine and never enters a nested pool: its callback holds no engine,
-//! every dense call it makes was prepared before the region, and the next
-//! engine call can borrow the engine again once the region returns.
+//! token (`symtn_dense::LaneGemm::run`): that is what the team's lanes are
+//! for. A region never re-enters the engine and never enters a nested pool:
+//! its callback holds no engine, every dense call it makes was prepared
+//! before the lane fork, on the caller thread, and the next engine call can
+//! borrow the engine again once the region returns.
 //!
 //! A CPU engine supplies its team's token (a one-thread engine a serial
 //! one). Without a compiled CPU provider there is no CPU engine type, so
@@ -32,7 +33,8 @@ use crate::OperationError;
 
 /// Runs `op` with the placement token of the caller's CPU engine. `op` must
 /// not re-enter the engine; it may run token-level dense kernels prepared
-/// before it, and it returns before the engine is used again.
+/// before its lane fork, on the caller thread, and it returns before the
+/// engine is used again.
 #[doc(hidden)]
 pub fn region<R>(
     engine: &mut dyn Engine,

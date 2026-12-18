@@ -670,8 +670,9 @@ runtime pass over individual roles is needed. This policy can withhold inner
 fan-out credit, but never grants it to a rejected role or accumulation.
 
 A canonical FusionTree destination (contiguous coupled-sector matrices)
-replays its inactive fills and Singles in one lane fork instead of hull-run
-splits. Its pieces are the domain-tree column slabs (a row range of each block
+replays its inactive fills, Singles and plan groups in one lane fork instead
+of hull-run splits and group chunks: one engine entry per replay, and no
+call of the `DenseExecutor`. Its pieces are the domain-tree column slabs (a row range of each block
 of a one-column tree); pieces of one strip count form a class, cut alike. The
 classes, in order, form one sequence of strips, and lane j of W writes the
 part between two strip boundaries nearest to an equal split of the direct
@@ -683,15 +684,52 @@ lane, and only a class a boundary falls in is split, across consecutive
 lanes. The bounds and every piece's nonempty lane parts are decided once with
 the width and kept in the retained decision; a call hands the parts out with
 `split_at_mut` before the fork, and each lane visits only the items of its
-classes. One decision prices the two lists together as the slowest lane's time: the fixed
-cost of every item of each class it writes a part of, plus that part of the
-class's work, so whole classes price as `(setup + work) / q` and a split class
-as `setup + work / q`. At W = 1 the inline item loop above runs unchanged. A
-restricted (mixed-residency) part and a non-canonical destination keep the
-hull-run split, and a member batch (more than one member, or a nonzero
-`beta`) keeps its own member-range driver.
+classes. Every destination of a plan group has one shape, hence one class,
+so a lane's rows of a group are one common row range of all its roles. The
+lane runs them in tiles of at most a quarter of one core's share of the
+host's L2 of scratch (`k + n` columns; the L2's size over the cores sharing
+it), as tcontract's kernel probes the cache once per process for its own
+blocking (its conservative 256 KiB L2 when none is reported). A tile pays a
+fixed cost per kernel call (one product, a box per role), so it should hold
+as many rows as the cache serving it allows; its scratch and its source and
+destination rows are about twice the scratch, so a quarter of the L2 keeps
+them at half of it and leaves the rest to partly used strided lines, the
+product's packing and the coefficients. A lane's share of a group is split
+evenly over the fewest such tiles, each rounded to a multiple of a level of
+the group's roles, so a tile is one or two boxes of each role and a short
+share is never padded to a group-sized product; the products are prepared
+per lane with the lane plan. Measured (median µs, heff SU(2) D=1024 one
+thread / eight threads): a Xeon Platinum 9242 (1 MiB L2 per core, so a
+256 KiB tile) ran 4565 / 688 at 16 KiB, 3415-3492 / 570 at 64 KiB, 3113 /
+551 at 256 KiB and 3714 / 625 at 1 MiB, against 4526 / 1475 for the chunk
+replay; an Apple M-series P core (16 MiB L2 shared by six, so a 682 KiB
+tile) ran 1782 at 32 KiB and 1228-1304 from 256 KiB to 1 MiB on one thread.
+It packs the tile's rows of
+the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
+(at width one in a fork; on the caller's whole token at lane width one, so a
+forced `Inner` policy keeps the product's own threading), and scatters the
+`n` product rows, so each source element is read and each destination
+element written once, and a lane's scratch is one tile. The tile products
+are prepared from the `GemmPlans` cache before the lane fork, on the caller
+thread, and kept with the width decision (per structure at lane width one);
+each lane's tile buffer, which its lane grows and first writes, is the
+workspace's. The handles' plans are charged to the workspace's retained
+bytes. One decision prices the direct lists and the groups
+together as the slowest lane's time: the fixed cost of every item and group
+role of each class it writes a part of, plus that part of the class's moved
+elements and products (`rows k n` multiply-adds at tcontract's `ns_per_flop`),
+so whole classes price as `(setup + work) / q` and a split class as
+`setup + work / q`. At W = 1 the inline item loop above runs unchanged, and
+the groups follow it in whole-row tiles on the same token. A group's result
+is each row's `k`-term sum, computed by the tile product, so it matches the
+chunk replay within dtype rounding, not bit for bit, and may differ in the
+last place across lane counts. A restricted (mixed-residency) part and a
+non-canonical destination keep the hull-run split and group chunks, and a
+member batch (more than one member, or a nonzero `beta`) keeps its own
+member-range driver.
 
-Plan groups have no width model. A group phase runs its chunks one after
+Plan groups of a destination without a lane cut have no width model. A
+group phase runs its chunks one after
 another (`for chunk in jobs.chunks(threads)`), and each chunk pays its engine
 entries, its pack, one dense batch call over its groups and its scatter, so
 the phase costs the sum over chunks. The per-chunk fixed part is positive, and
