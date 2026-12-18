@@ -230,12 +230,15 @@ trait PayloadContract: std::fmt::Debug + Send + Sync {
         rhs: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 
-    /// The pullback toward operand `slot` (TensorKit's rule), a contraction
-    /// of the cotangent with the other operand: inputs `[Δ, rhs]` for slot
-    /// 0 and `[lhs, Δ]` for slot 1. `None` for a pullback itself, whose
-    /// operands carry a twist or an adjoint: second order through a
-    /// contraction is not derived.
-    fn pullback(&self, slot: usize) -> Option<Arc<dyn PayloadContract>>;
+    /// Emits the transpose toward operand `slot` of the output cotangent
+    /// `delta`, given the other operand's value `other`.
+    fn transpose(
+        &self,
+        slot: usize,
+        builder: &mut SemanticProgramBuilder,
+        delta: ProgramValue,
+        other: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError>;
 }
 
 /// `kind` of `operands` (each as [`ContractOperand`] prepares it),
@@ -454,19 +457,69 @@ where
         finish(CONTRACT_FAMILY, output, &self.target)
     }
 
-    /// TensorKit's pullbacks: [`Self::contract_pullback`] for `contract`;
-    /// for `compose` (`*`), `ΔA = Δ·B†` and `ΔB = A†·Δ`
-    /// (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`), with no twist,
-    /// as `mul!` has none.
-    fn pullback(&self, slot: usize) -> Option<Arc<dyn PayloadContract>> {
+    /// A contraction of plain operands transposes through one contraction,
+    /// [`ContractMap::pullback`]. One whose operands carry a twist or an
+    /// adjoint (a pullback itself, so at second order) is the plain
+    /// contraction of the prepared operands, `C = K(P₀ a, P₁ b)` with `P =
+    /// adjoint ∘ twist`; its transpose toward `a` is `P₀ᵀ(Kᵀ₀(Δ, P₁ b))`,
+    /// each factor an op whose own rules already exist: `P₁ b` as the twist
+    /// and `adjoint` ops, `Kᵀ₀` as [`ContractMap::pullback`] of the plain
+    /// contraction, and `P₀ᵀ` as those ops' own transposes (the adjoint
+    /// back, the conjugate twist factors).
+    ///
+    /// Why not one fused contraction: the transpose of an operand that is
+    /// conjugated and twisted is again a contraction only after moving the
+    /// adjoint and the twist through `K`, a second derivation of the
+    /// supertrace signs that the composed form reuses from the first-order
+    /// rules instead. It costs two payload passes per transpose, at second
+    /// order only.
+    fn transpose(
+        &self,
+        slot: usize,
+        builder: &mut SemanticProgramBuilder,
+        delta: ProgramValue,
+        other: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
         if self
             .operands
             .iter()
-            .any(|operand| !operand.twist.is_empty() || operand.adjoint)
+            .all(|operand| operand.twist.is_empty() && !operand.adjoint)
         {
-            return None;
+            let inputs = if slot == 0 {
+                [delta, other]
+            } else {
+                [other, delta]
+            };
+            return emit(builder, ContractOp(self.pullback(slot)), &inputs);
         }
-        Some(match self.kind.spec() {
+        let prepared = self.prepared().map_err(rule_error)?;
+        let plain = self.with(
+            [
+                ContractOperand::plain(prepared[0].space.clone()),
+                ContractOperand::plain(prepared[1].space.clone()),
+            ],
+            &self.target,
+            self.kind.clone(),
+        );
+        let other = prepared[1 - slot].prepare(builder, other)?;
+        let delta = plain.transpose(slot, builder, delta, other)?;
+        prepared[slot].unprepare(builder, delta)
+    }
+}
+
+impl<R, D> ContractMap<R, D>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    /// TensorKit's pullbacks of a contraction of plain operands:
+    /// [`Self::contract_pullback`] for `contract`; for `compose` (`*`),
+    /// `ΔA = Δ·B†` and `ΔB = A†·Δ`
+    /// (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`), with no twist,
+    /// as `mul!` has none.
+    fn pullback(&self, slot: usize) -> Arc<dyn PayloadContract> {
+        match self.kind.spec() {
             Some(spec) => self.contract_pullback(slot, spec),
             None => {
                 let delta = ContractOperand::plain(self.target.clone());
@@ -482,7 +535,85 @@ where
                 };
                 self.with(operands, &self.operands[slot].space, ContractKind::Compose)
             }
-        })
+        }
+    }
+
+    /// Each operand's [`Prepared`] form.
+    fn prepared(&self) -> Result<[Prepared<R>; 2], FacadeError<R>> {
+        let prepare = |operand: &ContractOperand<R>| -> Result<Prepared<R>, FacadeError<R>> {
+            let twist = twist_op::<R, D>(&operand.space, &operand.twist)?;
+            let adjoint = if operand.adjoint {
+                Some(<R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(
+                    EXEC,
+                    &operand.space,
+                )?)
+            } else {
+                None
+            };
+            let space = adjoint.as_ref().map_or_else(
+                || operand.space.clone(),
+                |adjoint| adjoint.logical().clone(),
+            );
+            Ok(Prepared {
+                space,
+                twist,
+                adjoint: adjoint.map(|adjoint| AdjointOp {
+                    parent: adjoint.parent().space().clone(),
+                    adjoint: adjoint.logical().space().clone(),
+                }),
+            })
+        };
+        Ok([prepare(&self.operands[0])?, prepare(&self.operands[1])?])
+    }
+}
+
+/// An operand as the executor contracts it, `P = adjoint ∘ twist`, written
+/// as the ops of the twist and of the adjoint.
+struct Prepared<R> {
+    /// The space `P` publishes on.
+    space: BoundDynamicFusionMapSpace<R>,
+    twist: Option<ScaleBlocksOp>,
+    adjoint: Option<AdjointOp>,
+}
+
+impl<R> Prepared<R> {
+    /// Emits `P x`.
+    fn prepare(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        mut x: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        if let Some(twist) = &self.twist {
+            x = emit(builder, twist.clone(), &[x])?;
+        }
+        if let Some(adjoint) = &self.adjoint {
+            x = emit(builder, adjoint.clone(), &[x])?;
+        }
+        Ok(x)
+    }
+
+    /// Emits `Pᵀ y`: each op's own transpose, in reverse order.
+    fn unprepare(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        mut y: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        if let Some(adjoint) = &self.adjoint {
+            y = emit(builder, adjoint.back(), &[y])?;
+        }
+        if let Some(twist) = &self.twist {
+            y = emit(builder, twist.back(), &[y])?;
+        }
+        Ok(y)
+    }
+}
+
+/// A typed failure while a contraction rule builds its ops.
+fn rule_error(error: impl std::fmt::Display) -> SemanticAdError {
+    SemanticAdError::Unsupported {
+        family_id: CONTRACT_FAMILY,
+        role: SemanticAdRuleRole::LinearTranspose,
+        message: error.to_string(),
     }
 }
 
@@ -572,20 +703,8 @@ impl SemanticLinearTransposeRule for ContractRule {
             if !request.active_inputs()[slot] {
                 continue;
             }
-            let pullback =
-                op.0.pullback(slot)
-                    .ok_or_else(|| SemanticAdError::Unsupported {
-                        family_id: CONTRACT_FAMILY,
-                        role: SemanticAdRuleRole::LinearTranspose,
-                        message: "second-order derivatives through contract and compose".into(),
-                    })?;
             let other = request.primal_input_value(1 - slot)?;
-            let inputs = if slot == 0 {
-                [cotangent, other]
-            } else {
-                [other, cotangent]
-            };
-            *cotangent_of = AdValue::Value(emit(builder, ContractOp(pullback), &inputs)?);
+            *cotangent_of = AdValue::Value(op.0.transpose(slot, builder, cotangent, other)?);
         }
         Ok(Box::new(result))
     }

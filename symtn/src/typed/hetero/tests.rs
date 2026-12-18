@@ -1490,7 +1490,7 @@ macro_rules! same_on_host_part {
         assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
     }};
-    ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, $into:ident)?) => {{
+    ($cpu:ident, $hx:ident, $a:expr, $b:expr, $spec:expr $(, into: $d:ty)?) => {{
         let (a, b, spec) = (&$a, &$b, &$spec);
         let (ma, mb) = (
             a.place(&mut $hx.by(|_| Device::Host)).unwrap(),
@@ -1501,9 +1501,8 @@ macro_rules! same_on_host_part {
         assert!(mixed.residency().devices().iter().all(|&d| d == Device::Host));
         assert_same(&mixed.place($cpu).unwrap(), &host);
         $(
-            let _ = stringify!($into);
-            let start = host.scale($cpu, 3.0.into()).unwrap();
-            let mut expected = start.scale($cpu, 1.0.into()).unwrap();
+            let start = host.scale($cpu, <$d>::from(3.0)).unwrap();
+            let mut expected = start.scale($cpu, <$d>::from(1.0)).unwrap();
             a.contract_into($cpu, b, spec, Dest::scaled(&mut expected, 2.0.into(), 0.5.into()))
                 .unwrap();
             let mut destination = start.place(&mut $hx.by(|_| Device::Host)).unwrap();
@@ -1548,9 +1547,9 @@ fn contractions_of_a_host_part() {
     let x = rank3(cpu);
     let xa = x.adjoint(cpu).unwrap();
     same_on_host_part!(cpu, hx, x, xa, compose);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[0, 1], &[2, 3]), into);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), into);
-    same_on_host_part!(cpu, hx, x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]), into);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[0, 1], &[2, 3]), into: f64);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), into: f64);
+    same_on_host_part!(cpu, hx, x, xa, spec(&[0, 1], &[1, 2], &[0], &[1]), into: f64);
     same_on_host_part!(cpu, hx, xa, x, spec(&[1], &[0], &[0, 2], &[3, 1]));
 
     // SU(2) `[V, V] ← [V]`.
@@ -1565,7 +1564,7 @@ fn contractions_of_a_host_part() {
             TensorMap::<_, f64>::rand_with_seed(cpu, &Runtime::new(), [&v, &v], [&v], 11).unwrap();
         let sa = s.adjoint(cpu).unwrap();
         same_on_host_part!(cpu, hx, s, sa, compose);
-        same_on_host_part!(cpu, hx, s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), into);
+        same_on_host_part!(cpu, hx, s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), into: f64);
     }
 
     // fZ2 ⊠ U(1) `[V, W] ← [V]`: pairing a codomain leg with a domain leg
@@ -1573,10 +1572,10 @@ fn contractions_of_a_host_part() {
     let f = fermionic::<f64>(cpu);
     let fa = f.adjoint(cpu).unwrap();
     same_on_host_part!(cpu, hx, f, fa, compose);
-    same_on_host_part!(cpu, hx, f, fa, spec(&[1], &[2], &[0, 2], &[1, 3]), into);
+    same_on_host_part!(cpu, hx, f, fa, spec(&[1], &[2], &[0, 2], &[1, 3]), into: f64);
     let c = fermionic::<num_complex::Complex64>(cpu);
     let ca = c.adjoint(cpu).unwrap();
-    same_on_host_part!(cpu, hx, c, ca, spec(&[1], &[2], &[0, 2], &[1, 3]), into);
+    same_on_host_part!(cpu, hx, c, ca, spec(&[1], &[2], &[0, 2], &[1, 3]), into: num_complex::Complex64);
 
     #[cfg(feature = "cgc-gen")]
     {

@@ -162,7 +162,11 @@ where
         S::combine(engines, EXEC, self, alpha, Some((other, beta)))
     }
 
-    /// Returns `factor * self`.
+    /// Returns `factor * self`: `factor` a payload scalar, or on tracked
+    /// storage a tracked scalar ([`ScaleFactor`]). A tracked factor is
+    /// rounded once to the payload dtype (an `f64` factor on an `f32`
+    /// payload rounds as [`Self::normalize`] rounds its reciprocal); a
+    /// complex one on a real payload is refused.
     ///
     /// Compact diagonal storage stays compact. A dense lazy adjoint remains
     /// lazy by scaling its parent with the conjugated factor, so no receiver
@@ -172,10 +176,10 @@ where
     pub fn scale(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
-        factor: D,
+        factor: impl ScaleFactor<R, D, S>,
     ) -> Result<Self, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.scale_impl(engines, factor)
+        factor.scale_tensor(engines, EXEC, self)
     }
 
     fn scale_impl(&self, engines: &mut Engines<'_>, factor: D) -> Result<Self, FacadeError<R>> {
@@ -964,4 +968,43 @@ where
         x.logical_space().space(),
     )?;
     S::axpby_into(engines, EXEC, x, destination, alpha, beta)
+}
+
+/// What [`TensorMap::scale`] multiplies by: a payload scalar `D` on every
+/// storage, and, with the `autodiff` feature, a tracked `&AdScalar` on
+/// tracked storage, whose derivative reaches the scalar too.
+pub trait ScaleFactor<R, D, S>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    /// `self * t`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] for a complex tracked factor on a real
+    /// payload; otherwise as [`TensorMap::scale`].
+    fn scale_tensor(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, S>,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>>;
+}
+
+impl<R, D, S> ScaleFactor<R, D, S> for D
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedAdjointSpace<R>,
+    D: TensorScalar,
+    S: ElementwiseExec<R, D>,
+{
+    fn scale_tensor(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, S>,
+    ) -> Result<TensorMap<R, D, S>, FacadeError<R>> {
+        t.scale_impl(engines, self)
+    }
 }

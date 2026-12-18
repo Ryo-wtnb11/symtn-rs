@@ -47,6 +47,14 @@ impl Num for Complex64 {
     }
 }
 
+/// The value of a derivative, which is tracked.
+fn detached<R, D: TensorScalar>(
+    derivative: Result<TensorMap<R, D, Tracked>, Error>,
+    s: &AdSession<'_>,
+) -> Result<TensorMap<R, D>, Error> {
+    s.value(&derivative?)
+}
+
 /// `Σ_c dim(c) · Σ_ij conj(a_c[i,j]) b_c[i,j]`, TensorKit's `inner`.
 fn tk_inner<R, D>(a: &TensorMap<R, D>, b: &TensorMap<R, D>, dim: fn(&R::Sector) -> f64) -> Complex64
 where
@@ -215,10 +223,13 @@ where
                 let again = net.contract(s, &[&x, &y, &z, &w]).unwrap();
                 let written =
                     contract!(s, [i; j] := x[i; k, l] * y[k; m] * z[l; n] * w[m, n; j]).unwrap();
-                let vjps = [s.vjp(&out, &x, &self.c)?, s.vjp(&written, &x, &self.c)?];
+                let vjps = [
+                    detached(s.vjp(&out, &x, &self.c), s)?,
+                    detached(s.vjp(&written, &x, &self.c), s)?,
+                ];
                 let jvps = tangents
                     .iter()
-                    .map(|t| s.jvp(&out, &x, t))
+                    .map(|t| detached(s.jvp(&out, &x, t), s))
                     .collect::<Result<Vec<_>, _>>()?;
                 let values = [s.value(&out)?, s.value(&again)?, s.value(&written)?];
                 Ok::<_, Error>((values, vjps, jvps))
@@ -259,7 +270,7 @@ where
                 let x = s.variable(&self.x)?;
                 let h = s.constant(&self.y)?;
                 let loss = contract!(s, conj(x)[p; l, r] * h[p; q] * x[q; l, r]).unwrap();
-                s.grad(&loss, &x)
+                detached(s.grad(&loss, &x), s)
             })
             .unwrap();
         for &phase in &self.phases {
@@ -290,10 +301,10 @@ where
                 let mut results = (Vec::new(), Vec::new());
                 let four_operands = [&x, &y, &z, &w];
                 let out = four().contract(s, &four_operands).unwrap();
-                results.0.push(s.vjp(&out, &x, &self.c)?);
+                results.0.push(detached(s.vjp(&out, &x, &self.c), s)?);
                 results.0.push(s.value(&out)?);
                 let out = pairwise(s, &four(), &four_operands);
-                results.1.push(s.vjp(&out, &x, &self.c)?);
+                results.1.push(detached(s.vjp(&out, &x, &self.c), s)?);
                 results.1.push(s.value(&out)?);
                 let optimizer = plan_cache_config(x.runtime()).optimizer;
                 let cached =
@@ -306,17 +317,17 @@ where
                         .planned()
                         .execute(s, &four_operands, workspace)
                         .unwrap();
-                    executed.push(s.vjp(&out, &x, &self.c)?);
+                    executed.push(detached(s.vjp(&out, &x, &self.c), s)?);
                     executed.push(s.value(&out)?);
                 }
 
                 let expectation_operands = [&x, &y, &x];
                 let loss = expectation().contract(s, &expectation_operands).unwrap();
                 let loss = loss.scalar(s)?;
-                results.0.push(s.grad(&loss, &x)?);
+                results.0.push(detached(s.grad(&loss, &x), s)?);
                 let loss = pairwise(s, &expectation(), &expectation_operands);
                 let loss = loss.scalar(s)?;
-                results.1.push(s.grad(&loss, &x)?);
+                results.1.push(detached(s.grad(&loss, &x), s)?);
                 Ok::<_, Error>((results.0, results.1, executed))
             })
             .unwrap();
@@ -383,9 +394,9 @@ where
                     let out = net.contract(s, &[&x]).unwrap();
                     let jvps = tangents
                         .iter()
-                        .map(|t| s.jvp(&out, &x, t))
+                        .map(|t| detached(s.jvp(&out, &x, t), s))
                         .collect::<Result<Vec<_>, _>>()?;
-                    Ok::<_, Error>((s.value(&out)?, s.vjp(&out, &x, &c)?, jvps))
+                    Ok::<_, Error>((s.value(&out)?, detached(s.vjp(&out, &x, &c), s)?, jvps))
                 })
                 .unwrap();
             // To rounding, not bit for bit: a tracked adjoint is recorded

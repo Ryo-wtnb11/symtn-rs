@@ -78,7 +78,8 @@ const SCALE_BLOCKS_FAMILY: &str = "symtn.scale_blocks.v1";
 ///     let tracked = s.variable(&x)?;
 ///     let y = tracked.scale(s, 3.0)?;
 ///     let loss = y.inner(s, &y)?;
-///     s.grad(&loss, &tracked)
+///     let grad = s.grad(&loss, &tracked)?; // tracked: it differentiates again
+///     s.value(&grad)
 /// })?;
 /// // d/dx <3x, 3x> = 18 x
 /// let expected = x.scale(engine, 18.0)?;
@@ -417,7 +418,8 @@ impl ExecContext for AdSession<'_> {
 /// The storage of a tracked tensor: its reduced-block payload as one eager
 /// value of an [`AdRuntime`].
 ///
-/// `TensorMap<R, D, Tracked>` supports [`TensorMap::scale`],
+/// `TensorMap<R, D, Tracked>` supports [`TensorMap::scale`] (by a payload
+/// scalar or a tracked [`AdScalar`]),
 /// [`TensorMap::axpby`], [`TensorMap::adjoint`] (recorded materialized, not
 /// as a lazy view), and the scalar-valued [`TensorMap::inner`],
 /// [`TensorMap::norm`] (`p = 2`), [`TensorMap::tr`] and
@@ -458,9 +460,15 @@ impl ExecContext for AdSession<'_> {
 /// destination ([`TensorMap::permute_into`] and its twins),
 /// [`TensorMap::contract_into`] and [`TensorMap::trace_pairs_into`], whose
 /// in-place destination contract an immutable eager value cannot keep (it
-/// would silently allocate a new value instead). A gradient through `contract` or `compose` is first
-/// order only: differentiating a pullback again is refused. The other
-/// families do not exist for it.
+/// would silently allocate a new value instead). The other families do not
+/// exist for it.
+///
+/// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
+/// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
+/// gradient's scalar or `jvp` of a `jvp` reach any order, through every
+/// operation above except the factorizations. A
+/// derivative through a factorization is first order: differentiating it
+/// again returns [`Error::UnsupportedAutodiff`].
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -468,13 +476,15 @@ pub struct Tracked {
 
 /// A scalar computed from tracked tensors, as [`TensorMap::inner`],
 /// [`TensorMap::norm`], [`TensorMap::tr`] and [`TensorMap::scalar`] return
-/// it on [`Tracked`] storage; [`AdSession::grad`] differentiates it. It is
-/// the payload dtype, except `norm`, which is `f64` like the untracked norm.
+/// it on [`Tracked`] storage, or a parameter from
+/// [`AdSession::scalar_variable`]; [`AdSession::grad`], [`AdSession::vjp`]
+/// and [`AdSession::jvp`] differentiate it, and [`AdSession::value`] reads
+/// it. It is the payload dtype, except `norm`, which is `f64` like the untracked norm.
 ///
 /// Its arithmetic ([`Self::add`], [`Self::sub`], [`Self::mul`],
-/// [`Self::div`], [`Self::neg`], [`Self::recip`]) records tenferro's scalar
-/// operations, so a loss composed from several scalars differentiates by
-/// composition. A rank-0 value has the unit sector alone, whose dimension is
+/// [`Self::div`], [`Self::neg`], [`Self::recip`], [`Self::ln`],
+/// [`Self::exp`]) records tenferro's scalar operations, so a loss composed
+/// from several scalars differentiates by composition. A rank-0 value has the unit sector alone, whose dimension is
 /// 1, so tenferro's flat metric is TensorKit's there. Each operation takes the
 /// session like every tracked operation, so it is a method rather than a
 /// `std::ops` operator: an operator has no execution context to run on. The
@@ -629,6 +639,52 @@ impl AdScalar {
         })
     }
 
+    /// The natural logarithm. A complex scalar takes the principal branch;
+    /// a real one is refused below zero, as Julia's `log` throws a
+    /// `DomainError` there, rather than giving NaN. `ln(0)` is `-inf`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] for a negative real scalar; otherwise as
+    /// [`Self::add`].
+    pub fn ln(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<AdScalar, Error> {
+        let real = matches!(self.value.dtype(), DType::F32 | DType::F64);
+        if real && self.read()?.re < 0.0 {
+            return Err(Error::InvalidArgument(
+                "ln of a negative real scalar; a complex scalar takes the principal branch".into(),
+            ));
+        }
+        self.unary(cx, |s, a| s.log(a))
+    }
+
+    /// The value, widened to `Complex64`.
+    fn read(&self) -> Result<num_complex::Complex64, Error> {
+        fn one<D: TensorScalar>(
+            guard: &tenferro_ad::ValueGuard<'_>,
+        ) -> Result<num_complex::Complex64, Error> {
+            match guard.as_slice::<D>().map_err(ad_error)? {
+                [value] => Ok(value.widen_complex()),
+                _ => Err(Error::Internal("a tracked scalar holds one value")),
+            }
+        }
+        let guard = self.value.value().map_err(ad_error)?;
+        match self.value.dtype() {
+            DType::F32 => one::<f32>(&guard),
+            DType::F64 => one::<f64>(&guard),
+            DType::C32 => one::<num_complex::Complex32>(&guard),
+            _ => one::<num_complex::Complex64>(&guard),
+        }
+    }
+
+    /// `e^self`, as `f64::exp`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add`].
+    pub fn exp(&self, cx: &mut (impl ExecContext + ?Sized)) -> Result<AdScalar, Error> {
+        self.unary(cx, |s, a| s.exp(a))
+    }
+
     /// `f(self)` recorded on `cx`'s session.
     fn unary(
         &self,
@@ -722,19 +778,56 @@ where
             }
         };
         super::reduction_ops::inverse_norm(norm)?;
-        let x = payload(t)?;
         let factor = self.recip(&mut *engines)?;
-        // A cast, not a checked convert: an `f32` payload rounds the `f64`
-        // reciprocal once, exactly as the untracked `normalize` does.
-        let factor = AdScalar {
-            value: Arc::clone(factor.value.runtime())
-                .with_eager_session(ad_engine(engines)?, |s| s.cast(&factor.value, x.dtype()))
-                .map_err(ad_error)?,
-        };
-        let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
-        let value = record(engines, Arc::new(op), &[x, &factor.value])?;
-        Ok(t.published(t.logical_space().clone(), Tracked { value }))
+        scaled_by(engines, t, &factor)
     }
+}
+
+/// [`TensorMap::scale`] by a tracked scalar: the payload scaled through
+/// `symtn.scale_by.v1`, whose rules differentiate toward both.
+impl<R, D> ScaleFactor<R, D, Tracked> for &AdScalar
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    fn scale_tensor(
+        self,
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Tracked>,
+    ) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>> {
+        let complex = |dtype| matches!(dtype, DType::C32 | DType::C64);
+        if complex(self.value.dtype()) && !complex(payload(t)?.dtype()) {
+            return Err(Error::InvalidArgument(
+                "a complex tracked factor cannot scale a real tensor".into(),
+            )
+            .into());
+        }
+        scaled_by(engines, t, self)
+    }
+}
+
+/// `factor · t` through `symtn.scale_by.v1`, `factor` cast to the payload
+/// dtype. A cast, not a checked convert: an `f32` payload rounds an `f64`
+/// factor once, exactly as the untracked `normalize` rounds its reciprocal.
+fn scaled_by<R, D>(
+    engines: &mut Engines<'_>,
+    t: &TensorMap<R, D, Tracked>,
+    factor: &AdScalar,
+) -> Result<TensorMap<R, D, Tracked>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedSpaceModeDispatch<R>,
+    D: TensorScalar,
+{
+    let x = payload(t)?;
+    let factor = Arc::clone(factor.value.runtime())
+        .with_eager_session(ad_engine(engines)?, |s| s.cast(&factor.value, x.dtype()))
+        .map_err(ad_error)?;
+    let op = ScaleByOp(Weighted::of(t.logical_space(), false)?);
+    let value = record(engines, Arc::new(op), &[x, &factor])?;
+    Ok(t.published(t.logical_space().clone(), Tracked { value }))
 }
 
 impl<D> TensorStorage<D> for Tracked {
@@ -1036,20 +1129,52 @@ fn record_scale_blocks<R, D: TensorScalar>(
     space: BoundDynamicFusionMapSpace<R>,
     factor_of: &dyn Fn(&BlockKey) -> Option<D>,
 ) -> Result<TensorMap<R, D, Tracked>, Error> {
-    let structure = space.space().structure();
+    let op = scale_blocks_op(t.logical_space().space(), space.space(), factor_of)?;
+    let value = record(engines, Arc::new(op), &[payload(t)?])?;
+    Ok(t.published(space, Tracked { value }))
+}
+
+/// The [`ScaleBlocksOp`] from `source` onto `target` applying
+/// `factor_of(key)` to each block of `target`.
+fn scale_blocks_op<D: TensorScalar>(
+    source: &DynamicFusionMapSpace,
+    target: &DynamicFusionMapSpace,
+    factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+) -> Result<ScaleBlocksOp, Error> {
+    let structure = target.structure();
     let factors = (0..structure.block_count())
         .map(|index| {
             let block = structure.block(index).map_err(Error::from)?;
             Ok(factor_of(block.key()).map(|factor| factor.widen_complex()))
         })
         .collect::<Result<Arc<[_]>, Error>>()?;
-    let op = ScaleBlocksOp {
-        source: t.logical_space().space().clone(),
-        target: space.space().clone(),
+    Ok(ScaleBlocksOp {
+        source: source.clone(),
+        target: target.clone(),
         factors,
+    })
+}
+
+/// The untracked `twist` of `legs` on `space` as a [`ScaleBlocksOp`] with
+/// the same factors, from the same staged θ, `None` when every factor is
+/// one.
+fn twist_op<R, D>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[usize],
+) -> Result<Option<ScaleBlocksOp>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorTwistDispatch<R, D>,
+    D: TensorScalar,
+{
+    let Some(theta) = super::twist_flip::staged_theta::<R, D>(space, legs)? else {
+        return Ok(None);
     };
-    let value = record(engines, Arc::new(op), &[payload(t)?])?;
-    Ok(t.published(space, Tracked { value }))
+    let factor = super::twist_flip::twist_block_factor(&theta, space.space().nout(), legs, false);
+    let op = scale_blocks_op::<D>(space.space(), space.space(), &|key| {
+        super::block_layout::non_identity(factor(key))
+    })?;
+    Ok(op.factors.iter().any(Option::is_some).then_some(op))
 }
 
 impl AdSession<'_> {
@@ -1134,120 +1259,247 @@ impl AdSession<'_> {
         })
     }
 
-    /// The untracked value of `t`, on the same spaces.
+    /// A tracked scalar parameter (a coupling or an inverse temperature)
+    /// that derivatives are taken with respect to ([`Self::grad`],
+    /// [`Self::jvp`]); it enters a loss through [`AdScalar`] arithmetic and
+    /// [`TensorMap::scale`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Autodiff`] when the AD engine refuses the value.
+    pub fn scalar_variable<D: TensorScalar>(&mut self, x: D) -> Result<AdScalar, Error> {
+        let tensor = Tensor::from_vec_col_major(Vec::new(), vec![x]).map_err(ad_error)?;
+        let value = self
+            .runtime
+            .eager
+            .with_eager_session(&mut *self.engine, |session| session.variable_from(tensor))
+            .map_err(ad_error)?;
+        Ok(AdScalar { value })
+    }
+
+    /// The untracked value of `t`: a tracked tensor's on the same spaces,
+    /// or an [`AdScalar`]'s widened to `Complex64` (a real scalar has a zero
+    /// imaginary part). It is how a derivative, which is itself tracked, is
+    /// read.
     ///
     /// # Errors
     ///
     /// [`Error::Autodiff`] when the value cannot be read.
-    pub fn value<R, D: TensorScalar>(
-        &self,
-        t: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D>, Error> {
-        untracked(t, payload(t)?)
+    pub fn value<T: AdTracked + ?Sized>(&self, t: &T) -> Result<T::Value, Error> {
+        t.detach()
     }
 
-    /// The gradient of `Re(loss)` with respect to `wrt`, in TensorKit's
-    /// convention: `d Re(loss) = Re inner(grad, δwrt)`.
+    /// The gradient of `Re(loss)` with respect to `wrt`, a tracked tensor or
+    /// a [`Self::scalar_variable`], in TensorKit's convention: `d Re(loss) =
+    /// Re inner(grad, δwrt)` (for a scalar, `Re(conj(grad) δwrt)`).
+    ///
+    /// The gradient is tracked: it differentiates again ([`Self::jvp`] of it
+    /// is a Hessian-vector product), and [`Self::value`] reads it. It is
+    /// [`Self::vjp`] of `loss` with the cotangent one in `loss`'s dtype.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] when `wrt` carries no gradient (a constant,
     /// or computed only from constants); [`Error::GaugeDependentCotangent`]
     /// when a factorization pullback under [`DegeneracyPolicy::Strict`]
-    /// receives a gauge-dependent cotangent; [`Error::Autodiff`] when `loss`
-    /// does not depend on `wrt`, a rule is missing, or the tensors belong to
-    /// another [`AdRuntime`].
-    pub fn grad<R, D: TensorScalar>(
-        &mut self,
-        loss: &AdScalar,
-        wrt: &TensorMap<R, D, Tracked>,
-    ) -> Result<TensorMap<R, D>, Error> {
-        let wrt_value = differentiable(wrt)?;
-        let _active = self.state.log().activate();
-        let grad = self
-            .runtime
-            .eager
-            .with_eager_session(&mut *self.engine, |session| {
-                session.grad(&loss.value, wrt_value)
-            })
-            .map_err(|error| self.state.log().take(error))?;
-        untracked(wrt, &grad)
+    /// receives a gauge-dependent cotangent; [`Error::UnsupportedAutodiff`]
+    /// when a derivative through a factorization is differentiated again;
+    /// [`Error::Autodiff`] when `loss` does not depend on `wrt`, a rule is
+    /// missing, or the tensors belong to another [`AdRuntime`].
+    pub fn grad<W: AdTracked>(&mut self, loss: &AdScalar, wrt: &W) -> Result<W, Error> {
+        let wrt_value = differentiable(wrt.eager()?)?;
+        let grad = self.derivative(|session| session.grad(&loss.value, wrt_value))?;
+        Ok(wrt.with_eager(grad))
     }
 
     /// The vector-Jacobian product: the cotangent of `wrt` given the
-    /// cotangent of `out`, both in TensorKit's convention.
+    /// cotangent of `out`, both in TensorKit's convention. `out` and `wrt`
+    /// are each a tracked tensor or an [`AdScalar`]; a cotangent is an
+    /// [`AdTangent`] of `out`. Tracked, as [`Self::grad`], and of `wrt`'s
+    /// kind.
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when `cotangent` is not
-    /// on `out`'s runtime and space; otherwise as [`Self::grad`].
-    pub fn vjp<R, D: TensorScalar>(
+    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor
+    /// `cotangent` is not on `out`'s runtime and space; [`Error::Autodiff`]
+    /// when a scalar cotangent has another dtype than `out`; otherwise as
+    /// [`Self::grad`].
+    pub fn vjp<O: AdTracked + ?Sized, W: AdTracked>(
         &mut self,
-        out: &TensorMap<R, D, Tracked>,
-        wrt: &TensorMap<R, D, Tracked>,
-        cotangent: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, Error> {
-        let seed = self.seed(out, cotangent)?;
-        let (out, wrt_value) = (payload(out)?, differentiable(wrt)?);
-        let _active = self.state.log().activate();
-        let result = self
-            .runtime
-            .eager
-            .with_eager_session(&mut *self.engine, |session| {
-                let seed = session.constant_from(seed)?;
-                session.vjp(out, wrt_value, &seed)
-            })
-            .map_err(|error| self.state.log().take(error))?;
-        untracked(wrt, &result)
+        out: &O,
+        wrt: &W,
+        cotangent: &(impl AdTangent<O> + ?Sized),
+    ) -> Result<W, Error> {
+        let seed = cotangent.seed(out)?;
+        let (out, wrt_value) = (out.eager()?, differentiable(wrt.eager()?)?);
+        let result = self.derivative(|session| {
+            let seed = session.constant_from(seed)?;
+            session.vjp(out, wrt_value, &seed)
+        })?;
+        Ok(wrt.with_eager(result))
     }
 
     /// The Jacobian-vector product: the tangent of `out` given the tangent
-    /// of `wrt`.
+    /// of `wrt`. `out` and `wrt` are each a tracked tensor or an
+    /// [`AdScalar`] (a [`Self::scalar_variable`] as `wrt`); a tangent is an
+    /// [`AdTangent`] of `wrt`. Tracked, as [`Self::grad`], and of `out`'s
+    /// kind, so `jvp` of it is a second directional derivative.
     ///
     /// # Errors
     ///
-    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when `tangent` is not on
-    /// `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`] when `out`
-    /// depends on `wrt` through a factorization, which has no forward-mode
-    /// rule; otherwise as [`Self::grad`].
-    pub fn jvp<R, D: TensorScalar>(
+    /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor `tangent`
+    /// is not on `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`]
+    /// when `out` depends on `wrt` through a factorization, which has no
+    /// forward-mode rule; [`Error::Autodiff`] when a scalar tangent has
+    /// another dtype than `wrt`, or `wrt` is not a variable itself;
+    /// otherwise as [`Self::grad`].
+    pub fn jvp<O: AdTracked, W: AdTracked + ?Sized>(
         &mut self,
-        out: &TensorMap<R, D, Tracked>,
-        wrt: &TensorMap<R, D, Tracked>,
-        tangent: &TensorMap<R, D>,
-    ) -> Result<TensorMap<R, D>, Error> {
-        let seed = self.seed(wrt, tangent)?;
-        let (out_value, wrt) = (payload(out)?, differentiable(wrt)?);
-        let _active = self.state.log().activate();
-        let result = self
-            .runtime
-            .eager
-            .with_eager_session(&mut *self.engine, |session| {
-                let seed = session.constant_from(seed)?;
-                session.jvp(out_value, wrt, &seed)
-            })
-            .map_err(|error| self.state.log().take(error))?;
-        untracked(out, &result)
+        out: &O,
+        wrt: &W,
+        tangent: &(impl AdTangent<W> + ?Sized),
+    ) -> Result<O, Error> {
+        Ok(out.with_eager(self.jvp_value(out.eager()?, wrt, tangent)?))
     }
 
-    /// `seed`'s payload, after the checks an elementwise operation makes
-    /// against `on`: runtime first, then space.
-    fn seed<R, D: TensorScalar>(
-        &self,
-        on: &TensorMap<R, D, Tracked>,
-        seed: &TensorMap<R, D>,
-    ) -> Result<Tensor, Error> {
-        if !on.runtime.same_runtime(&seed.runtime) {
-            return Err(Error::RuntimeMismatch);
-        }
-        if on.logical_space().space() != seed.logical_space().space() {
-            return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
-                message: "the seed lives on another space or block layout",
-            }));
-        }
-        host_tensor(seed.dense_data()?)
+    /// The tracked tangent of `out` along `tangent` of `wrt`.
+    fn jvp_value<W: AdTracked + ?Sized>(
+        &mut self,
+        out: &EagerTensor,
+        wrt: &W,
+        tangent: &(impl AdTangent<W> + ?Sized),
+    ) -> Result<EagerTensor, Error> {
+        let seed = tangent.seed(wrt)?;
+        let wrt = differentiable(wrt.eager()?)?;
+        self.derivative(|session| {
+            let seed = session.constant_from(seed)?;
+            session.jvp(out, wrt, &seed)
+        })
+    }
+
+    /// Runs one derivative call with this session's log active, so its
+    /// executors' typed refusals and cautions reach the session.
+    fn derivative(
+        &mut self,
+        f: impl FnOnce(&mut tenferro_ad::EagerSession<'_>) -> tenferro_ad::Result<EagerTensor>,
+    ) -> Result<EagerTensor, Error> {
+        let _active = self.state.log().activate();
+        self.runtime
+            .eager
+            .with_eager_session(&mut *self.engine, f)
+            .map_err(|error| self.state.log().take(error))
     }
 }
+
+/// `seed`'s payload, after the checks an elementwise operation makes against
+/// `on`: runtime first, then space.
+fn seed<R, D: TensorScalar>(
+    on: &TensorMap<R, D, Tracked>,
+    seed: &TensorMap<R, D>,
+) -> Result<Tensor, Error> {
+    if !on.runtime.same_runtime(&seed.runtime) {
+        return Err(Error::RuntimeMismatch);
+    }
+    if on.logical_space().space() != seed.logical_space().space() {
+        return Err(Error::from(symtn_tensors::OperationError::SpaceMismatch {
+            message: "the seed lives on another space or block layout",
+        }));
+    }
+    host_tensor(seed.dense_data()?)
+}
+
+mod tracked {
+    use super::{AdScalar, EagerTensor, Error, Tensor, TensorMap, TensorScalar, Tracked};
+
+    /// A tracked value's eager value, and the same kind of value around
+    /// another one (a derivative with respect to it).
+    pub trait Sealed {
+        fn eager(&self) -> Result<&EagerTensor, Error>;
+
+        fn with_eager(&self, value: EagerTensor) -> Self
+        where
+            Self: Sized;
+
+        fn detach(&self) -> Result<<Self as super::AdTracked>::Value, Error>
+        where
+            Self: super::AdTracked;
+    }
+
+    /// A tangent's payload, checked against the variable `W`.
+    pub trait Tangent<W: ?Sized> {
+        fn seed(&self, wrt: &W) -> Result<Tensor, Error>;
+    }
+
+    impl<R, D: TensorScalar> Sealed for TensorMap<R, D, Tracked> {
+        fn eager(&self) -> Result<&EagerTensor, Error> {
+            super::payload(self)
+        }
+
+        fn with_eager(&self, value: EagerTensor) -> Self {
+            self.published(self.logical_space().clone(), Tracked { value })
+        }
+
+        fn detach(&self) -> Result<<Self as super::AdTracked>::Value, Error> {
+            super::untracked(self, super::payload(self)?)
+        }
+    }
+
+    impl<R, D: TensorScalar> super::AdTracked for TensorMap<R, D, Tracked> {
+        type Value = TensorMap<R, D>;
+    }
+
+    impl<R, D: TensorScalar> Tangent<TensorMap<R, D, Tracked>> for TensorMap<R, D> {
+        fn seed(&self, wrt: &TensorMap<R, D, Tracked>) -> Result<Tensor, Error> {
+            super::seed(wrt, self)
+        }
+    }
+
+    impl<R, D: TensorScalar> super::AdTangent<TensorMap<R, D, Tracked>> for TensorMap<R, D> {}
+
+    impl Sealed for AdScalar {
+        fn eager(&self) -> Result<&EagerTensor, Error> {
+            Ok(&self.value)
+        }
+
+        fn with_eager(&self, value: EagerTensor) -> Self {
+            AdScalar { value }
+        }
+
+        fn detach(&self) -> Result<<Self as super::AdTracked>::Value, Error> {
+            self.read()
+        }
+    }
+
+    impl super::AdTracked for AdScalar {
+        type Value = num_complex::Complex64;
+    }
+
+    macro_rules! scalar_tangent {
+        ($($t:ty),*) => {$(
+            impl Tangent<AdScalar> for $t {
+                fn seed(&self, _: &AdScalar) -> Result<Tensor, Error> {
+                    Tensor::from_vec_col_major(Vec::new(), vec![*self]).map_err(super::ad_error)
+                }
+            }
+            impl super::AdTangent<AdScalar> for $t {}
+        )*};
+    }
+    scalar_tangent!(f32, f64, num_complex::Complex32, num_complex::Complex64);
+}
+
+/// A tracked value: a tracked tensor, or an [`AdScalar`]. Derivatives are
+/// taken with respect to one ([`AdSession::grad`], [`AdSession::jvp`]) and
+/// [`AdSession::value`] reads one as `Value`.
+pub trait AdTracked: tracked::Sealed {
+    /// The untracked value: a Host tensor on the same spaces, or the
+    /// scalar widened to `Complex64`.
+    type Value;
+}
+
+/// A tangent of the tracked value `W` in [`AdSession::jvp`]: a Host tensor
+/// on a tracked tensor's space, or a plain `f32`, `f64`, `Complex32` or
+/// `Complex64` of an [`AdScalar`] variable's dtype.
+pub trait AdTangent<W: ?Sized>: tracked::Tangent<W> {}
 
 impl SessionState {
     fn log(&self) -> LogHandle {
@@ -1276,8 +1528,7 @@ fn payload<R, D>(t: &TensorMap<R, D, Tracked>) -> Result<&EagerTensor, Error> {
 }
 
 /// The eager value of `wrt`, refused when it carries no gradient.
-fn differentiable<R, D>(wrt: &TensorMap<R, D, Tracked>) -> Result<&EagerTensor, Error> {
-    let value = payload(wrt)?;
+fn differentiable(value: &EagerTensor) -> Result<&EagerTensor, Error> {
     if !value.tracks_grad() {
         return Err(Error::InvalidArgument(
             "wrt carries no gradient: it is a constant or computed only from constants".into(),
@@ -2593,8 +2844,8 @@ mod factor;
 mod qr;
 mod svd;
 use factor::{
-    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorRule, FACTOR_FAMILY,
-    FACTOR_PULLBACK_FAMILY,
+    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
+    FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
 };
 
 extension_module!(
@@ -2639,7 +2890,9 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
-        .with_primal_vjp(Arc::new(FactorRule))?;
+        .with_primal_vjp(Arc::new(FactorRule))?
+        .with_linearize(Arc::new(FactorPullbackRule))?
+        .with_primal_vjp(Arc::new(FactorPullbackRule))?;
     Ok(rules)
 }
 
@@ -2811,11 +3064,17 @@ impl LinearOp for AdjointOp {
         builder: &mut SemanticProgramBuilder,
         cotangent: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let back = AdjointOp {
+        emit(builder, self.back(), &[cotangent])
+    }
+}
+
+impl AdjointOp {
+    /// The transpose: the adjoint back onto the parent space.
+    fn back(&self) -> Self {
+        Self {
             parent: self.adjoint.clone(),
             adjoint: self.parent.clone(),
-        };
-        emit(builder, back, &[cotangent])
+        }
     }
 }
 
@@ -2853,7 +3112,14 @@ impl LinearOp for ScaleBlocksOp {
         builder: &mut SemanticProgramBuilder,
         cotangent: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let back = ScaleBlocksOp {
+        emit(builder, self.back(), &[cotangent])
+    }
+}
+
+impl ScaleBlocksOp {
+    /// The transpose: the conjugate factors back onto the source space.
+    fn back(&self) -> Self {
+        Self {
             source: self.target.clone(),
             target: self.source.clone(),
             factors: self
@@ -2861,8 +3127,7 @@ impl LinearOp for ScaleBlocksOp {
                 .iter()
                 .map(|factor| factor.map(|factor| factor.conj()))
                 .collect(),
-        };
-        emit(builder, back, &[cotangent])
+        }
     }
 }
 

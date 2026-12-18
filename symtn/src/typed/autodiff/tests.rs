@@ -171,12 +171,14 @@ where
                 let x = s.variable(&self.x).unwrap();
                 let y = tracked(s, &x);
                 let vjp = s.vjp(&y, &x, cotangent).unwrap();
+                let vjp = s.value(&vjp).unwrap();
                 let jvps = self
                     .phases
                     .iter()
                     .map(|&phase| {
                         let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        s.jvp(&y, &x, &tangent).unwrap()
+                        let jvp = s.jvp(&y, &x, &tangent).unwrap();
+                        s.value(&jvp).unwrap()
                     })
                     .collect::<Vec<_>>();
                 Ok::<_, Error>((vjp, jvps))
@@ -212,34 +214,19 @@ where
                 let x = s.variable(&self.x).unwrap();
                 let loss = tracked(s, &x);
                 let grad = s.grad(&loss, &x).unwrap();
+                let grad = s.value(&grad).unwrap();
                 let jvps = self
                     .phases
                     .iter()
                     .map(|&phase| {
                         let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
-                        let tangent = host_tensor(tangent.dense_data().unwrap()).unwrap();
-                        let value = s
-                            .runtime
-                            .eager
-                            .with_eager_session(&mut *s.engine, |session| {
-                                let tangent = session.constant_from(tangent)?;
-                                session.jvp(&loss.value, payload(&x).unwrap(), &tangent)
-                            })
-                            .unwrap();
-                        read_scalar(&value)
+                        let jvp = s.jvp(&loss, &x, &tangent).unwrap();
+                        s.value(&jvp).unwrap()
                     })
                     .collect::<Vec<_>>();
                 let vjp = (loss.value.dtype() == DType::C64).then(|| {
-                    let cotangent = Tensor::from_vec_col_major(Vec::new(), vec![seed]).unwrap();
-                    let value = s
-                        .runtime
-                        .eager
-                        .with_eager_session(&mut *s.engine, |session| {
-                            let cotangent = session.constant_from(cotangent)?;
-                            session.vjp(&loss.value, payload(&x).unwrap(), &cotangent)
-                        })
-                        .unwrap();
-                    untracked(&x, &value).unwrap()
+                    let vjp = s.vjp(&loss, &x, &seed).unwrap();
+                    s.value(&vjp).unwrap()
                 });
                 Ok::<_, Error>((grad, jvps, vjp))
             })
@@ -423,7 +410,8 @@ where
             .session(engine, |s| {
                 let x = s.variable(&self.x)?;
                 let y = x.normalize(s, 2.0).unwrap();
-                s.vjp(&y, &x, c)
+                let vjp = s.vjp(&y, &x, c)?;
+                s.value(&vjp)
             })
             .unwrap();
         let n = tk_inner(&self.x, &self.x, &self.dim).re.sqrt();
@@ -792,22 +780,69 @@ fn normalize_zero_refused() {
     );
 }
 
-/// A constant carries no gradient: differentiating with respect to it is
-/// refused, not answered with zeros.
+/// What a derivative is taken with respect to is refused, not answered with
+/// zeros or a converted tangent: a constant carries no gradient
+/// (`InvalidArgument`); forward mode needs a variable itself, not a value
+/// computed from one; and a scalar tangent has its variable's dtype (both
+/// refused by tenferro).
 #[test]
-fn constant_has_no_gradient() {
+fn wrt_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let ad = AdRuntime::new().unwrap();
-    let error = ad
+    let [constant, computed, dtype] = ad
         .session(engine, |s| {
             let x = s.variable(&fixture.x).unwrap();
             let c = s.constant(&fixture.cotangent).unwrap();
             let loss = x.inner(s, &c).unwrap();
-            Ok::<_, Error>(s.grad(&loss, &c).unwrap_err())
+            let computed = x.scale(s, 2.0).unwrap();
+            let beta = s.scalar_variable(0.5_f64)?;
+            Ok::<_, Error>([
+                s.grad(&loss, &c).unwrap_err(),
+                s.jvp(&loss, &computed, &fixture.delta).unwrap_err(),
+                s.jvp(&beta, &beta, &1.0_f32).unwrap_err(),
+            ])
         })
         .unwrap();
-    assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
+    assert!(
+        matches!(constant, Error::InvalidArgument(_)),
+        "{constant:?}"
+    );
+    assert!(matches!(computed, Error::Autodiff(_)), "{computed:?}");
+    assert!(matches!(dtype, Error::Autodiff(_)), "{dtype:?}");
+}
+
+/// Tracked scalars outside an operation's domain are refused, not silently
+/// changed: `ln` of a negative real scalar (Julia's `log` throws a
+/// `DomainError`), where `ln(0)` is `-inf` and a complex scalar takes the
+/// principal branch, `ln(-1) = iπ`; and a complex factor scaling a real
+/// tensor, which a cast would truncate to its real part.
+#[test]
+fn scalar_domain() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).x;
+    let (refused, zero, complex, factor) = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            let refused = s.scalar_variable(-1.0_f64)?.ln(s).unwrap_err();
+            let zero = s.scalar_variable(0.0_f64)?.ln(s)?;
+            let complex = s.scalar_variable(Complex64::new(-1.0, 0.0))?.ln(s)?;
+            let z = s.scalar_variable(Complex64::new(2.0, 3.0))?;
+            let factor = s.variable(&x)?.scale(s, &z).unwrap_err();
+            Ok::<_, Error>((refused, s.value(&zero)?, s.value(&complex)?, factor))
+        })
+        .unwrap();
+    for error in [&refused, &factor] {
+        assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
+    }
+    assert_eq!(zero.re, f64::NEG_INFINITY);
+    assert_close_scaled(
+        "ln(-1)",
+        complex,
+        Complex64::new(0.0, std::f64::consts::PI),
+        1,
+        1.0,
+    );
 }
 
 /// A runtime serves one engine id: an engine under another id is refused
@@ -883,7 +918,8 @@ fn norm_gradient_at_zero() {
         .session(engine, |s| {
             let x = s.variable(&zero).unwrap();
             let loss = x.norm(s, 2.0).unwrap();
-            s.grad(&loss, &x)
+            let grad = s.grad(&loss, &x)?;
+            s.value(&grad)
         })
         .unwrap();
     assert!(grad.dense_data().unwrap().iter().all(|&value| value == 0.0));
@@ -904,7 +940,8 @@ where
         .session(engine, |s| {
             let x = s.variable(x).unwrap();
             let loss = x.norm(s, 2.0).unwrap();
-            s.grad(&loss, &x)
+            let grad = s.grad(&loss, &x)?;
+            s.value(&grad)
         })
         .unwrap();
     let h = x.norm(engine, 2.0).unwrap().hypot(D::EPS);
@@ -1108,7 +1145,8 @@ fn check_single_precision_arithmetic<R, D>(
                 .add(s, 0.5_f32)?
                 .recip(s)?
                 .mul(s, 2.0_f32)?;
-            Ok::<_, Error>((loss.value.dtype(), s.grad(&loss, &x)?))
+            let grad = s.grad(&loss, &x)?;
+            Ok::<_, Error>((loss.value.dtype(), s.value(&grad)?))
         })
         .unwrap();
     assert_eq!(dtype, payload_dtype::<D>());
@@ -1170,13 +1208,14 @@ where
                 let x = s.variable(&self.x).unwrap();
                 let out = tracked(s, &x);
                 let vjp = s.vjp(&out, &x, &y).unwrap();
+                let vjp = s.value(&vjp).unwrap();
                 let jvps = self
                     .phases
                     .iter()
                     .map(|&phase| {
                         let tangent = self.delta.scale(&mut *s.engine, phase).unwrap();
                         let jvp = s.jvp(&out, &x, &tangent).unwrap();
-                        (tangent, jvp)
+                        (tangent, s.value(&jvp).unwrap())
                     })
                     .collect::<Vec<_>>();
                 Ok::<_, Error>((s.value(&out)?, vjp, jvps))
@@ -2075,5 +2114,6 @@ fn trace_derivatives() {
 mod eigh;
 mod factor;
 mod leg;
+mod nested;
 mod qr;
 mod svd;

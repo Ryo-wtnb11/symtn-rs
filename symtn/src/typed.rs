@@ -363,12 +363,12 @@ pub use serialization::{
 };
 
 mod scalar;
-#[doc(hidden)]
-pub use linear_ops::ElementwiseExec;
 use linear_ops::{
     axpby_into_checked, destination_precheck, destination_slice, destination_storage_mut,
     require_destination_space,
 };
+#[doc(hidden)]
+pub use linear_ops::{ElementwiseExec, ScaleFactor};
 pub(crate) use scalar::ScalarOps;
 pub use scalar::{AdvancedLinalgScalar, FactorizationScalar, TensorScalar};
 #[cfg(feature = "cuda")]
@@ -490,8 +490,8 @@ mod linear_ops;
 /// Tracked tensors and their automatic differentiation (feature `autodiff`).
 #[cfg(feature = "autodiff")]
 pub use autodiff::{
-    AdOperand, AdRuntime, AdScalar, AdSession, Caution, DegeneracyPolicy, FactorizationAdTol,
-    Tracked,
+    AdOperand, AdRuntime, AdScalar, AdSession, AdTangent, AdTracked, Caution, DegeneracyPolicy,
+    FactorizationAdTol, Tracked,
 };
 mod network_seam;
 #[cfg(test)]
