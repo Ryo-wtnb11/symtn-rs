@@ -152,7 +152,7 @@ where
         STRICT,
         &|s, f| cube(s, f).tr(s).unwrap(),
         want,
-        true,
+        Reverse::Full,
     );
     let want = 2.0 * fixture.c.inner(engine, &square).unwrap().widen_complex().re;
     let rebuilt: TrackedLoss<'_, R, D, EighOp> = &|s, f| {
@@ -160,18 +160,18 @@ where
         let y = rebuilt_square(s, f);
         c.inner(s, &y).unwrap()
     };
-    fixture.check_second(engine, STRICT, rebuilt, want, true);
+    fixture.check_second(engine, STRICT, rebuilt, want, Reverse::Full);
     let projector: TrackedLoss<'_, R, D, EighOp> = &|s, f| {
         let p = s.constant(&fixture.p).unwrap();
         let y = bond_projector(s, &f.v, 1);
         p.inner(s, &y).unwrap()
     };
     let want = fixture.central_second(engine, STRICT, projector);
-    fixture.check_second(engine, STRICT, projector, want, true);
+    fixture.check_second(engine, STRICT, projector, want, Reverse::Full);
     let gauged = &gauge_dependent::<EighOp, _, _>;
     let near = fixture.along(engine, GAUGED_STEP);
     let want = near.central_second(engine, STRICT, gauged);
-    near.check_second(engine, STRICT, gauged, want, false);
+    near.check_second(engine, STRICT, gauged, want, Reverse::None);
 }
 
 /// The second derivative of `Re tr(D³)` under `Broadened` at `ε`, every
@@ -217,7 +217,7 @@ where
     }
     let want = f.d.with_data(terms).tr(engine).unwrap().widen_complex().re;
     let cubic: TrackedLoss<'_, R, D, EighOp> = &|s, f| cube(s, f).tr(s).unwrap();
-    fixture.check_second(engine, broadened(epsilon), cubic, want, true);
+    fixture.check_second(engine, broadened(epsilon), cubic, want, Reverse::Full);
 }
 
 /// `V ⊗ V ← V ⊗ V` couples to spin 0 through 2 with blocks of several

@@ -13,7 +13,7 @@ use super::*;
 use crate::legs::{fz2_u1_legs, su2_dim, su2_leg_2_2_1, u1_leg_2_3_2};
 use crate::tables::{fib_object, table_fibonacci, TableObject};
 use crate::test_numerics::numerics::{assert_close_scaled, assert_slices_close_scaled, Numeric};
-use factor::{factor_fixture, EighOp, Factorization, QrOp, SvdOp, STRICT};
+use factor::{factor_fixture, EighOp, Factorization, QrOp, STRICT};
 
 /// The finite-difference step. Rounding, amplified by `1 / STEP`, is the
 /// error left after [`richardson`] extrapolation.
@@ -684,10 +684,6 @@ fn unsupported_refused() {
                     t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
                         .unwrap_err(),
                     "trace_pairs_into",
-                ),
-                (
-                    forward_refusal::<SvdOp, _>(s, &x, delta),
-                    "svd_compact in forward mode",
                 ),
                 (
                     forward_refusal::<QrOp<false>, _>(s, &x, delta),

@@ -213,17 +213,6 @@ impl<R> ContractOperand<R> {
 pub(super) struct ContractOp(Arc<dyn PayloadContract>);
 
 impl ContractOp {
-    /// `compose` of two payloads on the endomorphism `space`, published on
-    /// it: the product a rule emits between payloads of one bond.
-    pub(super) fn compose_on<R, D>(runtime: &Runtime, space: &BoundDynamicFusionMapSpace<R>) -> Self
-    where
-        R: TypedSectorAdmission + Send + Sync,
-        R::Mode: TypedTensorContractDispatch<R, D>,
-        D: TensorScalar,
-    {
-        Self::compose::<R, D>(runtime, [(space, false), (space, false)], space)
-    }
-
     /// `compose` of the payloads on `operands`' spaces, each taken as its
     /// adjoint where flagged, published on `target`: the products a
     /// factorization's rules emit between its factors.
