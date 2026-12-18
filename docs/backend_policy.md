@@ -922,7 +922,7 @@ store's entry and byte limits (64 MiB by default) and released by
 fit sheds payload-sized buffers, largest first, and keeps its
 structure-derived state, so that workload reallocates only the shed buffers
 per call; it is dropped whole only when the rest alone does not fit.
-[`symtn::scratch::stats`](../symtn/src/scratch.rs) counts each shed, each
+[`symtn::scratch::engine_stats`](../symtn/src/scratch.rs) counts each shed, each
 drop and each cold call. Movement
 widths live in that context's replay workspace. Movement constants use
 another typed entry under the same bounded store and trim

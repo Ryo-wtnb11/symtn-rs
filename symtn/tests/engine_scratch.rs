@@ -276,11 +276,15 @@ fn refused_contract_into_keeps_the_engine_scratch() {
             a.contract_into(engine, &b, &spec, Dest::scaled(dst, one, zero))
         };
         into(engine, &mut dst).unwrap();
-        let kept = symtn::scratch::retained_bytes(engine);
+        let kept = symtn::scratch::engine_stats(engine).retained_bytes;
         // Not the result's space: an operand's own.
         let mut other = a.materialize(engine).unwrap();
         assert!(into(engine, &mut other).is_err(), "{name}: refused");
-        assert_eq!(symtn::scratch::retained_bytes(engine), kept, "{name}");
+        assert_eq!(
+            symtn::scratch::engine_stats(engine).retained_bytes,
+            kept,
+            "{name}"
+        );
         let warm = sized_allocs(&[op[0], op[1], out], Some(engine), |engine| {
             into(engine, &mut dst).unwrap()
         });
@@ -315,12 +319,16 @@ fn refused_contract_into_keeps_the_engine_scratch() {
         let mut dst = a.contract(engine, &b, &spec).unwrap();
         a.contract_into(engine, &b, &spec, Dest::overwrite(&mut dst))
             .unwrap();
-        let kept = symtn::scratch::retained_bytes(engine);
+        let kept = symtn::scratch::engine_stats(engine).retained_bytes;
         let mut other = a.materialize(engine).unwrap();
         assert!(a
             .contract_into(engine, &b, &spec, Dest::overwrite(&mut other))
             .is_err());
-        assert_eq!(symtn::scratch::retained_bytes(engine), kept, "checked");
+        assert_eq!(
+            symtn::scratch::engine_stats(engine).retained_bytes,
+            kept,
+            "checked"
+        );
     }
 }
 
@@ -428,7 +436,10 @@ fn warm_tree_transform_allocates_no_scratch() {
         warm_bytes(engine, |e| drop(diagonal.permute(e, &[1], &[0]).unwrap())) - values as u64
     });
     assert_eq!(swap[0], swap[1], "compact swap scratch");
-    assert!(symtn::scratch::retained_bytes(engine) > 0, "compact swap");
+    assert!(
+        symtn::scratch::engine_stats(engine).retained_bytes > 0,
+        "compact swap"
+    );
     // The checked Generic route, over SU(3) with fusion multiplicity; it
     // stages every `_into`.
     #[cfg(feature = "cgc-gen")]
@@ -501,23 +512,26 @@ fn engine_scratch_is_bounded_across_route_switching_and_trim_releases_it() {
         (payload_bytes(&first), payload_bytes(&second))
     };
     let (dynamic_out, copy_c_out) = run(engine, &large);
-    let after_large = symtn::scratch::retained_bytes(engine);
+    let after_large = symtn::scratch::engine_stats(engine).retained_bytes;
     // What: the larger core destination and the transformed operand are
     // kept; the two routes share one core destination.
     assert!(after_large >= dynamic_out.max(copy_c_out) + payload_bytes(&large.0));
     run(engine, &small);
     assert_eq!(
-        symtn::scratch::retained_bytes(engine),
+        symtn::scratch::engine_stats(engine).retained_bytes,
         after_large,
         "high-water mark"
     );
     // What: the second large call grows nothing.
     run(engine, &large);
-    assert_eq!(symtn::scratch::retained_bytes(engine), after_large);
+    assert_eq!(
+        symtn::scratch::engine_stats(engine).retained_bytes,
+        after_large
+    );
     // What: trim frees at least what was reported, and leaves nothing.
     let ((), trimmed) = counting_alloc::measure(|| symtn::scratch::trim(engine));
     assert!(trimmed.freed_bytes >= after_large as u64, "{trimmed:?}");
-    assert_eq!(symtn::scratch::retained_bytes(engine), 0);
+    assert_eq!(symtn::scratch::engine_stats(engine).retained_bytes, 0);
     // What: the next call is cold again.
     let ((), cold) = counting_alloc::measure_matching(dynamic_out..=dynamic_out, || {
         drop(large.0.contract(engine, &large.1, &dynamic_tree).unwrap())
@@ -575,12 +589,12 @@ where
     (call, payload)
 }
 
-/// The counts of `stats` after `calls` more contractions.
+/// The counts of `engine_stats` after `calls` more contractions.
 fn counts_after(engine: &mut CpuEngine, call: &dyn Fn(&mut CpuEngine), calls: usize) -> [u64; 3] {
     for _ in 0..calls {
         call(engine);
     }
-    let stats = symtn::scratch::stats(engine);
+    let stats = symtn::scratch::engine_stats(engine);
     [
         stats.cold_checkouts,
         stats.shed_checkins,
@@ -629,7 +643,7 @@ fn trim_resets_stats() {
     assert_ne!(counts_after(engine, &call, 2), [0; 3]);
     symtn::scratch::trim(engine);
     assert_eq!(
-        symtn::scratch::stats(engine),
+        symtn::scratch::engine_stats(engine),
         symtn::scratch::ScratchStats::default()
     );
 }
@@ -654,15 +668,15 @@ fn over_limit_lease_rebuilds_only_shed_buffers() {
     complex(engine);
     complex(engine);
     let ((), unlimited) = counting_alloc::measure(|| complex(engine));
-    let charge = symtn::scratch::retained_bytes(engine);
+    let charge = symtn::scratch::engine_stats(engine).retained_bytes;
     // Lowering the limit evicts the kept lease; build both lanes again.
     set_byte_limit(engine, charge - 1);
     real(engine);
     complex(engine);
     for round in 0..2 {
-        let before = symtn::scratch::stats(engine);
+        let before = symtn::scratch::engine_stats(engine);
         let ((), shed) = counting_alloc::measure(|| complex(engine));
-        let after = symtn::scratch::stats(engine);
+        let after = symtn::scratch::engine_stats(engine);
         assert_eq!(
             [
                 after.cold_checkouts - before.cold_checkouts,

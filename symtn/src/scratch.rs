@@ -57,7 +57,7 @@
 //! packs, replay bookkeeping): the next call allocates only the buffers that
 //! were shed. Only when the rest alone does not fit is
 //! it dropped, and that workload stays correct and cold (it allocates all its
-//! scratch on every call). [`stats`] counts every shed and every drop. On a
+//! scratch on every call). [`engine_stats`] counts every shed and every drop. On a
 //! CUDA engine the cache slot is checked in before the scratch slot, so an
 //! oversized device scratch is dropped while the prepared structures and
 //! templates stay warm. A warm repeated eager contraction allocates no
@@ -82,13 +82,13 @@
 //! let mut store = engine.take_extension_caches();
 //! store.set_limits(store.limits().with_max_retained_bytes(NonZeroUsize::new(bytes).unwrap()));
 //! engine.restore_extension_caches(store);
-//! assert_eq!(symtn::scratch::retained_bytes(&mut engine), 0);
+//! assert_eq!(symtn::scratch::engine_stats(&mut engine).retained_bytes, 0);
 //! ```
 //!
 //! # Scope
 //!
 //! The CPU and CUDA engines keep state; on any other engine
-//! [`retained_bytes`] is 0 and [`trim`] does nothing. A CUDA engine's state
+//! [`engine_stats`] is all zero and [`trim`] does nothing. A CUDA engine's state
 //! lives in that engine alone: two engines on one device never share it, and
 //! it is dropped with the engine. The CUDA engine raises its limit the same
 //! way as the CPU engine above. `CpuEngine::reset_buffer_pool` leaves these
@@ -99,26 +99,19 @@
 
 use crate::typed::Engine;
 
-/// The bytes of scratch, movement calibration and device state the engine
-/// keeps between calls: every kept buffer
-/// at capacity, the box that holds its execution context, the boxes of its
-/// later payload-type lanes, calibration constants, on a CUDA engine the
-/// device bytes of its kept structures, templates and scratch with their host
-/// metadata, and the fixed slots that hold them. A checked-out slot reports only its fixed allocation; other
-/// slots still report their kept values. It is 0 when no slot exists (never created, or
-/// [`trim`]med) and on an engine other than the CPU and CUDA engines. It is not peak or in-flight memory.
-///
-/// `&mut` only because the engine's store is reachable solely by moving it
-/// out and back.
-pub fn retained_bytes(engine: &mut dyn Engine) -> usize {
-    symtn_dense::engine_slot::retained_bytes(engine)
-}
-
-/// What [`stats`] reports for one engine.
+/// What [`engine_stats`] reports for one engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ScratchStats {
-    /// [`retained_bytes`] of the engine.
+    /// The bytes of scratch, movement calibration and device state the
+    /// engine keeps between calls: every kept buffer at capacity, the box
+    /// that holds its execution context, the boxes of its later payload-type
+    /// lanes, calibration constants, on a CUDA engine the device bytes of its
+    /// kept structures, templates and scratch with their host metadata, and
+    /// the fixed slots that hold them. A checked-out slot reports only its
+    /// fixed allocation; other slots still report their kept values. It is 0
+    /// when no slot exists (never created, or [`trim`]med). It is not peak or
+    /// in-flight memory.
     pub retained_bytes: usize,
     /// Slot checkouts that found their kept scratch, calibration or device
     /// state gone, so the call built it again: it was dropped at an earlier
@@ -139,7 +132,7 @@ pub struct ScratchStats {
     pub dropped_checkins: u64,
 }
 
-/// The engine's [`retained_bytes`] and the counts of every slot those bytes
+/// The engine's retained bytes and the counts of every slot those bytes
 /// cover (scratch, movement calibration and device state), summed.
 /// The counts start at zero when the engine is built and when it is
 /// [`trim`]med, which removes the slots that hold them: they cover the calls
@@ -155,7 +148,9 @@ pub struct ScratchStats {
 ///
 /// `&mut` only because the engine's store is reachable solely by moving it
 /// out and back.
-pub fn stats(engine: &mut dyn Engine) -> ScratchStats {
+// Why not `stats`: every facade name has one path, and `cache::stats` reads
+// the process-global structure caches, not one engine.
+pub fn engine_stats(engine: &mut dyn Engine) -> ScratchStats {
     let (retained_bytes, slots) = symtn_dense::engine_slot::stats(engine);
     ScratchStats {
         retained_bytes,
@@ -168,7 +163,7 @@ pub fn stats(engine: &mut dyn Engine) -> ScratchStats {
 /// Releases retained scratch, movement calibration and device state with their
 /// slots; the next contraction or transform is cold (on a CUDA engine it
 /// uploads its coefficients, templates and scratch again) and the next
-/// eligible movement phase calibrates again. Resets [`stats`]. Checked-out values are unaffected
+/// eligible movement phase calibrates again. Resets [`engine_stats`]. Checked-out values are unaffected
 /// and return under the store's limits. Does nothing on an engine other than
 /// the CPU and CUDA engines.
 pub fn trim(engine: &mut dyn Engine) {

@@ -56,7 +56,7 @@
 //!
 //! Each order and `P` row is preceded by a `# scratch` line: the engine's
 //! retained scratch bytes after the row and its cold checkouts, shed and
-//! dropped check-ins during the row (`symtn::scratch::stats`), so a row
+//! dropped check-ins during the row (`symtn::scratch::engine_stats`), so a row
 //! whose working set exceeds the engine's store limit shows it.
 //!
 //! Timings are evidence, never a CI gate. Run
@@ -310,9 +310,9 @@ fn print_row(
 
 /// One `# scratch` line: the engine's retained scratch bytes after the row,
 /// and its cold checkouts, shed and dropped check-ins during the row (cold
-/// and warm calls of every cell), from `symtn::scratch::stats`.
+/// and warm calls of every cell), from `symtn::scratch::engine_stats`.
 fn print_scratch(cpu: &mut CpuEngine, before: symtn::scratch::ScratchStats) {
-    let after = symtn::scratch::stats(cpu);
+    let after = symtn::scratch::engine_stats(cpu);
     println!(
         "# scratch: retained_bytes={} cold_checkouts={} shed_checkins={} dropped_checkins={}",
         after.retained_bytes,
@@ -394,7 +394,7 @@ macro_rules! order_arm {
             .zip(&refs)
             .map(|(planned, refs)| execute_cell!(planned, refs))
             .collect();
-        let scratch = symtn::scratch::stats(&mut $ctx.cpu);
+        let scratch = symtn::scratch::engine_stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,
@@ -540,7 +540,7 @@ macro_rules! step_arm {
             .iter()
             .map(|(_, _, planned, sub_refs)| execute_cell!(planned, sub_refs))
             .collect();
-        let scratch = symtn::scratch::stats(&mut $ctx.cpu);
+        let scratch = symtn::scratch::engine_stats(&mut $ctx.cpu);
         let measured = run_row(
             $ctx,
             &$config.limits,

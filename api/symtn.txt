@@ -46,8 +46,7 @@ impl core::fmt::Debug for symtn::scratch::ScratchStats
 pub fn symtn::scratch::ScratchStats::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Copy for symtn::scratch::ScratchStats
 impl core::marker::StructuralPartialEq for symtn::scratch::ScratchStats
-pub fn symtn::scratch::retained_bytes(&mut dyn tenferro_tensor::backend::Engine) -> usize
-pub fn symtn::scratch::stats(&mut dyn tenferro_tensor::backend::Engine) -> symtn::scratch::ScratchStats
+pub fn symtn::scratch::engine_stats(&mut dyn tenferro_tensor::backend::Engine) -> symtn::scratch::ScratchStats
 pub fn symtn::scratch::trim(&mut dyn tenferro_tensor::backend::Engine)
 pub mod symtn::sector
 pub use symtn::sector::BraidingStyleKind

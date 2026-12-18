@@ -686,7 +686,7 @@ fn unique_planning_scratch_is_charged_and_released() {
     assert_eq!(hit_planning, 0);
     assert_eq!(missed_total - hit_total, planning);
     crate::scratch::trim(missed);
-    assert_eq!(crate::scratch::retained_bytes(missed), 0);
+    assert_eq!(crate::scratch::engine_stats(missed).retained_bytes, 0);
     // What: after trim the next miss reallocates it.
     run(missed, &fixture(7_312));
     assert!(ledger(missed).0 > 0);
