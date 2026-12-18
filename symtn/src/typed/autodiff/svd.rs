@@ -46,7 +46,10 @@ pub(super) fn record_svd<R, D>(
 ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
     let tol = session_tol(engines)?;
@@ -127,7 +130,10 @@ fn middle(
 impl<R, D> FactorKind<R, D> for SvdKind
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
     fn operation(&self) -> FactorOperation {
@@ -149,41 +155,54 @@ where
     }
 
     /// MatrixAlgebraKit's `svd_pushforward!` (`src/pushforwards/svd.jl:
-    /// 1-70`) on every coupled sector at once, with `r` the sector's rank
-    /// (the values at least `rank_atol`), `P` the rank mask
-    /// ([`Kernel::BelowRank`]), `K = P (Uᴴ δA V) P` (lines 19-21) and `h(·)`,
-    /// `a(·)` the Hermitian and anti-Hermitian parts:
+    /// 1-70`) on every coupled sector at once. With `r` the sector's rank
+    /// (the values at least `rank_atol`), `𝒦 = Uᴴ δA V` on the whole compact
+    /// bond, its block inside the rank `K` ([`Kernel::BelowRank`]) and
+    /// `h(·)`, `a(·)` the Hermitian and anti-Hermitian parts:
     ///
     /// - `δS = diag(Re K)` (lines 22-26), zero past the rank;
     /// - `H = h(K) ∘ F`, `F_ij = 1/(σ_j − σ_i)` under the policy, and `A =
     ///   a(K) ∘ G`, `G_ij = inv_safe(σ_j + σ_i)` (lines 27-28);
-    /// - `δU₁ = U (H + A) + (δA V − U K) ∘ 1/σ_j` and `δV₁ᴴ = (H − A)ᴴ Vᴴ +
-    ///   1/σ_i ∘ (Uᴴ δA − K Vᴴ)` (lines 30-37, 46-52), the inverse values cut
-    ///   at `rank_atol` ([`Kernel::RankCol`], [`Kernel::RankRow`]), so both
-    ///   vanish past the rank; MatrixAlgebraKit skips the complement terms
-    ///   when `m = r` (`n = r`), where they vanish identically;
-    /// - the columns of `U` (rows of `Vᴴ`) past the rank are a gauge, kept
-    ///   orthogonal to the others: `δU₂ = −U₁ (δU₁ᴴ U₂)` and `δV₂ᴴ = −(V₂ᴴ
-    ///   δV₁) V₁ᴴ` (lines 38-43, 53-58), the products masked to the rows
-    ///   inside the rank and the columns past it ([`Kernel::FromRank`]);
-    /// - for a complex payload, `δU₁ ← δU₁ − i U₁ diag(φ)` and
-    ///   `δV₁ᴴ ← δV₁ᴴ + i diag(φ) V₁ᴴ`, `φ_j = Im(δU_{I_j j} / U_{I_j j})`
-    ///   (lines 60-66):
-    ///   `svd_compact` gauges each `U` column's first largest entry `U_{I_j
-    ///   j}` real non-negative and scales the `Vᴴ` row by the same phase
-    ///   (`FactorGauge::LargestInLeft`, MatrixAlgebraKit's
-    ///   `gaugefix!(svd_compact!)`), so the tangents are those of the gauged
-    ///   factors. MatrixAlgebraKit applies it only when both `ΔU` and `ΔVᴴ`
-    ///   are requested, having no `δU₁` otherwise; here `δU₁` is formed
-    ///   whenever `Vᴴ`'s tangent is, because the gauged `Vᴴ` moves with
-    ///   `U`'s phases.
+    /// - `δU = U (H + A + L − Lᴴ) + (1 − UUᴴ) δA V ∘ 1/σ_j` and `δVᴴ = (H −
+    ///   A + Nᴴ − N)ᴴ Vᴴ + 1/σ_i ∘ Uᴴ δA (1 − VVᴴ)`, with `L` the block of `𝒦`
+    ///   in the rows past the rank and the columns inside it scaled by
+    ///   `1/σ_j` ([`Kernel::ToRank`]) and `N` the transposed block scaled by
+    ///   `1/σ_i` ([`Kernel::FromRank`]).
     ///
-    /// The rank mask checks `K` as a tangent's: a degenerate pair of its
-    /// Hermitian part inside the rank, or an entry past it, records a
-    /// [`Caution`] under either policy and is never refused (forward mode
-    /// cannot know whether the gauge-dependent part reaches anything
-    /// downstream). It checks only when a singular vector's tangent is
-    /// asked for: `δS` alone is MatrixAlgebraKit's, as for `eigh_full`.
+    /// That is MatrixAlgebraKit's sequence regrouped by `UᴴU = 1` (lines
+    /// 30-58): its complement `(1 − U₁U₁ᴴ) δA V₁ / σ` is the part outside
+    /// `U`, plus `U L` along the columns past the rank; and its gauge term
+    /// `δU₂ = −U₁ (δU₁ᴴ U₂)` is `−U Lᴴ`, since `δU₁ᴴ U₂` reads only the
+    /// complement, whose overlap with `U₂` is `Lᴴ` (likewise `δV₂ᴴ = −Nᴴ
+    /// Vᴴ`). The products fold into one `U·X` and one `Xᴴ·Vᴴ`, so the
+    /// pushforward runs MatrixAlgebraKit's GEMMs and no more. The terms
+    /// outside `U` (`Vᴴ`) are emitted only when a block has more rows
+    /// (columns) than the bond, and the column (row) factor is zero on any
+    /// other block: MatrixAlgebraKit's `if m > r` (`n > r`) read from the
+    /// shapes, where `1 − UUᴴ` vanishes and the term would be rounding over
+    /// `σ`. Only the block of `𝒦` past the rank on both sides is dropped.
+    ///
+    /// For a complex payload, `δU ← δU − i U diag(φ)` and `δVᴴ ← δVᴴ + i
+    /// diag(φ) Vᴴ`, `φ_j = Im(δU_{I_j j} / U_{I_j j})` for the columns
+    /// inside the rank (lines 60-66): `svd_compact` gauges each `U`
+    /// column's first largest entry `U_{I_j j}` real non-negative and
+    /// scales the `Vᴴ` row by the same phase (`FactorGauge::LargestInLeft`,
+    /// MatrixAlgebraKit's `gaugefix!(svd_compact!)`), so the tangents are
+    /// those of the gauged factors. MatrixAlgebraKit applies it only when
+    /// both `ΔU` and `ΔVᴴ` are requested, having no `δU₁` otherwise; here
+    /// `δU` is formed whenever `Vᴴ`'s tangent is, because the gauged `Vᴴ`
+    /// moves with `U`'s phases. The phases fold into `Vᴴ`'s product; `U`'s
+    /// need `δU` first, so they scale its columns in one elementwise pass
+    /// ([`Kernel::ColValue`]), as MatrixAlgebraKit's broadcast does.
+    ///
+    /// The rank mask checks `𝒦` as a tangent's when a singular vector's
+    /// tangent is asked for: a degenerate pair of its Hermitian part inside
+    /// the rank, or an entry in a row or column past it (a rank-deficient
+    /// sector's vectors past the rank are a gauge), records a [`Caution`]
+    /// under either policy and is never refused (forward mode cannot know
+    /// whether the gauge-dependent part reaches anything downstream). A
+    /// tangent of `s` alone is zero past the rank and is not checked, as
+    /// for `eigh_full`.
     ///
     /// Every factor keeps the source's coupled sectors, so TensorKit's
     /// `dim(c)` weights cancel and the rule applies blockwise.
@@ -205,16 +224,47 @@ where
             };
             let ops = Ops::new(map, tol)?;
             let vectors = u_active || vh_active;
-            let av = emit(
-                builder,
-                ops.compose([(Space::Source, false), (Space::Vh, true)], Space::U),
-                &[delta_a, vh],
-            )?;
-            let full = emit(
-                builder,
-                ops.compose([(Space::U, true), (Space::U, false)], Space::S),
-                &[u, av],
-            )?;
+            let complex = !<D as ScalarOps>::CONJUGATION_IS_IDENTITY;
+            let u_side = u_active || (vh_active && complex);
+            // `𝒦` from whichever of `δA V` and `Uᴴ δA` a complement needs
+            // anyway, so each `m n k` product runs at most once.
+            let u_outside = u_side && ops.outside(Space::U)?;
+            let vh_outside = vh_active && ops.outside(Space::Vh)?;
+            let ua = if vh_outside {
+                Some(emit(
+                    builder,
+                    ops.compose([(Space::U, true), (Space::Source, false)], Space::Vh),
+                    &[u, delta_a],
+                )?)
+            } else {
+                None
+            };
+            let av = match ua {
+                Some(_) if !u_outside => None,
+                _ => Some(emit(
+                    builder,
+                    ops.compose([(Space::Source, false), (Space::Vh, true)], Space::U),
+                    &[delta_a, vh],
+                )?),
+            };
+            let full = match (av, ua) {
+                (Some(av), _) => emit(
+                    builder,
+                    ops.compose([(Space::U, true), (Space::U, false)], Space::S),
+                    &[u, av],
+                )?,
+                (None, Some(ua)) => emit(
+                    builder,
+                    ops.compose([(Space::Vh, false), (Space::Vh, true)], Space::S),
+                    &[ua, vh],
+                )?,
+                (None, None) => {
+                    return Err(invariant(
+                        SemanticAdRuleRole::Linearize,
+                        "svd_compact's pushforward forms δA V or Uᴴ δA",
+                    ))
+                }
+            };
             let mask = Spectral {
                 check: if vectors { Check::Tangent } else { Check::None },
                 ..Spectral::plain(Kernel::BelowRank)
@@ -241,90 +291,91 @@ where
                 ops.spectral(Space::S, part(Kernel::Sum, Part::AntiHermitian))?,
                 &[k, s],
             )?;
-            let complex = !<D as ScalarOps>::CONJUGATION_IS_IDENTITY;
-            let delta_u1 = if u_active || complex {
+            // `B − Bᴴ` for `B = kernel(𝒦)`.
+            let skew = |builder: &mut SemanticProgramBuilder, kernel| {
+                let block = emit(
+                    builder,
+                    ops.spectral(Space::S, Spectral::plain(kernel))?,
+                    &[full, s],
+                )?;
+                let adjoint = emit(builder, ops.adjoint_on_bond()?, &[block])?;
+                emit(builder, combine(-1.0), &[block, adjoint])
+            };
+            let delta_u = if u_side {
                 let middle = emit(builder, combine(1.0), &[h, a])?;
-                let rotation = emit(builder, ops.u_times(), &[u, middle])?;
-                let uk = emit(builder, ops.u_times(), &[u, k])?;
-                let rest = emit(builder, combine(-1.0), &[av, uk])?;
-                let scaled = emit(
-                    builder,
-                    ops.spectral(Space::U, Spectral::plain(Kernel::RankCol))?,
-                    &[rest, s],
-                )?;
-                Some(emit(builder, combine(1.0), &[rotation, scaled])?)
+                let past = skew(builder, Kernel::ToRank)?;
+                let middle = emit(builder, combine(1.0), &[middle, past])?;
+                let mut delta_u = emit(builder, ops.u_times(), &[u, middle])?;
+                if let (true, Some(av)) = (u_outside, av) {
+                    let uk = emit(builder, ops.u_times(), &[u, full])?;
+                    let rest = emit(builder, combine(-1.0), &[av, uk])?;
+                    let scaled = emit(
+                        builder,
+                        ops.spectral(Space::U, Spectral::plain(Kernel::RankCol))?,
+                        &[rest, s],
+                    )?;
+                    delta_u = emit(builder, combine(1.0), &[delta_u, scaled])?;
+                }
+                Some(delta_u)
             } else {
                 None
             };
-            let delta_vh1 = if vh_active {
-                let middle = emit(builder, combine(-1.0), &[h, a])?;
-                let rotation = emit(
-                    builder,
-                    ops.compose([(Space::S, true), (Space::Vh, false)], Space::Vh),
-                    &[middle, vh],
-                )?;
-                let ua = emit(
-                    builder,
-                    ops.compose([(Space::U, true), (Space::Source, false)], Space::Vh),
-                    &[u, delta_a],
-                )?;
-                let kv = emit(builder, ops.times_vh(false), &[k, vh])?;
-                let rest = emit(builder, combine(-1.0), &[ua, kv])?;
-                let scaled = emit(
-                    builder,
-                    ops.spectral(Space::Vh, Spectral::plain(Kernel::RankRow))?,
-                    &[rest, s],
-                )?;
-                Some(emit(builder, combine(1.0), &[rotation, scaled])?)
-            } else {
-                None
-            };
-            let phases = match (complex, delta_u1) {
-                (true, Some(delta_u1)) => Some(infinitesimal_phases::<R, D>(
-                    builder,
-                    &map.runtime,
-                    [&map.outputs[0], &map.outputs[1]],
-                    FactorOperation::SvdCompact.name(),
-                    tol,
-                    [u, delta_u1],
-                    SemanticAdRuleRole::Linearize,
-                )?),
+            let phases = match (complex, delta_u) {
+                (true, Some(delta_u)) => {
+                    let phases = infinitesimal_phases::<R, D>(
+                        builder,
+                        &map.runtime,
+                        [&map.outputs[0], &map.outputs[1]],
+                        FactorOperation::SvdCompact.name(),
+                        tol,
+                        [u, delta_u],
+                        SemanticAdRuleRole::Linearize,
+                    )?;
+                    let inside = ops.spectral(Space::S, Spectral::plain(Kernel::BelowRank))?;
+                    Some(emit(builder, inside, &[phases, s])?)
+                }
                 _ => None,
             };
-            // `M + i diag(φ)` for the gauge part `M` past the rank: `δU =
-            // δU₁ − U (M + i diag(φ))` and, the phases being anti-Hermitian,
-            // `δVᴴ = δV₁ᴴ − (M' + i diag(φ))ᴴ Vᴴ`.
-            let gauge = |builder: &mut SemanticProgramBuilder,
-                         overlap: ProgramValue|
-             -> Result<ProgramValue, SemanticAdError> {
-                let past = ops.spectral(Space::S, Spectral::plain(Kernel::FromRank))?;
-                let past = emit(builder, past, &[overlap, s])?;
-                Ok(match phases {
-                    Some(phases) => emit(builder, combine(1.0), &[past, phases])?,
-                    None => past,
-                })
-            };
-            if let (true, Some(delta_u1)) = (u_active, delta_u1) {
-                let overlap = emit(
-                    builder,
-                    ops.compose([(Space::U, true), (Space::U, false)], Space::S),
-                    &[delta_u1, u],
-                )?;
-                let gauge = gauge(builder, overlap)?;
-                let correction = emit(builder, ops.u_times(), &[u, gauge])?;
-                tangents[0] =
-                    AdValue::Value(emit(builder, combine(-1.0), &[delta_u1, correction])?);
+            if let (true, Some(delta_u)) = (u_active, delta_u) {
+                tangents[0] = AdValue::Value(match phases {
+                    // `δU − i U diag(φ)`, `U`'s columns scaled by the real
+                    // `φ = −i·(i diag(φ))` in one pass.
+                    Some(phases) => {
+                        let real = CombineOp {
+                            alpha: -Complex64::i(),
+                            beta: None,
+                        };
+                        let phi = emit(builder, real, &[phases])?;
+                        let scale = ops.spectral(Space::U, Spectral::plain(Kernel::ColValue))?;
+                        let rotation = emit(builder, scale, &[u, phi])?;
+                        let corrected = CombineOp {
+                            alpha: Complex64::ONE,
+                            beta: Some(-Complex64::i()),
+                        };
+                        emit(builder, corrected, &[delta_u, rotation])?
+                    }
+                    None => delta_u,
+                });
             }
-            if let Some(delta_vh1) = delta_vh1 {
-                let overlap = emit(
-                    builder,
-                    ops.compose([(Space::Vh, false), (Space::Vh, true)], Space::S),
-                    &[delta_vh1, vh],
-                )?;
-                let gauge = gauge(builder, overlap)?;
-                let correction = emit(builder, ops.times_vh(true), &[gauge, vh])?;
-                tangents[2] =
-                    AdValue::Value(emit(builder, combine(-1.0), &[delta_vh1, correction])?);
+            if vh_active {
+                let middle = emit(builder, combine(-1.0), &[h, a])?;
+                let past = skew(builder, Kernel::FromRank)?;
+                let mut middle = emit(builder, combine(-1.0), &[middle, past])?;
+                if let Some(phases) = phases {
+                    middle = emit(builder, combine(-1.0), &[middle, phases])?;
+                }
+                let mut delta_vh = emit(builder, ops.times_vh(true), &[middle, vh])?;
+                if let Some(ua) = ua {
+                    let kv = emit(builder, ops.times_vh(false), &[full, vh])?;
+                    let rest = emit(builder, combine(-1.0), &[ua, kv])?;
+                    let scaled = emit(
+                        builder,
+                        ops.spectral(Space::Vh, Spectral::plain(Kernel::RankRow))?,
+                        &[rest, s],
+                    )?;
+                    delta_vh = emit(builder, combine(1.0), &[delta_vh, scaled])?;
+                }
+                tangents[2] = AdValue::Value(delta_vh);
             }
             Ok(tangents)
         })())
@@ -678,7 +729,7 @@ struct Ops<'a, R, D> {
 impl<'a, R, D> Ops<'a, R, D>
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedAdjointSpace<R>,
     D: FactorizationScalar,
 {
     fn new(
@@ -716,6 +767,33 @@ where
     /// `U·X` for `X` on the bond.
     fn u_times(&self) -> ContractOp {
         self.compose([(Space::U, false), (Space::S, false)], Space::U)
+    }
+
+    /// Whether some block of `U` (`Vᴴ`) has more rows (columns) than the
+    /// bond: a part of `δA V` (`Uᴴ δA`) outside `U` (`V`).
+    fn outside(&self, space: Space) -> Result<bool, SemanticAdError> {
+        let blocks = regions(self.space(space))
+            .map_err(|error| invariant(SemanticAdRuleRole::Linearize, &error.to_string()))?;
+        Ok(blocks.iter().any(|block| match space {
+            Space::Vh => block.cols() > block.rows(),
+            _ => block.rows() > block.cols(),
+        }))
+    }
+
+    /// The adjoint of a payload on the bond, on the bond: the compact bond
+    /// is the nondual coupled-sector leg, its own adjoint.
+    fn adjoint_on_bond(&self) -> Result<AdjointOp, SemanticAdError> {
+        let fail = |message: &str| invariant(SemanticAdRuleRole::Linearize, message);
+        let bond = self.space(Space::S);
+        let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, bond)
+            .map_err(|error| fail(&error.to_string()))?;
+        if adjoint.logical().space() != bond.space() {
+            return Err(fail("the svd_compact bond is its own adjoint"));
+        }
+        Ok(AdjointOp {
+            parent: adjoint.parent().space().clone(),
+            adjoint: adjoint.logical().space().clone(),
+        })
     }
 
     /// `X·Vᴴ`, or `Xᴴ·Vᴴ` when `adjoint`, for `X` on the bond.

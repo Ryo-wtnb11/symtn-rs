@@ -399,9 +399,12 @@ impl FactorizationAdTol {
 /// `d` alone is never gauge-dependent) give it. A tangent through
 /// `svd_compact` is judged likewise when it reaches `u` or `vh`: with `K =
 /// U†δA V`, the Hermitian part of `K` on a degenerate pair inside the rank,
-/// and every entry of `K` past the rank (a rank-deficient sector: the
-/// singular vectors there are a gauge, and the pushforward drops those
-/// entries), are its gauge-dependent part.
+/// and every entry of `K` in a row or column past the rank, are its
+/// gauge-dependent part. A rank-deficient sector's singular vectors past
+/// the rank are a gauge (the pushforward drops only the block of `K` past
+/// the rank on both sides and reads the mixed blocks, but those depend on
+/// the vectors the decomposition chose), so such a sector is cautioned. A
+/// tangent of `s` alone is zero past the rank and is not cautioned.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.

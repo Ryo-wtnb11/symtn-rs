@@ -941,66 +941,85 @@ fn check_tangent_frame<R, D>(
 /// `gauge_atol`: past the rank, the tangent `K = Uᴴ δA V` has entries the
 /// rule drops; on the degenerate pairs, the Hermitian part it divides by a
 /// zero gap. On the rank-deficient spectrum the frames' tangents stay
-/// orthonormal ([`check_tangent_frame`]), and the leading projector is
-/// gauge-invariant, its tangent still matching central differences.
+/// orthonormal ([`check_tangent_frame`]), and the leading projectors of `U`
+/// and of `Vᴴ` are gauge-invariant, their tangents still matching central
+/// differences: through the complement outside the factors on tall and
+/// wide blocks, and through the vectors past the rank alone on square
+/// ones (`V ⊗ V ← V ⊗ V`).
 #[test]
 fn deficient_and_degenerate_forward_cautioned() {
     let engine = &mut CpuEngine::serial();
     let leg = su2_leg_2_2_1();
-    let projector: TrackedLoss<'_, _, Complex64, SvdOp> = &|s, f| {
-        let y = bond_projector(s, &f.u, 1);
-        against_c(s, &y)
-    };
-    for (values, degenerate_gap) in [
-        (&deficient as &dyn Fn(usize) -> Vec<f64>, false),
-        (&degenerate, true),
-    ] {
-        let fixture =
-            factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, Some(values));
-        let f = SvdOp::untracked(engine, &fixture.a).unwrap();
-        let space = f.s.logical_space().space();
-        let mut want: Vec<_> =
-            crate::typed::numeric::sector_regions(space.structure(), space.nout())
-                .unwrap()
-                .iter()
-                .filter(|region| region.rows() > 1)
-                .map(|region| region.coupled())
-                .collect();
-        want.sort();
-        assert!(!want.is_empty());
-        for (tol, epsilon) in [(STRICT, 0.0), (broadened(1e-6), 1e-6)] {
-            let (value, cautions) = fixture
-                .jvp_at(engine, &fixture.a, tol, &gauge_dependent::<SvdOp, _, _>)
-                .unwrap();
-            assert!(value.is_finite());
-            let mut sectors: Vec<_> = cautions.iter().map(|caution| caution.sector).collect();
-            sectors.sort();
-            assert_eq!(sectors, want, "{cautions:?}");
-            for caution in &cautions {
-                assert_eq!(
-                    (caution.operation, caution.epsilon),
-                    ("svd_compact", epsilon)
-                );
-                assert!(caution.gauge_residual > STRICT.gauge_atol, "{caution:?}");
-                assert_eq!(
-                    caution.smallest_gap < STRICT.degeneracy_atol,
-                    degenerate_gap,
-                    "{caution:?}"
-                );
+    let tracked: [TrackedLoss<'_, _, Complex64, SvdOp>; 2] = [
+        &|s, f| {
+            let y = bond_projector(s, &f.u, 1);
+            against_c(s, &y)
+        },
+        &|s, f| {
+            let y = right_projector(s, f);
+            against_c(s, &y)
+        },
+    ];
+    let untracked: [Loss<'_, _, Complex64, SvdOp>; 2] = [
+        &|e, f| {
+            let y = bond_projector(e, &f.u, 1);
+            c_on(&y).inner(e, &y).unwrap().widen_complex()
+        },
+        &|e, f| {
+            let y = right_projector(e, f);
+            c_on(&y).inner(e, &y).unwrap().widen_complex()
+        },
+    ];
+    for shape in [(2, 1), (1, 2), (2, 2)] {
+        for (values, degenerate_gap) in [
+            (&deficient as &dyn Fn(usize) -> Vec<f64>, false),
+            (&degenerate, true),
+        ] {
+            let fixture =
+                factor_fixture::<SvdOp, _, Complex64>(engine, &leg, shape, su2_dim, Some(values));
+            let f = SvdOp::untracked(engine, &fixture.a).unwrap();
+            let space = f.s.logical_space().space();
+            let mut want: Vec<_> =
+                crate::typed::numeric::sector_regions(space.structure(), space.nout())
+                    .unwrap()
+                    .iter()
+                    .filter(|region| region.rows() > 1)
+                    .map(|region| region.coupled())
+                    .collect();
+            want.sort();
+            assert!(!want.is_empty());
+            for (tol, epsilon) in [(STRICT, 0.0), (broadened(1e-6), 1e-6)] {
+                let (value, cautions) = fixture
+                    .jvp_at(engine, &fixture.a, tol, &gauge_dependent::<SvdOp, _, _>)
+                    .unwrap();
+                assert!(value.is_finite());
+                let mut sectors: Vec<_> = cautions.iter().map(|caution| caution.sector).collect();
+                sectors.sort();
+                assert_eq!(sectors, want, "{cautions:?}");
+                for caution in &cautions {
+                    assert_eq!(
+                        (caution.operation, caution.epsilon),
+                        ("svd_compact", epsilon)
+                    );
+                    assert!(caution.gauge_residual > STRICT.gauge_atol, "{caution:?}");
+                    assert_eq!(
+                        caution.smallest_gap < STRICT.degeneracy_atol,
+                        degenerate_gap,
+                        "{caution:?}"
+                    );
+                }
             }
-        }
-        if !degenerate_gap {
+            if degenerate_gap {
+                continue;
+            }
             check_tangent_frame(engine, &fixture, &f);
-            let (got, cautions) = fixture
-                .jvp_at(engine, &fixture.a, STRICT, projector)
-                .unwrap();
-            assert!(!cautions.is_empty());
-            let expected = fixture.central(engine, &|e, f| {
-                let y = bond_projector(e, &f.u, 1);
-                c_on(&y).inner(e, &y).unwrap().widen_complex()
-            });
             let terms = fixture.a.dense_data().unwrap().len();
-            assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+            for (tracked, value) in tracked.into_iter().zip(untracked) {
+                let (got, cautions) = fixture.jvp_at(engine, &fixture.a, STRICT, tracked).unwrap();
+                assert!(!cautions.is_empty());
+                let expected = fixture.central(engine, value);
+                assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+            }
         }
     }
 }
@@ -1073,4 +1092,56 @@ where
     let terms = a.dense_data().unwrap().len();
     assert_close_scaled("jvp(jvp(jvp))", forward, want, terms, 64.0);
     assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
+}
+
+/// The pushforward runs MatrixAlgebraKit's products and no more, each one
+/// contraction over every coupled sector at once: `δA V`, `Uᴴ(δA V)`, `U·X`
+/// and `Xᴴ·Vᴴ` on blocks with no complement (`V ⊗ V ← V ⊗ V`, square in
+/// every sector: 4), and `U·𝒦` for a complement outside `U` (tall, `V ⊗ V ←
+/// V`: 5), or `𝒦·Vᴴ` outside `V` with `𝒦 = (Uᴴ δA) V` (wide, `V ← V ⊗ V`:
+/// 5), real or complex: the phase correction scales columns elementwise
+/// and folds into `Xᴴ·Vᴴ`. A `jvp` of a loss
+/// that reads `u`, `s` and `vh` through `inner` alone enters the
+/// contraction seam exactly that often.
+#[test]
+fn pushforward_contractions() {
+    let engine = &mut CpuEngine::serial();
+    let leg = su2_leg_2_2_1();
+    macro_rules! count {
+        ($shape:expr, $scalar:ty, $want:expr) => {{
+            let fixture = factor_fixture::<SvdOp, _, $scalar>(
+                engine,
+                &leg,
+                $shape,
+                su2_dim,
+                Some(&descending),
+            );
+            let f = SvdOp::untracked(engine, &fixture.a).unwrap();
+            let (cu, cs, cv) = (c_on(&f.u), c_on(&f.s), c_on(&f.vh));
+            AdRuntime::new()
+                .unwrap()
+                .session(engine, |s| {
+                    s.set_factorization_tol(STRICT)?;
+                    let a = s.variable(&fixture.a)?;
+                    let f = SvdOp::tracked(s, &a).unwrap();
+                    let mut loss = s.constant(&cu)?.inner(s, &f.u).unwrap();
+                    for (c, t) in [(&cs, &f.s), (&cv, &f.vh)] {
+                        let term = s.constant(c)?.inner(s, t).unwrap();
+                        loss = loss.add(s, &term)?;
+                    }
+                    let calls = crate::typed::probe::record();
+                    s.jvp(&loss, &a, &fixture.delta)?;
+                    let got = calls.get(crate::typed::probe::Event::ContractSeamCall);
+                    assert_eq!(got, $want, "{:?} {}", $shape, stringify!($scalar));
+                    Ok::<_, Error>(())
+                })
+                .unwrap();
+        }};
+    }
+    count!((2, 2), f64, 4);
+    count!((2, 2), Complex64, 4);
+    count!((2, 1), f64, 5);
+    count!((2, 1), Complex64, 5);
+    count!((1, 2), f64, 5);
+    count!((1, 2), Complex64, 5);
 }

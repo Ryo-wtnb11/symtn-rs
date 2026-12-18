@@ -62,13 +62,22 @@ pub(super) enum Kernel {
     /// ([`Part::All`]): `X ↦ X δΛ` keeps no Hermitian part, so a part of `X`
     /// would not be closed under its derivative toward `D`.
     Col,
-    /// `g⁽ᵏ⁾(σ_j)`, `g = inv_safe(·, rank_atol)`: `1/σ_j` inside the rank
-    /// and zero past it, MatrixAlgebraKit's `ΔAV₁ ./ transpose(S₁)`
-    /// (`src/pushforwards/svd.jl:36`), on a block whose columns are the
-    /// bond's (`U`'s). All of `X`, as [`Self::Col`].
+    /// `λ_j` itself (its derivative `1` at order 1, `0` beyond), on a block
+    /// whose columns are the bond's: the column scaling `U diag(φ)` of the
+    /// SVD's phase correction, elementwise as MatrixAlgebraKit's `U₁ .*
+    /// infinitesimal_phases` (`src/pushforwards/svd.jl:65`). All of `X`.
+    ColValue,
+    /// `g⁽ᵏ⁾(σ_j)`, `g = inv_safe(·, rank_atol)`, on a block whose columns
+    /// are the bond's (`U`'s) and that has more rows: `1/σ_j` inside the
+    /// rank and zero past it, MatrixAlgebraKit's `ΔAV₁ ./ transpose(S₁)`
+    /// (`src/pushforwards/svd.jl:34-37`). Zero on a block with exactly the
+    /// bond's rows, MatrixAlgebraKit's `if m > r` read structurally: there
+    /// `1 − UUᴴ` vanishes, so the term it scales is rounding alone. All of
+    /// `X`, as [`Self::Col`].
     RankCol,
-    /// `g⁽ᵏ⁾(σ_i)`, `g = inv_safe(·, rank_atol)`, on a block whose rows are
-    /// the bond's (`Vᴴ`'s): `S₁ .\ UᴴΔA₁` (`src/pushforwards/svd.jl:52`).
+    /// `g⁽ᵏ⁾(σ_i)`, likewise on a block whose rows are the bond's (`Vᴴ`'s)
+    /// and that has more columns: `S₁ .\ UᴴΔA₁` (`src/pushforwards/svd.jl:
+    /// 50-53`), zero on a block with exactly the bond's columns.
     RankRow,
     /// `[σ_i ≥ rank_atol][σ_j ≥ rank_atol]`: the block inside the rank,
     /// MatrixAlgebraKit's `U₁ᴴΔAV₁` (`src/pushforwards/svd.jl:12-21`) on
@@ -76,10 +85,17 @@ pub(super) enum Kernel {
     /// so its derivative toward `D` is zero, as is every order of
     /// `inv_safe`'s cut.
     BelowRank,
-    /// `[σ_i ≥ rank_atol][σ_j < rank_atol]`: rows inside the rank, columns
-    /// past it, MatrixAlgebraKit's `ΔU₁ᴴU₂` (`src/pushforwards/svd.jl:
-    /// 40-43`). Constant in `D` as [`Self::BelowRank`].
+    /// `[σ_i ≥ rank_atol][σ_j < rank_atol] g⁽ᵏ⁾(σ_i)`, `g = 1/x`: rows
+    /// inside the rank scaled by `1/σ_i`, columns past it. On `K = UᴴδA V`
+    /// it is MatrixAlgebraKit's `V₂ᴴΔV₁` adjointed (`src/pushforwards/
+    /// svd.jl:53-58`) and the part of `S₁ .\ UᴴΔA₁` along `V₂`. The mask is
+    /// constant in `D`, the factor varies with `σ_i` as [`Self::RankRow`].
     FromRank,
+    /// `[σ_i < rank_atol][σ_j ≥ rank_atol] g⁽ᵏ⁾(σ_j)`: rows past the rank,
+    /// columns inside it scaled by `1/σ_j`, the transposed block: on `K` it
+    /// is `U₂ᴴΔU₁` (`svd.jl:38-43`) and the part of `ΔAV₁ ./ transpose(S₁)`
+    /// along `U₂`.
+    ToRank,
     /// `δ_ij`, and the real part taken: `diag(Re X)`. It reads no
     /// spectrum, has no order and takes all of `X` ([`Part::All`]).
     DiagRe,
@@ -143,9 +159,12 @@ pub(super) enum Check {
     /// factor, `S(X)`'s degenerate pairs; on [`Kernel::BelowRank`], the SVD
     /// tangent `K = U†δA V`: the degenerate pairs of its Hermitian part
     /// inside the rank (the part MatrixAlgebraKit divides by the gap,
-    /// `src/pushforwards/svd.jl:27`) and every entry past it, which the
-    /// rule drops (the singular vectors there are a gauge, and a zero
-    /// singular value has no derivative).
+    /// `src/pushforwards/svd.jl:27`), and every entry in a row or column
+    /// past the rank. The singular vectors past the rank of a
+    /// rank-deficient sector are a gauge, so those entries depend on the
+    /// basis the decomposition chose there: the pushforward reads the
+    /// mixed blocks through the complement and gauge terms and drops only
+    /// the block past the rank on both sides, `K₂₂`.
     Tangent,
 }
 
@@ -175,17 +194,14 @@ impl Spectral {
     }
 
     /// Whether `G` changes with `D`: not for `diag(Re ·)` and the rank
-    /// masks.
+    /// mask.
     fn varies(self) -> bool {
-        !matches!(
-            self.kernel,
-            Kernel::DiagRe | Kernel::BelowRank | Kernel::FromRank
-        )
+        !matches!(self.kernel, Kernel::DiagRe | Kernel::BelowRank)
     }
 
     fn along(self) -> Along {
         match self.kernel {
-            Kernel::Col | Kernel::RankCol => Along::Cols,
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol => Along::Cols,
             Kernel::RankRow => Along::Rows,
             _ => Along::Both,
         }
@@ -250,9 +266,9 @@ impl Spectral {
         match self.kernel {
             Kernel::Diff => [one, Some(-Complex64::ONE)],
             Kernel::Sum => [one, one],
-            Kernel::Col | Kernel::RankCol => [one, None],
-            Kernel::RankRow => [None, one],
-            Kernel::DiagRe | Kernel::BelowRank | Kernel::FromRank => [None, None],
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::ToRank => [one, None],
+            Kernel::RankRow | Kernel::FromRank => [None, one],
+            Kernel::DiagRe | Kernel::BelowRank => [None, None],
         }
     }
 
@@ -275,10 +291,21 @@ impl Spectral {
             }
             Kernel::Sum => inverse_derivative(values[i] + values[j], self.order, None, tol),
             Kernel::Col => inverse_derivative(values[j], self.order, None, NO_CUT),
+            Kernel::ColValue => match self.order {
+                0 => values[j],
+                1 => 1.0,
+                _ => 0.0,
+            },
             Kernel::RankCol => inverse_derivative(values[j], self.order, None, rank_cut),
             Kernel::RankRow => inverse_derivative(values[i], self.order, None, rank_cut),
             Kernel::BelowRank => f64::from(u8::from(inside(i) && inside(j))),
-            Kernel::FromRank => f64::from(u8::from(inside(i) && !inside(j))),
+            Kernel::FromRank if inside(i) && !inside(j) => {
+                inverse_derivative(values[i], self.order, None, rank_cut)
+            }
+            Kernel::ToRank if !inside(i) && inside(j) => {
+                inverse_derivative(values[j], self.order, None, rank_cut)
+            }
+            Kernel::FromRank | Kernel::ToRank => 0.0,
         }
     }
 }
@@ -602,6 +629,12 @@ pub(super) fn execute_spectral_scale(
         } in op.x.blocks.iter()
         {
             let block = &x[start..start + rows * cols];
+            // A block with no complement: MatrixAlgebraKit's `if m > r`.
+            let silent = match op.spec.kernel {
+                Kernel::RankCol => rows == k,
+                Kernel::RankRow => cols == k,
+                _ => false,
+            };
             values.clear();
             if let Some(d) = d {
                 values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
@@ -614,6 +647,7 @@ pub(super) fn execute_spectral_scale(
                 for i in 0..rows {
                     let z = op.spec.part.of(block, rows, (i, j));
                     let value = match (op.spec.kernel, op.spec.check) {
+                        _ if silent => Complex64::ZERO,
                         (Kernel::DiagRe, _) if i == j => Complex64::new(z.re, 0.0),
                         (Kernel::DiagRe, _) => Complex64::ZERO,
                         (Kernel::Diff, Check::Cotangent | Check::Tangent) => {

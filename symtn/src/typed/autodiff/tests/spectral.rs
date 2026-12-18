@@ -114,11 +114,25 @@ where
                     Kernel::Diff => z * g(lambda(j) - lambda(i), spec.order, epsilon),
                     Kernel::Sum => z * g(lambda(i) + lambda(j), spec.order, None),
                     Kernel::Col => z * reciprocal(lambda(j), spec.order, 0.0),
+                    Kernel::ColValue => match spec.order {
+                        0 => z * lambda(j),
+                        1 => z,
+                        _ => Complex64::ZERO,
+                    },
+                    // The complement factors vanish on a block with no
+                    // more rows (columns) than the bond.
+                    Kernel::RankCol if rows == k => Complex64::ZERO,
+                    Kernel::RankRow if cols == k => Complex64::ZERO,
                     Kernel::RankCol => z * reciprocal(lambda(j), spec.order, tol.rank_atol),
                     Kernel::RankRow => z * reciprocal(lambda(i), spec.order, tol.rank_atol),
                     Kernel::BelowRank if inside(i) && inside(j) => z,
-                    Kernel::FromRank if inside(i) && !inside(j) => z,
-                    Kernel::BelowRank | Kernel::FromRank => Complex64::ZERO,
+                    Kernel::FromRank if inside(i) && !inside(j) => {
+                        z * reciprocal(lambda(i), spec.order, 0.0)
+                    }
+                    Kernel::ToRank if !inside(i) && inside(j) => {
+                        z * reciprocal(lambda(j), spec.order, 0.0)
+                    }
+                    Kernel::BelowRank | Kernel::FromRank | Kernel::ToRank => Complex64::ZERO,
                 };
                 out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
             }
@@ -343,10 +357,7 @@ where
     /// inner(Jᵀ C, δ)` for `jvp` and `vjp` toward `X` and, unless `G` is
     /// constant in it, toward `D`.
     fn check_transpose(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol) {
-        let constant = matches!(
-            spec.kernel,
-            Kernel::DiagRe | Kernel::BelowRank | Kernel::FromRank
-        );
+        let constant = matches!(spec.kernel, Kernel::DiagRe | Kernel::BelowRank);
         let inputs = if constant { 1 } else { 2 };
         let pairs = AdRuntime::new()
             .unwrap()
@@ -488,9 +499,10 @@ fn check_specs<R, D>(
 }
 
 /// The SVD's kernels on a spectrum with a value past the rank in every
-/// sector of order at least 2: the rank masks and the cut inverse values on
-/// blocks of the bond, and the column (row) factors on blocks whose columns
-/// (rows) are the bond's, `U`'s shape `V ⊗ V ← V` (`Vᴴ`'s `V ← V ⊗ V`); on
+/// sector of order at least 2: the rank mask and the scaled blocks across
+/// the rank on blocks of the bond, and the column (row) factors on blocks
+/// whose columns (rows) are the bond's, `U`'s shape `V ⊗ V ← V` (`Vᴴ`'s `V
+/// ← V ⊗ V`), and on the bond itself, where they vanish (no complement); on
 /// U(1), SU(2) and fℤ₂ ⊠ U(1), real and complex.
 #[test]
 fn spectral_scale_rank_kernels() {
@@ -499,14 +511,17 @@ fn spectral_scale_rank_kernels() {
     let square = [
         spec(Kernel::BelowRank, 0, Part::All),
         spec(Kernel::FromRank, 0, Part::All),
+        spec(Kernel::FromRank, 1, Part::All),
+        spec(Kernel::ToRank, 0, Part::All),
+        spec(Kernel::ToRank, 1, Part::All),
         spec(Kernel::RankCol, 0, Part::All),
-        spec(Kernel::RankCol, 1, Part::All),
         spec(Kernel::RankRow, 0, Part::All),
-        spec(Kernel::RankRow, 1, Part::All),
     ];
     let cols = [
         spec(Kernel::Col, 0, Part::All),
         spec(Kernel::Col, 1, Part::All),
+        spec(Kernel::ColValue, 0, Part::All),
+        spec(Kernel::ColValue, 1, Part::All),
         spec(Kernel::RankCol, 0, Part::All),
         spec(Kernel::RankCol, 1, Part::All),
     ];

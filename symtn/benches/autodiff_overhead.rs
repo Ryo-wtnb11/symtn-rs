@@ -15,6 +15,11 @@
 //! sector), recording and executing the factorization and the reverse pass:
 //! U(1) (five charges) and SU(2) (spins 0, 1/2, 1), `n` = 2, 8, 32, `f64`
 //! and `Complex64`.
+//!
+//! The `svd` rows time `jvp` and `grad` of `Re inner(C, U S Vᴴ)` through
+//! tracked `svd_compact` of a random `A`, recording and executing the
+//! factorization and the derivative pass, on square blocks (`leg ← leg`)
+//! and tall ones (`leg ⊗ leg ← leg`), the same legs, `n` = 2, 8, 32.
 #[path = "../../tests/support/su2.rs"]
 mod su2;
 
@@ -64,6 +69,47 @@ macro_rules! eigh_grad_row {
                         .unwrap();
                 let loss = c.inner(s, &y).unwrap();
                 black_box(s.grad(&loss, &variable).unwrap());
+            });
+            Ok::<_, Error>(())
+        })?;
+    }};
+}
+
+/// `jvp` along a random `δ` and `grad` of `Re inner(C, U S Vᴴ)` through
+/// tracked `svd_compact` of `A` on `codomain ← leg`.
+macro_rules! svd_rows {
+    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $leg:expr, $scalar:ty) => {{
+        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let a: TensorMap<_, $scalar> =
+            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 1)?;
+        let c: TensorMap<_, $scalar> =
+            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 2)?;
+        let delta: TensorMap<_, $scalar> =
+            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 3)?;
+        let len = a.dense_data()?.len();
+        let tol = FactorizationAdTol {
+            degeneracy_atol: 1e-10,
+            rank_atol: 1e-10,
+            gauge_atol: 1e-8,
+            policy: DegeneracyPolicy::Strict,
+        };
+        let rows = (0..$codomain.len()).collect::<Vec<_>>();
+        let cols = [$codomain.len()];
+        $ad.session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+            let loss = |s: &mut _| {
+                let f = variable.svd_compact(s, &rows, &cols).unwrap();
+                let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.vh).unwrap();
+                c.inner(s, &y).unwrap()
+            };
+            time(&format!("{},jvp", $label), len, || {
+                let l = loss(s);
+                black_box(s.jvp(&l, &variable, &delta).unwrap());
+            });
+            time(&format!("{},grad", $label), len, || {
+                let l = loss(s);
+                black_box(s.grad(&l, &variable).unwrap());
             });
             Ok::<_, Error>(())
         })?;
@@ -149,6 +195,42 @@ fn main() -> Result<(), Error> {
         eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},c64"), &u1, Complex64);
         eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64);
         eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},c64"), &su2, Complex64);
+        for (shape, legs) in [("square", 1), ("tall", 2)] {
+            let label = format!("svd,u1,{shape},n={n}");
+            svd_rows!(
+                engine,
+                ad,
+                &format!("{label},f64"),
+                vec![&u1; legs],
+                &u1,
+                f64
+            );
+            svd_rows!(
+                engine,
+                ad,
+                &format!("{label},c64"),
+                vec![&u1; legs],
+                &u1,
+                Complex64
+            );
+            let label = format!("svd,su2,{shape},n={n}");
+            svd_rows!(
+                engine,
+                ad,
+                &format!("{label},f64"),
+                vec![&su2; legs],
+                &su2,
+                f64
+            );
+            svd_rows!(
+                engine,
+                ad,
+                &format!("{label},c64"),
+                vec![&su2; legs],
+                &su2,
+                Complex64
+            );
+        }
     }
     Ok(())
 }
