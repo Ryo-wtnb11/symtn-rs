@@ -385,6 +385,18 @@ impl FactorizationAdTol {
 /// `ε/(x² + ε) > 1e-6`. The criterion is relative, so it does not depend on
 /// the scale of the spectrum or of the cotangent. Repeated records of one
 /// operation and sector merge into the worst ([`AdSession::cautions`]).
+///
+/// A tangent through `eigh_full` ([`AdSession::jvp`]) is judged the same
+/// way under either policy, its component on a degenerate pair standing for
+/// the cotangent's (the diagonal, the eigenvalue's own tangent, excluded),
+/// and is cautioned, never refused: forward mode cannot know whether that
+/// gauge-dependent part reaches anything downstream. Under
+/// [`DegeneracyPolicy::Strict`] its `epsilon` is zero. Only the tangent of
+/// the eigenvectors is judged: a `jvp` of a quantity that reads `d` alone
+/// through a degenerate pair records nothing, and its `δd = diag(Re V†δA
+/// V)` depends on the basis chosen inside the degenerate block, exactly as
+/// MatrixAlgebraKit's pushforward and the reverse mode (whose cotangent on
+/// `d` alone is never gauge-dependent) give it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.
@@ -396,10 +408,10 @@ pub struct Caution {
     /// infinite when there is no pair, and for `qr_compact` and
     /// `lq_compact`, which have no spectrum).
     pub smallest_gap: f64,
-    /// The broadening `ε` that was applied.
+    /// The broadening `ε` that was applied (zero under `Strict`).
     pub epsilon: f64,
-    /// The gauge-dependent part of the cotangent, as [`Error::GaugeDependentCotangent`]
-    /// would report it.
+    /// The gauge-dependent part of the cotangent (or tangent), as
+    /// [`Error::GaugeDependentCotangent`] would report it.
     pub gauge_residual: f64,
 }
 
@@ -440,10 +452,14 @@ impl ExecContext for AdSession<'_> {
 /// [`TensorMap::restrict_leg`] and [`TensorMap::embed_leg`] run the
 /// untracked kernels and pull back through each other, their adjoint in
 /// TensorKit's metric (both keep every block's coupled sector).
-/// [`TensorMap::eigh_full`] and [`TensorMap::svd_compact`] run the untracked
-/// decomposition, return a dense `d` (`s`), and pull back through
-/// MatrixAlgebraKit's `eigh_pullback!` (`svd_pullback!`) per coupled sector
-/// under the session's [`FactorizationAdTol`]; they have no forward mode. A
+/// [`TensorMap::eigh_full`] runs the untracked decomposition, returns a
+/// dense `d`, and differentiates by MatrixAlgebraKit's `eigh_pushforward!`
+/// and `eigh_pullback!` per coupled sector under the session's
+/// [`FactorizationAdTol`]; a forward-mode tangent through a degenerate pair
+/// records a [`Caution`] under either policy and is never refused.
+/// [`TensorMap::svd_compact`] runs the untracked decomposition, returns a
+/// dense `s`, and pulls back through MatrixAlgebraKit's `svd_pullback!` per
+/// coupled sector under the same tolerances; it has no forward mode. A
 /// truncated SVD is the composition `svd_compact`, the detached spectrum
 /// (`AdSession::value` of `s`, then [`TensorMap::diagview`]),
 /// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
@@ -466,9 +482,9 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
-/// operation above except the factorizations. A
-/// derivative through a factorization is first order: differentiating it
-/// again returns [`Error::UnsupportedAutodiff`].
+/// operation above, `eigh_full` included, except the other factorizations.
+/// A derivative through `svd_compact`, `qr_compact` or `lq_compact` is first
+/// order: differentiating it again returns [`Error::UnsupportedAutodiff`].
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -2841,6 +2857,7 @@ extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_map);
 
 mod eigh;
 mod factor;
+mod phase;
 mod qr;
 mod spectral;
 mod svd;
@@ -2848,6 +2865,7 @@ use factor::{
     execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
     FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
 };
+use phase::{execute_phase_entry, PhaseEntryOp, PhaseEntryRule, PHASE_ENTRY_FAMILY};
 use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
 
 extension_module!(
@@ -2870,6 +2888,13 @@ extension_module!(
     SpectralScaleOp,
     SPECTRAL_SCALE_FAMILY,
     execute_spectral_scale
+);
+extension_module!(
+    phase_entry_module,
+    PhaseEntryRuntime,
+    PhaseEntryOp,
+    PHASE_ENTRY_FAMILY,
+    execute_phase_entry
 );
 
 /// The rule set: a linearize and a transpose rule for every family.
@@ -2897,6 +2922,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<TraceOp>::default(),
         LinearRule::<LegOp>::default(),
         SpectralScaleRule,
+        PhaseEntryRule,
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
@@ -2925,6 +2951,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         factor_module::extension_module::<CpuEngine>(id.clone()),
         factor_pullback_module::extension_module::<CpuEngine>(id.clone()),
         spectral_scale_module::extension_module::<CpuEngine>(id.clone()),
+        phase_entry_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

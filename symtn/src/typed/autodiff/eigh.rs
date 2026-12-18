@@ -1,11 +1,17 @@
 //! Tracked `eigh_full`: the untracked Hermitian eigendecomposition, and
-//! MatrixAlgebraKit's `eigh_pullback!` applied to every coupled sector in
-//! one pullback op ([`super::factor`]).
+//! MatrixAlgebraKit's `eigh_pushforward!` and `eigh_pullback!` emitted as
+//! tracked ops (`compose`, `combine` and the spectral and phase-entry
+//! scales), so a derivative through it differentiates again.
 
+use num_complex::Complex64;
+
+use super::contract::ContractOp;
 use super::factor::{
-    anti_hermitian, check_payload, current_split, diagonal, record_factor, regions, session_tol,
-    FactorKind, FactorMap, FactorOperation, Finding,
+    check_payload, current_split, record_factor, session_tol, FactorKind, FactorMap,
+    FactorOperation, FACTOR_FAMILY,
 };
+use super::phase::PhaseEntryOp;
+use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
 use super::*;
 
 /// Records `eigh_full` of `t`'s current split as one factorization op: the factor
@@ -58,37 +64,6 @@ struct EighKind {
     hermitian_tol: HermitianTol,
 }
 
-/// MatrixAlgebraKit `check_and_prepare_eigh_cotangents`
-/// (`src/pullbacks/eigh.jl:1-44`) on one sector, in place: `x = V†ΔV`
-/// (column-major `n × n`) becomes `VᴴΔAV = a(x) ∘ F + diag(Re ΔD)`, where
-/// `a(x) = (x − x†)/2` and `F_ij = 1/(λ_j − λ_i)` under the policy. Returns
-/// the gauge residual, the largest `|a(x)_ij|` on pairs with
-/// `|λ_j − λ_i| < degeneracy_atol` (the diagonal phase included, `eigh.jl:
-/// 26-27`), and whether broadening changed a factor materially (see
-/// [`Caution`]).
-fn middle(
-    x: &mut [Complex64],
-    eigenvalues: &[f64],
-    delta_d: Option<&[f64]>,
-    tol: FactorizationAdTol,
-) -> Finding {
-    let n = eigenvalues.len();
-    let mut out = Finding::new();
-    for j in 0..n {
-        for i in 0..=j {
-            let a = anti_hermitian(x, n, i, j);
-            let factor = out.inverse_gap(eigenvalues, (i, j), a, tol);
-            // `a` is anti-Hermitian and `F` antisymmetric, so `a ∘ F` is
-            // Hermitian: entry `ji` is the conjugate of entry `ij`.
-            let value = a * factor;
-            x[i + j * n] = value;
-            x[j + i * n] = value.conj();
-        }
-        x[j + j * n] = Complex64::new(delta_d.map_or(0.0, |d| d[j]), 0.0);
-    }
-    out
-}
-
 impl<R, D> FactorKind<R, D> for EighKind
 where
     R: TypedSectorAdmission + Send + Sync,
@@ -113,68 +88,263 @@ where
         Ok(vec![d.materialize(engines)?, v])
     }
 
-    /// MatrixAlgebraKit's `eigh_pullback!` (`src/pullbacks/eigh.jl:67-104`)
-    /// on every coupled sector, as TensorKit applies it blockwise
-    /// (`src/factorizations/pullbacks.jl:29-44`, `foreachblock`):
-    /// `ΔA_c = V_c (a(V_c†ΔV_c) ∘ F + diag(Re ΔD_c)) V_c†`, with `F` from
-    /// [`middle`]. The two products run as `compose` over all sectors at
-    /// once. Every factor keeps the source's coupled sectors, so TensorKit's
-    /// `dim(c)` weights are equal on the input and output sides and cancel:
-    /// the blockwise rule is the adjoint in TensorKit's metric.
-    fn pullback(
+    /// MatrixAlgebraKit's `eigh_pushforward!` (`src/pushforwards/eigh.jl:
+    /// 1-22`) on every coupled sector at once: with `K = V†·δA·V`,
+    ///
+    /// - `δD = diag(Re K)` (line 10);
+    /// - `δV = V·(K ∘ F)`, `F_ij = 1/(λ_j − λ_i)` under the policy (lines
+    ///   13-14), the gap factor checking `K`'s degenerate pairs as a
+    ///   tangent's: a [`Caution`] under either policy, never a refusal
+    ///   (forward mode cannot know whether the gauge-dependent part reaches
+    ///   anything downstream);
+    /// - for a complex payload, `δV ← δV − i V diag(φ)`, `φ_j = Im(δV_{I_j
+    ///   j} / V_{I_j j})` (lines 15-18): `eigh_full` gauges each column's
+    ///   first largest entry `V_{I_j j}` real non-negative
+    ///   (`FactorGauge::LargestInLeft`, MatrixAlgebraKit's `gaugefix!`), so
+    ///   its tangent stays real there and `δV` is the derivative of the
+    ///   gauged `V`, not of another gauge.
+    ///
+    /// `φ_j` is formed as `δV_{I_j j}/V_{I_j j}` minus its real part on the
+    /// bond diagonal: `V_{I_j j}` is real at every point of the gauged
+    /// factor, so its real part is all the column factor reads, and every
+    /// derivative of it is real too.
+    ///
+    /// Every factor keeps the source's coupled sectors, so TensorKit's
+    /// `dim(c)` weights cancel and the rule applies blockwise, as TensorKit
+    /// applies MatrixAlgebraKit's pullbacks (`src/factorizations/
+    /// pullbacks.jl`, `foreachblock`; TensorKit 0.17.1 has no tensor-level
+    /// pushforward of its own).
+    fn linearize(
         &self,
         map: &FactorMap<R, D, Self>,
-        engines: &mut Engines<'_>,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
         tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = failure(FACTOR_PULLBACK_FAMILY);
-        let ([d, v], [delta_d, delta_v], [d_space, v_space]) =
-            (outputs, cotangents, &map.outputs[..])
-        else {
-            return Err(fail(&"eigh_full pulls back from d, v and their cotangents"));
-        };
-        let v = map.host(v_space, v)?;
-        let d = d.as_slice::<D>()?;
-        let v_adjoint = v.adjoint(&mut *engines).map_err(|error| fail(&error))?;
-        // `x = V†ΔV` on `bond <- bond`, or zero there without a `ΔV`.
-        let x = match delta_v {
-            Some(delta_v) => v_adjoint
-                .compose(&mut *engines, &map.host(v_space, delta_v)?)
-                .map_err(|error| fail(&error))?,
-            None => host(&map.runtime, d_space, vec![D::zero(); d.len()]),
-        };
-        if x.logical_space().space() != d_space.space() {
-            return Err(fail(&"V†ΔV lives on the eigenvalue bond"));
-        }
-        let delta_d = delta_d.map(|input| input.as_slice::<D>()).transpose()?;
-        let mut data = x.dense_data().map_err(|error| fail(&error))?.to_vec();
-        for region in regions(d_space).map_err(|error| fail(&error))?.iter() {
-            let range = region.range();
-            let eigenvalues = diagonal(d, region);
-            let delta_d = delta_d.map(|delta_d| diagonal(delta_d, region));
-            let mut block: Vec<Complex64> = data[range.clone()]
-                .iter()
-                .map(|x| x.widen_complex())
-                .collect();
-            let found = middle(&mut block, &eigenvalues, delta_d.as_deref(), tol);
-            found.judge(
-                FACTOR_PULLBACK_FAMILY,
-                "eigh_full",
-                region.coupled(),
-                tol,
-                log,
+    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
+        Some((|| {
+            let mut tangents = vec![AdValue::Absent; 2];
+            let (AdValue::Value(delta_a), [d, v], [d_active, v_active]) =
+                (tangent, outputs, active)
+            else {
+                return Ok(tangents);
+            };
+            let ops = Ops::new(map, tol, SemanticAdRuleRole::Linearize)?;
+            let av = emit(
+                builder,
+                ops.compose([Space::Source, Space::V], false),
+                &[delta_a, *v],
             )?;
-            for (slot, value) in data[range].iter_mut().zip(block) {
-                *slot = <D as FactorScalar>::from_complex64(value);
+            let k = emit(
+                builder,
+                ops.compose([Space::VAdjoint, Space::V], true),
+                &[*v, av],
+            )?;
+            if *d_active {
+                tangents[0] = AdValue::Value(emit(builder, ops.diag_re()?, &[k])?);
             }
+            if *v_active {
+                let gap = ops.spectral(Spectral {
+                    check: Check::Tangent,
+                    ..Spectral::plain(Kernel::Diff)
+                })?;
+                let m = emit(builder, gap, &[k, *d])?;
+                let mut delta_v =
+                    emit(builder, ops.compose([Space::V, Space::D], false), &[*v, m])?;
+                if !<D as ScalarOps>::CONJUGATION_IS_IDENTITY {
+                    delta_v = ops.keep_gauge(builder, *v, delta_v)?;
+                }
+                tangents[1] = AdValue::Value(delta_v);
+            }
+            Ok(tangents)
+        })())
+    }
+
+    /// MatrixAlgebraKit's `eigh_pullback!` (`src/pullbacks/eigh.jl:67-104`,
+    /// with `check_and_prepare_eigh_cotangents`, lines 1-44) on every
+    /// coupled sector at once, as TensorKit applies it blockwise
+    /// (`src/factorizations/pullbacks.jl:29-44`, `foreachblock`): `ΔA =
+    /// V·(a(V†ΔV) ∘ F + diag(Re ΔD))·V†`, `a(x) = (x − x†)/2`, `F_ij =
+    /// 1/(λ_j − λ_i)` under the policy. The gap factor judges the gauge
+    /// residual of `a(V†ΔV)` on degenerate pairs (the diagonal phase
+    /// included, lines 25-30) as a cotangent's: `Strict` refuses it,
+    /// `Broadened` cautions. Every factor keeps the source's coupled
+    /// sectors, so TensorKit's `dim(c)` weights are equal on the input and
+    /// output sides and cancel: the blockwise rule is the adjoint in
+    /// TensorKit's metric.
+    ///
+    /// Why no phase-gauge term: MatrixAlgebraKit's pullback has none. A
+    /// cotangent the phase gauge could see has a nonzero diagonal of
+    /// `a(V†ΔV)`, which the check refuses (`Strict`) or cautions
+    /// (`Broadened`) as gauge-dependent.
+    fn vjp(
+        &self,
+        map: &FactorMap<R, D, Self>,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Option<Result<ProgramValue, SemanticAdError>> {
+        Some((|| {
+            let ([d, v], [delta_d, delta_v]) = (outputs, cotangents) else {
+                return Err(invariant(
+                    SemanticAdRuleRole::PrimalVjp,
+                    "eigh_full pulls back from d, v and their cotangents",
+                ));
+            };
+            let ops = Ops::new(map, tol, SemanticAdRuleRole::PrimalVjp)?;
+            let mut terms = Vec::new();
+            if let AdValue::Value(delta_v) = delta_v {
+                let x = emit(
+                    builder,
+                    ops.compose([Space::VAdjoint, Space::V], true),
+                    &[*v, *delta_v],
+                )?;
+                let gap = ops.spectral(Spectral {
+                    part: Part::AntiHermitian,
+                    check: Check::Cotangent,
+                    ..Spectral::plain(Kernel::Diff)
+                })?;
+                terms.push(emit(builder, gap, &[x, *d])?);
+            }
+            if let AdValue::Value(delta_d) = delta_d {
+                terms.push(emit(builder, ops.diag_re()?, &[*delta_d])?);
+            }
+            let AdValue::Value(middle) = sum(builder, terms)? else {
+                return Err(invariant(
+                    SemanticAdRuleRole::PrimalVjp,
+                    "eigh_full pulls back from a present cotangent",
+                ));
+            };
+            let vm = emit(
+                builder,
+                ops.compose([Space::V, Space::D], false),
+                &[*v, middle],
+            )?;
+            emit(
+                builder,
+                ops.compose([Space::V, Space::VAdjoint], false),
+                &[vm, *v],
+            )
+        })())
+    }
+}
+
+/// The spaces of `eigh_full`'s rules: the source `A`, the eigenvectors `V`
+/// (as stored, or taken as their adjoint), and the eigenvalue bond `D`.
+#[derive(Clone, Copy)]
+enum Space {
+    Source,
+    V,
+    VAdjoint,
+    D,
+}
+
+/// What `eigh_full`'s rules build their ops from.
+struct Ops<'a, R, D> {
+    map: &'a FactorMap<R, D, EighKind>,
+    tol: FactorizationAdTol,
+    /// The rule building them, which a failure names.
+    role: SemanticAdRuleRole,
+}
+
+impl<'a, R, D> Ops<'a, R, D>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn new(
+        map: &'a FactorMap<R, D, EighKind>,
+        tol: FactorizationAdTol,
+        role: SemanticAdRuleRole,
+    ) -> Result<Self, SemanticAdError> {
+        if map.outputs.len() != 2 {
+            return Err(invariant(role, "eigh_full has the outputs d and v"));
         }
-        let middle = x.with_data(data);
-        let delta_a = v
-            .compose(&mut *engines, &middle)
-            .and_then(|vm| vm.compose(&mut *engines, &v_adjoint));
-        finish(FACTOR_PULLBACK_FAMILY, delta_a, &map.source)
+        Ok(Self { map, tol, role })
+    }
+
+    fn space(&self, space: Space) -> (&BoundDynamicFusionMapSpace<R>, bool) {
+        match space {
+            Space::Source => (&self.map.source, false),
+            Space::V => (&self.map.outputs[1], false),
+            Space::VAdjoint => (&self.map.outputs[1], true),
+            Space::D => (&self.map.outputs[0], false),
+        }
+    }
+
+    /// `compose` of payloads on `operands`, published on the bond when
+    /// `onto_bond`, else on `V`'s space for a `V` on the left and on the
+    /// source's for `V·V†`.
+    fn compose(&self, operands: [Space; 2], onto_bond: bool) -> ContractOp {
+        let target = match operands {
+            _ if onto_bond => &self.map.outputs[0],
+            [_, Space::VAdjoint] => &self.map.source,
+            _ => &self.map.outputs[1],
+        };
+        ContractOp::compose::<R, D>(
+            &self.map.runtime,
+            operands.map(|operand| self.space(operand)),
+            target,
+        )
+    }
+
+    /// `spec` on the eigenvalue bond.
+    fn spectral(&self, spec: Spectral) -> Result<SpectralScaleOp, SemanticAdError> {
+        SpectralScaleOp::new::<R, D>(
+            &self.map.runtime,
+            &self.map.outputs[0],
+            spec,
+            FactorOperation::EighFull.name(),
+            self.tol,
+        )
+        .map_err(|error| invariant(self.role, &error.to_string()))
+    }
+
+    fn diag_re(&self) -> Result<SpectralScaleOp, SemanticAdError> {
+        self.spectral(Spectral::diag_re())
+    }
+
+    /// `δV − i V diag(φ)`, `φ_j = Im(δV_{I_j j}) / V_{I_j j}` for the rows
+    /// `I_j` the phase gauge fixed: MatrixAlgebraKit's correction
+    /// (`src/pushforwards/eigh.jl:15-18`).
+    fn keep_gauge(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        v: ProgramValue,
+        delta_v: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let gather = PhaseEntryOp::gather(&self.map.outputs[1], &self.map.outputs[0])
+            .map_err(|error| invariant(self.role, &error.to_string()))?;
+        let entries = emit(builder, gather.clone(), &[v, delta_v])?;
+        let largest = emit(builder, gather, &[v, v])?;
+        let ratio = emit(
+            builder,
+            self.spectral(Spectral::plain(Kernel::Col))?,
+            &[entries, largest],
+        )?;
+        let real = emit(builder, self.diag_re()?, &[ratio])?;
+        let difference = CombineOp {
+            alpha: Complex64::ONE,
+            beta: Some(-Complex64::ONE),
+        };
+        let phases = emit(builder, difference.clone(), &[ratio, real])?;
+        let rotation = emit(
+            builder,
+            self.compose([Space::V, Space::D], false),
+            &[v, phases],
+        )?;
+        emit(builder, difference, &[delta_v, rotation])
+    }
+}
+
+/// A typed failure while `eigh_full`'s rules build their ops.
+fn invariant(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
+    SemanticAdError::Invariant {
+        family_id: FACTOR_FAMILY,
+        role,
+        message: message.into(),
     }
 }

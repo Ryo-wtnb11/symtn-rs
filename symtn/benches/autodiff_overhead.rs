@@ -9,12 +9,66 @@
 //! `jvp(jvp)` (`jvp` of a scalar loss twice). Each nested row records the loss and
 //! both derivative calls; the JVP path has no prepared-program cache, so it
 //! compiles its derivative program on every call.
+//!
+//! The `eigh` rows time `grad` of `Re inner(C, V D V†)` through tracked
+//! `eigh_full` of a Hermitian `A` on `leg ← leg` (one `n × n` block per
+//! sector), recording and executing the factorization and the reverse pass:
+//! U(1) (five charges) and SU(2) (spins 0, 1/2, 1), `n` = 2, 8, 32, `f64`
+//! and `Complex64`.
+#[path = "../../tests/support/su2.rs"]
+mod su2;
+
 use std::hint::black_box;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
-use symtn::typed::{AdRuntime, CpuEngine, Error, GradedSpace, Runtime, TensorMap};
+use symtn::typed::{
+    AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
+    HermitianTol, Runtime, TensorMap,
+};
+use symtn_core as sector_types;
+
+/// `grad` of `Re inner(C, V D V†)` through tracked `eigh_full` of `A + A†`,
+/// `A` random on `leg ← leg`.
+macro_rules! eigh_grad_row {
+    ($engine:expr, $ad:expr, $label:expr, $leg:expr, $scalar:ty) => {{
+        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let x: TensorMap<_, $scalar> =
+            TensorMap::rand_with_seed(engine, &runtime, [$leg], [$leg], 1)?;
+        let one = <$scalar>::from(1.0);
+        let x_adjoint = x.adjoint(engine)?;
+        let a = x.axpby(engine, one, &x_adjoint, one)?;
+        let c: TensorMap<_, $scalar> =
+            TensorMap::rand_with_seed(engine, &runtime, [$leg], [$leg], 2)?;
+        let len = a.dense_data()?.len();
+        let tol = FactorizationAdTol {
+            degeneracy_atol: 1e-10,
+            rank_atol: 1e-10,
+            gauge_atol: 1e-8,
+            policy: DegeneracyPolicy::Strict,
+        };
+        $ad.session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+            time($label, len, || {
+                let f = variable
+                    .eigh_full(s, &[0], &[1], HermitianTol::DEFAULT)
+                    .unwrap();
+                let v_adjoint = f.v.adjoint(s).unwrap();
+                let y =
+                    f.v.compose(s, &f.d)
+                        .unwrap()
+                        .compose(s, &v_adjoint)
+                        .unwrap();
+                let loss = c.inner(s, &y).unwrap();
+                black_box(s.grad(&loss, &variable).unwrap());
+            });
+            Ok::<_, Error>(())
+        })?;
+    }};
+}
 
 fn time(label: &str, len: usize, mut call: impl FnMut()) {
     let warm = Instant::now();
@@ -81,6 +135,20 @@ fn main() -> Result<(), Error> {
             });
             Ok::<_, Error>(())
         })?;
+    }
+    for n in [2, 8, 32] {
+        let u1 = GradedSpace::try_new(
+            Arc::new(U1FusionRule),
+            (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), n)),
+        )?;
+        let su2 = GradedSpace::try_new(
+            Arc::new(su2_rule()),
+            (0..=2).map(|doubled| (su2_irrep(doubled), n)),
+        )?;
+        eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},f64"), &u1, f64);
+        eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},c64"), &u1, Complex64);
+        eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64);
+        eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},c64"), &su2, Complex64);
     }
     Ok(())
 }

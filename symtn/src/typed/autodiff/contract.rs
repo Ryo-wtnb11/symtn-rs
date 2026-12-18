@@ -215,26 +215,37 @@ pub(super) struct ContractOp(Arc<dyn PayloadContract>);
 impl ContractOp {
     /// `compose` of two payloads on the endomorphism `space`, published on
     /// it: the product a rule emits between payloads of one bond.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "recorded only by the spectral scale's tests so far"
-        )
-    )]
     pub(super) fn compose_on<R, D>(runtime: &Runtime, space: &BoundDynamicFusionMapSpace<R>) -> Self
     where
         R: TypedSectorAdmission + Send + Sync,
         R::Mode: TypedTensorContractDispatch<R, D>,
         D: TensorScalar,
     {
+        Self::compose::<R, D>(runtime, [(space, false), (space, false)], space)
+    }
+
+    /// `compose` of the payloads on `operands`' spaces, each taken as its
+    /// adjoint where flagged, published on `target`: the products a
+    /// factorization's rules emit between its factors.
+    pub(super) fn compose<R, D>(
+        runtime: &Runtime,
+        operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+    ) -> Self
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: TypedTensorContractDispatch<R, D>,
+        D: TensorScalar,
+    {
+        let operand = |(space, adjoint): (&BoundDynamicFusionMapSpace<R>, bool)| ContractOperand {
+            space: space.clone(),
+            twist: Vec::new(),
+            adjoint,
+        };
         Self(Arc::new(ContractMap::<R, D> {
             runtime: runtime.clone(),
-            operands: [
-                ContractOperand::plain(space.clone()),
-                ContractOperand::plain(space.clone()),
-            ],
-            target: space.clone(),
+            operands: operands.map(operand),
+            target: target.clone(),
             kind: ContractKind::Compose,
             dtype: std::marker::PhantomData,
         }))

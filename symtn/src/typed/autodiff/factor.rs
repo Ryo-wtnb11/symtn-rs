@@ -1,8 +1,12 @@
 //! The tracked factorizations: one extension op whose executor runs the
-//! untracked decomposition, and one pullback op that applies
-//! MatrixAlgebraKit's pullback to every coupled sector. Each factorization
-//! supplies a [`PayloadFactor`]; the ops, their executors, the rule and the
-//! degeneracy policy are shared. Reverse mode only.
+//! untracked decomposition, and its derivative rules. Each factorization
+//! supplies a [`PayloadFactor`]; the op, its executor, the rule and the
+//! degeneracy policy are shared. A family whose rules are composed
+//! (`eigh_full`) emits MatrixAlgebraKit's pushforward and pullback as tracked
+//! ops, so its derivatives differentiate again; the others (`svd_compact`,
+//! `qr_compact`, `lq_compact`) still pull back through one fused pullback op
+//! that applies MatrixAlgebraKit's pullback to every coupled sector, reverse
+//! mode and first order only.
 
 use num_complex::Complex64;
 
@@ -223,6 +227,30 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
         input: &TensorRead<'_>,
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 
+    /// The tangent of every output (absent where `active` is false or the
+    /// source's `tangent` is) from the source's `tangent`, emitted as
+    /// tracked ops; `None` while forward mode through the family is not
+    /// derived.
+    fn linearize(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
+    ) -> Option<Result<Vec<AdValue>, SemanticAdError>>;
+
+    /// The source's cotangent from the output cotangents (at least one
+    /// present), emitted as tracked ops; `None` while the family pulls back
+    /// through [`FactorPullbackOp`].
+    fn vjp(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Option<Result<ProgramValue, SemanticAdError>>;
+
     /// MatrixAlgebraKit's pullback from every output and the output
     /// cotangents (`None` where absent). A refused cotangent
     /// ([`Error::GaugeDependentCotangent`]) and every [`Caution`] go to
@@ -284,16 +312,46 @@ where
         t: &TensorMap<R, D>,
     ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>>;
 
-    /// [`PayloadFactor::pullback`] of `map`.
+    /// [`PayloadFactor::linearize`] of `map`.
+    fn linearize(
+        &self,
+        _: &FactorMap<R, D, Self>,
+        _: &mut SemanticProgramBuilder,
+        _: &[ProgramValue],
+        _: &[bool],
+        _: AdValue,
+        _: FactorizationAdTol,
+    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
+        None
+    }
+
+    /// [`PayloadFactor::vjp`] of `map`.
+    fn vjp(
+        &self,
+        _: &FactorMap<R, D, Self>,
+        _: &mut SemanticProgramBuilder,
+        _: &[ProgramValue],
+        _: &[AdValue],
+        _: FactorizationAdTol,
+    ) -> Option<Result<ProgramValue, SemanticAdError>> {
+        None
+    }
+
+    /// [`PayloadFactor::pullback`] of `map`; a family with a composed
+    /// [`Self::vjp`] never records the fused pullback op and has none.
     fn pullback(
         &self,
-        map: &FactorMap<R, D, Self>,
-        engines: &mut Engines<'_>,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
-        tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+        _: &FactorMap<R, D, Self>,
+        _: &mut Engines<'_>,
+        _: &[TensorRead<'_>],
+        _: &[Option<&TensorRead<'_>>],
+        _: FactorizationAdTol,
+        _: &LogHandle,
+    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        Err(failure(FACTOR_PULLBACK_FAMILY)(
+            &"a factorization with composed rules has no fused pullback",
+        ))
+    }
 }
 
 /// The legs of a tensor's current split: `(codomain, domain)` axes.
@@ -380,6 +438,28 @@ where
             )?);
         }
         Ok(outputs)
+    }
+
+    fn linearize(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
+    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
+        self.kind
+            .linearize(self, builder, outputs, active, tangent, tol)
+    }
+
+    fn vjp(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Option<Result<ProgramValue, SemanticAdError>> {
+        self.kind.vjp(self, builder, outputs, cotangents, tol)
     }
 
     fn pullback(
@@ -540,7 +620,13 @@ impl Finding {
         if gap.abs() < tol.degeneracy_atol && (self.phase || i != j) {
             self.gauge_residual = self.gauge_residual.max(a.norm());
         }
-        let (factor, material) = inverse_gap(gap, a.norm(), tol);
+        // Why the modulus only where it is read: `|a|` is a `hypot` per
+        // entry, which `Strict` never reads off a degenerate pair.
+        let term = match tol.policy {
+            DegeneracyPolicy::Strict => 0.0,
+            DegeneracyPolicy::Broadened { .. } => a.norm(),
+        };
+        let (factor, material) = inverse_gap(gap, term, tol);
         self.broadened_materially |= material;
         factor
     }
@@ -771,8 +857,10 @@ pub(super) fn execute_factor_pullback(
     })
 }
 
-/// The rules of every tracked factorization: reverse mode through
-/// MatrixAlgebraKit's pullback as a direct VJP; forward mode is refused.
+/// The rules of every tracked factorization: the family's composed
+/// pushforward and pullback ([`PayloadFactor::linearize`],
+/// [`PayloadFactor::vjp`]); without them, reverse mode through the fused
+/// pullback as a direct VJP and forward mode refused.
 #[derive(Debug)]
 pub(super) struct FactorRule;
 
@@ -781,25 +869,35 @@ impl SemanticLinearizeRule for FactorRule {
         FACTOR_FAMILY
     }
 
-    /// Forward mode through a factorization is not derived (MatrixAlgebraKit
-    /// `src/pushforwards/*` has no symtn counterpart yet).
+    /// MatrixAlgebraKit's pushforward (`src/pushforwards/*`) where the
+    /// family composes it; refused otherwise.
     fn linearize(
         &self,
         request: SemanticLinearizeRequest<'_>,
-        _: &mut SemanticProgramBuilder,
+        builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        let operation = request
-            .op()
-            .as_any()
-            .downcast_ref::<FactorOp>()
-            .map_or("a factorization in forward mode", |op| {
-                op.map.operation().forward_mode()
-            });
-        Err(refuse(
-            FACTOR_FAMILY,
-            SemanticAdRuleRole::Linearize,
-            operation,
-        ))
+        let Some(op) = request.op().as_any().downcast_ref::<FactorOp>() else {
+            return Err(refuse(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::Linearize,
+                "a factorization in forward mode",
+            ));
+        };
+        let tangents = op.map.linearize(
+            builder,
+            request.primal_outputs(),
+            request.active_outputs(),
+            request.tangent_inputs()[0],
+            op.tol,
+        );
+        match tangents {
+            Some(tangents) => Ok(SemanticLinearizeResult::new(tangents?, [])),
+            None => Err(refuse(
+                FACTOR_FAMILY,
+                SemanticAdRuleRole::Linearize,
+                op.map.operation().forward_mode(),
+            )),
+        }
     }
 }
 
@@ -820,11 +918,11 @@ fn refuse(
     }
 }
 
-/// The rules of a factorization pullback, which refuse: the fused
+/// The rules of a fused factorization pullback, which refuse: the fused
 /// MatrixAlgebraKit kernel has no derivative of its own, so a derivative
-/// through a factorization is first order only, and a second one is
-/// refused rather than computed without the pullback's dependence on the
-/// factors.
+/// through a factorization that pulls back through it is first order only,
+/// and a second one is refused rather than computed without the pullback's
+/// dependence on the factors.
 #[derive(Debug)]
 pub(super) struct FactorPullbackRule;
 
@@ -906,6 +1004,9 @@ impl SemanticPrimalVjpRule for FactorRule {
         let mut inputs = (0..cotangents.len())
             .map(|index| request.primal_output_value(index))
             .collect::<Result<Vec<_>, _>>()?;
+        if let Some(delta) = op.map.vjp(builder, &inputs, cotangents, op.tol) {
+            return Ok(Box::new([AdValue::Value(delta?)]));
+        }
         for cotangent in cotangents {
             if let AdValue::Value(value) = cotangent {
                 inputs.push(*value);

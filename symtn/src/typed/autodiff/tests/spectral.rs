@@ -40,6 +40,17 @@ fn g(x: f64, order: u8, epsilon: Option<f64>) -> f64 {
     }
 }
 
+/// `(1/x)⁽ᵏ⁾` exactly, zero at `x = 0`: the column factor has no cut.
+fn reciprocal(x: f64, order: u8) -> f64 {
+    match order {
+        _ if x == 0.0 => 0.0,
+        0 => 1.0 / x,
+        1 => -1.0 / (x * x),
+        2 => 2.0 / (x * x * x),
+        _ => unreachable!("the oracle covers orders 0 to 2"),
+    }
+}
+
 /// `S(x)` at `(i, j)` of a column-major `k × k` block read by `at`.
 fn part_of(part: Part, at: &dyn Fn(usize, usize) -> Complex64, i: usize, j: usize) -> Complex64 {
     match part {
@@ -91,6 +102,7 @@ where
                     Kernel::Diff if i == j => Complex64::ZERO,
                     Kernel::Diff => z * g(lambda(j) - lambda(i), spec.order, epsilon),
                     Kernel::Sum => z * g(lambda(i) + lambda(j), spec.order, None),
+                    Kernel::Col => z * reciprocal(lambda(j), spec.order),
                 };
                 out[start + i + j * k] = <D as FactorScalar>::from_complex64(value);
             }
@@ -313,10 +325,12 @@ where
     }
 }
 
-/// Every kernel, order `0..=2` and part (`DiagRe` takes all of `X`).
+/// Every kernel, order `0..=2` and part (`DiagRe` and `Col` take all of
+/// `X`).
 fn all_specs() -> Vec<Spectral> {
     let parts = [Part::All, Part::Hermitian, Part::AntiHermitian];
     let mut specs = vec![spec(Kernel::DiagRe, 0, Part::All)];
+    specs.extend((0..=2).map(|order| spec(Kernel::Col, order, Part::All)));
     for part in parts {
         for order in 0..=2 {
             specs.push(spec(Kernel::Diff, order, part));
@@ -344,6 +358,8 @@ where
         (spec(Kernel::Diff, 2, Part::All), true),
         (spec(Kernel::Sum, 0, Part::Hermitian), false),
         (spec(Kernel::Sum, 1, Part::AntiHermitian), false),
+        (spec(Kernel::Col, 0, Part::All), false),
+        (spec(Kernel::Col, 1, Part::All), false),
         (spec(Kernel::DiagRe, 0, Part::All), false),
     ];
     for (spec, both) in derived {

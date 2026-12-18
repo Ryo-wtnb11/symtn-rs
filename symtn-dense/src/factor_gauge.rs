@@ -584,10 +584,18 @@ fn gauge_left_column<T: GaugeScalar>(column: &mut [T]) -> Option<T> {
 /// later entry must be strictly larger to replace it), or `None` when every
 /// entry's `norm_sqr` is zero or NaN: a NaN entry is never chosen.
 pub(crate) fn first_largest<T: GaugeScalar>(column: &[T]) -> Option<usize> {
+    first_largest_row(column.iter().map(|value| value.widen()))
+}
+
+/// [`first_largest`] of a column given as its widened entries: the entry
+/// [`FactorGauge::LargestInLeft`] makes real non-negative, which the
+/// derivative of a gauged factor reads to keep it gauged.
+#[doc(hidden)]
+pub fn first_largest_row(column: impl IntoIterator<Item = Complex64>) -> Option<usize> {
     let mut best = None;
     let mut best_norm_sqr = 0.0;
-    for (row, value) in column.iter().enumerate() {
-        let norm_sqr = value.widen().norm_sqr();
+    for (row, value) in column.into_iter().enumerate() {
+        let norm_sqr = value.norm_sqr();
         if best_norm_sqr < norm_sqr {
             best = Some(row);
             best_norm_sqr = norm_sqr;

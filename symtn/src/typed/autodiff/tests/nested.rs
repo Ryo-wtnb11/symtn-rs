@@ -317,8 +317,8 @@ where
     ]
 }
 
-/// A derivative through a factorization is first order only: its fused
-/// pullback has no rule, so `jvp` of a gradient through it is refused as
+/// A derivative through a factorization with a fused pullback is first
+/// order only: the fused pullback has no rule, so `jvp` of a gradient through it is refused as
 /// forward mode through the factorization, and `grad` of one, or a `jvp`
 /// that reaches only the pullback, as its second order: typed, never
 /// computed without the pullback's own dependence.
@@ -327,16 +327,11 @@ fn factorization_second_order_refused() {
     let engine = &mut CpuEngine::serial();
     let leg = u1_leg_2_3_2();
     let x = factor_fixture::<SvdOp, _, f64>(engine, &leg, (2, 1), |_| 1.0, None);
-    let square = factor_fixture::<EighOp, _, f64>(engine, &leg, (1, 1), |_| 1.0, None);
     let refusals = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
             s.set_factorization_tol(STRICT)?;
             Ok::<_, Error>([
-                (
-                    nested_through::<EighOp, _>(s, &square.a, &square.delta),
-                    ["eigh_full in forward mode", "eigh_full at second order"],
-                ),
                 (
                     nested_through::<SvdOp, _>(s, &x.a, &x.delta),
                     ["svd_compact in forward mode", "svd_compact at second order"],
