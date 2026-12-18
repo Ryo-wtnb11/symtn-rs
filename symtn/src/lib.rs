@@ -102,6 +102,13 @@ use symtn_core as sector_types;
 #[cfg(test)]
 #[path = "../../tests/support/tables.rs"]
 mod tables;
+// The shared leg builders name the facade as `symtn::`, as the integration
+// tests that also include them do.
+#[cfg(test)]
+extern crate self as symtn;
+#[cfg(test)]
+#[path = "../../tests/support/legs.rs"]
+mod legs;
 // Compiles the repository README quickstart as a doctest (never part of the
 // shipped API; the README sits outside the package directory).
 #[cfg(doctest)]

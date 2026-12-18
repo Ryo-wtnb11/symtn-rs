@@ -69,58 +69,58 @@ where
     );
 }
 
+/// Dual legs on U(1) (complex) and `ℤ₂ᶠ × U(1)` (real).
 #[test]
-fn leg_selection_derivatives_u1() {
+fn leg_selection_derivatives() {
     let engine = &mut CpuEngine::serial();
-    let real = case(engine, u1_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let real = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     check_legs(engine, real);
-    let complex = case(engine, u1_leg(), COMPLEX_ALPHA, complex_phases(), |_| 1.0);
+    let complex = case(
+        engine,
+        u1_leg_2_3_2(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        |_| 1.0,
+    );
     let complex = dual_legs(engine, complex);
     check_legs(engine, complex);
-}
-
-#[test]
-fn leg_selection_derivatives_su2() {
-    let engine = &mut CpuEngine::serial();
-    let real = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let real = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     check_legs(engine, real);
-    let complex = case(engine, su2_leg(), COMPLEX_ALPHA, complex_phases(), su2_dim);
+    let complex = case(
+        engine,
+        su2_leg_2_2_1(),
+        COMPLEX_ALPHA,
+        complex_phases(),
+        su2_dim,
+    );
     check_legs(engine, complex);
-}
-
-#[test]
-fn leg_selection_derivatives_fermionic() {
-    let engine = &mut CpuEngine::serial();
-    let real = case(engine, fermion_leg(), REAL_ALPHA, vec![1.0], |_| 1.0);
+    let real = case(engine, fz2_u1_legs().0, REAL_ALPHA, vec![1.0], |_| 1.0);
     let real = dual_legs(engine, real);
     check_legs(engine, real);
     let complex = case(
         engine,
-        fermion_leg(),
+        fz2_u1_legs().0,
         COMPLEX_ALPHA,
         complex_phases(),
         |_| 1.0,
     );
     check_legs(engine, complex);
-}
-
-#[cfg(feature = "cgc-gen")]
-#[test]
-fn leg_selection_derivatives_su3() {
-    let engine = &mut CpuEngine::serial();
-    let (leg, dim) = su3_leg();
-    let real = case(engine, leg.clone(), REAL_ALPHA, vec![1.0], dim);
-    check_legs(engine, real);
-    let complex = case(engine, leg, COMPLEX_ALPHA, complex_phases(), dim);
-    check_legs(engine, complex);
+    #[cfg(feature = "cgc-gen")]
+    {
+        let leg = su3_leg(SU3_SECTORS);
+        let real = case(engine, leg.clone(), REAL_ALPHA, vec![1.0], su3_dim);
+        check_legs(engine, real);
+        let complex = case(engine, leg, COMPLEX_ALPHA, complex_phases(), su3_dim);
+        check_legs(engine, complex);
+    }
 }
 
 /// A restriction of a permuted tracked tensor pulls back onto the
 /// permuted layout and on through the permutation.
 #[test]
-fn restrict_after_permute_su2() {
+fn restrict_after_permute() {
     let engine = &mut CpuEngine::serial();
-    let fixture = case(engine, su2_leg(), REAL_ALPHA, vec![1.0], su2_dim);
+    let fixture = case(engine, su2_leg_2_2_1(), REAL_ALPHA, vec![1.0], su2_dim);
     let leg = fixture.x.codomain()[1].clone();
     let kept = selection(&leg);
     let legs = [(1, &kept)];
