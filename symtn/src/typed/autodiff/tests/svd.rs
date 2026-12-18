@@ -408,7 +408,9 @@ fn check_second_trace<R, D>(
 
 /// [`check_forward`], [`check_second`] and [`check_second_trace`] (under
 /// `Strict`, and under `Broadened` at an `ε` that changes every factor) on
-/// tall blocks (`U` has a complement) and wide ones (`Vᴴ` has one), on U(1), SU(2) (a dropped
+/// tall blocks (`U` has a complement), wide ones (`Vᴴ` has one), square
+/// ones (neither, SU(2) `V ⊗ V ← V ⊗ V`), a tensor with one tall and one
+/// wide ([`mixed_fixture`]), on U(1), SU(2) (a dropped
 /// `dim(c)` shows as a wrong weight), fℤ₂ ⊠ U(1) and SU(3) through checked
 /// Generic fusion, real and complex.
 #[test]
@@ -429,6 +431,14 @@ fn svd_forward_and_second_order() {
         run!(&su2, shape, su2_dim, f64, Complex64);
         run!(&fermion, shape, |_| 1.0, f64, Complex64);
     }
+    run!(&u1, (2, 2), |_| 1.0, f64, Complex64);
+    let f = mixed_fixture::<f64>(engine);
+    check_forward(engine, &f, STRICT);
+    check_second(engine, &f);
+    let f = mixed_fixture::<Complex64>(engine);
+    check_forward(engine, &f, STRICT);
+    check_second(engine, &f);
+    check_second_trace(engine, &f, broadened(0.1));
     #[cfg(feature = "cgc-gen")]
     {
         let leg = su3_leg(SU3_SECTORS);
@@ -938,9 +948,11 @@ fn check_tangent_frame<R, D>(
 /// degenerate one ([`degenerate`]) never refuses. Under `Strict` and
 /// `Broadened` alike the tangent is finite and every sector of order at
 /// least 2 records a caution with the policy's `ε` and a residual over
-/// `gauge_atol`: past the rank, the tangent `K = Uᴴ δA V` has entries the
-/// rule drops; on the degenerate pairs, the Hermitian part it divides by a
-/// zero gap. On the rank-deficient spectrum the frames' tangents stay
+/// `gauge_atol`: past the rank, the tangent `K = Uᴴ δA V` has entries in
+/// the rows and columns of the singular vectors there, which are a gauge
+/// (the rule drops only the block past the rank on both sides, `K₂₂`, and
+/// reads the mixed blocks); on the degenerate pairs, the Hermitian part it
+/// divides by a zero gap. On the rank-deficient spectrum the frames' tangents stay
 /// orthonormal ([`check_tangent_frame`]), and the leading projectors of `U`
 /// and of `Vᴴ` are gauge-invariant, their tangents still matching central
 /// differences: through the complement outside the factors on tall and
@@ -1094,54 +1106,87 @@ where
     assert_close_scaled("grad(jvp(jvp))", reverse, want, terms, 64.0);
 }
 
+/// `A` on `a ← b` with U(1) legs `a` (charges 0, 1 of degeneracy 3, 2) and
+/// `b` (2, 3): the charge-0 block is tall (`3 × 2`) and the charge-1 block
+/// wide (`2 × 3`), so one tensor has a complement outside `U` in one
+/// sector and outside `V` in another; [`descending`] values on the bond.
+fn mixed_fixture<D>(engine: &mut CpuEngine) -> Fixture<crate::sector::U1FusionRule, D>
+where
+    D: FactorizationScalar,
+{
+    let (a, b) = (
+        crate::legs::u1_leg(&[(0, 3), (1, 2)]),
+        crate::legs::u1_leg(&[(0, 2), (1, 3)]),
+    );
+    let runtime = Runtime::new();
+    let mut rand = |codomain: &GradedSpace<_>, domain: &GradedSpace<_>, seed| {
+        TensorMap::<_, D>::rand_with_seed(engine, &runtime, [codomain], [domain], seed).unwrap()
+    };
+    let (x, c, delta, p) = (
+        rand(&a, &b, 1),
+        rand(&a, &b, 2),
+        rand(&a, &b, 3),
+        rand(&a, &a, 4),
+    );
+    let delta = delta.scale(engine, D::from_real(SvdOp::DELTA)).unwrap();
+    FactorFixture {
+        a: SvdOp::with_spectrum(engine, &x, &descending),
+        delta,
+        c,
+        p,
+        dim: |_| 1.0,
+        op: std::marker::PhantomData,
+    }
+}
+
+/// Contraction-seam calls of a `jvp` of a loss that reads `u`, `s` and `vh`
+/// through `inner` alone.
+fn jvp_contractions<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>) -> usize
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric,
+{
+    let f = SvdOp::untracked(engine, &fixture.a).unwrap();
+    let (cu, cs, cv) = (c_on(&f.u), c_on(&f.s), c_on(&f.vh));
+    AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            let a = s.variable(&fixture.a)?;
+            let f = SvdOp::tracked(s, &a).unwrap();
+            let mut loss = s.constant(&cu)?.inner(s, &f.u).unwrap();
+            for (c, t) in [(&cs, &f.s), (&cv, &f.vh)] {
+                let term = s.constant(c)?.inner(s, t).unwrap();
+                loss = loss.add(s, &term)?;
+            }
+            let calls = crate::typed::probe::record();
+            s.jvp(&loss, &a, &fixture.delta)?;
+            Ok::<_, Error>(calls.get(crate::typed::probe::Event::ContractSeamCall))
+        })
+        .unwrap()
+}
+
 /// The pushforward runs MatrixAlgebraKit's products and no more, each one
 /// contraction over every coupled sector at once: `δA V`, `Uᴴ(δA V)`, `U·X`
 /// and `Xᴴ·Vᴴ` on blocks with no complement (`V ⊗ V ← V ⊗ V`, square in
 /// every sector: 4), and `U·𝒦` for a complement outside `U` (tall, `V ⊗ V ←
 /// V`: 5), or `𝒦·Vᴴ` outside `V` with `𝒦 = (Uᴴ δA) V` (wide, `V ← V ⊗ V`:
-/// 5), real or complex: the phase correction scales columns elementwise
-/// and folds into `Xᴴ·Vᴴ`. A `jvp` of a loss
-/// that reads `u`, `s` and `vh` through `inner` alone enters the
-/// contraction seam exactly that often.
+/// 5), or both with `Uᴴ δA` too when one tensor has a tall and a wide
+/// sector ([`mixed_fixture`]: 7), real or complex: the phase correction
+/// scales columns elementwise and folds into `Xᴴ·Vᴴ`.
 #[test]
 fn pushforward_contractions() {
     let engine = &mut CpuEngine::serial();
     let leg = su2_leg_2_2_1();
-    macro_rules! count {
-        ($shape:expr, $scalar:ty, $want:expr) => {{
-            let fixture = factor_fixture::<SvdOp, _, $scalar>(
-                engine,
-                &leg,
-                $shape,
-                su2_dim,
-                Some(&descending),
-            );
-            let f = SvdOp::untracked(engine, &fixture.a).unwrap();
-            let (cu, cs, cv) = (c_on(&f.u), c_on(&f.s), c_on(&f.vh));
-            AdRuntime::new()
-                .unwrap()
-                .session(engine, |s| {
-                    s.set_factorization_tol(STRICT)?;
-                    let a = s.variable(&fixture.a)?;
-                    let f = SvdOp::tracked(s, &a).unwrap();
-                    let mut loss = s.constant(&cu)?.inner(s, &f.u).unwrap();
-                    for (c, t) in [(&cs, &f.s), (&cv, &f.vh)] {
-                        let term = s.constant(c)?.inner(s, t).unwrap();
-                        loss = loss.add(s, &term)?;
-                    }
-                    let calls = crate::typed::probe::record();
-                    s.jvp(&loss, &a, &fixture.delta)?;
-                    let got = calls.get(crate::typed::probe::Event::ContractSeamCall);
-                    assert_eq!(got, $want, "{:?} {}", $shape, stringify!($scalar));
-                    Ok::<_, Error>(())
-                })
-                .unwrap();
-        }};
+    for (shape, want) in [((2, 2), 4), ((2, 1), 5), ((1, 2), 5)] {
+        let f = factor_fixture::<SvdOp, _, f64>(engine, &leg, shape, su2_dim, Some(&descending));
+        assert_eq!(jvp_contractions(engine, &f), want, "{shape:?} f64");
+        let f =
+            factor_fixture::<SvdOp, _, Complex64>(engine, &leg, shape, su2_dim, Some(&descending));
+        assert_eq!(jvp_contractions(engine, &f), want, "{shape:?} c64");
     }
-    count!((2, 2), f64, 4);
-    count!((2, 2), Complex64, 4);
-    count!((2, 1), f64, 5);
-    count!((2, 1), Complex64, 5);
-    count!((1, 2), f64, 5);
-    count!((1, 2), Complex64, 5);
+    let f = mixed_fixture::<f64>(engine);
+    assert_eq!(jvp_contractions(engine, &f), 7, "mixed f64");
+    let f = mixed_fixture::<Complex64>(engine);
+    assert_eq!(jvp_contractions(engine, &f), 7, "mixed c64");
 }
