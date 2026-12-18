@@ -214,171 +214,169 @@ where
         active: &[bool],
         tangent: AdValue,
         tol: FactorizationAdTol,
-    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
-        Some((|| {
-            let mut tangents = vec![AdValue::Absent; 3];
-            let (AdValue::Value(delta_a), &[u, s, vh], &[u_active, s_active, vh_active]) =
-                (tangent, outputs, active)
-            else {
-                return Ok(tangents);
-            };
-            let ops = Ops::new(map, tol)?;
-            let vectors = u_active || vh_active;
-            let complex = !<D as ScalarOps>::CONJUGATION_IS_IDENTITY;
-            let u_side = u_active || (vh_active && complex);
-            // `𝒦` from whichever of `δA V` and `Uᴴ δA` a complement needs
-            // anyway, so each `m n k` product runs at most once.
-            let u_outside = u_side && ops.outside(Space::U)?;
-            let vh_outside = vh_active && ops.outside(Space::Vh)?;
-            let ua = if vh_outside {
-                Some(emit(
-                    builder,
-                    ops.compose([(Space::U, true), (Space::Source, false)], Space::Vh),
-                    &[u, delta_a],
-                )?)
-            } else {
-                None
-            };
-            let av = match ua {
-                Some(_) if !u_outside => None,
-                _ => Some(emit(
-                    builder,
-                    ops.compose([(Space::Source, false), (Space::Vh, true)], Space::U),
-                    &[delta_a, vh],
-                )?),
-            };
-            let full = match (av, ua) {
-                (Some(av), _) => emit(
-                    builder,
-                    ops.compose([(Space::U, true), (Space::U, false)], Space::S),
-                    &[u, av],
-                )?,
-                (None, Some(ua)) => emit(
-                    builder,
-                    ops.compose([(Space::Vh, false), (Space::Vh, true)], Space::S),
-                    &[ua, vh],
-                )?,
-                (None, None) => {
-                    return Err(invariant(
-                        SemanticAdRuleRole::Linearize,
-                        "svd_compact's pushforward forms δA V or Uᴴ δA",
-                    ))
-                }
-            };
-            let mask = Spectral {
-                check: if vectors { Check::Tangent } else { Check::None },
-                ..Spectral::plain(Kernel::BelowRank)
-            };
-            let k = emit(builder, ops.spectral(Space::S, mask)?, &[full, s])?;
-            if s_active {
-                let diag = ops.spectral(Space::S, Spectral::diag_re())?;
-                tangents[1] = AdValue::Value(emit(builder, diag, &[k])?);
-            }
-            if !vectors {
-                return Ok(tangents);
-            }
-            let part = |kernel, part| Spectral {
-                part,
-                ..Spectral::plain(kernel)
-            };
-            let h = emit(
+    ) -> Result<Vec<AdValue>, SemanticAdError> {
+        let mut tangents = vec![AdValue::Absent; 3];
+        let (AdValue::Value(delta_a), &[u, s, vh], &[u_active, s_active, vh_active]) =
+            (tangent, outputs, active)
+        else {
+            return Ok(tangents);
+        };
+        let ops = Ops::new(map, tol)?;
+        let vectors = u_active || vh_active;
+        let complex = !<D as ScalarOps>::CONJUGATION_IS_IDENTITY;
+        let u_side = u_active || (vh_active && complex);
+        // `𝒦` from whichever of `δA V` and `Uᴴ δA` a complement needs
+        // anyway, so each `m n k` product runs at most once.
+        let u_outside = u_side && ops.outside(Space::U)?;
+        let vh_outside = vh_active && ops.outside(Space::Vh)?;
+        let ua = if vh_outside {
+            Some(emit(
                 builder,
-                ops.spectral(Space::S, part(Kernel::Diff, Part::Hermitian))?,
-                &[k, s],
-            )?;
-            let a = emit(
+                ops.compose([(Space::U, true), (Space::Source, false)], Space::Vh),
+                &[u, delta_a],
+            )?)
+        } else {
+            None
+        };
+        let av = match ua {
+            Some(_) if !u_outside => None,
+            _ => Some(emit(
                 builder,
-                ops.spectral(Space::S, part(Kernel::Sum, Part::AntiHermitian))?,
-                &[k, s],
+                ops.compose([(Space::Source, false), (Space::Vh, true)], Space::U),
+                &[delta_a, vh],
+            )?),
+        };
+        let full = match (av, ua) {
+            (Some(av), _) => emit(
+                builder,
+                ops.compose([(Space::U, true), (Space::U, false)], Space::S),
+                &[u, av],
+            )?,
+            (None, Some(ua)) => emit(
+                builder,
+                ops.compose([(Space::Vh, false), (Space::Vh, true)], Space::S),
+                &[ua, vh],
+            )?,
+            (None, None) => {
+                return Err(invariant(
+                    SemanticAdRuleRole::Linearize,
+                    "svd_compact's pushforward forms δA V or Uᴴ δA",
+                ))
+            }
+        };
+        let mask = Spectral {
+            check: if vectors { Check::Tangent } else { Check::None },
+            ..Spectral::plain(Kernel::BelowRank)
+        };
+        let k = emit(builder, ops.spectral(Space::S, mask)?, &[full, s])?;
+        if s_active {
+            let diag = ops.spectral(Space::S, Spectral::diag_re())?;
+            tangents[1] = AdValue::Value(emit(builder, diag, &[k])?);
+        }
+        if !vectors {
+            return Ok(tangents);
+        }
+        let part = |kernel, part| Spectral {
+            part,
+            ..Spectral::plain(kernel)
+        };
+        let h = emit(
+            builder,
+            ops.spectral(Space::S, part(Kernel::Diff, Part::Hermitian))?,
+            &[k, s],
+        )?;
+        let a = emit(
+            builder,
+            ops.spectral(Space::S, part(Kernel::Sum, Part::AntiHermitian))?,
+            &[k, s],
+        )?;
+        // `B − Bᴴ` for `B = kernel(𝒦)`.
+        let skew = |builder: &mut SemanticProgramBuilder, kernel| {
+            let block = emit(
+                builder,
+                ops.spectral(Space::S, Spectral::plain(kernel))?,
+                &[full, s],
             )?;
-            // `B − Bᴴ` for `B = kernel(𝒦)`.
-            let skew = |builder: &mut SemanticProgramBuilder, kernel| {
-                let block = emit(
+            let adjoint = emit(builder, ops.adjoint_on_bond()?, &[block])?;
+            emit(builder, combine(-1.0), &[block, adjoint])
+        };
+        let delta_u = if u_side {
+            let middle = emit(builder, combine(1.0), &[h, a])?;
+            let past = skew(builder, Kernel::ToRank)?;
+            let middle = emit(builder, combine(1.0), &[middle, past])?;
+            let mut delta_u = emit(builder, ops.u_times(), &[u, middle])?;
+            if let (true, Some(av)) = (u_outside, av) {
+                let uk = emit(builder, ops.u_times(), &[u, full])?;
+                let rest = emit(builder, combine(-1.0), &[av, uk])?;
+                let scaled = emit(
                     builder,
-                    ops.spectral(Space::S, Spectral::plain(kernel))?,
-                    &[full, s],
+                    ops.spectral(Space::U, Spectral::plain(Kernel::RankCol))?,
+                    &[rest, s],
                 )?;
-                let adjoint = emit(builder, ops.adjoint_on_bond()?, &[block])?;
-                emit(builder, combine(-1.0), &[block, adjoint])
-            };
-            let delta_u = if u_side {
-                let middle = emit(builder, combine(1.0), &[h, a])?;
-                let past = skew(builder, Kernel::ToRank)?;
-                let middle = emit(builder, combine(1.0), &[middle, past])?;
-                let mut delta_u = emit(builder, ops.u_times(), &[u, middle])?;
-                if let (true, Some(av)) = (u_outside, av) {
-                    let uk = emit(builder, ops.u_times(), &[u, full])?;
-                    let rest = emit(builder, combine(-1.0), &[av, uk])?;
-                    let scaled = emit(
-                        builder,
-                        ops.spectral(Space::U, Spectral::plain(Kernel::RankCol))?,
-                        &[rest, s],
-                    )?;
-                    delta_u = emit(builder, combine(1.0), &[delta_u, scaled])?;
-                }
-                Some(delta_u)
-            } else {
-                None
-            };
-            let phases = match (complex, delta_u) {
-                (true, Some(delta_u)) => {
-                    let phases = infinitesimal_phases::<R, D>(
-                        builder,
-                        &map.runtime,
-                        [&map.outputs[0], &map.outputs[1]],
-                        FactorOperation::SvdCompact.name(),
-                        tol,
-                        [u, delta_u],
-                        SemanticAdRuleRole::Linearize,
-                    )?;
-                    let inside = ops.spectral(Space::S, Spectral::plain(Kernel::BelowRank))?;
-                    Some(emit(builder, inside, &[phases, s])?)
-                }
-                _ => None,
-            };
-            if let (true, Some(delta_u)) = (u_active, delta_u) {
-                tangents[0] = AdValue::Value(match phases {
-                    // `δU − i U diag(φ)`, `U`'s columns scaled by the real
-                    // `φ = −i·(i diag(φ))` in one pass.
-                    Some(phases) => {
-                        let real = CombineOp {
-                            alpha: -Complex64::i(),
-                            beta: None,
-                        };
-                        let phi = emit(builder, real, &[phases])?;
-                        let scale = ops.spectral(Space::U, Spectral::plain(Kernel::ColValue))?;
-                        let rotation = emit(builder, scale, &[u, phi])?;
-                        let corrected = CombineOp {
-                            alpha: Complex64::ONE,
-                            beta: Some(-Complex64::i()),
-                        };
-                        emit(builder, corrected, &[delta_u, rotation])?
-                    }
-                    None => delta_u,
-                });
+                delta_u = emit(builder, combine(1.0), &[delta_u, scaled])?;
             }
-            if vh_active {
-                let middle = emit(builder, combine(-1.0), &[h, a])?;
-                let past = skew(builder, Kernel::FromRank)?;
-                let mut middle = emit(builder, combine(-1.0), &[middle, past])?;
-                if let Some(phases) = phases {
-                    middle = emit(builder, combine(-1.0), &[middle, phases])?;
-                }
-                let mut delta_vh = emit(builder, ops.times_vh(true), &[middle, vh])?;
-                if let Some(ua) = ua {
-                    let kv = emit(builder, ops.times_vh(false), &[full, vh])?;
-                    let rest = emit(builder, combine(-1.0), &[ua, kv])?;
-                    let scaled = emit(
-                        builder,
-                        ops.spectral(Space::Vh, Spectral::plain(Kernel::RankRow))?,
-                        &[rest, s],
-                    )?;
-                    delta_vh = emit(builder, combine(1.0), &[delta_vh, scaled])?;
-                }
-                tangents[2] = AdValue::Value(delta_vh);
+            Some(delta_u)
+        } else {
+            None
+        };
+        let phases = match (complex, delta_u) {
+            (true, Some(delta_u)) => {
+                let phases = infinitesimal_phases::<R, D>(
+                    builder,
+                    &map.runtime,
+                    [&map.outputs[0], &map.outputs[1]],
+                    FactorOperation::SvdCompact.name(),
+                    tol,
+                    [u, delta_u],
+                    SemanticAdRuleRole::Linearize,
+                )?;
+                let inside = ops.spectral(Space::S, Spectral::plain(Kernel::BelowRank))?;
+                Some(emit(builder, inside, &[phases, s])?)
             }
-            Ok(tangents)
-        })())
+            _ => None,
+        };
+        if let (true, Some(delta_u)) = (u_active, delta_u) {
+            tangents[0] = AdValue::Value(match phases {
+                // `δU − i U diag(φ)`, `U`'s columns scaled by the real
+                // `φ = −i·(i diag(φ))` in one pass.
+                Some(phases) => {
+                    let real = CombineOp {
+                        alpha: -Complex64::i(),
+                        beta: None,
+                    };
+                    let phi = emit(builder, real, &[phases])?;
+                    let scale = ops.spectral(Space::U, Spectral::plain(Kernel::ColValue))?;
+                    let rotation = emit(builder, scale, &[u, phi])?;
+                    let corrected = CombineOp {
+                        alpha: Complex64::ONE,
+                        beta: Some(-Complex64::i()),
+                    };
+                    emit(builder, corrected, &[delta_u, rotation])?
+                }
+                None => delta_u,
+            });
+        }
+        if vh_active {
+            let middle = emit(builder, combine(-1.0), &[h, a])?;
+            let past = skew(builder, Kernel::FromRank)?;
+            let mut middle = emit(builder, combine(-1.0), &[middle, past])?;
+            if let Some(phases) = phases {
+                middle = emit(builder, combine(-1.0), &[middle, phases])?;
+            }
+            let mut delta_vh = emit(builder, ops.times_vh(true), &[middle, vh])?;
+            if let Some(ua) = ua {
+                let kv = emit(builder, ops.times_vh(false), &[full, vh])?;
+                let rest = emit(builder, combine(-1.0), &[ua, kv])?;
+                let scaled = emit(
+                    builder,
+                    ops.spectral(Space::Vh, Spectral::plain(Kernel::RankRow))?,
+                    &[rest, s],
+                )?;
+                delta_vh = emit(builder, combine(1.0), &[delta_vh, scaled])?;
+            }
+            tangents[2] = AdValue::Value(delta_vh);
+        }
+        Ok(tangents)
     }
 
     /// MatrixAlgebraKit's `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:

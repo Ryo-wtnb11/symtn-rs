@@ -596,6 +596,7 @@ impl DenseExecutor for DefaultDenseExecutor {
     fn triangular_solve_batch_into(
         &mut self,
         engine: &mut dyn Engine,
+        op: MatrixOp,
         a: &[DenseRead<'_>],
         b: &[DenseRead<'_>],
         x: &mut [DenseWrite<'_>],
@@ -609,7 +610,11 @@ impl DenseExecutor for DefaultDenseExecutor {
         let options = tenferro_linalg::TriangularSolveOptions::default()
             .side(tenferro_linalg::Side::Right)
             .uplo(tenferro_linalg::Uplo::Upper)
-            .op(tenferro_linalg::MatOp::Adjoint);
+            .op(match op {
+                MatrixOp::Identity => tenferro_linalg::MatOp::None,
+                MatrixOp::Transpose => tenferro_linalg::MatOp::Transpose,
+                MatrixOp::Adjoint => tenferro_linalg::MatOp::Adjoint,
+            });
         for ((a, b), x) in a.iter().zip(b).zip(x.iter_mut()) {
             let (a, b) = (tenferro_view(*a)?, tenferro_view(*b)?);
             let x = tenferro_view_mut(x.reborrow())?;

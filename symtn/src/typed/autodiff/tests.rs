@@ -638,33 +638,17 @@ fn inner_slots() {
     case(engine, fib_leg(), COMPLEX_ALPHA, complex_phases(), fib_dim).check_inner_slots(engine);
 }
 
-/// The forward-mode refusal of the tracked factorization `F` of `a`.
-fn forward_refusal<F, R>(
-    s: &mut AdSession<'_>,
-    a: &TensorMap<R, f64, Tracked>,
-    tangent: &TensorMap<R, f64>,
-) -> Error
-where
-    F: Factorization,
-    R: TensorRule<f64> + Send + Sync,
-{
-    let f = F::tracked(s, a).unwrap();
-    s.jvp(F::parts(&f)[0], a, tangent).unwrap_err()
-}
-
 /// An operation without a derivative rule refuses a tracked tensor by name
 /// rather than computing on it untracked: `norm` with `p != 2` (TensorKit's
 /// rule is `p = 2` only); the destination forms, whose in-place
-/// destination an eager value cannot honour; `planar_contract`, which
-/// TensorKit has no rule for; and forward mode through a factorization
-/// whose pushforward is not derived.
+/// destination an eager value cannot honour; and `planar_contract`, which
+/// TensorKit has no rule for.
 #[test]
 fn unsupported_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let [(traced, spec), _, _] =
         trace_cases(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let delta = &fixture.a.delta;
     let refusals = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
@@ -699,14 +683,6 @@ fn unsupported_refused() {
                     t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
                         .unwrap_err(),
                     "trace_pairs_into",
-                ),
-                (
-                    forward_refusal::<QrOp<false>, _>(s, &x, delta),
-                    "qr_compact in forward mode",
-                ),
-                (
-                    forward_refusal::<QrOp<true>, _>(s, &x, delta),
-                    "lq_compact in forward mode",
                 ),
             ])
         })

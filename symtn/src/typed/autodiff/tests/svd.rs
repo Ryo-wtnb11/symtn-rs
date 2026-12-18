@@ -142,17 +142,6 @@ where
     bond_projector(cx, &v, 1)
 }
 
-/// `Re inner(C, y)` for the constant `C = c_on(y)` of `y`'s value.
-fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar
-where
-    R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar,
-{
-    let value = s.value(y).unwrap();
-    let c = s.constant(&c_on(&value)).unwrap();
-    c.inner(s, y).unwrap()
-}
-
 /// The losses of [`check`], `Re inner(C, U S Vᴴ)`, `Re inner(P, U S² Uᴴ)`
 /// and the projector `V₀V₀ᴴ` read from `Vᴴ` alone in forward mode, and the
 /// gauged factors `Re inner(C_U, U)` and `Re inner(C_V, Vᴴ)`: the untracked

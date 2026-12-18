@@ -1,6 +1,7 @@
-//! `DenseExecutor::triangular_solve_batch_into`, `x · aᴴ = b` with `a`
+//! `DenseExecutor::triangular_solve_batch_into`, `x · op(a) = b` with `a`
 //! upper triangular: the length refusal, the default executor's values
-//! against hand solutions, the lowest-indexed error, and the trait default.
+//! against hand solutions for `op(a) = aᴴ` and `op(a) = a`, the
+//! lowest-indexed error, and the trait default.
 
 use super::*;
 
@@ -21,8 +22,10 @@ fn triangular_length_mismatch_refused() {
         .iter_mut()
         .map(|out| DenseWrite::F64(DenseViewMut::new(out, &[1, 1], &[1, 1], 0).unwrap()))
         .collect();
-    let short_b = executor.triangular_solve_batch_into(engine, &a, &a[..2], &mut x);
-    let short_x = executor.triangular_solve_batch_into(engine, &a, &a, &mut x[..1]);
+    let short_b =
+        executor.triangular_solve_batch_into(engine, MatrixOp::Adjoint, &a, &a[..2], &mut x);
+    let short_x =
+        executor.triangular_solve_batch_into(engine, MatrixOp::Adjoint, &a, &a, &mut x[..1]);
     drop(x);
     for (result, actual) in [(short_b, 2), (short_x, 1)] {
         assert_eq!(
@@ -55,6 +58,7 @@ fn triangular_solve_matches_hand_solutions() {
     executor
         .triangular_solve_batch_into(
             engine,
+            MatrixOp::Adjoint,
             &[
                 DenseRead::F64(DenseView::new(&real_a, &[2, 2], &[1, 2], 0).unwrap()),
                 DenseRead::C64(DenseView::new(&complex_a, &[2, 2], &[1, 2], 0).unwrap()),
@@ -81,6 +85,38 @@ fn triangular_solve_matches_hand_solutions() {
     }
 }
 
+/// Purpose: with `op(a) = a` each system is `x · a = b`, again reading
+/// only `a`'s upper triangle: the complex `a = [2 1+i; 0 3]` (strictly
+/// lower entry `99`), `x = [1 i; 2 −1]`, `b = x a = [2 1+4i; 4 −1+2i]`.
+#[test]
+fn triangular_solve_identity_matches_hand_solution() {
+    let c = Complex64::new;
+    let a = [c(2.0, 0.0), c(99.0, 0.0), c(1.0, 1.0), c(3.0, 0.0)];
+    let b = [c(2.0, 0.0), c(4.0, 0.0), c(1.0, 4.0), c(-1.0, 2.0)];
+    let mut x = [c(0.0, 0.0); 4];
+    DefaultDenseExecutor::new()
+        .triangular_solve_batch_into(
+            &mut CpuEngine::serial(),
+            MatrixOp::Identity,
+            &[DenseRead::C64(
+                DenseView::new(&a, &[2, 2], &[1, 2], 0).unwrap(),
+            )],
+            &[DenseRead::C64(
+                DenseView::new(&b, &[2, 2], &[1, 2], 0).unwrap(),
+            )],
+            &mut [DenseWrite::C64(
+                DenseViewMut::new(&mut x, &[2, 2], &[1, 2], 0).unwrap(),
+            )],
+        )
+        .unwrap();
+    for (got, expected) in x
+        .iter()
+        .zip([c(1.0, 0.0), c(2.0, 0.0), c(0.0, 1.0), c(-1.0, 0.0)])
+    {
+        assert!((got - expected).norm() < 1e-14, "{x:?}");
+    }
+}
+
 /// Purpose: the error is the lowest-indexed failing system's: both
 /// destinations have the wrong shape (`[1, 3]`, then `[1, 4]`), and the
 /// reported refusal, under this entry's op name, is system 0's.
@@ -95,6 +131,7 @@ fn triangular_lowest_index_error_reported() {
     let rhs = || DenseRead::F64(DenseView::new(&b, &[1, 2], &[1, 1], 0).unwrap());
     let result = executor.triangular_solve_batch_into(
         engine,
+        MatrixOp::Adjoint,
         &[read(&a), read(&a)],
         &[rhs(), rhs()],
         &mut [
@@ -151,6 +188,7 @@ fn triangular_default_unsupported() {
     let mut x = [7.0_f64];
     let result = Bare.triangular_solve_batch_into(
         &mut CpuEngine::serial(),
+        MatrixOp::Adjoint,
         &[DenseRead::F64(
             DenseView::new(&a, &[1, 1], &[1, 1], 0).unwrap(),
         )],
