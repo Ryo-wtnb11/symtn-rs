@@ -138,15 +138,7 @@ where
         inverse: bool,
     ) -> Result<Self, FacadeError<R>> {
         let nout = self.codomain_rank();
-        let space = self.logical_space();
-        let Some(theta) = <R::Mode as TypedTensorTwistDispatch<R, D>>::twist_values(
-            EXEC,
-            space.provider(),
-            space.space().structure(),
-            nout,
-            legs,
-        )?
-        else {
+        let Some(theta) = staged_theta::<R, D>(self.logical_space(), legs)? else {
             self.admit_shortcut_engine(engines)?;
             return Ok(self.clone());
         };
@@ -167,6 +159,30 @@ where
             name,
         )?)
     }
+}
+
+/// θ of every sector that `legs` of `space` carry, staged once, or `None`
+/// when every one of them is one: what [`TensorMap::twist`] scales by.
+#[allow(clippy::type_complexity)]
+pub(super) fn staged_theta<'a, R, D>(
+    space: &'a BoundDynamicFusionMapSpace<R>,
+    legs: &'a [usize],
+) -> Result<
+    Option<impl Fn(SectorId) -> <R::Mode as TypedTensorTwistDispatch<R, D>>::Coeff + 'a>,
+    FacadeError<R>,
+>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorTwistDispatch<R, D>,
+    D: TensorScalar,
+{
+    <R::Mode as TypedTensorTwistDispatch<R, D>>::twist_values(
+        EXEC,
+        space.provider(),
+        space.space().structure(),
+        space.space().nout(),
+        legs,
+    )
 }
 
 /// The one per-block twist coefficient every storage applies: the product of

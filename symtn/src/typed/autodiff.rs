@@ -466,8 +466,7 @@ impl ExecContext for AdSession<'_> {
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or [`AdSession::jvp_scalar`] of a `jvp_scalar` reach
 /// any order, through every operation above except the factorizations,
-/// whose derivative is first order, and reverse mode through the pullback
-/// of a `contract` or `compose`, which is refused.
+/// whose derivative is first order.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -1077,20 +1076,52 @@ fn record_scale_blocks<R, D: TensorScalar>(
     space: BoundDynamicFusionMapSpace<R>,
     factor_of: &dyn Fn(&BlockKey) -> Option<D>,
 ) -> Result<TensorMap<R, D, Tracked>, Error> {
-    let structure = space.space().structure();
+    let op = scale_blocks_op(t.logical_space().space(), space.space(), factor_of)?;
+    let value = record(engines, Arc::new(op), &[payload(t)?])?;
+    Ok(t.published(space, Tracked { value }))
+}
+
+/// The [`ScaleBlocksOp`] from `source` onto `target` applying
+/// `factor_of(key)` to each block of `target`.
+fn scale_blocks_op<D: TensorScalar>(
+    source: &DynamicFusionMapSpace,
+    target: &DynamicFusionMapSpace,
+    factor_of: &dyn Fn(&BlockKey) -> Option<D>,
+) -> Result<ScaleBlocksOp, Error> {
+    let structure = target.structure();
     let factors = (0..structure.block_count())
         .map(|index| {
             let block = structure.block(index).map_err(Error::from)?;
             Ok(factor_of(block.key()).map(|factor| factor.widen_complex()))
         })
         .collect::<Result<Arc<[_]>, Error>>()?;
-    let op = ScaleBlocksOp {
-        source: t.logical_space().space().clone(),
-        target: space.space().clone(),
+    Ok(ScaleBlocksOp {
+        source: source.clone(),
+        target: target.clone(),
         factors,
+    })
+}
+
+/// The untracked `twist` of `legs` on `space` as a [`ScaleBlocksOp`] with
+/// the same factors, from the same staged θ, `None` when every factor is
+/// one.
+fn twist_op<R, D>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    legs: &[usize],
+) -> Result<Option<ScaleBlocksOp>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorTwistDispatch<R, D>,
+    D: TensorScalar,
+{
+    let Some(theta) = super::twist_flip::staged_theta::<R, D>(space, legs)? else {
+        return Ok(None);
     };
-    let value = record(engines, Arc::new(op), &[payload(t)?])?;
-    Ok(t.published(space, Tracked { value }))
+    let factor = super::twist_flip::twist_block_factor(&theta, space.space().nout(), legs, false);
+    let op = scale_blocks_op::<D>(space.space(), space.space(), &|key| {
+        super::block_layout::non_identity(factor(key))
+    })?;
+    Ok(op.factors.iter().any(Option::is_some).then_some(op))
 }
 
 impl AdSession<'_> {
@@ -2968,11 +2999,17 @@ impl LinearOp for AdjointOp {
         builder: &mut SemanticProgramBuilder,
         cotangent: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let back = AdjointOp {
+        emit(builder, self.back(), &[cotangent])
+    }
+}
+
+impl AdjointOp {
+    /// The transpose: the adjoint back onto the parent space.
+    fn back(&self) -> Self {
+        Self {
             parent: self.adjoint.clone(),
             adjoint: self.parent.clone(),
-        };
-        emit(builder, back, &[cotangent])
+        }
     }
 }
 
@@ -3010,7 +3047,14 @@ impl LinearOp for ScaleBlocksOp {
         builder: &mut SemanticProgramBuilder,
         cotangent: ProgramValue,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let back = ScaleBlocksOp {
+        emit(builder, self.back(), &[cotangent])
+    }
+}
+
+impl ScaleBlocksOp {
+    /// The transpose: the conjugate factors back onto the source space.
+    fn back(&self) -> Self {
+        Self {
             source: self.target.clone(),
             target: self.source.clone(),
             factors: self
@@ -3018,8 +3062,7 @@ impl LinearOp for ScaleBlocksOp {
                 .iter()
                 .map(|factor| factor.map(|factor| factor.conj()))
                 .collect(),
-        };
-        emit(builder, back, &[cotangent])
+        }
     }
 }
 
