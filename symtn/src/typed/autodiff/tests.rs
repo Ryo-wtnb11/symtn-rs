@@ -828,6 +828,39 @@ fn wrt_refused() {
     assert!(matches!(dtype, Error::Autodiff(_)), "{dtype:?}");
 }
 
+/// Tracked scalars outside an operation's domain are refused, not silently
+/// changed: `ln` of a negative real scalar (Julia's `log` throws a
+/// `DomainError`), where `ln(0)` is `-inf` and a complex scalar takes the
+/// principal branch, `ln(-1) = iπ`; and a complex factor scaling a real
+/// tensor, which a cast would truncate to its real part.
+#[test]
+fn scalar_domain() {
+    let engine = &mut CpuEngine::serial();
+    let x = case(engine, u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0).x;
+    let (refused, zero, complex, factor) = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            let refused = s.scalar_variable(-1.0_f64)?.ln(s).unwrap_err();
+            let zero = s.scalar_variable(0.0_f64)?.ln(s)?;
+            let complex = s.scalar_variable(Complex64::new(-1.0, 0.0))?.ln(s)?;
+            let z = s.scalar_variable(Complex64::new(2.0, 3.0))?;
+            let factor = s.variable(&x)?.scale(s, &z).unwrap_err();
+            Ok::<_, Error>((refused, s.value(&zero)?, s.value(&complex)?, factor))
+        })
+        .unwrap();
+    for error in [&refused, &factor] {
+        assert!(matches!(error, Error::InvalidArgument(_)), "{error:?}");
+    }
+    assert_eq!(zero.re, f64::NEG_INFINITY);
+    assert_close_scaled(
+        "ln(-1)",
+        complex,
+        Complex64::new(0.0, std::f64::consts::PI),
+        1,
+        1.0,
+    );
+}
+
 /// A runtime serves one engine id: an engine under another id is refused
 /// rather than replacing the modules the first one uses.
 #[test]

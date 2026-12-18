@@ -98,7 +98,7 @@ macro_rules! check_family {
             )
             .unwrap();
         let negative = positive
-            .scale($engine, ChainCoefficient::real(-1.0))
+            .scale($engine, <$d as ChainCoefficient>::real(-1.0))
             .unwrap();
         // A polar factor, not a QR `q`: a 2x2 Householder `q` is a symmetric
         // reflector, which would also be Hermitian.

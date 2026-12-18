@@ -52,7 +52,7 @@ where
                 let projected = delta.inner(s, &g).unwrap();
                 let hd_reverse = s.grad(&projected, &x)?;
                 Ok::<_, Error>((
-                    s.scalar_value(&ddl)?,
+                    s.value(&ddl)?,
                     s.value(&hd)?,
                     s.value(&hd_reverse)?,
                     s.value(&hc)?,
@@ -399,12 +399,15 @@ fn inactive_factorization_nests() {
 
 /// A scalar parameter differentiated twice: the open 1D Ising chain of four
 /// spins (three bonds, coupling `J`) has `Z = Σ_s e^{βJ Σ s_i s_{i+1}} =
-/// 2 (2 cosh βJ)³`, so `d² ln Z / dβ² = 3 J² sech²(βJ)`. Here `Z = tr(T³ E)`
-/// on a Z2 leg `even ⊕ odd`, where the transfer matrix is `T = e^{βJ} 1 +
-/// e^{−βJ} P` (`P = ±1` on even and odd, so `T` is `2 cosh βJ`, `2 sinh βJ`)
-/// and `E = 2` on even, 0 on odd, the uniform boundary vectors: `ln`,
-/// `exp`, the scalar-scaled payload, `axpby`, `compose` and `tr` under
-/// `jvp_scalar` of `jvp_scalar`.
+/// 2 (2 cosh βJ)³`, so `d ln Z / dβ = 3J tanh βJ` and `d² ln Z / dβ² =
+/// 3 J² sech²(βJ)`. Here `Z = tr(T³ E)` on a Z2 leg `even ⊕ odd`, where the
+/// transfer matrix is `T = e^{βJ} 1 + e^{−βJ} P` (`P = ±1` on even and odd,
+/// so `T` is `2 cosh βJ`, `2 sinh βJ`) and `E = 2` on even, 0 on odd, the
+/// uniform boundary vectors: `ln`, `exp`, `scale` by a tracked scalar,
+/// `axpby`, `compose` and `tr`. The second derivative is taken as
+/// `jvp_scalar` of `jvp_scalar`, `jvp_scalar` of `grad` and `grad` of
+/// `grad` with respect to β; `jvp` of the tensor `T` along β is
+/// `dT/dβ = 2J sinh βJ, 2J cosh βJ`.
 #[test]
 fn ising_specific_heat() {
     use crate::sector::{ZNFusionRule, ZNIrrep};
@@ -428,7 +431,9 @@ fn ising_specific_heat() {
         .unwrap()
     };
     let (one, parity, boundary) = (diagonal(1.0, 1.0), diagonal(1.0, -1.0), diagonal(2.0, 0.0));
-    let second = AdRuntime::new()
+    let (bj, jj) = (beta * j, 2.0 * j);
+    let tangent_t = diagonal(jj * bj.sinh(), jj * bj.cosh());
+    let (first, seconds, dt) = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
             let b = s.scalar_variable(beta)?;
@@ -439,8 +444,8 @@ fn ising_specific_heat() {
                 s.constant(&parity)?,
                 s.constant(&boundary)?,
             );
-            let even_part = scaled_by(&mut s.engines(), &one, &up)?;
-            let odd_part = scaled_by(&mut s.engines(), &parity, &down)?;
+            let even_part = one.scale(s, &up)?;
+            let odd_part = parity.scale(s, &down)?;
             let t = even_part.axpby(s, 1.0, &odd_part, 1.0)?;
             let z = t
                 .compose(s, &t)?
@@ -448,11 +453,29 @@ fn ising_specific_heat() {
                 .compose(s, &boundary)?
                 .tr(s)?;
             let ln_z = z.ln(s)?;
-            let first = s.jvp_scalar(&ln_z, &b, &1.0)?;
-            let second = s.jvp_scalar(&first, &b, &1.0)?;
-            s.scalar_value(&second)
+            let forward = s.jvp_scalar(&ln_z, &b, &1.0)?;
+            let reverse = s.grad(&ln_z, &b)?;
+            let seconds = [
+                s.jvp_scalar(&forward, &b, &1.0)?,
+                s.jvp_scalar(&reverse, &b, &1.0)?,
+                s.grad(&reverse, &b)?,
+            ];
+            let dt = s.jvp(&t, &b, &1.0)?;
+            Ok::<_, Error>((
+                [s.value(&forward)?, s.value(&reverse)?],
+                seconds.map(|second| s.value(&second).unwrap()),
+                s.value(&dt)?,
+            ))
         })
         .unwrap();
-    let want = 3.0 * (j / (beta * j).cosh()).powi(2);
-    assert_close_scaled("d² ln Z / dβ²", second.re, want, 8, 1.0);
+    let want = 3.0 * j * bj.tanh();
+    for got in first {
+        assert_close_scaled("d ln Z / dβ", got.re, want, 8, 1.0);
+    }
+    let want = 3.0 * (j / bj.cosh()).powi(2);
+    for got in seconds {
+        assert_close_scaled("d² ln Z / dβ²", got.re, want, 8, 1.0);
+    }
+    let want = tangent_t.dense_data().unwrap();
+    assert_slices_close_scaled("dT / dβ", dt.dense_data().unwrap(), want, 2, 1.0);
 }

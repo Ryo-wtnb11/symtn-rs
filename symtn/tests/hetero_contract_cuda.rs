@@ -284,7 +284,7 @@ fn split_matches_host() {
     let cpu = &mut CpuEngine::serial();
     let mut hx = hetero();
     macro_rules! check {
-        ($a:expr, $b:expr, $spec:expr) => {{
+        ($a:expr, $b:expr, $spec:expr, $d:ty) => {{
             let (a, b, spec) = (&$a, &$b, &$spec);
             let (ma, mb) = (
                 a.place(&mut hx.by(alternating)).unwrap(),
@@ -296,8 +296,8 @@ fn split_matches_host() {
                 ma.contract(&mut hx, &mb, spec).unwrap().place(cpu).unwrap(),
                 host
             );
-            let start = host.scale(cpu, 3.0.into()).unwrap();
-            let mut expected = start.scale(cpu, 1.0.into()).unwrap();
+            let start = host.scale(cpu, <$d>::from(3.0)).unwrap();
+            let mut expected = start.scale(cpu, <$d>::from(1.0)).unwrap();
             a.contract_into(
                 cpu,
                 b,
@@ -326,7 +326,7 @@ fn split_matches_host() {
     let runtime = Runtime::new();
     let x = rank3(cpu, &runtime);
     let xa = x.adjoint(cpu).unwrap();
-    check!(x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]));
+    check!(x, xa, spec(&[2], &[0], &[3, 0], &[1, 2]), f64);
     let mx = x.place(&mut hx.by(alternating)).unwrap();
     let mxa = mx.adjoint(&mut hx).unwrap();
     assert_tensors_close!(
@@ -339,17 +339,17 @@ fn split_matches_host() {
     let s: TensorMap<_, f64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&s, &s], [&s], 11).unwrap();
     let sa = s.adjoint(cpu).unwrap();
-    check!(s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]));
+    check!(s, sa, spec(&[1], &[2], &[0, 3], &[2, 1]), f64);
 
     let (fv, fw) = fz2_u1_legs();
     let f: TensorMap<_, f64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
     let fa = f.adjoint(cpu).unwrap();
-    check!(f, fa, TWISTED);
+    check!(f, fa, TWISTED, f64);
     let c: TensorMap<_, num_complex::Complex64> =
         TensorMap::rand_with_seed(cpu, &runtime, [&fv, &fw], [&fv], 9).unwrap();
     let ca = c.adjoint(cpu).unwrap();
-    check!(c, ca, TWISTED);
+    check!(c, ca, TWISTED, num_complex::Complex64);
 
     #[cfg(feature = "cgc-gen")]
     {
@@ -358,7 +358,7 @@ fn split_matches_host() {
             TensorMap::rand_with_seed(cpu, &runtime, [&l, &l], [&l], 5).unwrap();
         let b: TensorMap<_, f64> =
             TensorMap::rand_with_seed(cpu, &runtime, [&l], [&l, &l], 6).unwrap();
-        check!(a, b, COMPOSE_2);
+        check!(a, b, COMPOSE_2, f64);
     }
 }
 
