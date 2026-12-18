@@ -123,8 +123,8 @@ fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>) -> Case {
 
 /// U(1), SU(2), U(1) × SU(2) and fZ2 ⊠ U(1) destinations of ranks 3 to 6:
 /// one with an empty domain, one whose outer domain leg has degeneracy one,
-/// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of 5005
-/// rows, several tiles with a partial last one, and one of a rule with
+/// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of several
+/// tiles on this host, with a partial last one, and one of a rule with
 /// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
 /// form the groups.
 fn cases() -> Vec<Case> {
@@ -226,7 +226,12 @@ fn cases() -> Vec<Case> {
             "SU(2) rank 4, one group of several tiles",
             &su2_rule,
             vec![su2_leg(&[(1, 7)]), su2_leg(&[(1, 11)]), su2_leg(&[(1, 13)])],
-            vec![su2_leg(&[(1, 5)])],
+            // Enough columns that the group's f64 rows (1001 per column)
+            // outgrow one tile of its four columns on this host.
+            vec![su2_leg(&[(
+                1,
+                symtn_dense::LaneGemm::tile_bytes().div_ceil(4 * 8 * 1001) + 1,
+            )])],
         ),
         case(
             "fZ2 x U(1) rank 6",

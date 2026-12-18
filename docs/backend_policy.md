@@ -686,18 +686,25 @@ the width and kept in the retained decision; a call hands the parts out with
 `split_at_mut` before the fork, and each lane visits only the items of its
 classes. Every destination of a plan group has one shape, hence one class,
 so a lane's rows of a group are one common row range of all its roles. The
-lane runs them in tiles of at most half the host's L1 data cache of scratch
-(`k + n` columns), as tcontract's kernel probes the cache once per process
-for its own blocking (its conservative 32 KiB L1d when no probe answers).
-A lane's share of a group is split evenly over the fewest such tiles, each
-rounded to a multiple of a level of the group's roles, so a tile is one or
-two boxes of each role and a short share is never padded to a group-sized
-product; the products are prepared per lane with the lane plan. Measured,
-the optimum tracks half the L1d: 16-32 KiB on a Xeon Platinum 9242 (32 KiB
-L1d; a hand-written product, flat to 512 KiB, a cliff at the 1 MiB L2) and
-64 KiB on an Apple M-series P core (128 KiB L1d), where 16 KiB tiles were
-up to 1.4x slower on one thread from the kernels' fixed cost per call. It
-packs the tile's rows of
+lane runs them in tiles of at most a quarter of one core's share of the
+host's L2 of scratch (`k + n` columns; the L2's size over the cores sharing
+it), as tcontract's kernel probes the cache once per process for its own
+blocking (its conservative 256 KiB L2 when none is reported). A tile pays a
+fixed cost per kernel call (one product, a box per role), so it should hold
+as many rows as the cache serving it allows; its scratch and its source and
+destination rows are about twice the scratch, so a quarter of the L2 keeps
+them at half of it and leaves the rest to partly used strided lines, the
+product's packing and the coefficients. A lane's share of a group is split
+evenly over the fewest such tiles, each rounded to a multiple of a level of
+the group's roles, so a tile is one or two boxes of each role and a short
+share is never padded to a group-sized product; the products are prepared
+per lane with the lane plan. Measured (median µs, heff SU(2) D=1024 one
+thread / eight threads): a Xeon Platinum 9242 (1 MiB L2 per core, so a
+256 KiB tile) ran 4565 / 688 at 16 KiB, 3415-3492 / 570 at 64 KiB, 3113 /
+551 at 256 KiB and 3714 / 625 at 1 MiB, against 4526 / 1475 for the chunk
+replay; an Apple M-series P core (16 MiB L2 shared by six, so a 682 KiB
+tile) ran 1782 at 32 KiB and 1228-1304 from 256 KiB to 1 MiB on one thread.
+It packs the tile's rows of
 the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
 (at width one in a fork; on the caller's whole token at lane width one, so a
 forced `Inner` policy keeps the product's own threading), and scatters the

@@ -61,19 +61,32 @@ impl LaneGemm {
         })
     }
 
-    /// The scratch bytes one lane's tile of products may hold: half this
-    /// host's L1 data cache (the performance cores' on a heterogeneous
-    /// part), as tcontract's kernel probes it once per process for its own
-    /// blocking (sysfs, then `CPUID`, then `sysctl`), or half of the
-    /// kernel's conservative 32 KiB default when no probe answers.
+    /// The scratch bytes one lane's tile of products may hold: a quarter of
+    /// one core's share of this host's L2 (its size over the cores sharing
+    /// it; the performance cores' on a heterogeneous part), as tcontract's
+    /// kernel probes the hierarchy once per process for its own blocking
+    /// (sysfs, then `CPUID`, then `sysctl`), or a quarter of the kernel's
+    /// conservative 256 KiB L2 default when no L2 is reported.
     ///
-    /// Why half the L1d: a tile's scratch is written and read once while its
-    /// source and destination streams pass through, so it must leave L1d
-    /// room for their lines; why this host's and not the smallest in use: a
-    /// tile pays a fixed cost per kernel call, so a tile smaller than the
-    /// host allows spreads that cost over fewer rows.
+    /// Why that bound: each tile pays a fixed cost per kernel call (one
+    /// product, and a box per role), so a tile should hold as many rows as
+    /// the cache that serves it allows. While a tile runs, its scratch
+    /// (`(k + n)` columns) and the tile's `k` source and `n` destination rows
+    /// pass through the core's cache: about twice the scratch when every
+    /// line is fully used. A quarter of the per-core L2 keeps that at half
+    /// of it, and leaves the other half for the source and destination
+    /// lines a strided role uses only in part, the product's packing and the
+    /// coefficients. An L1-sized tile leaves the fixed cost spread over too
+    /// few rows (16 KiB tiles ran 1.3-1.45x the best on a Xeon Platinum
+    /// 9242), and a tile near the whole L2 falls off its edge.
     pub fn tile_bytes() -> usize {
-        tcontract_kernel::blocking::hierarchy().l1d.size / 2
+        use tcontract_kernel::blocking::{hierarchy, BUILTIN};
+        let caches = hierarchy();
+        let (l2, caches) = match caches.l2 {
+            Some(l2) => (l2, caches),
+            None => (BUILTIN.l2.unwrap_or(BUILTIN.l1d), BUILTIN),
+        };
+        l2.size / caches.cores_sharing(&l2) / 4
     }
 
     /// The bytes this handle keeps alive: itself and its plan, as the plan
