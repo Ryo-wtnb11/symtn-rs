@@ -4,6 +4,8 @@
 //! supplies a [`PayloadFactor`]; the ops, their executors, the rule and the
 //! degeneracy policy are shared. Reverse mode only.
 
+use num_complex::Complex64;
+
 use super::*;
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
@@ -109,17 +111,84 @@ pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTo
     })
 }
 
-/// Records the factorization `map` of `t`'s payload under `tol`, returning
-/// one eager value per output.
-pub(super) fn record_factor<const N: usize>(
+/// `t`'s payload, read by `check`: the untracked call's input checks.
+pub(super) fn check_payload<R, D: TensorScalar>(
+    t: &TensorMap<R, D, Tracked>,
+    check: impl FnOnce(&[D]) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let value = payload(t)?;
+    let guard = value.value().map_err(ad_error)?;
+    check(guard.as_slice::<D>().map_err(ad_error)?)
+}
+
+/// Records the factorization `kind` of `t`'s payload onto the staged
+/// `outputs`, under the session's tolerances `tol`, and publishes each
+/// output on its space.
+pub(super) fn record_factor<R, D, K, const N: usize>(
     engines: &mut Engines<'_>,
-    input: &EagerTensor,
-    map: Arc<dyn PayloadFactor>,
+    t: &TensorMap<R, D, Tracked>,
+    outputs: [BoundDynamicFusionMapSpace<R>; N],
+    kind: K,
     tol: FactorizationAdTol,
-) -> Result<[EagerTensor; N], Error> {
-    record_all(engines, Arc::new(FactorOp { map, tol }), &[input])?
+) -> Result<[TensorMap<R, D, Tracked>; N], Error>
+where
+    FactorMap<R, D, K>: PayloadFactor + 'static,
+{
+    let map = FactorMap {
+        runtime: t.runtime.clone(),
+        source: t.logical_space().clone(),
+        outputs: outputs.to_vec(),
+        kind,
+        dtype: std::marker::PhantomData,
+    };
+    let op = FactorOp {
+        map: Arc::new(map),
+        tol,
+    };
+    let values = record_all(engines, Arc::new(op), &[payload(t)?])?;
+    let published: Vec<_> = outputs
+        .into_iter()
+        .zip(values)
+        .map(|(space, value)| t.published(space, Tracked { value }))
+        .collect();
+    published
         .try_into()
         .map_err(|_| Error::Internal("a tracked factorization returns each of its factors"))
+}
+
+/// The tracked factorizations, as errors and cautions name them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FactorOperation {
+    EighFull = 0,
+    SvdCompact = 1,
+    QrCompact = 2,
+    LqCompact = 3,
+}
+
+impl FactorOperation {
+    /// The name, and the name [`Error::UnsupportedAutodiff`] gives its
+    /// forward mode.
+    fn names(self) -> [&'static str; 2] {
+        macro_rules! names {
+            ($name:literal) => {
+                [$name, concat!($name, " in forward mode")]
+            };
+        }
+        match self {
+            Self::EighFull => names!("eigh_full"),
+            Self::SvdCompact => names!("svd_compact"),
+            Self::QrCompact => names!("qr_compact"),
+            Self::LqCompact => names!("lq_compact"),
+        }
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        self.names()[0]
+    }
+
+    fn forward_mode(self) -> &'static str {
+        self.names()[1]
+    }
 }
 
 /// What [`FactorOp`] and [`FactorPullbackOp`] need of a factorization's
@@ -127,8 +196,7 @@ pub(super) fn record_factor<const N: usize>(
 pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
-    /// The factorization, as errors and cautions name it.
-    fn operation(&self) -> &'static str;
+    fn operation(&self) -> FactorOperation;
 
     /// The payload lengths of the outputs, in order.
     fn output_lens(&self) -> Vec<usize>;
@@ -161,6 +229,165 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 }
 
+/// A factorization of a payload on `source` into payloads on `outputs`,
+/// what every family shares; `kind` is the family's own part.
+pub(super) struct FactorMap<R, D, K> {
+    pub(super) runtime: Runtime,
+    pub(super) source: BoundDynamicFusionMapSpace<R>,
+    /// The staged space of each output, in output order.
+    pub(super) outputs: Vec<BoundDynamicFusionMapSpace<R>>,
+    pub(super) kind: K,
+    dtype: std::marker::PhantomData<fn() -> D>,
+}
+
+impl<R, D, K> std::fmt::Debug for FactorMap<R, D, K> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FactorMap").finish_non_exhaustive()
+    }
+}
+
+impl<R, D: TensorScalar, K> FactorMap<R, D, K> {
+    /// The Host tensor on `space` holding a copy of `input`.
+    pub(super) fn host(
+        &self,
+        space: &BoundDynamicFusionMapSpace<R>,
+        input: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<TensorMap<R, D>> {
+        Ok(host(&self.runtime, space, input.as_slice::<D>()?.to_vec()))
+    }
+}
+
+/// A factorization family's own part of a [`FactorMap`].
+pub(super) trait FactorKind<R: TypedSectorAdmission, D>:
+    Sized + Send + Sync + 'static
+where
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    fn operation(&self) -> FactorOperation;
+
+    /// Equality of the family's own fields.
+    fn same(&self, other: &Self) -> bool;
+
+    /// The untracked factorization of `t` on its current split, one tensor
+    /// per output.
+    fn factorize(
+        &self,
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>>;
+
+    /// [`PayloadFactor::pullback`] of `map`.
+    fn pullback(
+        &self,
+        map: &FactorMap<R, D, Self>,
+        engines: &mut Engines<'_>,
+        outputs: &[TensorRead<'_>],
+        cotangents: &[Option<&TensorRead<'_>>],
+        tol: FactorizationAdTol,
+        log: &LogHandle,
+    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+}
+
+/// The legs of a tensor's current split: `(codomain, domain)` axes.
+pub(super) fn current_split<R, D>(t: &TensorMap<R, D>) -> (Vec<usize>, Vec<usize>) {
+    let (nout, rank) = (t.codomain_rank(), t.rank());
+    ((0..nout).collect(), (nout..rank).collect())
+}
+
+impl<R, D, K> PayloadFactor for FactorMap<R, D, K>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: TypedTensorModeDispatch<R>,
+    D: TensorScalar,
+    K: FactorKind<R, D>,
+{
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn operation(&self) -> FactorOperation {
+        self.kind.operation()
+    }
+
+    fn output_lens(&self) -> Vec<usize> {
+        self.outputs
+            .iter()
+            .map(|space| space.space().required_len())
+            .collect()
+    }
+
+    fn source_len(&self) -> usize {
+        self.source.space().required_len()
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        hasher.write_u8(self.operation() as u8);
+        for len in self.output_lens() {
+            hasher.write_usize(len);
+        }
+        hasher.write_usize(self.source_len());
+        hasher.write_usize(self.source.space().nout());
+    }
+
+    fn same(&self, other: &dyn PayloadFactor) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
+            self.runtime.same_runtime(&other.runtime)
+                && self.kind.same(&other.kind)
+                && self.source.space() == other.source.space()
+                && self.outputs.len() == other.outputs.len()
+                && self
+                    .outputs
+                    .iter()
+                    .zip(&other.outputs)
+                    .all(|(lhs, rhs)| lhs.space() == rhs.space())
+        })
+    }
+
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        input: &TensorRead<'_>,
+    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        let fail = failure(FACTOR_FAMILY);
+        let t = self.host(&self.source, input)?;
+        let factors = self
+            .kind
+            .factorize(&mut Engines::single(engine), &t)
+            .map_err(|error| fail(&error))?;
+        if factors.len() != self.outputs.len()
+            || factors
+                .iter()
+                .zip(&self.outputs)
+                .any(|(factor, staged)| factor.logical_space().space() != staged.space())
+        {
+            return Err(fail(&format_args!(
+                "{} published other factor spaces than it staged",
+                self.operation().name()
+            )));
+        }
+        let mut outputs = Vec::with_capacity(factors.len());
+        for factor in factors {
+            outputs.extend(payload_output(
+                into_dense_payload(factor).map_err(|error| fail(&error))?,
+            )?);
+        }
+        Ok(outputs)
+    }
+
+    fn pullback(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        outputs: &[TensorRead<'_>],
+        cotangents: &[Option<&TensorRead<'_>>],
+        tol: FactorizationAdTol,
+        log: &LogHandle,
+    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        let engines = &mut Engines::single(engine);
+        self.kind
+            .pullback(self, engines, outputs, cotangents, tol, log)
+    }
+}
+
 /// Each coupled sector of a dense payload on `space`, with its contiguous
 /// column-major region.
 pub(super) fn regions<R>(
@@ -169,14 +396,58 @@ pub(super) fn regions<R>(
     super::super::numeric::sector_regions(space.space().structure(), space.space().nout())
 }
 
-/// A backend failure of the pullback op, carrying `error`'s text.
-pub(super) fn pullback_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
-    failure(FACTOR_PULLBACK_FAMILY)(error)
+/// Per-coupled-sector entries, sorted by sector for lookup by region.
+pub(super) struct Sectors<T>(Vec<(SectorId, T)>);
+
+impl<T> Sectors<T> {
+    pub(super) fn new(mut entries: Vec<(SectorId, T)>) -> Self {
+        entries.sort_by_key(|(sector, _)| *sector);
+        Self(entries)
+    }
+
+    pub(super) fn get(&self, sector: SectorId) -> Option<&T> {
+        let index = self.0.binary_search_by_key(&sector, |(key, _)| *key).ok()?;
+        Some(&self.0[index].1)
+    }
+
+    /// The entry of `region`'s sector.
+    pub(super) fn of(&mut self, region: &symtn_core::CoupledSectorRegion) -> Result<&mut T, Error> {
+        let index = self
+            .0
+            .binary_search_by_key(&region.coupled(), |(key, _)| *key)
+            .map_err(|_| Error::Internal("every factor sector is a bond sector"))?;
+        Ok(&mut self.0[index].1)
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = (SectorId, &T)> {
+        self.0.iter().map(|(sector, entry)| (*sector, entry))
+    }
 }
 
-/// A backend failure of the forward op, carrying `error`'s text.
-pub(super) fn forward_failure(error: &dyn std::fmt::Display) -> tenferro_tensor::Error {
-    failure(FACTOR_FAMILY)(error)
+/// The diagonal of `region`'s block in `values` (`rows × cols`,
+/// column-major).
+pub(super) fn diagonal_entries<'a, D>(
+    values: &'a [D],
+    region: &symtn_core::CoupledSectorRegion,
+) -> impl DoubleEndedIterator<Item = &'a D> + ExactSizeIterator {
+    let (start, k) = (region.range().start, region.rows());
+    (0..k).map(move |i| &values[start + i * (k + 1)])
+}
+
+/// The real parts of `region`'s diagonal: a spectrum, or its cotangent.
+pub(super) fn diagonal<D: TensorScalar>(
+    values: &[D],
+    region: &symtn_core::CoupledSectorRegion,
+) -> Vec<f64> {
+    diagonal_entries(values, region)
+        .map(|value| value.widen_complex().re)
+        .collect()
+}
+
+/// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
+/// `k × k` block `x` at `(i, j)`.
+pub(super) fn anti_hermitian(x: &[Complex64], k: usize, i: usize, j: usize) -> Complex64 {
+    (x[i + j * k] - x[j + i * k].conj()) * 0.5
 }
 
 /// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
@@ -195,7 +466,7 @@ const MATERIAL_BROADENING: f64 = 1e-6;
 
 /// The inverse gap `1/gap` of a term of magnitude `term` under `tol`'s
 /// policy, and whether broadening changed it materially (see [`Caution`]).
-pub(super) fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
+fn inverse_gap(gap: f64, term: f64, tol: FactorizationAdTol) -> (f64, bool) {
     match tol.policy {
         DegeneracyPolicy::Strict => (inv_safe(gap, tol.degeneracy_atol), false),
         DegeneracyPolicy::Broadened { epsilon } => {
@@ -229,6 +500,29 @@ impl Finding {
         }
     }
 
+    /// `1/(λ_j − λ_i)` under `tol`'s policy for the pair `(i, j)` of
+    /// `values` whose anti-Hermitian cotangent component is `a`, recording
+    /// the pair's gap, its gauge residual when degenerate, and a material
+    /// broadening.
+    pub(super) fn inverse_gap(
+        &mut self,
+        values: &[f64],
+        (i, j): (usize, usize),
+        a: Complex64,
+        tol: FactorizationAdTol,
+    ) -> f64 {
+        let gap = values[j] - values[i];
+        if i != j {
+            self.smallest_gap = self.smallest_gap.min(gap.abs());
+        }
+        if gap.abs() < tol.degeneracy_atol {
+            self.gauge_residual = self.gauge_residual.max(a.norm());
+        }
+        let (factor, material) = inverse_gap(gap, a.norm(), tol);
+        self.broadened_materially |= material;
+        factor
+    }
+
     /// Applies `tol`'s policy to `sector`'s findings: `Strict` refuses a
     /// gauge residual above `gauge_atol`, recording the typed error in
     /// `log`; `Broadened` records a [`Caution`] for it or for a material
@@ -247,9 +541,9 @@ impl Finding {
                     sector,
                     magnitude: self.gauge_residual,
                 };
-                let failure = pullback_failure(&error);
+                let refused = failure(FACTOR_PULLBACK_FAMILY)(&error);
                 log.fail(error);
-                Err(failure)
+                Err(refused)
             }
             DegeneracyPolicy::Broadened { epsilon }
                 if self.gauge_residual > tol.gauge_atol || self.broadened_materially =>
@@ -425,7 +719,9 @@ pub(super) fn execute_factor_pullback(
     // A refusal or caution belongs to the session whose derivative call
     // runs; outside one it would be lost, so the pullback does not run.
     let log = active_log().ok_or_else(|| {
-        pullback_failure(&"a factorization pullback runs only inside AdSession::grad, vjp or jvp")
+        failure(FACTOR_PULLBACK_FAMILY)(
+            &"a factorization pullback runs only inside AdSession::grad, vjp or jvp",
+        )
     })?;
     symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
         op.map.pullback(engine, outputs, &cotangents, op.tol, &log)
@@ -454,7 +750,7 @@ impl SemanticLinearizeRule for FactorRule {
             .as_any()
             .downcast_ref::<FactorOp>()
             .map_or("a factorization in forward mode", |op| {
-                forward_mode_name(op.map.operation())
+                op.map.operation().forward_mode()
             });
         if let Some(log) = active_log() {
             log.fail(unsupported(operation));
@@ -464,18 +760,6 @@ impl SemanticLinearizeRule for FactorRule {
             role: SemanticAdRuleRole::Linearize,
             message: "a factorization has no forward-mode rule".into(),
         })
-    }
-}
-
-/// The name [`Error::UnsupportedAutodiff`] gives forward mode through
-/// `operation`.
-fn forward_mode_name(operation: &'static str) -> &'static str {
-    match operation {
-        "eigh_full" => "eigh_full in forward mode",
-        "svd_compact" => "svd_compact in forward mode",
-        "qr_compact" => "qr_compact in forward mode",
-        "lq_compact" => "lq_compact in forward mode",
-        _ => "a factorization in forward mode",
     }
 }
 

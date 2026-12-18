@@ -17,11 +17,10 @@
 use num_complex::Complex64;
 
 use super::factor::{
-    forward_failure, inv_safe, inverse_gap, pullback_failure, record_factor, regions, session_tol,
-    Finding, PayloadFactor,
+    anti_hermitian, check_payload, current_split, diagonal, diagonal_entries, inv_safe,
+    record_factor, regions, session_tol, FactorKind, FactorMap, FactorOperation, Finding, Sectors,
 };
 use super::*;
-use crate::sector::SectorId;
 
 /// Records `svd_compact` of `t`'s current split as one factorization op:
 /// the untracked call's input checks (finite input, then the
@@ -40,79 +39,37 @@ where
     D: FactorizationScalar,
 {
     let tol = session_tol(engines)?;
-    let source = t.logical_space().clone();
-    {
-        let value = payload(t)?;
-        let guard = value.value().map_err(ad_error)?;
-        let data = guard.as_slice::<D>().map_err(ad_error)?;
-        symtn_matrixalgebra::seam::require_finite_factor_input(
-            data,
-            symtn_matrixalgebra::seam::FactorFamily::Svd,
-        )
-        .map_err(Error::from)?;
-    }
+    let source = t.logical_space();
+    check_payload(t, |data| {
+        let family = symtn_matrixalgebra::seam::FactorFamily::Svd;
+        Ok(symtn_matrixalgebra::seam::require_finite_factor_input(
+            data, family,
+        )?)
+    })?;
     let map_error = |error| R::Mode::map_factor_error(EXEC, error);
-    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<R::Mode, R>(&source)
+    let plan = symtn_matrixalgebra::seam::compact_factor_routes::<R::Mode, R>(source)
         .map_err(map_error)?;
-    let u_space = plan.left_space(&source).map_err(Error::from)?;
-    let s_space = plan.bond_space::<R::Mode, R>(&source).map_err(map_error)?;
-    let vh_space = plan.right_space(&source).map_err(Error::from)?;
-    let map = SvdMap::<R, D> {
-        runtime: t.runtime.clone(),
-        source,
-        u_space: u_space.clone(),
-        s_space: s_space.clone(),
-        vh_space: vh_space.clone(),
-        dtype: std::marker::PhantomData,
-    };
-    let [u, s, vh] = record_factor(engines, payload(t)?, Arc::new(map), tol)?;
-    Ok(Svd {
-        u: t.published(u_space, Tracked { value: u }),
-        s: t.published(s_space, Tracked { value: s }),
-        vh: t.published(vh_space, Tracked { value: vh }),
-    })
+    let outputs = [
+        plan.left_space(source).map_err(Error::from)?,
+        plan.bond_space::<R::Mode, R>(source).map_err(map_error)?,
+        plan.right_space(source).map_err(Error::from)?,
+    ];
+    let [u, s, vh] = record_factor(engines, t, outputs, SvdKind, tol)?;
+    Ok(Svd { u, s, vh })
 }
 
-/// `svd_compact` of a payload on `source`, publishing `u`, `s` (dense) and
-/// `vh` on their spaces.
-struct SvdMap<R, D> {
-    runtime: Runtime,
-    source: BoundDynamicFusionMapSpace<R>,
-    u_space: BoundDynamicFusionMapSpace<R>,
-    s_space: BoundDynamicFusionMapSpace<R>,
-    vh_space: BoundDynamicFusionMapSpace<R>,
-    dtype: std::marker::PhantomData<fn() -> D>,
-}
+/// `svd_compact`: outputs `u`, `s` (dense) and `vh`.
+struct SvdKind;
 
-impl<R, D> std::fmt::Debug for SvdMap<R, D> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SvdMap").finish_non_exhaustive()
-    }
-}
-
-/// One coupled sector of the bond: its singular values, its rank `r` (the
-/// values at least `rank_atol`, MatrixAlgebraKit `svd_rank`,
-/// `src/pullbacks/svd.jl:1`), `S⁺` (`1/σ_i` below `r`, zero from it on),
-/// and its findings.
+/// One coupled sector of the bond: its rank `r` (the values at least
+/// `rank_atol`, MatrixAlgebraKit `svd_rank`, `src/pullbacks/svd.jl:1`),
+/// `S⁺` (`1/σ_i` below `r`, zero from it on), and its findings.
 struct Sector {
-    coupled: SectorId,
     rank: usize,
     inverse: Vec<f64>,
     /// The kept set `W`: whether a position carries a cotangent.
     kept: Vec<bool>,
     finding: Finding,
-}
-
-/// The sector of `sectors` (sorted by coupled sector) that `region` belongs
-/// to.
-fn sector_of<'a>(
-    sectors: &'a mut [Sector],
-    region: &symtn_core::CoupledSectorRegion,
-) -> tenferro_tensor::Result<&'a mut Sector> {
-    let index = sectors
-        .binary_search_by_key(&region.coupled(), |sector| sector.coupled)
-        .map_err(|_| pullback_failure(&"every svd factor sector is a bond sector"))?;
-    Ok(&mut sectors[index])
 }
 
 /// MatrixAlgebraKit `check_and_prepare_svd_cotangents`
@@ -142,19 +99,9 @@ fn middle(
     for j in 0..r {
         for i in 0..r {
             let (ij, ji) = (i + j * k, j + i * k);
-            let a_x = (x[ij] - x[ji].conj()) * 0.5;
-            let a_y = (y[ij] - y[ji].conj()) * 0.5;
+            let (a_x, a_y) = (anti_hermitian(x, k, i, j), anti_hermitian(y, k, i, j));
             let (sum, difference) = (a_x + a_y, a_x - a_y);
-            let gap = values[j] - values[i];
-            let finding = &mut sector.finding;
-            if i != j {
-                finding.smallest_gap = finding.smallest_gap.min(gap.abs());
-            }
-            if gap.abs() < tol.degeneracy_atol {
-                finding.gauge_residual = finding.gauge_residual.max(sum.norm());
-            }
-            let (f, material) = inverse_gap(gap, sum.norm(), tol);
-            finding.broadened_materially |= material;
+            let f = sector.finding.inverse_gap(values, (i, j), sum, tol);
             let g = inv_safe(values[j] + values[i], tol.degeneracy_atol);
             let mut m = sum * f + difference * g;
             if i == j {
@@ -166,81 +113,28 @@ fn middle(
     n
 }
 
-impl<R, D> PayloadFactor for SvdMap<R, D>
+impl<R, D> FactorKind<R, D> for SvdKind
 where
     R: TypedSectorAdmission + Send + Sync,
     R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
     D: FactorizationScalar,
 {
-    fn as_any(&self) -> &dyn Any {
-        self
+    fn operation(&self) -> FactorOperation {
+        FactorOperation::SvdCompact
     }
 
-    fn operation(&self) -> &'static str {
-        "svd_compact"
+    fn same(&self, _: &Self) -> bool {
+        true
     }
 
-    fn output_lens(&self) -> Vec<usize> {
-        vec![
-            self.u_space.space().required_len(),
-            self.s_space.space().required_len(),
-            self.vh_space.space().required_len(),
-        ]
-    }
-
-    fn source_len(&self) -> usize {
-        self.source.space().required_len()
-    }
-
-    fn key(&self, hasher: &mut dyn Hasher) {
-        hasher.write_u8(1);
-        for len in self.output_lens() {
-            hasher.write_usize(len);
-        }
-        hasher.write_usize(self.source_len());
-        hasher.write_usize(self.source.space().nout());
-    }
-
-    fn same(&self, other: &dyn PayloadFactor) -> bool {
-        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.source.space() == other.source.space()
-                && self.u_space.space() == other.u_space.space()
-                && self.s_space.space() == other.s_space.space()
-                && self.vh_space.space() == other.vh_space.space()
-        })
-    }
-
-    fn execute(
+    fn factorize(
         &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        input: &TensorRead<'_>,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = forward_failure;
-        let engines = &mut Engines::single(engine);
-        let t = host(&self.runtime, &self.source, input.as_slice::<D>()?.to_vec());
-        let nout = self.source.space().nout();
-        let rows: Vec<usize> = (0..nout).collect();
-        let cols: Vec<usize> = (nout..self.source.space().rank()).collect();
-        let Svd { u, s, vh } = t
-            .svd_compact(&mut *engines, &rows, &cols)
-            .map_err(|error| fail(&error))?;
-        let s = s.materialize(&mut *engines).map_err(|error| fail(&error))?;
-        if u.logical_space().space() != self.u_space.space()
-            || s.logical_space().space() != self.s_space.space()
-            || vh.logical_space().space() != self.vh_space.space()
-        {
-            return Err(fail(
-                &"svd_compact published other factor spaces than it staged",
-            ));
-        }
-        let mut outputs = Vec::with_capacity(3);
-        for factor in [u, s, vh] {
-            outputs.extend(payload_output(
-                into_dense_payload(factor).map_err(|error| fail(&error))?,
-            )?);
-        }
-        Ok(outputs)
+        engines: &mut Engines<'_>,
+        t: &TensorMap<R, D>,
+    ) -> Result<Vec<TensorMap<R, D>>, FacadeError<R>> {
+        let (rows, cols) = current_split(t);
+        let Svd { u, s, vh } = t.svd_compact(&mut *engines, &rows, &cols)?;
+        Ok(vec![u, s.materialize(engines)?, vh])
     }
 
     /// MatrixAlgebraKit's `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:
@@ -268,43 +162,38 @@ where
     /// adjoint in TensorKit's metric.
     fn pullback(
         &self,
-        engine: &mut dyn tenferro_tensor::Engine,
+        map: &FactorMap<R, D, Self>,
+        engines: &mut Engines<'_>,
         outputs: &[TensorRead<'_>],
         cotangents: &[Option<&TensorRead<'_>>],
         tol: FactorizationAdTol,
         log: &LogHandle,
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = pullback_failure;
-        let engines = &mut Engines::single(engine);
-        let ([u, s, vh], [delta_u, delta_s, delta_vh]) = (outputs, cotangents) else {
+        let fail = failure(FACTOR_PULLBACK_FAMILY);
+        let ([u, s, vh], [delta_u, delta_s, delta_vh], [u_space, s_space, vh_space]) =
+            (outputs, cotangents, &map.outputs[..])
+        else {
             return Err(fail(
                 &"svd_compact pulls back from u, s, vh and their cotangents",
             ));
         };
-        let u = host(&self.runtime, &self.u_space, u.as_slice::<D>()?.to_vec());
-        let vh = host(&self.runtime, &self.vh_space, vh.as_slice::<D>()?.to_vec());
+        let u = map.host(u_space, u)?;
+        let vh = map.host(vh_space, vh)?;
         let s = s.as_slice::<D>()?;
         let delta_s = delta_s.map(|input| input.as_slice::<D>()).transpose()?;
         let delta_u = delta_u.map(|input| input.as_slice::<D>()).transpose()?;
         let delta_vh = delta_vh.map(|input| input.as_slice::<D>()).transpose()?;
         let nonzero = |value: &D| value.widen_complex() != Complex64::new(0.0, 0.0);
-        let bond = regions(&self.s_space).map_err(|error| fail(&error))?;
-        let diagonal = |values: &[D], region: &symtn_core::CoupledSectorRegion| -> Vec<f64> {
-            let (start, k) = (region.range().start, region.rows());
-            (0..k)
-                .map(|i| values[start + i * (k + 1)].widen_complex().re)
-                .collect()
-        };
+        let bond = regions(s_space).map_err(|error| fail(&error))?;
         let mut sectors = Vec::with_capacity(bond.len());
         for region in bond.iter() {
-            let (start, k) = (region.range().start, region.rows());
+            let k = region.rows();
             let values = diagonal(s, region);
             let rank = values
                 .iter()
                 .take_while(|&&value| value >= tol.rank_atol)
                 .count();
             let mut sector = Sector {
-                coupled: region.coupled(),
                 rank,
                 inverse: (0..k)
                     .map(|i| if i < rank { values[i].recip() } else { 0.0 })
@@ -313,8 +202,7 @@ where
                 finding: Finding::new(),
             };
             if let Some(delta_s) = delta_s {
-                for i in 0..k {
-                    let value = &delta_s[start + i * (k + 1)];
+                for (i, value) in diagonal_entries(delta_s, region).enumerate() {
                     sector.kept[i] |= nonzero(value);
                     // `ΔS` past the rank is gauge, by its complex magnitude
                     // (`maximum(abs, ΔS[J₂])`, `svd.jl:94`).
@@ -325,15 +213,15 @@ where
                     }
                 }
             }
-            sectors.push(sector);
+            sectors.push((region.coupled(), sector));
         }
-        sectors.sort_by_key(|sector| sector.coupled);
+        let mut sectors = Sectors::new(sectors);
         // The kept set: an exact scan of the `ΔU` columns and `ΔVᴴ` rows,
         // `O(m k + k n)`. Zero entries contribute nothing to any product or
         // residual, so the rule restricted to `W` is the rule.
         if let Some(delta_u) = delta_u {
-            for region in regions(&self.u_space).map_err(|error| fail(&error))?.iter() {
-                let sector = sector_of(&mut sectors, region)?;
+            for region in regions(u_space).map_err(|error| fail(&error))?.iter() {
+                let sector = sectors.of(region).map_err(|error| fail(&error))?;
                 let m = region.rows().max(1);
                 for (j, column) in delta_u[region.range()].chunks(m).enumerate() {
                     sector.kept[j] |= column.iter().any(nonzero);
@@ -341,19 +229,19 @@ where
             }
         }
         if let Some(delta_vh) = delta_vh {
-            for region in regions(&self.vh_space)
-                .map_err(|error| fail(&error))?
-                .iter()
-            {
-                let sector = sector_of(&mut sectors, region)?;
+            for region in regions(vh_space).map_err(|error| fail(&error))?.iter() {
+                let sector = sectors.of(region).map_err(|error| fail(&error))?;
                 let k = region.rows();
                 for (index, value) in delta_vh[region.range()].iter().enumerate() {
                     sector.kept[index % k] |= nonzero(value);
                 }
             }
         }
-        if sectors.iter().all(|sector| !sector.kept.contains(&true)) {
-            return payload_output(vec![D::zero(); self.source_len()]);
+        if sectors
+            .iter()
+            .all(|(_, sector)| !sector.kept.contains(&true))
+        {
+            return payload_output(vec![D::zero(); map.source.space().required_len()]);
         }
         let leg = u
             .domain()
@@ -361,11 +249,11 @@ where
             .ok_or_else(|| fail(&"svd_compact's u has its bond as domain"))?;
         let select = |keep: &dyn Fn(&Sector, usize) -> bool| -> tenferro_tensor::Result<_> {
             let mut entries = Vec::new();
-            for sector in &sectors {
+            for (coupled, sector) in sectors.iter() {
                 let mask: Vec<bool> = (0..sector.kept.len()).map(|j| keep(sector, j)).collect();
                 let runs = crate::typed::space::kept_runs(&mask);
                 if !runs.is_empty() {
-                    entries.push((sector.coupled, runs));
+                    entries.push((coupled, runs));
                 }
             }
             let empty = entries.is_empty();
@@ -378,7 +266,7 @@ where
         if leg.is_dual()
             || sectors
                 .iter()
-                .any(|sector| leg.leg().degeneracy(sector.coupled) != Some(sector.kept.len()))
+                .any(|(coupled, sector)| leg.leg().degeneracy(coupled) != Some(sector.kept.len()))
         {
             return Err(fail(
                 &"the svd_compact bond is the nondual coupled-sector leg",
@@ -397,7 +285,7 @@ where
         let delta_u = match delta_u {
             Some(data) => Some(restrict(
                 engines,
-                &host(&self.runtime, &self.u_space, data.to_vec()),
+                &host(&map.runtime, u_space, data.to_vec()),
                 &[(bond_axis, &kept)],
             )?),
             None => None,
@@ -405,14 +293,14 @@ where
         let delta_vh = match delta_vh {
             Some(data) => Some(restrict(
                 engines,
-                &host(&self.runtime, &self.vh_space, data.to_vec()),
+                &host(&map.runtime, vh_space, data.to_vec()),
                 &[(0, &kept)],
             )?),
             None => None,
         };
         // `x = U†ΔU` and `y = VᴴΔVᴴ†` on the bond, computed on the columns
         // `W` and zero filled back, or zero there.
-        let zero = || host(&self.runtime, &self.s_space, vec![D::zero(); s.len()]);
+        let zero = || host(&map.runtime, s_space, vec![D::zero(); s.len()]);
         let x = match &delta_u {
             Some(delta_u) => u
                 .adjoint(&mut *engines)
@@ -429,8 +317,8 @@ where
                 .map_err(|error| fail(&error))?,
             None => zero(),
         };
-        if x.logical_space().space() != self.s_space.space()
-            || y.logical_space().space() != self.s_space.space()
+        if x.logical_space().space() != s_space.space()
+            || y.logical_space().space() != s_space.space()
         {
             return Err(fail(&"U†ΔU and VᴴΔVᴴ† live on the singular-value bond"));
         }
@@ -447,7 +335,7 @@ where
                     .map(|x| x.widen_complex())
                     .collect()
             };
-            let sector = sector_of(&mut sectors, region)?;
+            let sector = sectors.of(region).map_err(|error| fail(&error))?;
             let n = middle(
                 &widen(x_data),
                 &widen(y_data),
@@ -473,7 +361,7 @@ where
                     .map_err(|error| fail(&error))?
                     .iter()
                 {
-                    let sector = sector_of(&mut sectors, region)?;
+                    let sector = sectors.of(region).map_err(|error| fail(&error))?;
                     let positions = kept_of(sector);
                     if region.cols() != positions.len() {
                         return Err(fail(&"ΔU_W has one column per kept position"));
@@ -506,7 +394,7 @@ where
                     .map_err(|error| fail(&error))?
                     .iter()
                 {
-                    let sector = sector_of(&mut sectors, region)?;
+                    let sector = sectors.of(region).map_err(|error| fail(&error))?;
                     let positions = kept_of(sector);
                     if region.rows() != positions.len() {
                         return Err(fail(&"ΔVᴴ_W has one row per kept position"));
@@ -527,13 +415,11 @@ where
             }
             None => None,
         };
-        for sector in &sectors {
-            sector
-                .finding
-                .judge("svd_compact", sector.coupled, tol, log)?;
+        for (coupled, sector) in sectors.iter() {
+            sector.finding.judge("svd_compact", coupled, tol, log)?;
         }
         let one = D::from_real(1.0);
-        let n = host(&self.runtime, &self.s_space, n_data);
+        let n = host(&map.runtime, s_space, n_data);
         let n_kept = restrict(engines, &n, &[(1, &kept)])?;
         let mut left = u
             .compose(&mut *engines, &n_kept)
@@ -574,9 +460,6 @@ where
                 .axpby(&mut *engines, one, &term, one)
                 .map_err(|error| fail(&error))?;
         }
-        if delta_a.logical_space().space() != self.source.space() {
-            return Err(fail(&"the svd_compact pullback lands on the source space"));
-        }
-        payload_output(into_dense_payload(delta_a).map_err(|error| fail(&error))?)
+        finish(FACTOR_PULLBACK_FAMILY, Ok::<_, Error>(delta_a), &map.source)
     }
 }

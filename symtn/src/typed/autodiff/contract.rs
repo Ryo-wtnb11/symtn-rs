@@ -193,10 +193,6 @@ impl<R> ContractOperand<R> {
         }
     }
 
-    fn is_plain(&self) -> bool {
-        self.twist.is_empty() && !self.adjoint
-    }
-
     fn same(&self, other: &Self) -> bool {
         self.space.space() == other.space.space()
             && self.twist == other.twist
@@ -463,7 +459,11 @@ where
     /// (`ext/TensorKitChainRulesCoreExt/linalg.jl:14-17`), with no twist,
     /// as `mul!` has none.
     fn pullback(&self, slot: usize) -> Option<Arc<dyn PayloadContract>> {
-        if !self.operands.iter().all(ContractOperand::is_plain) {
+        if self
+            .operands
+            .iter()
+            .any(|operand| !operand.twist.is_empty() || operand.adjoint)
+        {
             return None;
         }
         Some(match self.kind.spec() {
