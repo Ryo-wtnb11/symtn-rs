@@ -404,7 +404,15 @@ impl FactorizationAdTol {
 /// the rank are a gauge (the pushforward drops only the block of `K` past
 /// the rank on both sides and reads the mixed blocks, but those depend on
 /// the vectors the decomposition chose), so such a sector is cautioned. A
-/// tangent of `s` alone is zero past the rank and is not cautioned.
+/// tangent of `s` alone is zero past the rank and is not cautioned. A
+/// tangent through `qr_compact` or `lq_compact` is judged on a
+/// rank-deficient sector, where the factors are not differentiable: with
+/// `𝒴 = δA R̂⁻¹`, the pushforward drops the rank-raising part of `𝒴`'s
+/// columns past the rank (the part outside the span of `Q`'s columns inside
+/// it), and it sets the tangent of `Q`'s columns past the rank to zero
+/// against the part of the tangent of `Q`'s columns inside it along them
+/// (rows of `Q` for LQ); the larger, as a column norm or an entry, is the
+/// caution's `gauge_residual`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.
@@ -480,9 +488,10 @@ impl ExecContext for AdSession<'_> {
 /// `restrict_leg`'s, `O(m n k)` (MatrixAlgebraKit has no truncated
 /// pushforward, and the compact factors' tangent is dense).
 /// [`TensorMap::qr_compact`] and [`TensorMap::lq_compact`] run the
-/// untracked factorization and pull back through MatrixAlgebraKit's
-/// `qr_pullback!` (`lq_pullback!`) per coupled sector under the same
-/// tolerances, with no forward mode. Every other operation of the families it shares with Host storage returns
+/// untracked factorization and differentiate by MatrixAlgebraKit's
+/// `qr_pushforward!` and `qr_pullback!` (`lq_*`) per coupled sector under
+/// the same tolerances; a forward-mode tangent through a rank-deficient
+/// sector records a [`Caution`] and is never refused. Every other operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
@@ -495,16 +504,13 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
-/// operation above, `eigh_full` included, except the other factorizations.
+/// operation above, `eigh_full`, `qr_compact` and `lq_compact` included.
 /// Through `svd_compact` (compact or truncated) its pushforward is made of
 /// tracked operations, so any number of nested `jvp`s, optionally followed
 /// by one `grad` of the result, differentiate through it; its pullback is
 /// one fused kernel without a derivative, so `jvp` or `grad` of a `grad`
 /// through it returns [`Error::UnsupportedAutodiff`] (`"svd_compact at
-/// second order"`). A
-/// derivative through `qr_compact` or `lq_compact` is first order and
-/// reverse mode: differentiating it again returns
-/// [`Error::UnsupportedAutodiff`].
+/// second order"`).
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -1339,7 +1345,7 @@ impl AdSession<'_> {
     /// or computed only from constants); [`Error::GaugeDependentCotangent`]
     /// when a factorization pullback under [`DegeneracyPolicy::Strict`]
     /// receives a gauge-dependent cotangent; [`Error::UnsupportedAutodiff`]
-    /// when a derivative through a factorization is differentiated again;
+    /// when a gradient through `svd_compact` is differentiated again;
     /// [`Error::Autodiff`] when `loss` does not depend on `wrt`, a rule is
     /// missing, or the tensors belong to another [`AdRuntime`].
     pub fn grad<W: AdTracked>(&mut self, loss: &AdScalar, wrt: &W) -> Result<W, Error> {
@@ -1384,9 +1390,8 @@ impl AdSession<'_> {
     /// # Errors
     ///
     /// [`Error::RuntimeMismatch`] or `SpaceMismatch` when a tensor `tangent`
-    /// is not on `wrt`'s runtime and space; [`Error::UnsupportedAutodiff`]
-    /// when `out` depends on `wrt` through a factorization, which has no
-    /// forward-mode rule; [`Error::Autodiff`] when a scalar tangent has
+    /// is not on `wrt`'s runtime and space; [`Error::Autodiff`] when a
+    /// scalar tangent has
     /// another dtype than `wrt`, or `wrt` is not a variable itself;
     /// otherwise as [`Self::grad`].
     pub fn jvp<O: AdTracked, W: AdTracked + ?Sized>(
@@ -2881,12 +2886,17 @@ mod phase;
 mod qr;
 mod spectral;
 mod svd;
+mod triangular;
 use factor::{
     execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
     FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
 };
 use phase::{execute_phase_entry, PhaseEntryOp, PhaseEntryRule, PHASE_ENTRY_FAMILY};
 use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
+use triangular::{
+    execute_rank_mask, execute_triangular_solve, RankMaskOp, RankMaskRule, TriangularSolveOp,
+    TriangularSolveRule, RANK_MASK_FAMILY, TRIANGULAR_SOLVE_FAMILY,
+};
 
 extension_module!(
     factor_module,
@@ -2916,6 +2926,20 @@ extension_module!(
     PHASE_ENTRY_FAMILY,
     execute_phase_entry
 );
+extension_module!(
+    triangular_solve_module,
+    TriangularSolveRuntime,
+    TriangularSolveOp,
+    TRIANGULAR_SOLVE_FAMILY,
+    execute_triangular_solve
+);
+extension_module!(
+    rank_mask_module,
+    RankMaskRuntime,
+    RankMaskOp,
+    RANK_MASK_FAMILY,
+    execute_rank_mask
+);
 
 /// The rule set: a linearize and a transpose rule for every family.
 fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
@@ -2943,6 +2967,8 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         LinearRule::<LegOp>::default(),
         SpectralScaleRule,
         PhaseEntryRule,
+        TriangularSolveRule,
+        RankMaskRule,
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
@@ -2972,6 +2998,8 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         factor_pullback_module::extension_module::<CpuEngine>(id.clone()),
         spectral_scale_module::extension_module::<CpuEngine>(id.clone()),
         phase_entry_module::extension_module::<CpuEngine>(id.clone()),
+        triangular_solve_module::extension_module::<CpuEngine>(id.clone()),
+        rank_mask_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

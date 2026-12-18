@@ -380,16 +380,32 @@ pub(super) fn degenerate(k: usize) -> Vec<f64> {
     vec![2.0; k]
 }
 
-/// A fixed dense tensor on `t`'s space, `sin(0.7 k) + i cos(1.3 k)` at
-/// payload index `k` (its real part for a real payload).
-pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
+/// A fixed dense tensor on `t`'s space, `sin(a k) + i cos(b k)` at payload
+/// index `k` (its real part for a real payload).
+pub(super) fn wave<R, D: TensorScalar>(t: &TensorMap<R, D>, a: f64, b: f64) -> TensorMap<R, D> {
     let data = (0..t.dense_data().unwrap().len())
         .map(|k| {
             let k = k as f64;
-            <D as FactorScalar>::from_complex64(Complex64::new((0.7 * k).sin(), (1.3 * k).cos()))
+            <D as FactorScalar>::from_complex64(Complex64::new((a * k).sin(), (b * k).cos()))
         })
         .collect();
     t.with_data(data)
+}
+
+/// [`wave`] at `a = 0.7`, `b = 1.3`.
+pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
+    wave(t, 0.7, 1.3)
+}
+
+/// `Re inner(C, y)` for the constant `C = c_on(y)` of `y`'s value.
+pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar,
+{
+    let value = s.value(y).unwrap();
+    let c = s.constant(&c_on(&value)).unwrap();
+    c.inner(s, y).unwrap()
 }
 
 /// `B₀ B₀†` with `B₀` the first `count` columns of `factor`'s bond (its

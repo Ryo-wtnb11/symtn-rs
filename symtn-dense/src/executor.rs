@@ -297,10 +297,12 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
         Err(unsupported("solve_batch_into", "linear solves"))
     }
 
-    /// Solves `x[i] · a[i]ᴴ = b[i]` for every `i` into caller-owned `x[i]`,
-    /// with `a[i]` square and upper triangular (only its upper triangle is
-    /// read) and `x[i]` of `b[i]`'s dtype and shape: the right-side adjoint
-    /// triangular solve that ends a QR pullback.
+    /// Solves `x[i] · op(a[i]) = b[i]` for every `i` into caller-owned
+    /// `x[i]`, with `a[i]` square and upper triangular (only its upper
+    /// triangle is read), `op` applied to every `a[i]`, and `x[i]` of
+    /// `b[i]`'s dtype and shape: the right-side triangular solves of the QR
+    /// derivatives, `B R⁻¹` (`MatrixOp::Identity`) and `B R⁻ᴴ`
+    /// (`MatrixOp::Adjoint`).
     ///
     /// Unequal slice lengths are [`DenseError::ShapeMismatch`] with op
     /// `triangular_solve_batch_into` (expected `a.len()`; `b` is checked,
@@ -314,11 +316,12 @@ pub trait DenseExecutor: sealed::AsDynDenseExecutor {
     fn triangular_solve_batch_into(
         &mut self,
         engine: &mut dyn Engine,
+        op: MatrixOp,
         a: &[DenseRead<'_>],
         b: &[DenseRead<'_>],
         x: &mut [DenseWrite<'_>],
     ) -> Result<(), DenseError> {
-        let _ = (engine, a, b, x);
+        let _ = (engine, op, a, b, x);
         Err(unsupported(
             "triangular_solve_batch_into",
             "triangular solves",

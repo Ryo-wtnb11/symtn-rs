@@ -1,17 +1,25 @@
 //! Tracked `qr_compact` and `lq_compact`: the untracked compact
-//! factorization, and MatrixAlgebraKit's `qr_pullback!` (`lq_pullback!`)
-//! applied to every coupled sector in one pullback op
-//! ([`super::factor`]).
+//! factorization, and MatrixAlgebraKit's `qr_pushforward!` and
+//! `qr_pullback!` (`lq_*` as QR of the adjoint) emitted as tracked ops
+//! (`compose`, `combine`, [`TriangularSolveOp`] and [`RankMaskOp`]), so a
+//! derivative through it differentiates again.
+//!
+//! symtn's compact QR (LQ) gauges the diagonal of `R` (`L`) real
+//! non-negative (`FactorGauge::PositiveDiagonal`, MatrixAlgebraKit's
+//! `positive = true`), the gauge both MatrixAlgebraKit rules assume: the real
+//! diagonal of their middle factor `M` is that gauge's condition, and there
+//! is no other phase correction.
 
-use num_complex::Complex64;
+use std::marker::PhantomData;
 
+use super::contract::ContractOp;
 use super::factor::{
-    check_payload, current_split, diagonal_entries, record_factor, regions, session_tol,
-    FactorKind, FactorMap, FactorOperation, Finding, Sectors,
+    check_payload, current_split, invariant, record_factor, session_tol, FactorKind, FactorMap,
+    FactorOperation,
 };
+use super::spectral::Check;
+use super::triangular::{combine, Mask, RankMaskOp, TriangularSolveOp};
 use super::*;
-use symtn_dense::{DenseView, DenseViewMut};
-use symtn_matrixalgebra::seam::ExecutorLease;
 
 /// Records `qr_compact` (or, with `lq`, `lq_compact`) of `t`'s current
 /// split as one factorization op: the untracked call's input checks
@@ -69,264 +77,6 @@ struct QrKind<R> {
     lq: bool,
 }
 
-/// One coupled sector of `R` (`k × n`): its rank `p`, the last pivot
-/// `|R_ii|` at or above `rank_atol` (MatrixAlgebraKit `qr_rank`,
-/// `src/pullbacks/qr.jl:1-2`), and its gauge residual.
-struct Sector {
-    rank: usize,
-    finding: Finding,
-}
-
-/// MatrixAlgebraKit's `qr_pullback!` (`src/pullbacks/qr.jl:73-120`, with
-/// `check_and_prepare_qr_cotangents`, `qr.jl:4-53`) on every coupled sector
-/// of `A = Q R` at once. Per sector, with rank `p`, `Q₁` the first `p`
-/// columns of `Q` and `R₁₁`, `R₁₂` the first `p` rows of `R` split at
-/// column `p`, MatrixAlgebraKit computes
-/// `ΔQ₁' = ΔQ₁ − Q₁ (ΔR₁₂R₁₂ᴴ)`, `ΔA₂ = Q₁ ΔR₁₂`,
-/// `M = herm_upper(triu(ΔR₁₁) R₁₁ᴴ − Q₁ᴴΔQ₁')` with a real diagonal, and
-/// `ΔA₁ = (ΔQ₁' + Q₁ M) R₁₁⁻ᴴ`. With `Q₁ᴴQ₁ = 1` this is
-/// `ΔA₁ = (ΔQ₁ + Q₁ N) R₁₁⁻ᴴ` for `N = M − G`, `M` the completion of
-/// `T + G − X`, where `X = QᴴΔQ`, `T = ΔR̃₁ Rᴴ` and `G = ΔR̃₂ Rᴴ` with
-/// `ΔR̃₁ = triu(ΔR₁₁)` and `ΔR̃₂ = ΔR₁₂` masked out of `ΔR`. So the rule is
-/// the composes `QᴴΔQ`, `ΔR̃₁Rᴴ`, `ΔR̃₂Rᴴ`, `Q N`, `Q ΔR̃₂` over all sectors
-/// (each skipped when its cotangent is absent, `G` and `QΔR̃₂` when no
-/// sector has `n > p`), `p × p` elementwise work per sector, and one batch
-/// of right triangular solves on the executor.
-///
-/// The cotangent on the columns of `Q` past `p` and on the upper triangle
-/// of `R₂₂` (rows from `p`) is the gauge part (`qr.jl:24-25, 34-44`). Every
-/// factor keeps the source's coupled sectors, so TensorKit's `dim(c)`
-/// weights cancel: the blockwise rule is the adjoint in TensorKit's metric.
-/// Returns `ΔA`'s blocks, keyed by coupled sector (`m × n` column-major),
-/// and each sector's rank and gauge residual.
-#[allow(clippy::type_complexity)]
-fn qr_rule<R, D>(
-    engines: &mut Engines<'_>,
-    runtime: &Runtime,
-    bond: &BoundDynamicFusionMapSpace<R>,
-    [q, r]: [&TensorMap<R, D>; 2],
-    [delta_q, delta_r]: [Option<&TensorMap<R, D>>; 2],
-    tol: FactorizationAdTol,
-) -> Result<(Sectors<Vec<D>>, Sectors<Sector>), FacadeError<R>>
-where
-    R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R>
-        + TypedAdjointSpace<R>
-        + TypedTensorTransformDispatch<R, D>
-        + TypedTensorContractDispatch<R, D>,
-    D: FactorizationScalar,
-{
-    let r_data = r.dense_data()?;
-    let r_regions = regions(r.logical_space())?;
-    let mut sectors = Sectors::new(
-        r_regions
-            .iter()
-            .map(|region| {
-                let rank = diagonal_entries(r_data, region)
-                    .rposition(|pivot| pivot.widen_complex().norm() >= tol.rank_atol)
-                    .map_or(0, |i| i + 1);
-                let finding = Finding::new();
-                (region.coupled(), Sector { rank, finding })
-            })
-            .collect(),
-    );
-    let rank_of = |sectors: &Sectors<Sector>, region: &symtn_core::CoupledSectorRegion| {
-        sectors
-            .get(region.coupled())
-            .map_or(0, |sector| sector.rank)
-    };
-    let wide = r_regions
-        .iter()
-        .any(|region| region.cols() > rank_of(&sectors, region));
-    let r_adjoint = r.adjoint(&mut *engines)?;
-    // `ΔR̃₁ = triu(ΔR₁₁)`, `ΔR̃₂ = ΔR₁₂`; the rest of rows from `p` is gauge.
-    let (mut t, mut g, mut q_r2) = (None, None, None);
-    if let Some(delta_r) = delta_r {
-        let data = delta_r.dense_data()?;
-        let (mut first, mut second) = (vec![D::zero(); data.len()], vec![D::zero(); data.len()]);
-        for region in r_regions.iter() {
-            let sector = sectors.of(region)?;
-            let gauge = &mut sector.finding.gauge_residual;
-            let (start, k, p) = (region.range().start, region.rows(), sector.rank);
-            for j in 0..region.cols() {
-                for i in 0..k {
-                    let at = start + i + j * k;
-                    match (i < p, j < p) {
-                        (true, true) if j >= i => first[at] = data[at],
-                        (true, false) => second[at] = data[at],
-                        (false, _) if j >= i => *gauge = gauge.max(data[at].widen_complex().norm()),
-                        _ => {}
-                    }
-                }
-            }
-        }
-        t = Some(r.with_data(first).compose(&mut *engines, &r_adjoint)?);
-        if wide {
-            let second = r.with_data(second);
-            g = Some(second.compose(&mut *engines, &r_adjoint)?);
-            q_r2 = Some(q.compose(&mut *engines, &second)?);
-        }
-    }
-    // `ΔQ` with the columns past `p` (the gauge part) zeroed, and `QᴴΔQ`.
-    let q_regions = regions(q.logical_space())?;
-    let (mut x, mut delta_q1) = (None, None);
-    if let Some(delta_q) = delta_q {
-        let mut data = delta_q.dense_data()?.to_vec();
-        for region in q_regions.iter() {
-            let sector = sectors.of(region)?;
-            let m = region.rows();
-            for (j, column) in data[region.range()].chunks_mut(m.max(1)).enumerate() {
-                if j >= sector.rank {
-                    for value in column {
-                        let gauge = &mut sector.finding.gauge_residual;
-                        *gauge = gauge.max(value.widen_complex().norm());
-                        *value = D::zero();
-                    }
-                }
-            }
-        }
-        let masked = q.with_data(data);
-        x = Some(q.adjoint(&mut *engines)?.compose(&mut *engines, &masked)?);
-        delta_q1 = Some(masked);
-    }
-    for product in [&t, &g, &x].into_iter().flatten() {
-        if product.logical_space().space() != bond.space() {
-            return Err(Error::Internal("the qr pullback's bond products live on the bond").into());
-        }
-    }
-    // `N = M − G` per sector, `M` the Hermitian completion of the upper
-    // triangle of `T + G − X` with a real diagonal (`qr.jl:102-112`).
-    let (t_data, g_data, x_data) = (
-        t.as_ref().map(|t| t.dense_data()).transpose()?,
-        g.as_ref().map(|g| g.dense_data()).transpose()?,
-        x.as_ref().map(|x| x.dense_data()).transpose()?,
-    );
-    let mut n_data = vec![D::zero(); bond.space().required_len()];
-    for region in regions(bond)?.iter() {
-        let p = rank_of(&sectors, region);
-        let (start, k) = (region.range().start, region.rows());
-        let at = |data: Option<&[D]>, i: usize, j: usize| {
-            data.map_or(Complex64::new(0.0, 0.0), |data| {
-                data[start + i + j * k].widen_complex()
-            })
-        };
-        for b in 0..p {
-            for a in 0..=b {
-                let mut m = at(t_data, a, b) + at(g_data, a, b) - at(x_data, a, b);
-                if a == b {
-                    m = Complex64::new(m.re, 0.0);
-                }
-                n_data[start + a + b * k] =
-                    <D as FactorScalar>::from_complex64(m - at(g_data, a, b));
-                n_data[start + b + a * k] =
-                    <D as FactorScalar>::from_complex64(m.conj() - at(g_data, b, a));
-            }
-        }
-    }
-    // `B = ΔQ₁ + Q N`: its first `p` columns are `ΔQ₁' + Q₁M`.
-    let mut b = q.compose(&mut *engines, &host(runtime, bond, n_data))?;
-    if let Some(delta_q1) = &delta_q1 {
-        b = b.axpby(
-            &mut *engines,
-            D::from_real(1.0),
-            delta_q1,
-            D::from_real(1.0),
-        )?;
-    }
-    let b_data = b.dense_data()?;
-    // `ΔA₁ = B₁ R₁₁⁻ᴴ`: `X R₁₁ᴴ = B₁`, one right solve per sector.
-    let q_r2_data = q_r2.as_ref().map(|t| t.dense_data()).transpose()?;
-    let q_r2_regions = q_r2
-        .as_ref()
-        .map(|t| regions(t.logical_space()))
-        .transpose()?;
-    let q_r2_regions = q_r2_regions.as_deref().map(by_sector);
-    let q_regions = by_sector(&q_regions);
-    let mut blocks = Vec::with_capacity(r_regions.len());
-    let mut pivots = Vec::with_capacity(r_regions.len());
-    for r_region in r_regions.iter() {
-        let p = rank_of(&sectors, r_region);
-        let Some(q_region) = q_regions.get(r_region.coupled()) else {
-            return Err(Error::Internal("every R sector is a Q sector").into());
-        };
-        let (m, n, k) = (q_region.rows(), r_region.cols(), r_region.rows());
-        let mut block = vec![D::zero(); m * n];
-        if let (Some(data), Some(regions)) = (q_r2_data, &q_r2_regions) {
-            if let Some(region) = regions.get(r_region.coupled()) {
-                block.copy_from_slice(&data[region.range()]);
-            }
-        }
-        let start = r_region.range().start;
-        blocks.push((r_region.coupled(), block));
-        pivots.push(Pivot {
-            r_start: start,
-            b_start: q_region.range().start,
-            square: [p, p],
-            square_strides: [1, k],
-            shape: [m, p],
-            strides: [1, m],
-        });
-    }
-    {
-        let mut a = Vec::with_capacity(pivots.len());
-        let mut rhs = Vec::with_capacity(pivots.len());
-        let mut out = Vec::with_capacity(pivots.len());
-        for (pivot, (_, block)) in pivots.iter().zip(blocks.iter_mut()) {
-            let [m, p] = pivot.shape;
-            if m == 0 || p == 0 {
-                continue;
-            }
-            a.push(D::dense_read(
-                DenseView::new(r_data, &pivot.square, &pivot.square_strides, pivot.r_start)
-                    .map_err(OperationError::Dense)?,
-            ));
-            rhs.push(D::dense_read(
-                DenseView::new(
-                    &b_data[pivot.b_start..pivot.b_start + m * p],
-                    &pivot.shape,
-                    &pivot.strides,
-                    0,
-                )
-                .map_err(OperationError::Dense)?,
-            ));
-            out.push(D::dense_write(
-                DenseViewMut::new(&mut block[..m * p], &pivot.shape, &pivot.strides, 0)
-                    .map_err(OperationError::Dense)?,
-            ));
-        }
-        if !a.is_empty() {
-            let engine = crate::typed::host_engine(engines);
-            super::super::factorize::RuntimeDense(runtime)
-                .run(|executor| executor.triangular_solve_batch_into(engine, &a, &rhs, &mut out))
-                .map_err(OperationError::Dense)?;
-        }
-    }
-    Ok((Sectors::new(blocks), sectors))
-}
-
-/// `regions` by coupled sector.
-fn by_sector(
-    regions: &[symtn_core::CoupledSectorRegion],
-) -> Sectors<&symtn_core::CoupledSectorRegion> {
-    Sectors::new(
-        regions
-            .iter()
-            .map(|region| (region.coupled(), region))
-            .collect(),
-    )
-}
-
-/// One sector's right solve `X R₁₁ᴴ = B₁`: the offsets of `R`'s and `B`'s
-/// blocks (`R₁₁` read in place, its column stride `k`), and the extents.
-struct Pivot {
-    r_start: usize,
-    b_start: usize,
-    square: [usize; 2],
-    square_strides: [usize; 2],
-    shape: [usize; 2],
-    strides: [usize; 2],
-}
-
 impl<R, D> FactorKind<R, D> for QrKind<R>
 where
     R: TypedSectorAdmission + Send + Sync,
@@ -363,95 +113,458 @@ where
         })
     }
 
-    /// MatrixAlgebraKit's `qr_pullback!` (`src/pullbacks/qr.jl:73-120`) on
-    /// every coupled sector, as TensorKit applies it blockwise
-    /// (`src/factorizations/pullbacks.jl:1-13`, `foreachblock`), by
-    /// [`qr_rule`]. LQ is QR of the adjoint (`A = L Q` is `Aᴴ = Qᴴ Lᴴ`):
-    /// MatrixAlgebraKit's `lq_pullback!` (`src/pullbacks/lq.jl:3-114`) is
-    /// `qr_pullback!` mirrored term by term, so the LQ pullback is the QR
-    /// rule on the adjoint factors and cotangents, its blocks adjoined back,
-    /// with the same rank (`lq_rank = qr_rank` on `diag L`, `lq.jl:1`) and
-    /// the mirrored gauge part (rows of `Q` past the rank, the lower triangle
-    /// of `L₂₂`).
-    fn pullback(
+    /// MatrixAlgebraKit's `qr_pushforward!` (`src/pushforwards/qr.jl:
+    /// 16-57`) on every coupled sector at once. With `p` the sector's rank
+    /// (MatrixAlgebraKit's `qr_rank`), `R₁₁`, `R₁₂` the first `p` rows of `R`
+    /// split at column `p`, and the solve with their unit completion `R̂ = [R₁₁
+    /// R₁₂; 0 1]` ([`TriangularSolveOp`]) `𝒴 = δA R̂⁻¹ = [δQ̃, δA₂ − δQ̃ R₁₂]`,
+    /// `δQ̃ = δA₁ R₁₁⁻¹` (line 36), and `𝒱 = Qᴴ 𝒴`, whose first `p` columns are
+    /// `X = Qᴴ δQ̃`:
+    ///
+    /// - `M = triu(X + Xᴴ)` inside `p × p` with the diagonal halved
+    ///   ([`Mask::HermT`], lines 37-40);
+    /// - `δQ = δQ̃ − Q M` (line 42), zero past the rank;
+    /// - `δR = M R + 𝒱₁₂` on the first `p` rows: `M R₁₁` on the first `p`
+    ///   columns (line 41) and `M R₁₂ + Q₁ᴴ(δA₂ − δQ̃ R₁₂)` past them,
+    ///   MatrixAlgebraKit's `δR₁₂ = Q₁ᴴ δA₂ − (Q₁ᴴ δQ₁) R₁₂` (lines 43-44)
+    ///   with `Q₁ᴴ δQ₁ = X − M`.
+    ///
+    /// Products: `Qᴴ 𝒴`, `M·R` and `Q·M`, and the solve: MatrixAlgebraKit's
+    /// three and its solve, and the product `δQ̃ R₁₂` of its three more when
+    /// `R` has columns past the rank (it forms `Q₁ᴴ δQ₁` twice).
+    ///
+    /// In a rank-deficient sector the rule, as MatrixAlgebraKit's, follows
+    /// the tangent only where the factors are differentiable: it drops the
+    /// rank-raising part of `𝒴₂`, `(1 − Q₁Q₁ᴴ) 𝒴₂` (so `δQ R + Q δR = δA −
+    /// [0, (1 − Q₁Q₁ᴴ) 𝒴₂]`), and sets the tangent of `Q`'s columns past the
+    /// rank to zero, against the part `Q₂ᴴ δQ₁` of `δQ₁` along them, which
+    /// orthonormality ties to it. The Hermitian completion observes `𝒴` and
+    /// `Q` and cautions both parts ([`RankMaskOp::observing`]) under either
+    /// policy, never refusing, as for `svd_compact`.
+    ///
+    /// LQ is QR of the adjoint (`A = L Q` is `Aᴴ = Qᴴ Lᴴ`): MatrixAlgebraKit's
+    /// `lq_pushforward!` (`src/pushforwards/lq.jl:17-64`) is the QR rule
+    /// mirrored term by term, so the tangents are the QR rule's on `Aᴴ`,
+    /// `Qᴴ` and `Lᴴ`, adjoined back. Every factor keeps the source's coupled
+    /// sectors, so TensorKit's `dim(c)` weights cancel and the rule applies
+    /// blockwise.
+    fn linearize(
         &self,
         map: &FactorMap<R, D, Self>,
-        engines: &mut Engines<'_>,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
         tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = failure(FACTOR_PULLBACK_FAMILY);
-        let ([left, right], [delta_left, delta_right], [left_space, right_space]) =
-            (outputs, cotangents, &map.outputs[..])
-        else {
-            return Err(fail(
-                &"qr_compact pulls back from both factors and their cotangents",
-            ));
+    ) -> Result<Vec<AdValue>, SemanticAdError> {
+        let mut tangents = vec![AdValue::Absent; 2];
+        let (AdValue::Value(delta_a), [left, right]) = (tangent, outputs) else {
+            return Ok(tangents);
         };
-        let left = map.host(left_space, left)?;
-        let right = map.host(right_space, right)?;
-        let delta_left = delta_left
-            .map(|input| map.host(left_space, input))
-            .transpose()?;
-        let delta_right = delta_right
-            .map(|input| map.host(right_space, input))
-            .transpose()?;
-        let (blocks, sectors) = if self.lq {
-            let mut adjoint = |t: &TensorMap<R, D>| {
-                let adjoint = t.adjoint(&mut *engines).map_err(|error| fail(&error))?;
-                adjoint
-                    .materialize(&mut *engines)
-                    .map_err(|error| fail(&error))
-            };
-            let (q, r) = (adjoint(&right)?, adjoint(&left)?);
-            let delta_q = delta_right.as_ref().map(&mut adjoint).transpose()?;
-            let delta_r = delta_left.as_ref().map(&mut adjoint).transpose()?;
-            qr_rule(
-                engines,
-                &map.runtime,
-                &self.bond_space,
-                [&q, &r],
-                [delta_q.as_ref(), delta_r.as_ref()],
-                tol,
-            )
-        } else {
-            qr_rule(
-                engines,
-                &map.runtime,
-                &self.bond_space,
-                [&left, &right],
-                [delta_left.as_ref(), delta_right.as_ref()],
-                tol,
-            )
+        let ops = Ops::new(self, map, tol, SemanticAdRuleRole::Linearize)?;
+        let [q_active, r_active] = ops.problem([active[0], active[1]]);
+        if !q_active && !r_active {
+            return Ok(tangents);
         }
-        .map_err(|error| fail(&error))?;
-        let operation = FactorKind::<R, D>::operation(self).name();
-        for (coupled, sector) in sectors.iter() {
-            sector
-                .finding
-                .judge(FACTOR_PULLBACK_FAMILY, operation, coupled, tol, log)?;
+        let [q, r] = ops.factors(builder, [*left, *right])?;
+        let delta_a = ops.to_problem(builder, Space::A, delta_a)?;
+        let y = emit(
+            builder,
+            ops.solve(false, false, Check::None)?,
+            &[delta_a, r],
+        )?;
+        let v = emit(
+            builder,
+            ops.compose([(Space::Factor, true), (Space::A, false)], Space::R),
+            &[q, y],
+        )?;
+        let completion = ops
+            .mask(Space::R, Space::Bond, Mask::HermT, Check::Tangent)?
+            .observing(ops.space(Space::A), ops.factor())
+            .map_err(|error| invariant(SemanticAdRuleRole::Linearize, &error.to_string()))?;
+        let m = emit(builder, completion, &[v, r, y, q])?;
+        let mut problem = [AdValue::Absent; 2];
+        if q_active {
+            let delta_q = emit(
+                builder,
+                ops.mask(Space::A, Space::Q, Mask::Cols, Check::None)?,
+                &[y, r],
+            )?;
+            let qm = emit(
+                builder,
+                ops.compose([(Space::Factor, false), (Space::Bond, false)], Space::Q),
+                &[q, m],
+            )?;
+            problem[0] = AdValue::Value(emit(builder, combine(1.0, Some(-1.0)), &[delta_q, qm])?);
         }
-        // Each sector's block of `ΔA` (of `ΔAᴴ` for LQ: adjoined in place).
-        let mut delta_a = vec![D::zero(); map.source.space().required_len()];
-        for region in regions(&map.source).map_err(|error| fail(&error))?.iter() {
-            let Some(block) = blocks.get(region.coupled()) else {
-                continue;
-            };
-            let (start, rows, cols) = (region.range().start, region.rows(), region.cols());
-            if self.lq {
-                for j in 0..cols {
-                    for i in 0..rows {
-                        delta_a[start + i + j * rows] = <D as FactorScalar>::from_complex64(
-                            block[j + i * cols].widen_complex().conj(),
-                        );
-                    }
-                }
-            } else {
-                delta_a[region.range()].copy_from_slice(block);
+        if r_active {
+            let mr = emit(
+                builder,
+                ops.compose([(Space::Bond, false), (Space::R, false)], Space::R),
+                &[m, r],
+            )?;
+            let wide = emit(
+                builder,
+                ops.mask(Space::R, Space::R, Mask::Wide, Check::None)?,
+                &[v, r],
+            )?;
+            problem[1] = AdValue::Value(emit(builder, combine(1.0, Some(1.0)), &[mr, wide])?);
+        }
+        for (slot, value) in ops.problem(problem).into_iter().enumerate() {
+            if let AdValue::Value(value) = value {
+                let space = ops.output_space(slot);
+                tangents[slot] = AdValue::Value(ops.to_factorization(builder, space, value)?);
             }
         }
-        payload_output(delta_a)
+        Ok(tangents)
+    }
+
+    /// MatrixAlgebraKit's `qr_pullback!` (`src/pullbacks/qr.jl:73-120`,
+    /// with `check_and_prepare_qr_cotangents`, lines 4-53) on every coupled
+    /// sector, as TensorKit applies it blockwise (`src/factorizations/
+    /// pullbacks.jl:1-13`, `foreachblock`). With `P = [triu(ΔR₁₁) ΔR₁₂]` the
+    /// first `p` rows of `ΔR` ([`Mask::Upper`]), `𝒲 = P Rᴴ` and `𝒩 = Qᴴ ΔQ`,
+    /// `M = Herm(𝒲 − 𝒩)` the Hermitian completion of the upper triangle
+    /// inside `p × p` with a real diagonal ([`Mask::Herm`]), and `Z = [M
+    /// ΔR₁₂]` on `R`'s space:
+    ///
+    /// `ΔA = (Q Z + [ΔQ₁ 0]) R̂⁻ᴴ`, `R̂ = [R₁₁ R₁₂; 0 1]` ([`TriangularSolveOp`]).
+    ///
+    /// It is MatrixAlgebraKit's: inside `p × p`, `𝒲 = ΔR₁₁R₁₁ᴴ + ΔR₁₂R₁₂ᴴ` and
+    /// `𝒩 = Q₁ᴴΔQ₁`, so `M` is its `M` (lines 102-112, which completes
+    /// `ΔR₁₁R₁₁ᴴ − Q₁ᴴ(ΔQ₁ − Q₁ΔR₁₂R₁₂ᴴ)`); and with `B = Q Z + [ΔQ₁ 0] =
+    /// [ΔQ₁ + Q₁M, Q₁ΔR₁₂]`, `B R̂⁻ᴴ` is `[(B₁ − B₂R₁₂ᴴ) R₁₁⁻ᴴ, B₂] = [(ΔQ₁ −
+    /// Q₁ΔR₁₂R₁₂ᴴ + Q₁M) R₁₁⁻ᴴ, Q₁ΔR₁₂]` (lines 95-98, 113-118). Products:
+    /// `P·Rᴴ`, `Qᴴ·ΔQ`, `Q·Z`, and in the solve `B₂ R₁₂ᴴ` when `R` has columns
+    /// past the rank: MatrixAlgebraKit's three, and its three more there
+    /// (`ΔR₁₂R₁₂ᴴ`, `Q₁·(…)` and `Q₁ΔR₁₂`) as one.
+    ///
+    /// The cotangent past the rank is the gauge part (lines 24-25, 34-44):
+    /// the columns of `ΔQ` from `p` (checked by the solve, which drops them)
+    /// and the upper triangle of `ΔR`'s rows from `p` (checked by the
+    /// triangle mask); `Strict` refuses it, `Broadened` cautions. LQ is the QR
+    /// rule on the adjoint factors and cotangents, its result adjoined back,
+    /// as MatrixAlgebraKit's `lq_pullback!` (`src/pullbacks/lq.jl:3-114`)
+    /// mirrors `qr_pullback!` term by term. Every factor keeps the source's
+    /// coupled sectors, so TensorKit's `dim(c)` weights cancel: the
+    /// blockwise rule is the adjoint in TensorKit's metric.
+    fn vjp(
+        &self,
+        map: &FactorMap<R, D, Self>,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Option<Result<ProgramValue, SemanticAdError>> {
+        Some((|| {
+            let ([left, right], [delta_left, delta_right]) = (outputs, cotangents) else {
+                return Err(invariant(
+                    SemanticAdRuleRole::PrimalVjp,
+                    "qr_compact pulls back from both factors and their cotangents",
+                ));
+            };
+            let ops = Ops::new(self, map, tol, SemanticAdRuleRole::PrimalVjp)?;
+            let [q, r] = ops.factors(builder, [*left, *right])?;
+            let mut problem = [None; 2];
+            for (slot, value) in ops
+                .problem([*delta_left, *delta_right])
+                .into_iter()
+                .enumerate()
+            {
+                if let AdValue::Value(value) = value {
+                    let space = [Space::Q, Space::R][slot];
+                    problem[slot] = Some(ops.to_problem(builder, space, value)?);
+                }
+            }
+            let [delta_q, delta_r] = problem;
+            let p = match delta_r {
+                Some(delta_r) => Some(emit(
+                    builder,
+                    ops.mask(Space::R, Space::R, Mask::Upper, Check::Cotangent)?,
+                    &[delta_r, r],
+                )?),
+                None => None,
+            };
+            let w = match p {
+                Some(p) => Some(emit(
+                    builder,
+                    ops.compose([(Space::R, false), (Space::R, true)], Space::Bond),
+                    &[p, r],
+                )?),
+                None => None,
+            };
+            let n = match delta_q {
+                Some(delta_q) => Some(emit(
+                    builder,
+                    ops.compose([(Space::Factor, true), (Space::Q, false)], Space::Bond),
+                    &[q, delta_q],
+                )?),
+                None => None,
+            };
+            let difference = match (w, n) {
+                (Some(w), Some(n)) => emit(builder, combine(1.0, Some(-1.0)), &[w, n])?,
+                (Some(w), None) => w,
+                (None, Some(n)) => emit(builder, combine(-1.0, None), &[n])?,
+                (None, None) => {
+                    return Err(invariant(
+                        SemanticAdRuleRole::PrimalVjp,
+                        "qr_compact pulls back from a present cotangent",
+                    ))
+                }
+            };
+            let herm = ops.mask(Space::Bond, Space::R, Mask::Herm, Check::None)?;
+            let z = match p {
+                Some(p) => emit(builder, herm.with_wide(), &[difference, r, p])?,
+                None => emit(builder, herm, &[difference, r])?,
+            };
+            let qz = emit(
+                builder,
+                ops.compose([(Space::Factor, false), (Space::R, false)], Space::A),
+                &[q, z],
+            )?;
+            let delta_a = match delta_q {
+                Some(delta_q) => emit(
+                    builder,
+                    ops.solve(true, true, Check::Cotangent)?,
+                    &[qz, r, delta_q],
+                )?,
+                None => emit(builder, ops.solve(true, false, Check::None)?, &[qz, r])?,
+            };
+            ops.to_factorization(builder, Space::A, delta_a)
+        })())
+    }
+}
+
+/// The spaces of the QR problem the rules solve: `A`, `Q`, `R` and the
+/// bond. For LQ they are the adjoints `Aᴴ`, `Qᴴ` and `Lᴴ`. `Factor` is the
+/// problem's `Q` as a `compose` operand read from the factor the
+/// factorization returned: `Q` itself, and for LQ that factor's adjoint,
+/// taken by the contraction's operand flag rather than materialized.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Space {
+    A,
+    Q,
+    R,
+    Bond,
+    Factor,
+}
+
+/// What `qr_compact`'s and `lq_compact`'s rules build their ops from: the
+/// QR problem's spaces, and for LQ the factorization's own, which the
+/// adjoints map from and to.
+struct Ops<'a, R, D> {
+    map: &'a FactorMap<R, D, QrKind<R>>,
+    lq: bool,
+    /// `A`, `Q`, `R` and the bond of the QR problem.
+    spaces: [BoundDynamicFusionMapSpace<R>; 4],
+    tol: FactorizationAdTol,
+    role: SemanticAdRuleRole,
+    dtype: PhantomData<fn() -> D>,
+}
+
+impl<'a, R, D> Ops<'a, R, D>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R> + TypedAdjointSpace<R> + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn new(
+        kind: &QrKind<R>,
+        map: &'a FactorMap<R, D, QrKind<R>>,
+        tol: FactorizationAdTol,
+        role: SemanticAdRuleRole,
+    ) -> Result<Self, SemanticAdError> {
+        let [left, right] = &map.outputs[..] else {
+            return Err(invariant(role, "qr_compact has two factors"));
+        };
+        let spaces = if kind.lq {
+            let adjoint = |space| Self::adjoint_space(space, role);
+            [
+                adjoint(&map.source)?,
+                adjoint(right)?,
+                adjoint(left)?,
+                kind.bond_space.clone(),
+            ]
+        } else {
+            [
+                map.source.clone(),
+                left.clone(),
+                right.clone(),
+                kind.bond_space.clone(),
+            ]
+        };
+        Ok(Self {
+            map,
+            lq: kind.lq,
+            spaces,
+            tol,
+            role,
+            dtype: PhantomData,
+        })
+    }
+
+    fn adjoint_space(
+        space: &BoundDynamicFusionMapSpace<R>,
+        role: SemanticAdRuleRole,
+    ) -> Result<BoundDynamicFusionMapSpace<R>, SemanticAdError> {
+        let adjoint = <R::Mode as TypedAdjointSpace<R>>::lazy_adjoint(EXEC, space)
+            .map_err(|error| invariant(role, &error.to_string()))?;
+        Ok(adjoint.logical().clone())
+    }
+
+    fn space(&self, space: Space) -> &BoundDynamicFusionMapSpace<R> {
+        match space {
+            Space::Factor => &self.spaces[Space::Q as usize],
+            _ => &self.spaces[space as usize],
+        }
+    }
+
+    /// The pair `[q, r]` of the QR problem from the pair in the
+    /// factorization's output order (`[l, q]` for LQ).
+    fn problem<T>(&self, [left, right]: [T; 2]) -> [T; 2] {
+        if self.lq {
+            [right, left]
+        } else {
+            [left, right]
+        }
+    }
+
+    /// The factorization's space of output `slot`.
+    fn output_space(&self, slot: usize) -> Space {
+        match (self.lq, slot) {
+            (false, 0) | (true, 1) => Space::Q,
+            _ => Space::R,
+        }
+    }
+
+    /// The materialized adjoint between the factorization's space of
+    /// `space` and the problem's, toward the problem when `into`.
+    fn adjoint(&self, space: Space, into: bool) -> AdjointOp {
+        let own = match space {
+            Space::A => &self.map.source,
+            Space::Q => &self.map.outputs[1],
+            _ => &self.map.outputs[0],
+        };
+        let (own, problem) = (own.space().clone(), self.space(space).space().clone());
+        if into {
+            AdjointOp {
+                parent: own,
+                adjoint: problem,
+            }
+        } else {
+            AdjointOp {
+                parent: problem,
+                adjoint: own,
+            }
+        }
+    }
+
+    /// `value` on the factorization's `space` as a value of the problem.
+    fn to_problem(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        space: Space,
+        value: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        if !self.lq {
+            return Ok(value);
+        }
+        emit(builder, self.adjoint(space, true), &[value])
+    }
+
+    /// A value of the problem on `space` as the factorization's.
+    fn to_factorization(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        space: Space,
+        value: ProgramValue,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        if !self.lq {
+            return Ok(value);
+        }
+        emit(builder, self.adjoint(space, false), &[value])
+    }
+
+    /// The factor `q` as returned (read through [`Space::Factor`]) and the
+    /// problem's `r` from the factorization's outputs. `r` is materialized
+    /// for LQ: the solve reads `R₁₁` and `R₁₂` in place.
+    fn factors(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: [ProgramValue; 2],
+    ) -> Result<[ProgramValue; 2], SemanticAdError> {
+        let [q, r] = self.problem(outputs);
+        Ok([q, self.to_problem(builder, Space::R, r)?])
+    }
+
+    /// The space of the factor `q` as returned and whether the problem's `Q`
+    /// is its adjoint: [`Space::Factor`]'s reading.
+    fn factor(&self) -> (&BoundDynamicFusionMapSpace<R>, bool) {
+        if self.lq {
+            (&self.map.outputs[1], true)
+        } else {
+            (self.space(Space::Q), false)
+        }
+    }
+
+    /// `compose` of payloads on `operands` (each taken as its adjoint where
+    /// flagged), published on `target`.
+    fn compose(&self, operands: [(Space, bool); 2], target: Space) -> ContractOp {
+        let operand = |(space, adjoint): (Space, bool)| match space {
+            Space::Factor => {
+                let (factor, flipped) = self.factor();
+                (factor, adjoint != flipped)
+            }
+            _ => (self.space(space), adjoint),
+        };
+        ContractOp::compose::<R, D>(&self.map.runtime, operands.map(operand), self.space(target))
+    }
+
+    /// The solve on `A`'s space, adjoint or plain, with an addend on `Q`'s
+    /// when `addend`.
+    fn solve(
+        &self,
+        adjoint: bool,
+        addend: bool,
+        check: Check,
+    ) -> Result<TriangularSolveOp, SemanticAdError> {
+        TriangularSolveOp::new::<R, D>(
+            &self.map.runtime,
+            [Space::Q, Space::A, Space::R].map(|space| self.space(space)),
+            adjoint,
+            addend,
+            check,
+            self.operation(),
+            self.tol,
+        )
+        .map_err(|error| invariant(self.role, &error.to_string()))
+    }
+
+    /// `mask` of a payload on `from` onto `to`.
+    fn mask(
+        &self,
+        from: Space,
+        to: Space,
+        mask: Mask,
+        check: Check,
+    ) -> Result<RankMaskOp, SemanticAdError> {
+        RankMaskOp::new(
+            self.space(from),
+            self.space(to),
+            self.space(Space::R),
+            mask,
+            check,
+            self.operation(),
+            self.tol,
+        )
+        .map_err(|error| invariant(self.role, &error.to_string()))
+    }
+
+    fn operation(&self) -> &'static str {
+        if self.lq {
+            FactorOperation::LqCompact.name()
+        } else {
+            FactorOperation::QrCompact.name()
+        }
     }
 }

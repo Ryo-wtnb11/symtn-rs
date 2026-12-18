@@ -318,13 +318,11 @@ where
     ]
 }
 
-/// A gradient through a factorization with a fused pullback does not
-/// differentiate again: the fused pullback has no rule, so `grad` of one, or
-/// a `jvp` that reaches only the pullback, is refused as the
-/// factorization's second order, and `jvp` of one as that too where the
-/// factorization has a pushforward (`svd_compact`), as its forward mode
-/// where it has none: typed, never computed without the pullback's own
-/// dependence.
+/// A gradient through `svd_compact`, the one factorization with a fused
+/// pullback, does not differentiate again: the fused pullback has no rule,
+/// so `grad` or `jvp` of one, or a `jvp` that reaches only the pullback, is
+/// refused as its second order: typed, never computed without the
+/// pullback's own dependence.
 #[test]
 fn factorization_second_order_refused() {
     let engine = &mut CpuEngine::serial();
@@ -334,27 +332,12 @@ fn factorization_second_order_refused() {
         .unwrap()
         .session(engine, |s| {
             s.set_factorization_tol(STRICT)?;
-            Ok::<_, Error>([
-                (
-                    nested_through::<SvdOp, _>(s, &x.a, &x.delta),
-                    ["svd_compact at second order", "svd_compact at second order"],
-                ),
-                (
-                    nested_through::<QrOp<false>, _>(s, &x.a, &x.delta),
-                    ["qr_compact in forward mode", "qr_compact at second order"],
-                ),
-                (
-                    nested_through::<QrOp<true>, _>(s, &x.a, &x.delta),
-                    ["lq_compact in forward mode", "lq_compact at second order"],
-                ),
-            ])
+            Ok::<_, Error>(nested_through::<SvdOp, _>(s, &x.a, &x.delta))
         })
         .unwrap();
-    for ([forward, reverse, mixed], [forward_mode, second_order]) in refusals {
-        let refused = |operation| Error::UnsupportedAutodiff { operation };
-        assert_eq!(forward, refused(forward_mode));
-        assert_eq!(reverse, refused(second_order));
-        assert_eq!(mixed, refused(second_order));
+    for refused in refusals {
+        let operation = "svd_compact at second order";
+        assert_eq!(refused, Error::UnsupportedAutodiff { operation });
     }
 }
 

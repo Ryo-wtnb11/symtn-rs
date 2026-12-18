@@ -119,43 +119,39 @@ where
         active: &[bool],
         tangent: AdValue,
         tol: FactorizationAdTol,
-    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
-        Some((|| {
-            let mut tangents = vec![AdValue::Absent; 2];
-            let (AdValue::Value(delta_a), [d, v], [d_active, v_active]) =
-                (tangent, outputs, active)
-            else {
-                return Ok(tangents);
-            };
-            let ops = Ops::new(map, tol, SemanticAdRuleRole::Linearize)?;
-            let av = emit(
-                builder,
-                ops.compose([Space::Source, Space::V], false),
-                &[delta_a, *v],
-            )?;
-            let k = emit(
-                builder,
-                ops.compose([Space::VAdjoint, Space::V], true),
-                &[*v, av],
-            )?;
-            if *d_active {
-                tangents[0] = AdValue::Value(emit(builder, ops.diag_re()?, &[k])?);
+    ) -> Result<Vec<AdValue>, SemanticAdError> {
+        let mut tangents = vec![AdValue::Absent; 2];
+        let (AdValue::Value(delta_a), [d, v], [d_active, v_active]) = (tangent, outputs, active)
+        else {
+            return Ok(tangents);
+        };
+        let ops = Ops::new(map, tol, SemanticAdRuleRole::Linearize)?;
+        let av = emit(
+            builder,
+            ops.compose([Space::Source, Space::V], false),
+            &[delta_a, *v],
+        )?;
+        let k = emit(
+            builder,
+            ops.compose([Space::VAdjoint, Space::V], true),
+            &[*v, av],
+        )?;
+        if *d_active {
+            tangents[0] = AdValue::Value(emit(builder, ops.diag_re()?, &[k])?);
+        }
+        if *v_active {
+            let gap = ops.spectral(Spectral {
+                check: Check::Tangent,
+                ..Spectral::plain(Kernel::Diff)
+            })?;
+            let m = emit(builder, gap, &[k, *d])?;
+            let mut delta_v = emit(builder, ops.compose([Space::V, Space::D], false), &[*v, m])?;
+            if !<D as ScalarOps>::CONJUGATION_IS_IDENTITY {
+                delta_v = ops.keep_gauge(builder, *v, delta_v)?;
             }
-            if *v_active {
-                let gap = ops.spectral(Spectral {
-                    check: Check::Tangent,
-                    ..Spectral::plain(Kernel::Diff)
-                })?;
-                let m = emit(builder, gap, &[k, *d])?;
-                let mut delta_v =
-                    emit(builder, ops.compose([Space::V, Space::D], false), &[*v, m])?;
-                if !<D as ScalarOps>::CONJUGATION_IS_IDENTITY {
-                    delta_v = ops.keep_gauge(builder, *v, delta_v)?;
-                }
-                tangents[1] = AdValue::Value(delta_v);
-            }
-            Ok(tangents)
-        })())
+            tangents[1] = AdValue::Value(delta_v);
+        }
+        Ok(tangents)
     }
 
     /// MatrixAlgebraKit's `eigh_pullback!` (`src/pullbacks/eigh.jl:67-104`,

@@ -1,13 +1,11 @@
 //! The tracked factorizations: one extension op whose executor runs the
 //! untracked decomposition, and its derivative rules. Each factorization
 //! supplies a [`PayloadFactor`]; the op, its executor, the rule and the
-//! degeneracy policy are shared. A family whose rules are composed emits
-//! MatrixAlgebraKit's pushforward and pullback as tracked ops, so its
-//! derivatives differentiate again: both for `eigh_full`, the pushforward
-//! for `svd_compact`. A pullback that is not composed (`svd_compact`,
-//! `qr_compact`, `lq_compact`) runs one fused pullback op that applies
-//! MatrixAlgebraKit's pullback to every coupled sector, first order only;
-//! `qr_compact` and `lq_compact` have no forward mode.
+//! degeneracy policy are shared. Every family emits MatrixAlgebraKit's
+//! pushforward as tracked ops, and every family but `svd_compact` its
+//! pullback too, so their derivatives differentiate again. The pullback of
+//! `svd_compact` is one fused op that applies MatrixAlgebraKit's pullback to
+//! every coupled sector, first order only.
 
 use num_complex::Complex64;
 
@@ -171,16 +169,12 @@ pub(super) enum FactorOperation {
 }
 
 impl FactorOperation {
-    /// The name, and the names [`Error::UnsupportedAutodiff`] gives its
-    /// forward mode and its second order.
-    fn names(self) -> [&'static str; 3] {
+    /// The name, and the name [`Error::UnsupportedAutodiff`] gives its
+    /// second order through a fused pullback.
+    fn names(self) -> [&'static str; 2] {
         macro_rules! names {
             ($name:literal) => {
-                [
-                    $name,
-                    concat!($name, " in forward mode"),
-                    concat!($name, " at second order"),
-                ]
+                [$name, concat!($name, " at second order")]
             };
         }
         match self {
@@ -195,12 +189,8 @@ impl FactorOperation {
         self.names()[0]
     }
 
-    fn forward_mode(self) -> &'static str {
-        self.names()[1]
-    }
-
     fn second_order(self) -> &'static str {
-        self.names()[2]
+        self.names()[1]
     }
 }
 
@@ -230,8 +220,7 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
 
     /// The tangent of every output (absent where `active` is false or the
     /// source's `tangent` is) from the source's `tangent`, emitted as
-    /// tracked ops; `None` while forward mode through the family is not
-    /// derived.
+    /// tracked ops.
     fn linearize(
         &self,
         builder: &mut SemanticProgramBuilder,
@@ -239,11 +228,11 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
         active: &[bool],
         tangent: AdValue,
         tol: FactorizationAdTol,
-    ) -> Option<Result<Vec<AdValue>, SemanticAdError>>;
+    ) -> Result<Vec<AdValue>, SemanticAdError>;
 
     /// The source's cotangent from the output cotangents (at least one
-    /// present), emitted as tracked ops; `None` while the family pulls back
-    /// through [`FactorPullbackOp`].
+    /// present), emitted as tracked ops; `None` for `svd_compact`, which
+    /// pulls back through [`FactorPullbackOp`].
     fn vjp(
         &self,
         builder: &mut SemanticProgramBuilder,
@@ -316,15 +305,13 @@ where
     /// [`PayloadFactor::linearize`] of `map`.
     fn linearize(
         &self,
-        _: &FactorMap<R, D, Self>,
-        _: &mut SemanticProgramBuilder,
-        _: &[ProgramValue],
-        _: &[bool],
-        _: AdValue,
-        _: FactorizationAdTol,
-    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
-        None
-    }
+        map: &FactorMap<R, D, Self>,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
+    ) -> Result<Vec<AdValue>, SemanticAdError>;
 
     /// [`PayloadFactor::vjp`] of `map`.
     fn vjp(
@@ -448,7 +435,7 @@ where
         active: &[bool],
         tangent: AdValue,
         tol: FactorizationAdTol,
-    ) -> Option<Result<Vec<AdValue>, SemanticAdError>> {
+    ) -> Result<Vec<AdValue>, SemanticAdError> {
         self.kind
             .linearize(self, builder, outputs, active, tangent, tol)
     }
@@ -492,11 +479,6 @@ impl<T> Sectors<T> {
     pub(super) fn new(mut entries: Vec<(SectorId, T)>) -> Self {
         entries.sort_by_key(|(sector, _)| *sector);
         Self(entries)
-    }
-
-    pub(super) fn get(&self, sector: SectorId) -> Option<&T> {
-        let index = self.0.binary_search_by_key(&sector, |(key, _)| *key).ok()?;
-        Some(&self.0[index].1)
     }
 
     /// The entry of `region`'s sector.
@@ -860,8 +842,8 @@ pub(super) fn execute_factor_pullback(
 
 /// The rules of every tracked factorization: the family's composed
 /// pushforward and pullback ([`PayloadFactor::linearize`],
-/// [`PayloadFactor::vjp`]); without them, reverse mode through the fused
-/// pullback as a direct VJP and forward mode refused.
+/// [`PayloadFactor::vjp`]); without a composed pullback (`svd_compact`),
+/// reverse mode through the fused pullback as a direct VJP.
 #[derive(Debug)]
 pub(super) struct FactorRule;
 
@@ -870,8 +852,7 @@ impl SemanticLinearizeRule for FactorRule {
         FACTOR_FAMILY
     }
 
-    /// MatrixAlgebraKit's pushforward (`src/pushforwards/*`) where the
-    /// family composes it; refused otherwise.
+    /// MatrixAlgebraKit's pushforward (`src/pushforwards/*`), composed.
     fn linearize(
         &self,
         request: SemanticLinearizeRequest<'_>,
@@ -890,15 +871,8 @@ impl SemanticLinearizeRule for FactorRule {
             request.active_outputs(),
             request.tangent_inputs()[0],
             op.tol,
-        );
-        match tangents {
-            Some(tangents) => Ok(SemanticLinearizeResult::new(tangents?, [])),
-            None => Err(refuse(
-                FACTOR_FAMILY,
-                SemanticAdRuleRole::Linearize,
-                op.map.operation().forward_mode(),
-            )),
-        }
+        )?;
+        Ok(SemanticLinearizeResult::new(tangents, []))
     }
 }
 
