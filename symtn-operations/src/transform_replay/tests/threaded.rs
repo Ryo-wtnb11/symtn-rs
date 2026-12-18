@@ -1001,11 +1001,10 @@ where
 
 /// What: on canonical coupled matrices whose trees interleave (Singles that
 /// are not slice-disjoint, groups whose two blocks overlap, inactive trees
-/// beside them), eight cheap-dispatch workers split the Singles, the
-/// inactive trees and each chunk's scatter over their hull runs, which
-/// main wrote inline: the Singles and the inactive trees are each written
-/// by more than one worker and every scatter column is offered fewer than
-/// the eight slots. On one, three and eight workers under `Auto` (and
+/// beside them), eight cheap-dispatch workers split each chunk's scatter
+/// over its hull runs, so every scatter column is offered fewer than the
+/// eight slots; the Singles and inactive trees take the lane fork, whose
+/// split the lane tests cover. On one, three and eight workers under `Auto` (and
 /// `Outer` where the executor honors it), f64 and conjugated c64 replays
 /// write the dense oracle for an initialized overwrite, a `beta = 0.5`
 /// accumulation and the owned output.
@@ -1013,7 +1012,7 @@ where
 fn canonical_interleaved_runs_replay_the_dense_oracle() {
     use num_complex::Complex64;
     use tenferro_cpu::CpuBatchStrategy;
-    let (structure, specs, groups, inactive) = canonical_runs();
+    let (structure, specs, groups, _) = canonical_runs();
     let compiled = |conjugate| {
         let specs = specs
             .iter()
@@ -1048,26 +1047,8 @@ fn canonical_interleaved_runs_replay_the_dense_oracle() {
     }
 
     let mut engine = super::recording::flat_engine(8, 1, CpuBatchStrategy::Auto);
-    let (offers, marks) = super::recording::recorded(&mut engine, &real, &structure, &structure);
+    let (offers, _) = super::recording::recorded(&mut engine, &real, &structure, &structure);
     assert!(offers.iter().all(|&offer| offer < 8), "{offers:?}");
-    let workers = |blocks: &mut dyn Iterator<Item = usize>| {
-        let mut seen = blocks
-            .flat_map(|block| block_addresses(&structure, block))
-            .filter_map(|at| marks[at].worker)
-            .collect::<Vec<_>>();
-        seen.sort_unstable_by_key(|worker| format!("{worker:?}"));
-        seen.dedup();
-        seen.len()
-    };
-    let singles = specs
-        .iter()
-        .filter(|spec| spec.0.len() == 1)
-        .map(|spec| spec.0[0]);
-    assert!(workers(&mut singles.into_iter()) >= 2, "the Singles split");
-    assert!(
-        workers(&mut inactive.iter().copied()) >= 2,
-        "the inactive trees split"
-    );
 
     let len = structure.required_len();
     let source = (0..len).map(|v| v as f64 * 0.5 - 3.0).collect::<Vec<_>>();

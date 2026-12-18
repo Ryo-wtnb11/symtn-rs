@@ -90,7 +90,7 @@ fn lane_shares_tile_the_destination() {
             .expect("a canonical destination");
         for lanes in LANES {
             let mut bounds = Vec::new();
-            geometry.bounds(lanes, &mut bounds);
+            geometry.bounds(lanes, 0.0, 1.0, &mut bounds);
             let bounds = &bounds;
             let mut shares = geometry
                 .pieces()
@@ -144,7 +144,7 @@ fn block_rows_lie_in_their_lane_share() {
             let per_strip = elements / piece.count;
             for lanes in LANES {
                 let mut bounds = Vec::new();
-                geometry.bounds(lanes, &mut bounds);
+                geometry.bounds(lanes, 0.0, 1.0, &mut bounds);
                 let mut owned = (0..lanes)
                     .map(|lane| {
                         (
@@ -197,7 +197,7 @@ fn class_shares_cover_each_piece_once() {
         let heaviest_strip = strip_weight.values().copied().max().unwrap_or(0);
         for lanes in LANES {
             let mut bounds = Vec::new();
-            geometry.bounds(lanes, &mut bounds);
+            geometry.bounds(lanes, 0.0, 1.0, &mut bounds);
             let mut by_class = std::collections::HashMap::new();
             let mut loads = vec![0; lanes];
             for piece in geometry.pieces() {
@@ -235,6 +235,21 @@ fn class_shares_cover_each_piece_once() {
         }
     }
     assert!(mixed, "one call slices a class and keeps another whole");
+}
+
+/// What: when an item's fixed cost outweighs any class's share of the work,
+/// every bound falls on a class edge, so no class is split.
+#[test]
+fn costly_items_keep_classes_whole() {
+    for (structure, transform) in fixtures() {
+        let geometry = transform.lane_geometry().unwrap().unwrap();
+        let per_item = structure.required_len() as f64;
+        for lanes in LANES {
+            let mut bounds = Vec::new();
+            geometry.bounds(lanes, per_item, 1.0, &mut bounds);
+            assert!(bounds.iter().all(|bound| bound.strip == 0), "{lanes} lanes");
+        }
+    }
 }
 
 /// What: a destination that is not FusionTree-keyed has no lane cut, so its

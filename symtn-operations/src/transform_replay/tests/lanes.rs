@@ -399,7 +399,7 @@ fn lane_replay_writes_each_element_once() {
             // The forced width: the lanes, at most the cut's lane cap.
             let width = lanes.min(geometry.lane_cap());
             let mut bounds = Vec::new();
-            geometry.bounds(width, &mut bounds);
+            geometry.bounds(width, 0.0, 1.0, &mut bounds);
             let expected = (0..width)
                 .filter(|&lane| {
                     singles

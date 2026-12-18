@@ -134,15 +134,16 @@ where
                     fused_indices,
                     split_tables,
                     lane_pieces,
+                    movement_memo,
                     ..
                 } = &mut *workspace;
                 super::lanes::lane_direct(
                     exec,
                     geometry,
+                    &movement_memo.current().lane_plan,
                     singles_width,
                     layouts,
                     task.blocks(),
-                    schedule,
                     dst,
                     src,
                     writer,
@@ -294,6 +295,9 @@ where
         ..
     } = workspace;
     let mut built = false;
+    // The direct items' unit costs the lane width was priced with: the
+    // lane plan's bounds balance the same costs.
+    let lane_costs = core::cell::Cell::new(None);
     movement_memo.update(
         key,
         task.admission_identity(),
@@ -352,6 +356,7 @@ where
                         |_, _| false,
                         |costs| {
                             let (setup, work) = movement_width::components(&summary.counts, costs);
+                            lane_costs.set(Some(geometry.unit_costs(setup, work)));
                             move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
                                 geometry.slowest_lane(q, setup, work)
                             }
@@ -468,6 +473,18 @@ where
         let current = movement_memo.current_mut();
         current.serial = movement_width::fails_closed(pricing, constants);
         current.widens = movement_width::widens(pricing, gate_keys, key.replays_plans, bound);
+        current.lane_plan.bounds.clear();
+        current.lane_plan.parts.clear();
+        if let Some(geometry) = task.lane_geometry()?.filter(|_| current.widths[1] > 1) {
+            // Unpriced (a forced width): balance the elements alone.
+            let (per_item, per_element) = lane_costs.get().unwrap_or((0.0, 1.0));
+            geometry.plan(
+                current.widths[1],
+                per_item,
+                per_element,
+                &mut current.lane_plan,
+            );
+        }
     }
     Ok(())
 }

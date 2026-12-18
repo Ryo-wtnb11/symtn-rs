@@ -57,6 +57,23 @@ pub(crate) struct LaneBound {
     pub strip: usize,
 }
 
+/// The lanes' parts at one lane count, decided once with the width
+/// ([`TreeTransformLaneGeometry::plan`]): the bounds, and every nonempty
+/// `(table slot, length)` part of a piece in address order, slot
+/// `lane · pieces + piece`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct LanePlan {
+    pub bounds: Vec<LaneBound>,
+    pub parts: Vec<(usize, usize)>,
+}
+
+impl LanePlan {
+    pub(crate) fn retained_bytes(&self) -> usize {
+        self.bounds.capacity() * core::mem::size_of::<LaneBound>()
+            + self.parts.capacity() * core::mem::size_of::<(usize, usize)>()
+    }
+}
+
 /// The lane cut of a canonical FusionTree-keyed destination: pieces tiling
 /// `0..required_len` in address order, and the piece of every destination
 /// layout entry.
@@ -67,6 +84,10 @@ pub(crate) struct TreeTransformLaneGeometry {
     /// empty destination.
     entry_piece: Vec<u32>,
     classes: Vec<LaneClass>,
+    /// The direct items (Singles and inactive fills) of each class, in
+    /// address order: class `c`'s are `class_items[class_starts[c]..class_starts[c + 1]]`.
+    class_items: Vec<TreeTransformDirectItem>,
+    class_starts: Vec<u32>,
     /// The lanes that can get direct work: the strips of every class
     /// holding a direct item.
     lane_cap: usize,
@@ -160,11 +181,15 @@ impl TreeTransformLaneGeometry {
             })
             .map(|entry| (entry, false))
             .chain(inactive.iter().map(|&entry| (entry, true)));
-        let single = |entry: usize| {
-            blocks.iter().any(
-                |block| matches!(*block, TreeTransformBlock::Single { dst_layout, .. } if dst_layout == entry),
-            )
-        };
+        let mut singles = vec![u32::MAX; layouts.entries.len()];
+        for (index, block) in blocks.iter().enumerate() {
+            if let TreeTransformBlock::Single { dst_layout, .. } = *block {
+                singles[dst_layout] =
+                    u32::try_from(index).map_err(|_| OperationError::ElementCountOverflow)?;
+            }
+        }
+        // (class, address, item) of every direct item.
+        let mut direct = Vec::new();
         for (entry, inactive) in destinations {
             let layout = layouts.entry(entry);
             if layout.element_count == 0 {
@@ -188,12 +213,32 @@ impl TreeTransformLaneGeometry {
                 return Ok(None);
             }
             entry_piece[entry] = index as u32;
-            if inactive || single(entry) {
-                let class = &mut classes[pieces[index].class as usize];
-                class.direct_entries += 1;
-                class.direct_elements += layout.element_count;
+            let item = if inactive {
+                TreeTransformDirectItem::Inactive { layout: entry }
+            } else if singles[entry] != u32::MAX {
+                TreeTransformDirectItem::Single {
+                    block: singles[entry],
+                }
+            } else {
+                continue;
+            };
+            let class = pieces[index].class;
+            let counted = &mut classes[class as usize];
+            counted.direct_entries += 1;
+            counted.direct_elements += layout.element_count;
+            direct.push((class, offset, item));
+        }
+        direct.sort_unstable_by_key(|&(class, offset, _)| (class, offset));
+        let mut class_starts = Vec::with_capacity(classes.len() + 1);
+        let mut next = 0;
+        for class in 0..classes.len() as u32 {
+            class_starts.push(next as u32);
+            while next < direct.len() && direct[next].0 == class {
+                next += 1;
             }
         }
+        class_starts.push(next as u32);
+        let class_items = direct.into_iter().map(|(_, _, item)| item).collect();
         let lane_cap = classes
             .iter()
             .filter(|class| class.direct_entries != 0)
@@ -203,6 +248,8 @@ impl TreeTransformLaneGeometry {
             pieces,
             entry_piece,
             classes,
+            class_items,
+            class_starts,
             lane_cap,
         }))
     }
@@ -224,15 +271,60 @@ impl TreeTransformLaneGeometry {
         self.lane_cap
     }
 
+    /// The direct items of the classes lane `lane` writes a part of under
+    /// `bounds`, class by class in address order.
+    #[inline]
+    pub(crate) fn lane_items(
+        &self,
+        lane: usize,
+        bounds: &[LaneBound],
+    ) -> &[TreeTransformDirectItem] {
+        let last = self.classes.len();
+        let (lo, hi) = (bounds[lane], bounds[lane + 1]);
+        // The classes from the first with a part to the last with a part.
+        let first = lo.class.min(last);
+        let end = if hi.strip == 0 {
+            hi.class
+        } else {
+            hi.class + 1
+        }
+        .min(last);
+        if first >= end {
+            return &[];
+        }
+        &self.class_items[self.class_starts[first] as usize..self.class_starts[end] as usize]
+    }
+
+    /// The plan at `lanes` lanes when a direct item costs `per_item` fixed
+    /// and `per_element` per element: its [`Self::bounds`] and parts.
+    /// O(lanes + classes + lanes · pieces).
+    pub(crate) fn plan(&self, lanes: usize, per_item: f64, per_element: f64, plan: &mut LanePlan) {
+        self.bounds(lanes, per_item, per_element, &mut plan.bounds);
+        plan.parts.clear();
+        for (index, piece) in self.pieces.iter().enumerate() {
+            for lane in 0..lanes {
+                let len = piece.unit * Self::strips(piece, lane, &plan.bounds).len();
+                if len != 0 {
+                    plan.parts.push((lane * self.pieces.len() + index, len));
+                }
+            }
+        }
+    }
+
     /// The lanes' parts at `lanes` lanes, into `bounds` (`lanes + 1`
     /// entries): lane `j` writes, of the classes in index order taken as one
     /// sequence of strips, the part from `bounds[j]` to `bounds[j + 1]`.
     ///
-    /// Each bound is the strip boundary nearest to an equal split of the
-    /// direct elements (a class's strips weigh alike), so a lane's load is
-    /// its fair part within half a strip; a class lying between two bounds
-    /// is written whole by one lane, and only a class a bound falls in is
-    /// split, across consecutive lanes.
+    /// A class weighs its direct items' cost, `per_item` each plus
+    /// `per_element` per element, spread evenly over its strips. Each bound
+    /// is the strip boundary nearest to an equal split of the weight, unless
+    /// the nearer edge of its class is closer than the class's fixed cost:
+    /// splitting the class there would make a second lane repay every item's
+    /// fixed cost, which costs more than the imbalance of moving the bound to
+    /// the edge. So a lane's load is its equal part within one strip or one
+    /// class's fixed cost, a class lying between two bounds is written whole
+    /// by one lane, and only a class a bound falls in is split, across
+    /// consecutive lanes.
     ///
     /// Why not every piece across every lane: each lane then visits every
     /// item, which multiplies the items' fixed cost by the lane count
@@ -241,34 +333,53 @@ impl TreeTransformLaneGeometry {
     /// whole. Why by class and not by piece: every destination of a
     /// recoupling group has one shape, hence one class, so a lane's rows of
     /// the group's destinations stay one common range.
-    pub(crate) fn bounds(&self, lanes: usize, bounds: &mut Vec<LaneBound>) {
-        let total = self
-            .classes
-            .iter()
-            .map(|class| class.direct_elements as u128)
-            .sum::<u128>();
+    pub(crate) fn bounds(
+        &self,
+        lanes: usize,
+        per_item: f64,
+        per_element: f64,
+        bounds: &mut Vec<LaneBound>,
+    ) {
+        let fixed = |class: &LaneClass| per_item * class.direct_entries as f64;
+        let weight = |class: &LaneClass| fixed(class) + per_element * class.direct_elements as f64;
+        let total = self.classes.iter().map(weight).sum::<f64>();
         bounds.clear();
         bounds.push(LaneBound::default());
-        let (mut class, mut before) = (0, 0u128);
+        let (mut class, mut before) = (0, 0.0f64);
         for lane in 1..lanes {
-            let target = total * lane as u128 / lanes as u128;
-            while class < self.classes.len()
-                && before + self.classes[class].direct_elements as u128 <= target
-            {
-                before += self.classes[class].direct_elements as u128;
+            let target = total * lane as f64 / lanes as f64;
+            while class < self.classes.len() && before + weight(&self.classes[class]) <= target {
+                before += weight(&self.classes[class]);
                 class += 1;
             }
             let bound = match self.classes.get(class) {
-                Some(found) if found.direct_elements != 0 => {
-                    let (count, elements) = (found.count as u128, found.direct_elements as u128);
-                    // The nearest strip boundary to the target.
-                    let strip =
-                        ((2 * (target - before) * count + elements) / (2 * elements)) as usize;
-                    LaneBound { class, strip }
+                Some(found) if weight(found) > 0.0 => {
+                    let (into, rest) = (target - before, before + weight(found) - target);
+                    if into.min(rest) <= fixed(found) {
+                        // Splitting here costs more than the imbalance of
+                        // moving the bound to the nearer class edge.
+                        LaneBound {
+                            class: if into <= rest { class } else { class + 1 },
+                            strip: 0,
+                        }
+                    } else {
+                        let strip = (into / weight(found) * found.count as f64).round() as usize;
+                        LaneBound {
+                            class,
+                            strip: strip.min(found.count),
+                        }
+                    }
                 }
                 _ => LaneBound { class, strip: 0 },
             };
-            bounds.push(bound);
+            let previous = bounds[bounds.len() - 1];
+            bounds.push(
+                if (bound.class, bound.strip) < (previous.class, previous.strip) {
+                    previous
+                } else {
+                    bound
+                },
+            );
         }
         bounds.push(LaneBound {
             class: self.classes.len(),
@@ -296,15 +407,9 @@ impl TreeTransformLaneGeometry {
     /// that part of the class's work. O(classes + lanes); allocates its
     /// bounds.
     pub(crate) fn slowest_lane(&self, lanes: usize, setup: f64, work: f64) -> f64 {
+        let (per_item, per_element) = self.unit_costs(setup, work);
         let mut bounds = Vec::new();
-        self.bounds(lanes, &mut bounds);
-        let sum = |field: fn(&LaneClass) -> usize| {
-            self.classes.iter().map(field).sum::<usize>().max(1) as f64
-        };
-        let (entries, elements) = (
-            sum(|class| class.direct_entries),
-            sum(|class| class.direct_elements),
-        );
+        self.bounds(lanes, per_item, per_element, &mut bounds);
         (0..lanes)
             .map(|lane| {
                 let (lo, hi) = (bounds[lane], bounds[lane + 1]);
@@ -321,8 +426,8 @@ impl TreeTransformLaneGeometry {
                         if strips == 0 {
                             return 0.0;
                         }
-                        setup * class.direct_entries as f64 / entries
-                            + work * class.direct_elements as f64 / elements * strips as f64
+                        per_item * class.direct_entries as f64
+                            + per_element * class.direct_elements as f64 * strips as f64
                                 / class.count as f64
                     })
                     .sum::<f64>()
@@ -330,13 +435,33 @@ impl TreeTransformLaneGeometry {
             .fold(0.0, f64::max)
     }
 
+    /// The cost of one direct item and of one element when all direct items
+    /// cost `setup` fixed and `work` per element in all.
+    pub(crate) fn unit_costs(&self, setup: f64, work: f64) -> (f64, f64) {
+        let sum = |field: fn(&LaneClass) -> usize| {
+            self.classes.iter().map(field).sum::<usize>().max(1) as f64
+        };
+        (
+            setup / sum(|class| class.direct_entries),
+            work / sum(|class| class.direct_elements),
+        )
+    }
+
     /// The retained bytes of a cut of `blocks` destination blocks and
-    /// `entries` layout entries, at most: one piece and one class per
-    /// block, one index per entry.
+    /// `entries` layout entries, at most: one piece, one class, one class
+    /// start and one direct item per block, one more class start, one index
+    /// per entry.
     pub(crate) fn bytes_bound(blocks: usize, entries: usize) -> usize {
         blocks
-            .saturating_mul(core::mem::size_of::<LanePiece>() + core::mem::size_of::<LaneClass>())
+            .saturating_mul(
+                core::mem::size_of::<LanePiece>()
+                    + core::mem::size_of::<LaneClass>()
+                    + core::mem::size_of::<u32>()
+                    + core::mem::size_of::<TreeTransformDirectItem>(),
+            )
             .saturating_add(entries.saturating_mul(core::mem::size_of::<u32>()))
+            // The class starts' end.
+            .saturating_add(core::mem::size_of::<u32>())
     }
 }
 

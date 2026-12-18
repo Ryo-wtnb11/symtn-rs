@@ -675,10 +675,15 @@ splits. Its pieces are the domain-tree column slabs (a row range of each block
 of a one-column tree); pieces of one strip count form a class, cut alike. The
 classes, in order, form one sequence of strips, and lane j of W writes the
 part between two strip boundaries nearest to an equal split of the direct
-elements: a class lying inside one part is written whole by one lane, and only
-a class a boundary falls in is split, across consecutive lanes. Each lane's
-part of every piece is handed out with `split_at_mut` before the fork. One
-decision prices the two lists together as the slowest lane's time: the fixed
+items' modeled cost (a fixed cost per item plus a cost per element); a
+boundary moves to the nearer edge of its class when that edge is closer than
+the class's fixed cost, since a split class has every item's fixed cost paid
+again by a second lane. A class lying inside one part is written whole by one
+lane, and only a class a boundary falls in is split, across consecutive
+lanes. The bounds and every piece's nonempty lane parts are decided once with
+the width and kept in the retained decision; a call hands the parts out with
+`split_at_mut` before the fork, and each lane visits only the items of its
+classes. One decision prices the two lists together as the slowest lane's time: the fixed
 cost of every item of each class it writes a part of, plus that part of the
 class's work, so whole classes price as `(setup + work) / q` and a split class
 as `setup + work / q`. At W = 1 the inline item loop above runs unchanged. A

@@ -17,7 +17,9 @@ use symtn_dense::lanes::{self, recycle, Cut, SplitTables, Work};
 
 use super::writers::{scheduled_single, DestinationWriter};
 use super::*;
-use crate::transform_structure::{LaneBound, TreeTransformDirectItem, TreeTransformLaneGeometry};
+use crate::transform_structure::{
+    LaneBound, LanePlan, TreeTransformDirectItem, TreeTransformLaneGeometry,
+};
 use crate::BakedFusedLayout;
 
 /// The dims of one box: inline up to the rank metadata width.
@@ -115,10 +117,10 @@ pub(super) fn for_each_box(
     Ok(())
 }
 
-/// The per-lane destination slices of one call, `lanes × pieces`, lane-major,
-/// and the lanes' bounds; between calls only the allocations are kept.
+/// The per-lane destination slices of one call, `lanes × pieces`, lane-major;
+/// between calls only the allocation is kept.
 #[derive(Default)]
-pub(super) struct LanePieces(Vec<&'static mut [()]>, Vec<LaneBound>);
+pub(super) struct LanePieces(Vec<&'static mut [()]>);
 
 /// A clone starts empty: the table holds no state between calls.
 impl Clone for LanePieces {
@@ -138,21 +140,21 @@ impl core::fmt::Debug for LanePieces {
 impl LanePieces {
     pub(super) fn retained_bytes(&self) -> usize {
         self.0.capacity() * core::mem::size_of::<&mut [()]>()
-            + self.1.capacity() * core::mem::size_of::<LaneBound>()
     }
 }
 
-/// Writes every inactive layout and every Single of `schedule` into `dst`
+/// Writes every inactive layout and every Single of `geometry` into `dst`
 /// in one fork of `lanes` lanes on `exec`: lane `j` writes its share of each
-/// piece of `geometry` ([`TreeTransformLaneGeometry::bounds`]), and only that.
+/// piece of `geometry` under `plan` ([`TreeTransformLaneGeometry::plan`]),
+/// and only that.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lane_direct<W, T, D>(
     exec: lanes::Exec<'_>,
     geometry: &TreeTransformLaneGeometry,
+    plan: &LanePlan,
     lanes: usize,
     layouts: &TreeTransformLayoutTable,
     blocks: &[TreeTransformBlock],
-    schedule: &TreeTransformParallelSchedule,
     dst: &mut [T],
     src: &[D],
     writer: &W,
@@ -173,20 +175,15 @@ where
             actual: dst.len(),
         });
     }
-    let LanePieces(store, bounds) = store;
-    geometry.bounds(lanes, bounds);
-    let bounds = &bounds[..];
-    let mut table: Vec<&mut [T]> = recycle(core::mem::take(store));
+    let bounds = &plan.bounds[..];
+    let mut table: Vec<&mut [T]> = recycle(core::mem::take(&mut store.0));
     table.resize_with(lanes * pieces.len(), Default::default);
+    // The nonempty parts tile the destination in address order.
     let mut rest = dst;
-    for (index, piece) in pieces.iter().enumerate() {
-        // The lanes' parts of a piece follow the lane order.
-        for lane in 0..lanes {
-            let strips = TreeTransformLaneGeometry::strips(piece, lane, bounds);
-            let (part, tail) = core::mem::take(&mut rest).split_at_mut(piece.unit * strips.len());
-            table[lane * pieces.len() + index] = part;
-            rest = tail;
-        }
+    for &(slot, len) in &plan.parts {
+        let (part, tail) = core::mem::take(&mut rest).split_at_mut(len);
+        table[slot] = part;
+        rest = tail;
     }
     let rank = layouts.max_fused_rank();
     let work = LaneDirect {
@@ -194,7 +191,6 @@ where
         geometry,
         layouts,
         blocks,
-        schedule,
         src,
         lanes,
         bounds,
@@ -218,7 +214,7 @@ where
         core::slice::from_mut(&mut lane),
     );
     drop(lane);
-    *store = recycle(table);
+    store.0 = recycle(table);
     super::chunk::outcome(ran)
 }
 
@@ -228,7 +224,6 @@ struct LaneDirect<'a, 't, 'd, W, T, D> {
     geometry: &'a TreeTransformLaneGeometry,
     layouts: &'a TreeTransformLayoutTable,
     blocks: &'a [TreeTransformBlock],
-    schedule: &'a TreeTransformParallelSchedule,
     src: &'a [D],
     lanes: usize,
     bounds: &'a [LaneBound],
@@ -302,19 +297,8 @@ where
         let mut exec = exec.into_token();
         // A box is never a compiled plan's role, so the gate is never asked.
         let mut gate = LeafGate::new(0);
-        let inactive =
-            self.schedule
-                .inactive
-                .iter()
-                .map(|&layout| TreeTransformDirectItem::Inactive {
-                    layout: layout as usize,
-                });
-        let singles = self
-            .schedule
-            .singles
-            .iter()
-            .map(|&block| TreeTransformDirectItem::Single { block });
-        for item in inactive.chain(singles) {
+        // Only the items of the classes this lane writes a part of.
+        for &item in self.geometry.lane_items(job, self.bounds) {
             let entry = match item {
                 TreeTransformDirectItem::Inactive { layout } => layout,
                 TreeTransformDirectItem::Single { block } => {
