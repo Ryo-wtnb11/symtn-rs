@@ -527,6 +527,134 @@ where
         })
     }
 
+    /// The fixture with `δ` scaled by `scale`.
+    pub(super) fn along(&self, engine: &mut CpuEngine, scale: f64) -> Self {
+        FactorFixture {
+            a: self.a.clone(),
+            delta: self.delta.scale(engine, D::from_real(scale)).unwrap(),
+            c: self.c.clone(),
+            p: self.p.clone(),
+            dim: self.dim,
+            op: PhantomData,
+        }
+    }
+
+    /// `d Re L(A + tδ) / dt` at `a = A + tδ`, by `jvp` along `δ` under
+    /// `tol`, and the session's cautions.
+    pub(super) fn jvp_at(
+        &self,
+        engine: &mut CpuEngine,
+        a: &TensorMap<R, D>,
+        tol: FactorizationAdTol,
+        tracked: TrackedLoss<'_, R, D, F>,
+    ) -> Result<(f64, Vec<Caution>), Error> {
+        AdRuntime::new().unwrap().session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let a = s.variable(a)?;
+            let f = F::tracked(s, &a).unwrap();
+            let loss = tracked(s, &f);
+            let dl = s.jvp(&loss, &a, &self.delta)?;
+            Ok((s.value(&dl)?.re, s.cautions()))
+        })
+    }
+
+    /// `jvp` of `tracked` along `δ` under `tol` against the central
+    /// difference of `loss`, with no caution recorded.
+    pub(super) fn check_jvp(
+        &self,
+        engine: &mut CpuEngine,
+        tol: FactorizationAdTol,
+        tracked: TrackedLoss<'_, R, D, F>,
+        loss: Loss<'_, R, D, F>,
+    ) {
+        let (got, cautions) = self.jvp_at(engine, &self.a, tol, tracked).unwrap();
+        assert!(cautions.is_empty(), "{cautions:?}");
+        let expected = self.central(engine, loss);
+        let terms = self.a.dense_data().unwrap().len();
+        assert_close_scaled("jvp", got, expected, terms, 2.0 / STEP);
+    }
+
+    /// `d² Re L(A + tδ) / dt²` at `t = 0` as the central difference of the
+    /// AD first derivative ([`Self::jvp_at`]) under `tol`.
+    pub(super) fn central_second(
+        &self,
+        engine: &mut CpuEngine,
+        tol: FactorizationAdTol,
+        tracked: TrackedLoss<'_, R, D, F>,
+    ) -> f64 {
+        richardson(|step| {
+            let a = self
+                .a
+                .axpby(engine, D::from_real(1.0), &self.delta, D::from_real(step))
+                .unwrap();
+            Complex64::from(self.jvp_at(engine, &a, tol, tracked).unwrap().0)
+        })
+        .re
+    }
+
+    /// The second derivative of `tracked` along `δ` under `tol` against
+    /// `want`: `jvp` of `jvp`; with `reverse`, also `jvp` of `grad` (`Hδ`),
+    /// `grad` of `Re inner(δ, grad)` and `grad` of the `jvp` (`Hδ` again,
+    /// each of which must equal it), and the Hessian's symmetry `Re
+    /// inner(c, Hδ) = Re inner(δ, Hc)`. Under `Strict` no caution is
+    /// recorded.
+    pub(super) fn check_second(
+        &self,
+        engine: &mut CpuEngine,
+        tol: FactorizationAdTol,
+        tracked: TrackedLoss<'_, R, D, F>,
+        want: f64,
+        reverse: bool,
+    ) {
+        let (forward, hessian, cautions) = AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                s.set_factorization_tol(tol)?;
+                let a = s.variable(&self.a)?;
+                let f = F::tracked(s, &a).unwrap();
+                let loss = tracked(s, &f);
+                let dl = s.jvp(&loss, &a, &self.delta)?;
+                let ddl = s.jvp(&dl, &a, &self.delta)?;
+                let hessian = if reverse {
+                    let g = s.grad(&loss, &a)?;
+                    let hd = s.jvp(&g, &a, &self.delta)?;
+                    let hc = s.jvp(&g, &a, &self.c)?;
+                    let delta = s.constant(&self.delta)?;
+                    let projected = delta.inner(s, &g).unwrap();
+                    let hd_reverse = s.grad(&projected, &a)?;
+                    let hd_over_forward = s.grad(&dl, &a)?;
+                    Some([hd, hc, hd_reverse, hd_over_forward].map(|t| s.value(&t).unwrap()))
+                } else {
+                    None
+                };
+                Ok::<_, Error>((s.value(&ddl)?.re, hessian, s.cautions()))
+            })
+            .unwrap();
+        if tol.policy == DegeneracyPolicy::Strict {
+            assert!(cautions.is_empty(), "{cautions:?}");
+        }
+        let terms = self.a.dense_data().unwrap().len();
+        let conditioning = 4.0 / STEP;
+        assert_close_scaled("jvp(jvp)", forward, want, terms, conditioning);
+        let Some([hd, hc, hd_reverse, hd_over_forward]) = hessian else {
+            return;
+        };
+        let got = tk_inner(&self.delta, &hd, &self.dim).re;
+        assert_close_scaled("jvp(grad)", got, want, terms, conditioning);
+        for (what, other) in [("grad(grad)", hd_reverse), ("grad(jvp)", hd_over_forward)] {
+            assert_slices_close_scaled(
+                what,
+                other.dense_data().unwrap(),
+                hd.dense_data().unwrap(),
+                terms,
+                64.0,
+            );
+        }
+        let lhs = tk_inner(&self.c, &hd, &self.dim).re;
+        let rhs = tk_inner(&self.delta, &hc, &self.dim).re;
+        assert_close_scaled("symmetric", lhs, rhs, terms, 64.0);
+    }
+
     /// `d Re L(A + tδ) / dt` at `t = 0`.
     pub(super) fn central(&self, engine: &mut CpuEngine, loss: Loss<'_, R, D, F>) -> f64 {
         richardson(|step| {

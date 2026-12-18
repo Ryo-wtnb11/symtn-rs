@@ -3,7 +3,8 @@ use std::cell::RefCell;
 /// One observed occurrence in facade execution. Each fact has one event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
-    /// A multiplicity-free contraction entered the tensor contract seam.
+    /// A multiplicity-free contraction or composition entered the tensor
+    /// contract seam.
     ContractSeamCall,
     /// A multiplicity-free tree transform entered its seam.
     TreeTransformSeamCall,

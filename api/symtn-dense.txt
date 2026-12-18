@@ -994,6 +994,7 @@ pub fn symtn_dense::DefaultDenseExecutor::with_linalg_scope(&mut self, &mut dyn 
 pub fn symtn_dense::arity_mismatch(&'static str, usize, usize) -> symtn_dense::DenseError
 pub fn symtn_dense::check_contiguous_output(&'static str, usize, &[usize], &[usize]) -> core::result::Result<usize, symtn_dense::DenseError>
 pub fn symtn_dense::finite_eigenvalues<R: core::convert::Into<f64>>(impl core::iter::traits::collect::IntoIterator<Item = R>) -> core::result::Result<(), symtn_dense::DenseError>
+pub fn symtn_dense::first_largest_row(impl core::iter::traits::collect::IntoIterator<Item = num_complex::Complex64>) -> core::option::Option<usize>
 pub fn symtn_dense::gauge_eigenvectors(&mut symtn_dense::DenseWrite<'_>) -> core::result::Result<(), symtn_dense::DenseError>
 pub fn symtn_dense::grouped_coefficient([u64; 2], u32) -> core::option::Option<u64>
 pub fn symtn_dense::machine_profile_status(&mut dyn tenferro_tensor::backend::Engine) -> alloc::vec::Vec<(symtn_dense::machine_profile::MachineProfileTable, symtn_dense::machine_profile::MachineProfileStatus)>

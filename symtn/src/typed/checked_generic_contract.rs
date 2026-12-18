@@ -673,6 +673,8 @@ where
     D: TensorScalar + crate::runtime::MultiplicityFreeCoefficientLane<R::Scalar>,
     S: ContractExec<R, D>,
 {
+    #[cfg(test)]
+    super::probe::hit(super::probe::Event::ContractSeamCall);
     let (lhs_source, rhs_source) = (lhs.fusion_source(), rhs.fusion_source());
     let mut staged = symtn_tensors::StagedContract::multiplicity_free(
         (lhs_source, transform_source_len(lhs.storage_body())),
@@ -721,8 +723,6 @@ where
     S: ContractExec<R, D>,
 {
     let output_axes = spec.output_axes();
-    #[cfg(test)]
-    super::probe::hit(super::probe::Event::ContractSeamCall);
     contract_owned_multiplicity_free(
         engines,
         lhs,

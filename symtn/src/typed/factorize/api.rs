@@ -505,10 +505,11 @@ where
     ///
     /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
     /// Host kernel after the same admission, and `d` is a dense tracked
-    /// tensor (a tracked payload is dense). It differentiates in reverse mode
-    /// by MatrixAlgebraKit's `eigh_pullback!` on every coupled sector, under
-    /// the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
-    /// required before the call); forward mode is refused.
+    /// tensor (a tracked payload is dense). It differentiates by
+    /// MatrixAlgebraKit's `eigh_pullback!` and `eigh_pushforward!` on every
+    /// coupled sector, under the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`, required before the call), to
+    /// any order.
     ///
     /// # CUDA storage
     ///

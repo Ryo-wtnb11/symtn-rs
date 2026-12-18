@@ -641,14 +641,14 @@ where
 /// rather than computing on it untracked: `norm` with `p != 2` (TensorKit's
 /// rule is `p = 2` only); the destination forms, whose in-place
 /// destination an eager value cannot honour; `planar_contract`, which
-/// TensorKit has no rule for; and forward mode through a factorization.
+/// TensorKit has no rule for; and forward mode through a factorization
+/// whose pushforward is not derived.
 #[test]
 fn unsupported_refused() {
     let engine = &mut CpuEngine::serial();
     let fixture = contract_fixture(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
     let [(traced, spec), _, _] =
         trace_cases(engine, &u1_leg_2_3_2(), REAL_ALPHA, vec![1.0], |_| 1.0);
-    let square = factor_fixture::<EighOp, _, f64>(engine, &u1_leg_2_3_2(), (1, 1), |_| 1.0, None);
     let delta = &fixture.a.delta;
     let refusals = AdRuntime::new()
         .unwrap()
@@ -660,7 +660,6 @@ fn unsupported_refused() {
             let mut c = x.contract(s, &b, &SPEC_TWO)?;
             let t = s.variable(&traced.x)?;
             let mut trace = t.trace_pairs(s, spec.pairs)?;
-            let h = s.variable(&square.a)?;
             Ok::<_, Error>([
                 (x.norm(s, f64::INFINITY).unwrap_err(), "norm with p != 2"),
                 (
@@ -685,10 +684,6 @@ fn unsupported_refused() {
                     t.trace_pairs_into(s, spec.pairs, Dest::scaled(&mut trace, 1.0, 0.0))
                         .unwrap_err(),
                     "trace_pairs_into",
-                ),
-                (
-                    forward_refusal::<EighOp, _>(s, &h, &square.delta),
-                    "eigh_full in forward mode",
                 ),
                 (
                     forward_refusal::<SvdOp, _>(s, &x, delta),
