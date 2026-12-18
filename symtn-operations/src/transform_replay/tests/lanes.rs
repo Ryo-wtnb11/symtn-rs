@@ -1,12 +1,13 @@
-//! The lane-sliced direct replay of canonical destinations: every element
-//! written exactly once at every lane count, the Singles split over every
-//! lane, Singles and inactive blocks bit for bit the one-lane replay's,
-//! across symmetries, ranks, an empty domain and a dimension-one outer leg,
-//! and a warm lane replay that allocates nothing on the caller.
+//! The lane-sliced replay of canonical destinations: every element written
+//! exactly once at every lane count, the Singles split over every lane,
+//! Singles and inactive blocks bit for bit the one-lane replay's, recoupling
+//! groups equal to the per-block oracle within rounding, across symmetries,
+//! ranks, an empty domain and a dimension-one outer leg, and a warm lane
+//! replay that allocates nothing on any thread.
 
 use super::recording::*;
 use super::*;
-use crate::transform_structure::TreeTransformLaneGeometry;
+use crate::transform_structure::{LaneCosts, TreeTransformLaneGeometry};
 use num_complex::Complex64;
 use symtn_core::{
     FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionTreeHomSpace,
@@ -18,8 +19,10 @@ const LANES: [usize; 5] = [1, 2, 3, 4, 8];
 
 /// One canonical destination, a column-major source whose blocks hold the
 /// destination axes rotated by one (`source_axes[a] = (a + 1) % rank`), and
-/// the transform: block `b` a Single of coefficient `0.75 + b / 8` unless
-/// `b % 4 == 3`, which is inactive.
+/// two transforms. In `real` and `conjugated` block `b` is a Single of
+/// coefficient `0.75 + b / 8` unless `b % 4 == 3`, which is inactive. In
+/// `grouped` the active blocks of one shape form recoupling groups of up to
+/// three (a lone one stays a Single), so groups span coupled sectors.
 struct Case {
     name: &'static str,
     nout: usize,
@@ -27,6 +30,7 @@ struct Case {
     src: Arc<BlockStructure>,
     real: TreeTransformStructure<f64>,
     conjugated: TreeTransformStructure<f64>,
+    grouped: [TreeTransformStructure<f64>; 2],
 }
 
 fn coefficient(block: usize) -> f64 {
@@ -46,6 +50,11 @@ fn case<R: MultiplicityFreeFusionRule>(
     )
     .coupled_subblock_structure_from_leg_degeneracies(rule)
     .unwrap();
+    case_of(name, nout, dst)
+}
+
+/// [`case`] of the destination `dst` of `nout` codomain legs.
+fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>) -> Case {
     let rank = dst.rank();
     let axes = (0..rank).map(|a| (a + 1) % rank).collect::<Vec<_>>();
     let shapes = (0..dst.block_count()).map(|b| {
@@ -57,19 +66,46 @@ fn case<R: MultiplicityFreeFusionRule>(
         rotated
     });
     let src = Arc::new(BlockStructure::packed_column_major(rank, shapes).unwrap());
-    let specs = (0..dst.block_count())
-        .filter(|b| b % 4 != 3)
+    let active = (0..dst.block_count()).filter(|b| b % 4 != 3);
+    let specs = active
+        .clone()
         .map(|b| {
             TreeTransformBlockSpec::single(b, b, coefficient(b)).with_source_axes(axes.clone())
         })
         .collect::<Vec<_>>();
-    let compile = |conjugate| {
+    let mut shapes = std::collections::BTreeMap::<Vec<usize>, Vec<usize>>::new();
+    for b in active {
+        shapes
+            .entry(dst.block(b).unwrap().shape().to_vec())
+            .or_default()
+            .push(b);
+    }
+    let grouped_specs = shapes
+        .values()
+        .flat_map(|blocks| blocks.chunks(3))
+        .map(|group| {
+            let k = group.len();
+            if k == 1 {
+                return TreeTransformBlockSpec::single(group[0], group[0], coefficient(group[0]));
+            }
+            let c = (0..k * k)
+                .map(|at| coefficient(group[0]) + (at / k) as f64 / 3.0 - (at % k) as f64 / 5.0)
+                .collect();
+            TreeTransformBlockSpec::multi(group.to_vec(), group.to_vec(), c)
+        })
+        .map(|spec| spec.with_source_axes(axes.clone()))
+        .collect::<Vec<_>>();
+    let compile = |specs: &[TreeTransformBlockSpec<f64>], conjugate| {
         TreeTransformStructure::compile_structures_with_storage_conjugation(
-            &dst, &src, &specs, conjugate,
+            &dst, &src, specs, conjugate,
         )
         .unwrap()
     };
-    let (real, conjugated) = (compile(false), compile(true));
+    let (real, conjugated) = (compile(&specs, false), compile(&specs, true));
+    let grouped = [
+        compile(&grouped_specs, false),
+        compile(&grouped_specs, true),
+    ];
     assert!(
         real.lane_geometry().unwrap().is_some(),
         "{name}: a canonical destination"
@@ -81,11 +117,16 @@ fn case<R: MultiplicityFreeFusionRule>(
         src,
         real,
         conjugated,
+        grouped,
     }
 }
 
 /// U(1), SU(2), U(1) × SU(2) and fZ2 ⊠ U(1) destinations of ranks 3 to 6:
-/// one with an empty domain, one whose outer domain leg has degeneracy one.
+/// one with an empty domain, one whose outer domain leg has degeneracy one,
+/// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of 1001
+/// rows, several tiles with a partial last one, and one of a rule with
+/// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
+/// form the groups.
 fn cases() -> Vec<Case> {
     let u1 = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     let su2 = SectorId::new;
@@ -182,6 +223,12 @@ fn cases() -> Vec<Case> {
             ],
         ),
         case(
+            "SU(2) rank 4, one group of several tiles",
+            &su2_rule,
+            vec![su2_leg(&[(1, 7)]), su2_leg(&[(1, 11)]), su2_leg(&[(1, 13)])],
+            vec![su2_leg(&[(1, 1)])],
+        ),
+        case(
             "fZ2 x U(1) rank 6",
             &fz2u1,
             vec![
@@ -195,8 +242,23 @@ fn cases() -> Vec<Case> {
                 fz2u1_leg(-1..=0, 1, true),
             ],
         ),
+        {
+            let x = |dim| SectorLeg::new([(SectorId::new(1), dim)], false);
+            let dst = FusionTreeHomSpace::new(
+                FusionProductSpace::new([x(3), x(2)]),
+                FusionProductSpace::new([x(2), x(4)]),
+            )
+            .coupled_subblock_structure_from_leg_degeneracies_generic(
+                &generic_toy_fusion::ToyGenericRule::<0>,
+            )
+            .unwrap();
+            case_of("fusion multiplicity two, rank 4", 2, dst)
+        },
     ]
 }
+
+#[path = "../../../../tests/support/generic_toy_fusion.rs"]
+mod generic_toy_fusion;
 
 /// Destination scales on every fifth block.
 fn scales(case: &Case) -> Vec<(usize, f64)> {
@@ -339,8 +401,8 @@ fn lane_singles_equal_one_lane_bitwise() {
 
 /// What: at every lane count, also where lanes outnumber a slab's columns
 /// and on one-column (row-cut) trees, the replay writes every destination
-/// element exactly once (Singles, inactive blocks and, on the canonical
-/// runs fixture, Multi scatters), and the Singles are written by exactly the
+/// element exactly once (Singles, inactive blocks and every group's
+/// destinations), and the Singles are written by exactly the
 /// lanes their classes' shares name. One fixture splits a class over several
 /// lanes and writes another whole on one lane in the same call, and one
 /// splits its Singles eight ways.
@@ -363,6 +425,11 @@ fn lane_replay_writes_each_element_once() {
     let fixtures = cases
         .iter()
         .map(|case| (case.name, &case.real, &case.dst, &case.src))
+        .chain(
+            cases
+                .iter()
+                .map(|case| (case.name, &case.grouped[0], &case.dst, &case.src)),
+        )
         .chain([("canonical runs", &runs_transform, &runs, &runs)]);
     let (mut mixed, mut eight) = (false, false);
     for (name, transform, dst, src) in fixtures {
@@ -399,7 +466,7 @@ fn lane_replay_writes_each_element_once() {
             // The forced width: the lanes, at most the cut's lane cap.
             let width = lanes.min(geometry.lane_cap());
             let mut bounds = Vec::new();
-            geometry.bounds(width, 0.0, 1.0, &mut bounds);
+            geometry.bounds(width, LaneCosts::ELEMENTS, &mut bounds);
             let expected = (0..width)
                 .filter(|&lane| {
                     singles
@@ -440,13 +507,16 @@ fn lane_replay_writes_each_element_once() {
 }
 
 /// What: a warm overwrite through the lane fork (four lanes on a canonical
-/// U(1) destination) allocates nothing on the caller: the per-call piece
-/// table reuses the workspace's allocation.
+/// U(1) destination with recoupling groups) allocates nothing on the caller
+/// or on the team's members: the per-call piece table, the lanes' tile
+/// scratch and the tile products are the workspace's.
 #[test]
 fn warm_lane_replay_allocates_nothing() {
     let case = cases().swap_remove(1);
     let lanes = 4;
-    assert!(case.real.lane_geometry().unwrap().unwrap().lane_cap() >= lanes);
+    let transform = &case.grouped[0];
+    assert!(!transform.recoupling_plan().is_empty());
+    assert!(transform.lane_geometry().unwrap().unwrap().lane_cap() >= lanes);
     let source = (0..case.src.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
@@ -461,7 +531,7 @@ fn warm_lane_replay_allocates_nothing() {
             &mut kernels,
             &mut dense,
             &mut workspace,
-            &case.real,
+            transform,
             &case.dst,
             &case.src,
             &mut dst,
@@ -473,6 +543,144 @@ fn warm_lane_replay_allocates_nothing() {
     };
     // The engine's movement constants are installed: one call warms it.
     replay(&mut engine);
-    let ((), allocations) = crate::counting_alloc::measure(|| replay(&mut engine));
-    assert_eq!(allocations.calls, 0);
+    let members = |engine: &mut symtn_dense::CpuEngine, set: fn()| {
+        crate::host_pool::region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
+            exec.broadcast(|_| set())
+        })
+        .unwrap()
+        .unwrap()
+    };
+    members(&mut engine, crate::counting_alloc::join);
+    let ((), calls) = crate::counting_alloc::measure_joined(|| replay(&mut engine));
+    members(&mut engine, crate::counting_alloc::leave);
+    assert_eq!(calls, 0);
+}
+
+/// The per-block oracle's overwrite (`beta = None`) or accumulation of
+/// `transform`: per block, a strided pack, scalar recoupling and a scatter.
+fn oracle<D>(
+    case: &Case,
+    transform: &TreeTransformStructure<f64>,
+    source: &[D],
+    initial: &[D],
+    alpha: D,
+    beta: Option<D>,
+) -> Vec<D>
+where
+    D: DenseRecouplingScalar + RecouplingCoefficientAction<f64> + ConjugateValue + From<f64>,
+{
+    let mut out = initial.to_vec();
+    let (exec, kernels, workspace) = (
+        crate::host_pool::Exec::serial(),
+        &mut StridedHostKernelAdapter::default(),
+        &mut TreeTransformWorkspace::default(),
+    );
+    match beta {
+        Some(beta) => tree_transform_structure_with_strided_kernel_raw(
+            exec, kernels, workspace, transform, &case.dst, &case.src, &mut out, source, alpha,
+            beta,
+        ),
+        None => tree_transform_structure_overwrite_with_strided_kernel_raw(
+            exec, kernels, workspace, transform, &case.dst, &case.src, &mut out, source, alpha,
+        ),
+    }
+    .unwrap();
+    out
+}
+
+/// `values` with every scaled block of `case` (see [`scales`]) times its
+/// scale.
+fn scaled<D: Copy + core::ops::Mul<Output = D> + From<f64>>(
+    case: &Case,
+    mut values: Vec<D>,
+) -> Vec<D> {
+    for (offset, scale) in scales(case) {
+        let block = (0..case.dst.block_count())
+            .map(|b| case.dst.block(b).unwrap())
+            .find(|block| block.offset() == offset)
+            .unwrap();
+        for at in addresses(offset, block.shape(), block.strides()) {
+            values[at] = values[at] * D::from(scale);
+        }
+    }
+    values
+}
+
+/// What: at every lane count, f64 and storage-conjugated c64 replays with
+/// recoupling groups (an overwrite with destination scales, a `beta = 0.5`
+/// accumulation, the owned output) equal the per-block oracle within dtype
+/// rounding, across U(1), SU(2), U(1) x SU(2) and fZ2 x U(1) destinations of
+/// ranks 3 to 6 (the empty-domain one has no two blocks of one shape, so
+/// only Singles). One fixture's group spans several tiles, ends in a partial
+/// one, and is split over several lanes.
+#[test]
+fn lane_groups_match_the_block_oracle() {
+    let close = |got: &[f64], want: &[f64]| {
+        got.len() == want.len()
+            && got
+                .iter()
+                .zip(want)
+                .all(|(a, b)| (a - b).abs() <= 1e-12 * b.abs().max(1.0))
+    };
+    let cclose = |got: &[Complex64], want: &[Complex64]| {
+        got.len() == want.len()
+            && got
+                .iter()
+                .zip(want)
+                .all(|(a, b)| (a - b).norm() <= 1e-12 * b.norm().max(1.0))
+    };
+    let mut tiled = false;
+    for case in cases() {
+        let [real, complex] = &case.grouped;
+        // A group of more rows than one f64 tile of its `k + n` columns.
+        tiled |= real.recoupling_plan().jobs().iter().any(|job| {
+            job.rows * (job.contracted + job.cols) * core::mem::size_of::<f64>()
+                > super::super::lanes::TILE_BYTES
+        });
+        let (len, src_len) = (case.dst.required_len(), case.src.required_len());
+        let source = (0..src_len)
+            .map(|v| v as f64 * 0.37 - 5.0)
+            .collect::<Vec<_>>();
+        let initial = (0..len).map(|v| 1.0 - v as f64 * 0.11).collect::<Vec<_>>();
+        let csource = source
+            .iter()
+            .map(|&v| Complex64::new(v, 0.25 * v - 1.0))
+            .collect::<Vec<_>>();
+        let cinitial = initial
+            .iter()
+            .map(|&v| Complex64::new(v, -v))
+            .collect::<Vec<_>>();
+        let (alpha, calpha, chalf) = (1.25, Complex64::new(1.25, 0.0), Complex64::new(0.5, 0.0));
+        let want = oracle(&case, real, &source, &initial, alpha, None);
+        let want = [
+            scaled(&case, want.clone()),
+            oracle(&case, real, &source, &initial, alpha, Some(0.5)),
+            want,
+        ];
+        let cwant = oracle(&case, complex, &csource, &cinitial, calpha, None);
+        let cwant = [
+            scaled(&case, cwant.clone()),
+            oracle(&case, complex, &csource, &cinitial, calpha, Some(chalf)),
+            cwant,
+        ];
+        for lanes in LANES {
+            let got = replays(&case, real, lanes, &source, &initial, alpha, 0.5);
+            for (mode, (got, want)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    close(got, want),
+                    "{} f64 mode {mode}, {lanes} lanes",
+                    case.name
+                );
+            }
+            let got = replays(&case, complex, lanes, &csource, &cinitial, calpha, chalf);
+            for (mode, (got, want)) in got.iter().zip(&cwant).enumerate() {
+                assert!(
+                    cclose(got, want),
+                    "{} c64 mode {mode}, {lanes} lanes",
+                    case.name
+                );
+            }
+        }
+    }
+    assert!(tiled, "a group spans several tiles");
 }

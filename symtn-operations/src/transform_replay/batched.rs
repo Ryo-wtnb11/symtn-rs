@@ -3,8 +3,11 @@ use super::*;
 use crate::kernel_adapter::movement::with_conjugation;
 use crate::transform_structure::TreeTransformDirectItem;
 
-/// Replay direct fills and Singles, then plan groups. One-slot, Sequential and
-/// Inner replays use the serial sequence. Wider Auto replays price every
+/// Replay direct fills and Singles, then plan groups. A canonical
+/// destination (one with a lane cut) runs its groups with them, in one lane
+/// fork or, at width one, on the same token, so its replay is one engine
+/// entry and never calls `dense`. Otherwise one-slot, Sequential and Inner
+/// replays use the serial sequence, and wider Auto replays price every
 /// movement phase with the same chooser and run plan groups in chunks of as
 /// many groups as the engine has workers. Inline items keep the caller's
 /// whole token (one slot under Sequential, none when the phase cannot
@@ -32,9 +35,17 @@ where
     C: Copy + Sync,
 {
     let layouts = task.layouts();
+    let plan = task.recoupling_plan();
+    // A canonical destination runs its groups in the lane fork: their tile
+    // products are prepared here, before any region.
+    if !plan.is_empty() && task.lane_geometry()?.is_some() {
+        workspace
+            .lane_gemms
+            .prepare::<D>(task.admission_identity(), plan.jobs())?;
+    }
     let mut gate = LeafGate::new(layouts.max_planned_elements());
     let start = profile.as_ref().map(|_| std::time::Instant::now());
-    let (threads, sequential, modeled) = super::chunk::direct(
+    let (threads, sequential, modeled, grouped) = super::chunk::direct(
         engine, workspace, task, schedule, dst, src, writer, kernels, &mut gate,
     )?;
     if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
@@ -42,8 +53,14 @@ where
         profile.single_blocks += schedule.single_block_count;
         profile.single_total += elapsed;
         profile.strided_kernel += elapsed;
+        if grouped {
+            // The groups ran inside the lane fork, whose time is above.
+            profile.multi_blocks += plan.jobs().len();
+            profile.packed_columns += plan.jobs().iter().map(|job| job.contracted).sum::<usize>();
+            profile.scattered_columns += plan.jobs().iter().map(|job| job.cols).sum::<usize>();
+        }
     }
-    if task.recoupling_plan().is_empty() {
+    if plan.is_empty() || grouped {
         return Ok(());
     }
     if threads > 1 || modeled {
@@ -303,6 +320,7 @@ where
                     exec.reborrow(),
                     gate,
                     fused_indices,
+                    None,
                 )?;
             }
             Ok(())

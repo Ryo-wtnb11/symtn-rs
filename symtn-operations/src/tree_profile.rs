@@ -1,5 +1,11 @@
 use std::time::Duration;
 
+/// Phase times and counts of profiled tree-transform replays.
+///
+/// A destination with a lane cut runs its plan groups inside the lanes of
+/// its direct phase: their time is then part of `single_total` and
+/// `strided_kernel`, the `multi_*` durations stay zero, and only the group
+/// and column counts are added.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TreeTransformReplayProfile {
     pub total: Duration,

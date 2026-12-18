@@ -670,8 +670,9 @@ runtime pass over individual roles is needed. This policy can withhold inner
 fan-out credit, but never grants it to a rejected role or accumulation.
 
 A canonical FusionTree destination (contiguous coupled-sector matrices)
-replays its inactive fills and Singles in one lane fork instead of hull-run
-splits. Its pieces are the domain-tree column slabs (a row range of each block
+replays its inactive fills, Singles and plan groups in one lane fork instead
+of hull-run splits and group chunks: one engine entry per replay, and no
+call of the `DenseExecutor`. Its pieces are the domain-tree column slabs (a row range of each block
 of a one-column tree); pieces of one strip count form a class, cut alike. The
 classes, in order, form one sequence of strips, and lane j of W writes the
 part between two strip boundaries nearest to an equal split of the direct
@@ -683,15 +684,31 @@ lane, and only a class a boundary falls in is split, across consecutive
 lanes. The bounds and every piece's nonempty lane parts are decided once with
 the width and kept in the retained decision; a call hands the parts out with
 `split_at_mut` before the fork, and each lane visits only the items of its
-classes. One decision prices the two lists together as the slowest lane's time: the fixed
-cost of every item of each class it writes a part of, plus that part of the
-class's work, so whole classes price as `(setup + work) / q` and a split class
-as `setup + work / q`. At W = 1 the inline item loop above runs unchanged. A
-restricted (mixed-residency) part and a non-canonical destination keep the
-hull-run split, and a member batch (more than one member, or a nonzero
-`beta`) keeps its own member-range driver.
+classes. Every destination of a plan group has one shape, hence one class,
+so a lane's rows of a group are one common row range of all its roles. The
+lane runs them in tiles of at most 16 KiB of scratch (`k + n` columns, the
+group's rows split evenly over the fewest tiles): it packs the tile's rows of
+the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
+at width one, and scatters the `n` product rows, so each source element is
+read and each destination element written once, and a lane's scratch is one
+tile. The tile products are prepared from the `GemmPlans` cache before the
+region and kept in the workspace with each lane's tile buffer, which its lane
+grows and first writes. One decision prices the direct lists and the groups
+together as the slowest lane's time: the fixed cost of every item and group
+role of each class it writes a part of, plus that part of the class's moved
+elements and products (`rows k n` multiply-adds at tcontract's `ns_per_flop`),
+so whole classes price as `(setup + work) / q` and a split class as
+`setup + work / q`. At W = 1 the inline item loop above runs unchanged, and
+the groups follow it in whole-row tiles on the same token. A group's result
+is each row's `k`-term sum, computed by the tile product, so it matches the
+chunk replay within dtype rounding, not bit for bit, and may differ in the
+last place across lane counts. A restricted (mixed-residency) part and a
+non-canonical destination keep the hull-run split and group chunks, and a
+member batch (more than one member, or a nonzero `beta`) keeps its own
+member-range driver.
 
-Plan groups have no width model. A group phase runs its chunks one after
+Plan groups of a destination without a lane cut have no width model. A
+group phase runs its chunks one after
 another (`for chunk in jobs.chunks(threads)`), and each chunk pays its engine
 entries, its pack, one dense batch call over its groups and its scatter, so
 the phase costs the sum over chunks. The per-chunk fixed part is positive, and

@@ -59,6 +59,13 @@ pub(super) fn inactive_role(
     ))
 }
 
+/// One tile of a lane's rows of a scatter role: the role's index rows
+/// `rows`, and the destination's scale, resolved once per lane and group.
+pub(super) struct TileRows<D> {
+    pub rows: core::ops::Range<usize>,
+    pub alpha: D,
+}
+
 /// Writes the destination items of a replay into a destination of `T`.
 /// `dst` starts at destination element `dst_start`; each item is written
 /// whole on its compiled path (its plan when `gate` admits it on `exec`). A writer is
@@ -108,8 +115,14 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError>;
 
+    /// The scale of destination layout `dst_layout`'s scatter.
+    fn alpha(&self, dst_layout: usize) -> D;
+
     /// The scatter of destination layout `dst_layout` from `packed`, whose
-    /// column starts at `packed_offset`.
+    /// column starts at `packed_offset`: the whole role on its compiled
+    /// path when `tile` is `None`, else only the tile's rows, whose first is
+    /// at `packed_offset`, box by box on the strided kernel at the tile's
+    /// scale, without consulting `gate`.
     #[allow(clippy::too_many_arguments)]
     fn scatter(
         &self,
@@ -123,6 +136,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        tile: Option<TileRows<D>>,
     ) -> Result<(), OperationError>;
 }
 
@@ -241,6 +255,10 @@ where
         }
     }
 
+    fn alpha(&self, dst_layout: usize) -> D {
+        self.alpha.at(self.task.layouts.entry(dst_layout).offset)
+    }
+
     fn scatter(
         &self,
         kernels: &mut A,
@@ -250,12 +268,31 @@ where
         packed_offset: usize,
         dst: &mut [D],
         dst_start: isize,
-        exec: Exec<'_>,
+        mut exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        tile: Option<TileRows<D>>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         let offset = layouts.entry(dst_layout).offset;
+        if let Some(TileRows { rows, alpha }) = tile {
+            let base = offset_to_isize(packed_offset)? - rows.start as isize;
+            return for_each_box(layouts.role(dst_layout)?, rows, |part, dst_shift, shift| {
+                scatter_role(
+                    exec.reborrow(),
+                    kernels,
+                    zero_strides,
+                    Some(&mut *index),
+                    part,
+                    offset - dst_start + dst_shift,
+                    packed,
+                    base + shift,
+                    dst,
+                    alpha,
+                    self.mode,
+                )
+            });
+        }
         let alpha = self.alpha.at(offset);
         scatter_column_on_token(
             exec,
@@ -360,6 +397,10 @@ where
         }
     }
 
+    fn alpha(&self, _: usize) -> D {
+        self.alpha
+    }
+
     fn scatter(
         &self,
         _: &mut (),
@@ -372,9 +413,29 @@ where
         exec: Exec<'_>,
         gate: &mut LeafGate<'_>,
         index: &mut [usize],
+        tile: Option<TileRows<D>>,
     ) -> Result<(), OperationError> {
         let layouts = self.task.layouts;
         let role = layouts.role(dst_layout)?;
+        if let Some(TileRows { rows, alpha }) = tile {
+            let offset = layouts.entry(dst_layout).offset - dst_start;
+            let base = offset_to_isize(packed_offset)? - rows.start as isize;
+            // As below: a zero scale writes exact zeros.
+            return with_payload_map!(D, alpha, false, |map| {
+                for_each_box(role, rows, |part, dst_shift, shift| {
+                    span::<Uninit, _, D>(
+                        dst,
+                        packed,
+                        part,
+                        offset + dst_shift,
+                        base + shift,
+                        box_index(index, &part)?,
+                        &Write(&map),
+                    );
+                    Ok(())
+                })
+            });
+        }
         let elements = layouts.entry(dst_layout).element_count;
         // A zero alpha gives an exact zero even where the recoupling GEMM
         // left a NaN in `packed`, as TensorKit's scatter `tensoradd!` does.
@@ -396,7 +457,7 @@ where
 }
 
 /// The fused-index scratch of `layout`'s rank.
-fn box_index<'i>(
+pub(super) fn box_index<'i>(
     index: &'i mut [usize],
     layout: &crate::BakedFusedLayout<'_>,
 ) -> Result<&'i mut [usize], OperationError> {

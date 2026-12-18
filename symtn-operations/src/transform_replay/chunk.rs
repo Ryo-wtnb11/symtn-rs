@@ -7,13 +7,14 @@
 use symtn_dense::cost::Place;
 use symtn_dense::lanes::{self, Cut, Split, SplitTables, Work};
 
+use super::lanes::LaneGroups;
 use super::writers::{scheduled_single, DestinationWriter};
 use super::*;
 use crate::host_scratch::PackColumnWriter;
 use crate::kernel_adapter::movement::with_conjugation;
 use crate::kernel_adapter::sealed::GateKeys;
 use crate::transform_structure::{
-    TreeTransformDirectItem, TreeTransformGroupSpan, TreeTransformPackReplay,
+    LaneCosts, TreeTransformDirectItem, TreeTransformGroupSpan, TreeTransformPackReplay,
 };
 
 /// One-slot, Sequential and Inner replays use the serial item loop without the
@@ -34,7 +35,7 @@ pub(super) fn direct<W, T, D, C>(
     writer: &W,
     kernels: &mut W::Kernels,
     gate: &mut LeafGate<'_>,
-) -> Result<(usize, bool, bool), OperationError>
+) -> Result<(usize, bool, bool, bool), OperationError>
 where
     W: DestinationWriter<T, D>,
     T: Send + Sync,
@@ -50,7 +51,7 @@ where
         {
             return None;
         }
-        let replay = |exec: lanes::Exec<'_>| {
+        let replay = |mut exec: lanes::Exec<'_>| {
             workspace.prepare_fused_indices(1, rank)?;
             workspace
                 .gate_keys
@@ -60,10 +61,13 @@ where
             let TreeTransformWorkspace {
                 zero_strides,
                 fused_indices,
+                coefficient_scratch,
+                lane_gemms,
+                lane_scratch,
                 ..
             } = &mut *workspace;
             inline_direct(
-                exec.into_token(),
+                exec.token(),
                 schedule,
                 true,
                 InlineSingles::ordered(W::FIRST_TOUCH, task, 1),
@@ -75,7 +79,21 @@ where
                 fused_indices,
                 gate,
             )?;
-            Ok::<_, OperationError>((1, sequential, false))
+            // A canonical destination's groups at width one: the lane is the
+            // whole destination.
+            let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+            if let Some(groups) = &groups {
+                groups.serial(
+                    writer,
+                    kernels,
+                    zero_strides,
+                    fused_indices,
+                    &mut exec,
+                    lane_scratch,
+                    dst,
+                )?;
+            }
+            Ok::<_, OperationError>((1, sequential, false, groups.is_some()))
         };
         // Why no token under Sequential: the replay runs at width one, so
         // the guarded entry's serial context stands in for one slot of it.
@@ -135,8 +153,13 @@ where
                     split_tables,
                     lane_pieces,
                     movement_memo,
+                    coefficient_scratch,
+                    lane_gemms,
+                    lane_scratch,
                     ..
                 } = &mut *workspace;
+                let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+                let grouped = groups.is_some();
                 super::lanes::lane_direct(
                     exec,
                     geometry,
@@ -147,11 +170,13 @@ where
                     dst,
                     src,
                     writer,
+                    groups,
+                    lane_scratch,
                     fused_indices,
                     lane_pieces,
                     split_tables,
                 )?;
-                return Ok((threads, false, true, modeled));
+                return Ok((threads, false, true, modeled, grouped));
             }
             let split_inactive = inactive_width > 1;
             let split_singles = singles_width > 1;
@@ -160,6 +185,9 @@ where
                 fused_indices,
                 gate_keys,
                 split_tables,
+                coefficient_scratch,
+                lane_gemms,
+                lane_scratch,
                 ..
             } = &mut *workspace;
             if split_inactive {
@@ -208,6 +236,25 @@ where
                 fused_indices,
                 gate,
             )?;
+            // A canonical destination at lane width one: its groups on the
+            // same token, the lane being the whole destination.
+            let groups = LaneGroups::new(task, coefficient_scratch, lane_gemms, src)?;
+            if let Some(groups) = &groups {
+                let mut exec = exec.reborrow();
+                if serial {
+                    exec = exec.limit(core::num::NonZeroUsize::MIN);
+                }
+                groups.serial(
+                    writer,
+                    kernels,
+                    zero_strides,
+                    fused_indices,
+                    &mut exec,
+                    lane_scratch,
+                    dst,
+                )?;
+            }
+            let grouped = groups.is_some();
             if split_singles {
                 let items = Items::Direct {
                     list: &schedule.singles,
@@ -230,14 +277,20 @@ where
                     split_tables,
                 )?;
             }
-            Ok((threads, false, split_inactive || split_singles, modeled))
+            Ok((
+                threads,
+                false,
+                split_inactive || split_singles,
+                modeled,
+                grouped,
+            ))
         })
     })?;
     #[cfg(any(test, feature = "testing"))]
     if admitted.0 > 1 || admitted.2 {
         workspace.movement_phases += 1;
     }
-    Ok((admitted.0, admitted.1, admitted.3))
+    Ok((admitted.0, admitted.1, admitted.3, admitted.4))
 }
 
 /// Only the selected group width fixes chunk boundaries, so these tables are
@@ -334,18 +387,22 @@ where
                 .forced_width(jobs.len())
                 .unwrap_or_else(|| key.budget.min(jobs.len()))
                 .max(1);
-            let direct = match task.lane_geometry()? {
-                // Why one width for both lists: they run in one lane fork.
-                // Its time is the slowest lane's: the fixed cost of every
-                // item of each class the lane writes a part of, plus that
-                // part of the class's work, so whole classes price as
+            let geometry = task.lane_geometry()?;
+            let direct = match geometry {
+                // Why one width for the direct lists and the groups: they
+                // run in one lane fork. Its time is the slowest lane's: the
+                // fixed cost of every item and group role of each class the
+                // lane writes a part of, plus that part of the class's
+                // movement and products, so whole classes price as
                 // `(setup + work) / q` and a split class as
                 // `setup + work / q`.
                 Some(geometry) => {
-                    let summary = crate::movement_counts::Summary::totals([
-                        &schedule.single_movement,
-                        &schedule.inactive_movement,
-                    ])?;
+                    let summary = crate::movement_counts::Summary::totals(
+                        [&schedule.single_movement, &schedule.inactive_movement]
+                            .into_iter()
+                            .chain(&schedule.pack_movement)
+                            .chain(&schedule.scatter_movement),
+                    )?;
                     let lanes = movement_width::width::<D, _>(
                         pricing,
                         constants,
@@ -356,9 +413,11 @@ where
                         |_, _| false,
                         |costs| {
                             let (setup, work) = movement_width::components(&summary.counts, costs);
-                            lane_costs.set(Some(geometry.unit_costs(setup, work)));
+                            let unit =
+                                geometry.unit_costs(setup, work, super::lanes::product_cost::<D>());
+                            lane_costs.set(Some(unit));
                             move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
-                                geometry.slowest_lane(q, setup, work)
+                                geometry.slowest_lane(q, unit)
                             }
                         },
                     );
@@ -370,6 +429,11 @@ where
                 ],
             };
             widths.extend([threads, direct[0], direct[1]]);
+            // A canonical destination's groups run in the lane fork, not in
+            // chunks.
+            if geometry.is_some() {
+                return Ok(());
+            }
             let (_, destination_len) = chunk_scratch(jobs, threads)?;
             let mut fill =
                 key.destination_len < destination_len && key.destination_capacity < destination_len;
@@ -477,13 +541,8 @@ where
         current.lane_plan.parts.clear();
         if let Some(geometry) = task.lane_geometry()?.filter(|_| current.widths[1] > 1) {
             // Unpriced (a forced width): balance the elements alone.
-            let (per_item, per_element) = lane_costs.get().unwrap_or((0.0, 1.0));
-            geometry.plan(
-                current.widths[1],
-                per_item,
-                per_element,
-                &mut current.lane_plan,
-            );
+            let costs = lane_costs.get().unwrap_or(LaneCosts::ELEMENTS);
+            geometry.plan(current.widths[1], costs, &mut current.lane_plan);
         }
     }
     Ok(())
@@ -1111,6 +1170,7 @@ where
                             exec.reborrow(),
                             gate,
                             index,
+                            None,
                         )?;
                     }
                 }
