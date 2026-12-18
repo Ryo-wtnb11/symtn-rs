@@ -290,6 +290,76 @@ fn second_derivatives() {
     .check_endomorphism_losses(engine);
 }
 
+/// Derivatives of `g`, the gradient with respect to `a` of `z · norm(f₀)`,
+/// `f₀` the first factor of `F(a)` and `z` a scalar variable: `jvp` of `g`
+/// along `a`, `grad` of `inner(δ, g)` with respect to `a`, and its
+/// `jvp_scalar` along `z`, where only the pullback's cotangent moves.
+fn nested_through<F, R>(
+    s: &mut AdSession<'_>,
+    a: &TensorMap<R, f64>,
+    delta: &TensorMap<R, f64>,
+) -> [Error; 3]
+where
+    F: Factorization,
+    R: TensorRule<f64> + Send + Sync,
+{
+    let (a, z) = (s.variable(a).unwrap(), s.scalar_variable(1.5).unwrap());
+    let f = F::tracked(s, &a).unwrap();
+    let loss = F::parts(&f)[0].norm(s, 2.0).unwrap().mul(s, &z).unwrap();
+    let g = s.grad(&loss, &a).unwrap();
+    let forward = s.jvp(&g, &a, delta).unwrap_err();
+    let delta = s.constant(delta).unwrap();
+    let projected = delta.inner(s, &g).unwrap();
+    [
+        forward,
+        s.grad(&projected, &a).unwrap_err(),
+        s.jvp_scalar(&projected, &z, &1.0).unwrap_err(),
+    ]
+}
+
+/// A derivative through a factorization is first order only: its fused
+/// pullback has no rule, so `jvp` of a gradient through it is refused as
+/// forward mode through the factorization, and `grad` of one, or a `jvp`
+/// that reaches only the pullback, as its second order: typed, never
+/// computed without the pullback's own dependence.
+#[test]
+fn factorization_second_order_refused() {
+    let engine = &mut CpuEngine::serial();
+    let leg = u1_leg_2_3_2();
+    let x = factor_fixture::<SvdOp, _, f64>(engine, &leg, (2, 1), |_| 1.0, None);
+    let square = factor_fixture::<EighOp, _, f64>(engine, &leg, (1, 1), |_| 1.0, None);
+    let refusals = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(STRICT)?;
+            Ok::<_, Error>([
+                (
+                    nested_through::<EighOp, _>(s, &square.a, &square.delta),
+                    ["eigh_full in forward mode", "eigh_full at second order"],
+                ),
+                (
+                    nested_through::<SvdOp, _>(s, &x.a, &x.delta),
+                    ["svd_compact in forward mode", "svd_compact at second order"],
+                ),
+                (
+                    nested_through::<QrOp<false>, _>(s, &x.a, &x.delta),
+                    ["qr_compact in forward mode", "qr_compact at second order"],
+                ),
+                (
+                    nested_through::<QrOp<true>, _>(s, &x.a, &x.delta),
+                    ["lq_compact in forward mode", "lq_compact at second order"],
+                ),
+            ])
+        })
+        .unwrap();
+    for ([forward, reverse, mixed], [forward_mode, second_order]) in refusals {
+        let refused = |operation| Error::UnsupportedAutodiff { operation };
+        assert_eq!(forward, refused(forward_mode));
+        assert_eq!(reverse, refused(second_order));
+        assert_eq!(mixed, refused(second_order));
+    }
+}
+
 /// Rules run only on the active path: a factorization of another variable
 /// `y` does not block second derivatives with respect to `x`. `L =
 /// inner(x, x) · norm(d)`, `d` the eigenvalues of `y`, has `Hδ = 2 norm(d)

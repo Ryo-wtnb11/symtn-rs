@@ -166,12 +166,16 @@ pub(super) enum FactorOperation {
 }
 
 impl FactorOperation {
-    /// The name, and the name [`Error::UnsupportedAutodiff`] gives its
-    /// forward mode.
-    fn names(self) -> [&'static str; 2] {
+    /// The name, and the names [`Error::UnsupportedAutodiff`] gives its
+    /// forward mode and its second order.
+    fn names(self) -> [&'static str; 3] {
         macro_rules! names {
             ($name:literal) => {
-                [$name, concat!($name, " in forward mode")]
+                [
+                    $name,
+                    concat!($name, " in forward mode"),
+                    concat!($name, " at second order"),
+                ]
             };
         }
         match self {
@@ -188,6 +192,10 @@ impl FactorOperation {
 
     fn forward_mode(self) -> &'static str {
         self.names()[1]
+    }
+
+    fn second_order(self) -> &'static str {
+        self.names()[2]
     }
 }
 
@@ -752,14 +760,80 @@ impl SemanticLinearizeRule for FactorRule {
             .map_or("a factorization in forward mode", |op| {
                 op.map.operation().forward_mode()
             });
-        if let Some(log) = active_log() {
-            log.fail(unsupported(operation));
-        }
-        Err(SemanticAdError::Unsupported {
-            family_id: FACTOR_FAMILY,
-            role: SemanticAdRuleRole::Linearize,
-            message: "a factorization has no forward-mode rule".into(),
-        })
+        Err(refuse(
+            FACTOR_FAMILY,
+            SemanticAdRuleRole::Linearize,
+            operation,
+        ))
+    }
+}
+
+/// [`Error::UnsupportedAutodiff`] for `operation`, recorded on the running
+/// session's log so the derivative call returns it typed.
+fn refuse(
+    family_id: &'static str,
+    role: SemanticAdRuleRole,
+    operation: &'static str,
+) -> SemanticAdError {
+    if let Some(log) = active_log() {
+        log.fail(unsupported(operation));
+    }
+    SemanticAdError::Unsupported {
+        family_id,
+        role,
+        message: operation.into(),
+    }
+}
+
+/// The rules of a factorization pullback, which refuse: the fused
+/// MatrixAlgebraKit kernel has no derivative of its own, so a derivative
+/// through a factorization is first order only, and a second one is
+/// refused rather than computed without the pullback's dependence on the
+/// factors.
+#[derive(Debug)]
+pub(super) struct FactorPullbackRule;
+
+impl FactorPullbackRule {
+    fn refuse(op: &dyn ExtensionOp, role: SemanticAdRuleRole) -> SemanticAdError {
+        let operation = op
+            .as_any()
+            .downcast_ref::<FactorPullbackOp>()
+            .map_or("a factorization at second order", |op| {
+                op.map.operation().second_order()
+            });
+        refuse(FACTOR_PULLBACK_FAMILY, role, operation)
+    }
+}
+
+impl SemanticLinearizeRule for FactorPullbackRule {
+    fn family_id(&self) -> &'static str {
+        FACTOR_PULLBACK_FAMILY
+    }
+
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        _: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        Err(Self::refuse(request.op(), SemanticAdRuleRole::Linearize))
+    }
+}
+
+impl SemanticPrimalVjpRule for FactorPullbackRule {
+    fn family_id(&self) -> &'static str {
+        FACTOR_PULLBACK_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::none()
+    }
+
+    fn primal_vjp(
+        &self,
+        request: SemanticPrimalVjpRequest<'_>,
+        _: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        Err(Self::refuse(request.op(), SemanticAdRuleRole::PrimalVjp))
     }
 }
 

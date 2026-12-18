@@ -465,8 +465,9 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or [`AdSession::jvp_scalar`] of a `jvp_scalar` reach
-/// any order, through every operation above except the factorizations,
-/// whose derivative is first order.
+/// any order, through every operation above except the factorizations. A
+/// derivative through a factorization is first order: differentiating it
+/// again returns [`Error::UnsupportedAutodiff`].
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -1271,9 +1272,10 @@ impl AdSession<'_> {
     /// [`Error::InvalidArgument`] when `wrt` carries no gradient (a constant,
     /// or computed only from constants); [`Error::GaugeDependentCotangent`]
     /// when a factorization pullback under [`DegeneracyPolicy::Strict`]
-    /// receives a gauge-dependent cotangent; [`Error::Autodiff`] when `loss`
-    /// does not depend on `wrt`, a rule is missing, or the tensors belong to
-    /// another [`AdRuntime`].
+    /// receives a gauge-dependent cotangent; [`Error::UnsupportedAutodiff`]
+    /// when a derivative through a factorization is differentiated again;
+    /// [`Error::Autodiff`] when `loss` does not depend on `wrt`, a rule is
+    /// missing, or the tensors belong to another [`AdRuntime`].
     pub fn grad<R, D: TensorScalar>(
         &mut self,
         loss: &AdScalar,
@@ -2781,8 +2783,8 @@ mod factor;
 mod qr;
 mod svd;
 use factor::{
-    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorRule, FACTOR_FAMILY,
-    FACTOR_PULLBACK_FAMILY,
+    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
+    FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
 };
 
 extension_module!(
@@ -2827,7 +2829,9 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
-        .with_primal_vjp(Arc::new(FactorRule))?;
+        .with_primal_vjp(Arc::new(FactorRule))?
+        .with_linearize(Arc::new(FactorPullbackRule))?
+        .with_primal_vjp(Arc::new(FactorPullbackRule))?;
     Ok(rules)
 }
 
