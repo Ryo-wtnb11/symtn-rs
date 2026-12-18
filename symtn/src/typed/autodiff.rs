@@ -284,27 +284,37 @@ impl LogHandle {
 /// it records a tracked factorization ([`AdSession::set_factorization_tol`]).
 /// Every field is required; there is no default.
 ///
-/// They follow MatrixAlgebraKit's pullbacks: eigenvalues or singular values
-/// `λ_i`, `λ_j` with `|λ_i − λ_j| < degeneracy_atol` are degenerate, and the
-/// gauge-dependent part of a cotangent is its largest magnitude along the
-/// gauge directions, compared against `gauge_atol` (MatrixAlgebraKit
-/// `src/pullbacks/eigh.jl:25-30`, `svd.jl:87-98`, which only warn): for
-/// `eigh_full`, the anti-Hermitian part of `V†ΔV` on degenerate pairs, the
-/// diagonal phase included; for `svd_compact`, that of `U†ΔU + VᴴΔVᴴ†`, and
-/// every cotangent component on a singular value or vector past the rank;
-/// for `qr_compact` (`lq_compact`), every component on the columns (rows)
-/// of `Q` past the rank and on the trailing triangle of `R` (`L`),
-/// `qr.jl:24-44`, `lq.jl:24-45`. `degeneracy_atol` is also the rank cutoff:
-/// a singular value or a diagonal `|R_ii|` (`|L_ii|`) below it counts as
-/// zero (MatrixAlgebraKit's `rank_atol`, whose default is the same as
-/// `degeneracy_atol`'s, `src/pullbacks/svd.jl:128-129`, `qr.jl:75`).
-/// `policy` decides what a degenerate pair does.
+/// They follow MatrixAlgebraKit's pullbacks, which keep the rank and the
+/// degeneracy tolerances as independent keywords (`rank_atol`,
+/// `degeneracy_atol`, `src/pullbacks/svd.jl:126-131`): a singular value or a
+/// diagonal `|R_ii|` (`|L_ii|`) below `rank_atol` counts as zero
+/// (`svd_rank`, `svd.jl:1`; `qr_rank`, `qr.jl:1-2`; `lq_rank`, `lq.jl:1`), eigenvalues
+/// or singular values `λ_i`, `λ_j` with `|λ_i − λ_j| < degeneracy_atol` are
+/// degenerate, and the gauge-dependent part of a cotangent is its largest
+/// magnitude along the gauge directions, compared against `gauge_atol`
+/// (MatrixAlgebraKit `src/pullbacks/eigh.jl:25-30`, `svd.jl:87-98`, which
+/// only warn): for `eigh_full`, the anti-Hermitian part of `V†ΔV` on
+/// degenerate pairs, the diagonal phase included; for `svd_compact`, that of
+/// `U†ΔU + VᴴΔVᴴ†`, and every cotangent component on a singular value or
+/// vector past the rank; for `qr_compact` (`lq_compact`), every component on
+/// the columns (rows) of `Q` past the rank and on the trailing triangle of
+/// `R` (`L`), `qr.jl:24-44`, `lq.jl:24-45`. `policy` decides what a
+/// degenerate pair does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FactorizationAdTol {
     /// The gap below which two eigenvalues or singular values are
-    /// degenerate, and the singular value or triangular pivot below which
-    /// one counts as zero; finite and positive.
+    /// degenerate, and the cutoff of `svd_compact`'s `1/(σ_i + σ_j)`
+    /// (MatrixAlgebraKit `degeneracy_atol`, `src/pullbacks/svd.jl:84-88`,
+    /// `eigh.jl:26, 32`); finite and positive.
     pub degeneracy_atol: f64,
+    /// The singular value (`svd_compact`) or triangular pivot `|R_ii|`
+    /// (`qr_compact`), `|L_ii|` (`lq_compact`) below which one counts as
+    /// zero, which sets the rank (MatrixAlgebraKit `rank_atol`,
+    /// `src/pullbacks/svd.jl:137`, `qr.jl:82`, `lq.jl:82`); finite and
+    /// positive. When it is below `degeneracy_atol`, a pair inside the rank with
+    /// `σ_i + σ_j < degeneracy_atol` silently loses its `1/(σ_i + σ_j)`
+    /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
+    pub rank_atol: f64,
     /// The largest gauge-dependent cotangent component accepted; finite and
     /// non-negative.
     pub gauge_atol: f64,
@@ -346,12 +356,13 @@ impl FactorizationAdTol {
             DegeneracyPolicy::Broadened { epsilon } => epsilon.is_finite() && epsilon > 0.0,
         };
         if !(self.degeneracy_atol.is_finite() && self.degeneracy_atol > 0.0)
+            || !(self.rank_atol.is_finite() && self.rank_atol > 0.0)
             || !(self.gauge_atol.is_finite() && self.gauge_atol >= 0.0)
             || !epsilon_ok
         {
             return Err(Error::InvalidArgument(
-                "factorization AD tolerances: degeneracy_atol and epsilon must be finite and \
-                 positive, gauge_atol finite and non-negative"
+                "factorization AD tolerances: degeneracy_atol, rank_atol and epsilon must be \
+                 finite and positive, gauge_atol finite and non-negative"
                     .into(),
             ));
         }
@@ -1059,8 +1070,8 @@ impl AdSession<'_> {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidArgument`] unless `degeneracy_atol` (and a broadened
-    /// `epsilon`) are finite and positive and `gauge_atol` is finite and
+    /// [`Error::InvalidArgument`] unless `degeneracy_atol`, `rank_atol` (and a
+    /// broadened `epsilon`) are finite and positive and `gauge_atol` is finite and
     /// non-negative.
     pub fn set_factorization_tol(&mut self, tol: FactorizationAdTol) -> Result<(), Error> {
         self.state.factorization_tol = Some(tol.check()?);

@@ -447,7 +447,7 @@ where
             let (start, k) = (region.range().start, region.rows());
             let at = |data: &[D], i: usize, j: usize| data[start + i + j * k].widen_complex();
             let rank = (0..k)
-                .take_while(|&i| at(s_data, i, i).re >= STRICT.degeneracy_atol)
+                .take_while(|&i| at(s_data, i, i).re >= STRICT.rank_atol)
                 .count();
             let mut residual = 0.0_f64;
             for i in 0..rank {
@@ -609,7 +609,7 @@ fn rank_deficient_su2() {
         let (start, k) = (region.range().start, region.rows());
         for i in 0..k {
             let at = start + i * (k + 1);
-            if f.s.dense_data().unwrap()[at].re < STRICT.degeneracy_atol {
+            if f.s.dense_data().unwrap()[at].re < STRICT.rank_atol {
                 data[at] = Complex64::new(0.0, 1.0);
             }
         }
@@ -626,6 +626,56 @@ fn rank_deficient_su2() {
         "{refused:?}"
     );
     check_gauge_dependent(engine, &fixture);
+}
+
+/// The rank is set by `rank_atol`, not `degeneracy_atol`, as in
+/// MatrixAlgebraKit (`svd_rank`, `src/pullbacks/svd.jl:1, 137`): each
+/// sector's smallest value `0.01` lies below `degeneracy_atol = 0.1` but
+/// above `rank_atol = 1e-3`, so it is inside the rank and `Re tr S` has its
+/// exact gradient `U Vᴴ`. With `rank_atol` raised to `degeneracy_atol` it
+/// is past the rank, and `ΔS = 1` on it is gauge-dependent (`svd.jl:94`).
+#[test]
+fn rank_atol_sets_rank_su2() {
+    let engine = &mut CpuEngine::serial();
+    let small = |k: usize| {
+        let mut values = separated(k);
+        values[k - 1] = 0.01;
+        values
+    };
+    let fixture = singular::<_, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, &small);
+    let tol = FactorizationAdTol {
+        degeneracy_atol: 0.1,
+        rank_atol: 1e-3,
+        ..STRICT
+    };
+    let trace =
+        |s: &mut AdSession<'_>, f: &Svd<TensorMap<_, Complex64, Tracked>>| f.s.tr(s).unwrap();
+    let (grad, _) = fixture.grad(engine, tol, &trace).unwrap();
+    let f = svd(engine, &fixture.a);
+    let expected = f.u.compose(engine, &f.vh).unwrap();
+    let terms = fixture.a.dense_data().unwrap().len();
+    assert_slices_close_scaled(
+        "grad",
+        grad.dense_data().unwrap(),
+        expected.dense_data().unwrap(),
+        terms,
+        8.0,
+    );
+    let coupled = FactorizationAdTol {
+        rank_atol: 0.1,
+        ..tol
+    };
+    let refused = fixture.grad(engine, coupled, &trace).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            Error::GaugeDependentCotangent {
+                operation: "svd_compact",
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
 }
 
 /// Each sector's two largest values far above the rest: `3`, `2.5`, then
@@ -723,6 +773,56 @@ fn truncated_svd_derivatives_su2() {
     let engine = &mut CpuEngine::serial();
     let fixture = singular::<_, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, &gapped);
     check_truncated(engine, &fixture);
+}
+
+/// The kept-set path agrees with the full path to rounding. A truncated
+/// loss gives cotangents that vanish off the kept positions, so its
+/// pullback runs on those alone; adding `Re tr S` of the untruncated
+/// spectrum puts `ΔS` on every position, so the sum runs on all of them,
+/// and its gradient is, by linearity, the sum of the two taken apart.
+fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Singular<R, D>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric + SpectrumMagnitude,
+{
+    let truncation = Truncation::absolute_cutoff(2.0).unwrap();
+    let kept = |s: &mut AdSession<'_>, f: &Svd<TensorMap<R, D, Tracked>>| {
+        let c = s.constant(&fixture.c).unwrap();
+        let spectra = s.value(&f.s).unwrap().diagview(&mut *s).unwrap();
+        let cut = truncated(s, f, &spectra, &truncation);
+        let y = rebuilt(s, &cut);
+        c.inner(s, &y).unwrap()
+    };
+    let full = |s: &mut AdSession<'_>, f: &Svd<TensorMap<R, D, Tracked>>| f.s.tr(s).unwrap();
+    let (kept_grad, _) = fixture.grad(engine, STRICT, &kept).unwrap();
+    let (full_grad, _) = fixture.grad(engine, STRICT, &full).unwrap();
+    let (sum_grad, _) = fixture
+        .grad(engine, STRICT, &|s, f| {
+            let kept = kept(s, f);
+            let full = full(s, f);
+            kept.add(s, &full).unwrap()
+        })
+        .unwrap();
+    let parts = kept_grad
+        .axpby(engine, D::from_real(1.0), &full_grad, D::from_real(1.0))
+        .unwrap();
+    let terms = fixture.a.dense_data().unwrap().len();
+    assert_slices_close_scaled(
+        "grad",
+        sum_grad.dense_data().unwrap(),
+        parts.dense_data().unwrap(),
+        terms,
+        8.0,
+    );
+}
+
+#[test]
+fn kept_path_matches_full_path() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = singular::<_, Complex64>(engine, &u1_leg(), (1, 2), |_| 1.0, &gapped);
+    check_kept_matches_full(engine, &fixture);
+    let fixture = singular::<_, Complex64>(engine, &su2_leg(), (2, 1), su2_dim, &gapped);
+    check_kept_matches_full(engine, &fixture);
 }
 
 /// Negative control for the cross terms with the discarded vectors: the
