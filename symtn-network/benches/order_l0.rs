@@ -71,12 +71,13 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use bench_protocol::{diagnostics, run_row, timed, Call, Cell, Hooks, Limits, RuleOrder, ROUNDS};
-use network_fixtures::{self as fx, heff_network, peps_network, HEFF_OPERANDS, PEPS_OPERANDS};
+use network_fixtures::{
+    self as fx, heff_network, peps_network, PathOrder, HEFF_OPERANDS, PEPS_OPERANDS,
+};
 use symtn::typed::{CpuEngine, Pool, Runtime};
 use symtn_network::{
-    clear_plan_cache, ActivePair, ContractionPlan, ContractionStep, DenseContractionOptimizer,
-    DenseCostModel, DenseTensorInfo, GreedyDenseOptimizer, Network, NetworkExecutionWorkspace,
-    NetworkIR,
+    clear_plan_cache, ContractionStep, DenseContractionOptimizer, DenseCostModel, DenseTensorInfo,
+    GreedyDenseOptimizer, Network, NetworkExecutionWorkspace, NetworkIR,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -238,31 +239,6 @@ fn written_order(n: usize, ids: &[(usize, usize)]) -> Vec<(usize, usize)> {
             }
         })
         .collect()
-}
-
-/// A given order as `(lhs, rhs)` tensor ids, taken as given through
-/// [`ContractionPlan::from_active_pair_path`].
-struct PathOrder(Vec<(usize, usize)>);
-
-impl DenseContractionOptimizer for PathOrder {
-    fn optimize(
-        &self,
-        ir: &NetworkIR,
-        cost: &DenseCostModel,
-    ) -> symtn_network::Result<Vec<ContractionStep>> {
-        let n = ir.tensors().len();
-        let mut active: Vec<usize> = (0..n).collect();
-        let mut path = Vec::with_capacity(self.0.len());
-        for (k, &(l, r)) in self.0.iter().enumerate() {
-            let at = |id| active.iter().position(|&x| x == id).unwrap();
-            path.push(ActivePair::new(at(l), at(r)));
-            active.retain(|&x| x != l && x != r);
-            active.push(n + k);
-        }
-        Ok(ContractionPlan::from_active_pair_path(ir, &path, cost)?
-            .steps()
-            .to_vec())
-    }
 }
 
 /// Records the IR and cost model `Network::plan` searches on, then answers
