@@ -34,6 +34,9 @@ lru = "0.12"
 [dev-dependencies]
 # Native test providers implement the provider seal through `testing`.
 symtn-core = { version = "0.1.1", path = "../symtn-core", features = ["testing"] }
+# `order_l0 --store-limit-mib`: the engine's extension-store limit is set
+# only through tenferro's `ExecutionEngine`; the version symtn resolves.
+tenferro-runtime = "=0.14.0"
 
 [[bench]]
 name = "cuda_operation_matrix"
