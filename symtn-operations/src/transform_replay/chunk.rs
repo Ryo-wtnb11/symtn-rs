@@ -331,9 +331,12 @@ where
                 .unwrap_or_else(|| key.budget.min(jobs.len()))
                 .max(1);
             let direct = match task.lane_geometry()? {
-                // Why one width for both lists: they run in one lane fork,
-                // in which every lane visits every item, so the setup does
-                // not divide and the payload does.
+                // Why one width for both lists: they run in one lane fork.
+                // Its time is the slowest lane's: the fixed cost of every
+                // item of each class the lane writes a part of, plus that
+                // part of the class's work, so whole classes price as
+                // `(setup + work) / q` and a split class as
+                // `setup + work / q`.
                 Some(geometry) => {
                     let summary = crate::movement_counts::Summary::totals([
                         &schedule.single_movement,
@@ -350,7 +353,7 @@ where
                         |costs| {
                             let (setup, work) = movement_width::components(&summary.counts, costs);
                             move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
-                                setup + work / q as f64
+                                geometry.slowest_lane(q, setup, work)
                             }
                         },
                     );

@@ -671,16 +671,20 @@ fan-out credit, but never grants it to a rejected role or accumulation.
 
 A canonical FusionTree destination (contiguous coupled-sector matrices)
 replays its inactive fills and Singles in one lane fork instead of hull-run
-splits. Lane j of W owns a contiguous column range of every domain-tree slab
-of the destination (a row range of each block of a one-column tree), handed
-out with `split_at_mut` before the fork, and writes exactly that part of every
-item, so the direct width is W whatever the hull runs. One decision prices
-the two lists together as `setup + work / q` (every lane visits every item,
-the payload divides), with the candidates capped by the widest slab. At W = 1
-the inline item loop above runs unchanged. A restricted (mixed-residency)
-part and a non-canonical destination keep the hull-run split, and a member
-batch (more than one member, or a nonzero `beta`) keeps its own member-range
-driver.
+splits. Its pieces are the domain-tree column slabs (a row range of each block
+of a one-column tree); pieces of one strip count form a class, cut alike. The
+classes, in order, form one sequence of strips, and lane j of W writes the
+part between two strip boundaries nearest to an equal split of the direct
+elements: a class lying inside one part is written whole by one lane, and only
+a class a boundary falls in is split, across consecutive lanes. Each lane's
+part of every piece is handed out with `split_at_mut` before the fork. One
+decision prices the two lists together as the slowest lane's time: the fixed
+cost of every item of each class it writes a part of, plus that part of the
+class's work, so whole classes price as `(setup + work) / q` and a split class
+as `setup + work / q`. At W = 1 the inline item loop above runs unchanged. A
+restricted (mixed-residency) part and a non-canonical destination keep the
+hull-run split, and a member batch (more than one member, or a nonzero
+`beta`) keeps its own member-range driver.
 
 Plan groups have no width model. A group phase runs its chunks one after
 another (`for chunk in jobs.chunks(threads)`), and each chunk pays its engine

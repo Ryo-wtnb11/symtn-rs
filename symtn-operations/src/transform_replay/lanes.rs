@@ -1,7 +1,7 @@
 //! Lane-sliced direct replay of a canonical destination: one fork of `W`
-//! lanes, in which lane `j` writes, for every inactive layout and every
-//! Single, exactly its own slice of the destination
-//! ([`TreeTransformLaneGeometry`]). The destination is handed out with
+//! lanes, in which lane `j` writes, of every inactive layout and every
+//! Single, exactly the part it owns ([`TreeTransformLaneGeometry::bounds`]):
+//! the whole item for most, a row range for an item of a split class. The destination is handed out with
 //! `split_at_mut` before the fork, so ownership needs no hull runs and no
 //! unsafe code.
 //!
@@ -17,7 +17,7 @@ use symtn_dense::lanes::{self, recycle, Cut, SplitTables, Work};
 
 use super::writers::{scheduled_single, DestinationWriter};
 use super::*;
-use crate::transform_structure::{TreeTransformDirectItem, TreeTransformLaneGeometry};
+use crate::transform_structure::{LaneBound, TreeTransformDirectItem, TreeTransformLaneGeometry};
 use crate::BakedFusedLayout;
 
 /// The dims of one box: inline up to the rank metadata width.
@@ -115,10 +115,10 @@ pub(super) fn for_each_box(
     Ok(())
 }
 
-/// The per-lane destination slices of one call, `lanes × pieces`, lane-major;
-/// between calls only the allocation is kept.
+/// The per-lane destination slices of one call, `lanes × pieces`, lane-major,
+/// and the lanes' bounds; between calls only the allocations are kept.
 #[derive(Default)]
-pub(super) struct LanePieces(Vec<&'static mut [()]>);
+pub(super) struct LanePieces(Vec<&'static mut [()]>, Vec<LaneBound>);
 
 /// A clone starts empty: the table holds no state between calls.
 impl Clone for LanePieces {
@@ -138,12 +138,13 @@ impl core::fmt::Debug for LanePieces {
 impl LanePieces {
     pub(super) fn retained_bytes(&self) -> usize {
         self.0.capacity() * core::mem::size_of::<&mut [()]>()
+            + self.1.capacity() * core::mem::size_of::<LaneBound>()
     }
 }
 
 /// Writes every inactive layout and every Single of `schedule` into `dst`
 /// in one fork of `lanes` lanes on `exec`: lane `j` writes its share of each
-/// piece of `geometry`, and only that.
+/// piece of `geometry` ([`TreeTransformLaneGeometry::bounds`]), and only that.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lane_direct<W, T, D>(
     exec: lanes::Exec<'_>,
@@ -172,13 +173,17 @@ where
             actual: dst.len(),
         });
     }
-    let mut table: Vec<&mut [T]> = recycle(core::mem::take(&mut store.0));
+    let LanePieces(store, bounds) = store;
+    geometry.bounds(lanes, bounds);
+    let bounds = &bounds[..];
+    let mut table: Vec<&mut [T]> = recycle(core::mem::take(store));
     table.resize_with(lanes * pieces.len(), Default::default);
     let mut rest = dst;
     for (index, piece) in pieces.iter().enumerate() {
+        // The lanes' parts of a piece follow the lane order.
         for lane in 0..lanes {
-            let len = piece.unit * piece.strips(lane, lanes).len();
-            let (part, tail) = core::mem::take(&mut rest).split_at_mut(len);
+            let strips = TreeTransformLaneGeometry::strips(piece, lane, bounds);
+            let (part, tail) = core::mem::take(&mut rest).split_at_mut(piece.unit * strips.len());
             table[lane * pieces.len() + index] = part;
             rest = tail;
         }
@@ -192,6 +197,7 @@ where
         schedule,
         src,
         lanes,
+        bounds,
         rank,
         target: core::marker::PhantomData,
     };
@@ -212,7 +218,7 @@ where
         core::slice::from_mut(&mut lane),
     );
     drop(lane);
-    store.0 = recycle(table);
+    *store = recycle(table);
     super::chunk::outcome(ran)
 }
 
@@ -225,6 +231,7 @@ struct LaneDirect<'a, 't, 'd, W, T, D> {
     schedule: &'a TreeTransformParallelSchedule,
     src: &'a [D],
     lanes: usize,
+    bounds: &'a [LaneBound],
     rank: usize,
     target: core::marker::PhantomData<fn(&'t mut [&'d mut [T]])>,
 }
@@ -318,7 +325,7 @@ where
                 continue;
             };
             let piece = self.geometry.pieces()[at];
-            let strips = piece.strips(job, self.lanes);
+            let strips = TreeTransformLaneGeometry::strips(&piece, job, self.bounds);
             if strips.is_empty() {
                 continue;
             }

@@ -7,12 +7,23 @@ fn leg(charges: core::ops::RangeInclusive<i32>, dim: usize) -> SectorLeg {
     SectorLeg::new(charges.map(|q| (U1Irrep::new(q).unwrap(), dim)), false)
 }
 
+/// A U(1) leg of `(charge, degeneracy)` pairs.
+fn leg_of(pairs: &[(i32, usize)]) -> SectorLeg {
+    SectorLeg::new(
+        pairs
+            .iter()
+            .map(|&(q, dim)| (U1Irrep::new(q).unwrap(), dim)),
+        false,
+    )
+}
+
 /// The canonical U(1) structures of the cut's three shapes, and the
 /// transform of each onto itself in which every third block is inactive and
 /// the others are Singles:
 /// - several row trees per coupled matrix, columns of two legs;
 /// - an empty domain: every column tree has one column (row cuts);
-/// - a domain whose outer leg has degeneracy one per charge.
+/// - a domain whose outer leg has degeneracy one per charge;
+/// - one heavy column tree beside light ones (degeneracies 12 against 1).
 fn fixtures() -> Vec<(Arc<BlockStructure>, TreeTransformStructure<f64>)> {
     [
         (
@@ -23,6 +34,13 @@ fn fixtures() -> Vec<(Arc<BlockStructure>, TreeTransformStructure<f64>)> {
         (
             vec![leg(0..=2, 3), leg(0..=1, 2)],
             vec![leg(0..=2, 2), leg(0..=2, 1)],
+        ),
+        (
+            vec![leg(0..=1, 2), leg(0..=1, 2)],
+            vec![
+                leg_of(&[(0, 12), (1, 1), (2, 1)]),
+                leg_of(&[(0, 2), (1, 1)]),
+            ],
         ),
     ]
     .into_iter()
@@ -71,16 +89,20 @@ fn lane_shares_tile_the_destination() {
             .unwrap()
             .expect("a canonical destination");
         for lanes in LANES {
+            let mut bounds = Vec::new();
+            geometry.bounds(lanes, &mut bounds);
+            let bounds = &bounds;
             let mut shares = geometry
                 .pieces()
                 .iter()
                 .flat_map(|piece| {
                     (0..lanes).map(move |lane| {
-                        let strips = piece.strips(lane, lanes);
+                        let strips = TreeTransformLaneGeometry::strips(piece, lane, bounds);
                         piece.start + piece.unit * strips.start
                             ..piece.start + piece.unit * strips.end
                     })
                 })
+                .filter(|share| !share.is_empty())
                 .collect::<Vec<_>>();
             shares.sort_by_key(|share| (share.start, share.end));
             let mut next = 0;
@@ -121,9 +143,20 @@ fn block_rows_lie_in_their_lane_share() {
             let elements = block.element_count().unwrap();
             let per_strip = elements / piece.count;
             for lanes in LANES {
+                let mut bounds = Vec::new();
+                geometry.bounds(lanes, &mut bounds);
+                let mut owned = (0..lanes)
+                    .map(|lane| {
+                        (
+                            TreeTransformLaneGeometry::strips(&piece, lane, &bounds),
+                            lane,
+                        )
+                    })
+                    .filter(|(strips, _)| !strips.is_empty())
+                    .collect::<Vec<_>>();
+                owned.sort_by_key(|(strips, _)| strips.start);
                 let mut covered = 0;
-                for lane in 0..lanes {
-                    let strips = piece.strips(lane, lanes);
+                for (strips, lane) in owned {
                     let share = piece.start + piece.unit * strips.start
                         ..piece.start + piece.unit * strips.end;
                     let rows = per_strip * strips.start..per_strip * strips.end;
@@ -137,6 +170,71 @@ fn block_rows_lie_in_their_lane_share() {
             }
         }
     }
+}
+
+/// What: at every lane count, every piece's strips are written by exactly
+/// one lane each; every piece of one class gets the same strips on the same
+/// lanes; and no lane's direct elements exceed an equal part by more than
+/// one strip of a class. The fixtures hold, at four lanes, a class split
+/// over several lanes and a class written whole by one lane in one call.
+#[test]
+fn class_shares_cover_each_piece_once() {
+    let mut mixed = false;
+    for (_, transform) in fixtures() {
+        let geometry = transform.lane_geometry().unwrap().unwrap();
+        // Direct elements per strip of each class, and in all.
+        let mut strip_weight = std::collections::HashMap::<u32, usize>::new();
+        let mut total = 0;
+        for entry in destination_entries(&transform) {
+            let Some(piece) = geometry.piece_of(entry) else {
+                continue;
+            };
+            let piece = geometry.pieces()[piece];
+            let elements = transform.layouts().entry(entry).element_count;
+            *strip_weight.entry(piece.class).or_default() += elements / piece.count;
+            total += elements;
+        }
+        let heaviest_strip = strip_weight.values().copied().max().unwrap_or(0);
+        for lanes in LANES {
+            let mut bounds = Vec::new();
+            geometry.bounds(lanes, &mut bounds);
+            let mut by_class = std::collections::HashMap::new();
+            let mut loads = vec![0; lanes];
+            for piece in geometry.pieces() {
+                let strips = (0..lanes)
+                    .map(|lane| TreeTransformLaneGeometry::strips(piece, lane, &bounds))
+                    .collect::<Vec<_>>();
+                let mut covered = vec![0u8; piece.count];
+                for range in &strips {
+                    for strip in range.clone() {
+                        covered[strip] += 1;
+                    }
+                }
+                assert!(covered.iter().all(|&n| n == 1), "{lanes} lanes");
+                let first = by_class
+                    .entry(piece.class)
+                    .or_insert_with(|| strips.clone());
+                assert_eq!(*first, strips, "{lanes} lanes, class {}", piece.class);
+            }
+            for (&class, strips) in &by_class {
+                let weight = strip_weight.get(&class).copied().unwrap_or(0);
+                for (lane, range) in strips.iter().enumerate() {
+                    loads[lane] += weight * range.len();
+                }
+                if lanes == 4 {
+                    let owners = strips.iter().filter(|range| !range.is_empty()).count();
+                    mixed |= owners > 1
+                        && by_class.values().any(|other| {
+                            other.iter().filter(|range| !range.is_empty()).count() == 1
+                        });
+                }
+            }
+            for load in loads {
+                assert!(load <= total / lanes + heaviest_strip, "{lanes} lanes");
+            }
+        }
+    }
+    assert!(mixed, "one call slices a class and keeps another whole");
 }
 
 /// What: a destination that is not FusionTree-keyed has no lane cut, so its

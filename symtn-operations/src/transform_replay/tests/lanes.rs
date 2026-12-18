@@ -6,6 +6,7 @@
 
 use super::recording::*;
 use super::*;
+use crate::transform_structure::TreeTransformLaneGeometry;
 use num_complex::Complex64;
 use symtn_core::{
     FermionParityFusionRule, FermionParityIrrep, FusionProductSpace, FusionTreeHomSpace,
@@ -135,6 +136,15 @@ fn cases() -> Vec<Case> {
             &U1FusionRule,
             vec![u1_leg(-2..=2, 2), u1_leg(-1..=1, 1), u1_leg(-1..=1, 1)],
             vec![u1_leg(-2..=2, 3), u1_leg(-1..=1, 2)],
+        ),
+        case(
+            "U(1) rank 4, one heavy column tree beside light ones",
+            &U1FusionRule,
+            vec![u1_leg(0..=1, 2), u1_leg(0..=1, 2)],
+            vec![
+                SectorLeg::new([(u1(0), 12), (u1(1), 1), (u1(2), 1)], false),
+                SectorLeg::new([(u1(0), 2), (u1(1), 1)], false),
+            ],
         ),
         case(
             "SU(2) rank 4",
@@ -330,8 +340,10 @@ fn lane_singles_equal_one_lane_bitwise() {
 /// What: at every lane count, also where lanes outnumber a slab's columns
 /// and on one-column (row-cut) trees, the replay writes every destination
 /// element exactly once (Singles, inactive blocks and, on the canonical
-/// runs fixture, Multi scatters), and the Singles are written by as many
-/// workers as lanes whenever one Single's slab has a strip for every lane.
+/// runs fixture, Multi scatters), and the Singles are written by exactly the
+/// lanes their classes' shares name. One fixture splits a class over several
+/// lanes and writes another whole on one lane in the same call, and one
+/// splits its Singles eight ways.
 #[test]
 fn lane_replay_writes_each_element_once() {
     let (runs, specs, _, _) = super::threaded::canonical_runs();
@@ -352,7 +364,7 @@ fn lane_replay_writes_each_element_once() {
         .iter()
         .map(|case| (case.name, &case.real, &case.dst, &case.src))
         .chain([("canonical runs", &runs_transform, &runs, &runs)]);
-    let mut widths_checked = 0;
+    let (mut mixed, mut eight) = (false, false);
     for (name, transform, dst, src) in fixtures {
         let geometry = transform.lane_geometry().unwrap().unwrap();
         let singles = transform
@@ -363,12 +375,6 @@ fn lane_replay_writes_each_element_once() {
                 TreeTransformBlock::Multi { .. } => None,
             })
             .collect::<Vec<_>>();
-        let widest = singles
-            .iter()
-            .filter_map(|&entry| geometry.piece_of(entry))
-            .map(|piece| geometry.pieces()[piece].count)
-            .max()
-            .unwrap_or(0);
         let single_elements = singles
             .iter()
             .flat_map(|&entry| {
@@ -390,22 +396,47 @@ fn lane_replay_writes_each_element_once() {
                 marks.iter().all(|mark| mark.writes == 1),
                 "{name}, {lanes} lanes"
             );
-            if widest >= lanes {
-                let mut workers = single_elements
-                    .iter()
-                    .filter_map(|&at| marks[at].worker)
-                    .collect::<Vec<_>>();
-                workers.sort_unstable_by_key(|worker| format!("{worker:?}"));
-                workers.dedup();
-                assert_eq!(workers.len(), lanes, "{name}: Singles width");
-                widths_checked += 1;
-            }
+            // The forced width: the lanes, at most the cut's lane cap.
+            let width = lanes.min(geometry.lane_cap());
+            let mut bounds = Vec::new();
+            geometry.bounds(width, &mut bounds);
+            let expected = (0..width)
+                .filter(|&lane| {
+                    singles
+                        .iter()
+                        .filter_map(|&entry| geometry.piece_of(entry))
+                        .any(|piece| {
+                            let piece = &geometry.pieces()[piece];
+                            !TreeTransformLaneGeometry::strips(piece, lane, &bounds).is_empty()
+                        })
+                })
+                .count();
+            let mut workers = single_elements
+                .iter()
+                .filter_map(|&at| marks[at].worker)
+                .collect::<Vec<_>>();
+            workers.sort_unstable_by_key(|worker| format!("{worker:?}"));
+            workers.dedup();
+            assert_eq!(
+                workers.len(),
+                expected,
+                "{name}, {lanes} lanes: Singles width"
+            );
+            // Per class, the lanes writing a part of it.
+            let owners = |piece| {
+                (0..width)
+                    .filter(|&lane| {
+                        !TreeTransformLaneGeometry::strips(piece, lane, &bounds).is_empty()
+                    })
+                    .count()
+            };
+            mixed |= geometry.pieces().iter().any(|piece| owners(piece) > 1)
+                && geometry.pieces().iter().any(|piece| owners(piece) == 1);
+            eight |= expected == 8;
         }
     }
-    assert!(
-        widths_checked >= LANES.len(),
-        "a fixture splits its Singles eight ways"
-    );
+    assert!(mixed, "a call slices one class and keeps another whole");
+    assert!(eight, "a fixture splits its Singles eight ways");
 }
 
 /// What: a warm overwrite through the lane fork (four lanes on a canonical
