@@ -131,7 +131,7 @@ fn serial_replay_skips_movement_model_preparation() {
     ] {
         let mut workspace = TreeTransformWorkspace::default();
         let recorder = Recorder::new(task);
-        super::super::chunk::direct(
+        super::super::direct(
             &mut engine(budget, strategy),
             &mut workspace,
             task,

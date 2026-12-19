@@ -9,7 +9,6 @@ use symtn_dense::{
     DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
 };
 
-mod chunk;
 mod compile_validation;
 mod counters;
 mod destination_scales;
@@ -18,6 +17,7 @@ mod members;
 mod overwrite;
 mod profile;
 mod recording;
+mod route;
 mod threaded;
 
 /// Test-only host operand: a block structure and the storage it describes.

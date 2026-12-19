@@ -24,7 +24,7 @@ use core::ops::Range;
 
 use core::num::NonZeroUsize;
 
-use symtn_dense::lanes::{self, recycle, Cut, SplitTables, Work};
+use symtn_dense::lanes::{self, recycle, Cut, Split, SplitTables, Work};
 use symtn_dense::{DenseDType, DenseScalar, DenseView, DenseViewMut, LaneGemm};
 
 use super::writers::{box_index, scheduled_single, DestinationWriter, TileRows};
@@ -649,7 +649,7 @@ where
         index: LaneIndex::Shared(fused_indices),
     };
     let mut states = vec![(); lanes];
-    let split = super::chunk::split(lanes, |lane, cut| work.cut(lane, cut), tables);
+    let split = split(lanes, |lane, cut| work.cut(lane, cut), tables);
     let ran = lanes::run_native(
         exec,
         &work,
@@ -659,7 +659,7 @@ where
     );
     drop(lane);
     store.0 = recycle(table);
-    super::chunk::outcome(ran)
+    outcome(ran)
 }
 
 /// The lane fork's shared inputs; job `j` is lane `j`.
@@ -814,6 +814,34 @@ where
             )?;
         }
         Ok(())
+    }
+}
+
+/// The runner's result as the replay's: a job's error as it failed, and a
+/// refusal, which a split with one lane per call never meets, as an invalid
+/// argument.
+pub(super) fn outcome(
+    ran: Result<lanes::Outcome<OperationError>, lanes::Refusal<tenferro_cpu::threadteam::Error>>,
+) -> Result<(), OperationError> {
+    match ran {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((_, error))) => Err(error),
+        Err(_) => Err(OperationError::InvalidArgument {
+            message: "tree transform replay split refused its supply",
+        }),
+    }
+}
+
+/// A [`Split`] over `threads` logical threads whose cut is `cut`, on
+/// `tables`; the signature makes the closure generic over its lane borrow.
+pub(super) fn split<L, E, F>(threads: usize, cut: F, tables: &mut SplitTables) -> Split<'_, F>
+where
+    F: Fn(&mut L, Cut) -> Result<L, E> + Sync,
+{
+    Split {
+        threads,
+        split: cut,
+        tables,
     }
 }
 

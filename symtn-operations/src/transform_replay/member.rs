@@ -901,10 +901,10 @@ where
             scratch: &mut scratch[..width],
         };
         let mut states = vec![(); ranges];
-        super::chunk::outcome(lanes::run_native(
+        super::lanes::outcome(lanes::run_native(
             exec,
             &work,
-            super::chunk::split(width, |lane, cut| work.cut(lane, cut), split_tables),
+            super::lanes::split(width, |lane, cut| work.cut(lane, cut), split_tables),
             &mut states,
             core::slice::from_mut(&mut lane),
         ))

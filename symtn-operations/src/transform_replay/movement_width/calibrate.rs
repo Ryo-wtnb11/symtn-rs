@@ -245,7 +245,8 @@ fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) 
     for q in dispatch_ladder(exec.budget()) {
         let mut states = vec![(); q];
         let measured = median_ns(|| {
-            let split = super::chunk::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
+            let split =
+                super::super::lanes::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
             matches!(
                 lanes::run_native(
                     exec.reborrow(),
@@ -349,7 +350,7 @@ fn measure_bandwidth(
             };
             let mut lane = (0, parts);
             let mut states = vec![(); q];
-            let split = super::chunk::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
+            let split = super::super::lanes::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
             let start = Instant::now();
             let ran = lanes::run_native(
                 exec.reborrow(),

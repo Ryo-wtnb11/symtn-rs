@@ -27,7 +27,6 @@ use crate::{
 };
 
 mod batched;
-mod chunk;
 mod coefficients;
 mod entry;
 mod kernels;
