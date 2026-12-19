@@ -7,7 +7,7 @@ fn summary_arithmetic_saturates_without_rejecting_metadata() {
     for elements in [3, usize::MAX] {
         let mut phase = Summary::default();
         for _ in 0..2 {
-            let count = phase
+            phase
                 .push(
                     0,
                     Point {
@@ -15,14 +15,6 @@ fn summary_arithmetic_saturates_without_rejecting_metadata() {
                         elements,
                     },
                 )
-                .unwrap();
-            phase
-                .record_job(&[
-                    count,
-                    Counts::default(),
-                    Counts::default(),
-                    Counts::default(),
-                ])
                 .unwrap();
         }
         phase.destination_reads = elements as u64;

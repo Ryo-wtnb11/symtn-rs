@@ -836,8 +836,7 @@ where
     let decide = |memo: &mut movement_width::WidthMemo,
                   pricing: &Place<'_>,
                   constants: Option<&movement_width::Constants>| {
-        let key =
-            movement_width::decision_key::<D>(pricing, constants, false, false, 0, 0, members);
+        let key = movement_width::decision_key::<D>(pricing, constants, false, false, members);
         memo.update(
             key,
             identity.clone(),
@@ -856,7 +855,6 @@ where
                                 .counts
                                 .map(|count| count.elements as f64 * members as f64)
                         },
-                        |_, _| false,
                         |costs| movement_width::member_phase(summary, costs, members),
                     ));
                 }

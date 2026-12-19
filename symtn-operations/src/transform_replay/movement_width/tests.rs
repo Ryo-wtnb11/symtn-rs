@@ -1,6 +1,4 @@
-use super::calibrate::{
-    bandwidth_ladder, dispatch_ladder, fit_row, leaf_share, movement_calibration_settled,
-};
+use super::calibrate::{bandwidth_ladder, dispatch_ladder, fit_row, movement_calibration_settled};
 use super::*;
 use std::cell::Cell;
 use tenferro_cpu::threadteam::{DispatchCosts, WidthCosts};
@@ -85,25 +83,43 @@ fn memo_key(constants: &Constants) -> DecisionKey {
         bytes: core::mem::size_of::<f64>(),
         reads_destination: false,
         replays_plans: true,
-        destination_len: 0,
-        destination_capacity: 0,
         members: 1,
     }
 }
 
-fn direct_phase_width(phase: &Summary, constants: &Constants, key: DecisionKey) -> usize {
+/// A phase of `jobs`: their summed counts, and how many they are.
+pub(super) fn phase_of(jobs: &[[Counts; CLASSES]]) -> (Summary, usize) {
+    let mut phase = Summary::default();
+    for job in jobs {
+        for (count, &other) in phase.counts.iter_mut().zip(job) {
+            *count = count.add(other).unwrap();
+        }
+    }
+    phase.finish().unwrap();
+    (phase, jobs.len())
+}
+
+/// A phase model whose leaves share its setup and work evenly.
+fn even(phase: &Summary, costs: &Costs) -> impl Fn(usize) -> f64 {
+    let (setup, work) = components(&phase.counts, costs);
+    move |q| (setup + work) / q as f64
+}
+
+fn direct_phase_width(
+    (phase, jobs): &(Summary, usize),
+    constants: &Constants,
+    key: DecisionKey,
+) -> usize {
     width_with(
         place(key.budget),
         constants,
         key.bytes,
-        phase.prefix.len(),
+        *jobs,
         phase.working_set as u128,
         phase.logical_traffic(key.reads_destination) as u128,
         || phase.counts.map(|count| count.elements as f64),
-        |slots, elements| key.carries_team && key.replays_plans && elements >= slots,
-        |costs| fixed(phase, costs),
+        |costs| even(phase, costs),
         |q| constants.item_cost(q),
-        |s| constants.plan_cost(s),
     )
 }
 
@@ -132,7 +148,6 @@ fn memoized_widths_match_direct_random_plans_and_constants() {
         }
         constants.memory_knees = core::array::from_fn(|c| constants.rows[c].e.memory_knee());
         constants.item_dispatch = (0..=8).map(|_| (next() % 10000) as f64).collect();
-        constants.plan_dispatch = (0..=8).map(|_| (next() % 10000) as f64).collect();
         constants.calibrated = true;
         let mut key = memo_key(&constants);
         key.budget = next() as usize % 8 + 1;
@@ -142,27 +157,18 @@ fn memoized_widths_match_direct_random_plans_and_constants() {
             .map(|_| {
                 let jobs: Vec<_> = (0..next() as usize % 16 + 1)
                     .map(|_| {
-                        let counts = core::array::from_fn(|_| Counts {
+                        core::array::from_fn(|_| Counts {
                             items: next() % 3 + 1,
                             runs: next() % 50 + 1,
                             elements: next() % 1000 + 1,
-                        });
-                        Job {
-                            planned: if next() % 2 == 0 {
-                                counts
-                            } else {
-                                [Counts::default(); CLASSES]
-                            },
-                            counts,
-                            ..Job::default()
-                        }
+                        })
                     })
                     .collect();
-                let mut phase = compiled_jobs(&jobs);
+                let (mut phase, jobs) = phase_of(&jobs);
                 phase.traffic = phase.counts.iter().map(|count| count.elements * 2).sum();
                 phase.working_set = phase.traffic;
                 phase.destination_reads = phase.traffic / 2;
-                phase
+                (phase, jobs)
             })
             .collect();
         let expected: Vec<_> = phases
@@ -199,22 +205,17 @@ fn memoized_widths_match_direct_random_plans_and_constants() {
 #[test]
 fn memo_recomputes_only_when_budget_or_constants_change() {
     use std::cell::Cell;
-    let phase = compiled_jobs(&vec![
-        Job {
-            counts: [Counts {
-                items: 1,
-                runs: 1,
-                elements: 1000000
-            }; CLASSES],
-            ..Job::default()
-        };
-        8
-    ]);
+    let phase = phase_of(
+        &[[Counts {
+            items: 1,
+            runs: 1,
+            elements: 1000000,
+        }; CLASSES]; 8],
+    );
     let phases = [phase];
     let identity = Arc::new(());
     let mut constants = Constants::reference(HostClass::Generic);
     constants.item_dispatch = vec![0.0; 5];
-    constants.plan_dispatch = vec![0.0; 5];
     constants.calibrated = true;
     let mut key = memo_key(&constants);
     key.budget = 2;
@@ -227,7 +228,6 @@ fn memo_recomputes_only_when_budget_or_constants_change() {
         }
         if change == 2 {
             constants.item_dispatch.fill(1e9);
-            constants.plan_dispatch.fill(1e9);
             constants.generation = next_generation();
             key.generation = constants.generation;
         }
@@ -293,14 +293,6 @@ fn memo_invalidates_every_other_decision_input() {
         },
         DecisionKey {
             replays_plans: false,
-            ..base
-        },
-        DecisionKey {
-            destination_len: 1,
-            ..base
-        },
-        DecisionKey {
-            destination_capacity: 1,
             ..base
         },
         DecisionKey { members: 2, ..base },
@@ -454,463 +446,6 @@ fn memo_reuses_dead_structure_before_live_lru() {
     .unwrap();
 }
 
-/// The planned extremes of a job whose roles of one class are equal.
-fn job_roles(job: &Job) -> Planned {
-    let mut roles = Planned::default();
-    for (class, count) in job.planned.iter().enumerate() {
-        if let (Some(runs), Some(elements)) = (
-            count.runs.checked_div(count.items),
-            count.elements.checked_div(count.items),
-        ) {
-            roles.role(
-                class,
-                crate::movement_counts::Point {
-                    runs: runs as usize,
-                    elements: elements as usize,
-                },
-            );
-        }
-    }
-    roles
-}
-
-pub(super) fn compiled_jobs(jobs: &[Job]) -> Summary {
-    let mut phase = Summary::default();
-    for job in jobs {
-        for (count, other) in phase.counts.iter_mut().zip(job.counts) {
-            *count = count.add(other).unwrap();
-        }
-        for (count, other) in phase.planned.iter_mut().zip(job.planned) {
-            *count = count.add(other).unwrap();
-        }
-        phase.record_job(&job.counts).unwrap();
-        phase.prefix.last_mut().unwrap().roles = job_roles(job);
-    }
-    phase.finish().unwrap();
-    phase
-}
-
-pub(super) fn uniform_job(items: u64, elements: u64, runs: u64, planned: bool) -> Job {
-    let mut counts = [Counts::default(); CLASSES];
-    counts[0] = Counts {
-        items,
-        runs: runs * items,
-        elements: elements * items,
-    };
-    Job {
-        counts,
-        planned: if planned {
-            counts
-        } else {
-            [Counts::default(); CLASSES]
-        },
-        ..Job::default()
-    }
-}
-
-fn synthetic_choice(phase: &Summary, budget: usize, admit: bool) -> (usize, Vec<f64>) {
-    let costs = [(0.0, 0.0, 1.0); CLASSES];
-    let dispatch = |_| 1.0;
-    let bandwidth = |_| f64::INFINITY;
-    let admits = |_, _| admit;
-    let prices = Prices {
-        bytes: 8.0,
-        dispatch: &dispatch,
-        bandwidth: &bandwidth,
-        admits: &admits,
-    };
-    let model = super::fixed(phase, &costs);
-    let chosen = choose(
-        budget,
-        phase.prefix.len(),
-        0.0,
-        |q| model(q, budget, &prices),
-        dispatch,
-        bandwidth,
-    );
-    let times = (1..=budget.min(phase.prefix.len()))
-        .map(|q| if q > 1 { 1.0 } else { 0.0 } + model(q, budget, &prices))
-        .collect();
-    (chosen, times)
-}
-
-/// Purpose: large admitted roles keep leaves with inner fan-out; withholding
-/// that credit is the serial-item control that splits into outer leaves
-/// instead, as far as the heaviest job (216 elements) allows.
-#[test]
-fn large_planned_roles_choose_leaves_with_inner_fanout() {
-    let phase = compiled_jobs(&[1, 4, 9, 4, 1].map(|items| uniform_job(items, 24, 0, true)));
-    assert_eq!(
-        synthetic_choice(&phase, 2, true),
-        (1, vec![19.0 + 456.0 / 2.0, 1.0 + 336.0])
-    );
-    assert_eq!(
-        synthetic_choice(&phase, 4, true),
-        (
-            1,
-            vec![
-                19.0 + 456.0 / 4.0,
-                1.0 + 14.0 + 336.0 / 2.0,
-                1.0 + 216.0,
-                1.0 + 216.0
-            ]
-        )
-    );
-    assert_eq!(
-        synthetic_choice(&phase, 2, false),
-        (2, vec![456.0, 1.0 + 336.0])
-    );
-    assert_eq!(
-        synthetic_choice(&phase, 4, false),
-        (3, vec![456.0, 1.0 + 336.0, 1.0 + 216.0, 1.0 + 216.0])
-    );
-}
-
-/// Purpose: distributed serial work still pays for outer splitting; dispatch
-/// dominating its total time is the inline control.
-#[test]
-fn dominant_serial_job_and_small_jobs_split() {
-    let mut jobs = vec![uniform_job(1, 10, 1, false); 100];
-    jobs[0] = uniform_job(1, 1000, 1, false);
-    let phase = compiled_jobs(&jobs);
-    let costs = [(0.0, 0.0, 1.0); CLASSES];
-    for budget in [2, 4] {
-        for (dispatch_ns, split) in [(10.0, true), (2000.0, false)] {
-            let dispatch = |_| dispatch_ns;
-            let bandwidth = |_| f64::INFINITY;
-            let prices = Prices {
-                bytes: 8.0,
-                dispatch: &dispatch,
-                bandwidth: &bandwidth,
-                admits: &|_, _| true,
-            };
-            let model = super::fixed(&phase, &costs);
-            let chosen = choose(
-                budget,
-                jobs.len(),
-                0.0,
-                |q| model(q, budget, &prices),
-                dispatch,
-                bandwidth,
-            );
-            assert_eq!(chosen > 1, split);
-        }
-    }
-}
-
-/// Purpose: a dominant admitted role retains inner fan-out while distributed
-/// work still splits at four slots; serial item pricing exhausts outer slots.
-#[test]
-fn dominant_admitted_roles_keep_a_split_with_inner_fanout() {
-    let mut jobs = vec![uniform_job(1, 20, 0, true); 12];
-    jobs[0] = uniform_job(1, 100, 0, true);
-    let phase = compiled_jobs(&jobs);
-    assert_eq!(
-        synthetic_choice(&phase, 2, true),
-        (2, vec![12.0 + 320.0 / 2.0, 1.0 + 160.0])
-    );
-    assert_eq!(
-        synthetic_choice(&phase, 4, true),
-        (
-            2,
-            vec![
-                12.0 + 320.0 / 4.0,
-                1.0 + 8.0 + 160.0 / 2.0,
-                1.0 + 120.0,
-                1.0 + 100.0
-            ]
-        )
-    );
-    assert_eq!(
-        synthetic_choice(&phase, 4, false),
-        (4, vec![320.0, 1.0 + 160.0, 1.0 + 120.0, 1.0 + 100.0])
-    );
-}
-
-/// Purpose: small gated roles use every outer slot; a single ownership
-/// job is the indivisible control.
-#[test]
-fn small_roles_choose_the_budget_without_inner_credit() {
-    let phase = compiled_jobs(&[uniform_job(1, 24, 0, true); 8]);
-    for budget in [2, 4] {
-        assert_eq!(
-            synthetic_choice(&phase, budget, false),
-            (
-                budget,
-                [
-                    8.0 * 24.0,
-                    1.0 + 4.0 * 24.0,
-                    1.0 + 3.0 * 24.0,
-                    1.0 + 2.0 * 24.0
-                ][..budget]
-                    .to_vec()
-            )
-        );
-        assert_eq!(
-            synthetic_choice(
-                &compiled_jobs(&[uniform_job(8, 24, 0, true)]),
-                budget,
-                false
-            ),
-            (1, vec![8.0 * 24.0])
-        );
-    }
-}
-
-/// Purpose: a leaf credits inner fan-out for the planned roles its slots
-/// admit, not only when the phase's smallest role is admitted: one large
-/// role among many small ones keeps a leaf of at least two slots when that
-/// is predicted faster than the budget's one-slot leaves. Admitting no
-/// role (what gating on the phase's smallest role gave here) is the
-/// control: job 0 (589,824 of 1,050,624 elements) is alone in leaf 0 at
-/// every q >= 2 and runs serially there, so the phase time is constant in
-/// q while dispatch grows with q, and the narrowest split, 2, is chosen.
-#[test]
-fn a_dominant_admitted_role_among_small_roles_keeps_inner_fanout() {
-    let mut jobs = vec![uniform_job(1, 2304, 1, true); 201];
-    jobs[0] = uniform_job(1, 589_824, 1, true);
-    let phase = compiled_jobs(&jobs);
-    let costs = [(7.3, 1.48, 0.2228); CLASSES];
-    let dispatch = |q: usize| 500.0 + 120.0 * q as f64;
-    let bandwidth = |_| f64::INFINITY;
-    for budget in [8, 16] {
-        for (admits_large, fans_out) in [(true, true), (false, false)] {
-            let admits =
-                |slots: usize, elements: usize| admits_large && slots >= 2 && elements >= 100_000;
-            let prices = Prices {
-                bytes: 8.0,
-                dispatch: &dispatch,
-                bandwidth: &bandwidth,
-                admits: &admits,
-            };
-            let model = super::fixed(&phase, &costs);
-            let time = |q| if q > 1 { dispatch(q) } else { 0.0 } + model(q, budget, &prices);
-            let chosen = choose(
-                budget,
-                jobs.len(),
-                0.0,
-                |q| model(q, budget, &prices),
-                dispatch,
-                bandwidth,
-            );
-            if fans_out {
-                let dominant = Cell::new(0);
-                leaf_max(
-                    &phase.prefix,
-                    0,
-                    jobs.len(),
-                    budget,
-                    chosen,
-                    0,
-                    &|range, slots, _| {
-                        if range.contains(&0) {
-                            dominant.set(slots);
-                        }
-                        0.0
-                    },
-                );
-                assert!(dominant.get() >= 2);
-                assert!(time(chosen) < time(budget));
-            } else {
-                assert_eq!(chosen, 2);
-            }
-        }
-    }
-}
-
-/// Purpose: slot count cannot change a serial-only job; an admitted planned
-/// job is the control whose aggregate time decreases on wider leaves.
-#[test]
-fn serial_only_items_are_independent_of_leaf_slots() {
-    let costs = [(1.0, 1.0, 1.0); CLASSES];
-    let prices = Prices {
-        bytes: 8.0,
-        dispatch: &|_| 1.0,
-        bandwidth: &|_| f64::INFINITY,
-        admits: &|_, _| true,
-    };
-    let serial = uniform_job(2, 100, 4, false);
-    let planned = uniform_job(2, 100, 4, true);
-    for slots in [1, 2, 4] {
-        assert_eq!(
-            prices.leaf(serial, job_roles(&serial), &costs, slots),
-            210.0
-        );
-    }
-    let roles = job_roles(&planned);
-    assert!(prices.leaf(planned, roles, &costs, 4) < prices.leaf(planned, roles, &costs, 2));
-}
-
-/// Purpose: cumulative job components and the planned-extremes tree
-/// reproduce independent linear scans for every range and preserve S_q
-/// under the same actual leaf partition.
-#[test]
-fn prefix_leaf_sums_match_random_linear_scans() {
-    let mut seed = 17u64;
-    for len in 1..30 {
-        let jobs = (0..len)
-            .map(|_| {
-                let counts = core::array::from_fn(|_| {
-                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    let items = 1 + (seed >> 32) % 4;
-                    Counts {
-                        items,
-                        runs: items * (1 + seed % 19),
-                        elements: items * (1 + seed % 31),
-                    }
-                });
-                let planned = core::array::from_fn(|c| {
-                    if c % 2 == 0 {
-                        counts[c]
-                    } else {
-                        Counts::default()
-                    }
-                });
-                Job {
-                    counts,
-                    planned,
-                    ..Job::default()
-                }
-            })
-            .collect::<Vec<_>>();
-        let phase = compiled_jobs(&jobs);
-        let costs = [(2.0, 3.0, 5.0); CLASSES];
-        let prices = Prices {
-            bytes: 8.0,
-            dispatch: &|s| s as f64,
-            bandwidth: &|s| 10.0 * s as f64,
-            admits: &|_, _| true,
-        };
-        for q in 1..=len.min(8) {
-            let (actual_sum, expected_sum) = (Cell::new(0.0), Cell::new(0.0));
-            leaf_max(&phase.prefix, 0, len, 8, q, 0, &|range, slots, _| {
-                let mut expected = Job::default();
-                for job in &jobs[range.clone()] {
-                    for (left, right) in expected.counts.iter_mut().zip(job.counts) {
-                        left.items += right.items;
-                        left.runs += right.runs;
-                        left.elements += right.elements;
-                    }
-                    for (left, right) in expected.planned.iter_mut().zip(job.planned) {
-                        left.items += right.items;
-                        left.runs += right.runs;
-                        left.elements += right.elements;
-                    }
-                }
-                let roles = jobs[range.clone()]
-                    .iter()
-                    .fold(Planned::default(), |roles, job| roles.join(job_roles(job)));
-                assert_eq!(
-                    planned_range(&phase.prefix, &phase.planned_jobs, range.clone()),
-                    roles
-                );
-                let actual = job_range(&phase.prefix, range);
-                assert_eq!(actual, expected);
-                actual_sum.set(actual_sum.get() + prices.leaf(actual, roles, &costs, slots));
-                let linear_time = |counts: &[Counts; CLASSES]| {
-                    counts
-                        .iter()
-                        .map(|c| (2 * c.items + 3 * c.runs + 5 * c.elements) as f64)
-                        .sum::<f64>()
-                };
-                let total = linear_time(&expected.counts);
-                let planned = linear_time(&expected.planned);
-                let count = expected.planned.iter().map(|c| c.items).sum::<u64>() as f64;
-                let traffic = expected
-                    .planned
-                    .iter()
-                    .enumerate()
-                    .map(|(c, item)| item.elements as f64 * if c < 2 { 16.0 } else { 8.0 })
-                    .sum::<f64>();
-                let linear = if slots == 1 {
-                    total
-                } else {
-                    total - planned
-                        + planned.min(
-                            count * slots as f64
-                                + (planned / slots as f64).max(traffic / (10 * slots) as f64),
-                        )
-                };
-                expected_sum.set(expected_sum.get() + linear);
-                0.0
-            });
-            assert_eq!(actual_sum.get(), expected_sum.get());
-        }
-    }
-}
-
-/// Purpose: modeled ownership ranges and slot shares match actual Split
-/// leaves; flat job chunks are the uneven-boundary negative control.
-#[test]
-fn leaf_partition_matches_recursive_ownership_boundaries() {
-    use core::ops::Range;
-    struct Observe(usize);
-    impl lanes::Work for Observe {
-        type Job = (Range<usize>, usize);
-        type Lane = Range<usize>;
-        type Error = ();
-
-        fn count(&self) -> usize {
-            self.0
-        }
-
-        fn run(
-            &self,
-            _: usize,
-            state: &mut Self::Job,
-            lane: &mut Self::Lane,
-            exec: lanes::Exec<'_>,
-        ) -> Result<(), Self::Error> {
-            *state = (lane.clone(), exec.budget());
-            Ok(())
-        }
-    }
-
-    for p in 1..=9 {
-        let mut engine =
-            tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(p).build().unwrap());
-        for jobs in 1..=17 {
-            for q in 1..=p {
-                let mut observed = vec![(0..0, 0); jobs];
-                crate::host_pool::lane_region(
-                    &mut engine,
-                    crate::host_pool::HostPoolSite::Replay,
-                    |exec| {
-                        lanes::run_native(
-                            exec,
-                            &Observe(jobs),
-                            lanes::Split {
-                                threads: q,
-                                split: |left: &mut Range<usize>, cut: lanes::Cut| {
-                                    let right = cut.job..left.end;
-                                    left.end = cut.job;
-                                    Ok(right)
-                                },
-                                tables: &mut lanes::SplitTables::default(),
-                            },
-                            &mut observed,
-                            core::slice::from_mut(&mut (0..jobs)),
-                        )
-                        .unwrap()
-                        .unwrap();
-                    },
-                )
-                .unwrap();
-                observed.dedup();
-                let modeled = std::cell::RefCell::new(Vec::new());
-                leaf_max(&[], 0, jobs, p, q, 0, &|range, slots, _| {
-                    modeled.borrow_mut().push((range, slots));
-                    0.0
-                });
-                assert_eq!(*modeled.borrow(), observed, "jobs={jobs}, q={q}, p={p}");
-                if (jobs, q, p) == (7, 3, 8) {
-                    assert_ne!(observed, [(0..3, 3), (3..6, 3), (6..7, 2)]);
-                }
-            }
-        }
-    }
-}
-
 /// Purpose: the total-slot bandwidth floor applies equally to inline and
 /// split candidates; removing the floor allows the widest choice.
 #[test]
@@ -956,57 +491,24 @@ fn candidate_widths_use_the_approved_ladder_and_budget() {
     );
 }
 
-/// Purpose: a pack leaf pays column work plus its actual cold-fill share;
-/// warm scratch is the control without setup or fill traffic.
-#[test]
-fn pack_columns_and_cold_fill_share_add_their_prices() {
-    let phase = compiled_jobs(&[uniform_job(1, 3, 1, false); 4]);
-    let costs = [(1.0, 1.0, 1.0); CLASSES];
-    let prices = Prices {
-        bytes: 8.0,
-        dispatch: &|_| 0.0,
-        bandwidth: &|_| f64::INFINITY,
-        admits: &|_, _| false,
-    };
-    assert_eq!(
-        prefix_phase(&phase.prefix, 0, 4, &[], &costs, Some(8))(2, 4, &prices),
-        16.0
-    );
-    assert_eq!(
-        prefix_phase(&phase.prefix, 0, 4, &[], &costs, None)(2, 4, &prices),
-        10.0
-    );
-    let tiny = std::cell::RefCell::new(Vec::new());
-    leaf_max(&[], 0, 4, 4, 4, 1, &|_, _, fill| {
-        tiny.borrow_mut().push(fill);
-        0.0
-    });
-    assert_eq!(*tiny.borrow(), [0, 0, 0, 1]);
-    // The split cuts the fill left to right: each leaf the floor of the
-    // remainder over the leaves left, so the remainder goes to the last.
-    let fills = std::cell::RefCell::new(Vec::new());
-    leaf_max(&[], 0, 4, 4, 4, 10, &|_, _, fill| {
-        fills.borrow_mut().push(fill);
-        0.0
-    });
-    assert_eq!(*fills.borrow(), [2, 2, 3, 3]);
-}
-
 /// Purpose: fused member ranges pay setup once per role and range; the
 /// per-member setup model is the control with a different total.
 #[test]
 fn member_ranges_price_setup_at_the_executed_width() {
-    let phase = compiled_jobs(&[uniform_job(1, 2, 1, false)]);
+    let (phase, _) = phase_of(&[[
+        Counts {
+            items: 1,
+            runs: 1,
+            elements: 2,
+        },
+        Counts::default(),
+        Counts::default(),
+        Counts::default(),
+    ]]);
     let costs = [(1.0, 1.0, 1.0); CLASSES];
-    let prices = Prices {
-        bytes: 8.0,
-        dispatch: &|_| 0.0,
-        bandwidth: &|_| f64::INFINITY,
-        admits: &|_, _| false,
-    };
-    assert_eq!(member_phase(&phase, &costs, 4)(1, 4, &prices), 13.0);
-    assert_eq!(member_phase(&phase, &costs, 4)(2, 4, &prices), 7.0);
-    assert_ne!(member_phase(&phase, &costs, 4)(2, 4, &prices), 8.0);
+    assert_eq!(member_phase(&phase, &costs, 4)(1), 13.0);
+    assert_eq!(member_phase(&phase, &costs, 4)(2), 7.0);
+    assert_ne!(member_phase(&phase, &costs, 4)(2), 8.0);
 }
 
 /// Purpose: an engine view takes a token-built decision of its key under
@@ -1063,8 +565,7 @@ fn effective_single_width_skips_cost_preparation() {
                         0,
                         0,
                         || panic!("element preparation"),
-                        |_, _| false,
-                        |_| -> fn(usize, usize, &Prices<'_>) -> f64 { panic!("cost preparation") }
+                        |_| -> fn(usize) -> f64 { panic!("cost preparation") }
                     ),
                     1
                 );
@@ -1318,7 +819,7 @@ fn saturated_summary_keeps_a_valid_width() {
     for count in [1, usize::MAX] {
         let mut summary = Summary::default();
         for _ in 0..2 {
-            let counts = summary
+            summary
                 .push(
                     0,
                     crate::movement_counts::Point {
@@ -1327,33 +828,11 @@ fn saturated_summary_keeps_a_valid_width() {
                     },
                 )
                 .unwrap();
-            summary
-                .record_job(&[
-                    counts,
-                    Counts::default(),
-                    Counts::default(),
-                    Counts::default(),
-                ])
-                .unwrap();
         }
         summary.finish().unwrap();
-        let phase = super::fixed(&summary, &[(1.0, 1.0, 1.0); CLASSES]);
-        let prices = Prices {
-            bytes: 8.0,
-            dispatch: &|_| 1.0,
-            bandwidth: &|_| f64::INFINITY,
-            admits: &|_, _| false,
-        };
-        assert!(phase(1, 4, &prices).is_finite());
-        assert!((1..=4).contains(&choose(
-            4,
-            2,
-            0.0,
-            |q| phase(q, 4, &prices),
-            |_| 1.0,
-            |_| f64::INFINITY
-        )));
-        assert!(job_range(&summary.prefix, 1..2).counts[0].elements > 0);
+        let phase = even(&summary, &[(1.0, 1.0, 1.0); CLASSES]);
+        assert!(phase(1).is_finite());
+        assert!((1..=4).contains(&choose(4, 2, 0.0, phase, |_| 1.0, |_| f64::INFINITY)));
     }
 }
 
@@ -1365,16 +844,13 @@ fn ladder_reservation_is_charged_before_allocation() {
     assert_eq!(constants.bandwidth.capacity(), 0);
     assert_eq!(
         constants.retained_bytes(),
-        3 * constants.reserved_entries * std::mem::size_of::<f64>()
+        2 * constants.reserved_entries * std::mem::size_of::<f64>()
     );
     constants.bandwidth = Vec::with_capacity(3 * constants.reserved_entries);
     constants.item_dispatch = Vec::with_capacity(2 * constants.reserved_entries);
-    constants.plan_dispatch = Vec::with_capacity(2 * constants.reserved_entries);
     assert_eq!(
         constants.retained_bytes(),
-        (constants.bandwidth.capacity()
-            + constants.item_dispatch.capacity()
-            + constants.plan_dispatch.capacity())
+        (constants.bandwidth.capacity() + constants.item_dispatch.capacity())
             * std::mem::size_of::<f64>()
     );
 }
@@ -1458,25 +934,6 @@ fn bandwidth_widths_are_dispatch_widths() {
     assert!(!bandwidth_ladder(192).any(|q| q == 128));
 }
 
-/// Purpose: every leaf share a candidate split gives (the shares whose
-/// D_plan the model reads) is a measured share; a share no split gives
-/// is the control that is not measured.
-#[test]
-fn measured_leaf_shares_cover_every_candidate_split() {
-    for budget in 2..=97 {
-        for q in core::iter::once(1).chain(dispatch_ladder(budget)) {
-            leaf_max(&[], 0, budget, budget, q, 0, &|_, slots, _| {
-                assert!(
-                    slots < 2 || leaf_share(budget, slots),
-                    "p={budget}, q={q}, s={slots}"
-                );
-                0.0
-            });
-        }
-    }
-    assert!(!leaf_share(96, 5));
-}
-
 /// Purpose: accepted online constants outrank references and survive warm reentry.
 #[test]
 fn accepted_online_constants_are_reused() {
@@ -1529,7 +986,7 @@ fn serial_engine_keeps_no_calibration_entry() {
 }
 
 /// A profile holding `budget`'s movement entry: setup 9 ns on both rows,
-/// `D_item` and `D_plan` of 250 ns at every width.
+/// `D_item` (and the profile's `D_plan` row) of 250 ns at every width.
 fn profile_with_movement(budget: usize) -> machine_profile::MachineProfile {
     let widths = |price: &str| vec![price; budget + 1].join(" ");
     let mut text = format!(

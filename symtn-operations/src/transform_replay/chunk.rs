@@ -48,8 +48,6 @@ where
             workspace
                 .gate_keys
                 .prepare(Place::Exec(&exec), layouts.max_planned_elements());
-            #[cfg(test)]
-            workspace.gate_keys.watch_as(gate);
             width_one(
                 workspace, task, schedule, dst, src, writer, kernels, gate, &mut exec,
             )
@@ -88,8 +86,6 @@ where
                     workspace, task, schedule, writer, &pricing, constants, bound,
                 )?;
             }
-            #[cfg(test)]
-            workspace.gate_keys.watch_as(gate);
             let width = workspace.movement_memo.current().widths[0];
             let serial = workspace.movement_memo.current().serial;
             workspace.prepare_fused_indices(width, rank)?;
@@ -218,8 +214,6 @@ where
         constants,
         writer.reads_destination(),
         writer.replays_plans(),
-        workspace.packed.destination().len(),
-        workspace.packed.destination().capacity(),
         1,
     );
     let TreeTransformWorkspace {
@@ -265,14 +259,11 @@ where
                 summary.working_set as u128,
                 summary.logical_traffic(key.reads_destination) as u128,
                 || summary.counts.map(|count| count.elements as f64),
-                |_, _| false,
                 |costs| {
                     let (setup, work) = movement_width::components(&summary.counts, costs);
                     let unit = geometry.unit_costs(setup, work, super::lanes::product_cost::<D>());
                     lane_costs.set(Some(unit));
-                    move |q: usize, _: usize, _: &movement_width::Prices<'_>| {
-                        geometry.slowest_lane(q, unit)
-                    }
+                    move |q: usize| geometry.slowest_lane(q, unit)
                 },
             ));
             Ok(())

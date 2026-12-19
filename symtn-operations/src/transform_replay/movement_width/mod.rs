@@ -1,7 +1,7 @@
 //! One movement model, with engine-local measurements and structural summaries.
 
 use super::*;
-use crate::movement_counts::{job_range, planned_range, Counts, Job, Planned, Summary, CLASSES};
+use crate::movement_counts::{Counts, Summary, CLASSES};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -148,13 +148,9 @@ pub(super) struct MovementConstants {
     /// The working set the bandwidth ladder was measured at; infinite until then.
     bandwidth_bytes: f64,
     /// D_item(q) in ns at every candidate width q (NaN elsewhere): an empty
-    /// tree split of q leaves over the whole token, the fork of the item
-    /// phases (Singles, inactive fill, pack, scatter, member ranges).
+    /// tree split of q leaves over the whole token, the fork of the lane
+    /// fork and the member ranges.
     item_dispatch: Vec<f64>,
-    /// D_plan(s) in ns at every leaf share s of a candidate split (NaN
-    /// elsewhere): an empty flat section of s slots, the fork a planned role
-    /// runs inside a leaf (Strided's `for_ranges`).
-    plan_dispatch: Vec<f64>,
     /// Whether every row was measured; when not, every modeled phase runs
     /// serially.
     calibrated: bool,
@@ -178,7 +174,6 @@ impl MovementConstants {
             bandwidth: Vec::new(),
             bandwidth_bytes: f64::INFINITY,
             item_dispatch: Vec::new(),
-            plan_dispatch: Vec::new(),
             calibrated: false,
             reserved_entries: 0,
             attempts: 0,
@@ -202,7 +197,6 @@ impl MovementConstants {
         self.bandwidth = entry.bandwidth;
         self.bandwidth_bytes = entry.bandwidth_bytes;
         self.item_dispatch = entry.item_dispatch;
-        self.plan_dispatch = entry.plan_dispatch;
         self.calibrated = true;
         self.generation = next_generation();
     }
@@ -216,19 +210,13 @@ impl MovementConstants {
     fn retained_bytes(&self) -> usize {
         // The slot already charges its inline value, including the rows.
         (self.bandwidth.capacity().max(self.reserved_entries)
-            + self.item_dispatch.capacity().max(self.reserved_entries)
-            + self.plan_dispatch.capacity().max(self.reserved_entries))
+            + self.item_dispatch.capacity().max(self.reserved_entries))
             * std::mem::size_of::<f64>()
     }
 
     /// D_item(q); a width outside the measured set is never chosen.
     fn item_cost(&self, q: usize) -> f64 {
         measured(&self.item_dispatch, q)
-    }
-
-    /// D_plan(s); a share outside the measured set gets no fan-out credit.
-    fn plan_cost(&self, s: usize) -> f64 {
-        measured(&self.plan_dispatch, s)
     }
 }
 
@@ -254,8 +242,6 @@ pub(super) struct DecisionKey {
     pub bytes: usize,
     pub reads_destination: bool,
     pub replays_plans: bool,
-    pub destination_len: usize,
-    pub destination_capacity: usize,
     pub members: usize,
 }
 
@@ -414,8 +400,6 @@ pub(super) fn decision_key<D>(
     constants: Option<&Constants>,
     reads_destination: bool,
     replays_plans: bool,
-    destination_len: usize,
-    destination_capacity: usize,
     members: usize,
 ) -> DecisionKey {
     DecisionKey {
@@ -426,8 +410,6 @@ pub(super) fn decision_key<D>(
         bytes: core::mem::size_of::<D>(),
         reads_destination,
         replays_plans,
-        destination_len,
-        destination_capacity,
         members,
     }
 }
@@ -577,7 +559,6 @@ impl Entry<'_> {
                 constants.attempts += 1;
                 constants.bandwidth = vec![f64::INFINITY; constants.reserved_entries];
                 constants.item_dispatch = vec![f64::NAN; constants.reserved_entries];
-                constants.plan_dispatch = vec![f64::NAN; constants.reserved_entries];
                 constants.calibrated = measure(&mut exec, constants);
                 constants.memory_knees =
                     core::array::from_fn(|c| constants.rows[c].e.memory_knee());
@@ -671,144 +652,14 @@ pub(super) fn components(counts: &[Counts; CLASSES], costs: &Costs) -> (f64, f64
         })
 }
 
-pub(super) struct Prices<'a> {
-    bytes: f64,
-    /// D_plan: the fork of one planned role's fan-out on a leaf's slots.
-    dispatch: &'a dyn Fn(usize) -> f64,
-    bandwidth: &'a dyn Fn(usize) -> f64,
-    admits: &'a dyn Fn(usize, usize) -> bool,
-}
-
-impl Prices<'_> {
-    /// A leaf of `slots` slots running `job`, whose planned roles have the
-    /// extremes `roles`. The gate's admission is monotone in a role's
-    /// elements, so the leaf runs every planned role with inner fan-out when
-    /// it admits the smallest; otherwise, when it admits the largest, that
-    /// role is credited alone, and the admitted roles between the two are
-    /// priced serially (an upper bound).
-    fn leaf(&self, job: Job, roles: Planned, costs: &Costs, slots: usize) -> f64 {
-        let (setup, work) = components(&job.counts, costs);
-        let total = setup + work;
-        if slots == 1 || roles.min == usize::MAX {
-            return total;
-        }
-        let admitted = if (self.admits)(slots, roles.min) {
-            job.planned
-        } else if (self.admits)(slots, roles.largest.1.elements) {
-            let (class, point) = roles.largest;
-            let mut largest = [Counts::default(); CLASSES];
-            largest[class] = Counts {
-                items: 1,
-                runs: u64::try_from(point.runs).unwrap_or(u64::MAX),
-                elements: u64::try_from(point.elements).unwrap_or(u64::MAX),
-            };
-            largest
-        } else {
-            return total;
-        };
-        let (setup, work) = components(&admitted, costs);
-        let planned = setup + work;
-        let (count, traffic) = admitted.iter().zip([2, 2, 1, 1]).fold(
-            (0.0, 0.0),
-            |(count, traffic), (item, reads)| {
-                (
-                    count + item.items as f64,
-                    traffic + item.elements as f64 * reads as f64 * self.bytes,
-                )
-            },
-        );
-        total - planned
-            + planned.min(
-                count * (self.dispatch)(slots)
-                    + (planned / slots as f64).max(traffic / (self.bandwidth)(slots)),
-            )
-    }
-}
-
-/// The slowest leaf of `lanes::Split` over jobs `first..first + jobs` of
-/// `prefix` on `q` threads and `slots` slots: the runner's own
-/// [`lanes::split_leaves`] over the jobs' elements, with the pack fill its
-/// left-to-right cuts give each leaf (the remainder's floor share over the
-/// leaves left, the rest to the last).
-fn leaf_max(
-    prefix: &[Job],
-    first: usize,
-    jobs: usize,
-    slots: usize,
-    q: usize,
-    fill: usize,
-    leaf: &impl Fn(core::ops::Range<usize>, usize, usize) -> f64,
-) -> f64 {
-    let weight = |end| crate::movement_counts::prefix_elements(prefix, first, end);
-    let mut rest = (fill, q.min(jobs).max(1));
-    let mut max = f64::NEG_INFINITY;
-    lanes::split_leaves(jobs, q, slots, &weight, &mut |range, share| {
-        let fill = rest.0 / rest.1.max(1);
-        rest = (rest.0 - fill, rest.1.saturating_sub(1));
-        max = max.max(leaf(first + range.start..first + range.end, share, fill));
-    });
-    max
-}
-
-#[cfg_attr(not(test), expect(dead_code, reason = "no caller outside the tests"))]
-pub(super) fn fixed<'a>(
-    phase: &'a Summary,
-    costs: &Costs,
-) -> impl Fn(usize, usize, &Prices<'_>) -> f64 + 'a {
-    prefix_phase(
-        &phase.prefix,
-        0,
-        phase.prefix.len(),
-        &phase.planned_jobs,
-        costs,
-        None,
-    )
-}
-
-/// `planned` is the [`planned_tree`](crate::movement_counts::planned_tree) over
-/// `prefix`'s jobs, or empty for a phase that plans no role.
-pub(super) fn prefix_phase<'a>(
-    prefix: &'a [Job],
-    first: usize,
-    jobs: usize,
-    planned: &'a [Planned],
-    costs: &Costs,
-    fill: Option<usize>,
-) -> impl Fn(usize, usize, &Prices<'_>) -> f64 + 'a {
-    let costs = *costs;
-    move |q, p, prices| {
-        leaf_max(
-            prefix,
-            first,
-            jobs,
-            p,
-            q,
-            fill.unwrap_or(0),
-            &|range, slots, fill_elements| {
-                let roles = planned_range(prefix, planned, range.clone());
-                let movement = prices.leaf(job_range(prefix, range), roles, &costs, slots);
-                let (a, r, e) = costs[2];
-                movement
-                    + fill.map_or(0.0, |_| {
-                        a + if fill_elements == 0 {
-                            0.0
-                        } else {
-                            r + e * fill_elements as f64
-                        }
-                    })
-            },
-        )
-    }
-}
-
 /// Member ranges fuse each role into one serial walk; no retained plan executes.
 pub(super) fn member_phase(
     phase: &Summary,
     costs: &Costs,
     members: usize,
-) -> impl Fn(usize, usize, &Prices<'_>) -> f64 {
+) -> impl Fn(usize) -> f64 {
     let (setup, work) = components(&phase.counts, costs);
-    move |q, _, _| setup + members.div_ceil(q) as f64 * work
+    move |q| setup + members.div_ceil(q) as f64 * work
 }
 
 /// Whether the model is unavailable to an `Auto` region of more than one
@@ -823,17 +674,15 @@ pub(super) fn fails_closed(pricing: &Place<'_>, constants: Option<&Constants>) -
 }
 
 /// Each phase supplies its actual critical path; class remains table data.
-/// A split's fork is priced by D_item and a leaf's planned-role fan-out by
-/// D_plan. Without calibrated constants every modeled phase runs serially.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) -> f64>(
+/// A split's fork is priced by D_item. Without calibrated constants every
+/// modeled phase runs serially.
+pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize) -> f64>(
     pricing: &Place<'_>,
     constants: Option<&Constants>,
     jobs: usize,
     working_set: u128,
     traffic: u128,
     elements: impl FnOnce() -> [f64; CLASSES],
-    admits: impl Fn(usize, usize) -> bool,
     prepare: impl Fn(&Costs) -> F,
 ) -> usize {
     let budget = pricing.budget();
@@ -854,17 +703,15 @@ pub(super) fn decide<D: DenseRecouplingScalar, F: Fn(usize, usize, &Prices<'_>) 
         working_set,
         traffic,
         elements,
-        admits,
         prepare,
         |q| constants.item_cost(q),
-        |s| constants.plan_cost(s),
     )
 }
 
 pub(super) use decide as width;
 
 #[allow(clippy::too_many_arguments)]
-fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
+fn width_with<F: Fn(usize) -> f64>(
     place: Place<'_>,
     constants: &Constants,
     bytes: usize,
@@ -872,10 +719,8 @@ fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
     working_set: u128,
     traffic: u128,
     elements: impl FnOnce() -> [f64; CLASSES],
-    admits: impl Fn(usize, usize) -> bool,
     prepare: impl Fn(&Costs) -> F,
     dispatch: impl Fn(usize) -> f64,
-    plan_dispatch: impl Fn(usize) -> f64,
 ) -> usize {
     let budget = place.budget();
     if budget.min(jobs) <= 1 {
@@ -890,16 +735,10 @@ fn width_with<F: Fn(usize, usize, &Prices<'_>) -> f64>(
     let traffic = traffic as f64 * bytes;
     let phase = prepare(&costs);
     let bandwidth = phase_bandwidth(working_set, traffic, elements(), constants);
-    let prices = Prices {
-        bytes,
-        dispatch: &plan_dispatch,
-        bandwidth: &bandwidth,
-        admits: &admits,
-    };
     MovementPhase {
         jobs,
         traffic,
-        phase: |q| phase(q, budget, &prices),
+        phase,
         dispatch: &dispatch,
         bandwidth: &bandwidth,
     }

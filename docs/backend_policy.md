@@ -320,7 +320,8 @@ context's budget, team, batch policy and work model directly.
 Host parallelism is the engine's own decision. Dense kernels split work by
 Tenferro's batch policy on the engine, an engine-owned setting symtn never
 overrides. Under the default policy (`CpuBatchStrategy::Auto`) the native
-provider's grouped block GEMMs (recoupling, block-wise contraction) and its
+provider's grouped block GEMMs (a member batch's recoupling, block-wise
+contraction; a tree transform's own recoupling runs as lane products) and its
 block factorizations over a tensor's sector blocks (compact and full SVD,
 values-only SVD, the pseudo-inverse's SVD, compact QR and LQ, full QR and LQ, the QR
 null bases of `left_null` and `right_null`, Hermitian and general
@@ -595,17 +596,16 @@ for the axpby, `beta = 0` for the trace's destination fill), the one
 action whose strided copy plan can fork. A lazy-adjoint plain copy keeps
 its token at every size: its permuted copy plan prices itself above the
 `Copy` row by its runs, a rate only Strided computes, so the vector rule
-above cannot decide for it. A tree-transform phase whose width
-is already one (a Sequential replay's direct items and member scatter, a
-one-thread pack) takes no token either, but keeps the engine's guarded entry: a panic still breaks
+above cannot decide for it. A tree-transform region whose width
+is already one (a Sequential replay, a member scatter at width one) takes no
+token either, but keeps the engine's guarded entry: a panic still breaks
 the engine. An `Auto` replay on a team engine decides its movement widths
 before any token exists, from the engine's width, policy and
 `CpuEngine::dispatch_costs` and its retained movement constants, and mints
 the token only for a phase that forks: a split at width above one, or a
 phase whose planned roles a leaf gate could widen (the largest planned role
-pays at the cheapest width of the whole team). A direct region (inactive
-fills and Singles), a member pack and a chunk scatter that do not fork run
-on the guarded entry's serial context, as does a member scatter at width one
+pays at the cheapest width of the whole team). A replay region and a member
+pack that do not fork run on the guarded entry's serial context, as does a member scatter at width one
 that overwrites or whose `beta` is zero or one; a member scatter with
 another `beta` combines through kernels that may fork and keeps its token.
 The engine's decision and its token's are one retained decision: a token
@@ -617,31 +617,26 @@ tokens above that copy, so the engine takes a decision its token built for
 the same key as its own: the token's row is the one its leaves price with.
 Until the movement constants have settled (calibrated, or out of attempts),
 the region mints and calibrates on its token first.
-A Sequential replay's serial plan-group scatter, an unguarded region, is
-only admitted and runs on a serial token.
 
-Tree-transform movement prices the jobs it executes: a destination hull run
-for Singles or inactive fills, a pack column, a scatter group run, or a member
-range. Every executed role contributes its setup, run and element costs:
+Tree-transform movement prices the two forks it executes: the replay's lane
+fork and a member batch's member ranges. Every role contributes its setup,
+run and element costs:
 
 ```text
 t_i = a[c] + r[c](W) * runs_i + e[c](W) * elements_i
-planned leaf time = min(T_planned, k * D_plan(s) + max(T_planned/s, X_planned/B(s, W)))
-tau_leaf = T_serial + planned leaf time
-T(q) = D_item(q) * [q > 1] + max(max_leaf(tau_leaf), X/B(p, W))
+T(q) = D_item(q) * [q > 1] + max(phase(q), X/B(p, W))
 q* = argmin T(q), with ties to smaller q
 ```
 
-Here p is the caller token's slot budget, q its number of leaves, s a leaf's
-actual slot share, and k its number of planned roles. D_item(q) is the fork
-the item phases run (a tree split of q leaves over the whole token) and
-D_plan(s) the fork one planned role runs on its leaf's s slots (Strided's flat
-`for_ranges` section); both are measured per engine, below. The same expression
-prices q=1 on all p slots. Concurrent leaves share the aggregate bandwidth
-at p slots for every candidate, including inline execution. The planned-leaf expression aggregates each leaf's planned work before
-comparing serial and parallel execution. The candidates are
-`{1,2,3,4,6,8,12,16,24,32,48,64,p}` intersected with `[1,min(p,J)]`, where J
-is the number of runnable jobs.
+Here p is the caller token's slot budget and q the number of lanes or
+member ranges; phase(q) is the slowest lane of the lane plan (below) or
+`A + ceil(N/q) * P` for a member batch. D_item(q) is the fork they run (a
+tree split of q leaves over the whole token), measured per engine, below.
+The same expression prices q=1 on all p slots. Concurrent leaves share the
+aggregate bandwidth at p slots for every candidate, including inline
+execution. The candidates are `{1,2,3,4,6,8,12,16,24,32,48,64,p}`
+intersected with `[1,min(p,J)]`, where J is the lane cap of the destination
+or the member count.
 
 W bounds source and destination address extents, and X counts structural
 logical reads and writes, including destination reads for accumulation.
@@ -655,24 +650,15 @@ reference curves (used for every `HostClass`) only give an online curve its
 shape beyond the last online knot, scaled to meet that knot. Curves
 interpolate in log W and remain flat outside their knots.
 
-Planned roles are exactly those retaining the compiled Single or scatter plan;
-pack columns, inactive fills and fused member ranges execute serial walks.
-Credit also requires an overwriting writer whose adapter replays plans, and
-the caller gate's Copy admission on that leaf's token share. A phase compiles,
-per executed job, its smallest planned role size and its largest planned role,
-in a segment tree over the jobs, and a leaf reads its range's two extremes in
-O(log J). Admission uses the same cheapest-width `pays` predicate as the
-execution gate and is monotone in a role's element count: when the leaf's
-slots admit its smallest role, every planned role of the leaf is credited;
-otherwise, when they admit its largest, that role alone is credited and the
-admitted roles between the two are priced serially (an upper bound). No
-runtime pass over individual roles is needed. This policy can withhold inner
-fan-out credit, but never grants it to a rejected role or accumulation.
+At lane width one a Single or an inactive fill whose role retains a compiled
+plan may still fan out inside the strided kernel on the caller's whole
+token, when the caller gate admits it (an overwriting writer whose adapter
+replays plans, and the gate's Copy admission on that token); a lane box
+never asks the gate.
 
 A canonical FusionTree destination (contiguous coupled-sector matrices)
-replays its inactive fills, Singles and plan groups in one lane fork instead
-of hull-run splits and group chunks: one engine entry per replay, and no
-call of the `DenseExecutor`. Its pieces are the domain-tree column slabs (a row range of each block
+replays its inactive fills, Singles and plan groups in one lane fork: one
+engine entry per replay, and no call of the `DenseExecutor`. Its pieces are the domain-tree column slabs (a row range of each block
 of a one-column tree); pieces of one strip count form a class, cut alike. The
 classes, in order, form one sequence of strips, and lane j of W writes the
 part between two strip boundaries nearest to an equal split of the direct
@@ -701,8 +687,8 @@ share is never padded to a group-sized product; the products are prepared
 per lane with the lane plan. Measured (median µs, heff SU(2) D=1024 one
 thread / eight threads): a Xeon Platinum 9242 (1 MiB L2 per core, so a
 256 KiB tile) ran 4565 / 688 at 16 KiB, 3415-3492 / 570 at 64 KiB, 3113 /
-551 at 256 KiB and 3714 / 625 at 1 MiB, against 4526 / 1475 for the chunk
-replay; an Apple M-series P core (16 MiB L2 shared by six, so a 682 KiB
+551 at 256 KiB and 3714 / 625 at 1 MiB, against 4526 / 1475 for the
+chunked executor replay it replaced (measured December 2026); an Apple M-series P core (16 MiB L2 shared by six, so a 682 KiB
 tile) ran 1782 at 32 KiB and 1228-1304 from 256 KiB to 1 MiB on one thread.
 It packs the tile's rows of
 the `k` sources, runs `X U^T` through `symtn_dense::LaneGemm` on its own token
@@ -722,8 +708,8 @@ so whole classes price as `(setup + work) / q` and a split class as
 `setup + work / q`. At W = 1 the inline item loop above runs unchanged, and
 the groups follow it in whole-row tiles on the same token. A group's result
 is each row's `k`-term sum, computed by the tile product, so it matches the
-chunk replay within dtype rounding, not bit for bit, and may differ in the
-last place across lane counts. A restricted (mixed-residency) part is
+per-block oracle within dtype rounding, not bit for bit, and may differ in
+the last place across lane counts. A restricted (mixed-residency) part is
 itself a canonical destination, compacted region by region, and has its own
 cut. A destination without a lane cut replays at one lane: the inline item
 loop, then each group whole, in one product, on the same token. A tile is a
@@ -732,86 +718,53 @@ the prefix products of its dims, as on a canonical destination, so such a
 group is not tiled. A member batch (more than one member, or a nonzero
 `beta`) keeps its own member-range driver.
 
-The schedule compiles per-class setup, run and element totals, planned totals,
-logical traffic and cumulative components over executed jobs. Model-only counts
-and envelopes saturate without adding compilation failures; subtracting a
-saturated prefix stays conservative. Fixed phases retain cumulative job
-components, and pack columns share one compiled prefix in column order.
-Scatter ownership runs depend on the chosen group chunk. On a decision-key
-miss, the workspace orders each selected chunk's groups, builds its ownership
-runs, reusable movement prefix and planned-extremes tree, and combines its pack/scatter summaries
-before evaluating widths. These aggregates depend on the runtime group width;
-the plan-only counts, extents, planned extremes and pack/job prefixes remain
-compiled with the structure. Each modeled leaf reads two prefix entries in
-O(1) and its planned extremes in O(log J). There are no per-candidate
-allocations.
-A cold pack fill is divided as execution divides it: each leaf, left to
-right, takes the floor of the remaining fill over the leaves left.
+The schedule compiles per-class setup, run and element totals and logical
+traffic of the Singles, of the inactive fills and of each plan group's pack
+and scatter; the lane decision sums them and the member decision reads
+their totals. Model-only counts and envelopes saturate without adding
+compilation failures. No per-candidate allocation is made.
 
 With I role intervals, B blocks, F total axis metadata, and G plan groups,
-compilation takes O(I log I + B + F) time and O(I+G) retained metadata.
-For J_s Single jobs, J_z inactive jobs and C pack columns, the new prefix
-payload is `size_of::<Job>() * (J_s + J_z + C)` bytes (224 bytes per entry:
-two arrays of four `(items,runs,elements)` u64 triples and the job's own
-32-byte planned extremes, the segment tree's leaves), plus
-`size_of::<Planned>() * J` bytes of internal tree nodes for each phase of J >= 2
-jobs, reserved once at its exact size so compilation adds a constant number of
-allocations per phase. Actual capacities are charged, together with every
-Summary and its inline planned totals.
+compilation takes O(I log I + B + F) time and O(I+G) retained metadata: the
+two address-ordered direct lists and two summaries per group.
 Each per-dtype workspace in the engine's retained context keeps decisions for
 at most 16 compiled structures. Entries are ordered by most recent use (LRU);
 a missing structure reuses a dead Weak identity first, then an unused slot,
 then the least recently used live entry. A changed decision key replaces that
-structure's entry. Replacement reuses the width, dispatch and chunk vector
-capacities, including each chunk's order, run and prefix buffers. Spare chunks
-stay allocated for reuse. The existing `symtn::scratch::trim` drops the retained
+structure's entry. Replacement reuses the width, dispatch and lane-plan vector
+capacities. The existing `symtn::scratch::trim` drops the retained
 context and all these decisions. The key includes the compiled structure's Weak
 identity, slot budget, constants generation,
-full batch strategy, dtype size, destination-read and plan-replay flags,
-destination scratch length/capacity, and member count. Token team authority
-and, under Auto, the exact dispatch costs at widths 2 through p complete the
-key: these also determine `gate_keys.admits`, together with the compiled plan bound.
-Gate admission therefore participates in memoization rather than being
-assumed constant across engines. Forced strategies, including their parameters,
-are part of the key; `forced_width` still resolves before model evaluation.
-Forced policies retain no dispatch-cost row because their widths do not use it.
-When a cold replay needs a packed-destination fill, the same decision pass
-also prices that pack without the fill. A successful replay installs the warm
-pack width and records the resulting scratch length/capacity, so the second
-identical replay evaluates no model. A failed replay does not advance the key.
+full batch strategy, dtype size, destination-read and plan-replay flags, and
+member count. Token team authority and, under Auto, the exact dispatch costs
+at widths 2 through p complete the key: these also determine whether the
+caller gate can widen a planned role, together with the compiled plan bound.
+Forced strategies, including their parameters, are part of the key;
+`forced_width` still resolves before model evaluation. Forced policies retain
+no dispatch-cost row because their widths do not use it. A second identical
+replay evaluates no model. A failed replay does not advance the key.
 
-For each entry with P phases the width payload is `P * size_of::<usize>()`
-bytes (8P on a 64-bit target): three direct/group decisions plus two per selected chunk, or
-two member decisions. Its allocation charge uses the vector's actual capacity.
-The Auto dispatch key adds `capacity * size_of::<Duration>()` bytes. Retained
-chunk order/run tables charge `capacity * size_of::<ChunkMovement>()` for the
-outer vector, plus each group's `capacity * size_of::<usize>()` and each run
-list's `capacity * size_of::<u32>()`, scatter prefix's
-`capacity * size_of::<Job>()` and its planned-extremes tree's
-`capacity * size_of::<Planned>()`. Each chunk's inline size includes one additional
-`usize` for its warm pack width. Temporary aggregate summaries are dropped
-after deciding. The store additionally charges
-`entry_capacity * size_of::<WidthDecision>()`; every initialized entry and
-spare chunk contributes all of its vector capacities. Each initialized entry
+Each entry's width payload is one lane width, or two member widths, at
+`capacity * size_of::<usize>()` bytes. The Auto dispatch key adds
+`capacity * size_of::<Duration>()` bytes, and the lane plan and its tile
+products their capacities. The store additionally charges
+`entry_capacity * size_of::<WidthDecision>()`. Each initialized entry
 also conservatively charges the Weak marker's two-usize Arc control block,
 even while the structure shares it. All these charges are included in `TreeTransformWorkspace::retained_bytes`.
 Gate keys retain direct budget indices
-(`size_of::<usize>() * capacity`) plus their existing distinct cost/scan slots;
-the existing O(p) preparation pass makes each admission lookup O(1).
-On a key hit each phase reads its width in O(1), without model evaluation,
-summary construction, sorting or an engine-extension lookup. The operation's
+(`size_of::<usize>() * capacity`) plus their distinct cost slots.
+On a key hit the replay reads its width in O(1), without model evaluation,
+summary construction or an engine-extension lookup. The operation's
 structure lookup checks at most 16 Weak identities; its exact dispatch-key
 comparison costs O(p) under Auto and O(1) under forced policies. On a miss,
-a fixed chooser costs O(sum_candidate q log jobs): constant-size class arithmetic per leaf and
-one binary search of the cumulative elements per cut. The plan-group width costs O(1), and each chunk combines t
-group summaries once in O(t). One effective width returns before cost preparation or element-count
-reads.
+the lane chooser costs O(candidates) evaluations of the slowest lane over
+the classes, and the member chooser O(candidates). One effective width
+returns before cost preparation or element-count reads.
 
 Single-tensor one-slot, Sequential and Inner replays bypass the movement model
-and calibration, using the serial item and plan-group sequence; Inner keeps
-the whole token for inline kernels. Wider Auto replays retain independently
-priced pack and scatter phases even when group chunk width is one.
-A q-way split runs `min(q, jobs)` leaves as one fork over the whole token,
+and calibration, using the width-one sequence (the inline items, then each
+group whole); Inner keeps the whole token for inline kernels and products.
+A q-way split of member ranges runs `min(q, jobs)` leaves as one fork over the whole token,
 with nonzero leaf shares summing to p (differing by at most one, remainder to
 the first leaves). Job boundaries follow the jobs' payload elements, not
 their count (`lanes::split_leaves`, computed before the fork in O(q log jobs)
@@ -819,11 +772,9 @@ from the phase's compiled cumulative counts): cut k is the job boundary
 nearest k/q of the phase's elements, kept far enough apart that each leaf
 holds a job, so a leaf moves at most 1/q of the elements plus its heaviest
 job. The width model prices exactly these leaves. The lane is cut left to
-right before any job runs, and a refused cut runs no job.
-Each destination ownership run (a maximal address-ordered stretch of
-transitively overlapping hulls) stays with one writer; width cannot exceed
-the number of runs. A leaf stops at its first error; the lowest failing job
-and the first failing phase or GEMM determine replay's error.
+right before any job runs, and a refused cut runs no job. A leaf stops at
+its first error; the lowest failing lane or job determines the replay's
+error.
 
 Movement constants are retained separately in the caller CPU engine's bounded
 extension store and fetched once per operation, before preparing all its
@@ -837,21 +788,13 @@ Online measurement runs to completion: fixed sample counts, no deadline, and
 no row filled from another row. It measures, in order:
 
 - D_item(q) at every candidate width q <= p: the production `run_native` with
-  a `Split` of q leaves over the whole token, as Singles, inactive fills,
-  pack, scatter and member ranges run it, with empty leaves; the median of 31
-  calls after one warm-up.
-- D_plan(s) at every leaf share s >= 2 that a candidate split gives
-  (floor(p/q), ceil(p/q) and p): an empty `for_ranges` section of s parts on
-  a token limited to s, the call Strided's planned update makes inside a leaf
-  (`for_len` limits the token, `parallel_for_each` runs `for_ranges`); the
-  median of 31 calls after one warm-up. A real planned role is not timed:
-  Strided widens a role to all s slots only once its copy outweighs the extra
-  sections, which takes millions of elements on a 96-slot pool, and the
-  section is the same call.
+  a `Split` of q leaves over the whole token, as the lane fork and member
+  ranges run it, with empty leaves; the median of 31 calls after one
+  warm-up.
 - The two element rows (contiguous and strided), through the real replay
   writer on shared buffers, three samples per point.
 - B(q) at the powers of two among those candidate widths, and p (so every
-  point's D_item(q) is measured): q serial copy leaves of the item phases'
+  point's D_item(q) is measured): q serial copy leaves of the movement
   tree split over the whole token on the row buffers (about 8 MiB of
   traffic), the median of three runs less D_item(q). The model reads widths
   between these points by linear interpolation in q.
@@ -862,12 +805,11 @@ bandwidth point's time less its D_item is not finite and positive. Any
 failure leaves the entry uncalibrated. An Auto region of more than one slot
 without calibrated constants fails closed: every modeled phase takes width
 one, so no planned role fans out inside it either; this is the replay's
-semantics on a one-slot engine. Its direct region, chunk scatters and member
-pack run on one slot without a token (the guarded entry's serial context).
+semantics on a one-slot engine. Its replay region and member pack run on
+one slot without a token (the guarded entry's serial context).
 A member scatter whose `beta` is not zero or one keeps the whole token at
 width one under `Auto`, since its combine kernels may fork.
-Pack columns run serial walks at width one, and plan groups keep their
-constant-free rule. Forced policies keep their widths and whole tokens.
+Forced policies keep their widths and whole tokens.
 A failed calibration is retried at a later movement region, at most three
 calibrations per retained entry (each costs one calibration's time, below,
 inside that region); after the third failure the entry stays uncalibrated
@@ -885,19 +827,19 @@ samples). Beyond its largest online working set (4 MiB) an element curve keeps
 the checked-in reference curve's shape, scaled to meet its last online knot;
 the reference table records the CI CPU, date and run provenance. The constants
 depend on timing but not on how many points happened to fit a budget. On a
-96-thread Xeon Platinum 9242 the dispatch rows take 12 x 32 tree splits
-(2-10 µs each) and 11 x 32 sections (0.7-39 µs), about 5 ms together; the
-element rows take a few ms and the 7 bandwidth points about 5 ms. The
-dispatch part grows with the number of candidate widths (at most 12) and
-leaf shares (at most 2 per candidate, about 10) times the fork's cost; the
-bandwidth part shrinks per point as q grows.
+96-thread Xeon Platinum 9242 the dispatch row takes 12 x 32 tree splits
+(2-10 µs each), a few ms; the element rows take a few ms and the 7
+bandwidth points about 5 ms. The dispatch part grows with the number of
+candidate widths (at most 12) times the fork's cost; the bandwidth part
+shrinks per point as q grows. A machine-profile entry still carries a
+`plan_dispatch` row, which the model no longer reads.
 These measurements affect only symtn's movement model; the pool's dispatch
 table and dense provider remain unchanged.
 Bandwidth uses the same element costs as the serial model:
 E(W) = sum_c(elements_c * e[c](W)), b1(W) = X/E(W), and
 B(q, W) = min(q*b1(W), B_sat(q, W)). Setup and run costs remain in S, rather
-than being charged again in E. Logical destination reads, fused member ranges
-and cold fills contribute their existing element counts and traffic.
+than being charged again in E. Logical destination reads and fused member
+ranges contribute their existing element counts and traffic.
 
 The terminal value of each measured element curve defines its memory plateau;
 its knee is the first knot after the curve's minimum that reaches that value.
@@ -907,7 +849,7 @@ measured bandwidth fixture's working set: a mixed phase uses the memory cap
 only after every active curve has reached its plateau, unless a measured
 fixture already bounds its bandwidth. The knees are
 computed once per calibration. Compiled counts supply the phase's
-class weights directly, including member and cold-fill element counts, without
+class weights directly, including member element counts, without
 extra cost preparations or allocations.
 
 Each ladder knot is measured once per calibration. Measurements below the
@@ -928,10 +870,7 @@ submission (plan group outer, member inner). For N members, let A be the sum
 of setup costs per role and P the per-member sum of run and element costs.
 Its executed q ranges have critical path A+ceil(N/q)*P because their fused
 walks are serial-only. This expression feeds the same chooser, including q=1
-and the common aggregate bandwidth floor. A cold packed-destination fill is
-also priced by its executed contiguous leaf ranges, and first-written by the
-pack workers; a warm destination needs no fill. Growth within retained capacity
-fills only the missing tail. Forced policies delegate to Tenferro's batch
+and the common aggregate bandwidth floor. Forced policies delegate to Tenferro's batch
 decision: its lane count is clamped to the caller's budget and runnable jobs;
 item threads stay inside each leaf token.
 An executor that cannot honor a forced
@@ -944,8 +883,9 @@ Strided's inline fused rank of eight, are never written through a Strided
 plan. The cold compile of a tree transform fans its staged groups out over
 the engine's width in contiguous batches, one per one-thread lane, and
 reports the first error in source order. symtn's own data movement (a tree
-replay's direct writes, packs and scatters) writes the same bits at every
-engine width. Results are bit-identical for one
+replay's direct writes, a member batch's packs and scatters) writes the same
+bits at every engine width; a recoupling group's lane products may differ
+in the last place across lane counts. Results are bit-identical for one
 configuration (provider, build, engine width, batch policy and work model,
 inputs), whether a block placement is searched or taken from the cache. No promise is made across widths or providers: a provider GEMM may
 reduce in another order at another width (faer's matrix-vector route splits

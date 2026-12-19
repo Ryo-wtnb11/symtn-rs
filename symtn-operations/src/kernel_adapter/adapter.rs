@@ -36,7 +36,7 @@ pub(crate) mod sealed {
         bound: usize,
         /// The last scan, keyed by the token shape it was taken on.
         memo: Option<GateScan>,
-        /// The call's prepared cost keys, shared by its split leaves.
+        /// The call's prepared cost keys; `None` scans on the gate's own token.
         keys: Option<&'k GateKeys>,
         /// Whether this gate belongs to a watched call.
         #[cfg(test)]
@@ -191,9 +191,6 @@ pub(crate) mod sealed {
         /// Whether the keys were prepared since the last
         /// [`clear`](Self::clear).
         prepared: bool,
-        /// Whether the call that prepared the keys is watched.
-        #[cfg(test)]
-        watched: bool,
     }
 
     /// Scratch only: a clone starts empty.
@@ -282,12 +279,6 @@ pub(crate) mod sealed {
                     .is_some_and(|(cost, _)| StridedCopy::new(self.bound).pays_at_cost(*cost))
             });
             widens
-        }
-
-        /// Marks the keys as `gate`'s call's, for the gates shared from them.
-        #[cfg(test)]
-        pub(crate) fn watch_as(&mut self, gate: &LeafGate<'_>) {
-            self.watched = gate.watched;
         }
 
         /// The cost and scan slot of a prepared `budget`.
@@ -397,9 +388,8 @@ pub(crate) mod sealed {
     /// a size key such as the gate's bound is shared by any concurrent test
     /// whose planned roles reach the same size, and a thread-local key misses
     /// the forked leaves that run on pool workers. A gate built on the
-    /// watching thread is marked watched, and the call's shared gate keys
-    /// take that mark from the call's gate, so every gate of the watched call
-    /// counts wherever it runs and no gate of another call does.
+    /// watching thread is marked watched, so every gate of the watched call
+    /// counts and no gate of another call does.
     #[cfg(test)]
     pub(crate) mod gate_counts {
         use std::cell::Cell;

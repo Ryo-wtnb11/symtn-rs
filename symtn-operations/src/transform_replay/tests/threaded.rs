@@ -91,7 +91,6 @@ fn threaded_interleaved_singles_write_their_own_elements() {
         ],
     )
     .unwrap();
-    assert!(!structure.parallel_schedule().singles_slice_disjoint());
     let src = [1.0, 2.0, 3.0, 4.0];
     let mut serial = [10.0, 20.0, 30.0, 40.0];
     let mut threaded = serial;
@@ -204,10 +203,6 @@ fn threaded_multi_scatter_writes_interleaved_destinations() {
         )],
     )
     .unwrap();
-    assert_eq!(transform.parallel_schedule().scatter_groups.len(), 1);
-    // One group whose two columns interleave: one hull over both.
-    let span = transform.parallel_schedule().group_spans[0];
-    assert_eq!((span.lo, span.hi), (0, 3));
     let src = [1.0, 2.0, 3.0, 4.0];
     let mut serial = [10.0, 20.0, 30.0, 40.0];
     let mut threaded = serial;
@@ -284,10 +279,7 @@ fn recoupling_fixture() -> (
 
 /// What: the compiled replay metadata of [`recoupling_fixture`], by hand.
 /// Destination block `d` spans elements `24 d..=24 d + 23`: the Singles
-/// (blocks 0, 1) in address order and slice-disjoint (one run each), the
-/// group writing blocks 2 and 3 spans `48..=95` and the one writing block 4
-/// `96..=119` (first in plan order), the inactive block 5 starts at 120 (one
-/// run), and the four pack columns outnumber the two Singles.
+/// (blocks 0, 1) in address order and the inactive block 5 at 120.
 #[test]
 fn replay_metadata_lists_direct_items_in_address_order() {
     let (_, _, replay) = recoupling_fixture();
@@ -303,22 +295,12 @@ fn replay_metadata_lists_direct_items_in_address_order() {
         })
         .collect();
     assert_eq!(single_starts, [0, 24]);
-    assert!(schedule.singles_slice_disjoint());
-    assert_eq!(schedule.single_runs, [0, 1]);
     let inactive: Vec<isize> = schedule
         .inactive
         .iter()
         .map(|&layout| layouts.entry(layout as usize).offset)
         .collect();
     assert_eq!(inactive, [120]);
-    // In plan order: the plan sorts the group writing block 4 first.
-    let spans: Vec<_> = schedule
-        .group_spans
-        .iter()
-        .map(|span| (span.lo, span.hi))
-        .collect();
-    assert_eq!(spans, [(96, 119), (48, 95)]);
-    assert_eq!(schedule.inactive_runs, [0]);
 }
 
 /// Explicit-index oracle for [`recoupling_fixture`]: column-major blocks of
@@ -1029,9 +1011,6 @@ fn canonical_interleaved_runs_replay_the_dense_oracle() {
         .unwrap()
     };
     let (real, complex) = (compiled(false), compiled(true));
-    let schedule = real.parallel_schedule();
-    assert!(!schedule.singles_slice_disjoint());
-    assert!(schedule.single_runs.len() >= 2 && schedule.inactive_runs.len() >= 2);
     let hull = |block| {
         let at = block_addresses(&structure, block);
         (*at.iter().min().unwrap(), *at.iter().max().unwrap())

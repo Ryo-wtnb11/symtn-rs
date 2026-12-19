@@ -688,7 +688,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         let (src_structure, _) = part_blocks(&self.src_structure, src_regions, view_starts)?;
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
-            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
+            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents)?;
         let physical_overwrite_len = compile_physical_overwrite_coverage(
             &blocks,
             &inactive_dst_layouts,
@@ -699,7 +699,13 @@ impl<T: Copy> TreeTransformStructure<T> {
             dst_structure.storage_tiling_proven(),
             dst_structure.required_len(),
         )?;
-        super::ownership::compile_movement(&mut parallel_schedule, &blocks, &table, &extents)?;
+        super::ownership::compile_movement(
+            &mut parallel_schedule,
+            &blocks,
+            &table,
+            &extents,
+            &recoupling_plan,
+        )?;
 
         let destination = dst_regions
             .iter()

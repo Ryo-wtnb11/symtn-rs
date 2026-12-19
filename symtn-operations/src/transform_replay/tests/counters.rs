@@ -540,7 +540,6 @@ fn inactive_fills_preserve_transposed_single_values() {
     // A bound no other gate-counting test uses.
     let m = 8200;
     let (dst, src, transform, coefficients) = singles_then_inactive(m, true, 4);
-    assert_eq!(transform.parallel_schedule().inactive_runs, [0, 1, 2, 3]);
     let mut engine = flat_engine(4, 100, CpuBatchStrategy::Auto);
     assert_eq!(
         overwritten(&mut engine, &transform, &dst, &src),
@@ -686,8 +685,7 @@ fn a_failed_calibration_runs_modeled_movement_on_one_slot() {
 }
 
 /// `pairs` coupled pairs of `[2, cols]` Singles whose destinations
-/// interleave (strides `[1, 4]`, offsets `4 cols p` and `4 cols p + 2`):
-/// the Singles are not slice-disjoint and form one hull run per pair.
+/// interleave (strides `[1, 4]`, offsets `4 cols p` and `4 cols p + 2`).
 fn interleaved_single_pairs(
     pairs: usize,
     cols: usize,
@@ -712,8 +710,5 @@ fn interleaved_single_pairs(
         .map(|b| TreeTransformBlockSpec::single(b, b, 1.0))
         .collect::<Vec<_>>();
     let transform = TreeTransformStructure::compile_structures(&dst, &src, &specs).unwrap();
-    let schedule = transform.parallel_schedule();
-    assert!(!schedule.singles_slice_disjoint());
-    assert_eq!(schedule.single_runs.len(), pairs);
     (dst, src, transform)
 }

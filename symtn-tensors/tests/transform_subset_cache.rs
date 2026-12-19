@@ -31,7 +31,11 @@ fn leg(reach: i32) -> SectorLeg {
     )
 }
 
-/// The repartition `[v, v] ← [v]` → `[v] ← [v, v]` and its split sides.
+/// The codomain swap `[v, v] ← [v]` → `[v, v] ← [v]` and its split sides.
+/// Why a swap: the refusal test needs the parent's charge above its Host
+/// restriction's, and a restriction also charges its bound structures while
+/// the core charge holds no per-job schedule tables, so the Host part must
+/// read few source regions; a swap keeps each coupled sector, so it reads one.
 fn stage(engine: &mut dyn Engine) -> (TreeTransformStructure<f64>, usize, usize) {
     let source = BoundDynamicFusionMapSpace::from_final_homspace_multiplicity_free(
         Arc::new(U1FusionRule),
@@ -47,7 +51,7 @@ fn stage(engine: &mut dyn Engine) -> (TreeTransformStructure<f64>, usize, usize)
             engine,
             symtn_tensors::FusionSource::Direct(&source),
             source.space().required_len(),
-            &TreeTransformOperation::permute([0], [2, 1]),
+            &TreeTransformOperation::permute([1, 0], [2]),
         )
         .unwrap();
     (staged.structure().clone(), staged.nout(), 2)
