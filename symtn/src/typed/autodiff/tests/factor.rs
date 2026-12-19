@@ -443,8 +443,6 @@ where
 #[derive(Clone, Copy)]
 pub(super) enum Reverse {
     None,
-    /// `grad` of a `jvp`: reverse over the pushforward.
-    OverForward,
     /// Every composition: `jvp` and `grad` of a `grad`, and `grad` of a
     /// `jvp`.
     Full,
@@ -664,10 +662,9 @@ where
     /// The second derivative of `tracked` along `δ` under `tol` against
     /// `want`: `jvp` of `jvp`; with [`Reverse::Full`], also `jvp` of `grad`
     /// (`Hδ`), `grad` of `Re inner(δ, grad)` and `grad` of the `jvp` (`Hδ`
-    /// again, each of which must equal it); with [`Reverse::OverForward`],
-    /// `grad` of the `jvp` alone as `Hδ`; with either, the Hessian's
-    /// symmetry `Re inner(c, Hδ) = Re inner(δ, Hc)`. Under `Strict` no
-    /// caution is recorded.
+    /// again, each of which must equal it), and the Hessian's symmetry `Re
+    /// inner(c, Hδ) = Re inner(δ, Hc)`. Under `Strict` no caution is
+    /// recorded.
     pub(super) fn check_second(
         &self,
         engine: &mut CpuEngine,
@@ -691,12 +688,6 @@ where
                 };
                 let hessian = match reverse {
                     Reverse::None => None,
-                    Reverse::OverForward => {
-                        let hd = s.grad(&dl, &a)?;
-                        let dc = s.jvp(&loss, &a, &self.c)?;
-                        let hc = s.grad(&dc, &a)?;
-                        Some(values(s, &[hd, hc]))
-                    }
                     Reverse::Full => {
                         let g = s.grad(&loss, &a)?;
                         let hd = s.jvp(&g, &a, &self.delta)?;
@@ -721,12 +712,8 @@ where
             return;
         };
         let (hd, hc) = (&hessian[0], &hessian[1]);
-        let what = match reverse {
-            Reverse::Full => "jvp(grad)",
-            _ => "grad(jvp)",
-        };
         let got = tk_inner(&self.delta, hd, &self.dim).re;
-        assert_oracle(what, got, want, terms, conditioning);
+        assert_oracle("jvp(grad)", got, want, terms, conditioning);
         for (what, other) in ["grad(grad)", "grad(jvp)"].into_iter().zip(&hessian[2..]) {
             assert_slices_close_scaled(
                 what,
@@ -793,8 +780,20 @@ where
         else {
             panic!("{refused:?}");
         };
-        assert_eq!((operation, sector), (F::NAME, over[0].0));
-        assert_close_scaled("magnitude", magnitude, over[0].1, terms, 1.0);
+        // Each op checks the component it drops and the first failing one
+        // reports, so a sector over `gauge_atol` in several components is
+        // refused with one of them: over the tolerance, at most the
+        // sector's largest.
+        let &(_, largest) = over
+            .iter()
+            .find(|&&(over, _)| over == sector)
+            .unwrap_or_else(|| panic!("{sector:?} is refused but not gauge-dependent"));
+        assert_eq!(operation, F::NAME);
+        assert!(magnitude > STRICT.gauge_atol, "{magnitude}");
+        assert!(
+            magnitude <= largest * (1.0 + 1e-12),
+            "{magnitude} > {largest}"
+        );
 
         let epsilon = 1e-6;
         let (grad, cautions) = self.grad(engine, broadened(epsilon), tracked).unwrap();

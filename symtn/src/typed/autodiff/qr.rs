@@ -255,83 +255,81 @@ where
         outputs: &[ProgramValue],
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
-    ) -> Option<Result<ProgramValue, SemanticAdError>> {
-        Some((|| {
-            let ([left, right], [delta_left, delta_right]) = (outputs, cotangents) else {
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let ([left, right], [delta_left, delta_right]) = (outputs, cotangents) else {
+            return Err(invariant(
+                SemanticAdRuleRole::PrimalVjp,
+                "qr_compact pulls back from both factors and their cotangents",
+            ));
+        };
+        let ops = Ops::new(self, map, tol, SemanticAdRuleRole::PrimalVjp)?;
+        let [q, r] = ops.factors(builder, [*left, *right])?;
+        let mut problem = [None; 2];
+        for (slot, value) in ops
+            .problem([*delta_left, *delta_right])
+            .into_iter()
+            .enumerate()
+        {
+            if let AdValue::Value(value) = value {
+                let space = [Space::Q, Space::R][slot];
+                problem[slot] = Some(ops.to_problem(builder, space, value)?);
+            }
+        }
+        let [delta_q, delta_r] = problem;
+        let p = match delta_r {
+            Some(delta_r) => Some(emit(
+                builder,
+                ops.mask(Space::R, Space::R, Mask::Upper, Check::Cotangent)?,
+                &[delta_r, r],
+            )?),
+            None => None,
+        };
+        let w = match p {
+            Some(p) => Some(emit(
+                builder,
+                ops.compose([(Space::R, false), (Space::R, true)], Space::Bond),
+                &[p, r],
+            )?),
+            None => None,
+        };
+        let n = match delta_q {
+            Some(delta_q) => Some(emit(
+                builder,
+                ops.compose([(Space::Factor, true), (Space::Q, false)], Space::Bond),
+                &[q, delta_q],
+            )?),
+            None => None,
+        };
+        let difference = match (w, n) {
+            (Some(w), Some(n)) => emit(builder, combine(1.0, Some(-1.0)), &[w, n])?,
+            (Some(w), None) => w,
+            (None, Some(n)) => emit(builder, combine(-1.0, None), &[n])?,
+            (None, None) => {
                 return Err(invariant(
                     SemanticAdRuleRole::PrimalVjp,
-                    "qr_compact pulls back from both factors and their cotangents",
-                ));
-            };
-            let ops = Ops::new(self, map, tol, SemanticAdRuleRole::PrimalVjp)?;
-            let [q, r] = ops.factors(builder, [*left, *right])?;
-            let mut problem = [None; 2];
-            for (slot, value) in ops
-                .problem([*delta_left, *delta_right])
-                .into_iter()
-                .enumerate()
-            {
-                if let AdValue::Value(value) = value {
-                    let space = [Space::Q, Space::R][slot];
-                    problem[slot] = Some(ops.to_problem(builder, space, value)?);
-                }
+                    "qr_compact pulls back from a present cotangent",
+                ))
             }
-            let [delta_q, delta_r] = problem;
-            let p = match delta_r {
-                Some(delta_r) => Some(emit(
-                    builder,
-                    ops.mask(Space::R, Space::R, Mask::Upper, Check::Cotangent)?,
-                    &[delta_r, r],
-                )?),
-                None => None,
-            };
-            let w = match p {
-                Some(p) => Some(emit(
-                    builder,
-                    ops.compose([(Space::R, false), (Space::R, true)], Space::Bond),
-                    &[p, r],
-                )?),
-                None => None,
-            };
-            let n = match delta_q {
-                Some(delta_q) => Some(emit(
-                    builder,
-                    ops.compose([(Space::Factor, true), (Space::Q, false)], Space::Bond),
-                    &[q, delta_q],
-                )?),
-                None => None,
-            };
-            let difference = match (w, n) {
-                (Some(w), Some(n)) => emit(builder, combine(1.0, Some(-1.0)), &[w, n])?,
-                (Some(w), None) => w,
-                (None, Some(n)) => emit(builder, combine(-1.0, None), &[n])?,
-                (None, None) => {
-                    return Err(invariant(
-                        SemanticAdRuleRole::PrimalVjp,
-                        "qr_compact pulls back from a present cotangent",
-                    ))
-                }
-            };
-            let herm = ops.mask(Space::Bond, Space::R, Mask::Herm, Check::None)?;
-            let z = match p {
-                Some(p) => emit(builder, herm.with_wide(), &[difference, r, p])?,
-                None => emit(builder, herm, &[difference, r])?,
-            };
-            let qz = emit(
+        };
+        let herm = ops.mask(Space::Bond, Space::R, Mask::Herm, Check::None)?;
+        let z = match p {
+            Some(p) => emit(builder, herm.with_wide(), &[difference, r, p])?,
+            None => emit(builder, herm, &[difference, r])?,
+        };
+        let qz = emit(
+            builder,
+            ops.compose([(Space::Factor, false), (Space::R, false)], Space::A),
+            &[q, z],
+        )?;
+        let delta_a = match delta_q {
+            Some(delta_q) => emit(
                 builder,
-                ops.compose([(Space::Factor, false), (Space::R, false)], Space::A),
-                &[q, z],
-            )?;
-            let delta_a = match delta_q {
-                Some(delta_q) => emit(
-                    builder,
-                    ops.solve(true, true, Check::Cotangent)?,
-                    &[qz, r, delta_q],
-                )?,
-                None => emit(builder, ops.solve(true, false, Check::None)?, &[qz, r])?,
-            };
-            ops.to_factorization(builder, Space::A, delta_a)
-        })())
+                ops.solve(true, true, Check::Cotangent)?,
+                &[qz, r, delta_q],
+            )?,
+            None => emit(builder, ops.solve(true, false, Check::None)?, &[qz, r])?,
+        };
+        ops.to_factorization(builder, Space::A, delta_a)
     }
 }
 

@@ -123,8 +123,13 @@ where
                     // more rows (columns) than the bond.
                     Kernel::RankCol if rows == k => Complex64::ZERO,
                     Kernel::RankRow if cols == k => Complex64::ZERO,
-                    Kernel::RankCol => z * reciprocal(lambda(j), spec.order, tol.rank_atol),
-                    Kernel::RankRow => z * reciprocal(lambda(i), spec.order, tol.rank_atol),
+                    Kernel::RankCol | Kernel::InvCol => {
+                        z * reciprocal(lambda(j), spec.order, tol.rank_atol)
+                    }
+                    Kernel::RankRow | Kernel::InvRow => {
+                        z * reciprocal(lambda(i), spec.order, tol.rank_atol)
+                    }
+                    Kernel::RankDiagRe if i == j && inside(i) => Complex64::new(z.re, 0.0),
                     Kernel::BelowRank if inside(i) && inside(j) => z,
                     Kernel::FromRank if inside(i) && !inside(j) => {
                         z * reciprocal(lambda(i), spec.order, 0.0)
@@ -132,7 +137,9 @@ where
                     Kernel::ToRank if !inside(i) && inside(j) => {
                         z * reciprocal(lambda(j), spec.order, 0.0)
                     }
-                    Kernel::BelowRank | Kernel::FromRank | Kernel::ToRank => Complex64::ZERO,
+                    Kernel::BelowRank | Kernel::FromRank | Kernel::ToRank | Kernel::RankDiagRe => {
+                        Complex64::ZERO
+                    }
                 };
                 out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
             }
@@ -357,7 +364,10 @@ where
     /// inner(Jᵀ C, δ)` for `jvp` and `vjp` toward `X` and, unless `G` is
     /// constant in it, toward `D`.
     fn check_transpose(&self, engine: &mut CpuEngine, spec: Spectral, tol: FactorizationAdTol) {
-        let constant = matches!(spec.kernel, Kernel::DiagRe | Kernel::BelowRank);
+        let constant = matches!(
+            spec.kernel,
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe
+        );
         let inputs = if constant { 1 } else { 2 };
         let pairs = AdRuntime::new()
             .unwrap()
@@ -499,11 +509,12 @@ fn check_specs<R, D>(
 }
 
 /// The SVD's kernels on a spectrum with a value past the rank in every
-/// sector of order at least 2: the rank mask and the scaled blocks across
+/// sector of order at least 2: the rank masks and the scaled blocks across
 /// the rank on blocks of the bond, and the column (row) factors on blocks
 /// whose columns (rows) are the bond's, `U`'s shape `V ⊗ V ← V` (`Vᴴ`'s `V
-/// ← V ⊗ V`), and on the bond itself, where they vanish (no complement); on
-/// U(1), SU(2) and fℤ₂ ⊠ U(1), real and complex.
+/// ← V ⊗ V`), and on the bond itself, where the complement factors vanish
+/// and the inverse singular values do not; on U(1), SU(2) and fℤ₂ ⊠ U(1),
+/// real and complex.
 #[test]
 fn spectral_scale_rank_kernels() {
     let engine = &mut CpuEngine::serial();
@@ -516,6 +527,9 @@ fn spectral_scale_rank_kernels() {
         spec(Kernel::ToRank, 1, Part::All),
         spec(Kernel::RankCol, 0, Part::All),
         spec(Kernel::RankRow, 0, Part::All),
+        spec(Kernel::InvCol, 0, Part::All),
+        spec(Kernel::InvRow, 0, Part::All),
+        spec(Kernel::RankDiagRe, 0, Part::All),
     ];
     let cols = [
         spec(Kernel::Col, 0, Part::All),
@@ -524,10 +538,14 @@ fn spectral_scale_rank_kernels() {
         spec(Kernel::ColValue, 1, Part::All),
         spec(Kernel::RankCol, 0, Part::All),
         spec(Kernel::RankCol, 1, Part::All),
+        spec(Kernel::InvCol, 0, Part::All),
+        spec(Kernel::InvCol, 1, Part::All),
     ];
     let rows = [
         spec(Kernel::RankRow, 0, Part::All),
         spec(Kernel::RankRow, 1, Part::All),
+        spec(Kernel::InvRow, 0, Part::All),
+        spec(Kernel::InvRow, 1, Part::All),
     ];
     macro_rules! run {
         ($leg:expr, $dim:expr, $($scalar:ty),*) => {$(
@@ -864,6 +882,79 @@ fn spectral_scale_rank_tangent_cautioned() {
             assert_close_scaled("residual", caution.gauge_residual, residual, terms, 1.0);
         }
         let plain = oracle(&f.x, &f.d, tangent, tol);
+        assert_eq!(y.dense_data().unwrap(), plain.dense_data().unwrap());
+    }
+}
+
+/// The inverse singular values and the diagonal inside the rank checked as
+/// a cotangent's gauge-dependent part, on a spectrum with a value past the
+/// rank: the entries each kernel zeroes there (a column for `InvCol` on
+/// `U`'s shape, a row for `InvRow` on `Vᴴ`'s, the complex modulus of the
+/// diagonal for `RankDiagRe` on the bond), written out here from the
+/// blocks. `Strict` refuses the first sector over `gauge_atol` with its
+/// largest such entry; `Broadened` cautions every such sector with it and
+/// returns the plain kernel's values.
+#[test]
+fn spectral_scale_rank_cotangent_checked() {
+    let engine = &mut CpuEngine::serial();
+    let leg = su2_leg_2_2_1();
+    for (kernel, shape) in [
+        (Kernel::InvCol, (2, 1)),
+        (Kernel::InvRow, (1, 2)),
+        (Kernel::RankDiagRe, (1, 1)),
+    ] {
+        let f = fixture_on::<_, Complex64>(engine, &leg, 1, shape, &ranked, su2_dim);
+        let terms = f.x.dense_data().unwrap().len();
+        let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
+        let bond = sectors(&f.d);
+        let mut want = Vec::new();
+        for (sector, start, rows, cols) in sectors(&f.x) {
+            let &(_, d_start, k, _) = bond.iter().find(|b| b.0 == sector).unwrap();
+            let past = |i: usize| ds[d_start + i * (k + 1)].re < RANKED.rank_atol;
+            let mut residual = 0.0_f64;
+            for j in 0..cols {
+                for i in 0..rows {
+                    let dropped = match kernel {
+                        Kernel::InvCol => past(j),
+                        Kernel::InvRow => past(i),
+                        _ => i == j && past(i),
+                    };
+                    if dropped {
+                        residual = residual.max(xs[start + i + j * rows].norm());
+                    }
+                }
+            }
+            if residual > RANKED.gauge_atol {
+                want.push((sector, residual));
+            }
+        }
+        assert!(!want.is_empty(), "{kernel:?}: no entry past the rank");
+        let checked = Spectral {
+            check: Check::Cotangent,
+            ..spec(kernel, 0, Part::All)
+        };
+        let refused = run_checked(engine, &f, checked, RANKED, true).unwrap_err();
+        let Error::GaugeDependentCotangent {
+            operation: "eigh_full",
+            sector,
+            magnitude,
+        } = refused
+        else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(sector, want[0].0, "{kernel:?}");
+        assert_close_scaled("magnitude", magnitude, want[0].1, terms, 1.0);
+        let broadened = FactorizationAdTol {
+            policy: DegeneracyPolicy::Broadened { epsilon: 1e-12 },
+            ..RANKED
+        };
+        let (y, cautions) = run_checked(engine, &f, checked, broadened, true).unwrap();
+        assert_eq!(cautions.len(), want.len(), "{kernel:?} {cautions:?}");
+        for (caution, &(sector, residual)) in cautions.iter().zip(&want) {
+            assert_eq!(caution.sector, sector);
+            assert_close_scaled("residual", caution.gauge_residual, residual, terms, 1.0);
+        }
+        let plain = oracle(&f.x, &f.d, checked, broadened);
         assert_eq!(y.dense_data().unwrap(), plain.dense_data().unwrap());
     }
 }

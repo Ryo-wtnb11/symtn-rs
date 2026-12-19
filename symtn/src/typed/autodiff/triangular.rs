@@ -98,9 +98,11 @@ fn sectors_of<R, const N: usize>(
 fn checked_log(family: &'static str, check: Check) -> tenferro_tensor::Result<Option<LogHandle>> {
     match check {
         Check::None => Ok(None),
-        Check::Cotangent | Check::Tangent => active_log().map(Some).ok_or_else(|| {
-            failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
-        }),
+        Check::Cotangent | Check::RankedCotangent | Check::Tangent => {
+            active_log().map(Some).ok_or_else(|| {
+                failure(family)(&"a checked op runs only inside AdSession::grad, vjp or jvp")
+            })
+        }
     }
 }
 
@@ -117,7 +119,9 @@ fn judge(
     tol: FactorizationAdTol,
 ) -> tenferro_tensor::Result<()> {
     match check {
-        Check::Cotangent => finding.judge(family, operation, sector, tol, log),
+        Check::Cotangent | Check::RankedCotangent => {
+            finding.judge(family, operation, sector, tol, log)
+        }
         Check::Tangent => {
             finding.caution(operation, sector, tol, log);
             Ok(())
@@ -856,6 +860,7 @@ impl RankMaskOp {
             Check::None => true,
             Check::Cotangent => mask == Mask::Upper,
             Check::Tangent => mask == Mask::HermT,
+            Check::RankedCotangent => false,
         };
         if !checks {
             return Err(Error::Internal(

@@ -505,13 +505,9 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
-/// operation above, `eigh_full`, `qr_compact` and `lq_compact` included.
-/// Through `svd_compact` (compact or truncated) its pushforward is made of
-/// tracked operations, so any number of nested `jvp`s, optionally followed
-/// by one `grad` of the result, differentiate through it; its pullback is
-/// one fused kernel without a derivative, so `jvp` or `grad` of a `grad`
-/// through it returns [`Error::UnsupportedAutodiff`] (`"svd_compact at
-/// second order"`).
+/// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact` and
+/// `lq_compact` included (for a reverse pass over a derivative through
+/// `svd_trunc` under `Strict`, see [`TensorMap::svd_trunc`]).
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -2888,12 +2884,10 @@ mod qr;
 mod spectral;
 mod svd;
 mod triangular;
-use factor::{
-    execute_factor, execute_factor_pullback, FactorOp, FactorPullbackOp, FactorPullbackRule,
-    FactorRule, FACTOR_FAMILY, FACTOR_PULLBACK_FAMILY,
-};
+use factor::{execute_factor, FactorOp, FactorRule, FACTOR_FAMILY};
 use phase::{execute_phase_entry, PhaseEntryOp, PhaseEntryRule, PHASE_ENTRY_FAMILY};
 use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
+use svd::{execute_kept_svd, KeptSvdOp, KeptSvdRule, KEPT_SVD_FAMILY};
 use triangular::{
     execute_rank_mask, execute_triangular_solve, RankMaskOp, RankMaskRule, TriangularSolveOp,
     TriangularSolveRule, RANK_MASK_FAMILY, TRIANGULAR_SOLVE_FAMILY,
@@ -2907,11 +2901,11 @@ extension_module!(
     execute_factor
 );
 extension_module!(
-    factor_pullback_module,
-    FactorPullbackRuntime,
-    FactorPullbackOp,
-    FACTOR_PULLBACK_FAMILY,
-    execute_factor_pullback
+    kept_svd_module,
+    KeptSvdRuntime,
+    KeptSvdOp,
+    KEPT_SVD_FAMILY,
+    execute_kept_svd
 );
 extension_module!(
     spectral_scale_module,
@@ -2974,8 +2968,8 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
         .with_primal_vjp(Arc::new(FactorRule))?
-        .with_linearize(Arc::new(FactorPullbackRule))?
-        .with_primal_vjp(Arc::new(FactorPullbackRule))?;
+        .with_linearize(Arc::new(KeptSvdRule))?
+        .with_primal_vjp(Arc::new(KeptSvdRule))?;
     Ok(rules)
 }
 
@@ -2996,7 +2990,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         trace_module::extension_module::<CpuEngine>(id.clone()),
         leg_module::extension_module::<CpuEngine>(id.clone()),
         factor_module::extension_module::<CpuEngine>(id.clone()),
-        factor_pullback_module::extension_module::<CpuEngine>(id.clone()),
+        kept_svd_module::extension_module::<CpuEngine>(id.clone()),
         spectral_scale_module::extension_module::<CpuEngine>(id.clone()),
         phase_entry_module::extension_module::<CpuEngine>(id.clone()),
         triangular_solve_module::extension_module::<CpuEngine>(id.clone()),

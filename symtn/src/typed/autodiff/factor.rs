@@ -2,17 +2,14 @@
 //! untracked decomposition, and its derivative rules. Each factorization
 //! supplies a [`PayloadFactor`]; the op, its executor, the rule and the
 //! degeneracy policy are shared. Every family emits MatrixAlgebraKit's
-//! pushforward as tracked ops, and every family but `svd_compact` its
-//! pullback too, so their derivatives differentiate again. The pullback of
-//! `svd_compact` is one fused op that applies MatrixAlgebraKit's pullback to
-//! every coupled sector, first order only.
+//! pushforward and pullback as tracked ops, so their derivatives
+//! differentiate again.
 
 use num_complex::Complex64;
 
 use super::*;
 
 pub(super) const FACTOR_FAMILY: &str = "symtn.factorization.v1";
-pub(super) const FACTOR_PULLBACK_FAMILY: &str = "symtn.factorization_pullback.v1";
 
 impl<R, D> FactorExec<R, D> for Tracked
 where
@@ -74,7 +71,9 @@ where
             let factors = super::svd::record_svd(engines, t)?;
             // The kept set is discrete: it is decided on the detached spectrum.
             let spectra = untracked(&factors.s, payload(&factors.s)?)?.diagview(&mut *engines)?;
-            crate::typed::factorize::truncate_svd(engines, factors, &spectra, truncation)
+            let found = factors.s.domain()[0].find_truncated(&spectra, truncation)?;
+            let kept = super::svd::record_kept(engines, t, &factors, &found.selection)?;
+            Ok((kept, found))
         })
     }
 
@@ -191,33 +190,17 @@ pub(super) enum FactorOperation {
 }
 
 impl FactorOperation {
-    /// The name, and the name [`Error::UnsupportedAutodiff`] gives its
-    /// second order through a fused pullback.
-    fn names(self) -> [&'static str; 2] {
-        macro_rules! names {
-            ($name:literal) => {
-                [$name, concat!($name, " at second order")]
-            };
-        }
-        match self {
-            Self::EighFull => names!("eigh_full"),
-            Self::SvdCompact => names!("svd_compact"),
-            Self::QrCompact => names!("qr_compact"),
-            Self::LqCompact => names!("lq_compact"),
-        }
-    }
-
     pub(super) fn name(self) -> &'static str {
-        self.names()[0]
-    }
-
-    fn second_order(self) -> &'static str {
-        self.names()[1]
+        match self {
+            Self::EighFull => "eigh_full",
+            Self::SvdCompact => "svd_compact",
+            Self::QrCompact => "qr_compact",
+            Self::LqCompact => "lq_compact",
+        }
     }
 }
 
-/// What [`FactorOp`] and [`FactorPullbackOp`] need of a factorization's
-/// rule-typed map.
+/// What [`FactorOp`] needs of a factorization's rule-typed map.
 pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
@@ -253,28 +236,14 @@ pub(super) trait PayloadFactor: std::fmt::Debug + Send + Sync {
     ) -> Result<Vec<AdValue>, SemanticAdError>;
 
     /// The source's cotangent from the output cotangents (at least one
-    /// present), emitted as tracked ops; `None` for `svd_compact`, which
-    /// pulls back through [`FactorPullbackOp`].
+    /// present), emitted as tracked ops.
     fn vjp(
         &self,
         builder: &mut SemanticProgramBuilder,
         outputs: &[ProgramValue],
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
-    ) -> Option<Result<ProgramValue, SemanticAdError>>;
-
-    /// MatrixAlgebraKit's pullback from every output and the output
-    /// cotangents (`None` where absent). A refused cotangent
-    /// ([`Error::GaugeDependentCotangent`]) and every [`Caution`] go to
-    /// `log`, the running session's.
-    fn pullback(
-        &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
-        tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+    ) -> Result<ProgramValue, SemanticAdError>;
 }
 
 /// A factorization of a payload on `source` into payloads on `outputs`,
@@ -338,30 +307,12 @@ where
     /// [`PayloadFactor::vjp`] of `map`.
     fn vjp(
         &self,
-        _: &FactorMap<R, D, Self>,
-        _: &mut SemanticProgramBuilder,
-        _: &[ProgramValue],
-        _: &[AdValue],
-        _: FactorizationAdTol,
-    ) -> Option<Result<ProgramValue, SemanticAdError>> {
-        None
-    }
-
-    /// [`PayloadFactor::pullback`] of `map`; a family with a composed
-    /// [`Self::vjp`] never records the fused pullback op and has none.
-    fn pullback(
-        &self,
-        _: &FactorMap<R, D, Self>,
-        _: &mut Engines<'_>,
-        _: &[TensorRead<'_>],
-        _: &[Option<&TensorRead<'_>>],
-        _: FactorizationAdTol,
-        _: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        Err(failure(FACTOR_PULLBACK_FAMILY)(
-            &"a factorization with composed rules has no fused pullback",
-        ))
-    }
+        map: &FactorMap<R, D, Self>,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
+        tol: FactorizationAdTol,
+    ) -> Result<ProgramValue, SemanticAdError>;
 }
 
 /// The legs of a tensor's current split: `(codomain, domain)` axes.
@@ -468,21 +419,8 @@ where
         outputs: &[ProgramValue],
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
-    ) -> Option<Result<ProgramValue, SemanticAdError>> {
+    ) -> Result<ProgramValue, SemanticAdError> {
         self.kind.vjp(self, builder, outputs, cotangents, tol)
-    }
-
-    fn pullback(
-        &self,
-        engine: &mut dyn tenferro_tensor::Engine,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
-        tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let engines = &mut Engines::single(engine);
-        self.kind
-            .pullback(self, engines, outputs, cotangents, tol, log)
     }
 }
 
@@ -494,49 +432,6 @@ pub(super) fn regions<R>(
     super::super::numeric::sector_regions(space.space().structure(), space.space().nout())
 }
 
-/// Per-coupled-sector entries, sorted by sector for lookup by region.
-pub(super) struct Sectors<T>(Vec<(SectorId, T)>);
-
-impl<T> Sectors<T> {
-    pub(super) fn new(mut entries: Vec<(SectorId, T)>) -> Self {
-        entries.sort_by_key(|(sector, _)| *sector);
-        Self(entries)
-    }
-
-    /// The entry of `region`'s sector.
-    pub(super) fn of(&mut self, region: &symtn_core::CoupledSectorRegion) -> Result<&mut T, Error> {
-        let index = self
-            .0
-            .binary_search_by_key(&region.coupled(), |(key, _)| *key)
-            .map_err(|_| Error::Internal("every factor sector is a bond sector"))?;
-        Ok(&mut self.0[index].1)
-    }
-
-    pub(super) fn iter(&self) -> impl Iterator<Item = (SectorId, &T)> {
-        self.0.iter().map(|(sector, entry)| (*sector, entry))
-    }
-}
-
-/// The diagonal of `region`'s block in `values` (`rows × cols`,
-/// column-major).
-pub(super) fn diagonal_entries<'a, D>(
-    values: &'a [D],
-    region: &symtn_core::CoupledSectorRegion,
-) -> impl DoubleEndedIterator<Item = &'a D> + ExactSizeIterator {
-    let (start, k) = (region.range().start, region.rows());
-    (0..k).map(move |i| &values[start + i * (k + 1)])
-}
-
-/// The real parts of `region`'s diagonal: a spectrum, or its cotangent.
-pub(super) fn diagonal<D: TensorScalar>(
-    values: &[D],
-    region: &symtn_core::CoupledSectorRegion,
-) -> Vec<f64> {
-    diagonal_entries(values, region)
-        .map(|value| value.widen_complex().re)
-        .collect()
-}
-
 /// `(x_ij − conj(x_ji))/2`, the anti-Hermitian part of the column-major
 /// `k × k` block `x` at `(i, j)`.
 pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: usize) -> Complex64 {
@@ -545,7 +440,7 @@ pub(super) fn anti_hermitian<D: TensorScalar>(x: &[D], k: usize, i: usize, j: us
 
 /// `|x| < tol ? 0 : 1/x`, MatrixAlgebraKit `inv_safe`
 /// (`src/common/safemethods.jl:20`).
-pub(super) fn inv_safe(x: f64, tol: f64) -> f64 {
+fn inv_safe(x: f64, tol: f64) -> f64 {
     if x.abs() < tol {
         0.0
     } else {
@@ -706,15 +601,6 @@ pub(super) struct FactorOp {
     tol: FactorizationAdTol,
 }
 
-/// The pullback of a [`FactorOp`]: inputs every output, then the present
-/// output cotangents in output order.
-#[derive(Clone, Debug)]
-pub(super) struct FactorPullbackOp {
-    map: Arc<dyn PayloadFactor>,
-    tol: FactorizationAdTol,
-    present: Box<[bool]>,
-}
-
 pub(super) fn hash_tol(hasher: &mut dyn Hasher, tol: FactorizationAdTol) {
     hasher.write_u64(tol.degeneracy_atol.to_bits());
     hasher.write_u64(tol.rank_atol.to_bits());
@@ -783,38 +669,6 @@ impl ExtensionOp for FactorOp {
     }
 }
 
-impl SymtnOp for FactorPullbackOp {
-    const FAMILY: &'static str = FACTOR_PULLBACK_FAMILY;
-
-    fn arity(&self) -> usize {
-        self.present.len() + self.present.iter().filter(|&&present| present).count()
-    }
-
-    fn key(&self, hasher: &mut dyn Hasher) {
-        self.map.key(hasher);
-        hash_tol(hasher, self.tol);
-        for &present in self.present.iter() {
-            hasher.write_u8(u8::from(present));
-        }
-    }
-
-    fn same(&self, other: &Self) -> bool {
-        self.map.same(&*other.map) && self.tol == other.tol && self.present == other.present
-    }
-
-    fn output_meta(
-        &self,
-        ctx: &mut ExtensionShapeContext<'_>,
-    ) -> tenferro_tensor::Result<(DType, Vec<SymDim>)> {
-        Ok((
-            ctx.input_dtype(0)?,
-            vec![SymDim::from(self.map.source_len())],
-        ))
-    }
-}
-
-extension_op!(FactorPullbackOp);
-
 /// The executor of [`FactorOp`]: the untracked factorization, which leases
 /// its context from the engine's store.
 pub(super) fn execute_factor(
@@ -829,43 +683,9 @@ pub(super) fn execute_factor(
     })
 }
 
-/// The executor of [`FactorPullbackOp`].
-pub(super) fn execute_factor_pullback(
-    op: &FactorPullbackOp,
-    engine: &mut dyn tenferro_tensor::Engine,
-    store: &mut tenferro_runtime::ExtensionCacheStore,
-    inputs: &[TensorRead<'_>],
-) -> tenferro_tensor::Result<Vec<Tensor>> {
-    if inputs.len() != op.arity() {
-        return Err(tenferro_tensor::Error::invalid_argument(
-            FACTOR_PULLBACK_FAMILY,
-            "inputs",
-            "every output and one input per present cotangent",
-        ));
-    }
-    let (outputs, rest) = inputs.split_at(op.present.len());
-    let mut rest = rest.iter();
-    let cotangents: Vec<Option<&TensorRead<'_>>> = op
-        .present
-        .iter()
-        .map(|&present| if present { rest.next() } else { None })
-        .collect();
-    // A refusal or caution belongs to the session whose derivative call
-    // runs; outside one it would be lost, so the pullback does not run.
-    let log = active_log().ok_or_else(|| {
-        failure(FACTOR_PULLBACK_FAMILY)(
-            &"a factorization pullback runs only inside AdSession::grad, vjp or jvp",
-        )
-    })?;
-    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
-        op.map.pullback(engine, outputs, &cotangents, op.tol, &log)
-    })
-}
-
 /// The rules of every tracked factorization: the family's composed
 /// pushforward and pullback ([`PayloadFactor::linearize`],
-/// [`PayloadFactor::vjp`]); without a composed pullback (`svd_compact`),
-/// reverse mode through the fused pullback as a direct VJP.
+/// [`PayloadFactor::vjp`]).
 #[derive(Debug)]
 pub(super) struct FactorRule;
 
@@ -924,58 +744,6 @@ fn refuse(
     }
 }
 
-/// The rules of a fused factorization pullback, which refuse: the fused
-/// MatrixAlgebraKit kernel has no derivative of its own, so a derivative
-/// through a factorization that pulls back through it is first order only,
-/// and a second one is refused rather than computed without the pullback's
-/// dependence on the factors.
-#[derive(Debug)]
-pub(super) struct FactorPullbackRule;
-
-impl FactorPullbackRule {
-    fn refuse(op: &dyn ExtensionOp, role: SemanticAdRuleRole) -> SemanticAdError {
-        let operation = op
-            .as_any()
-            .downcast_ref::<FactorPullbackOp>()
-            .map_or("a factorization at second order", |op| {
-                op.map.operation().second_order()
-            });
-        refuse(FACTOR_PULLBACK_FAMILY, role, operation)
-    }
-}
-
-impl SemanticLinearizeRule for FactorPullbackRule {
-    fn family_id(&self) -> &'static str {
-        FACTOR_PULLBACK_FAMILY
-    }
-
-    fn linearize(
-        &self,
-        request: SemanticLinearizeRequest<'_>,
-        _: &mut SemanticProgramBuilder,
-    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
-        Err(Self::refuse(request.op(), SemanticAdRuleRole::Linearize))
-    }
-}
-
-impl SemanticPrimalVjpRule for FactorPullbackRule {
-    fn family_id(&self) -> &'static str {
-        FACTOR_PULLBACK_FAMILY
-    }
-
-    fn residual_mask(&self) -> ResidualSpec {
-        ResidualSpec::none()
-    }
-
-    fn primal_vjp(
-        &self,
-        request: SemanticPrimalVjpRequest<'_>,
-        _: &mut SemanticProgramBuilder,
-    ) -> Result<Box<[AdValue]>, SemanticAdError> {
-        Err(Self::refuse(request.op(), SemanticAdRuleRole::PrimalVjp))
-    }
-}
-
 impl SemanticPrimalVjpRule for FactorRule {
     fn family_id(&self) -> &'static str {
         FACTOR_FAMILY
@@ -1007,27 +775,10 @@ impl SemanticPrimalVjpRule for FactorRule {
         {
             return Ok(Box::new([AdValue::Absent]));
         }
-        let mut inputs = (0..cotangents.len())
+        let outputs = (0..cotangents.len())
             .map(|index| request.primal_output_value(index))
             .collect::<Result<Vec<_>, _>>()?;
-        if let Some(delta) = op.map.vjp(builder, &inputs, cotangents, op.tol) {
-            return Ok(Box::new([AdValue::Value(delta?)]));
-        }
-        for cotangent in cotangents {
-            if let AdValue::Value(value) = cotangent {
-                inputs.push(*value);
-            }
-        }
-        let pullback = FactorPullbackOp {
-            map: Arc::clone(&op.map),
-            tol: op.tol,
-            present: cotangents
-                .iter()
-                .map(|cotangent| matches!(cotangent, AdValue::Value(_)))
-                .collect(),
-        };
-        Ok(Box::new([AdValue::Value(emit(
-            builder, pullback, &inputs,
-        )?)]))
+        let delta = op.map.vjp(builder, &outputs, cotangents, op.tol)?;
+        Ok(Box::new([AdValue::Value(delta)]))
     }
 }

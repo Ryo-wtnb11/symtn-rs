@@ -178,49 +178,47 @@ where
         outputs: &[ProgramValue],
         cotangents: &[AdValue],
         tol: FactorizationAdTol,
-    ) -> Option<Result<ProgramValue, SemanticAdError>> {
-        Some((|| {
-            let ([d, v], [delta_d, delta_v]) = (outputs, cotangents) else {
-                return Err(invariant(
-                    SemanticAdRuleRole::PrimalVjp,
-                    "eigh_full pulls back from d, v and their cotangents",
-                ));
-            };
-            let ops = Ops::new(map, tol, SemanticAdRuleRole::PrimalVjp)?;
-            let mut terms = Vec::new();
-            if let AdValue::Value(delta_v) = delta_v {
-                let x = emit(
-                    builder,
-                    ops.compose([Space::VAdjoint, Space::V], true),
-                    &[*v, *delta_v],
-                )?;
-                let gap = ops.spectral(Spectral {
-                    part: Part::AntiHermitian,
-                    check: Check::Cotangent,
-                    ..Spectral::plain(Kernel::Diff)
-                })?;
-                terms.push(emit(builder, gap, &[x, *d])?);
-            }
-            if let AdValue::Value(delta_d) = delta_d {
-                terms.push(emit(builder, ops.diag_re()?, &[*delta_d])?);
-            }
-            let AdValue::Value(middle) = sum(builder, terms)? else {
-                return Err(invariant(
-                    SemanticAdRuleRole::PrimalVjp,
-                    "eigh_full pulls back from a present cotangent",
-                ));
-            };
-            let vm = emit(
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let ([d, v], [delta_d, delta_v]) = (outputs, cotangents) else {
+            return Err(invariant(
+                SemanticAdRuleRole::PrimalVjp,
+                "eigh_full pulls back from d, v and their cotangents",
+            ));
+        };
+        let ops = Ops::new(map, tol, SemanticAdRuleRole::PrimalVjp)?;
+        let mut terms = Vec::new();
+        if let AdValue::Value(delta_v) = delta_v {
+            let x = emit(
                 builder,
-                ops.compose([Space::V, Space::D], false),
-                &[*v, middle],
+                ops.compose([Space::VAdjoint, Space::V], true),
+                &[*v, *delta_v],
             )?;
-            emit(
-                builder,
-                ops.compose([Space::V, Space::VAdjoint], false),
-                &[vm, *v],
-            )
-        })())
+            let gap = ops.spectral(Spectral {
+                part: Part::AntiHermitian,
+                check: Check::Cotangent,
+                ..Spectral::plain(Kernel::Diff)
+            })?;
+            terms.push(emit(builder, gap, &[x, *d])?);
+        }
+        if let AdValue::Value(delta_d) = delta_d {
+            terms.push(emit(builder, ops.diag_re()?, &[*delta_d])?);
+        }
+        let AdValue::Value(middle) = sum(builder, terms)? else {
+            return Err(invariant(
+                SemanticAdRuleRole::PrimalVjp,
+                "eigh_full pulls back from a present cotangent",
+            ));
+        };
+        let vm = emit(
+            builder,
+            ops.compose([Space::V, Space::D], false),
+            &[*v, middle],
+        )?;
+        emit(
+            builder,
+            ops.compose([Space::V, Space::VAdjoint], false),
+            &[vm, *v],
+        )
     }
 }
 

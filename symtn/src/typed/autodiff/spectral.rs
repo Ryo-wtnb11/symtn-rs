@@ -9,9 +9,9 @@
 //! `1/(σ_i + σ_j)` (`src/pullbacks/svd.jl:85`, `src/pushforwards/svd.jl:
 //! 28`), the column factor `1/s_j` of the phase-gauge correction
 //! (`src/pushforwards/eigh.jl:17`), the inverse singular values of the SVD's
-//! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`),
-//! their derivatives, and the real diagonal `diag(Re X)`
-//! (`src/pushforwards/eigh.jl:10`).
+//! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`)
+//! and pullback (`src/pullbacks/svd.jl:93, 172-179`), their derivatives,
+//! and the real diagonal `diag(Re X)` (`src/pushforwards/eigh.jl:10`).
 //!
 //! `X` is a block on the bond itself, or, for the column and row factors, a
 //! block whose columns (rows) are the bond's: the SVD's `U` (`Vᴴ`).
@@ -79,6 +79,16 @@ pub(super) enum Kernel {
     /// and that has more columns: `S₁ .\ UᴴΔA₁` (`src/pushforwards/svd.jl:
     /// 50-53`), zero on a block with exactly the bond's columns.
     RankRow,
+    /// [`Self::RankCol`] on every block whose columns are the bond's, a
+    /// square one included: `ΔU₊ ./ S₀ᵀ` of the SVD's pullback
+    /// (`src/pullbacks/svd.jl:172-175`). Why not silent on a square block:
+    /// the pullback folds the complement projection `−U (UᴴΔU) S⁺` into its
+    /// middle factor, so `ΔU S⁺` is formed whatever the shape, and silencing
+    /// it would leave that fold uncancelled.
+    InvCol,
+    /// [`Self::RankRow`] on every block whose rows are the bond's: `S₀ .\
+    /// ΔV₊ᴴ` (`svd.jl:176-179`), for the reason of [`Self::InvCol`].
+    InvRow,
     /// `[σ_i ≥ rank_atol][σ_j ≥ rank_atol]`: the block inside the rank,
     /// MatrixAlgebraKit's `U₁ᴴΔAV₁` (`src/pushforwards/svd.jl:12-21`) on
     /// the descending spectrum `svd_rank` counts. Piecewise constant in `D`,
@@ -99,6 +109,11 @@ pub(super) enum Kernel {
     /// `δ_ij`, and the real part taken: `diag(Re X)`. It reads no
     /// spectrum, has no order and takes all of `X` ([`Part::All`]).
     DiagRe,
+    /// `δ_ij [σ_i ≥ rank_atol]`, the real part taken: `diag(Re X)` inside
+    /// the rank, MatrixAlgebraKit's `real.(diagview(ΔS))[J₁]`
+    /// (`src/pullbacks/svd.jl:93`). Piecewise constant in `D`, as
+    /// [`Self::BelowRank`]. All of `X`.
+    RankDiagRe,
 }
 
 /// Which indices of `X`'s block the bond runs along.
@@ -151,8 +166,17 @@ pub(super) enum Check {
     /// them.
     None,
     /// `X` is a cotangent's gauge-dependent part: [`Finding::judge`], so
-    /// `Strict` refuses a degenerate pair and `Broadened` cautions.
+    /// `Strict` refuses and `Broadened` cautions. On the gap factor, `S(X)`'s
+    /// degenerate pairs; on [`Kernel::InvCol`] ([`Kernel::InvRow`]), the
+    /// entries in a column (row) past the rank; on [`Kernel::RankDiagRe`],
+    /// the complex modulus of the diagonal past it.
     Cotangent,
+    /// [`Self::Cotangent`] of the gap factor on the pairs inside the rank
+    /// alone: the SVD's, whose input is masked to the rank, so a pair past
+    /// it carries no cotangent and its gap is not the sector's
+    /// ([`Caution::smallest_gap`] is among the values at or above the rank
+    /// cutoff).
+    RankedCotangent,
     /// `X` is a tangent: [`Finding::caution`] under either policy, never a
     /// refusal, with the diagonal left out of the gauge residual
     /// ([`Finding::of_tangent`]): `K_ii` is the value's tangent. On the gap
@@ -194,15 +218,18 @@ impl Spectral {
     }
 
     /// Whether `G` changes with `D`: not for `diag(Re ·)` and the rank
-    /// mask.
+    /// masks.
     fn varies(self) -> bool {
-        !matches!(self.kernel, Kernel::DiagRe | Kernel::BelowRank)
+        !matches!(
+            self.kernel,
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe
+        )
     }
 
     fn along(self) -> Along {
         match self.kernel {
-            Kernel::Col | Kernel::ColValue | Kernel::RankCol => Along::Cols,
-            Kernel::RankRow => Along::Rows,
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol => Along::Cols,
+            Kernel::RankRow | Kernel::InvRow => Along::Rows,
             _ => Along::Both,
         }
     }
@@ -266,9 +293,11 @@ impl Spectral {
         match self.kernel {
             Kernel::Diff => [one, Some(-Complex64::ONE)],
             Kernel::Sum => [one, one],
-            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::ToRank => [one, None],
-            Kernel::RankRow | Kernel::FromRank => [None, one],
-            Kernel::DiagRe | Kernel::BelowRank => [None, None],
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol | Kernel::ToRank => {
+                [one, None]
+            }
+            Kernel::RankRow | Kernel::InvRow | Kernel::FromRank => [None, one],
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [None, None],
         }
     }
 
@@ -296,9 +325,14 @@ impl Spectral {
                 1 => 1.0,
                 _ => 0.0,
             },
-            Kernel::RankCol => inverse_derivative(values[j], self.order, None, rank_cut),
-            Kernel::RankRow => inverse_derivative(values[i], self.order, None, rank_cut),
+            Kernel::RankCol | Kernel::InvCol => {
+                inverse_derivative(values[j], self.order, None, rank_cut)
+            }
+            Kernel::RankRow | Kernel::InvRow => {
+                inverse_derivative(values[i], self.order, None, rank_cut)
+            }
             Kernel::BelowRank => f64::from(u8::from(inside(i) && inside(j))),
+            Kernel::RankDiagRe => f64::from(u8::from(i == j && inside(i))),
             Kernel::FromRank if inside(i) && !inside(j) => {
                 inverse_derivative(values[i], self.order, None, rank_cut)
             }
@@ -480,12 +514,17 @@ impl SpectralScaleOp {
         }
         let checks = match spec.check {
             Check::None => true,
-            Check::Cotangent => spec.kernel == Kernel::Diff,
+            Check::Cotangent => matches!(
+                spec.kernel,
+                Kernel::Diff | Kernel::InvCol | Kernel::InvRow | Kernel::RankDiagRe
+            ),
+            Check::RankedCotangent => spec.kernel == Kernel::Diff,
             Check::Tangent => matches!(spec.kernel, Kernel::Diff | Kernel::BelowRank),
         };
         if !checks || (spec.check != Check::None && spec.order != 0) {
             return Err(Error::Internal(
-                "only the first-order gap factor and rank mask check their pairs",
+                "only first-order gap factors, rank masks and inverse singular values check \
+                 their input",
             ));
         }
         Ok(Self {
@@ -608,9 +647,11 @@ pub(super) fn execute_spectral_scale(
     // runs; outside one it would be lost, so a checked op does not run.
     let log = match op.spec.check {
         Check::None => None,
-        Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
-            fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
-        })?),
+        Check::Cotangent | Check::RankedCotangent | Check::Tangent => {
+            Some(active_log().ok_or_else(|| {
+                fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
+            })?)
+        }
     };
     let svd_tangent = (op.spec.kernel, op.spec.check) == (Kernel::BelowRank, Check::Tangent);
     with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
@@ -643,6 +684,15 @@ pub(super) fn execute_spectral_scale(
                 Check::Tangent => Finding::of_tangent(),
                 _ => Finding::new(),
             };
+            // A cotangent entry the kernel zeroes past the rank: the SVD's
+            // gauge-dependent part (`src/pullbacks/svd.jl:34, 61, 94`).
+            let past = |i: usize| values[i] < op.tol.rank_atol;
+            let dropped = |i: usize, j: usize| match (op.spec.kernel, op.spec.check) {
+                (Kernel::InvCol, Check::Cotangent) => past(j),
+                (Kernel::InvRow, Check::Cotangent) => past(i),
+                (Kernel::RankDiagRe, Check::Cotangent) => i == j && past(i),
+                _ => false,
+            };
             for j in 0..cols {
                 for i in 0..rows {
                     let z = op.spec.part.of(block, rows, (i, j));
@@ -650,11 +700,21 @@ pub(super) fn execute_spectral_scale(
                         _ if silent => Complex64::ZERO,
                         (Kernel::DiagRe, _) if i == j => Complex64::new(z.re, 0.0),
                         (Kernel::DiagRe, _) => Complex64::ZERO,
-                        (Kernel::Diff, Check::Cotangent | Check::Tangent) => {
-                            z * finding.inverse_gap(&values, (i, j), z, op.tol)
+                        (Kernel::RankDiagRe, _) => {
+                            Complex64::new(z.re * op.spec.factor(&values, (i, j), op.tol), 0.0)
                         }
+                        (Kernel::Diff, Check::RankedCotangent) if past(i) || past(j) => {
+                            z * op.spec.factor(&values, (i, j), op.tol)
+                        }
+                        (
+                            Kernel::Diff,
+                            Check::Cotangent | Check::RankedCotangent | Check::Tangent,
+                        ) => z * finding.inverse_gap(&values, (i, j), z, op.tol),
                         _ => z * op.spec.factor(&values, (i, j), op.tol),
                     };
+                    if dropped(i, j) {
+                        finding.gauge_residual = finding.gauge_residual.max(z.norm());
+                    }
                     if svd_tangent {
                         if op.spec.factor(&values, (i, j), op.tol) == 0.0 {
                             finding.gauge_residual = finding.gauge_residual.max(z.norm());
@@ -667,7 +727,7 @@ pub(super) fn execute_spectral_scale(
                 }
             }
             match (&log, op.spec.check) {
-                (Some(log), Check::Cotangent) => {
+                (Some(log), Check::Cotangent | Check::RankedCotangent) => {
                     finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
                 }
                 (Some(log), Check::Tangent) => {

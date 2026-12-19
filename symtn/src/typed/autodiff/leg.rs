@@ -29,20 +29,8 @@ where
         t: &TensorMap<R, D, Self>,
         legs: &[(usize, &LegSelection<R>)],
     ) -> Result<TensorMap<R, D, Self>, FacadeError<R>> {
-        require_restriction_set(t.logical_space(), legs)?;
-        let restricted = restricted_space(t.logical_space(), legs)?;
-        let map = LegMap::<R, D> {
-            runtime: t.runtime.clone(),
-            parent: t.logical_space().clone(),
-            restricted: restricted.clone(),
-            legs: legs
-                .iter()
-                .map(|&(axis, selection)| (axis, selection.clone()))
-                .collect(),
-            embed: false,
-            dtype: std::marker::PhantomData,
-        };
-        let value = record_map(engines, map, payload(t)?)?;
+        let (op, restricted) = leg_op::<R, D>(&t.runtime, t.logical_space(), legs, false)?;
+        let value = record(engines, Arc::new(op), &[payload(t)?])?;
         Ok(t.published(restricted, Tracked { value }))
     }
 
@@ -68,6 +56,36 @@ where
         let value = record_map(engines, map, payload(t)?)?;
         Ok(t.published(parent, Tracked { value }))
     }
+}
+
+/// The op of `restrict_leg(legs)` of a payload on `parent`, or, when
+/// `embed`, of the embedding of those legs back onto `parent`, for the
+/// rules that emit one; and the restricted space.
+pub(super) fn leg_op<R, D>(
+    runtime: &Runtime,
+    parent: &BoundDynamicFusionMapSpace<R>,
+    legs: &[(usize, &LegSelection<R>)],
+    embed: bool,
+) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), FacadeError<R>>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: TensorScalar,
+{
+    require_restriction_set(parent, legs)?;
+    let restricted = restricted_space(parent, legs)?;
+    let map = LegMap::<R, D> {
+        runtime: runtime.clone(),
+        parent: parent.clone(),
+        restricted: restricted.clone(),
+        legs: legs
+            .iter()
+            .map(|&(axis, selection)| (axis, selection.clone()))
+            .collect(),
+        embed,
+        dtype: std::marker::PhantomData,
+    };
+    Ok((MapOp(Arc::new(map), std::marker::PhantomData), restricted))
 }
 
 /// `restrict_leg(legs)` of a payload on `parent`, publishing on

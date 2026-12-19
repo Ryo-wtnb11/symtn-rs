@@ -1,6 +1,7 @@
 //! Reconstruct diag(3, 1) by SVD, then keep its largest singular value: by
 //! the composition `svd_compact` → `find_truncated` → `restrict_leg`, and by
-//! `svd_trunc`, which returns the same.
+//! `svd_trunc`, which returns the same (and is the entry to differentiate
+//! through: its reverse mode works on the kept positions alone).
 
 use std::sync::Arc;
 use symtn::sector::{U1FusionRule, U1Irrep};
