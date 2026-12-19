@@ -751,9 +751,9 @@ products their capacities. The store additionally charges
 `entry_capacity * size_of::<WidthDecision>()`. Each initialized entry
 also conservatively charges the Weak marker's two-usize Arc control block,
 even while the structure shares it. All these charges are included in `TreeTransformWorkspace::retained_bytes`.
-Gate keys retain direct budget indices
-(`size_of::<usize>() * capacity`) plus their distinct cost slots.
-On a key hit the replay reads its width in O(1), without model evaluation,
+Whether the caller gate can widen a planned role is decided with the width,
+from the decision place's cheapest dispatch cost (O(p) on a miss); nothing
+of it is retained beyond the decision. On a key hit the replay reads its width in O(1), without model evaluation,
 summary construction or an engine-extension lookup. The operation's
 structure lookup checks at most 16 Weak identities; its exact dispatch-key
 comparison costs O(p) under Auto and O(1) under forced policies. On a miss,

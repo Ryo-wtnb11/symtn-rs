@@ -88,7 +88,7 @@ where
 #[inline(always)]
 pub(super) fn write_role_uninit<D, F>(
     exec: Exec<'_>,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
     role: crate::BakedFusedLayout<'_>,
     elements: usize,
     dst: &mut [MaybeUninit<D>],

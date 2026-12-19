@@ -152,21 +152,18 @@ fn movement_that_cannot_fork_takes_no_token() {
 /// Purpose: a call's engine view and its token share one width decision: a
 /// cold call builds it once and a warm call not at all, on an engine whose
 /// replay forks (free dispatch) and on one whose replay cannot (dispatch
-/// that never pays). A warm call that cannot fork prepares no gate keys;
-/// the forking one's token prepares its leaves' keys once, the control.
+/// that never pays).
 #[test]
 fn the_engine_view_and_the_token_share_one_decision() {
-    use crate::probe::{take, Event};
     let (structure, transform) = planned_groups(8);
     let source = (0..structure.required_len())
         .map(|v| v as f64)
         .collect::<Vec<_>>();
-    for (ns, warm_prepares) in [(0, 1), (1_000_000_000, 0)] {
+    for ns in [0, 1_000_000_000] {
         let mut engine = flat_engine(4, ns, CpuBatchStrategy::Auto);
         let mut workspace = TreeTransformWorkspace::default();
         crate::probe::take_movement_decision_builds();
         for builds in [1, 0] {
-            take(Event::GateKeysPrepare);
             let mut out = vec![f64::NAN; source.len()];
             tree_transform_structure_overwrite_with_structural_recoupling_raw(
                 &mut engine,
@@ -188,11 +185,6 @@ fn the_engine_view_and_the_token_share_one_decision() {
                 "dispatch {ns} ns"
             );
         }
-        assert_eq!(
-            take(Event::GateKeysPrepare),
-            warm_prepares,
-            "dispatch {ns} ns"
-        );
     }
 }
 

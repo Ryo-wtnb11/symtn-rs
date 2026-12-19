@@ -110,7 +110,7 @@ pub(super) trait DestinationWriter<T, D>: Sync {
         dst: &mut [T],
         dst_start: isize,
         exec: Exec<'_>,
-        gate: &mut LeafGate<'_>,
+        gate: &mut LeafGate,
         index: &mut [usize],
         rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError>;
@@ -178,7 +178,7 @@ where
         dst: &mut [D],
         dst_start: isize,
         exec: Exec<'_>,
-        gate: &mut LeafGate<'_>,
+        gate: &mut LeafGate,
         index: &mut [usize],
         rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {
@@ -322,7 +322,7 @@ where
         dst: &mut [MaybeUninit<D>],
         dst_start: isize,
         exec: Exec<'_>,
-        gate: &mut LeafGate<'_>,
+        gate: &mut LeafGate,
         index: &mut [usize],
         rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {

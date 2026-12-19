@@ -383,16 +383,15 @@ impl WidthMemo {
     }
 }
 
-/// Whether a gate of these keys can widen a planned role. A token without
-/// team authority prepares no keys, so it is assumed to.
-pub(super) fn widens(
-    place: &Place<'_>,
-    keys: &crate::kernel_adapter::sealed::GateKeys,
-    replays_plans: bool,
-    bound: usize,
-) -> bool {
+/// Whether a caller gate at `place` can widen a planned role of at most
+/// `bound` elements. A token without team authority has no cost key, so it
+/// is assumed to.
+pub(super) fn widens(place: &Place<'_>, replays_plans: bool, bound: usize) -> bool {
     let (budget, team) = (place.budget(), place.carries_team());
-    replays_plans && bound > 0 && budget > 1 && (!team || keys.widens())
+    replays_plans
+        && bound > 0
+        && budget > 1
+        && (!team || crate::kernel_adapter::sealed::GateKeys::new(*place, bound).widens())
 }
 
 pub(super) fn decision_key<D>(

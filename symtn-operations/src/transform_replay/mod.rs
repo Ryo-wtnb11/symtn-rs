@@ -13,7 +13,7 @@ use symtn_dense::{strided_batch_runs_into, DenseExecutor, DenseGemmBatchJob};
 
 use crate::host_scratch::HostScratchBuffer;
 use crate::kernel_adapter::movement::{span, with_payload_map, with_transform_map, Uninit, Write};
-use crate::kernel_adapter::sealed::{GateKeys, LeafGate};
+use crate::kernel_adapter::sealed::LeafGate;
 use crate::kernel_adapter::{admitted_plan, planned_write_uninit};
 use crate::owned_overwrite_buffer::initialize_owned;
 use crate::storage_scratch::TreeTransformScratchBuffers;
@@ -176,8 +176,6 @@ pub struct TreeTransformWorkspace<T> {
     split_tables: symtn_dense::lanes::SplitTables,
     member_jobs: Vec<DenseGemmBatchJob>,
     member_runs: Vec<usize>,
-    // The call's prepared gate cost keys.
-    gate_keys: GateKeys,
     // The fused traversal indices of the replay's lanes ([`fused_index_lanes`]):
     // inline up to eight, the rank metadata width, so a fresh per-call
     // workspace of low rank allocates none.
@@ -212,7 +210,6 @@ impl<T> Default for TreeTransformWorkspace<T> {
             split_tables: symtn_dense::lanes::SplitTables::default(),
             member_jobs: Vec::new(),
             member_runs: Vec::new(),
-            gate_keys: GateKeys::default(),
             fused_indices: smallvec::SmallVec::new(),
             member_scratch: Vec::new(),
             member_alpha: Vec::new(),
@@ -246,7 +243,6 @@ impl<T> TreeTransformWorkspace<T> {
                 std::mem::size_of::<usize>(),
             )
             + bytes(self.zero_strides.capacity(), std::mem::size_of::<isize>())
-            + self.gate_keys.retained_bytes()
             + bytes(
                 self.member_scratch.capacity(),
                 std::mem::size_of::<member::MemberScratch>(),

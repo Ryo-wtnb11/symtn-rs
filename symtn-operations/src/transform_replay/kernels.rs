@@ -64,7 +64,7 @@ where
 #[inline(always)]
 pub(super) fn tree_transform_single_on_token<A, D, C>(
     mut exec: crate::host_pool::Exec<'_>,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
     kernels: &mut A,
     zero_strides: &mut Vec<isize>,
     fused_index: Option<&mut [usize]>,

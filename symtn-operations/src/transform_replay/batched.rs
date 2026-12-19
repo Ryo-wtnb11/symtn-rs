@@ -96,7 +96,7 @@ pub(super) fn inline_direct<W, T, D>(
     kernels: &mut W::Kernels,
     zero_strides: &mut Vec<isize>,
     index: &mut [usize],
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
 ) -> Result<(), OperationError>
 where
     W: DestinationWriter<T, D>,
@@ -168,7 +168,7 @@ pub(super) fn direct<W, T, D, C>(
     src: &[D],
     writer: &W,
     kernels: &mut W::Kernels,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
 ) -> Result<(), OperationError>
 where
     W: DestinationWriter<T, D>,
@@ -187,9 +187,6 @@ where
         }
         let replay = |mut exec: lanes::Exec<'_>| {
             workspace.prepare_fused_indices(1, rank)?;
-            workspace
-                .gate_keys
-                .prepare(Place::Exec(&exec), layouts.max_planned_elements());
             width_one(
                 workspace, task, schedule, dst, src, writer, kernels, gate, &mut exec,
             )
@@ -208,14 +205,11 @@ where
     }
     let bound = layouts.max_planned_elements();
     movement_width::region(engine, |entry| {
-        // Keys a view prepares (on a memo miss) only price the decision; a
-        // forking body prepares the leaves' keys on its token.
         let fork = match entry.view() {
             Some((view, constants)) => {
                 prepare_decisions::<W, T, D, C>(
                     workspace, task, schedule, writer, &view, constants, bound,
                 )?;
-                workspace.gate_keys.clear();
                 workspace.movement_memo.current().direct_forks()
             }
             None => true,
@@ -223,7 +217,6 @@ where
         entry.enter(fork, |exec, constants| {
             if fork {
                 let pricing = Place::Exec(&exec);
-                workspace.gate_keys.prepare(pricing, bound);
                 prepare_decisions::<W, T, D, C>(
                     workspace, task, schedule, writer, &pricing, constants, bound,
                 )?;
@@ -287,7 +280,7 @@ fn width_one<W, T, D, C>(
     src: &[D],
     writer: &W,
     kernels: &mut W::Kernels,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
     exec: &mut lanes::Exec<'_>,
 ) -> Result<(), OperationError>
 where
@@ -331,11 +324,11 @@ where
 }
 
 /// The call's lane width under `pricing`, current in the memo, with its
-/// lane plan and tile products. `bound` is the largest planned role. A
-/// token prepares the gate keys before the call; an engine view prepares
-/// them only to build a decision, since a retained decision already holds
-/// what they decide (`serial`, `widens` and the width are functions of its
-/// key, its dispatch row and the structure).
+/// lane plan and tile products. `bound` is the largest planned role. Only
+/// a decision-memo miss reads the place's dispatch costs for the caller
+/// gate's key, since a retained decision already holds what it decides
+/// (`serial`, `widens` and the width are functions of its key, its dispatch
+/// row and the structure).
 fn prepare_decisions<W, T, D, C>(
     workspace: &mut TreeTransformWorkspace<D>,
     task: TreeTransformTaskView<'_, C>,
@@ -358,11 +351,7 @@ where
         writer.replays_plans(),
         1,
     );
-    let TreeTransformWorkspace {
-        movement_memo,
-        gate_keys,
-        ..
-    } = workspace;
+    let movement_memo = &mut workspace.movement_memo;
     let mut built = false;
     // The direct items' unit costs the lane width was priced with: the
     // lane plan's bounds balance the same costs.
@@ -374,9 +363,6 @@ where
         !pricing.is_engine(),
         |widths| {
             built = true;
-            if pricing.is_engine() {
-                gate_keys.prepare(*pricing, bound);
-            }
             // Without a cut a destination has one lane.
             let Some(geometry) = task.lane_geometry()? else {
                 widths.push(1);
@@ -412,7 +398,7 @@ where
     if built {
         let current = movement_memo.current_mut();
         current.serial = movement_width::fails_closed(pricing, constants);
-        current.widens = movement_width::widens(pricing, gate_keys, key.replays_plans, bound);
+        current.widens = movement_width::widens(pricing, key.replays_plans, bound);
         current.lane_plan.bounds.clear();
         current.lane_plan.parts.clear();
         current.lane_gemms.clear();

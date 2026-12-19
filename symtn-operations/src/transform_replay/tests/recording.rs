@@ -98,7 +98,7 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         dst: &mut [Mark],
         dst_start: isize,
         exec: crate::host_pool::Exec<'_>,
-        _: &mut crate::kernel_adapter::sealed::LeafGate<'_>,
+        _: &mut crate::kernel_adapter::sealed::LeafGate,
         index: &mut [usize],
         rows: Option<core::ops::Range<usize>>,
     ) -> Result<(), OperationError> {
