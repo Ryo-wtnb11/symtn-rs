@@ -35,8 +35,8 @@
 //! recoupling step is `mul!(dst, src, transpose(U))`
 //! (`indexmanipulations.jl:629/:701`), and QSpace dd2cc7e `Permute`/`permute`
 //! (`Source/QSpace.hh:2837/:2890`). Host authority for the lowering is
-//! `host_scratch.rs`: `PackColumnWriter::write_column`, and
-//! `transform_replay/kernels.rs`: `recoupling_gemm_batch`,
+//! `transform_replay/lanes.rs`: `LaneGroups::tile` (pack, product,
+//! scatter), and `transform_replay/kernels.rs`: `recoupling_gemm_batch`,
 //! `scatter_column_into_layout`.
 
 use core::any::TypeId;

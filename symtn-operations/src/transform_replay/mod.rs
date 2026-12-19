@@ -173,11 +173,11 @@ pub struct TreeTransformWorkspace<T> {
     #[cfg(any(test, feature = "testing"))]
     coefficient_pack_builds: usize,
     movement_memo: movement_width::WidthMemo,
-    // The leaf tables of the replay's split movement phases.
+    // The leaf tables of the lane fork and the member ranges.
     split_tables: symtn_dense::lanes::SplitTables,
-    chunk_jobs: Vec<DenseGemmBatchJob>,
-    chunk_runs: Vec<usize>,
-    // The call's prepared gate cost keys, shared by its split leaves.
+    member_jobs: Vec<DenseGemmBatchJob>,
+    member_runs: Vec<usize>,
+    // The call's prepared gate cost keys.
     gate_keys: GateKeys,
     // The fused traversal indices of the replay's lanes ([`fused_index_lanes`]):
     // inline up to eight, the rank metadata width, so a fresh per-call
@@ -211,8 +211,8 @@ impl<T> Default for TreeTransformWorkspace<T> {
             coefficient_pack_builds: 0,
             movement_memo: movement_width::WidthMemo::default(),
             split_tables: symtn_dense::lanes::SplitTables::default(),
-            chunk_jobs: Vec::new(),
-            chunk_runs: Vec::new(),
+            member_jobs: Vec::new(),
+            member_runs: Vec::new(),
             gate_keys: GateKeys::default(),
             fused_indices: smallvec::SmallVec::new(),
             member_scratch: Vec::new(),
@@ -239,11 +239,11 @@ impl<T> TreeTransformWorkspace<T> {
             std::mem::size_of::<T>(),
         ) + self.movement_retained_bytes()
             + bytes(
-                self.chunk_jobs.capacity(),
+                self.member_jobs.capacity(),
                 std::mem::size_of::<DenseGemmBatchJob>(),
             )
             + bytes(
-                self.chunk_runs.capacity() + self.fused_indices_heap_capacity(),
+                self.member_runs.capacity() + self.fused_indices_heap_capacity(),
                 std::mem::size_of::<usize>(),
             )
             + bytes(self.zero_strides.capacity(), std::mem::size_of::<isize>())
@@ -318,15 +318,6 @@ impl<T> TreeTransformWorkspace<T> {
     {
         prepare_packed_buffer(self.packed.source_mut(), source_len, zero.clone());
         prepare_packed_buffer(self.packed.destination_mut(), destination_len, zero);
-    }
-
-    /// Sizes the packed destination alone, for a replay whose source pack
-    /// overwrites its scratch without a fill.
-    fn prepare_packed_destination(&mut self, len: usize, zero: T)
-    where
-        T: Clone,
-    {
-        prepare_packed_buffer(self.packed.destination_mut(), len, zero);
     }
 
     /// Heap elements `fused_indices` owns (none while inline).
@@ -410,7 +401,7 @@ impl LaneIndex<'_> {
 /// Why not `resize_filled` when the buffer must grow past its capacity: that
 /// reallocates, copies contents every reader overwrites, and then fills the
 /// new tail element by element. A per-call workspace grows from empty on
-/// every call, so that fill was one extra pass over the whole chunk scratch
+/// every call, so that fill was one extra pass over the whole pack scratch
 /// before the pack overwrote it. A fresh `filled` allocation lets std zero
 /// real scalars through the allocator (`alloc_zeroed`): fresh pages need no
 /// pass, and a reused block gets one bulk zeroing instead of the element loop.

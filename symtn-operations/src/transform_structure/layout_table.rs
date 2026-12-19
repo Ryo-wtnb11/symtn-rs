@@ -148,19 +148,6 @@ impl TreeTransformLayoutTable {
         }
     }
 
-    /// Lowest physical index a Single block's destination writes, from its
-    /// compiled role. Normalization only drops extent-1 axes, reorders, and
-    /// fuses same-sign spans, so this equals the raw layout's low end, which
-    /// compilation already computed without overflow. O(f), read only at a
-    /// replay split's cut.
-    pub(crate) fn destination_lo(&self, entry_index: usize) -> Result<isize, OperationError> {
-        let role = self.role(entry_index)?;
-        let offset = self.entries[entry_index].offset;
-        let strides = role.dst_strides();
-        let (lo, _) = strided_extrema((offset, offset), role.dims(), |axis| Ok(strides[axis]))?;
-        Ok(lo)
-    }
-
     /// The compiled one-sided role of an inactive destination entry: the
     /// normalized `(dims, strides)` addressing exactly the block's elements.
     #[inline]

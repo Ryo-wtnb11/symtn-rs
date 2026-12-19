@@ -65,7 +65,6 @@ where
     let output = initialize_owned::<D, OperationError>(proof.required_len, |dst_data| {
         replay(
             engine,
-            dense,
             workspace,
             task,
             structure.parallel_schedule(),

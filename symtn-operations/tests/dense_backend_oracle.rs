@@ -1,4 +1,4 @@
-//! `DenseTreeTransformOperations` runs the one batched-GEMM replay.
+//! `DenseTreeTransformOperations` runs the one production replay.
 //! Its values are checked against the explicit-index oracle in `common`
 //! (`Fixture::expected_scaled`), which walks each fixture's block metadata and
 //! never reads the compiled structure; the per-block strided driver serves only
@@ -162,8 +162,8 @@ where
 }
 
 #[test]
-fn dense_backend_is_the_batched_gemm_path() {
-    // What: the production batched-GEMM replay equals the explicit-index
+fn dense_backend_matches_the_index_oracle() {
+    // What: the production replay equals the explicit-index
     // semantics on every shared fixture (degeneracy > 1, several blocks,
     // Single and Multi recoupling groups, conjugated sources, inactive and
     // zero-extent layouts), in both destination modes, for every caller

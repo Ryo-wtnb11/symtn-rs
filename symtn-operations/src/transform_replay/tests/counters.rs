@@ -429,7 +429,7 @@ fn try_overwrite(
 }
 
 /// A one-item forced phase retains the same traversal scratch at different
-/// engine budgets; an executor unable to honor the policy refuses it.
+/// engine budgets.
 #[test]
 fn a_forced_width_sizes_no_scratch_beyond_the_runnable_parts() {
     let shape = vec![2; 9];
@@ -442,29 +442,13 @@ fn a_forced_width_sizes_no_scratch_beyond_the_runnable_parts() {
     let split = CpuBatchStrategy::Split {
         lanes: core::num::NonZeroUsize::new(2).unwrap(),
     };
-    let honors = DefaultDenseExecutor::new().honors_forced_batch_policy();
     for strategy in [CpuBatchStrategy::Inner, split] {
         let retained = |budget: usize| {
             let mut workspace = TreeTransformWorkspace::default();
-            try_overwrite(budget, strategy, &mut workspace, &transform, &structure)
-                .map(|_| workspace.retained_bytes())
+            try_overwrite(budget, strategy, &mut workspace, &transform, &structure).unwrap();
+            workspace.retained_bytes()
         };
-        if honors {
-            assert_eq!(retained(2).unwrap(), retained(64).unwrap(), "{strategy:?}");
-        } else {
-            for budget in [2, 64] {
-                assert!(
-                    matches!(
-                        retained(budget),
-                        Err(OperationError::Dense(DenseError::Unsupported {
-                            op: "tree_transform_replay",
-                            ..
-                        }))
-                    ),
-                    "{strategy:?} on {budget}"
-                );
-            }
-        }
+        assert_eq!(retained(2), retained(64), "{strategy:?}");
     }
 }
 
@@ -657,73 +641,6 @@ fn split_keeps_empty_groups_and_inactive_zeros() {
     assert_eq!(out, values);
 }
 
-/// `groups` Multi groups whose hulls overlap in a chain (pairs of `[1, 2]`
-/// destinations of stride 2 at `4 i` and `4 i + 1`; group `i` writes the
-/// second block of pair `i` and the first of pair `i + 1`), between two
-/// Singles at the first and last pairs: one ownership run.
-fn overlapping_group_chain(
-    groups: usize,
-) -> (
-    Arc<BlockStructure>,
-    Arc<BlockStructure>,
-    TreeTransformStructure<f64>,
-) {
-    let dst = blocks(
-        &(0..=groups)
-            .flat_map(|i| [([1, 2], [1, 2], 4 * i), ([1, 2], [1, 2], 4 * i + 1)])
-            .collect::<Vec<_>>(),
-    );
-    let src =
-        Arc::new(BlockStructure::packed_column_major(2, vec![vec![1, 2]; 2 * groups + 2]).unwrap());
-    let mut specs = (0..groups)
-        .map(|i| {
-            TreeTransformBlockSpec::multi(
-                vec![2 * i + 1, 2 * i + 2],
-                vec![2 * i + 1, 2 * i + 2],
-                vec![1.0, 0.5, 0.5, 1.0],
-            )
-        })
-        .collect::<Vec<_>>();
-    specs.push(TreeTransformBlockSpec::single(0, 0, 1.0));
-    specs.push(TreeTransformBlockSpec::single(
-        2 * groups + 1,
-        2 * groups + 1,
-        1.0,
-    ));
-    let transform = TreeTransformStructure::compile_structures(&dst, &src, &specs).unwrap();
-    (dst, src, transform)
-}
-
-/// Purpose: one transitive group ownership run is not split. Pairs of `[1, 2]` destinations of stride 2 interleave
-/// at `4 i` and `4 i + 1`, and group `i` writes the second block of pair
-/// `i` and the first of pair `i + 1`, so neighbouring group hulls overlap
-/// and every chunk of four groups is one hull run: each scatter column
-/// stays inline on the calling thread, and, too small to widen, takes no
-/// token (one slot).
-#[test]
-fn a_chain_of_overlapping_groups_scatters_inline() {
-    let groups = 12;
-    let (dst, src, transform) = overlapping_group_chain(groups);
-    let mut engine = flat_engine(4, 1, CpuBatchStrategy::Auto);
-    let (offers, marks) = recorded(&mut engine, &transform, &dst, &src);
-    // The two Singles first and last in address order; every scatter
-    // column between them inline.
-    assert_eq!(offers.len(), 2 * groups + 2);
-    assert!(
-        offers[1..offers.len() - 1].iter().all(|&offer| offer == 1),
-        "{offers:?}"
-    );
-    // Every scatter element (all but the Singles' `0, 2` and
-    // `4 G + 1, 4 G + 3`) is written on the calling thread.
-    let caller = std::thread::current().id();
-    let singles = [0, 2, 4 * groups + 1, 4 * groups + 3];
-    assert!(marks
-        .iter()
-        .enumerate()
-        .filter(|(element, _)| !singles.contains(element))
-        .all(|(_, mark)| mark.worker.is_none_or(|worker| worker == caller)));
-}
-
 /// Purpose: an Auto engine whose calibration failed fails closed in
 /// execution without a token: a planned Single is offered one slot, and
 /// neither it nor a canonical destination with groups on a zero-cost
@@ -799,16 +716,4 @@ fn interleaved_single_pairs(
     assert!(!schedule.singles_slice_disjoint());
     assert_eq!(schedule.single_runs.len(), pairs);
     (dst, src, transform)
-}
-
-/// Purpose: one indivisible hull job keeps every planned role on the whole
-/// token, so the inline gate can still admit its plans.
-#[test]
-fn an_admitted_planned_single_keeps_mains_inline_route() {
-    let (dst, src, transform) = interleaved_single_pairs(1, 8250);
-    let mut engine = flat_engine(4, 100, CpuBatchStrategy::Auto);
-    let (offers, _) = recorded(&mut engine, &transform, &dst, &src);
-    assert_eq!(offers, [4; 2]);
-    let counts = overwrite_counts(&mut engine, &transform, &dst, &src);
-    assert!(counts.widths > 0, "{counts:?}");
 }

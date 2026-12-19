@@ -62,19 +62,6 @@ pub(crate) mod sealed {
             }
         }
 
-        /// A gate for roles of at most `keys`' bound that takes a team
-        /// token's scan from `keys` when `keys` prepared its budget, running
-        /// the scan there if no gate of the call has yet.
-        pub(crate) fn shared(keys: &'k GateKeys) -> Self {
-            Self {
-                bound: keys.bound,
-                memo: None,
-                keys: Some(keys),
-                #[cfg(test)]
-                watched: keys.watched,
-            }
-        }
-
         /// The cheapest width of `exec` above one and its dispatch cost.
         fn cheapest(
             exec: &crate::host_pool::Exec<'_>,
@@ -276,27 +263,12 @@ pub(crate) mod sealed {
             }
         }
 
-        /// The same cheapest-width Copy admission used by LeafGate's scan.
-        pub(crate) fn admits(&self, budget: usize, elements: usize) -> bool {
-            let copy = StridedCopy::new(elements);
-            let admits = !copy.serial().is_zero()
-                && self
-                    .slot(budget)
-                    .is_some_and(|(cost, _)| copy.pays_at_cost(*cost));
-            admits
-        }
-
         /// Drops the prepared keys; the next token of the call prepares them
         /// again.
         pub(crate) fn clear(&mut self) {
             self.budgets.clear();
             self.slots.clear();
             self.prepared = false;
-        }
-
-        /// Whether the keys were prepared since the last clear.
-        pub(crate) fn is_prepared(&self) -> bool {
-            self.prepared
         }
 
         /// Whether any gate of these keys can widen a role: the largest one

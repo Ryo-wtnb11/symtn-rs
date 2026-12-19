@@ -807,8 +807,8 @@ fn coupled_matrices_expected(
 
 /// What: on coupled matrices whose trees interleave in their
 /// columns (inactive trees beside Singles and a group pair, as `inact`;
-/// two-, three-member groups and a Single, as `hetero`), the hull-run
-/// splits write the dense oracle for an overwrite and a `beta = 0.5`
+/// two-, three-member groups and a Single, as `hetero`), the replay writes
+/// the dense oracle for an overwrite and a `beta = 0.5`
 /// accumulation, at one, two, three and eight cheap-dispatch workers under
 /// `Auto`, and under `Outer` where the executor honors it.
 #[test]
@@ -1001,10 +1001,9 @@ where
 
 /// What: on canonical coupled matrices whose trees interleave (Singles that
 /// are not slice-disjoint, groups whose two blocks overlap, inactive trees
-/// beside them), eight cheap-dispatch workers split each chunk's scatter
-/// over its hull runs, so every scatter column is offered fewer than the
-/// eight slots; the Singles and inactive trees take the lane fork, whose
-/// split the lane tests cover. On one, three and eight workers under `Auto` (and
+/// beside them), eight cheap-dispatch workers replay it in the lane fork,
+/// so no move is offered all eight slots; the lane tests cover its split.
+/// On one, three and eight workers under `Auto` (and
 /// `Outer` where the executor honors it), f64 and conjugated c64 replays
 /// write the dense oracle for an initialized overwrite, a `beta = 0.5`
 /// accumulation and the owned output.

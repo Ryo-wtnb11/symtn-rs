@@ -1,140 +1,13 @@
-//! The chunk replay's contracts, through a custom executor on the default
-//! batch entry: its values equal the built-in executor's replay, every
-//! destination element is written once, its first failing GEMM in plan
-//! order stops it, a panicking worker breaks the engine, and a forced batch
-//! policy it cannot honor is refused before any coefficient preparation or
-//! write.
+//! The replay route's contracts: every destination element is written
+//! once, a one-worker replay writes Singles in the destination kind's order,
+//! serial replays skip the movement model, a panicking lane breaks the
+//! engine, and a forced batch policy a custom executor cannot honor is
+//! refused before any coefficient preparation or write.
 
 use super::recording::*;
 use super::*;
 use symtn_dense::{CpuEngine, Pool};
 use tenferro_cpu::{CpuBatchPolicy, CpuBatchStrategy};
-
-/// `alpha T(src) + beta dst` on `budget` workers under `strategy`.
-#[allow(clippy::too_many_arguments)]
-fn update<E: DenseExecutor>(
-    dense: &mut E,
-    budget: usize,
-    strategy: CpuBatchStrategy,
-    transform: &TreeTransformStructure<f64>,
-    dst: &Arc<BlockStructure>,
-    src: &Arc<BlockStructure>,
-    initial: &[f64],
-    source: &[f64],
-) -> Vec<f64> {
-    let mut out = initial.to_vec();
-    tree_transform_structure_with_structural_recoupling_raw(
-        &mut engine(budget, strategy),
-        &mut StridedHostKernelAdapter::default(),
-        dense,
-        &mut TreeTransformWorkspace::default(),
-        transform,
-        dst,
-        src,
-        &mut out,
-        source,
-        1.25,
-        -0.5,
-    )
-    .unwrap();
-    out
-}
-
-/// What: on the joint fixture, the SU(2) fixture and the interleaved
-/// family, at budgets 1, 2, 3 and 8 under `Auto`, the custom
-/// executor's replay writes the built-in executor's: its movement-only
-/// elements (Singles and inactive blocks) bit for bit, the recoupled ones
-/// within GEMM rounding; the SU(2) update and owned overwrite also match
-/// the hand oracle.
-#[test]
-fn custom_executor_values_equal_the_built_in_replay() {
-    let (joint_dst, joint_src, joint) = super::threaded::joint_fixture();
-    let (su2_structure, su2) = su2_interleaved_fixture();
-    let (interleaved_layout, interleaved_dst, interleaved_src, interleaved) =
-        interleaved_blocks(false);
-    let su2_moved = super::su2_interleaved::SINGLES
-        .iter()
-        .flat_map(|&(offset, _)| super::su2_interleaved::addresses(offset))
-        .collect::<Vec<_>>();
-    let (offset, dims, strides) = interleaved_layout[0];
-    let cases = [
-        (&joint, &joint_dst, &joint_src, vec![0, 3, 2, 5, 6, 7]),
-        (&su2, &su2_structure, &su2_structure, su2_moved),
-        (
-            &interleaved,
-            &interleaved_dst,
-            &interleaved_src,
-            addresses(offset, &dims, &strides),
-        ),
-    ];
-    let close = |expected: f64, actual: f64| {
-        (expected - actual).abs() <= 8.0 * f64::EPSILON * expected.abs().max(1.0)
-    };
-    for (transform, dst, src, moved) in cases {
-        let len = dst.required_len();
-        let source = (0..src.required_len())
-            .map(|v| v as f64 * 0.375 - 7.0)
-            .collect::<Vec<_>>();
-        let initial = (0..len).map(|v| v as f64 - 30.0).collect::<Vec<_>>();
-        for budget in [1, 2, 3, 8] {
-            {
-                let strategy = CpuBatchStrategy::Auto;
-                let what = format!("len {len}, budget {budget}, {strategy:?}");
-                let args = (transform, dst, src, &initial[..], &source[..]);
-                let built_in = update(
-                    &mut DefaultDenseExecutor::new(),
-                    budget,
-                    strategy,
-                    args.0,
-                    args.1,
-                    args.2,
-                    args.3,
-                    args.4,
-                );
-                let barrier = update(
-                    &mut Forwarding::default(),
-                    budget,
-                    strategy,
-                    args.0,
-                    args.1,
-                    args.2,
-                    args.3,
-                    args.4,
-                );
-                for at in 0..len {
-                    if moved.contains(&at) {
-                        assert_eq!(built_in[at].to_bits(), barrier[at].to_bits(), "{what}");
-                    } else {
-                        assert!(close(built_in[at], barrier[at]), "{what}, element {at}");
-                    }
-                }
-                if std::ptr::eq(transform, &su2) {
-                    let oracle = su2_oracle(&source, 1.25);
-                    for at in 0..len {
-                        assert!(close(oracle[at] - 0.5 * initial[at], barrier[at]), "{what}");
-                    }
-                    let owned = try_tree_transform_structure_overwrite_owned_raw(
-                        &mut engine(budget, strategy),
-                        &mut Forwarding::default(),
-                        &mut TreeTransformWorkspace::default(),
-                        &su2,
-                        &su2_structure,
-                        &su2_structure,
-                        2,
-                        &source,
-                        1.25,
-                        None,
-                    )
-                    .unwrap()
-                    .unwrap();
-                    for at in 0..len {
-                        assert!(close(oracle[at], owned[at]), "{what}");
-                    }
-                }
-            }
-        }
-    }
-}
 
 /// What: on four workers, under `Auto` (the eager engine's free dispatch
 /// admits every phase on all four), a forced `Sequential` and, where the
@@ -163,7 +36,6 @@ fn every_destination_element_is_written_once() {
         let recorder = Recorder::new(task);
         super::super::replay(
             &mut engine,
-            &mut DefaultDenseExecutor::new(),
             &mut workspace,
             task,
             transform.parallel_schedule(),
@@ -206,7 +78,6 @@ fn one_worker_singles_follow_the_destination_kinds_order() {
         let recorder = Recorder::<FIRST_TOUCH>::of_kind(task);
         super::super::replay(
             &mut engine,
-            &mut DefaultDenseExecutor::new(),
             &mut TreeTransformWorkspace::default(),
             task,
             transform.parallel_schedule(),
@@ -281,25 +152,23 @@ fn serial_replay_skips_movement_model_preparation() {
     }
 }
 
-/// What: a movement panic on a split worker (the second of two
-/// slice-disjoint Singles, split over two workers of a free-dispatch
-/// engine) unwinds out of the replay after the fork joined, leaves the
-/// engine broken, and the engine refuses its next entry.
+/// What: a movement panic in the lane fork (the last destination element
+/// of a canonical destination of Singles, which the last of two forced
+/// lanes writes) unwinds out of the replay after the fork joined, leaves
+/// the engine broken, and the engine refuses its next entry.
 #[test]
-fn a_split_worker_panic_breaks_the_engine() {
-    let structure = Arc::new(BlockStructure::packed_column_major(1, vec![vec![32]; 2]).unwrap());
-    let transform = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[
-            TreeTransformBlockSpec::single(0, 0, Panicking(2.0)),
-            TreeTransformBlockSpec::single(1, 1, Panicking(3.0)),
-        ],
-    )
-    .unwrap();
-    assert!(transform.parallel_schedule().singles_slice_disjoint());
-    let source = (1..=64).map(f64::from).collect::<Vec<_>>();
-    let mut engine = engine(2, CpuBatchStrategy::Auto);
+fn a_lane_panic_breaks_the_engine() {
+    let (structure, _, _, _) = super::threaded::canonical_runs();
+    let specs = (0..structure.block_count())
+        .map(|b| TreeTransformBlockSpec::single(b, b, Panicking(2.0)))
+        .collect::<Vec<_>>();
+    let transform =
+        TreeTransformStructure::compile_structures(&structure, &structure, &specs).unwrap();
+    assert!(transform.lane_geometry().unwrap().unwrap().lane_cap() >= 2);
+    let len = structure.required_len();
+    let mut source = vec![1.0; len];
+    source[len - 1] = 40.0;
+    let mut engine = engine(2, CpuBatchStrategy::Outer);
     let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         tree_transform_structure_overwrite_with_structural_recoupling_raw(
             &mut engine,
@@ -309,7 +178,7 @@ fn a_split_worker_panic_breaks_the_engine() {
             &transform,
             &structure,
             &structure,
-            &mut [0.0; 64],
+            &mut vec![0.0; len],
             &source,
             1.0,
             &[],

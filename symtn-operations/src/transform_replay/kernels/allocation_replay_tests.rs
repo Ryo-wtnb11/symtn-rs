@@ -1,70 +1,9 @@
 use super::*;
 use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
-use symtn_dense::{
-    DenseDotConfig, DenseError, DenseGemmBatchJob, DenseRead, DenseScalar, DenseWrite, MatrixOp,
-};
-
-#[derive(Default)]
-struct NoAllocDenseExecutor;
-
-impl DenseExecutor for NoAllocDenseExecutor {
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        unreachable!("tree replay uses the accumulate-form matmul")
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        ops: [MatrixOp; 2],
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        let _ = (engine, runs, alpha, beta);
-        assert_eq!(
-            ops,
-            [MatrixOp::Identity; 2],
-            "the replay issues plain GEMMs"
-        );
-        let (mut output, lhs, rhs) = match (output, lhs, rhs) {
-            (DenseWrite::F64(output), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
-                (output, lhs, rhs)
-            }
-            _ => unreachable!("allocation oracle uses f64"),
-        };
-        let (output_offset, lhs_offset, rhs_offset) = (output.offset(), lhs.offset(), rhs.offset());
-        let output_data = output.data_mut();
-        for job in jobs {
-            let (rows, contracted) = (job.rows, job.contracted);
-            let (lhs_base, rhs_base) = (lhs_offset + job.lhs_offset, rhs_offset + job.rhs_offset);
-            for col in 0..job.cols {
-                for row in 0..rows {
-                    let mut value = 0.0;
-                    for k in 0..contracted {
-                        value += lhs.data()[lhs_base + row + k * rows]
-                            * rhs.data()[rhs_base + k + col * contracted];
-                    }
-                    output_data[output_offset + job.dst_offset + row + col * rows] = value;
-                }
-            }
-        }
-        Ok(())
-    }
-}
+use symtn_dense::DefaultDenseExecutor;
 
 #[test]
-fn warm_custom_executor_replay_on_a_wide_engine_has_no_owned_allocations() {
+fn warm_wide_replay_has_no_owned_allocations() {
     let block_structure = Arc::new(
         BlockStructure::packed_column_major(1, [vec![4], vec![4], vec![4], vec![4]]).unwrap(),
     );
@@ -90,7 +29,7 @@ fn warm_custom_executor_replay_on_a_wide_engine_has_no_owned_allocations() {
         .collect::<Vec<_>>();
     let mut dst = vec![0.0; 16];
     let mut kernels = StridedHostKernelAdapter::default();
-    let mut dense = NoAllocDenseExecutor;
+    let mut dense = DefaultDenseExecutor::new();
     let mut workspace = TreeTransformWorkspace::default();
     let mut pool = crate::host_pool::test_pool(3);
 
@@ -121,7 +60,7 @@ fn warm_custom_executor_replay_on_a_wide_engine_has_no_owned_allocations() {
 }
 
 #[test]
-fn warm_custom_executor_overwrite_on_a_wide_engine_has_no_owned_allocations() {
+fn warm_wide_overwrite_has_no_owned_allocations() {
     let block_structure = Arc::new(
         BlockStructure::packed_column_major(1, [vec![4], vec![4], vec![4], vec![4]]).unwrap(),
     );
@@ -147,7 +86,7 @@ fn warm_custom_executor_overwrite_on_a_wide_engine_has_no_owned_allocations() {
         .collect::<Vec<_>>();
     let mut dst = vec![f64::NAN; 16];
     let mut kernels = StridedHostKernelAdapter::default();
-    let mut dense = NoAllocDenseExecutor;
+    let mut dense = DefaultDenseExecutor::new();
     let mut workspace = TreeTransformWorkspace::default();
     let mut pool = crate::host_pool::test_pool(3);
 
@@ -210,7 +149,7 @@ fn warm_wide_overwrite_of_a_rank_nine_single_has_no_owned_allocations() {
         .collect::<Vec<_>>();
     let mut dst = vec![f64::NAN; elements];
     let mut kernels = StridedHostKernelAdapter::default();
-    let mut dense = NoAllocDenseExecutor;
+    let mut dense = DefaultDenseExecutor::new();
     let mut workspace = TreeTransformWorkspace::default();
     let mut pool = crate::host_pool::eager_test_pool(3);
 
@@ -289,7 +228,7 @@ fn rank_ten_multi_replay_matches_literal_oracle_without_owned_allocations() {
     tree_transform_structure_with_structural_recoupling_raw(
         engine,
         &mut StridedHostKernelAdapter::default(),
-        &mut NoAllocDenseExecutor,
+        &mut DefaultDenseExecutor::new(),
         &mut TreeTransformWorkspace::default(),
         &structure,
         &block_structure,
@@ -304,7 +243,7 @@ fn rank_ten_multi_replay_matches_literal_oracle_without_owned_allocations() {
 
     let mut threaded = vec![0.0; src.len()];
     let mut kernels = StridedHostKernelAdapter::default();
-    let mut dense = NoAllocDenseExecutor;
+    let mut dense = DefaultDenseExecutor::new();
     let mut workspace = TreeTransformWorkspace::default();
     let mut pool = crate::host_pool::test_pool(3);
     pool.install(|engine| {

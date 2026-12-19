@@ -686,17 +686,17 @@ where
     let packed_src_len = plan.source_len() * members;
     let packed_dst_len = plan.destination_len() * members;
     workspace.prepare_packed_buffers(packed_src_len, packed_dst_len, D::zero());
-    workspace.chunk_jobs.clear();
+    workspace.member_jobs.clear();
     for (_, job) in plan.entries() {
         for member in 0..members {
-            workspace.chunk_jobs.push(DenseGemmBatchJob {
+            workspace.member_jobs.push(DenseGemmBatchJob {
                 dst_offset: member * plan.destination_len() + job.dst_offset,
                 lhs_offset: member * plan.source_len() + job.lhs_offset,
                 ..*job
             });
         }
     }
-    strided_batch_runs_into(&workspace.chunk_jobs, &mut workspace.chunk_runs);
+    strided_batch_runs_into(&workspace.member_jobs, &mut workspace.member_runs);
     let singles = resolve_member_alpha(task, alpha, &mut workspace.member_alpha)?;
     if workspace.member_scratch.is_empty() {
         workspace.member_scratch.push(MemberScratch::default());
@@ -752,7 +752,7 @@ where
         split_tables,
         task.admission_identity(),
     )?;
-    if !workspace.chunk_jobs.is_empty() {
+    if !workspace.member_jobs.is_empty() {
         let (source, destination) = workspace.packed.source_and_destination_mut();
         recoupling_gemm_batch(
             engine,
@@ -760,8 +760,8 @@ where
             destination.as_mut_slice(),
             source.as_slice(),
             &workspace.coefficient_scratch,
-            &workspace.chunk_jobs,
-            &workspace.chunk_runs,
+            &workspace.member_jobs,
+            &workspace.member_runs,
         )?;
     }
     let TreeTransformWorkspace {
@@ -843,7 +843,7 @@ where
             identity.clone(),
             movement_width::dispatch_key(pricing),
             !pricing.is_engine(),
-            |widths, _| {
+            |widths| {
                 for summary in [summary, other_summary] {
                     widths.push(movement_width::width::<D, _>(
                         pricing,

@@ -1,23 +1,16 @@
 use super::writers::DestinationWriter;
 use super::*;
-use crate::kernel_adapter::movement::with_conjugation;
 use crate::transform_structure::TreeTransformDirectItem;
 
-/// Replay direct fills and Singles, then plan groups. A canonical
-/// destination (one with a lane cut) runs its groups with them, in one lane
-/// fork or, at width one, on the same token, so its replay is one engine
-/// entry and never calls `dense`. Otherwise one-slot, Sequential and Inner
-/// replays use the serial sequence, and wider Auto replays price every
-/// movement phase with the same chooser and run plan groups in chunks of as
-/// many groups as the engine has workers. Inline items keep the caller's
-/// whole token (one slot under Sequential, none when the phase cannot
-/// fork), and split leaves get balanced shares of that whole token. The
-/// first failure stops replay.
-/// Callers first refuse a forced policy their executor cannot honor.
+/// Replay direct fills and Singles, then plan groups, in one engine entry:
+/// in one lane fork when the destination has a lane cut and its width is
+/// above one, otherwise on the caller's token, items first and every group
+/// whole after them. Inline items keep the caller's whole token (one slot
+/// under Sequential, none when the replay cannot fork). The first failure
+/// stops replay.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn replay<E, W, T, D, C>(
+pub(super) fn replay<W, T, D, C>(
     engine: &mut dyn Engine,
-    dense: &mut E,
     workspace: &mut TreeTransformWorkspace<D>,
     task: TreeTransformTaskView<'_, C>,
     schedule: &TreeTransformParallelSchedule,
@@ -25,10 +18,9 @@ pub(super) fn replay<E, W, T, D, C>(
     src: &[D],
     writer: &W,
     kernels: &mut W::Kernels,
-    mut profile: Option<&mut TreeTransformReplayProfile>,
+    profile: Option<&mut TreeTransformReplayProfile>,
 ) -> Result<(), OperationError>
 where
-    E: DenseExecutor,
     W: DestinationWriter<T, D>,
     T: Send + Sync,
     D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
@@ -36,47 +28,32 @@ where
 {
     let layouts = task.layouts();
     let plan = task.recoupling_plan();
-    // The groups run in the lane fork or on the caller's token: their
-    // products are prepared here, before any region.
+    // The groups' products are prepared here, before any region.
     if !plan.is_empty() {
         workspace.lane_gemms.prepare::<D, C>(task)?;
     }
     let mut gate = LeafGate::new(layouts.max_planned_elements());
     let start = profile.as_ref().map(|_| std::time::Instant::now());
-    let (threads, sequential, modeled, grouped) = super::chunk::direct(
+    super::chunk::direct(
         engine, workspace, task, schedule, dst, src, writer, kernels, &mut gate,
     )?;
-    if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
+    if let (Some(profile), Some(start)) = (profile, start) {
+        // The groups ran inside the same entry, whose time this is.
         let elapsed = start.elapsed();
         profile.single_blocks += schedule.single_block_count;
         profile.single_total += elapsed;
         profile.strided_kernel += elapsed;
-        if grouped {
-            // The groups ran inside the lane fork, whose time is above.
-            profile.multi_blocks += plan.jobs().len();
-            profile.packed_columns += plan.jobs().iter().map(|job| job.contracted).sum::<usize>();
-            profile.scattered_columns += plan.jobs().iter().map(|job| job.cols).sum::<usize>();
-        }
+        profile.multi_blocks += plan.jobs().len();
+        profile.packed_columns += plan.jobs().iter().map(|job| job.contracted).sum::<usize>();
+        profile.scattered_columns += plan.jobs().iter().map(|job| job.cols).sum::<usize>();
     }
-    if plan.is_empty() || grouped {
-        return Ok(());
-    }
-    if threads > 1 || modeled {
-        return super::chunk::groups(
-            engine, dense, workspace, task, schedule, dst, src, writer, threads, profile,
-        );
-    }
-    replay_serial_groups(
-        engine, dense, workspace, task, dst, src, writer, kernels, &mut gate, sequential, profile,
-    )
+    Ok(())
 }
 
-/// The Singles an inline direct replay writes, and their order for the
-/// destination kind and the replay width.
+/// The Singles an inline direct replay writes, in their order for the
+/// destination kind.
 #[derive(Clone, Copy)]
 pub(super) enum InlineSingles<'a> {
-    /// None: a split writes them.
-    None,
     /// The schedule's, in destination address order.
     Schedule,
     /// The non-empty Singles of `blocks`, in block (source) order.
@@ -84,21 +61,16 @@ pub(super) enum InlineSingles<'a> {
 }
 
 impl<'a> InlineSingles<'a> {
-    /// Block order for a caller-provided destination at width one (the
-    /// one-worker replay, `for block in task.blocks()`), the schedule's
-    /// address order otherwise: on a first-touch destination and at a width
-    /// above one.
+    /// Block order for a caller-provided destination (the one-worker
+    /// replay, `for block in task.blocks()`), the schedule's address order
+    /// on a first-touch destination.
     ///
     /// Why not one order for every destination: address order on the
     /// one-worker caller-provided `permute_into` measured 1.08-1.09x block
     /// order; block order on the owned path loses the
     /// owned permute's write-miss reduction that address order gave it.
-    pub(super) fn ordered<C: Copy>(
-        first_touch: bool,
-        task: TreeTransformTaskView<'a, C>,
-        threads: usize,
-    ) -> Self {
-        if first_touch || threads > 1 {
+    pub(super) fn ordered<C: Copy>(first_touch: bool, task: TreeTransformTaskView<'a, C>) -> Self {
+        if first_touch {
             Self::Schedule
         } else {
             Self::Blocks(task.blocks(), task.layouts())
@@ -107,13 +79,12 @@ impl<'a> InlineSingles<'a> {
 }
 
 /// The direct items on the caller's token `exec`: the inactive layouts in
-/// destination address order when `inactive` (a split wrote them
-/// otherwise), then the `singles`, each through the caller gate.
+/// destination address order, then the `singles`, each through the caller
+/// gate.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn inline_direct<W, T, D>(
     mut exec: Exec<'_>,
     schedule: &TreeTransformParallelSchedule,
-    inactive: bool,
     singles: InlineSingles<'_>,
     dst: &mut [T],
     src: &[D],
@@ -127,14 +98,14 @@ where
     W: DestinationWriter<T, D>,
 {
     let (scheduled, blocks) = match singles {
-        InlineSingles::None => (&[][..], None),
         InlineSingles::Schedule => (&schedule.singles[..], None),
         InlineSingles::Blocks(blocks, layouts) => {
             u32::try_from(blocks.len()).map_err(|_| OperationError::ElementCountOverflow)?;
             (&[][..], Some((blocks, layouts)))
         }
     };
-    let inactive = schedule.inactive[..if inactive { schedule.inactive.len() } else { 0 }]
+    let inactive = schedule
+        .inactive
         .iter()
         .map(|&layout| TreeTransformDirectItem::Inactive {
             layout: layout as usize,
@@ -173,168 +144,6 @@ where
             index,
             None,
         )?;
-    }
-    Ok(())
-}
-
-/// The plan groups of a one-worker replay, each in plan order: its pack, its
-/// GEMM on the caller's engine and its scatter, one pack buffer pair reused.
-/// Every move runs on the caller's whole token, one slot when `sequential`,
-/// through the caller gate.
-///
-/// TensorKit `_add_general_kernel_nonthreaded!` (indexmanipulations.jl):
-/// each Multi block is `destination = source * U^T` over packed columns,
-/// here as one dense GEMM per block.
-#[allow(clippy::too_many_arguments)]
-fn replay_serial_groups<E, W, T, D, C>(
-    engine: &mut dyn Engine,
-    dense: &mut E,
-    workspace: &mut TreeTransformWorkspace<D>,
-    task: TreeTransformTaskView<'_, C>,
-    dst: &mut [T],
-    src: &[D],
-    writer: &W,
-    kernels: &mut W::Kernels,
-    gate: &mut LeafGate<'_>,
-    sequential: bool,
-    mut profile: Option<&mut TreeTransformReplayProfile>,
-) -> Result<(), OperationError>
-where
-    E: DenseExecutor,
-    W: DestinationWriter<T, D>,
-    D: DenseRecouplingScalar + RecouplingCoefficientAction<C> + ConjugateValue,
-    C: Copy + Sync,
-{
-    let layouts = task.layouts();
-    let recoupling_plan = task.recoupling_plan();
-    // Size the pack scratch for the largest Multi block once, so a fresh
-    // per-call workspace allocates each buffer once instead of growing it
-    // block by block.
-    let (source_len, destination_len) = recoupling_plan.jobs().iter().try_fold(
-        (0usize, 0usize),
-        |(source, destination), job| {
-            let packed = |cols: usize| {
-                job.rows
-                    .checked_mul(cols)
-                    .ok_or(OperationError::ElementCountOverflow)
-            };
-            Ok::<_, OperationError>((
-                source.max(packed(job.contracted)?),
-                destination.max(packed(job.cols)?),
-            ))
-        },
-    )?;
-    workspace.packed.source_mut().reserve_overwrite(source_len);
-    workspace.prepare_packed_destination(destination_len, D::zero());
-
-    for (block_index, job) in recoupling_plan.entries() {
-        let MultiBlock {
-            dst_layout_start,
-            dst_count,
-            src_layout_start,
-            src_count,
-            element_count,
-            ..
-        } = recoupling_multi_block(task.blocks(), block_index)?;
-        let source_len = element_count * src_count;
-        let destination_len = element_count * dst_count;
-        let start = profile.as_ref().map(|_| std::time::Instant::now());
-        workspace.prepare_packed_destination(destination_len, D::zero());
-        if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
-            profile.multi_workspace_prepare += start.elapsed();
-        }
-        let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let TreeTransformWorkspace {
-            packed,
-            fused_indices,
-            ..
-        } = &mut *workspace;
-        let storage_conjugate = task.storage_conjugate();
-        packed
-            .source_mut()
-            .overwrite_with_columns(source_len, |mut columns| {
-                with_conjugation!(D, storage_conjugate, |map| {
-                    for src_index in 0..src_count {
-                        let entry = src_layout_start + src_index;
-                        columns.write_column(
-                            src_index * element_count,
-                            layouts.role(entry)?,
-                            src,
-                            layouts.entry(entry).offset,
-                            fused_indices.as_mut_slice(),
-                            map,
-                        )?;
-                    }
-                    Ok(())
-                })
-            })?;
-        if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
-            profile.multi_blocks += 1;
-            profile.packed_columns += src_count;
-            profile.multi_pack += start.elapsed();
-        }
-
-        let start = profile.as_ref().map(|_| std::time::Instant::now());
-        {
-            let local_job = DenseGemmBatchJob {
-                dst_offset: 0,
-                lhs_offset: 0,
-                ..*job
-            };
-            let (source, destination) = workspace.packed.source_and_destination_mut();
-            recoupling_gemm_batch(
-                engine,
-                dense,
-                destination.as_mut_slice(),
-                source.as_slice(),
-                &workspace.coefficient_scratch,
-                core::slice::from_ref(&local_job),
-                &[1],
-            )?;
-        }
-        if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
-            let elapsed = start.elapsed();
-            profile.multi_dense_matmul_call += elapsed;
-            profile.multi_matmul_total += elapsed;
-        }
-
-        let start = profile.as_ref().map(|_| std::time::Instant::now());
-        let TreeTransformWorkspace {
-            packed,
-            zero_strides,
-            fused_indices,
-            ..
-        } = &mut *workspace;
-        let mut scatter = |mut exec: Exec<'_>| {
-            for dst_index in 0..dst_count {
-                writer.scatter(
-                    kernels,
-                    zero_strides,
-                    dst_layout_start + dst_index,
-                    packed.destination().as_slice(),
-                    dst_index * element_count,
-                    dst,
-                    0,
-                    exec.reborrow(),
-                    gate,
-                    fused_indices,
-                    None,
-                )?;
-            }
-            Ok(())
-        };
-        // A Sequential replay scatters on one slot, so it takes no token:
-        // the engine is only admitted, as the region would refuse it.
-        if sequential {
-            crate::host_pool::admit(engine)?;
-            scatter(Exec::serial())?;
-        } else {
-            crate::host_pool::with_exec(engine, scatter)?;
-        }
-        if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
-            profile.scattered_columns += dst_count;
-            profile.multi_scatter += start.elapsed();
-        }
     }
     Ok(())
 }

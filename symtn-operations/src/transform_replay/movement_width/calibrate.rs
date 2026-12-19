@@ -59,7 +59,6 @@ impl Fixture {
         inline_direct(
             exec.into_token(),
             self.transform.parallel_schedule(),
-            true,
             InlineSingles::Schedule,
             destination,
             source,
@@ -247,8 +246,8 @@ impl lanes::Work for EmptyLeaves {
 }
 
 /// D_item at every candidate width: the production `run_native` with a
-/// `Split` of q leaves over the whole token (as `run_moves`, `pack_chunk`
-/// and the member phase run it), with empty leaves.
+/// `Split` of q leaves over the whole token (as the lane fork and the
+/// member phase run it), with empty leaves.
 fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) -> bool {
     let mut tables = lanes::SplitTables::default();
     for q in dispatch_ladder(exec.budget()) {

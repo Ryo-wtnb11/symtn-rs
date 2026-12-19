@@ -142,13 +142,8 @@ fn measured<T>(operation: impl FnOnce() -> T) -> (T, usize, usize) {
 }
 
 fn print_sample(label: &str, profile: TreeTransformReplayProfile, calls: usize, bytes: usize) {
-    let replay_phases = profile.single_total
-        + profile.multi_workspace_prepare
-        + profile.multi_pack
-        + profile.multi_coefficient_prepare
-        + profile.multi_matmul_total
-        + profile.multi_scatter
-        + profile.strided_kernel;
+    let replay_phases =
+        profile.single_total + profile.multi_coefficient_prepare + profile.strided_kernel;
     println!(
         "phase={} total_ns={} admission_ns={} coefficient_prepare_ns={} numerical_replay_phases_ns={} caller_allocations={} caller_requested_bytes={}",
         label,

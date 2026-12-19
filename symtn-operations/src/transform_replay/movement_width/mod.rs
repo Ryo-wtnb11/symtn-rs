@@ -274,7 +274,6 @@ pub(super) struct WidthDecision {
     identity: Weak<()>,
     dispatch: Vec<Duration>,
     pub widths: Vec<usize>,
-    pub chunks: Vec<chunk::ChunkMovement>,
     /// Whether the decision [`fails_closed`]: then every modeled phase's
     /// movement runs on one slot.
     pub serial: bool,
@@ -296,11 +295,10 @@ pub(super) struct WidthDecision {
 }
 
 impl WidthDecision {
-    /// Whether the direct region forks: a Singles or inactive split, or a
-    /// planned role its gate may widen. The chunk width (`widths[0]`) bounds
-    /// plan-group chunks and forks nothing itself.
+    /// Whether the replay's region forks: a lane width above one, or a
+    /// planned role its gate may widen.
     pub fn direct_forks(&self) -> bool {
-        !self.serial && (self.widths[1] > 1 || self.widths[2] > 1 || self.widens)
+        !self.serial && (self.widths[0] > 1 || self.widens)
     }
 }
 
@@ -331,10 +329,7 @@ impl WidthMemo {
         identity: Weak<()>,
         dispatch: impl Iterator<Item = Duration> + Clone,
         minted: bool,
-        build: impl FnOnce(
-            &mut Vec<usize>,
-            &mut Vec<chunk::ChunkMovement>,
-        ) -> Result<(), OperationError>,
+        build: impl FnOnce(&mut Vec<usize>) -> Result<(), OperationError>,
     ) -> Result<(), OperationError> {
         let index = if let Some(index) = self
             .entries
@@ -369,20 +364,13 @@ impl WidthMemo {
         entry.widths.clear();
         #[cfg(any(test, feature = "testing"))]
         crate::probe::add(crate::probe::Event::MovementDecisionBuild, 1);
-        build(&mut entry.widths, &mut entry.chunks)?;
+        build(&mut entry.widths)?;
         entry.dispatch.clear();
         entry.dispatch.extend(dispatch);
         entry.identity = identity;
         entry.key = Some(key);
         entry.minted = minted;
         Ok(())
-    }
-
-    pub fn finish_destination(&mut self, len: usize, capacity: usize) {
-        if let Some(key) = self.current_mut().key.as_mut() {
-            key.destination_len = len;
-            key.destination_capacity = capacity;
-        }
     }
 
     pub fn retained_bytes(&self) -> usize {
@@ -395,7 +383,6 @@ impl WidthMemo {
                     2 * core::mem::size_of::<usize>()
                         + entry.widths.capacity() * core::mem::size_of::<usize>()
                         + entry.dispatch.capacity() * core::mem::size_of::<Duration>()
-                        + entry.chunks.capacity() * core::mem::size_of::<chunk::ChunkMovement>()
                         + entry.lane_plan.retained_bytes()
                         + entry.lane_gemms.capacity()
                             * core::mem::size_of::<symtn_dense::LaneGemm>()
@@ -405,11 +392,6 @@ impl WidthMemo {
                             .map(symtn_dense::LaneGemm::retained_bytes)
                             .sum::<usize>()
                         + entry.lane_gemm_starts.capacity() * core::mem::size_of::<u32>()
-                        + entry
-                            .chunks
-                            .iter()
-                            .map(chunk::ChunkMovement::retained_bytes)
-                            .sum::<usize>()
                 })
                 .sum::<usize>()
     }

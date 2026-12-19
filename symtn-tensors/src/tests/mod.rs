@@ -1472,7 +1472,7 @@ impl GenericRigidSymbols for GenericMultiplicityRule {
 }
 
 /// Runs the per-block strided reference driver (`symtn-operations/testing`).
-/// The host backend's batched-GEMM path only admits dense float scalars; the
+/// The host backend's lane products only admit dense float scalars; the
 /// integer-dtype replay cases stay on the reference driver.
 fn reference_tree_transform<D, C>(
     workspace: &mut TreeTransformWorkspace<D>,

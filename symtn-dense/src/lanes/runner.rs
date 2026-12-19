@@ -177,7 +177,7 @@ struct Leaf<'a, J, L, E> {
 /// `W / q + w_max` for the heaviest job `w_max`.
 ///
 /// Why weight, not job count: a job is a unit of movement whose size the
-/// structure fixes (a destination hull run, a pack column), and one run can
+/// structure fixes (a member range, a calibration leaf), and one job can
 /// hold many times another's elements; equal counts then leave the lanes of
 /// light jobs idle while one lane moves most of the data.
 ///

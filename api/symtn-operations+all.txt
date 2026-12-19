@@ -1555,11 +1555,6 @@ pub fn symtn_operations::TreeTransformReplay<T>::fmt(&self, &mut core::fmt::Form
 pub struct symtn_operations::TreeTransformReplayProfile
 pub symtn_operations::TreeTransformReplayProfile::multi_blocks: usize
 pub symtn_operations::TreeTransformReplayProfile::multi_coefficient_prepare: core::time::Duration
-pub symtn_operations::TreeTransformReplayProfile::multi_dense_matmul_call: core::time::Duration
-pub symtn_operations::TreeTransformReplayProfile::multi_matmul_total: core::time::Duration
-pub symtn_operations::TreeTransformReplayProfile::multi_pack: core::time::Duration
-pub symtn_operations::TreeTransformReplayProfile::multi_scatter: core::time::Duration
-pub symtn_operations::TreeTransformReplayProfile::multi_workspace_prepare: core::time::Duration
 pub symtn_operations::TreeTransformReplayProfile::packed_columns: usize
 pub symtn_operations::TreeTransformReplayProfile::scattered_columns: usize
 pub symtn_operations::TreeTransformReplayProfile::single_blocks: usize

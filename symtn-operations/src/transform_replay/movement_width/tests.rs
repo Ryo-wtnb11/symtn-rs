@@ -178,7 +178,7 @@ fn memoized_widths_match_direct_random_plans_and_constants() {
                 Arc::downgrade(&identity),
                 core::iter::once(Duration::ZERO),
                 false,
-                |widths, _| {
+                |widths| {
                     widths.extend(
                         phases
                             .iter()
@@ -238,7 +238,7 @@ fn memo_recomputes_only_when_budget_or_constants_change() {
                 Arc::downgrade(&identity),
                 core::iter::once(Duration::ZERO),
                 false,
-                |widths, _| {
+                |widths| {
                     for phase in &phases {
                         evaluations.set(evaluations.get() + 1);
                         widths.push(direct_phase_width(phase, &constants, key));
@@ -319,7 +319,7 @@ fn memo_invalidates_every_other_decision_input() {
             Arc::downgrade(&identity),
             core::iter::once(Duration::ZERO),
             false,
-            |widths, _| {
+            |widths| {
                 widths.push(1);
                 Ok(())
             },
@@ -330,7 +330,7 @@ fn memo_invalidates_every_other_decision_input() {
             Arc::downgrade(id),
             core::iter::once(cost),
             false,
-            |widths, _| {
+            |widths| {
                 widths.push(2);
                 Ok(())
             },
@@ -342,7 +342,7 @@ fn memo_invalidates_every_other_decision_input() {
             Arc::downgrade(id),
             core::iter::once(cost),
             false,
-            |_, _| panic!("warm key rebuilt"),
+            |_| panic!("warm key rebuilt"),
         )
         .unwrap();
     }
@@ -361,7 +361,7 @@ fn memo_promotes_hits_before_evicting_the_lru_structure() {
             Arc::downgrade(identity),
             core::iter::empty(),
             false,
-            |widths, _| {
+            |widths| {
                 widths.push(index);
                 Ok(())
             },
@@ -373,7 +373,7 @@ fn memo_promotes_hits_before_evicting_the_lru_structure() {
         Arc::downgrade(&identities[0]),
         core::iter::empty(),
         false,
-        |_, _| panic!("live structure rebuilt"),
+        |_| panic!("live structure rebuilt"),
     )
     .unwrap();
     memo.update(
@@ -381,7 +381,7 @@ fn memo_promotes_hits_before_evicting_the_lru_structure() {
         Arc::downgrade(&identities[MAX_DECISIONS]),
         core::iter::empty(),
         false,
-        |widths, _| {
+        |widths| {
             widths.push(MAX_DECISIONS);
             Ok(())
         },
@@ -393,7 +393,7 @@ fn memo_promotes_hits_before_evicting_the_lru_structure() {
         Arc::downgrade(&identities[0]),
         core::iter::empty(),
         false,
-        |_, _| panic!("promoted structure evicted"),
+        |_| panic!("promoted structure evicted"),
     )
     .unwrap();
     let rebuilt = Cell::new(false);
@@ -402,7 +402,7 @@ fn memo_promotes_hits_before_evicting_the_lru_structure() {
         Arc::downgrade(&identities[1]),
         core::iter::empty(),
         false,
-        |_, _| {
+        |_| {
             rebuilt.set(true);
             Ok(())
         },
@@ -423,7 +423,7 @@ fn memo_reuses_dead_structure_before_live_lru() {
             Arc::downgrade(identity.as_ref().unwrap()),
             core::iter::empty(),
             false,
-            |widths, _| {
+            |widths| {
                 widths.push(1);
                 Ok(())
             },
@@ -437,7 +437,7 @@ fn memo_reuses_dead_structure_before_live_lru() {
         Arc::downgrade(&replacement),
         core::iter::empty(),
         false,
-        |widths, _| {
+        |widths| {
             widths.push(1);
             Ok(())
         },
@@ -449,7 +449,7 @@ fn memo_reuses_dead_structure_before_live_lru() {
         Arc::downgrade(identities[0].as_ref().unwrap()),
         core::iter::empty(),
         false,
-        |_, _| panic!("live LRU evicted before dead structure"),
+        |_| panic!("live LRU evicted before dead structure"),
     )
     .unwrap();
 }
@@ -1026,7 +1026,7 @@ fn a_view_takes_the_token_built_decision_of_its_key() {
             Arc::downgrade(&identity),
             core::iter::once(row),
             minted,
-            |widths, _| {
+            |widths| {
                 widths.push(rebuild.expect("no rebuild"));
                 Ok(())
             },
@@ -1038,88 +1038,6 @@ fn a_view_takes_the_token_built_decision_of_its_key() {
     assert_eq!(update(&mut memo, view_row, false, None), [1]);
     assert_eq!(update(&mut memo, token_row, true, None), [1]);
     assert_eq!(update(&mut memo, view_row, true, Some(2)), [2]);
-}
-
-/// Purpose: an engine view priced no higher than its token never hides
-/// a fork: over random phases and planned roles, whenever the cheaper of
-/// two dispatch rows decides that nothing forks (every width one, no
-/// gate widens), the dearer row decides the same widths and no fork
-/// either. Both outcomes occur.
-#[test]
-fn a_cheaper_view_never_suppresses_a_fork() {
-    use crate::kernel_adapter::sealed::GateKeys;
-    let mut seed = 47u64;
-    let mut next = || {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-        seed >> 33
-    };
-    let decide = |phases: &[Summary], constants: &Constants, budget, bound, ns| {
-        let row = WidthCosts::flat(Duration::from_nanos(ns));
-        let pricing = Place::Engine {
-            budget,
-            team: true,
-            strategy: tenferro_cpu::CpuBatchStrategy::Auto,
-            row: DispatchCosts::new(row, row, row),
-        };
-        let mut keys = GateKeys::default();
-        keys.prepare(pricing, bound);
-        let widths: Vec<_> = phases
-            .iter()
-            .map(|phase| {
-                width::<f64, _>(
-                    &pricing,
-                    Some(constants),
-                    phase.prefix.len(),
-                    phase.working_set as u128,
-                    phase.traffic as u128,
-                    || phase.counts.map(|count| count.elements as f64),
-                    |slots, elements| keys.admits(slots, elements),
-                    |costs| fixed(phase, costs),
-                )
-            })
-            .collect();
-        let forks = widths.iter().any(|&width| width > 1) || widens(&pricing, &keys, true, bound);
-        (widths, forks)
-    };
-    let mut seen = [false; 2];
-    for _ in 0..256 {
-        let mut constants = Constants::reference(HostClass::Generic);
-        let scale = [1.0, 1e3, 1e6][next() as usize % 3];
-        constants.item_dispatch = (0..=8).map(|_| (next() % 1000) as f64 * scale).collect();
-        constants.plan_dispatch = (0..=8).map(|_| (next() % 1000) as f64 * scale).collect();
-        constants.calibrated = true;
-        let budget = next() as usize % 7 + 2;
-        let mut bound = 0;
-        let phases: Vec<_> = (0..next() as usize % 3 + 1)
-            .map(|_| {
-                let jobs: Vec<_> = (0..next() as usize % 8 + 1)
-                    .map(|_| {
-                        let items = next() % 3 + 1;
-                        let elements = items * (next() % 100_000 + 1);
-                        let job = uniform_job(items, elements / items, next() % 4, next() % 2 == 0);
-                        if job.planned[0].items > 0 {
-                            bound = bound.max((elements / items) as usize);
-                        }
-                        job
-                    })
-                    .collect();
-                let mut phase = compiled_jobs(&jobs);
-                phase.traffic = phase.counts.iter().map(|count| count.elements * 2).sum();
-                phase.working_set = phase.traffic;
-                phase
-            })
-            .collect();
-        let view = next() % 20_000;
-        let token = view + next() % 20_000;
-        let (view_widths, view_forks) = decide(&phases, &constants, budget, bound, view);
-        let (token_widths, token_forks) = decide(&phases, &constants, budget, bound, token);
-        seen[usize::from(view_forks)] = true;
-        if !view_forks {
-            assert!(!token_forks, "view {view} ns, token {token} ns");
-            assert_eq!(view_widths, token_widths);
-        }
-    }
-    assert_eq!(seen, [true, true]);
 }
 
 /// Purpose: one runnable job bypasses preparation even on a wider token;

@@ -1,5 +1,5 @@
 //! The recording writer, the forwarding executor and the fixtures the
-//! chunk replay and member tests share.
+//! replay and member tests share.
 
 use super::*;
 use crate::kernel_adapter::movement::{Store, Write};
@@ -162,9 +162,8 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
         dst: &mut [Mark],
         dst_start: isize,
         exec: crate::host_pool::Exec<'_>,
-        _: &mut crate::kernel_adapter::sealed::LeafGate<'_>,
         index: &mut [usize],
-        tile: Option<super::super::writers::TileRows<f64>>,
+        tile: super::super::writers::TileRows<f64>,
     ) -> Result<(), OperationError> {
         let layouts = self.parts.layouts;
         self.offers
@@ -185,14 +184,9 @@ impl<const FIRST_TOUCH: bool> DestinationWriter<Mark, f64> for Recorder<'_, FIRS
             );
             Ok(())
         };
-        match tile {
-            None => write(role, 0, 0),
-            Some(tile) => {
-                super::super::lanes::for_each_box(role, tile.rows.clone(), |part, d, p| {
-                    write(part, d, p - tile.rows.start as isize)
-                })
-            }
-        }
+        super::super::lanes::for_each_box(role, tile.rows.clone(), |part, d, p| {
+            write(part, d, p - tile.rows.start as isize)
+        })
     }
 }
 
@@ -491,7 +485,6 @@ pub(super) fn recorded(
     let recorder = Recorder::new(task);
     super::super::replay(
         engine,
-        &mut DefaultDenseExecutor::new(),
         &mut workspace,
         task,
         transform.parallel_schedule(),

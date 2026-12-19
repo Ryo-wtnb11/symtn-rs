@@ -3,8 +3,8 @@
 //! recoupling group, exactly the part it owns
 //! ([`TreeTransformLaneGeometry::bounds`]): the whole item for most, a row
 //! range for an item of a split class. The destination is handed out with
-//! `split_at_mut` before the fork, so ownership needs no hull runs and no
-//! unsafe code.
+//! `split_at_mut` before the fork, so ownership needs no unsafe code. A
+//! destination without a lane cut replays at one lane, its groups whole.
 //!
 //! A group's rows are row-separable: row `r` of every destination is
 //! `sum_s U[d, s] x_s[r]` over the same row `r` of every source. So a lane
@@ -387,7 +387,6 @@ where
         for (i, alpha) in alphas.iter_mut().enumerate() {
             *alpha = writer.alpha(dst_layout_start + i);
         }
-        let mut gate = LeafGate::new(0);
         let mut r = rows.start;
         while r < rows.end {
             let tile = r..rows.end.min(r + m);
@@ -440,12 +439,11 @@ where
                     &mut *pieces[piece],
                     start,
                     exec.token(),
-                    &mut gate,
                     index,
-                    Some(TileRows {
+                    TileRows {
                         rows: tile.clone(),
                         alpha,
-                    }),
+                    },
                 )?;
             }
             r = tile.end;
