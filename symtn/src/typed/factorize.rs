@@ -528,6 +528,21 @@ where
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>>;
 
+    /// [`TensorMap::svd_trunc`] of `t`'s matrix view `rows <- cols`.
+    fn svd_trunc(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<TruncatedSvd<R, D, Self>, FacadeError<R>>
+    where
+        D: FactorizationScalar + SpectrumMagnitude,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>;
+
     /// Hermitian eigendecomposition of `t`'s current split.
     fn eigh_full(
         engines: &mut Engines<'_>,
@@ -549,6 +564,33 @@ where
     ) -> Result<(), BatchError>
     where
         R: MultiplicityFreeRigidSymbols + CheckedFusionAlgebra + SectorCodec;
+}
+
+/// The factors of a truncated SVD and the truncation decision.
+pub(crate) type TruncatedSvd<R, D, S = Vec<D>> = (Svd<TensorMap<R, D, S>>, TruncatedSelection<R>);
+
+/// `factors` cut to the [`GradedSpace::find_truncated`] decision on their
+/// spectrum `spectra`: `restrict_leg` of `u`'s bond leg, both legs of `s` and
+/// `vh`'s bond leg, with the decision itself.
+pub(crate) fn truncate_svd<R, D, S>(
+    engines: &mut Engines<'_>,
+    factors: Svd<TensorMap<R, D, S>>,
+    spectra: &[SectorSpectrum<R::Sector, D>],
+    truncation: &Truncation,
+) -> Result<TruncatedSvd<R, D, S>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    D: SpectrumMagnitude,
+    S: RestrictExec<R, D>,
+{
+    let Svd { u, s, vh } = factors;
+    let found = s.domain()[0].find_truncated(spectra, truncation)?;
+    let kept = &found.selection;
+    let u = S::restrict_leg(engines, EXEC, &u, &[(u.codomain_rank(), kept)])?;
+    let s = S::restrict_leg(engines, EXEC, &s, &[(0, kept), (1, kept)])?;
+    let vh = S::restrict_leg(engines, EXEC, &vh, &[(0, kept)])?;
+    Ok((Svd { u, s, vh }, found))
 }
 
 /// The compact LQ kernel of one storage: the Host payload is factored by the
@@ -633,6 +675,27 @@ where
         t: &TensorMap<R, D>,
     ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>> {
         t.factor_svd_compact(engines)
+    }
+
+    fn svd_trunc(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<TruncatedSvd<R, D>, FacadeError<R>>
+    where
+        D: FactorizationScalar + SpectrumMagnitude,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let factors = t.factor_svd_compact(engines)?;
+            let spectra = factors.s.diagview(&mut *engines)?;
+            truncate_svd(engines, factors, &spectra, truncation)
+        })
     }
 
     fn eigh_full(

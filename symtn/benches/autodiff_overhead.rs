@@ -18,8 +18,13 @@
 //!
 //! The `svd` rows time `jvp` and `grad` of `Re inner(C, U S Vᴴ)` through
 //! tracked `svd_compact` of a random `A`, recording and executing the
-//! factorization and the derivative pass, on square blocks (`leg ← leg`)
-//! and tall ones (`leg ⊗ leg ← leg`), the same legs, `n` = 2, 8, 32.
+//! factorization and the derivative pass, on square blocks (`leg ← leg`),
+//! tall ones (`leg ⊗ leg ← leg`) and wide ones (`leg ← leg ⊗ leg`), the
+//! same legs, `n` = 2, 8, 32. The `svdtrunc` rows do the same through
+//! `svd_trunc`, keeping half of every sector's `n` values, and on tall
+//! U(1) blocks at `n = 32` also `keep` = 4 and 16 per sector, so that the
+//! cost can be read against the kept count. The `svdvals` rows time the
+//! values-only loss `Re tr S` on square blocks, `n` = 2, 32.
 //!
 //! The `qr` and `lq` rows time `jvp` and `grad` of `Re inner(C, Q R)` (`Re
 //! inner(C, L Q)`) through tracked `qr_compact` (`lq_compact`) of a random
@@ -40,7 +45,7 @@ use su2::{su2_irrep, su2_rule};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
     AdRuntime, Complex64, CpuEngine, DegeneracyPolicy, Error, FactorizationAdTol, GradedSpace,
-    HermitianTol, Runtime, TensorMap,
+    HermitianTol, Runtime, TensorMap, Truncation,
 };
 use symtn_core as sector_types;
 
@@ -84,17 +89,31 @@ macro_rules! eigh_grad_row {
     }};
 }
 
-/// `jvp` along a random `δ` and `grad` of `Re inner(C, U S Vᴴ)` through
-/// tracked `svd_compact` of `A` on `codomain ← leg`.
+/// The loss of an `svd` row.
+enum SvdLoss {
+    /// `Re inner(C, U S Vᴴ)` of `svd_compact`.
+    Product,
+    /// `Re inner(C, U S Vᴴ)` of `svd_trunc` by this truncation.
+    Truncated(Truncation),
+    /// `Re tr S` of `svd_compact`.
+    Values,
+}
+
+/// `jvp` along a random `δ` and `grad` of `$loss` through tracked
+/// `svd_compact` or `svd_trunc` of `A` on `codomain ← domain`.
 macro_rules! svd_rows {
-    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $leg:expr, $scalar:ty) => {{
+    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $loss:expr) => {{
         let (engine, runtime) = (&mut *$engine, Runtime::new());
-        let a: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 1)?;
-        let c: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 2)?;
-        let delta: TensorMap<_, $scalar> =
-            TensorMap::rand_with_seed(engine, &runtime, $codomain, [$leg], 3)?;
+        let random = |engine: &mut CpuEngine, seed| {
+            TensorMap::<_, $scalar>::rand_with_seed(
+                engine,
+                &runtime,
+                $codomain.clone(),
+                $domain.clone(),
+                seed,
+            )
+        };
+        let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
         let len = a.dense_data()?.len();
         let tol = FactorizationAdTol {
             degeneracy_atol: 1e-10,
@@ -103,12 +122,23 @@ macro_rules! svd_rows {
             policy: DegeneracyPolicy::Strict,
         };
         let rows = (0..$codomain.len()).collect::<Vec<_>>();
-        let cols = [$codomain.len()];
+        let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
+        let kind: &SvdLoss = &$loss;
         $ad.session(engine, |s| {
             s.set_factorization_tol(tol)?;
             let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
             let loss = |s: &mut _| {
-                let f = variable.svd_compact(s, &rows, &cols).unwrap();
+                let f = match kind {
+                    SvdLoss::Truncated(truncation) => {
+                        variable.svd_trunc(s, &rows, &cols, truncation).unwrap().0
+                    }
+                    SvdLoss::Product | SvdLoss::Values => {
+                        variable.svd_compact(s, &rows, &cols).unwrap()
+                    }
+                };
+                if let SvdLoss::Values = kind {
+                    return f.s.tr(s).unwrap();
+                }
                 let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.vh).unwrap();
                 c.inner(s, &y).unwrap()
             };
@@ -279,40 +309,84 @@ fn main() -> Result<(), Error> {
         eigh_grad_row!(engine, ad, &format!("eigh,u1,n={n},c64"), &u1, Complex64);
         eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},f64"), &su2, f64);
         eigh_grad_row!(engine, ad, &format!("eigh,su2,n={n},c64"), &su2, Complex64);
-        for (shape, legs) in [("square", 1), ("tall", 2)] {
-            let label = format!("svd,u1,{shape},n={n}");
-            svd_rows!(
-                engine,
-                ad,
-                &format!("{label},f64"),
-                vec![&u1; legs],
-                &u1,
-                f64
+        // The bond of every shape below carries `n` values in each sector of
+        // `leg`, so a truncation space of `keep` per sector keeps exactly that.
+        let keep_u1 = |keep: usize| {
+            GradedSpace::try_new(
+                Arc::new(U1FusionRule),
+                (-2..=2).map(|charge| (U1Irrep::new(charge).unwrap(), keep)),
+            )
+            .map(|space| Truncation::space(space.truncspace()))
+        };
+        let keep_su2 = |keep: usize| {
+            GradedSpace::try_new(
+                Arc::new(su2_rule()),
+                (0..=2).map(|doubled| (su2_irrep(doubled), keep)),
+            )
+            .map(|space| Truncation::space(space.truncspace()))
+        };
+        // Each `svd_rows!` row in `f64` and in `Complex64`.
+        macro_rules! dtypes {
+            ($label:expr, $codomain:expr, $domain:expr, $loss:expr) => {
+                svd_rows!(
+                    engine,
+                    ad,
+                    &format!("{},f64", $label),
+                    $codomain,
+                    $domain,
+                    f64,
+                    $loss
+                );
+                svd_rows!(
+                    engine,
+                    ad,
+                    &format!("{},c64", $label),
+                    $codomain,
+                    $domain,
+                    Complex64,
+                    $loss
+                );
+            };
+        }
+        for (shape, codomain, domain) in [("square", 1, 1), ("tall", 2, 1), ("wide", 1, 2)] {
+            let (rows, cols) = (vec![&u1; codomain], vec![&u1; domain]);
+            dtypes!(
+                format!("svd,u1,{shape},n={n}"),
+                rows,
+                cols,
+                SvdLoss::Product
             );
-            svd_rows!(
-                engine,
-                ad,
-                &format!("{label},c64"),
-                vec![&u1; legs],
-                &u1,
-                Complex64
+            let half = SvdLoss::Truncated(keep_u1(n / 2)?);
+            dtypes!(format!("svdtrunc,u1,{shape},n={n}"), rows, cols, half);
+            let (rows, cols) = (vec![&su2; codomain], vec![&su2; domain]);
+            dtypes!(
+                format!("svd,su2,{shape},n={n}"),
+                rows,
+                cols,
+                SvdLoss::Product
             );
-            let label = format!("svd,su2,{shape},n={n}");
-            svd_rows!(
-                engine,
-                ad,
-                &format!("{label},f64"),
-                vec![&su2; legs],
-                &su2,
-                f64
+            let half = SvdLoss::Truncated(keep_su2(n / 2)?);
+            dtypes!(format!("svdtrunc,su2,{shape},n={n}"), rows, cols, half);
+        }
+        if n == 32 {
+            for keep in [4, 16] {
+                let truncation = SvdLoss::Truncated(keep_u1(keep)?);
+                let label = format!("svdtrunc,u1,tall,n={n},keep={keep}");
+                dtypes!(label, vec![&u1; 2], vec![&u1], truncation);
+            }
+        }
+        if n != 8 {
+            dtypes!(
+                format!("svdvals,u1,square,n={n}"),
+                vec![&u1],
+                vec![&u1],
+                SvdLoss::Values
             );
-            svd_rows!(
-                engine,
-                ad,
-                &format!("{label},c64"),
-                vec![&su2; legs],
-                &su2,
-                Complex64
+            dtypes!(
+                format!("svdvals,su2,square,n={n}"),
+                vec![&su2],
+                vec![&su2],
+                SvdLoss::Values
             );
         }
         for (shape, codomain, domain) in [("square", 1, 1), ("tall", 2, 1), ("wide", 1, 2)] {

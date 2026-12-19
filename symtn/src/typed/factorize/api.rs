@@ -369,7 +369,8 @@ where
     /// by MatrixAlgebraKit's `svd_pullback!` on every coupled sector, under
     /// the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
     /// required before the call); forward mode is refused. A truncated SVD
-    /// is this call, the detached spectrum (`AdSession::value` of `s`, then
+    /// ([`Self::svd_trunc`], which records exactly this) is this call, the
+    /// detached spectrum (`AdSession::value` of `s`, then
     /// [`Self::diagview`]), [`GradedSpace::find_truncated`] and
     /// [`Self::restrict_leg`] on `u`, `s` and `vh`: the selection is not
     /// differentiated, and the gradient is MatrixAlgebraKit's truncated one
@@ -444,6 +445,83 @@ where
         S::with_factor_view(engines, EXEC, self, rows, cols, |t, engines| {
             S::svd_compact(engines, EXEC, t)
         })
+    }
+
+    /// Returns the truncated singular-value decomposition: the factors of
+    /// [`Self::svd_compact`] cut to the bond states `truncation` keeps, with
+    /// that decision (MatrixAlgebraKit and TensorKit `svd_trunc`).
+    ///
+    /// It is the truncation entry of the SVD. The result equals, bit for bit,
+    /// the composition `svd_compact` → [`Self::diagview`] of `s` →
+    /// [`GradedSpace::find_truncated`] on the bond → [`Self::restrict_leg`]
+    /// of `u`'s bond leg, both legs of `s` and `vh`'s bond leg, which stays
+    /// valid. The entry exists because it holds the kept set of the three
+    /// factors as one decision, where MatrixAlgebraKit's `svd_trunc` holds
+    /// its index set. The kept set and its ties are
+    /// [`GradedSpace::find_truncated`]'s, which follows TensorKit's sector
+    /// order and MatrixAlgebraKit's in-sector order; kept states stay in
+    /// descending order within each sector, and a sector with nothing kept
+    /// is absent from the truncated bond.
+    ///
+    /// The returned [`TruncatedSelection`] carries the kept bond subspace and
+    /// `error`, MatrixAlgebraKit's `truncation_error`:
+    /// `sqrt(sum_c dim(c) sum_discarded σ²)`, the Frobenius norm of
+    /// `self - u s vh`. `error` is a detached `f64`.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use symtn::sector::{U1FusionRule, U1Irrep};
+    /// use symtn::typed::{GradedSpace, Runtime, Svd, TensorMap, Truncation};
+    ///
+    /// let engine = &mut symtn::typed::CpuEngine::serial();
+    /// let runtime = Runtime::new();
+    /// let v = GradedSpace::try_new(Arc::new(U1FusionRule), [(U1Irrep::new(0).unwrap(), 3)])?;
+    /// let a: TensorMap<_, f64> = TensorMap::rand_with_seed(engine, &runtime, [&v], [&v], 4)?;
+    /// let (Svd { u, s, vh }, found) = a.svd_trunc(engine, &[0], &[1], &Truncation::rank(2))?;
+    /// let approximation = u.compose(engine, &s)?.compose(engine, &vh)?;
+    /// let residual = a.axpby(engine, 1.0, &approximation, -1.0)?.norm(engine, 2.0)?;
+    /// assert!((residual - found.error).abs() < 1e-12);
+    /// # Ok::<(), symtn::typed::Error>(())
+    /// ```
+    ///
+    /// Leg roles are those of [`Self::svd_compact`].
+    ///
+    /// # Cost
+    ///
+    /// [`Self::svd_compact`]'s, then the spectrum read (`O(sum_c k_c)`),
+    /// [`GradedSpace::find_truncated`]'s spectrum-sized decision, and
+    /// [`Self::restrict_leg`]'s three copies of the kept payload.
+    ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor records the same tracked
+    /// `svd_compact` and `restrict_leg` operations as the composition, so its
+    /// derivatives are the composition's (see [`Self::svd_compact`]). The
+    /// kept set is decided on the detached spectrum and is not
+    /// differentiated, and neither is `error`.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::svd_compact`], [`GradedSpace::find_truncated`] and
+    /// [`Self::restrict_leg`], before any factor is returned. Device storage
+    /// returns [`Error::UnsupportedOnDevice`] before any work: the decision
+    /// weighs every coupled sector's spectrum at once and is taken on the
+    /// host, and the spectrum does not move there implicitly. Run
+    /// `svd_compact` on the device, `place` the factors on the host, then
+    /// truncate there.
+    pub fn svd_trunc(
+        &self,
+        cx: &mut (impl ExecContext + ?Sized),
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<(Svd<Self>, TruncatedSelection<R>), FacadeError<R>>
+    where
+        D: SpectrumMagnitude,
+        R::Mode: TypedTensorRootDispatch<R> + TypedTruncationDispatch<R>,
+    {
+        let engines = &mut cx.engines();
+        S::svd_trunc(engines, EXEC, self, rows, cols, truncation)
     }
 
     /// Returns the Hermitian eigendecomposition `self = v * d * v^H` as an

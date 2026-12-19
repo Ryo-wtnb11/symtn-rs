@@ -111,7 +111,8 @@ codomain against whole domain, canonical order, identity output order).
 uses `Truncation::rank(degeneracy)`; `network_chain3` is the canonical three-tensor
 `[p; s] = a[p; q] * b[q; r] * c[r; s]` chain, run with `Network::contract`.
 
-The truncated SVD is not an operation of its own (#1534), so
+The truncated SVD has no device route (`svd_trunc` refuses device storage
+with `UnsupportedOnDevice`; the decision is the host's), so
 `svd_trunc_composition` measures the composition in both arms. The `cuda` arm runs device
 `svd_compact`, a D2H of all three factors, then the Host `diagview` /
 `find_truncated` / `restrict_leg` chain; the `host` arm

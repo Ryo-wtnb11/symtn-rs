@@ -5,8 +5,9 @@
 //! derivative is not derived: a derivative of a gradient through
 //! `svd_compact` is refused as its second order.
 //!
-//! A truncated SVD is `svd_compact` → the detached spectrum → `find_truncated`
-//! → `restrict_leg` on `u`, `s` and `vh`. The selection is discrete and not
+//! A truncated SVD (`svd_trunc`, which records exactly this) is
+//! `svd_compact` → the detached spectrum → `find_truncated` → `restrict_leg`
+//! on `u`, `s` and `vh`. The selection is discrete and not
 //! differentiated, and the tracked `restrict_leg` pulls back by zero filling
 //! the discarded columns, so the composed pullback is this rule fed with
 //! cotangents that vanish off the kept indices: MatrixAlgebraKit's

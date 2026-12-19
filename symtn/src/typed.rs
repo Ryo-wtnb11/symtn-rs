@@ -104,8 +104,9 @@
 //! ([`TensorMap::eigh_full`], [`TensorMap::eigh_vals`], [`TensorMap::eig_full`],
 //! [`TensorMap::eig_vals`]), matrix functions ([`TensorMap::exp`],
 //! [`TensorMap::inv`], [`TensorMap::pinv`], and the elementwise
-//! [`TensorMap::map_diagonal`] on compact diagonals), the truncation primitives
-//! a truncated factorization is composed from ([`TensorMap::diagview`],
+//! [`TensorMap::map_diagonal`] on compact diagonals), the truncated SVD
+//! [`TensorMap::svd_trunc`], the truncation primitives a truncated
+//! factorization is composed from ([`TensorMap::diagview`],
 //! [`GradedSpace::find_truncated`], [`GradedSpace::truncspace`],
 //! [`TensorMap::restrict_leg`] with a [`LegSelection`] of kept degeneracy
 //! positions per sector, contiguous or not), concatenation ([`TensorMap::cat`],

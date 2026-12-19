@@ -56,6 +56,28 @@ where
         super::svd::record_svd(engines, t)
     }
 
+    fn svd_trunc(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    where
+        D: FactorizationScalar + SpectrumMagnitude,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let factors = super::svd::record_svd(engines, t)?;
+            // The kept set is discrete: it is decided on the detached spectrum.
+            let spectra = untracked(&factors.s, payload(&factors.s)?)?.diagview(&mut *engines)?;
+            crate::typed::factorize::truncate_svd(engines, factors, &spectra, truncation)
+        })
+    }
+
     fn eigh_full(
         engines: &mut Engines<'_>,
         _: ExecToken,

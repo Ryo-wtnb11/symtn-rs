@@ -21,7 +21,12 @@ this page records intentional differences.
   `TensorMap<R, D, S>`, not rank type parameters. This accommodates dynamic
   tensor networks without a second static-rank pipeline.
 - **Composable operations.** Truncation is factorization, spectrum selection
-  (`find_truncated`), then `restrict_leg`. SVD-based null-space selection uses
+  (`find_truncated`), then `restrict_leg`. `svd_trunc` is the SVD's
+  truncation entry and returns exactly that composition: it is the one
+  compound factorization, kept because it carries the kept set of the three
+  factors as one decision, which the composition does not, and which a
+  derivative rule needs to work on the kept positions alone (as
+  MatrixAlgebraKit's `svd_trunc` holds its `ind`). SVD-based null-space selection uses
   `svd_full`, `extend_spectrum`, `Truncation::below` and `restrict_leg`.
   `left_null` / `right_null` remain shape-based.
 - **Runtime ownership.** Tensors carry a `Runtime` chosen at construction.

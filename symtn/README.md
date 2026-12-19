@@ -15,7 +15,7 @@ Start with the primitive examples below. The main
 | Reorder and orient legs | `permute`, `braid`, `repartition`, `adjoint` |
 | Combine | `compose`, `contract` with `ContractSpec` |
 | Reduce and inspect | `trace_pairs`, `inner`, `norm`, `blocks`, `subblocks` |
-| Factorize | `qr_compact`, `svd_compact`, `eigh_full` |
+| Factorize | `qr_compact`, `svd_compact`, `svd_trunc`, `eigh_full` |
 
 Every numerical operation takes the caller's engine first.
 

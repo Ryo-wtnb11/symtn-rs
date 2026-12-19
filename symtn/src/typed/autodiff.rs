@@ -478,7 +478,8 @@ impl ExecContext for AdSession<'_> {
 /// and `svd_pullback!` per coupled sector under the same tolerances; a
 /// forward-mode tangent through a degenerate pair or a rank-deficient
 /// sector records a [`Caution`] and is never refused. A
-/// truncated SVD is the composition `svd_compact`, the detached spectrum
+/// truncated SVD ([`TensorMap::svd_trunc`], which records exactly this) is
+/// the composition `svd_compact`, the detached spectrum
 /// (`AdSession::value` of `s`, then [`TensorMap::diagview`]),
 /// [`GradedSpace::find_truncated`] and [`TensorMap::restrict_leg`] on `u`,
 /// `s` and `vh`, for every [`Truncation`]: the selection is not

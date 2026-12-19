@@ -1,10 +1,10 @@
 //! Truncation as a composition.
 //!
 //! The invariant: `svd_compact` → `diagview` → `find_truncated` →
-//! `restrict_leg` is a truncated SVD, and `eigh_full` → …
-//! a truncated Hermitian eigendecomposition, under every policy. These
-//! compositions are the only truncated factorizations the API offers, so the
-//! expectation is independent of symtn (`truncation_oracle`): each coupled
+//! `restrict_leg` is a truncated SVD, `svd_trunc` returns exactly that
+//! composition, and `eigh_full` → … a truncated Hermitian
+//! eigendecomposition, under every policy. The expectation is independent of
+//! symtn (`truncation_oracle`): each coupled
 //! sector's reduced matrix is read from the input's public blocks, its
 //! singular values come from a Jacobi SVD written in the test, and the kept
 //! prefix from a hand implementation of the policy.
@@ -109,7 +109,33 @@ macro_rules! assert_isometry {
     }};
 }
 
-/// The whole gate for one SVD case.
+/// `got` equals `want` exactly: spaces, storage form and every payload value.
+macro_rules! assert_same_tensor {
+    ($engine:ident, $got:expr, $want:expr, $what:expr) => {{
+        let (got, want) = (&$got, &$want);
+        assert_eq!(got.codomain(), want.codomain(), "{} codomain", $what);
+        assert_eq!(got.domain(), want.domain(), "{} domain", $what);
+        assert_eq!(
+            symtn::expert::diagonal_spectrum($engine, got)
+                .unwrap()
+                .is_some(),
+            symtn::expert::diagonal_spectrum($engine, want)
+                .unwrap()
+                .is_some(),
+            "{} storage",
+            $what
+        );
+        assert_eq!(
+            got.materialize($engine).unwrap().dense_data().unwrap(),
+            want.materialize($engine).unwrap().dense_data().unwrap(),
+            "{} payload",
+            $what
+        );
+    }};
+}
+
+/// The whole gate for one SVD case; [`TensorMap::svd_trunc`] must return
+/// exactly the composition's factors and decision.
 macro_rules! assert_svd_composition {
     ($engine:ident, $source:expr, $truncation:expr, $policy:expr, $case:expr) => {{
         let source = &$source;
@@ -130,6 +156,28 @@ macro_rules! assert_svd_composition {
             .restrict_leg($engine, &[(0, selection), (1, selection)])
             .unwrap();
         let got_vh = vh.restrict_leg($engine, &[(0, selection)]).unwrap();
+
+        let (entry, entry_found) = source
+            .svd_trunc(
+                $engine,
+                &codomain_axes(&source),
+                &domain_axes(&source),
+                truncation,
+            )
+            .unwrap();
+        assert_same_tensor!($engine, entry.u, got_u, format!("{case}: svd_trunc u"));
+        assert_same_tensor!($engine, entry.s, got_s, format!("{case}: svd_trunc s"));
+        assert_same_tensor!($engine, entry.vh, got_vh, format!("{case}: svd_trunc vh"));
+        assert_eq!(
+            entry_found.selection.subspace(),
+            selection.subspace(),
+            "{case}: svd_trunc kept bond"
+        );
+        assert_eq!(
+            entry_found.error.to_bits(),
+            found.error.to_bits(),
+            "{case}: svd_trunc error"
+        );
 
         let offers = singular_offers!($engine, source, ClosedFormDim::closed_form_dim);
         let kept = select(&offers, &$policy);
@@ -638,6 +686,40 @@ fn fermionic_multi_tree_eigh_composition_matches_the_oracle_for_every_policy() {
 // ---------------------------------------------------------------------------
 // Decision shapes: whole sectors dropped, ties, discard-all, no-op.
 // ---------------------------------------------------------------------------
+
+/// `svd_trunc`'s error is MatrixAlgebraKit's `truncation_error`, the norm of
+/// the discarded values weighted by `dim(c)`: spin 0 keeps 4 and drops 1,
+/// spin 1/2 (dimension 2) keeps 3 and drops 2, so the error is
+/// `sqrt(1² + 2·2²) = 3`.
+#[test]
+fn svd_trunc_error_is_weighted_discarded_norm() {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let leg = su2_leg(&[(0, 2), (1, 2)]);
+    let source: TensorMap<_, f64> =
+        TensorMap::from_subblock_fn(engine, &host_runtime(), [&leg], [&leg], |trees, index| {
+            let values = if trees.coupled() == &su2_irrep(0) {
+                [4.0, 1.0]
+            } else {
+                [3.0, 2.0]
+            };
+            if index[0] == index[1] {
+                values[index[0]]
+            } else {
+                0.0
+            }
+        })
+        .unwrap();
+    let cut = Truncation::absolute_cutoff(2.5).unwrap();
+    let (Svd { s, .. }, found) = source.svd_trunc(engine, &[0], &[1], &cut).unwrap();
+    assert!((found.error - 3.0).abs() < 1e-14, "error {}", found.error);
+    let kept: Vec<_> = s
+        .diagview(engine)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.values)
+        .collect();
+    assert_eq!(kept, [vec![4.0], vec![3.0]]);
+}
 
 #[test]
 fn a_whole_sector_is_dropped_from_the_bond() {

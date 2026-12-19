@@ -299,6 +299,11 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         device.adjoint(cuda).unwrap().svd_compact(cuda, &[0], &[1]),
         Err(symtn::typed::Error::UnsupportedOnDevice(_))
     ));
+    // The truncation decision is the host's; the spectrum is not moved there implicitly.
+    assert!(matches!(
+        device.svd_trunc(cuda, &[0], &[1], &Truncation::rank(1)),
+        Err(symtn::typed::Error::UnsupportedOnDevice(_))
+    ));
     let expected = rectangular
         .svd_compact(
             engine,

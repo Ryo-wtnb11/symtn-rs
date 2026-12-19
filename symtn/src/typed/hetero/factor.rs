@@ -380,6 +380,23 @@ where
         })
     }
 
+    fn svd_trunc(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: &TensorMap<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+        _: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    where
+        D: FactorizationScalar + SpectrumMagnitude,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        Err(super::super::cuda_ops::device_svd_trunc_unsupported().into())
+    }
+
     fn svd_compact(
         engines: &mut Engines<'_>,
         _: ExecToken,
