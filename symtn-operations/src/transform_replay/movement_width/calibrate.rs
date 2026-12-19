@@ -59,7 +59,6 @@ impl Fixture {
         inline_direct(
             exec.into_token(),
             self.transform.parallel_schedule(),
-            true,
             InlineSingles::Schedule,
             destination,
             source,
@@ -200,14 +199,6 @@ pub(super) fn bandwidth_ladder(budget: usize) -> impl Iterator<Item = usize> {
     dispatch_ladder(budget).filter(move |&q| q.is_power_of_two() || q == budget)
 }
 
-/// Whether some candidate split of a `budget`-slot token gives a leaf `share`
-/// slots: a balanced split's shares are `floor(budget / q)` and
-/// `ceil(budget / q)`, and the inline candidate (q = 1) keeps the budget.
-pub(super) fn leaf_share(budget: usize, share: usize) -> bool {
-    share == budget
-        || dispatch_ladder(budget).any(|q| budget / q == share || budget.div_ceil(q) == share)
-}
-
 /// Samples per dispatch point; the point is their median, after one warm-up.
 const DISPATCH_SAMPLES: usize = 31;
 
@@ -229,7 +220,7 @@ fn median_ns(mut once: impl FnMut() -> bool) -> Option<f64> {
     Some(samples[DISPATCH_SAMPLES / 2])
 }
 
-/// The item phases' split with nothing to do: one job per leaf, no work.
+/// The movement split with nothing to do: one job per leaf, no work.
 struct EmptyLeaves(usize);
 
 impl lanes::Work for EmptyLeaves {
@@ -247,14 +238,15 @@ impl lanes::Work for EmptyLeaves {
 }
 
 /// D_item at every candidate width: the production `run_native` with a
-/// `Split` of q leaves over the whole token (as `run_moves`, `pack_chunk`
-/// and the member phase run it), with empty leaves.
+/// `Split` of q leaves over the whole token (as the lane fork and the
+/// member phase run it), with empty leaves.
 fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) -> bool {
     let mut tables = lanes::SplitTables::default();
     for q in dispatch_ladder(exec.budget()) {
         let mut states = vec![(); q];
         let measured = median_ns(|| {
-            let split = super::chunk::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
+            let split =
+                super::super::lanes::split(q, |_: &mut (), _| Ok::<(), ()>(()), &mut tables);
             matches!(
                 lanes::run_native(
                     exec.reborrow(),
@@ -267,39 +259,6 @@ fn measure_item_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) 
             )
         });
         let (Some(measured), Some(slot)) = (measured, constants.item_dispatch.get_mut(q)) else {
-            return false;
-        };
-        *slot = measured;
-    }
-    true
-}
-
-/// D_plan at every leaf share: an empty `for_ranges` section of `s` slots on
-/// a token limited to `s`, the primitive Strided's planned update runs
-/// (`copy_plan.rs`: `for_len` limits the token, `parallel_for_each` calls
-/// `for_ranges`).
-///
-/// Why not time a real planned role: Strided widens a role to all `s` slots
-/// only once its copy outweighs the extra sections, which on a 96-slot pool
-/// takes millions of elements; the section itself is the same call either way.
-fn measure_plan_dispatch(exec: &mut lanes::Exec<'_>, constants: &mut Constants) -> bool {
-    let budget = exec.budget();
-    for share in 2..=budget {
-        if !leaf_share(budget, share) {
-            continue;
-        }
-        let Some(width) = NonZeroUsize::new(share) else {
-            continue;
-        };
-        let measured = median_ns(|| {
-            exec.reborrow()
-                .limit(width)
-                .into_token()
-                .for_ranges(share, NonZeroUsize::MIN, |_| {});
-            true
-        });
-        let (Some(measured), Some(slot)) = (measured, constants.plan_dispatch.get_mut(share))
-        else {
             return false;
         };
         *slot = measured;
@@ -358,7 +317,7 @@ impl<'f> lanes::Work for CopyLeaves<'f> {
     }
 }
 
-/// B(q) on the doubling ladder: q serial copy leaves of the item phases'
+/// B(q) on the doubling ladder: q serial copy leaves of the movement
 /// split over the whole token, the median of three runs less D_item(q).
 /// The fixture is the row buffers (an `elements`-element source and
 /// destination, about 8 MiB of traffic), so the cap applies from that
@@ -391,7 +350,7 @@ fn measure_bandwidth(
             };
             let mut lane = (0, parts);
             let mut states = vec![(); q];
-            let split = super::chunk::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
+            let split = super::super::lanes::split(q, |lane, cut| work.cut(lane, cut), &mut tables);
             let start = Instant::now();
             let ran = lanes::run_native(
                 exec.reborrow(),
@@ -446,7 +405,6 @@ pub(in crate::transform_replay) fn install_test_constants(
     constants.bandwidth = vec![f64::INFINITY; threads + 1];
     let ns = ns.unwrap_or(f64::NAN);
     constants.item_dispatch = vec![ns; threads + 1];
-    constants.plan_dispatch = vec![ns; threads + 1];
     constants.calibrated = ns.is_finite();
     constants.attempts = CALIBRATION_ATTEMPTS;
     symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
@@ -501,7 +459,7 @@ pub fn settle_movement_calibration(
 /// Every row once, with fixed sample counts and no deadline; `false` (the
 /// calibration fails closed) when any point fails.
 pub(super) fn calibrate(exec: &mut lanes::Exec<'_>, constants: &mut Constants) -> bool {
-    if !measure_item_dispatch(exec, constants) || !measure_plan_dispatch(exec, constants) {
+    if !measure_item_dispatch(exec, constants) {
         return false;
     }
     let source = vec![1.0; BUFFER_ELEMENTS];

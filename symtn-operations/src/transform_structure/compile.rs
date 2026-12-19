@@ -346,7 +346,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         let extents = super::schedule::raw_layout_extents(&layouts);
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
-            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
+            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents)?;
         let physical_overwrite_len = compile_physical_overwrite_coverage(
             &blocks,
             &inactive_dst_layouts,
@@ -360,7 +360,13 @@ impl<T: Copy> TreeTransformStructure<T> {
         // Every structural proof above read the raw extents; the retained
         // table keeps only the compiled roles replay executes.
         let layouts = layouts.finish(&blocks, &inactive_dst_layouts)?;
-        super::ownership::compile_movement(&mut parallel_schedule, &blocks, &layouts, &extents)?;
+        super::ownership::compile_movement(
+            &mut parallel_schedule,
+            &blocks,
+            &layouts,
+            &extents,
+            &recoupling_plan,
+        )?;
 
         Ok(Self::from_replay_core(
             Arc::new(TreeTransformReplay {

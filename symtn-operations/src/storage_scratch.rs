@@ -44,10 +44,4 @@ impl<T> TreeTransformScratchBuffers<T> {
     ) -> (&HostScratchBuffer<T>, &mut HostScratchBuffer<T>) {
         (&self.source, &mut self.destination)
     }
-
-    /// Both buffers mutably, for a phase that writes both.
-    #[inline]
-    pub(crate) fn split_mut(&mut self) -> (&mut HostScratchBuffer<T>, &mut HostScratchBuffer<T>) {
-        (&mut self.source, &mut self.destination)
-    }
 }

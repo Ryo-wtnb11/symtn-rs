@@ -218,24 +218,6 @@ fn layout_range_covers_negative_stride_rank_zero_and_zero_extent() {
 }
 
 #[test]
-fn single_only_schedule_allocates_no_scatter_group_metadata() {
-    let structure = BlockStructure::packed_column_major(1, [vec![2]]).unwrap();
-    let transform = TreeTransformStructure::compile_structures(
-        &structure,
-        &structure,
-        &[TreeTransformBlockSpec::single(0, 0, 1.0)],
-    )
-    .unwrap();
-    let schedule = transform.parallel_schedule();
-
-    // What: an empty recoupling plan owns no Multi replay metadata.
-    assert!(schedule.pack_columns.is_empty());
-    assert!(schedule.scatter_columns.is_empty());
-    assert!(schedule.scatter_groups.is_empty());
-    assert_eq!(schedule.scatter_groups.capacity(), 0);
-}
-
-#[test]
 fn compiled_parallel_schedule_is_stable_for_equivalent_structures() {
     let block = |sector, offset| {
         BlockSpec::with_key(BlockKey::ordinal(sector), vec![2], vec![1], offset).unwrap()
@@ -252,8 +234,6 @@ fn compiled_parallel_schedule_is_stable_for_equivalent_structures() {
     let second = TreeTransformStructure::compile_structures(&dst, &src, &specs).unwrap();
 
     assert_eq!(first.parallel_schedule(), second.parallel_schedule());
-    assert_eq!(first.parallel_schedule().pack_columns.len(), 2);
-    assert_eq!(first.parallel_schedule().scatter_columns.len(), 2);
     assert_eq!(first.blocks(), second.blocks());
     assert_eq!(first.layouts(), second.layouts());
     assert_eq!(

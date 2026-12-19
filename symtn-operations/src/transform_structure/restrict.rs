@@ -688,7 +688,7 @@ impl<T: Copy> TreeTransformStructure<T> {
         let (src_structure, _) = part_blocks(&self.src_structure, src_regions, view_starts)?;
         let recoupling_plan = compile_recoupling_plan(&blocks)?;
         let mut parallel_schedule =
-            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents, &recoupling_plan)?;
+            compile_parallel_schedule(&blocks, &inactive_dst_layouts, &extents)?;
         let physical_overwrite_len = compile_physical_overwrite_coverage(
             &blocks,
             &inactive_dst_layouts,
@@ -699,7 +699,13 @@ impl<T: Copy> TreeTransformStructure<T> {
             dst_structure.storage_tiling_proven(),
             dst_structure.required_len(),
         )?;
-        super::ownership::compile_movement(&mut parallel_schedule, &blocks, &table, &extents)?;
+        super::ownership::compile_movement(
+            &mut parallel_schedule,
+            &blocks,
+            &table,
+            &extents,
+            &recoupling_plan,
+        )?;
 
         let destination = dst_regions
             .iter()
@@ -723,10 +729,7 @@ impl<T: Copy> TreeTransformStructure<T> {
                     physical_overwrite_len,
                     recoupling_plan,
                     parallel_schedule,
-                    // A restricted part is rebased into its own compacted
-                    // payload, so the parent's cut does not apply; it replays
-                    // on the hull-run schedule.
-                    lane_geometry: std::sync::OnceLock::from(None),
+                    lane_geometry: std::sync::OnceLock::new(),
                 }),
                 Arc::new(dst_structure),
                 Arc::new(src_structure),
@@ -747,6 +750,48 @@ fn coefficient_mismatch() -> OperationError {
     OperationError::InvalidArgument {
         message: "tree transform block names a coefficient its payload lacks",
     }
+}
+
+/// `transform` restricted to every coupled sector of its destination but
+/// the middle one, compacted in sector order, its source held whole: the
+/// restricted-part fixture of the lane-cut and lane-replay test matrices.
+#[cfg(test)]
+pub(crate) fn without_middle_sector(
+    transform: &TreeTransformStructure<f64>,
+    nout: usize,
+) -> TreeTransformStructure<f64> {
+    let regions =
+        |structure: &BlockStructure| structure.coupled_sector_regions(nout).unwrap().unwrap();
+    let (dst, src) = (
+        regions(transform.dst_structure()),
+        regions(transform.src_structure()),
+    );
+    assert!(dst.len() >= 3, "a middle sector between two held ones");
+    let mut len = 0;
+    let dst_starts = (0..dst.len())
+        .map(|region| {
+            (region != dst.len() / 2).then(|| {
+                len += dst[region].range().len();
+                len - dst[region].range().len()
+            })
+        })
+        .collect::<Vec<_>>();
+    let src_starts = src
+        .iter()
+        .map(|region| Some(region.range().start))
+        .collect::<Vec<_>>();
+    transform
+        .restrict(
+            &dst,
+            &dst_starts,
+            len,
+            &src,
+            &src_starts,
+            transform.src_structure().required_len(),
+        )
+        .unwrap()
+        .transform()
+        .clone()
 }
 
 #[cfg(test)]

@@ -64,7 +64,7 @@ where
 #[inline(always)]
 pub(super) fn tree_transform_single_on_token<A, D, C>(
     mut exec: crate::host_pool::Exec<'_>,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
     kernels: &mut A,
     zero_strides: &mut Vec<isize>,
     fused_index: Option<&mut [usize]>,
@@ -188,7 +188,7 @@ where
 /// This is TensorKit's `_add_transform_multi!` `mul!` step submitted as one
 /// grouped call; the naive per-element loop in the kernel adapter remains
 /// only for adapters without a dense executor. Job offsets are relative to the
-/// supplied chunk scratch, matching the trusted-view validation contract.
+/// supplied pack scratch, matching the trusted-view validation contract.
 pub(super) fn recoupling_gemm_batch<E, D>(
     engine: &mut dyn Engine,
     dense: &mut E,
@@ -403,75 +403,6 @@ where
         T::one(),
         Some(role),
         fused_index,
-    )
-}
-
-/// One recoupling scatter column of compiled replay on the caller's token
-/// share, into `dst_data` whose first element is destination element
-/// `dst_start`: the adapter's planned overwrite when Strided widens the
-/// column on that share ([`admitted_plan`]), the strided scatter otherwise.
-#[allow(clippy::too_many_arguments)]
-// Leaf paths walk each item inline into their item-list loop (see `span`).
-#[inline(always)]
-pub(super) fn scatter_column_on_token<A, T>(
-    mut exec: crate::host_pool::Exec<'_>,
-    gate: &mut LeafGate<'_>,
-    kernels: &mut A,
-    zero_strides: &mut Vec<isize>,
-    fused_index: Option<&mut [usize]>,
-    layouts: &TreeTransformLayoutTable,
-    entry_index: usize,
-    packed: &[T],
-    packed_offset: usize,
-    dst_data: &mut [T],
-    dst_start: isize,
-    alpha: T,
-    mode: DestinationMode<T>,
-) -> Result<(), OperationError>
-where
-    A: HostKernelAdapter<T>,
-    T: Copy
-        + Send
-        + Sync
-        + Add<T, Output = T>
-        + Mul<T, Output = T>
-        + PartialEq
-        + Zero
-        + One
-        + ConjugateValue,
-{
-    let role = layouts.role(entry_index)?;
-    let dst = layouts.entry(entry_index);
-    let dst_offset = dst.offset - dst_start;
-    let packed_offset = offset_to_isize(packed_offset)?;
-    if mode.overwrites() {
-        if let Some(plan) = admitted_plan(role, dst.element_count, &exec, gate) {
-            if let Some(result) = kernels.planned_scatter(
-                exec.reborrow(),
-                plan,
-                role,
-                dst_data,
-                packed,
-                dst_offset,
-                packed_offset,
-                alpha,
-            ) {
-                return result;
-            }
-        }
-    }
-    scatter_role(
-        exec,
-        kernels,
-        zero_strides,
-        fused_index,
-        role,
-        dst_offset,
-        packed,
-        packed_offset,
-        dst_data,
-        alpha,
-        mode,
     )
 }
 

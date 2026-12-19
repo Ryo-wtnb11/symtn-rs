@@ -5,11 +5,10 @@ use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use std::time::Duration;
 use symtn_core::{BlockKey, BlockSpec};
 use symtn_dense::{
-    DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseGemmBatchJob, DenseRead, DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
+    DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseGemmBatchJob, DenseRead,
+    DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
 };
 
-mod chunk;
 mod compile_validation;
 mod counters;
 mod destination_scales;
@@ -18,6 +17,7 @@ mod members;
 mod overwrite;
 mod profile;
 mod recording;
+mod route;
 mod threaded;
 
 /// Test-only host operand: a block structure and the storage it describes.

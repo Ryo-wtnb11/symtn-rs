@@ -9,34 +9,6 @@ pub struct TreeTransformRecouplingPlan {
     pub(super) jobs: Vec<DenseGemmBatchJob>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TreeTransformPackReplay {
-    pub src_layout: usize,
-    pub packed_offset: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TreeTransformScatterReplay {
-    pub dst_layout: usize,
-    pub packed_offset: usize,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct TreeTransformScatterGroupReplay {
-    /// The group's pack columns in `pack_columns`, in packed order.
-    pub pack: Range<usize>,
-    /// The group's columns, ordered by destination start.
-    pub columns: Range<usize>,
-}
-
-/// The inclusive destination hull of one plan group's scatter columns.
-/// A group without columns spans `(0, -1)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TreeTransformGroupSpan {
-    pub lo: isize,
-    pub hi: isize,
-}
-
 /// A destination write that does not go through a packed GEMM column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TreeTransformDirectItem {
@@ -48,27 +20,15 @@ pub(crate) enum TreeTransformDirectItem {
 }
 
 /// The replay schedule of a compiled structure, built eagerly with it and
-/// immutable afterwards, so derived equality compares every field: the pack
-/// and scatter columns, the address-ordered direct lists and their hull
-/// runs, the group spans and movement summaries.
-///
-/// A hull run is a maximal stretch of consecutive items of an address-ordered
-/// list whose destination hulls overlap transitively (each item starts at or
-/// before the largest hull end so far). Distinct items never share an
-/// element, and distinct runs occupy disjoint address intervals, so a replay
-/// may cut the destination at run starts and give each part one writer.
+/// immutable afterwards, so derived equality compares every field: the
+/// address-ordered direct lists and the movement summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TreeTransformParallelSchedule {
-    pub single_movement: crate::movement_counts::Summary,
-    pub inactive_movement: crate::movement_counts::Summary,
+    /// The movement of the Singles, the inactive fills and every group's
+    /// pack.
     pub member_pack_movement: crate::movement_counts::Summary,
+    /// The movement of every group's scatter.
     pub member_scatter_movement: crate::movement_counts::Summary,
-    pub pack_movement: Vec<crate::movement_counts::Summary>,
-    pub scatter_movement: Vec<crate::movement_counts::Summary>,
-    pub pack_prefix: Vec<crate::movement_counts::Job>,
-    pub pack_columns: Vec<TreeTransformPackReplay>,
-    pub scatter_columns: Vec<TreeTransformScatterReplay>,
-    pub scatter_groups: Vec<TreeTransformScatterGroupReplay>,
     pub single_block_count: usize,
     /// The non-empty inactive destination layouts, in destination address
     /// order.
@@ -76,68 +36,13 @@ pub(crate) struct TreeTransformParallelSchedule {
     /// The non-empty Single blocks, by index into the block list, in
     /// destination address order.
     pub singles: Vec<u32>,
-    /// The start, in `inactive`, of each of its hull runs.
-    pub inactive_runs: Vec<u32>,
-    /// The start, in `singles`, of each of its hull runs.
-    pub single_runs: Vec<u32>,
-    /// Per plan group, its scatter columns' destination span.
-    pub group_spans: Vec<TreeTransformGroupSpan>,
 }
 
 impl TreeTransformParallelSchedule {
-    /// Whether every ownership run contains exactly one Single.
-    #[cfg(test)]
-    pub(crate) fn singles_slice_disjoint(&self) -> bool {
-        self.single_runs.len() == self.singles.len()
-    }
-
-    /// The capacity charge of every vector and movement prefix retained here.
+    /// The capacity charge of every vector retained here.
     pub(crate) fn retained_bytes(&self) -> usize {
-        let bytes = |capacity: usize, size: usize| capacity.saturating_mul(size);
-        bytes(
-            self.pack_prefix.capacity(),
-            core::mem::size_of::<crate::movement_counts::Job>(),
-        )
-        .saturating_add(bytes(
-            self.pack_columns.capacity(),
-            core::mem::size_of::<TreeTransformPackReplay>(),
-        ))
-        .saturating_add(bytes(
-            self.scatter_columns.capacity(),
-            core::mem::size_of::<TreeTransformScatterReplay>(),
-        ))
-        .saturating_add(bytes(
-            self.scatter_groups.capacity(),
-            core::mem::size_of::<TreeTransformScatterGroupReplay>(),
-        ))
-        .saturating_add(bytes(self.inactive.capacity(), core::mem::size_of::<u32>()))
-        .saturating_add(bytes(self.singles.capacity(), core::mem::size_of::<u32>()))
-        .saturating_add(bytes(
-            self.inactive_runs.capacity() + self.single_runs.capacity(),
-            core::mem::size_of::<u32>(),
-        ))
-        .saturating_add(bytes(
-            self.group_spans.capacity(),
-            core::mem::size_of::<TreeTransformGroupSpan>(),
-        ))
-        .saturating_add(self.single_movement.retained_bytes())
-        .saturating_add(self.inactive_movement.retained_bytes())
-        .saturating_add(self.member_pack_movement.retained_bytes())
-        .saturating_add(self.member_scatter_movement.retained_bytes())
-        .saturating_add(
-            [&self.pack_movement, &self.scatter_movement]
-                .into_iter()
-                .map(|groups| {
-                    bytes(
-                        groups.capacity(),
-                        core::mem::size_of::<crate::movement_counts::Summary>(),
-                    ) + groups
-                        .iter()
-                        .map(crate::movement_counts::Summary::retained_bytes)
-                        .sum::<usize>()
-                })
-                .sum::<usize>(),
-        )
+        (self.inactive.capacity() + self.singles.capacity())
+            .saturating_mul(core::mem::size_of::<u32>())
     }
 }
 

@@ -7,7 +7,7 @@ fn summary_arithmetic_saturates_without_rejecting_metadata() {
     for elements in [3, usize::MAX] {
         let mut phase = Summary::default();
         for _ in 0..2 {
-            let count = phase
+            phase
                 .push(
                     0,
                     Point {
@@ -15,14 +15,6 @@ fn summary_arithmetic_saturates_without_rejecting_metadata() {
                         elements,
                     },
                 )
-                .unwrap();
-            phase
-                .record_job(&[
-                    count,
-                    Counts::default(),
-                    Counts::default(),
-                    Counts::default(),
-                ])
                 .unwrap();
         }
         phase.destination_reads = elements as u64;
@@ -72,7 +64,7 @@ fn paired_strided_singles(second_source: usize) -> Summary {
     )
     .unwrap()
     .parallel_schedule()
-    .single_movement
+    .member_pack_movement
     .clone()
 }
 
@@ -109,10 +101,10 @@ fn accumulation_traffic_includes_destination_reads() {
     assert_eq!(phase.logical_traffic(false), 8);
 }
 
-/// Per-group envelopes combine without retaining a summary for every width;
-/// separate groups are the control touching their own packed destinations.
+/// Two groups' packs reading the same sources count those sources once in
+/// the working set and twice in the traffic.
 #[test]
-fn chunk_summaries_use_whole_phase_source_unions() {
+fn group_packs_union_their_source_envelopes() {
     use crate::{TreeTransformBlockSpec, TreeTransformStructure};
     use symtn_core::BlockStructure;
     let source = BlockStructure::packed_column_major(1, [vec![3], vec![3]]).unwrap();
@@ -126,12 +118,7 @@ fn chunk_summaries_use_whole_phase_source_unions() {
         ],
     )
     .unwrap();
-    let phases = &transform.parallel_schedule().pack_movement;
-    let combined = Summary::totals(phases).unwrap();
-    assert_eq!(combined.working_set, 18);
-    assert_eq!(combined.traffic, 24);
-    for phase in phases {
-        assert_eq!(phase.working_set, 12);
-        assert_eq!(phase.traffic, 12);
-    }
+    let packs = &transform.parallel_schedule().member_pack_movement;
+    assert_eq!(packs.working_set, 18);
+    assert_eq!(packs.traffic, 24);
 }

@@ -23,21 +23,17 @@ pub(crate) mod sealed {
     /// accumulating blocks pays nothing. A gate serves the blocks of one
     /// thread, because a token's dispatch cost depends on the calling
     /// thread: one per call for the calling thread's unsplit lists, one per
-    /// forked leaf otherwise. A leaf of a replay split shares its call's
-    /// [`GateKeys`], so the leaves of one call search each cost key at most
-    /// once between them.
+    /// forked leaf otherwise.
     ///
     /// Why the memo is a plain field behind `&mut self` rather than a `Cell`:
     /// a forked leaf's gate travels inside its lane through the replay
     /// split's `Sync` slots before the leaf runs; exclusive access gives the
     /// same single-owner memo.
-    pub struct LeafGate<'k> {
+    pub struct LeafGate {
         /// The largest element count any planned role this gate admits has.
         bound: usize,
         /// The last scan, keyed by the token shape it was taken on.
         memo: Option<GateScan>,
-        /// The call's prepared cost keys, shared by its split leaves.
-        keys: Option<&'k GateKeys>,
         /// Whether this gate belongs to a watched call.
         #[cfg(test)]
         watched: bool,
@@ -50,28 +46,14 @@ pub(crate) mod sealed {
         min_elements: Option<usize>,
     }
 
-    impl<'k> LeafGate<'k> {
+    impl LeafGate {
         /// A gate for roles of at most `bound` elements.
         pub(crate) fn new(bound: usize) -> Self {
             Self {
                 bound,
                 memo: None,
-                keys: None,
                 #[cfg(test)]
                 watched: gate_counts::watching(),
-            }
-        }
-
-        /// A gate for roles of at most `keys`' bound that takes a team
-        /// token's scan from `keys` when `keys` prepared its budget, running
-        /// the scan there if no gate of the call has yet.
-        pub(crate) fn shared(keys: &'k GateKeys) -> Self {
-            Self {
-                bound: keys.bound,
-                memo: None,
-                keys: Some(keys),
-                #[cfg(test)]
-                watched: keys.watched,
             }
         }
 
@@ -148,21 +130,7 @@ pub(crate) mod sealed {
             let min_elements = match self.memo {
                 Some(scan) if scan.budget == budget && scan.team == team => scan.min_elements,
                 _ => {
-                    let shared = self
-                        .keys
-                        .filter(|_| team)
-                        .and_then(|keys| keys.slot(budget.get()));
-                    let min_elements = match shared {
-                        Some((cost, scan)) => {
-                            debug_assert_eq!(
-                                Self::cheapest(exec).map(|(_, cost)| cost),
-                                Some(*cost),
-                                "a prepared gate key differs from its token's"
-                            );
-                            *scan.get_or_init(|| self.scan(exec))
-                        }
-                        None => self.scan(exec),
-                    };
+                    let min_elements = self.scan(exec);
                     self.memo = Some(GateScan {
                         budget,
                         team,
@@ -182,159 +150,47 @@ pub(crate) mod sealed {
         }
     }
 
-    /// The gate cost keys of one replay call, prepared by its caller before
-    /// any split: for each budget a split leaf of the call's root token can
-    /// get, the dispatch cost of its cheapest width, and one lazily filled
-    /// scan per distinct cost.
+    /// The caller gate's root key of one width decision: the largest
+    /// planned role and the cheapest dispatch cost above one slot of the
+    /// decision's place, `None` without a planned role, a second slot or
+    /// team authority. Built only when a decision is built: a retained
+    /// decision already holds what it decides.
     ///
-    /// Why the caller can prepare them: a team token's dispatch cost is read
-    /// from its team's cost row whatever thread runs it, and a fork, a
-    /// reborrow and a limit all keep the team authority (threadteam
-    /// `Exec::dispatch_cost`, `fork`, `limit`), so a leaf of budget `b` has
-    /// the cheapest cost the caller reads from its own token limited to `b`.
-    /// A scan depends only on the bound and that cost, so leaves with equal
-    /// costs share it; `OnceLock` runs it at most once and only when a leaf
-    /// asks, so a call whose leaves admit nothing searches nothing.
-    #[derive(Debug, Default)]
+    /// Why the place's costs stand for the token's: a team token reads its
+    /// dispatch costs from its team's row whatever thread runs it, and a
+    /// reborrow or a limit keeps the team authority (threadteam
+    /// `Exec::dispatch_cost`, `limit`), so an engine view and its token
+    /// price the same cheapest width.
+    #[derive(Clone, Copy, Debug)]
     pub(crate) struct GateKeys {
         bound: usize,
-        /// Direct budget-to-slot indices; usize::MAX marks an unprepared budget.
-        budgets: Vec<usize>,
-        slots: Vec<(core::time::Duration, std::sync::OnceLock<Option<usize>>)>,
-        /// Whether the keys were prepared since the last
-        /// [`clear`](Self::clear).
-        prepared: bool,
-        /// Whether the call that prepared the keys is watched.
-        #[cfg(test)]
-        watched: bool,
-    }
-
-    /// Scratch only: a clone starts empty.
-    impl Clone for GateKeys {
-        fn clone(&self) -> Self {
-            Self::default()
-        }
-    }
-
-    /// Whether some balanced split of root has a leaf of this budget.
-    fn balanced_budget(root: usize, budget: usize) -> bool {
-        budget == root
-            || root / budget > root / (budget + 1)
-            || (root - 1) / (budget - 1) > (root - 1) / budget
-    }
-
-    /// Purpose: the constant-time quotient test covers exactly the budgets
-    /// produced by explicit balanced splits, including nonhalving leaves.
-    #[test]
-    fn balanced_budgets_match_explicit_split_shares() {
-        for root in 2usize..=128 {
-            for budget in 2..=root {
-                let expected = (1..=root).any(|q| root / q == budget || root.div_ceil(q) == budget);
-                assert_eq!(balanced_budget(root, budget), expected);
-            }
-        }
-        assert!(balanced_budget(8, 3));
-        assert!(!balanced_budget(8, 5));
-        assert!(balanced_budget(usize::MAX, usize::MAX));
+        cheapest: Option<core::time::Duration>,
     }
 
     impl GateKeys {
-        /// Prepares keys for every balanced split's leaf budgets of a root
-        /// token at `place`, for gates of `bound`; none when no role is
-        /// planned (`bound` zero) or the place is serial or carries no team.
-        pub(crate) fn prepare(&mut self, place: symtn_dense::cost::Place<'_>, bound: usize) {
-            #[cfg(any(test, feature = "testing"))]
-            crate::probe::add(crate::probe::Event::GateKeysPrepare, 1);
-            self.clear();
-            self.bound = bound;
-            self.prepared = true;
+        /// The key of gates of `bound` on a root token at `place`. O(budget).
+        pub(crate) fn new(place: symtn_dense::cost::Place<'_>, bound: usize) -> Self {
             let budget = place.budget();
-            if bound == 0 || budget <= 1 || !place.carries_team() {
-                return;
-            }
-            // A balanced q-way split grants floor(root/q) or ceil(root/q).
-            // Prefix dispatch minima price all reachable budgets in one O(root)
-            // pass; direct budget indices make every leaf lookup O(1), while
-            // only O(sqrt(root)) distinct quotient budgets/cost keys need slots.
-            let root = budget;
-            self.budgets.resize(root + 1, usize::MAX);
-            let mut cheapest = core::time::Duration::MAX;
-            for budget in 2..=root {
-                let width = core::num::NonZeroUsize::new(budget).expect("budget >= 2");
-                cheapest = cheapest.min(place.dispatch(width));
-                if cheapest == core::time::Duration::MAX || !balanced_budget(root, budget) {
-                    continue;
-                }
-                let slot = match self.slots.iter().position(|&(cost, _)| cost == cheapest) {
-                    Some(slot) => slot,
-                    None => {
-                        self.slots.push((cheapest, std::sync::OnceLock::new()));
-                        self.slots.len() - 1
-                    }
-                };
-                self.budgets[budget] = slot;
-            }
+            let cheapest = (bound != 0 && budget > 1 && place.carries_team())
+                .then(|| {
+                    (2..=budget)
+                        .filter_map(core::num::NonZeroUsize::new)
+                        .map(|width| place.dispatch(width))
+                        .min()
+                })
+                .flatten()
+                .filter(|&cost| cost != core::time::Duration::MAX);
+            Self { bound, cheapest }
         }
 
-        /// The same cheapest-width Copy admission used by LeafGate's scan.
-        pub(crate) fn admits(&self, budget: usize, elements: usize) -> bool {
-            let copy = StridedCopy::new(elements);
-            let admits = !copy.serial().is_zero()
-                && self
-                    .slot(budget)
-                    .is_some_and(|(cost, _)| copy.pays_at_cost(*cost));
-            admits
-        }
-
-        /// Drops the prepared keys; the next token of the call prepares them
-        /// again.
-        pub(crate) fn clear(&mut self) {
-            self.budgets.clear();
-            self.slots.clear();
-            self.prepared = false;
-        }
-
-        /// Whether the keys were prepared since the last clear.
-        pub(crate) fn is_prepared(&self) -> bool {
-            self.prepared
-        }
-
-        /// Whether any gate of these keys can widen a role: the largest one
+        /// Whether any gate of this key can widen a role: the largest one
         /// pays at the root budget's cheapest width, exactly the first
         /// question [`LeafGate`]'s scan asks. Admission is monotone in the
         /// element count and in the budget, so when it does not, no gate of
         /// the call widens anything.
         pub(crate) fn widens(&self) -> bool {
-            let widens = self.budgets.len().checked_sub(1).is_some_and(|root| {
-                self.slot(root)
-                    .is_some_and(|(cost, _)| StridedCopy::new(self.bound).pays_at_cost(*cost))
-            });
-            widens
-        }
-
-        /// Marks the keys as `gate`'s call's, for the gates shared from them.
-        #[cfg(test)]
-        pub(crate) fn watch_as(&mut self, gate: &LeafGate<'_>) {
-            self.watched = gate.watched;
-        }
-
-        /// The cost and scan slot of a prepared `budget`.
-        fn slot(
-            &self,
-            budget: usize,
-        ) -> Option<&(core::time::Duration, std::sync::OnceLock<Option<usize>>)> {
-            self.slots.get(*self.budgets.get(budget)?)
-        }
-
-        /// Bytes of the tables' capacity.
-        pub(crate) fn retained_bytes(&self) -> usize {
-            self.budgets
-                .capacity()
-                .saturating_mul(core::mem::size_of::<usize>())
-                .saturating_add(self.slots.capacity().saturating_mul(core::mem::size_of::<(
-                    core::time::Duration,
-                    std::sync::OnceLock<Option<usize>>,
-                )>()))
+            self.cheapest
+                .is_some_and(|cost| StridedCopy::new(self.bound).pays_at_cost(cost))
         }
     }
 
@@ -425,9 +281,8 @@ pub(crate) mod sealed {
     /// a size key such as the gate's bound is shared by any concurrent test
     /// whose planned roles reach the same size, and a thread-local key misses
     /// the forked leaves that run on pool workers. A gate built on the
-    /// watching thread is marked watched, and the call's shared gate keys
-    /// take that mark from the call's gate, so every gate of the watched call
-    /// counts wherever it runs and no gate of another call does.
+    /// watching thread is marked watched, so every gate of the watched call
+    /// counts and no gate of another call does.
     #[cfg(test)]
     pub(crate) mod gate_counts {
         use std::cell::Cell;

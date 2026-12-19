@@ -40,7 +40,8 @@ arena. `BlockStructure` combines tree identities with degeneracy shapes,
 strides and offsets. Equal element counts alone do not imply equal layouts.
 
 `TreeTransformStructure` contains layout moves and recoupling coefficients,
-without tensor payload. Replay performs direct moves or pack/GEMM/scatter.
+without tensor payload. Replay performs direct moves, and per lane tile a
+pack, a product with the recoupling coefficients and a scatter.
 Contraction may need operand and output transforms around its block product.
 These steps stay inside one public operation.
 

@@ -453,8 +453,8 @@ fn mixed_fixture() -> (Arc<BlockStructure>, TreeTransformStructure<f64>, Vec<f64
 #[test]
 fn owned_writer_on_many_workers_is_bit_identical_to_one_worker() {
     let engine = &mut symtn_dense::CpuEngine::serial();
-    // What: on a multi-worker engine the owned writer runs the chunk
-    // replay and produces exactly the one-worker owned bytes for real
+    // What: on a multi-worker engine the owned writer runs the lane
+    // route and produces exactly the one-worker owned bytes for real
     // and complex data, which in turn equal the initialised overwrite
     // oracle.
     let (structure, transform, source) = mixed_fixture();

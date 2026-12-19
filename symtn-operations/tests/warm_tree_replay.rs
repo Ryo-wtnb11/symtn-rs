@@ -1,11 +1,12 @@
 //! A reused workspace's warm tree replays on four workers, counted on every
 //! thread of the process, allocate nothing, also after a large call, and so
 //! do an overwrite of many high-rank inactive blocks and a general-`beta`
-//! update of many such blocks in Multi groups. A custom executor, under `Auto` since it honors
-//! no forced policy, keeps the same contract, as do member batches of
-//! several members, whose moves split into contiguous member ranges on the
-//! four workers around one dense submission (including a five-member batch
-//! over four ranges, one of them two members wide).
+//! update of many such blocks in Multi groups. A custom executor, under
+//! `Auto` since it honors no forced policy, keeps the same contract: the
+//! ordinary replay never calls it, and member batches of several members
+//! split their moves into contiguous member ranges on the four workers
+//! around one dense submission to it (including a five-member batch over
+//! four ranges, one of them two members wide).
 //!
 //! Its own test binary with one test, so the shared counting allocator's
 //! process-wide measurement sees only that test.

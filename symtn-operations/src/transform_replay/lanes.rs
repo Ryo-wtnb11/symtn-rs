@@ -3,8 +3,8 @@
 //! recoupling group, exactly the part it owns
 //! ([`TreeTransformLaneGeometry::bounds`]): the whole item for most, a row
 //! range for an item of a split class. The destination is handed out with
-//! `split_at_mut` before the fork, so ownership needs no hull runs and no
-//! unsafe code.
+//! `split_at_mut` before the fork, so ownership needs no unsafe code. A
+//! destination without a lane cut replays at one lane, its groups whole.
 //!
 //! A group's rows are row-separable: row `r` of every destination is
 //! `sum_s U[d, s] x_s[r]` over the same row `r` of every source. So a lane
@@ -24,7 +24,7 @@ use core::ops::Range;
 
 use core::num::NonZeroUsize;
 
-use symtn_dense::lanes::{self, recycle, Cut, SplitTables, Work};
+use symtn_dense::lanes::{self, recycle, Cut, Split, SplitTables, Work};
 use symtn_dense::{DenseDType, DenseScalar, DenseView, DenseViewMut, LaneGemm};
 
 use super::writers::{box_index, scheduled_single, DestinationWriter, TileRows};
@@ -73,11 +73,20 @@ fn tile_rows<D>(
 }
 
 /// The tile product over `share` rows of recoupling plan job `job` of
-/// `task`; `last` is the previous one prepared, reused for an equal shape.
+/// `task`, in cache-sized tiles when `tiled` and over the whole share
+/// otherwise; `last` is the previous one prepared, reused for an equal
+/// shape.
+///
+/// Why not tile without a lane cut: a tile is a row range of every role,
+/// which is a box only when a role's packed-side strides are the prefix
+/// products of its dims, as on a canonical destination; elsewhere a scatter
+/// role may be reordered by destination stride, while the whole role is
+/// always its compiled move.
 fn tile_gemm<D: DenseBlockScalar, C: Copy>(
     task: TreeTransformTaskView<'_, C>,
     job: usize,
     share: usize,
+    tiled: bool,
     last: &mut Option<([usize; 3], LaneGemm)>,
 ) -> Result<LaneGemm, OperationError> {
     let (plan, layouts) = (task.recoupling_plan(), task.layouts());
@@ -85,16 +94,20 @@ fn tile_gemm<D: DenseBlockScalar, C: Copy>(
     let job = &plan.jobs()[job];
     let mut roles = (block.src_layout_start..block.src_layout_start + block.src_count)
         .chain(block.dst_layout_start..block.dst_layout_start + block.dst_count);
-    let rows = tile_rows::<D>(job, share, |level| {
-        roles.try_for_each(|entry| {
-            let mut at = 1;
-            for &extent in layouts.role(entry)?.dims() {
-                level(at);
-                at *= extent;
-            }
-            Ok(())
-        })
-    })?;
+    let rows = if tiled {
+        tile_rows::<D>(job, share, |level| {
+            roles.try_for_each(|entry| {
+                let mut at = 1;
+                for &extent in layouts.role(entry)?.dims() {
+                    level(at);
+                    at *= extent;
+                }
+                Ok(())
+            })
+        })?
+    } else {
+        share.max(1)
+    };
     let shape = [rows, job.contracted, job.cols];
     if let Some((_, gemm)) = last.as_ref().filter(|(known, _)| *known == shape) {
         return Ok(gemm.clone());
@@ -129,7 +142,7 @@ pub(super) fn lane_gemms<D: DenseBlockScalar, C: Copy>(
                 recoupling_multi_block(task.blocks(), task.recoupling_plan().block_indices()[job])?;
             let (_, piece, strips) = lane_share(geometry, block.dst_layout_start, lane, bounds)?;
             let share = block.element_count / piece.count * strips.len();
-            gemms.push(tile_gemm::<D, C>(task, job, share, &mut last)?);
+            gemms.push(tile_gemm::<D, C>(task, job, share, true, &mut last)?);
         }
     }
     starts.push(u32::try_from(gemms.len()).map_err(|_| OperationError::ElementCountOverflow)?);
@@ -173,8 +186,9 @@ pub(super) fn product_cost<D: DenseBlockScalar>() -> f64 {
 }
 
 /// The width-one tile product of each recoupling plan job of one structure
-/// (sized to the whole group), prepared before the replay's region and kept while
-/// the workspace replays that structure.
+/// (over the whole group, cache-sized tiles of it on a canonical
+/// destination), prepared before the replay's region and kept while the
+/// workspace replays that structure.
 #[derive(Clone, Debug, Default)]
 pub(super) struct LaneGemms {
     identity: Option<Weak<()>>,
@@ -199,10 +213,11 @@ impl LaneGemms {
         }
         self.identity = None;
         self.gemms.clear();
+        let tiled = task.lane_geometry()?.is_some();
         let mut last = None;
         for (job, rows) in jobs.iter().map(|job| job.rows).enumerate() {
             self.gemms
-                .push(tile_gemm::<D, C>(task, job, rows, &mut last)?);
+                .push(tile_gemm::<D, C>(task, job, rows, tiled, &mut last)?);
         }
         self.identity = Some(identity);
         Ok(())
@@ -258,15 +273,13 @@ impl<'a, D> LaneGroups<'a, D>
 where
     D: DenseRecouplingScalar + ConjugateValue,
 {
-    /// The groups of `task` from `src` when its destination has a lane cut,
-    /// `None` without a cut or a group.
+    /// The groups of `task` from `src`, `None` without a group.
     pub(super) fn new<C: Copy>(
         task: TreeTransformTaskView<'a, C>,
         coefficients: &'a [D],
         src: &'a [D],
     ) -> Result<Option<Self>, OperationError> {
-        let lanes = task.lane_geometry()?.is_some() && !task.recoupling_plan().is_empty();
-        Ok(lanes.then(|| Self {
+        Ok((!task.recoupling_plan().is_empty()).then(|| Self {
             layouts: task.layouts(),
             blocks: task.blocks(),
             plan: task.recoupling_plan(),
@@ -374,7 +387,6 @@ where
         for (i, alpha) in alphas.iter_mut().enumerate() {
             *alpha = writer.alpha(dst_layout_start + i);
         }
-        let mut gate = LeafGate::new(0);
         let mut r = rows.start;
         while r < rows.end {
             let tile = r..rows.end.min(r + m);
@@ -427,12 +439,11 @@ where
                     &mut *pieces[piece],
                     start,
                     exec.token(),
-                    &mut gate,
                     index,
-                    Some(TileRows {
+                    TileRows {
                         rows: tile.clone(),
                         alpha,
-                    }),
+                    },
                 )?;
             }
             r = tile.end;
@@ -519,6 +530,11 @@ pub(super) fn for_each_box(
     rows: Range<usize>,
     mut write: impl FnMut(BakedFusedLayout<'_>, isize, isize) -> Result<(), OperationError>,
 ) -> Result<(), OperationError> {
+    // A whole role is its own box: no level table, which spills to the heap
+    // above the inline rank.
+    if rows.start == 0 && !rows.is_empty() && rows.end == role.dims().iter().product::<usize>() {
+        return write(role, 0, 0);
+    }
     let mut levels = BoxDims::new();
     let mut total = 1;
     for &extent in role.dims() {
@@ -633,7 +649,7 @@ where
         index: LaneIndex::Shared(fused_indices),
     };
     let mut states = vec![(); lanes];
-    let split = super::chunk::split(lanes, |lane, cut| work.cut(lane, cut), tables);
+    let split = split(lanes, |lane, cut| work.cut(lane, cut), tables);
     let ran = lanes::run_native(
         exec,
         &work,
@@ -643,7 +659,7 @@ where
     );
     drop(lane);
     store.0 = recycle(table);
-    super::chunk::outcome(ran)
+    outcome(ran)
 }
 
 /// The lane fork's shared inputs; job `j` is lane `j`.
@@ -798,6 +814,34 @@ where
             )?;
         }
         Ok(())
+    }
+}
+
+/// The runner's result as the replay's: a job's error as it failed, and a
+/// refusal, which a split with one lane per call never meets, as an invalid
+/// argument.
+pub(super) fn outcome(
+    ran: Result<lanes::Outcome<OperationError>, lanes::Refusal<tenferro_cpu::threadteam::Error>>,
+) -> Result<(), OperationError> {
+    match ran {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((_, error))) => Err(error),
+        Err(_) => Err(OperationError::InvalidArgument {
+            message: "tree transform replay split refused its supply",
+        }),
+    }
+}
+
+/// A [`Split`] over `threads` logical threads whose cut is `cut`, on
+/// `tables`; the signature makes the closure generic over its lane borrow.
+pub(super) fn split<L, E, F>(threads: usize, cut: F, tables: &mut SplitTables) -> Split<'_, F>
+where
+    F: Fn(&mut L, Cut) -> Result<L, E> + Sync,
+{
+    Split {
+        threads,
+        split: cut,
+        tables,
     }
 }
 

@@ -65,7 +65,6 @@ where
     let output = initialize_owned::<D, OperationError>(proof.required_len, |dst_data| {
         replay(
             engine,
-            dense,
             workspace,
             task,
             structure.parallel_schedule(),
@@ -89,7 +88,7 @@ where
 #[inline(always)]
 pub(super) fn write_role_uninit<D, F>(
     exec: Exec<'_>,
-    gate: &mut LeafGate<'_>,
+    gate: &mut LeafGate,
     role: crate::BakedFusedLayout<'_>,
     elements: usize,
     dst: &mut [MaybeUninit<D>],

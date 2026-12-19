@@ -738,7 +738,7 @@ use symtn_core::{
     ProductFusionRule, SectorId, SectorLeg, SectorStructure, SectorVec, U1FusionRule, U1Irrep,
     ZNFusionRule,
 };
-use symtn_dense::{DenseError, DenseExecutor, DenseRead, DenseWrite, MatrixOp};
+use symtn_dense::MatrixOp;
 
 /// The single destination of a permutation that is structurally one-to-one.
 ///
@@ -1472,7 +1472,7 @@ impl GenericRigidSymbols for GenericMultiplicityRule {
 }
 
 /// Runs the per-block strided reference driver (`symtn-operations/testing`).
-/// The host backend's batched-GEMM path only admits dense float scalars; the
+/// The host backend's lane products only admit dense float scalars; the
 /// integer-dtype replay cases stay on the reference driver.
 fn reference_tree_transform<D, C>(
     workspace: &mut TreeTransformWorkspace<D>,
@@ -1761,8 +1761,6 @@ fn assert_tree_multi_tensorkit_orientation_dense_dtype<T>(
     .unwrap();
 
     assert_eq!(dst.data(), expected.as_slice());
-    assert_eq!(workspace.source_len(), 6);
-    assert_eq!(workspace.destination_len(), 4);
 }
 
 fn assert_tree_multi_keyed_dtype<T>(
@@ -1836,69 +1834,6 @@ fn assert_tree_multi_keyed_dtype<T>(
     assert_eq!(dst.data(), expected.as_slice());
     assert_eq!(workspace.source_len(), 6);
     assert_eq!(workspace.destination_len(), 4);
-}
-
-#[derive(Default)]
-struct CountingDenseExecutor {
-    gemm_jobs: usize,
-}
-
-impl DenseExecutor for CountingDenseExecutor {
-    fn dot_general_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        _output: DenseWrite<'_>,
-        _lhs: DenseRead<'_>,
-        _rhs: DenseRead<'_>,
-        _config: &symtn_dense::DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        panic!("the recoupling GEMM goes through the batch entry")
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        _engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[symtn_dense::DenseGemmBatchJob],
-        _runs: &[usize],
-        ops: [symtn_dense::MatrixOp; 2],
-        _alpha: symtn_dense::DenseScalar,
-        _beta: symtn_dense::DenseScalar,
-    ) -> Result<(), DenseError> {
-        self.gemm_jobs += jobs.len();
-        assert_eq!(ops, [symtn_dense::MatrixOp::Identity; 2]);
-
-        // This mock pins the TensorKit-style `mul!` boundary only:
-        // `buffer_src :: (blocksize, n_src)` times `U^T :: (n_src, n_dst)`
-        // into `buffer_dst :: (blocksize, n_dst)`. Numerical GEMM behavior
-        // is covered by the DefaultDenseExecutor test.
-        let (mut output, lhs, rhs) = match (output, lhs, rhs) {
-            (DenseWrite::F64(output), DenseRead::F64(lhs), DenseRead::F64(rhs)) => {
-                (output, lhs, rhs)
-            }
-            _ => panic!("counting executor only covers f64 recoupling"),
-        };
-        let [job] = jobs else {
-            panic!("one recoupling GEMM, got {jobs:?}")
-        };
-        assert_eq!((job.rows, job.contracted, job.cols), (2, 3, 2));
-        let lhs_start = lhs.offset() + job.lhs_offset;
-        let rhs_start = rhs.offset() + job.rhs_offset;
-        assert_eq!(
-            &lhs.data()[lhs_start..lhs_start + 6],
-            &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-        );
-        assert_eq!(
-            &rhs.data()[rhs_start..rhs_start + 6],
-            &[10.0, 100.0, 1000.0, 20.0, 200.0, 2000.0]
-        );
-        let out_start = output.offset() + job.dst_offset;
-        output.data_mut()[out_start..out_start + 4]
-            .copy_from_slice(&[5310.0, 6420.0, 10620.0, 12840.0]);
-        Ok(())
-    }
 }
 
 mod adjoint_memo;

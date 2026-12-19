@@ -2,7 +2,8 @@
 //! exactly once at every lane count, the Singles split over every lane,
 //! Singles and inactive blocks bit for bit the one-lane replay's, recoupling
 //! groups equal to the per-block oracle within rounding, across symmetries,
-//! ranks, an empty domain and a dimension-one outer leg, and a warm lane
+//! ranks, an empty domain, a dimension-one outer leg and a restricted part,
+//! and a warm lane
 //! replay that allocates nothing on any thread.
 
 use super::recording::*;
@@ -18,19 +19,20 @@ use tenferro_cpu::CpuBatchStrategy;
 const LANES: [usize; 5] = [1, 2, 3, 4, 8];
 
 /// One canonical destination, a column-major source whose blocks hold the
-/// destination axes rotated by one (`source_axes[a] = (a + 1) % rank`), and
-/// two transforms. In `real` and `conjugated` block `b` is a Single of
+/// destination axes rotated by one (`source_axes[a] = (a + 1) % rank`) or,
+/// for a restricted part, the canonical source of the parent destination's
+/// own structure, and two transforms. In `real` and `conjugated` block `b` is a Single of
 /// coefficient `0.75 + b / 8` unless `b % 4 == 3`, which is inactive. In
 /// `grouped` the active blocks of one shape form recoupling groups of up to
 /// three (a lone one stays a Single), so groups span coupled sectors.
-struct Case {
+pub(super) struct Case {
     name: &'static str,
     nout: usize,
-    dst: Arc<BlockStructure>,
-    src: Arc<BlockStructure>,
+    pub(super) dst: Arc<BlockStructure>,
+    pub(super) src: Arc<BlockStructure>,
     real: TreeTransformStructure<f64>,
     conjugated: TreeTransformStructure<f64>,
-    grouped: [TreeTransformStructure<f64>; 2],
+    pub(super) grouped: [TreeTransformStructure<f64>; 2],
 }
 
 fn coefficient(block: usize) -> f64 {
@@ -50,22 +52,71 @@ fn case<R: MultiplicityFreeFusionRule>(
     )
     .coupled_subblock_structure_from_leg_degeneracies(rule)
     .unwrap();
-    case_of(name, nout, dst)
+    case_of(name, nout, dst, true)
 }
 
-/// [`case`] of the destination `dst` of `nout` codomain legs.
-fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>) -> Case {
+/// [`case`] on the source `dst` itself, each transform restricted to every
+/// coupled sector but the middle one: a restricted part, with a group that
+/// straddles a held and the dropped sector.
+fn restricted_case<R: MultiplicityFreeFusionRule>(
+    name: &'static str,
+    rule: &R,
+    codomain: Vec<SectorLeg>,
+    domain: Vec<SectorLeg>,
+) -> Case {
+    let nout = codomain.len();
+    let dst = FusionTreeHomSpace::new(
+        FusionProductSpace::new(codomain),
+        FusionProductSpace::new(domain),
+    )
+    .coupled_subblock_structure_from_leg_degeneracies(rule)
+    .unwrap();
+    let whole = case_of(name, nout, dst, false);
+    let part = |transform| crate::transform_structure::without_middle_sector(transform, nout);
+    let real = part(&whole.real);
+    let grouped = [part(&whole.grouped[0]), part(&whole.grouped[1])];
+    assert!(
+        real.lane_geometry().unwrap().is_some(),
+        "{name}: a restricted part has a lane cut"
+    );
+    assert!(
+        grouped[0].blocks().iter().any(|block| matches!(
+            *block,
+            TreeTransformBlock::Multi { dst_count, src_count, .. } if dst_count < src_count
+        )),
+        "{name}: a group straddles a held and the dropped sector"
+    );
+    Case {
+        name,
+        nout,
+        dst: Arc::clone(real.dst_structure()),
+        src: Arc::clone(real.src_structure()),
+        conjugated: part(&whole.conjugated),
+        real,
+        grouped,
+    }
+}
+
+/// [`case`] of the destination `dst` of `nout` codomain legs, its source
+/// axes rotated or, without `rotated`, its source `dst` itself.
+fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>, rotated: bool) -> Case {
     let rank = dst.rank();
-    let axes = (0..rank).map(|a| (a + 1) % rank).collect::<Vec<_>>();
-    let shapes = (0..dst.block_count()).map(|b| {
-        let shape = dst.block(b).unwrap().shape().to_vec();
-        let mut rotated = vec![0; rank];
-        for (a, &extent) in shape.iter().enumerate() {
-            rotated[axes[a]] = extent;
-        }
-        rotated
-    });
-    let src = Arc::new(BlockStructure::packed_column_major(rank, shapes).unwrap());
+    let axes = (0..rank)
+        .map(|a| if rotated { (a + 1) % rank } else { a })
+        .collect::<Vec<_>>();
+    let src = if rotated {
+        let shapes = (0..dst.block_count()).map(|b| {
+            let shape = dst.block(b).unwrap().shape().to_vec();
+            let mut rotated = vec![0; rank];
+            for (a, &extent) in shape.iter().enumerate() {
+                rotated[axes[a]] = extent;
+            }
+            rotated
+        });
+        Arc::new(BlockStructure::packed_column_major(rank, shapes).unwrap())
+    } else {
+        Arc::clone(&dst)
+    };
     let active = (0..dst.block_count()).filter(|b| b % 4 != 3);
     let specs = active
         .clone()
@@ -126,8 +177,8 @@ fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>) -> Case {
 /// one whose two `1/2 ⊗ 1/2 ⊗ 1/2 → 1/2` trees form one group of several
 /// tiles on this host, with a partial last one, and one of a rule with
 /// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
-/// form the groups.
-fn cases() -> Vec<Case> {
+/// form the groups; and a restricted part of the rank-3 U(1) one.
+pub(super) fn cases() -> Vec<Case> {
     let u1 = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     let su2 = SectorId::new;
     let u1_leg = |charges: core::ops::RangeInclusive<i32>, dim: usize| {
@@ -257,8 +308,14 @@ fn cases() -> Vec<Case> {
                 &generic_toy_fusion::ToyGenericRule::<0>,
             )
             .unwrap();
-            case_of("fusion multiplicity two, rank 4", 2, dst)
+            case_of("fusion multiplicity two, rank 4", 2, dst, true)
         },
+        restricted_case(
+            "U(1) rank 3, restricted part",
+            &U1FusionRule,
+            vec![u1_leg(-1..=2, 3), u1_leg(0..=1, 1)],
+            vec![u1_leg(-1..=3, 2)],
+        ),
     ]
 }
 

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use symtn_core::{validate_block_storage_injective, BlockStructure, CoreError};
 use symtn_dense::DenseGemmBatchJob;
 
-use crate::host_scalar_kernels::strided_extrema;
 use crate::kernel_adapter::{normalize_fused_layout, BakedFusedLayout, FusedLayoutScratch};
 use crate::strided::{offset_to_isize, stride_to_isize};
 use crate::structure_identity::validate_structure_identity;
@@ -97,8 +96,10 @@ pub struct TreeTransformReplay<T> {
     physical_overwrite_len: Option<usize>,
     recoupling_plan: TreeTransformRecouplingPlan,
     parallel_schedule: TreeTransformParallelSchedule,
-    /// The lane cut of a canonical destination, compiled by the first replay
-    /// that splits into lanes; `None` replays on the hull-run schedule.
+    /// The lane cut of a canonical destination, `None` otherwise (the
+    /// replay then runs at one lane), compiled on first use: by the first
+    /// replay with a group, whose products are tiled only on a cut, or by
+    /// the first lane-width decision.
     ///
     /// Why not compiled with the structure: the cut reads the destination's
     /// coupled-region memo, whose first build charges the structure cache,

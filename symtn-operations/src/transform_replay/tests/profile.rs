@@ -83,10 +83,9 @@ fn zero_extent_multi_profile_counts_match_serial_replay() {
 }
 
 /// What: replay on one and two workers, under forced `Inner` where the executor
-/// honors it and `Auto` otherwise, counts the same block and column work and
-/// attributes recoupling to the dense GEMM call.
+/// honors it and `Auto` otherwise, counts the same block and column work.
 #[test]
-fn profiled_multi_attributes_recoupling_to_its_route() {
+fn profiled_multi_counts_its_groups() {
     let (dst_structure, src_structure, structure) = identity_multi_fixture();
     let honors = DefaultDenseExecutor::new().honors_forced_batch_policy();
     for threads in [1, 2] {
@@ -124,7 +123,6 @@ fn profiled_multi_attributes_recoupling_to_its_route() {
             (1, 2, 2),
             "threads {threads}"
         );
-        assert_eq!(profile.multi_matmul_total, profile.multi_dense_matmul_call);
     }
 }
 
@@ -150,8 +148,6 @@ fn profiled_single_only_replay_reports_no_recoupling() {
         )
         .unwrap();
         assert_eq!(profile.multi_blocks, 0);
-        assert_eq!(profile.multi_matmul_total, Duration::ZERO);
-        assert_eq!(profile.multi_dense_matmul_call, Duration::ZERO);
     });
 }
 

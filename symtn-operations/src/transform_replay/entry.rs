@@ -1,7 +1,7 @@
 use super::*;
 
 /// Reference oracle: per-block pack, scalar recoupling, scatter. Production
-/// replay is the batched-GEMM path in `tree_transform_structure_with_structural_recoupling_raw`.
+/// replay is the lane route of `tree_transform_structure_with_structural_recoupling_raw`.
 #[cfg(any(test, feature = "testing"))]
 #[expect(
     clippy::too_many_arguments,
@@ -188,9 +188,9 @@ where
 /// Replays a prepared structural-recoupling tree transform on host slices:
 /// `dst = alpha * T(src) + beta * dst`.
 ///
-/// The engine's width and policy fix the route before any write: the direct
-/// items, then the Multi groups in chunks of the replay width, or one at a
-/// time on one worker (see [`replay`]).
+/// The engine's width and policy fix the route before any write: one lane
+/// fork of the direct items and the Multi groups, or the direct items and
+/// then each group whole on the caller's token (see [`replay`]).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tree_transform_structure_with_structural_recoupling_raw<A, E, D, C>(
     engine: &mut dyn Engine,
@@ -404,7 +404,6 @@ where
     };
     replay(
         engine,
-        dense,
         workspace,
         task,
         structure.parallel_schedule(),

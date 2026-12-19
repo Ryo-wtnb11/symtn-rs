@@ -307,7 +307,6 @@ pub symtn_dense::machine_profile::MovementEntry::bandwidth: alloc::vec::Vec<f64>
 pub symtn_dense::machine_profile::MovementEntry::bandwidth_bytes: f64
 pub symtn_dense::machine_profile::MovementEntry::element: [[f64; 3]; 2]
 pub symtn_dense::machine_profile::MovementEntry::item_dispatch: alloc::vec::Vec<f64>
-pub symtn_dense::machine_profile::MovementEntry::plan_dispatch: alloc::vec::Vec<f64>
 pub symtn_dense::machine_profile::MovementEntry::run: [[f64; 3]; 2]
 impl core::clone::Clone for symtn_dense::machine_profile::MovementEntry
 pub fn symtn_dense::machine_profile::MovementEntry::clone(&self) -> symtn_dense::machine_profile::MovementEntry

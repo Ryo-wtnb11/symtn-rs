@@ -23,8 +23,6 @@ pub(crate) enum Event {
     /// A replay built its movement decisions (a decision-memo miss), whether
     /// or not the movement model is calibrated.
     MovementDecisionBuild,
-    /// A replay prepared its gate cost keys.
-    GateKeysPrepare,
     /// A region-contribution walk looked one transform layout entry up.
     LayoutEntryVisit,
     /// A core job range was looked up among its side's regions.

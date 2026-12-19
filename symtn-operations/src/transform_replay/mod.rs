@@ -13,7 +13,7 @@ use symtn_dense::{strided_batch_runs_into, DenseExecutor, DenseGemmBatchJob};
 
 use crate::host_scratch::HostScratchBuffer;
 use crate::kernel_adapter::movement::{span, with_payload_map, with_transform_map, Uninit, Write};
-use crate::kernel_adapter::sealed::{GateKeys, LeafGate};
+use crate::kernel_adapter::sealed::LeafGate;
 use crate::kernel_adapter::{admitted_plan, planned_write_uninit};
 use crate::owned_overwrite_buffer::initialize_owned;
 use crate::storage_scratch::TreeTransformScratchBuffers;
@@ -27,7 +27,6 @@ use crate::{
 };
 
 mod batched;
-mod chunk;
 mod coefficients;
 mod entry;
 mod kernels;
@@ -172,20 +171,11 @@ pub struct TreeTransformWorkspace<T> {
     /// Coefficient packs converted into this workspace so far.
     #[cfg(any(test, feature = "testing"))]
     coefficient_pack_builds: usize,
-    /// Packed-destination elements the parallel replay initialized so far,
-    /// and its completed parallel movement engine entries (direct, packs,
-    /// scatters at a width above one).
-    #[cfg(any(test, feature = "testing"))]
-    destination_fills: usize,
-    #[cfg(any(test, feature = "testing"))]
-    movement_phases: usize,
     movement_memo: movement_width::WidthMemo,
-    // The leaf tables of the replay's split movement phases.
+    // The leaf tables of the lane fork and the member ranges.
     split_tables: symtn_dense::lanes::SplitTables,
-    chunk_jobs: Vec<DenseGemmBatchJob>,
-    chunk_runs: Vec<usize>,
-    // The call's prepared gate cost keys, shared by its split leaves.
-    gate_keys: GateKeys,
+    member_jobs: Vec<DenseGemmBatchJob>,
+    member_runs: Vec<usize>,
     // The fused traversal indices of the replay's lanes ([`fused_index_lanes`]):
     // inline up to eight, the rank metadata width, so a fresh per-call
     // workspace of low rank allocates none.
@@ -216,15 +206,10 @@ impl<T> Default for TreeTransformWorkspace<T> {
             coefficient_structure_identity: None,
             #[cfg(any(test, feature = "testing"))]
             coefficient_pack_builds: 0,
-            #[cfg(any(test, feature = "testing"))]
-            destination_fills: 0,
-            #[cfg(any(test, feature = "testing"))]
-            movement_phases: 0,
             movement_memo: movement_width::WidthMemo::default(),
             split_tables: symtn_dense::lanes::SplitTables::default(),
-            chunk_jobs: Vec::new(),
-            chunk_runs: Vec::new(),
-            gate_keys: GateKeys::default(),
+            member_jobs: Vec::new(),
+            member_runs: Vec::new(),
             fused_indices: smallvec::SmallVec::new(),
             member_scratch: Vec::new(),
             member_alpha: Vec::new(),
@@ -250,15 +235,14 @@ impl<T> TreeTransformWorkspace<T> {
             std::mem::size_of::<T>(),
         ) + self.movement_retained_bytes()
             + bytes(
-                self.chunk_jobs.capacity(),
+                self.member_jobs.capacity(),
                 std::mem::size_of::<DenseGemmBatchJob>(),
             )
             + bytes(
-                self.chunk_runs.capacity() + self.fused_indices_heap_capacity(),
+                self.member_runs.capacity() + self.fused_indices_heap_capacity(),
                 std::mem::size_of::<usize>(),
             )
             + bytes(self.zero_strides.capacity(), std::mem::size_of::<isize>())
-            + self.gate_keys.retained_bytes()
             + bytes(
                 self.member_scratch.capacity(),
                 std::mem::size_of::<member::MemberScratch>(),
@@ -305,24 +289,6 @@ impl<T> TreeTransformWorkspace<T> {
         self.coefficient_pack_builds
     }
 
-    #[cfg(test)]
-    /// Packed-destination elements this workspace's parallel replays have
-    /// initialized: a fresh or grown scratch inside the first nonempty
-    /// chunk's pack; a warm replay initializes none.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn destination_fills(&self) -> usize {
-        self.destination_fills
-    }
-
-    #[cfg(test)]
-    /// Completed movement engine entries of this workspace's parallel
-    /// replays (width above one): one direct phase, then one pack and one
-    /// scatter per chunk. A serial replay adds none.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn movement_phases(&self) -> usize {
-        self.movement_phases
-    }
-
     #[inline]
     pub fn placement(&self) -> Placement {
         Placement::Host
@@ -347,15 +313,6 @@ impl<T> TreeTransformWorkspace<T> {
     {
         prepare_packed_buffer(self.packed.source_mut(), source_len, zero.clone());
         prepare_packed_buffer(self.packed.destination_mut(), destination_len, zero);
-    }
-
-    /// Sizes the packed destination alone, for a replay whose source pack
-    /// overwrites its scratch without a fill.
-    fn prepare_packed_destination(&mut self, len: usize, zero: T)
-    where
-        T: Clone,
-    {
-        prepare_packed_buffer(self.packed.destination_mut(), len, zero);
     }
 
     /// Heap elements `fused_indices` owns (none while inline).
@@ -439,7 +396,7 @@ impl LaneIndex<'_> {
 /// Why not `resize_filled` when the buffer must grow past its capacity: that
 /// reallocates, copies contents every reader overwrites, and then fills the
 /// new tail element by element. A per-call workspace grows from empty on
-/// every call, so that fill was one extra pass over the whole chunk scratch
+/// every call, so that fill was one extra pass over the whole pack scratch
 /// before the pack overwrote it. A fresh `filled` allocation lets std zero
 /// real scalars through the allocator (`alloc_zeroed`): fresh pages need no
 /// pass, and a reused block gets one bulk zeroing instead of the element loop.
