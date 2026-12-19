@@ -42,7 +42,9 @@ where
 ///
 /// A truncated factorization is a composition, and its decision over
 /// quantum-dimension-weighted spectra across all coupled sectors belongs on
-/// the host; placement stays the caller's explicit choice:
+/// the host; placement stays the caller's explicit choice, so
+/// [`TensorMap::svd_trunc`] of device storage returns
+/// [`Error::UnsupportedOnDevice`] and the composition is written out:
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -916,6 +918,20 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     Ok((left_data, right_data))
 }
 
+/// [`TensorMap::svd_trunc`] on device storage: the truncation decision
+/// weighs every coupled sector's spectrum at once and is taken on the host,
+/// and the spectrum does not cross to the host behind the caller's back.
+/// Device callers compose `svd_compact`, an explicit `place` of the factors,
+/// `find_truncated` and `restrict_leg`, as the device factorization example
+/// above shows.
+pub(crate) fn device_svd_trunc_unsupported() -> Error {
+    Error::UnsupportedOnDevice(
+        "svd_trunc decides the kept set on the host: run svd_compact on the device, \
+         place the factors on the host, then find_truncated and restrict_leg"
+            .into(),
+    )
+}
+
 impl<R, D> FactorExec<R, D> for CudaStorage<D>
 where
     R: TypedSectorAdmission,
@@ -951,6 +967,23 @@ where
         t: &TensorMap<R, D, Self>,
     ) -> Result<Svd<TensorMap<R, D, Self>>, FacadeError<R>> {
         t.svd_compact_matrix(engines)
+    }
+
+    fn svd_trunc(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: &TensorMap<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+        _: &Truncation,
+    ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
+    where
+        D: FactorizationScalar + SpectrumMagnitude,
+        R::Mode: TypedTensorTransformDispatch<R, D>
+            + TypedTensorRootDispatch<R>
+            + TypedTruncationDispatch<R>,
+    {
+        Err(device_svd_trunc_unsupported().into())
     }
 
     fn eigh_full(

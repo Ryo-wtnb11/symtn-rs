@@ -102,6 +102,18 @@ Truncation is a separate composition: factorize, inspect the spectrum with
 `diagview`, select with `GradedSpace::find_truncated`, then `restrict_leg`.
 The application chooses the error budget and retained space.
 
+`svd_trunc` is the SVD's truncation entry, and returns exactly that
+composition. Compound factorizations were otherwise replaced by these
+primitives (#1534), whose rule admits a compound entry only when it carries
+information the composition cannot provide at reference cost. `svd_trunc`
+carries the kept set of `u`, `s` and `vh` as one decision: a reverse rule
+built from tracked operations needs it statically to multiply on the `p` kept
+positions alone (`O(m n p)`, MatrixAlgebraKit's `svd_trunc` pullback with its
+`ind`), while three separate `restrict_leg` calls do not tell it that they cut
+one decomposition. The composition stays valid. Device storage refuses
+`svd_trunc` with `UnsupportedOnDevice`: the decision is the host's, and the
+spectrum moves there only by an explicit `place`.
+
 ## Reuse and placement
 
 Ordinary eager methods are the primary API. A compact diagonal stores its

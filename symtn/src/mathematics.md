@@ -617,7 +617,8 @@ multiplet where the greedy walk stops early.
   the coupled-sector matrices. Truncating one is a separate,
   quantum-dimension-weighted decision over all sectors
   (`GradedSpace::find_truncated`), applied with `restrict_leg` (on both
-  legs of the spectrum factor at once).
+  legs of the spectrum factor at once); `svd_trunc` is that composition for
+  the SVD in one call.
 - `left_null` and `right_null` are shape-based, as TensorKit's default
   (`qr_null`/`lq_null`): in sector `c` the left null space of an
   `m_c × n_c` block has dimension `(m_c − n_c)₊`, the orthogonal complement

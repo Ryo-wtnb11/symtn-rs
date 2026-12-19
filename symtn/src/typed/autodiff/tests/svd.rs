@@ -842,6 +842,58 @@ fn kept_path_matches_full() {
     check_kept_matches_full(engine, &fixture);
 }
 
+/// Tracked `svd_trunc` records the operations of the composition
+/// `svd_compact` → detached spectrum → `find_truncated` → `restrict_leg`, so
+/// the gradient of `Re inner(C, U' S' Vᴴ')` through it is the composition's,
+/// exactly.
+fn check_trunc_matches_composition<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric + SpectrumMagnitude,
+{
+    let truncation = Truncation::absolute_cutoff(2.0).unwrap();
+    let (rows, cols) = roles(&fixture.a);
+    // The gradient through `svd_trunc` when `entry`, else through the composition.
+    let mut grad = |entry: bool| {
+        AdRuntime::new()
+            .unwrap()
+            .session(&mut *engine, |s| {
+                s.set_factorization_tol(STRICT)?;
+                let (a, c) = (s.variable(&fixture.a)?, s.constant(&fixture.c)?);
+                let f = if entry {
+                    a.svd_trunc(s, &rows, &cols, &truncation).unwrap().0
+                } else {
+                    let f = a.svd_compact(s, &rows, &cols).unwrap();
+                    let spectra = s.value(&f.s).unwrap().diagview(&mut *s).unwrap();
+                    truncated(s, &f, &spectra, &truncation)
+                };
+                let y = rebuilt(s, &f);
+                let loss = c.inner(s, &y).unwrap();
+                let grad = s.grad(&loss, &a)?;
+                s.value(&grad)
+            })
+            .unwrap()
+    };
+    let (entry, composed) = (grad(true), grad(false));
+    assert_eq!(entry.dense_data().unwrap(), composed.dense_data().unwrap());
+}
+
+#[test]
+fn trunc_grad_matches_composition() {
+    let engine = &mut CpuEngine::serial();
+    let fixture =
+        factor_fixture::<SvdOp, _, f64>(engine, &u1_leg_2_3_2(), (2, 1), |_| 1.0, Some(&gapped));
+    check_trunc_matches_composition(engine, &fixture);
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (1, 2),
+        su2_dim,
+        Some(&gapped),
+    );
+    check_trunc_matches_composition(engine, &fixture);
+}
+
 /// Every sector's two largest values equal, the rest separated below.
 fn degenerate_top(k: usize) -> Vec<f64> {
     (0..k)
