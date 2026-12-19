@@ -831,8 +831,7 @@ depend on timing but not on how many points happened to fit a budget. On a
 (2-10 µs each), a few ms; the element rows take a few ms and the 7
 bandwidth points about 5 ms. The dispatch part grows with the number of
 candidate widths (at most 12) times the fork's cost; the bandwidth part
-shrinks per point as q grows. A machine-profile entry still carries a
-`plan_dispatch` row, which the model no longer reads.
+shrinks per point as q grows.
 These measurements affect only symtn's movement model; the pool's dispatch
 table and dense provider remain unchanged.
 Bandwidth uses the same element costs as the serial model:

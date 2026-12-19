@@ -41,7 +41,7 @@ pub const MAX_ENTRIES: usize = 64;
 /// whenever the movement formula, its fixtures or an entry field changes,
 /// which invalidates every stored entry.
 pub const MOVEMENT_TABLE: &str = "movement";
-pub const MOVEMENT_MODEL: u32 = 1;
+pub const MOVEMENT_MODEL: u32 = 2;
 
 /// The small-factor tables' names and model versions, indexed by
 /// [`op_index`]; bumped as [`MOVEMENT_MODEL`].
@@ -587,8 +587,8 @@ mod tables {
 
     /// The stored movement constants of one budget `p`: per inner stride
     /// (contiguous, strided) the setup `a`, the per-run and per-element
-    /// prices at the online working sets, then the bandwidth, `D_item` and
-    /// `D_plan` rows over widths `0..=p` and the bandwidth's working set.
+    /// prices at the online working sets, then the bandwidth and `D_item`
+    /// rows over widths `0..=p` and the bandwidth's working set.
     #[derive(Clone, Debug, PartialEq)]
     pub struct MovementEntry {
         pub a: [f64; 2],
@@ -597,7 +597,6 @@ mod tables {
         pub bandwidth: Vec<f64>,
         pub bandwidth_bytes: f64,
         pub item_dispatch: Vec<f64>,
-        pub plan_dispatch: Vec<f64>,
     }
 
     impl MovementEntry {
@@ -641,8 +640,6 @@ mod tables {
             check("bandwidth_bytes", &[bandwidth_bytes], |x| x > 0.0)?;
             let item_dispatch = read("item_dispatch", budget + 1)?;
             check("item_dispatch", &item_dispatch, |x| x.is_nan() || x >= 0.0)?;
-            let plan_dispatch = read("plan_dispatch", budget + 1)?;
-            check("plan_dispatch", &plan_dispatch, |x| x.is_nan() || x >= 0.0)?;
             Ok(Self {
                 a: [a[0], a[1]],
                 run: pairs(run),
@@ -650,7 +647,6 @@ mod tables {
                 bandwidth,
                 bandwidth_bytes,
                 item_dispatch,
-                plan_dispatch,
             })
         }
     }

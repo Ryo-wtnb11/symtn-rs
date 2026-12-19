@@ -986,7 +986,7 @@ fn serial_engine_keeps_no_calibration_entry() {
 }
 
 /// A profile holding `budget`'s movement entry: setup 9 ns on both rows,
-/// `D_item` (and the profile's `D_plan` row) of 250 ns at every width.
+/// `D_item` of 250 ns at every width.
 fn profile_with_movement(budget: usize) -> machine_profile::MachineProfile {
     let widths = |price: &str| vec![price; budget + 1].join(" ");
     let mut text = format!(
@@ -1000,9 +1000,8 @@ fn profile_with_movement(budget: usize) -> machine_profile::MachineProfile {
     text += &format!(
         "value a = 9 9\nvalue run = 1 1 1 1 1 1\nvalue element = 0.1 0.1 0.1 0.1 0.1 0.1\n\
          value bandwidth = {}\nvalue bandwidth_bytes = 8388608\n\
-         value item_dispatch = {}\nvalue plan_dispatch = {}\n",
+         value item_dispatch = {}\n",
         widths("4"),
-        widths("250"),
         widths("250")
     );
     machine_profile::MachineProfile::parse("", &text)

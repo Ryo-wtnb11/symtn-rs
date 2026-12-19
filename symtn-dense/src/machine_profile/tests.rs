@@ -80,9 +80,6 @@ fn movement(budget: usize) -> MovementEntry {
         item_dispatch: (0..=budget)
             .map(|q| if q < 2 { f64::NAN } else { 100.0 * q as f64 })
             .collect(),
-        plan_dispatch: (0..=budget)
-            .map(|s| if s < 2 { f64::NAN } else { 300.0 })
-            .collect(),
     }
 }
 
@@ -105,7 +102,6 @@ fn movement_text(budget: usize, values: &MovementEntry) -> String {
             ("bandwidth", join(&values.bandwidth)),
             ("bandwidth_bytes", values.bandwidth_bytes.to_string()),
             ("item_dispatch", join(&values.item_dispatch)),
-            ("plan_dispatch", join(&values.plan_dispatch)),
         ],
     )
 }
