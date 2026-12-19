@@ -708,6 +708,144 @@ fn rank_atol_sets_rank() {
     );
 }
 
+/// A value below `rank_atol` counts as zero (MatrixAlgebraKit `svd_rank`,
+/// `src/pullbacks/svd.jl:1, 137`): with each sector's smallest value `0.01`
+/// and `rank_atol = 0.1`, the gradient of the leading projector equals the
+/// central difference of the same loss at the tensor whose value there is
+/// zero, on the same singular vectors.
+#[test]
+fn rank_cut_is_zero_value() {
+    let engine = &mut CpuEngine::serial();
+    let small = |k: usize| {
+        let mut values = descending(k);
+        if k > 1 {
+            values[k - 1] = 0.01;
+        }
+        values
+    };
+    let leg = su2_leg_2_2_1();
+    let cut = factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, Some(&small));
+    let zero =
+        factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, Some(&deficient));
+    let tol = FactorizationAdTol {
+        rank_atol: 0.1,
+        ..STRICT
+    };
+    let (grad, _) = cut
+        .grad(engine, tol, &|s, f| {
+            let p = s.constant(&cut.p).unwrap();
+            let y = bond_projector(s, &f.u, 1);
+            p.inner(s, &y).unwrap()
+        })
+        .unwrap();
+    let want = zero.central(engine, &|e, f| {
+        let y = bond_projector(e, &f.u, 1);
+        zero.p.inner(e, &y).unwrap().widen_complex()
+    });
+    let got = tk_inner(&grad, &cut.delta, &su2_dim).re;
+    let terms = cut.a.dense_data().unwrap().len();
+    assert_oracle("grad", got, want, terms, 2.0 / STEP);
+}
+
+/// On a real rank-deficient spectrum the singular vectors have no phase
+/// gauge, so a `U` cotangent on a column past the rank and a `Vᴴ` cotangent
+/// on a row past it are gauge-dependent by those entries alone
+/// (`src/pullbacks/svd.jl:34, 61`): `Strict` refuses the first sector with
+/// such an entry, with its largest, written out here from the untracked
+/// factors.
+#[test]
+fn past_rank_vector_cotangent_refused() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = factor_fixture::<SvdOp, _, f64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 1),
+        su2_dim,
+        Some(&deficient),
+    );
+    let f = SvdOp::untracked(engine, &fixture.a).unwrap();
+    let regions = |t: &TensorMap<_, f64>| {
+        let space = t.logical_space().space();
+        crate::typed::numeric::sector_regions(space.structure(), space.nout()).unwrap()
+    };
+    let bond = regions(&f.s);
+    let s_data = f.s.dense_data().unwrap();
+    let rank = |sector| {
+        let region = bond.iter().find(|r| r.coupled() == sector).unwrap();
+        let (start, k) = (region.range().start, region.rows());
+        (0..k)
+            .take_while(|&i| s_data[start + i * (k + 1)] >= STRICT.rank_atol)
+            .count()
+    };
+    let losses: [(TrackedLoss<'_, _, f64, SvdOp>, &TensorMap<_, f64>, bool); 2] = [
+        (&|s, f| against_c(s, &f.u), &f.u, true),
+        (&|s, f| against_c(s, &f.vh), &f.vh, false),
+    ];
+    for (loss, factor, columns) in losses {
+        let c = c_on(factor);
+        let c_data = c.dense_data().unwrap();
+        let (sector, magnitude) = regions(factor)
+            .iter()
+            .find_map(|region| {
+                let rows = region.rows().max(1);
+                let r = rank(region.coupled());
+                let largest = c_data[region.range()]
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| {
+                        if columns {
+                            index / rows >= r
+                        } else {
+                            index % rows >= r
+                        }
+                    })
+                    .fold(0.0_f64, |max, (_, value)| max.max(value.abs()));
+                (largest > STRICT.gauge_atol).then_some((region.coupled(), largest))
+            })
+            .expect("a sector has an entry past the rank");
+        let refused = fixture.grad(engine, STRICT, loss).unwrap_err();
+        let Error::GaugeDependentCotangent {
+            operation: "svd_compact",
+            sector: got_sector,
+            magnitude: got,
+        } = refused
+        else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(got_sector, sector);
+        assert!(
+            (got - magnitude).abs() <= 1e-15 * magnitude,
+            "{got} {magnitude}"
+        );
+    }
+}
+
+/// A cotangent of `s` off the real axis is dropped (`real.(ΔS)`,
+/// `src/pullbacks/svd.jl:93`): `Re inner(i D, S)` for a real diagonal `D`
+/// is zero for every `A`, since `S` is real, and so is its gradient.
+#[test]
+fn imaginary_value_cotangent_dropped() {
+    let engine = &mut CpuEngine::serial();
+    let fixture = factor_fixture::<SvdOp, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (2, 1),
+        su2_dim,
+        Some(&descending),
+    );
+    let f = SvdOp::untracked(engine, &fixture.a).unwrap();
+    let d = with_diagonal(&f.s, &|k| (1..=k).map(|i| i as f64).collect())
+        .scale(engine, Complex64::i())
+        .unwrap();
+    let (grad, _) = fixture
+        .grad(engine, STRICT, &|s, f| {
+            let d = s.constant(&d).unwrap();
+            d.inner(s, &f.s).unwrap()
+        })
+        .unwrap();
+    assert!(grad.dense_data().unwrap().iter().all(|v| v.norm() == 0.0));
+}
+
 /// Each sector's two largest values far above the rest: `3`, `2.5`, then
 /// `1 − 0.1 i`, so a cut between them is stable under the differences.
 fn gapped(k: usize) -> Vec<f64> {
