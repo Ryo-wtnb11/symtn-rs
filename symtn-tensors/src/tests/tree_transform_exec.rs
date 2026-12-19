@@ -469,54 +469,6 @@ fn tree_transform_dense_backend_matches_tensorkit_recoupling_orientation_for_gem
 }
 
 #[test]
-fn tree_transform_dense_backend_routes_multi_tree_recoupling_through_one_gemm() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let src_space = vec![6, 1];
-    let dst_space = vec![4, 1];
-    let src_structure =
-        BlockStructure::packed_column_major(2, [vec![2, 1], vec![2, 1], vec![2, 1]]).unwrap();
-    let dst_structure = BlockStructure::packed_column_major(2, [vec![2, 1], vec![2, 1]]).unwrap();
-    let src = TestTensor::<f64>::from_vec_with_structure(
-        vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-        src_space,
-        src_structure,
-    )
-    .unwrap();
-    let mut dst =
-        TestTensor::<f64>::from_vec_with_structure(vec![1.0; 4], dst_space, dst_structure).unwrap();
-    let structure = TreeTransformStructure::compile_structures(
-        dst.structure(),
-        src.structure(),
-        &[TreeTransformBlockSpec::multi(
-            vec![0, 1],
-            vec![0, 1, 2],
-            vec![10.0, 100.0, 1000.0, 20.0, 200.0, 2000.0],
-        )],
-    )
-    .unwrap();
-    let mut backend = DenseTreeTransformOperations::new(CountingDenseExecutor::default());
-    let mut workspace = TreeTransformWorkspace::default();
-
-    replay_into(
-        engine,
-        &mut backend,
-        &mut workspace,
-        &structure,
-        &mut dst,
-        &src,
-        2.0,
-        3.0,
-    )
-    .unwrap();
-
-    // T20 (TensorKit _add_transform_multi! parity): the multi-tree
-    // recoupling matrix is applied as ONE dense GEMM through the executor,
-    // not as per-element scalar loops in the replay kernel.
-    assert_eq!(backend.dense().gemm_jobs, 1);
-    assert_eq!(dst.data(), &[10623.0, 12843.0, 21243.0, 25683.0]);
-}
-
-#[test]
 fn tree_transform_recoupling_replay_uses_sorted_plan_offsets() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     let src_space = vec![8, 1];

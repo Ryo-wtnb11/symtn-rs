@@ -5,8 +5,8 @@ use crate::{StridedHostKernelAdapter, TreeTransformBlockSpec};
 use std::time::Duration;
 use symtn_core::{BlockKey, BlockSpec};
 use symtn_dense::{
-    DefaultDenseExecutor, DenseBackend, DenseDotConfig, DenseError, DenseExecutor,
-    DenseGemmBatchJob, DenseRead, DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
+    DefaultDenseExecutor, DenseDotConfig, DenseError, DenseExecutor, DenseGemmBatchJob, DenseRead,
+    DenseScalar, DenseViewMut, DenseWrite, MatrixOp,
 };
 
 mod chunk;

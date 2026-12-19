@@ -294,8 +294,8 @@ fn costly_items_keep_classes_whole() {
     }
 }
 
-/// What: a destination that is not FusionTree-keyed has no lane cut, so its
-/// replay stays on the hull-run split.
+/// What: a destination that is not FusionTree-keyed has no lane cut, so it
+/// replays at one lane.
 #[test]
 fn ordinal_destination_has_no_lane_cut() {
     let structure = BlockStructure::packed_column_major(2, [vec![2, 3], vec![3, 2]]).unwrap();

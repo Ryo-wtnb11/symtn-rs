@@ -98,7 +98,7 @@ pub struct TreeTransformReplay<T> {
     recoupling_plan: TreeTransformRecouplingPlan,
     parallel_schedule: TreeTransformParallelSchedule,
     /// The lane cut of a canonical destination, compiled by the first replay
-    /// that splits into lanes; `None` replays on the hull-run schedule.
+    /// that splits into lanes; `None` replays at one lane.
     ///
     /// Why not compiled with the structure: the cut reads the destination's
     /// coupled-region memo, whose first build charges the structure cache,

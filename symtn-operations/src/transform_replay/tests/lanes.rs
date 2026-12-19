@@ -25,14 +25,14 @@ const LANES: [usize; 5] = [1, 2, 3, 4, 8];
 /// coefficient `0.75 + b / 8` unless `b % 4 == 3`, which is inactive. In
 /// `grouped` the active blocks of one shape form recoupling groups of up to
 /// three (a lone one stays a Single), so groups span coupled sectors.
-struct Case {
+pub(super) struct Case {
     name: &'static str,
     nout: usize,
-    dst: Arc<BlockStructure>,
-    src: Arc<BlockStructure>,
+    pub(super) dst: Arc<BlockStructure>,
+    pub(super) src: Arc<BlockStructure>,
     real: TreeTransformStructure<f64>,
     conjugated: TreeTransformStructure<f64>,
-    grouped: [TreeTransformStructure<f64>; 2],
+    pub(super) grouped: [TreeTransformStructure<f64>; 2],
 }
 
 fn coefficient(block: usize) -> f64 {
@@ -178,7 +178,7 @@ fn case_of(name: &'static str, nout: usize, dst: Arc<BlockStructure>, rotated: b
 /// tiles on this host, with a partial last one, and one of a rule with
 /// fusion multiplicity two (`x ⊗ x → x`), whose vertex-labelled trees
 /// form the groups; and a restricted part of the rank-3 U(1) one.
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     let u1 = |q: i32| SectorId::from(U1Irrep::new(q).unwrap());
     let su2 = SectorId::new;
     let u1_leg = |charges: core::ops::RangeInclusive<i32>, dim: usize| {

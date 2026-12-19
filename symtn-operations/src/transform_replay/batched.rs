@@ -36,9 +36,9 @@ where
 {
     let layouts = task.layouts();
     let plan = task.recoupling_plan();
-    // A canonical destination runs its groups in the lane fork: their tile
+    // The groups run in the lane fork or on the caller's token: their
     // products are prepared here, before any region.
-    if !plan.is_empty() && task.lane_geometry()?.is_some() {
+    if !plan.is_empty() {
         workspace.lane_gemms.prepare::<D, C>(task)?;
     }
     let mut gate = LeafGate::new(layouts.max_planned_elements());

@@ -725,31 +725,12 @@ is each row's `k`-term sum, computed by the tile product, so it matches the
 chunk replay within dtype rounding, not bit for bit, and may differ in the
 last place across lane counts. A restricted (mixed-residency) part is
 itself a canonical destination, compacted region by region, and has its own
-cut. A non-canonical destination keeps the hull-run split and group chunks,
-and a member batch (more than one member, or a nonzero `beta`) keeps its own
-member-range driver.
-
-Plan groups of a destination without a lane cut have no width model. A
-group phase runs its chunks one after
-another (`for chunk in jobs.chunks(threads)`), and each chunk pays its engine
-entries, its pack, one dense batch call over its groups and its scatter, so
-the phase costs the sum over chunks. The per-chunk fixed part is positive, and
-how the batch call runs its jobs is the dense backend's decision, which symtn
-can neither price from inside a region nor duplicate. Fewer chunks therefore
-never add symtn-side cost, and a group phase takes the widest chunk the token
-allows: min(groups, p) groups per chunk under Auto, the forced policy's lanes
-otherwise, one on a serial engine. A wider chunk needs only larger packed
-scratch, sized once per decision. Measured on a 96-thread Xeon Platinum 9242,
-pack, GEMM and scatter per permute of a small U(1)xSU(2) tensor fell at every
-widening, 2201, 818, 685, 614 and 440 µs for 1, 8, 16, 24 and 48 groups per
-chunk. Pack and scatter inside a chunk keep their own priced widths.
-
-Known unmodeled effect: the Singles width changes the cost of the plan-group
-chunks that follow it. Measured on a 96-thread Xeon Platinum 9242 (permute of
-a small U(1)xSU(2) tensor, group width 24): the chunks cost 440 µs after
-inline Singles, 861 µs after Singles split 24 ways and 1152 µs after 96 ways,
-while the Singles phase itself takes 1120, 177 and 150 µs. No term prices one
-phase's width in another phase's cost.
+cut. A destination without a lane cut replays at one lane: the inline item
+loop, then each group whole, in one product, on the same token. A tile is a
+row range of every role, a box only where a role's packed-side strides are
+the prefix products of its dims, as on a canonical destination, so such a
+group is not tiled. A member batch (more than one member, or a nonzero
+`beta`) keeps its own member-range driver.
 
 The schedule compiles per-class setup, run and element totals, planned totals,
 logical traffic and cumulative components over executed jobs. Model-only counts

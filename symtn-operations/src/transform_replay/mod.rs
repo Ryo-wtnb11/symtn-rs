@@ -172,13 +172,6 @@ pub struct TreeTransformWorkspace<T> {
     /// Coefficient packs converted into this workspace so far.
     #[cfg(any(test, feature = "testing"))]
     coefficient_pack_builds: usize,
-    /// Packed-destination elements the parallel replay initialized so far,
-    /// and its completed parallel movement engine entries (direct, packs,
-    /// scatters at a width above one).
-    #[cfg(any(test, feature = "testing"))]
-    destination_fills: usize,
-    #[cfg(any(test, feature = "testing"))]
-    movement_phases: usize,
     movement_memo: movement_width::WidthMemo,
     // The leaf tables of the replay's split movement phases.
     split_tables: symtn_dense::lanes::SplitTables,
@@ -216,10 +209,6 @@ impl<T> Default for TreeTransformWorkspace<T> {
             coefficient_structure_identity: None,
             #[cfg(any(test, feature = "testing"))]
             coefficient_pack_builds: 0,
-            #[cfg(any(test, feature = "testing"))]
-            destination_fills: 0,
-            #[cfg(any(test, feature = "testing"))]
-            movement_phases: 0,
             movement_memo: movement_width::WidthMemo::default(),
             split_tables: symtn_dense::lanes::SplitTables::default(),
             chunk_jobs: Vec::new(),
@@ -303,24 +292,6 @@ impl<T> TreeTransformWorkspace<T> {
     #[cfg(any(test, feature = "testing"))]
     pub fn coefficient_pack_builds(&self) -> usize {
         self.coefficient_pack_builds
-    }
-
-    #[cfg(test)]
-    /// Packed-destination elements this workspace's parallel replays have
-    /// initialized: a fresh or grown scratch inside the first nonempty
-    /// chunk's pack; a warm replay initializes none.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn destination_fills(&self) -> usize {
-        self.destination_fills
-    }
-
-    #[cfg(test)]
-    /// Completed movement engine entries of this workspace's parallel
-    /// replays (width above one): one direct phase, then one pack and one
-    /// scatter per chunk. A serial replay adds none.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn movement_phases(&self) -> usize {
-        self.movement_phases
     }
 
     #[inline]

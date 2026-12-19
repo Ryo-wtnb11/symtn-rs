@@ -291,10 +291,6 @@ where
             ))
         })
     })?;
-    #[cfg(any(test, feature = "testing"))]
-    if admitted.0 > 1 || admitted.2 {
-        workspace.movement_phases += 1;
-    }
     Ok((admitted.0, admitted.1, admitted.3, admitted.4))
 }
 
@@ -367,18 +363,6 @@ where
                 gate_keys.prepare(*pricing, bound);
             }
             let gate_keys = &*gate_keys;
-            let fixed = |summary: &crate::movement_counts::Summary| {
-                movement_width::width::<D, _>(
-                    pricing,
-                    constants,
-                    summary.prefix.len(),
-                    summary.working_set as u128,
-                    summary.logical_traffic(key.reads_destination) as u128,
-                    || summary.counts.map(|count| count.elements as f64),
-                    |slots, elements| key.replays_plans && gate_keys.admits(slots, elements),
-                    |costs| movement_width::fixed(summary, costs),
-                )
-            };
             let jobs = task.recoupling_plan().jobs();
             // Why the widest chunk the token allows, not a modeled width:
             // chunks run one after another, each paying its engine entries,
@@ -428,10 +412,8 @@ where
                     );
                     [lanes, lanes]
                 }
-                None => [
-                    fixed(&schedule.single_movement),
-                    fixed(&schedule.inactive_movement),
-                ],
+                // Without a cut a destination has one lane.
+                None => [1, 1],
             };
             widths.extend([threads, direct[0], direct[1]]);
             // A canonical destination's groups run in the lane fork, not in
@@ -603,14 +585,8 @@ where
     let packed_destination = workspace.packed.destination_mut();
     let mut fill = packed_destination.len() < scratch_destination;
     if fill && packed_destination.capacity() >= scratch_destination {
-        #[cfg(any(test, feature = "testing"))]
-        let tail = scratch_destination - packed_destination.len();
         packed_destination.resize_filled(scratch_destination, D::zero());
         fill = false;
-        #[cfg(any(test, feature = "testing"))]
-        {
-            workspace.destination_fills += tail;
-        }
     }
 
     for (index, chunk) in jobs.chunks(threads).enumerate() {
@@ -656,11 +632,6 @@ where
             pack_width,
         )?;
         fill &= pack.is_empty();
-        #[cfg(any(test, feature = "testing"))]
-        {
-            workspace.movement_phases += 1;
-            workspace.destination_fills += filled.unwrap_or(0);
-        }
         if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
             profile.multi_blocks += chunk.len();
             profile.packed_columns += chunk.iter().map(|job| job.contracted).sum::<usize>();
@@ -735,10 +706,6 @@ where
                 scatter(exec, gate_keys)
             })
         }??;
-        #[cfg(any(test, feature = "testing"))]
-        {
-            workspace.movement_phases += 1;
-        }
         if let (Some(profile), Some(start)) = (profile.as_deref_mut(), start) {
             profile.scattered_columns += chunk.iter().map(|job| job.cols).sum::<usize>();
             profile.multi_scatter += start.elapsed();
@@ -861,8 +828,6 @@ where
             })?;
         }
         crate::host_pool::lane_region(engine, crate::host_pool::HostPoolSite::Replay, |exec| {
-            #[cfg(test)]
-            replay_paths::pack_runner();
             let work = Pack {
                 columns,
                 prefix: &schedule.pack_prefix,
@@ -1012,8 +977,6 @@ where
     T: Send + Sync,
     D: Copy + Sync,
 {
-    #[cfg(test)]
-    replay_paths::moves();
     let work = Moves {
         writer,
         layouts,
@@ -1096,8 +1059,6 @@ where
         lane: &mut MoveLane<'d, T, W::Kernels>,
         cut: Cut,
     ) -> Result<MoveLane<'d, T, W::Kernels>, OperationError> {
-        #[cfg(test)]
-        replay_paths::cut(replay_paths::Phase::Moves, cut.job);
         let boundary = self.lo(cut.job)?;
         let at = boundary
             .checked_sub(lane.dst_start)
@@ -1227,8 +1188,6 @@ impl<'l, D: Copy> Pack<'_, 'l, D> {
     /// Cuts `lane` before column `cut.job`: the pack scratch at the column's
     /// packed offset, the destination fill in proportion to active leaves.
     fn cut(&self, lane: &mut PackLane<'l, D>, cut: Cut) -> Result<PackLane<'l, D>, OperationError> {
-        #[cfg(test)]
-        replay_paths::cut(replay_paths::Phase::Pack, cut.job);
         let boundary = self.columns[cut.job].packed_offset;
         let writer = lane.writer.split_off(boundary - lane.start)?;
         let fill = match lane.fill.as_mut() {
@@ -1292,9 +1251,6 @@ where
         ))
     }
 }
-
-#[cfg(test)]
-pub(super) mod replay_paths;
 
 #[cfg(test)]
 mod memo_capacity_tests;

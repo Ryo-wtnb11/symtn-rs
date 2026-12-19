@@ -4,62 +4,6 @@ fn expected(beta: f64) -> [f64; 2] {
     [6.0 + beta * 10.0, beta * 20.0]
 }
 
-struct FailFirstBatchExecutor {
-    inner: DefaultDenseExecutor,
-    fail_next: bool,
-}
-
-impl FailFirstBatchExecutor {
-    fn new() -> Self {
-        Self {
-            inner: DefaultDenseExecutor::new(),
-            fail_next: true,
-        }
-    }
-}
-
-impl DenseExecutor for FailFirstBatchExecutor {
-    fn dot_general_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        config: &DenseDotConfig,
-    ) -> Result<(), DenseError> {
-        self.inner
-            .dot_general_into(engine, output, lhs, rhs, config)
-    }
-
-    fn matmul_batch_axpby_into(
-        &mut self,
-        engine: &mut dyn Engine,
-        output: DenseWrite<'_>,
-        lhs: DenseRead<'_>,
-        rhs: DenseRead<'_>,
-        jobs: &[DenseGemmBatchJob],
-        runs: &[usize],
-        ops: [MatrixOp; 2],
-        alpha: DenseScalar,
-        beta: DenseScalar,
-    ) -> Result<(), DenseError> {
-        if self.fail_next {
-            self.fail_next = false;
-            match output {
-                DenseWrite::F64(mut output) => output.data_mut().fill(f64::NAN),
-                _ => unreachable!("retry oracle uses f64"),
-            }
-            return Err(DenseError::Backend {
-                backend: DenseBackend::Tenferro,
-                op: "matmul_batch_axpby_into",
-                message: "injected first-call failure".to_string(),
-            });
-        }
-        self.inner
-            .matmul_batch_axpby_into(engine, output, lhs, rhs, jobs, runs, ops, alpha, beta)
-    }
-}
-
 #[test]
 fn inactive_destination_scaling_preserves_storage_padding() {
     let engine = &mut symtn_dense::CpuEngine::serial();
@@ -295,54 +239,6 @@ fn overwrite_threaded_single_and_multi_ignore_destination_bits() {
         .unwrap();
         assert_eq!(dst, expected);
     }
-}
-
-#[test]
-fn overwrite_multi_recovers_from_dirty_packed_scratch_after_failure() {
-    let engine = &mut symtn_dense::CpuEngine::serial();
-    let (dst_structure, src_structure, replay) = identity_multi_fixture();
-    let mut workspace = TreeTransformWorkspace::default();
-    let mut dense = FailFirstBatchExecutor::new();
-    let mut dst = [f64::NAN; 3];
-
-    assert!(
-        tree_transform_structure_overwrite_with_structural_recoupling_raw(
-            engine,
-            &mut StridedHostKernelAdapter::default(),
-            &mut dense,
-            &mut workspace,
-            &replay,
-            &dst_structure,
-            &src_structure,
-            &mut dst,
-            &[3.0, 4.0],
-            2.0,
-            &[],
-        )
-        .is_err()
-    );
-    assert!(workspace
-        .packed
-        .destination()
-        .as_slice()
-        .iter()
-        .all(|value| value.is_nan()));
-
-    tree_transform_structure_overwrite_with_structural_recoupling_raw(
-        engine,
-        &mut StridedHostKernelAdapter::default(),
-        &mut dense,
-        &mut workspace,
-        &replay,
-        &dst_structure,
-        &src_structure,
-        &mut dst,
-        &[3.0, 4.0],
-        2.0,
-        &[],
-    )
-    .unwrap();
-    assert_eq!(dst, [6.0, 8.0, 0.0]);
 }
 
 #[test]

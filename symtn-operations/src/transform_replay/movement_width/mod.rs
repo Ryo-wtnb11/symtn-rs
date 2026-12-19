@@ -768,6 +768,7 @@ fn leaf_max(
     max
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "no caller outside the tests"))]
 pub(super) fn fixed<'a>(
     phase: &'a Summary,
     costs: &Costs,
