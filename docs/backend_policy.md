@@ -719,14 +719,14 @@ group is not tiled. A member batch (more than one member, or a nonzero
 `beta`) keeps its own member-range driver.
 
 The schedule compiles per-class setup, run and element totals and logical
-traffic of the Singles, of the inactive fills and of each plan group's pack
-and scatter; the lane decision sums them and the member decision reads
-their totals. Model-only counts and envelopes saturate without adding
+traffic of two sides: the pack side (Singles, inactive fills and every plan
+group's pack) and the scatter side (every group's scatter). The member
+decision prices each side; the lane decision prices their sum. Model-only counts and envelopes saturate without adding
 compilation failures. No per-candidate allocation is made.
 
 With I role intervals, B blocks, F total axis metadata, and G plan groups,
-compilation takes O(I log I + B + F) time and O(I+G) retained metadata: the
-two address-ordered direct lists and two summaries per group.
+compilation takes O(I log I + B + F) time and O(I) retained metadata: the
+two address-ordered direct lists and the two side summaries.
 Each per-dtype workspace in the engine's retained context keeps decisions for
 at most 16 compiled structures. Entries are ordered by most recent use (LRU);
 a missing structure reuses a dead Weak identity first, then an unused slot,

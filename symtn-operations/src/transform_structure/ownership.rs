@@ -70,7 +70,9 @@ pub(super) fn compile_movement(
         let (lo, hi) = lo.zip(hi).unwrap_or((isize::MIN, isize::MAX));
         (buffer, lo, hi)
     };
-    let mut singles = Summary::default();
+    // The pack side: Singles, inactive fills and every group's pack; the
+    // scatter side: every group's scatter.
+    let (mut pack, mut scatter) = (Summary::default(), Summary::default());
     for &index in &schedule.singles {
         let TreeTransformBlock::Single {
             dst_layout,
@@ -80,7 +82,7 @@ pub(super) fn compile_movement(
         else {
             unreachable!("compiled Single list")
         };
-        singles.add_role(
+        pack.add_role(
             layouts,
             dst_layout,
             false,
@@ -88,15 +90,10 @@ pub(super) fn compile_movement(
             extent(0, src_layout),
         )?;
     }
-    singles.finish()?;
-    let mut inactive = Summary::default();
     for &layout in &schedule.inactive {
         let layout = layout as usize;
-        inactive.add_role(layouts, layout, true, extent(1, layout), (0, 0, -1))?;
+        pack.add_role(layouts, layout, true, extent(1, layout), (0, 0, -1))?;
     }
-    inactive.finish()?;
-    let mut packs = Vec::with_capacity(recoupling_plan.jobs().len());
-    let mut scatters = Vec::with_capacity(recoupling_plan.jobs().len());
     for (block_index, job) in recoupling_plan.entries() {
         let TreeTransformBlock::Multi {
             dst_layout_start,
@@ -117,7 +114,6 @@ pub(super) fn compile_movement(
                 .and_then(|offset| start.checked_add(offset))
                 .ok_or(OperationError::ElementCountOverflow)
         };
-        let mut pack = Summary::default();
         for src_index in 0..src_count {
             let src_layout = src_layout_start + src_index;
             pack.add_role(
@@ -128,8 +124,6 @@ pub(super) fn compile_movement(
                 extent(0, src_layout),
             )?;
         }
-        pack.finish()?;
-        let mut scatter = Summary::default();
         for dst_index in 0..dst_count {
             let dst_layout = dst_layout_start + dst_index;
             scatter.add_role(
@@ -140,16 +134,10 @@ pub(super) fn compile_movement(
                 packed(3, column(job.dst_offset, dst_index)?, element_count),
             )?;
         }
-        scatter.finish()?;
-        packs.push(pack);
-        scatters.push(scatter);
     }
-    schedule.member_pack_movement =
-        Summary::totals([&inactive, &singles].into_iter().chain(&packs))?;
-    schedule.member_scatter_movement = Summary::totals(&scatters)?;
-    schedule.pack_movement = packs;
-    schedule.scatter_movement = scatters;
-    schedule.single_movement = singles;
-    schedule.inactive_movement = inactive;
+    pack.finish()?;
+    scatter.finish()?;
+    schedule.member_pack_movement = pack;
+    schedule.member_scatter_movement = scatter;
     Ok(())
 }

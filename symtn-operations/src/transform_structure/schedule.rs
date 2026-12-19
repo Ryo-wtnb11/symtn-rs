@@ -24,12 +24,11 @@ pub(crate) enum TreeTransformDirectItem {
 /// address-ordered direct lists and the movement summaries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TreeTransformParallelSchedule {
-    pub single_movement: crate::movement_counts::Summary,
-    pub inactive_movement: crate::movement_counts::Summary,
+    /// The movement of the Singles, the inactive fills and every group's
+    /// pack.
     pub member_pack_movement: crate::movement_counts::Summary,
+    /// The movement of every group's scatter.
     pub member_scatter_movement: crate::movement_counts::Summary,
-    pub pack_movement: Vec<crate::movement_counts::Summary>,
-    pub scatter_movement: Vec<crate::movement_counts::Summary>,
     pub single_block_count: usize,
     /// The non-empty inactive destination layouts, in destination address
     /// order.
@@ -42,15 +41,8 @@ pub(crate) struct TreeTransformParallelSchedule {
 impl TreeTransformParallelSchedule {
     /// The capacity charge of every vector retained here.
     pub(crate) fn retained_bytes(&self) -> usize {
-        let bytes = |capacity: usize, size: usize| capacity.saturating_mul(size);
-        bytes(
-            self.inactive.capacity() + self.singles.capacity(),
-            core::mem::size_of::<u32>(),
-        )
-        .saturating_add(bytes(
-            self.pack_movement.capacity() + self.scatter_movement.capacity(),
-            core::mem::size_of::<crate::movement_counts::Summary>(),
-        ))
+        (self.inactive.capacity() + self.singles.capacity())
+            .saturating_mul(core::mem::size_of::<u32>())
     }
 }
 

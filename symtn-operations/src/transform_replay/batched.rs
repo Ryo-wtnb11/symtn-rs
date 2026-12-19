@@ -388,12 +388,10 @@ where
             // part of, plus that part of the class's movement and products,
             // so whole classes price as `(setup + work) / q` and a split
             // class as `setup + work / q`.
-            let summary = crate::movement_counts::Summary::totals(
-                [&schedule.single_movement, &schedule.inactive_movement]
-                    .into_iter()
-                    .chain(&schedule.pack_movement)
-                    .chain(&schedule.scatter_movement),
-            )?;
+            let summary = crate::movement_counts::Summary::totals([
+                &schedule.member_pack_movement,
+                &schedule.member_scatter_movement,
+            ])?;
             widths.push(movement_width::width::<D, _>(
                 pricing,
                 constants,
