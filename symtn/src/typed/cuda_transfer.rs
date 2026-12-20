@@ -149,8 +149,10 @@ impl<D: CudaPayload> PlaceExec<D, CudaEngine> for CudaStorage<D> {
         // Why not an identity `gather_members`: it uploads its index table,
         // so staying put would cross the boundary. One device-to-device
         // copy of the `[member_len, members]` buffer moves nothing to or
-        // from the Host. The new buffer is zeroed first only because the
-        // backend allocates no uninitialized device buffer.
+        // from the Host. The new buffer is zeroed first only because
+        // tenferro's uninitialized allocation (`alloc_output_uninit`)
+        // yields an owned tensor only through `unsafe`
+        // `UninitOutput::assume_init`, which symtn does not take on.
         let mut storage =
             CudaStorage::<D>::zeros_members(&mut cuda, stack.member_len, stack.members)?;
         cuda_copy_region_into::<D>(
@@ -558,9 +560,10 @@ pub(super) fn cuda_unit_moves<D: CudaPayload>(
 ) -> Result<CudaStorage<D>, Error> {
     let dense_err = |err| Error::from(symtn_tensors::OperationError::Dense(err));
     let host = unit_move_table(items, operation)?;
-    // Zero-filled because the backend allocates no uninitialized device
-    // buffer; for a payload the items tile, the launch overwrites every
-    // element.
+    // Zero-filled although, for a payload the items tile, the launch
+    // overwrites every element: tenferro's uninitialized allocation
+    // (`alloc_output_uninit`) yields an owned tensor only through `unsafe`
+    // `UninitOutput::assume_init`, which symtn does not take on.
     let mut output = match members {
         None => CudaStorage::<D>::zeros(cuda, len)?,
         Some(members) => CudaStorage::<D>::zeros_members(cuda, len, members)?,

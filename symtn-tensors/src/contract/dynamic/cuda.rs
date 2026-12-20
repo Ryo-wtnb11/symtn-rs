@@ -161,8 +161,9 @@ pub(in crate::contract) fn grow<'a, D: CudaScalar>(
     let capacity = slot.as_ref().map(|buffer| buffer.0.capacity());
     if capacity.is_none_or(|capacity| capacity < len) {
         // Why zeroed although every element a replay reads is written
-        // first: Tenferro exposes no uninitialized device allocation, so
-        // growth pays one device memset.
+        // first: Tenferro's uninitialized allocation yields an owned tensor
+        // only through `unsafe` `UninitOutput::assume_init`, so growth pays
+        // one device memset.
         let grown = CudaStorage::<D>::zeros(ctx, len)?;
         let size = core::mem::size_of::<D>();
         *bytes = bytes

@@ -1831,8 +1831,9 @@ impl CudaTreeTransformExecutor {
             .and_then(|len| len.checked_mul(core::mem::size_of::<D>()))
             .ok_or(OperationError::ElementCountOverflow)?;
         // Why zeroed although every column is fully written before it is
-        // read: Tenferro exposes no uninitialized device allocation, so
-        // growth pays one device memset per buffer; a warm replay pays none.
+        // read: Tenferro's uninitialized allocation yields an owned tensor
+        // only through `unsafe` `UninitOutput::assume_init`, so growth pays
+        // one device memset per buffer; a warm replay pays none.
         let source =
             CudaDenseStorage::zeros::<D>(ctx, source_len).map_err(OperationError::Dense)?;
         let destination =
