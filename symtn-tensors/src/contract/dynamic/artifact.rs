@@ -28,14 +28,14 @@ impl<C: DenseBlockScalar> DynamicTreeExecutionArtifact<C> {
     /// its core plan, twist list, transformed and core-destination spaces,
     /// replay structures and transformers.
     pub(crate) fn charged_bytes(&self) -> usize {
-        use crate::contract::resolution::{space_charge, transform_charge};
+        use crate::contract::resolution::{space_charge, structure_charge, transform_charge};
         let sources =
             [&self.lhs_transform, &self.rhs_transform]
                 .into_iter()
                 .fold(0usize, |bytes, source| {
                     bytes
                         .saturating_add(space_charge(&source.space))
-                        .saturating_add(source.replay_structure.charged_retained_bytes())
+                        .saturating_add(structure_charge(&source.replay_structure))
                         .saturating_add(
                             source
                                 .transform_structure

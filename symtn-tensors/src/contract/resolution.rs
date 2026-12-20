@@ -234,9 +234,14 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
     /// Conservative charge of a cache that keeps this resolution: the route
     /// and everything it pins, charged in full: core plans with their
     /// structures, the CopyC temporary, spaces, and each transformer's core
-    /// with its two structures. The structure and transformer caches may
-    /// hold the same values; counting them twice keeps the bound safe when
-    /// those entries are evicted first.
+    /// with its two structures, every structure with the region memos it
+    /// has materialized when the route is published. The structure and
+    /// transformer caches may hold the same values; counting them twice
+    /// keeps the bound safe when those entries are evicted first.
+    ///
+    /// Known minor exclusions: a space's lazily derived adjoint HomSpace
+    /// memo, region memos materialized after publication, and `Arc`
+    /// headers.
     pub(crate) fn charged_bytes(&self) -> usize {
         let pinned = match &self.route {
             ContractRoute::Core { plan, .. } => plan.charged_bytes(),
@@ -244,7 +249,7 @@ impl<C: DenseBlockScalar> StorageContractResolution<C> {
             ContractRoute::CopyC(copy) => copy
                 .core
                 .charged_bytes()
-                .saturating_add(copy.temporary.charged_retained_bytes())
+                .saturating_add(structure_charge(&copy.temporary))
                 .saturating_add(transform_charge(&copy.transform)),
             ContractRoute::Part(part) => {
                 core::mem::size_of::<RoutePart<C>>().saturating_add(part.plan.charged_bytes())
@@ -965,13 +970,21 @@ pub(crate) fn transform_charge<C>(transform: &TreeTransformStructure<C>) -> usiz
     transform
         .replay_core()
         .charged_bytes()
-        .saturating_add(transform.dst_structure().charged_retained_bytes())
-        .saturating_add(transform.src_structure().charged_retained_bytes())
+        .saturating_add(structure_charge(transform.dst_structure()))
+        .saturating_add(structure_charge(transform.src_structure()))
+}
+
+/// A pinned structure's charge: its layout and its materialized region
+/// memos.
+pub(crate) fn structure_charge(structure: &BlockStructure) -> usize {
+    structure
+        .charged_retained_bytes()
+        .saturating_add(structure.materialized_region_bytes() as usize)
 }
 
 /// A space's charge in full: the value, its HomSpace and its structure.
 pub(crate) fn space_charge(space: &DynamicFusionMapSpace) -> usize {
     core::mem::size_of::<DynamicFusionMapSpace>()
         .saturating_add(space.homspace().charged_retained_bytes())
-        .saturating_add(space.structure().charged_retained_bytes())
+        .saturating_add(structure_charge(space.structure()))
 }

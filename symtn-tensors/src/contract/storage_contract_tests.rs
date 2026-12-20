@@ -3057,8 +3057,8 @@ fn a_warm_staged_contraction_compiles_no_route() {
 }
 
 /// What: a kept route is charged at least for what it pins: the operand
-/// and destination structures, the CopyC temporary, and each transformer's
-/// core, every one in full.
+/// and destination structures with their materialized region memos, the
+/// CopyC temporary, and each transformer's core, every one in full.
 #[test]
 fn a_kept_route_is_charged_for_everything_it_pins() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
@@ -3069,7 +3069,9 @@ fn a_kept_route_is_charged_for_everything_it_pins() {
     for (case, expected) in route_cases(&Arc::new(U1FusionRule)) {
         let (resolution, kind, _, _) = staged_route(engine, &mut context, &case);
         assert_eq!(kind, expected);
-        let structure = |structure: &symtn_core::BlockStructure| structure.charged_retained_bytes();
+        let structure = |structure: &symtn_core::BlockStructure| {
+            structure.charged_retained_bytes() + structure.materialized_region_bytes() as usize
+        };
         let mut pinned = structure(case.lhs.space().structure())
             + structure(case.rhs.space().structure())
             + structure(case.dst().space().structure());
