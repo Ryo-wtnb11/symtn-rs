@@ -76,7 +76,7 @@ pub use mode::ContractRequest;
 pub use mode::{CoefficientAlgebra, RigidCoefficientAlgebra};
 #[doc(hidden)]
 pub use oriented_elementwise::{
-    fusion_restrict_moves, fusion_scatter_add_assign, oriented_fusion_add_owned,
+    fusion_restrict_moves, fusion_scatter_into, oriented_fusion_add_owned,
     oriented_fusion_axpby_into, oriented_fusion_inner_with, oriented_fusion_restrict_owned,
     stacked_fusion_restrict_owned, SectorRunTable, SelectedRuns,
 };

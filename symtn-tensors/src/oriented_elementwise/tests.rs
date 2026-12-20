@@ -88,7 +88,7 @@ fn fusion_scatter_adds_nonprefix_rectangles_for_exact_tree_keys() {
     let destination = two_key_destination();
     let source = source_with_shapes(&[vec![1, 2], vec![1, 2]]);
     let mut output = vec![0.0; destination.required_len()];
-    fusion_scatter_add_assign(
+    fusion_scatter_into(
         strided_kernel::Exec::serial(),
         &destination,
         &mut output,
@@ -96,6 +96,7 @@ fn fusion_scatter_adds_nonprefix_rectangles_for_exact_tree_keys() {
         FusionOperand::direct(&source),
         &[1.0, 2.0, 3.0, 4.0],
         &[Some(&sliced_both_sectors()[..]), None],
+        true,
     )
     .unwrap();
     assert_eq!(
@@ -111,7 +112,7 @@ fn fusion_scatter_preflights_all_shapes_before_mutation() {
     let mut output = vec![7.0; destination.required_len()];
     let before = output.clone();
     assert!(matches!(
-        fusion_scatter_add_assign(
+        fusion_scatter_into(
             strided_kernel::Exec::serial(),
             &destination,
             &mut output,
@@ -119,6 +120,7 @@ fn fusion_scatter_preflights_all_shapes_before_mutation() {
             FusionOperand::direct(&source),
             &[1.0; 6],
             &[Some(&sliced_both_sectors()[..]), None],
+            true
         ),
         Err(OperationError::StructureMismatch { .. })
     ));
@@ -134,7 +136,7 @@ fn per_sector_tables_reject_a_missing_sector_instead_of_starting_at_zero() {
     let mut output = vec![7.0; destination.required_len()];
     let before = output.clone();
     assert!(matches!(
-        fusion_scatter_add_assign(
+        fusion_scatter_into(
             strided_kernel::Exec::serial(),
             &destination,
             &mut output,
@@ -145,6 +147,7 @@ fn per_sector_tables_reject_a_missing_sector_instead_of_starting_at_zero() {
                 Some(&[(SectorId::new(0), SelectedRuns::from_elem(1..2, 1))][..]),
                 None
             ],
+            true
         ),
         Err(OperationError::StructureMismatch { .. })
     ));
@@ -186,7 +189,7 @@ fn two_run_selection_gathers_and_scatters_rows_in_order() {
     .unwrap();
     assert_eq!(gathered, vec![0.0, 2.0, 3.0, 5.0, 6.0, 8.0, 9.0, 11.0]);
     let mut scattered = vec![0.0; 12];
-    fusion_scatter_add_assign(
+    fusion_scatter_into(
         strided_kernel::Exec::serial(),
         full.structure(),
         &mut scattered,
@@ -194,6 +197,7 @@ fn two_run_selection_gathers_and_scatters_rows_in_order() {
         FusionOperand::direct(&restricted),
         &gathered,
         &[Some(&kept[..]), None],
+        true,
     )
     .unwrap();
     assert_eq!(
@@ -288,7 +292,7 @@ fn swapped_restrict_moves_embed() {
     let table = [Some(&rows[..]), None];
     let data: Vec<f64> = (1..=8).map(f64::from).collect();
     let mut expected = vec![0.0; full.required_len()];
-    fusion_scatter_add_assign(
+    fusion_scatter_into(
         strided_kernel::Exec::serial(),
         full.structure(),
         &mut expected,
@@ -296,6 +300,7 @@ fn swapped_restrict_moves_embed() {
         FusionOperand::direct(&restricted),
         &data,
         &table,
+        true,
     )
     .unwrap();
     let mut moved = vec![0.0; full.required_len()];

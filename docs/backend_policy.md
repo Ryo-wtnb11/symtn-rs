@@ -244,12 +244,11 @@ the work it will run, so every placement is an explicit rule
 of the same move kernel: the Host lowers the restriction's strided copies (one
 per destination block and piece of the kept-position runs) to unit moves,
 uploads that one table and launches once into a fresh output. Values are moved,
-not recomputed, so `restrict_leg` equals the Host result bit for bit, and
-nothing is downloaded or waited for. `embed_leg` uses the same moves with read
-and write exchanged; its output is the whole parent payload, zero-filled by one
+not recomputed, so the result equals the Host result bit for bit, and nothing
+is downloaded or waited for. `embed_leg` uses the same moves with read and
+write exchanged; its output is the whole parent payload, zero-filled by one
 device memset (the backend allocates no uninitialized buffer) before the moves
-write the kept positions with the source bits. The Host adds them into zeros
-instead, so the two embeddings differ at most in the sign of a zero. A lazy-adjoint device operand is
+store the kept positions. A lazy-adjoint device operand is
 `UnsupportedOnDevice`; `Mixed` storage has neither operation.
 
 Device operations require `f64` categorical coefficients, in either admission
@@ -600,8 +599,8 @@ contraction, and a stage with nothing to move: a contraction destination
 without inactive blocks to initialize, a transform without destination
 scales) only admits the engine, with the Host region's refusals, and takes
 no token from it. So does a stage whose kernels cannot fork, which runs on
-a serial token: a `beta = 1` sector scatter (`embed_leg`, a sliced-network
-accumulation), a contraction's inactive-block fill or scale, a transform's
+a serial token: a sector scatter (`embed_leg`, which stores the kept
+positions, and a sliced-network `beta = 1` accumulation), a contraction's inactive-block fill or scale, a transform's
 destination zero fill and scales, and a lazy-adjoint axpby or a
 `trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
 for the axpby, `beta = 0` for the trace's destination fill), the one

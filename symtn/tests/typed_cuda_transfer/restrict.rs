@@ -50,22 +50,6 @@ where
     kinds
 }
 
-/// Equal bits, except that `-0` and `+0` are one class: the Host embedding
-/// adds the source into a zero output (`0 + (-0) = +0`), while the device
-/// moves the source bits.
-fn assert_equal_up_to_zero_sign<D: fixtures::Payload>(left: &[D], right: &[D], label: &str) {
-    let unsigned = |part: u64| if part == 1 << 63 { 0 } else { part };
-    assert_eq!(left.len(), right.len(), "{label}: length");
-    for (index, (&l, &r)) in left.iter().zip(right).enumerate() {
-        let (l, r) = (l.bits(), r.bits());
-        assert_eq!(
-            (unsigned(l.0), unsigned(l.1)),
-            (unsigned(r.0), unsigned(r.1)),
-            "{label}: entry {index}"
-        );
-    }
-}
-
 /// Runs `$body` for `[a, a*] <- [a, a*]` of `f64` and `Complex64`, binding
 /// the Host tensor, its device copy and the four legs' parents.
 macro_rules! per_dtype {
@@ -180,7 +164,7 @@ macro_rules! embed_round_trip {
                             embedded.structure_signature() == projected.structure_signature(),
                             "{label}: space"
                         );
-                        assert_equal_up_to_zero_sign(
+                        fixtures::assert_bit_exact(
                             embedded.dense_data().unwrap(),
                             projected.dense_data().unwrap(),
                             &format!("{label}: embed after restrict"),

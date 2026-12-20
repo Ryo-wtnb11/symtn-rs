@@ -373,9 +373,17 @@ fn piece_offset(origin: isize, position: &[usize], strides: &[isize]) -> Option<
         })
 }
 
-/// Adds source fusion-tree blocks into the selected degeneracy positions of
-/// a full destination, in order: the adjoint of
+/// Writes source fusion-tree blocks into the selected degeneracy positions
+/// of a full destination, in order: the adjoint of
 /// [`oriented_fusion_restrict_owned`].
+///
+/// With `accumulate` the pieces are added (`beta = 1`, the scalar kernels'
+/// `Axpy`, which scales the source by `alpha = 1`). Without it they are
+/// stored (`alpha = 1, beta = 0`, a bit-exact copy, conjugated for a lazy
+/// adjoint source) and every other destination element is left as it is:
+/// the structural embedding into a zero destination. Why not accumulate into
+/// zeros for that: `1 * (inf + y i)` has a NaN imaginary part and
+/// `0 + (-0)` is `+0`, so the embedding would change values it only moves.
 ///
 /// All keys, ranks, shapes, runs, strides, offsets, and storage bounds are
 /// preflighted for every block before the first destination element is changed.
@@ -385,10 +393,11 @@ fn piece_offset(origin: isize, position: &[usize], strides: &[isize]) -> Option<
 /// positions per uncoupled sector of the source block's own key
 /// ([`SectorRunTable`]); they must cover the source extent exactly and end
 /// within the destination extent. A block whose sector is absent from a
-/// `Some` table is a preflight `StructureMismatch`. Accumulation is
-/// `beta = 1`. One strided add per piece of the per-axis runs' product.
+/// `Some` table is a preflight `StructureMismatch`. One strided copy or add
+/// per piece of the per-axis runs' product.
 #[doc(hidden)]
-pub fn fusion_scatter_add_assign<D>(
+#[allow(clippy::too_many_arguments)]
+pub fn fusion_scatter_into<D>(
     mut exec: symtn_operations::host_pool::Exec<'_>,
     destination: &BlockStructure,
     destination_data: &mut [D],
@@ -396,6 +405,7 @@ pub fn fusion_scatter_add_assign<D>(
     source: FusionOperand<'_>,
     source_data: &[D],
     runs: &[SectorRunTable<'_>],
+    accumulate: bool,
 ) -> Result<(), OperationError>
 where
     D: Copy
@@ -525,7 +535,7 @@ where
                 source_offset,
                 source.storage_conjugate(),
                 D::one(),
-                D::one(),
+                if accumulate { D::one() } else { D::zero() },
             )
         })?;
     }

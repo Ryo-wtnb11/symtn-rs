@@ -317,11 +317,9 @@ where
 /// Device `restrict_leg` and `embed_leg` on an owned dense payload: the
 /// Host kernel's strided copies, lowered on the Host to unit moves (one per
 /// block and piece of the kept-position runs) and run as one launch of the
-/// move kernel into a fresh buffer. Values are moved, not recomputed:
-/// `restrict_leg` equals the Host result bit for bit, and `embed_leg`
-/// stores the source bits where the Host adds them into zeros, so the two
-/// differ at most in the sign of a zero (`0 + (-0) = +0` on the Host).
-/// Nothing is downloaded and nothing waits on the device.
+/// move kernel into a fresh buffer. Values are moved, not recomputed, so
+/// both equal the Host result bit for bit. Nothing is downloaded and
+/// nothing waits on the device.
 ///
 /// ```
 /// use symtn::sector::U1FusionRule;

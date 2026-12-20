@@ -1931,3 +1931,43 @@ fn kept_positions_are_a_canonical_strictly_increasing_set() {
         );
     }
 }
+
+/// What: `embed_leg` stores values, it does not add them into zeros, so a
+/// signed zero, a subnormal, an infinity and a NaN payload come back bit for
+/// bit through `restrict_leg` (a copy), on every leg kind and selection
+/// shape, real and complex. Adding would turn `1 * (-inf + y i)` into a NaN
+/// imaginary part and `0 + (-0)` into `+0`.
+#[test]
+fn embed_keeps_value_bits() {
+    use crate::stacked_fixtures as fixtures;
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let runtime = Runtime::new();
+    let q = |charge| U1Irrep::new(charge).unwrap();
+    let a =
+        GradedSpace::try_new(Arc::new(U1FusionRule), [(q(-1), 2), (q(0), 1), (q(1), 3)]).unwrap();
+    let dual = a.dual().unwrap();
+    macro_rules! check {
+        ($d:ty) => {{
+            let tensor = mixed_members!(engine, &runtime, &a, &dual, $d, 1)
+                .pop()
+                .unwrap();
+            for (axis, parent) in [&a, &dual, &a, &dual].into_iter().enumerate() {
+                for (choice, selection) in fixtures::selections(parent).iter().enumerate() {
+                    let restricted = tensor.restrict_leg(engine, &[(axis, selection)]).unwrap();
+                    let back = restricted
+                        .embed_leg(engine, axis, selection)
+                        .unwrap()
+                        .restrict_leg(engine, &[(axis, selection)])
+                        .unwrap();
+                    fixtures::assert_bit_exact(
+                        back.dense_data().unwrap(),
+                        restricted.dense_data().unwrap(),
+                        &format!("{} axis {axis} selection {choice}", stringify!($d)),
+                    );
+                }
+            }
+        }};
+    }
+    check!(f64);
+    check!(Complex64);
+}
