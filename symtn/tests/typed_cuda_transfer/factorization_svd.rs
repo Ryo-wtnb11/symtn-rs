@@ -18,32 +18,29 @@ where
         + SectorCodec,
     D: symtn::typed::FactorizationScalar + symtn::typed::SpectrumMagnitude,
 {
-    let Svd { u, s, vh } = source
-        .svd_compact(engine, &codomain_axes(source), &domain_axes(source))
-        .unwrap();
-    let found = s.domain()[0]
-        .find_truncated(&s.diagview(engine).unwrap(), truncation)
-        .unwrap();
-    let s = s
-        .restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])
+    let (Svd { u, s, vh }, found) = source
+        .svd_trunc(
+            engine,
+            &codomain_axes(source),
+            &domain_axes(source),
+            truncation,
+        )
         .unwrap();
     HostSvdTrunc {
-        u: u.restrict_leg(engine, &[(u.codomain_rank(), &found.selection)])
-            .unwrap(),
-        vh: vh.restrict_leg(engine, &[(0, &found.selection)]).unwrap(),
+        u,
+        vh,
         singular_values: labelled_f64(engine, &s, to_f64),
         s,
         error: found.error,
     }
 }
 
-/// The device truncated SVD: compact SVD on the device, one download per
-/// factor, then the Host truncation primitives. It must reproduce the same
-/// composition on Host in the kept bond space and in the kept spectrum, and
-/// reconstruct `u s vh` to dtype tolerance. The device factors carry the
-/// Host gauge only to rounding (and are basis-dependent in a degenerate
-/// spectrum), so `u`/`vh` payloads are never compared bit for bit.
-fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
+/// Device `svd_trunc` equals Host `svd_trunc` in the kept bond space and the
+/// factor layouts exactly, and in the kept spectrum and the reconstruction
+/// `u s vh` to dtype tolerance. The device factors carry the Host gauge only
+/// to rounding (and are basis-dependent in a degenerate spectrum), so
+/// `u`/`vh` payloads are never compared bit for bit.
+fn assert_typed_cuda_svd_trunc_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, f64>,
@@ -68,15 +65,19 @@ fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
     let expected = host_svd_trunc(engine, source, truncation, |value: f64| value);
     let source_device = source.place(cuda).unwrap();
 
-    let Svd {
-        u: u_device,
-        s: s_device,
-        vh: vh_device,
-    } = source_device
-        .svd_compact(
+    let (
+        Svd {
+            u: u_device,
+            s: s_device,
+            vh: vh_device,
+        },
+        found,
+    ) = source_device
+        .svd_trunc(
             cuda,
             &codomain_axes(&source_device),
             &domain_axes(&source_device),
+            truncation,
         )
         .unwrap();
     for factor in [&u_device, &s_device, &vh_device] {
@@ -93,18 +94,7 @@ fn assert_typed_cuda_svd_trunc_composition_matches_host<R>(
     let vh = vh_device
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-
-    let found = s.domain()[0]
-        .find_truncated(&s.diagview(engine).unwrap(), truncation)
-        .unwrap();
     let selection = &found.selection;
-    let u = u
-        .restrict_leg(engine, &[(u.codomain_rank(), selection)])
-        .unwrap();
-    let s = s
-        .restrict_leg(engine, &[(0, selection), (1, selection)])
-        .unwrap();
-    let vh = vh.restrict_leg(engine, &[(0, selection)]).unwrap();
 
     // The kept bond space is exactly Host's, including the empty bond of a
     // discard-all policy.
@@ -299,11 +289,6 @@ fn typed_cuda_svd_compact_streams_dense_multiplicity_free_f64_factors() {
         device.adjoint(cuda).unwrap().svd_compact(cuda, &[0], &[1]),
         Err(symtn::typed::Error::UnsupportedOnDevice(_))
     ));
-    // The truncation decision is the host's; the spectrum is not moved there implicitly.
-    assert!(matches!(
-        device.svd_trunc(cuda, &[0], &[1], &Truncation::rank(1)),
-        Err(symtn::typed::Error::UnsupportedOnDevice(_))
-    ));
     let expected = rectangular
         .svd_compact(
             engine,
@@ -354,10 +339,10 @@ fn typed_cuda_svd_compact_handles_large_wide_sector() {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn typed_cuda_svd_trunc_composition_handles_large_wide_sector() {
+fn typed_cuda_svd_trunc_handles_large_wide_sector() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
-    // What: the 8 x 1025 cuSOLVER path composes with a kept prefix on the Host.
+    // What: the 8 x 1025 cuSOLVER path with a kept prefix.
     let runtime = Runtime::new();
     let provider = Arc::new(U1FusionRule);
     let rows =
@@ -371,17 +356,12 @@ fn typed_cuda_svd_trunc_composition_handles_large_wide_sector() {
     })
     .unwrap();
 
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &source,
-        &Truncation::rank(4),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &source, &Truncation::rank(4));
 }
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownership() {
+fn typed_cuda_svd_trunc_matches_host_policies_structure_and_ownership() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     // What: all truncation policies and supported provider families match the
@@ -423,7 +403,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
         Truncation::rank(3).and(Truncation::absolute_cutoff(0.1).unwrap()),
     ];
     for policy in &policies {
-        assert_typed_cuda_svd_trunc_composition_matches_host(engine, cuda, &mixed, policy);
+        assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &mixed, policy);
     }
 
     let dimension_calls = Arc::new(AtomicUsize::new(0));
@@ -439,29 +419,20 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
         |_, indices| (1 + indices[0] + indices[1]) as f64,
     )
     .unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &reentrant_source,
-        &Truncation::rank(1),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &reentrant_source, &Truncation::rank(1));
     assert!(dimension_calls.load(Ordering::SeqCst) > 0);
 
     // `[3, 2] <- [3, 2]` factors put a 2x2 block at element offset 9, an
-    // unaligned destination for the device factor copy; these two fixtures cover that layout through the composition.
+    // unaligned destination for the device factor copy; these two fixtures
+    // cover that layout through the truncation.
     let rank_deficient =
         TensorMap::from_subblock_fn(engine, &runtime, [&rows], [&rows], |_, indices| {
             (indices[0] + 1) as f64 * (indices[1] + 1) as f64
         })
         .unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &rank_deficient,
-        &Truncation::rank(1),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &rank_deficient, &Truncation::rank(1));
     let all_zero: TensorMap<_, f64> = TensorMap::zeros(engine, &runtime, [&rows], [&rows]).unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
+    assert_typed_cuda_svd_trunc_matches_host(
         engine,
         cuda,
         &all_zero,
@@ -479,12 +450,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
     )
     .unwrap();
     assert!(no_intersection.dense_data().unwrap().is_empty());
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &no_intersection,
-        &Truncation::Full,
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &no_intersection, &Truncation::Full);
 
     let su2 = Arc::new(su2_rule());
     let su2_leg =
@@ -497,12 +463,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
         |_, indices| indices.iter().sum::<usize>() as f64 + 1.0,
     )
     .unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &multi_tree,
-        &Truncation::rank(3),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &multi_tree, &Truncation::rank(3));
 
     let fermion = Arc::new(FermionParityFusionRule::new());
     let fermion_leg = GradedSpace::try_new(
@@ -518,12 +479,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
         |_, indices| (1 + indices[0] + 3 * indices[1]) as f64,
     )
     .unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &fermion_tensor,
-        &Truncation::rank(2),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &fermion_tensor, &Truncation::rank(2));
 
     let product = Arc::new(
         symtn_sectors::ProductFusionRule::<_, _>::try_new(
@@ -554,15 +510,9 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
         |_, indices| (2 + indices[0] + indices[1]) as f64,
     )
     .unwrap();
-    assert_typed_cuda_svd_trunc_composition_matches_host(
-        engine,
-        cuda,
-        &product_tensor,
-        &Truncation::rank(2),
-    );
+    assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &product_tensor, &Truncation::rank(2));
 
-    // Repetition and concurrency bear on the device half of the
-    // composition, which is `svd_compact`.
+    // Repetition bears on the device SVD, which is `svd_compact`.
     let device = mixed.place(cuda).unwrap();
     let expected = device
         .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
@@ -582,7 +532,7 @@ fn typed_cuda_svd_trunc_composition_matches_host_policies_structure_and_ownershi
     }
 }
 
-fn assert_c64_svd_trunc_composition_matches_host<R>(
+fn assert_c64_svd_trunc_matches_host<R>(
     engine: &mut dyn symtn::typed::Engine,
     cuda: &mut symtn::typed::CudaEngine,
     source: &TensorMap<R, Complex64>,
@@ -600,12 +550,20 @@ fn assert_c64_svd_trunc_composition_matches_host<R>(
     let expected = host_svd_trunc(engine, source, truncation, |value: Complex64| value.re);
     let device = source.place(cuda).unwrap();
 
-    let Svd {
-        u: u_device,
-        s: s_device,
-        vh: vh_device,
-    } = device
-        .svd_compact(cuda, &codomain_axes(&device), &domain_axes(&device))
+    let (
+        Svd {
+            u: u_device,
+            s: s_device,
+            vh: vh_device,
+        },
+        found,
+    ) = device
+        .svd_trunc(
+            cuda,
+            &codomain_axes(&device),
+            &domain_axes(&device),
+            truncation,
+        )
         .unwrap();
     assert_device_factor_handles(source, [&u_device, &s_device, &vh_device]);
     let u = u_device
@@ -617,18 +575,7 @@ fn assert_c64_svd_trunc_composition_matches_host<R>(
     let vh = vh_device
         .place(&mut symtn::typed::CpuEngine::serial())
         .unwrap();
-
-    let found = s.domain()[0]
-        .find_truncated(&s.diagview(engine).unwrap(), truncation)
-        .unwrap();
     let selection = &found.selection;
-    let u = u
-        .restrict_leg(engine, &[(u.codomain_rank(), selection)])
-        .unwrap();
-    let s = s
-        .restrict_leg(engine, &[(0, selection), (1, selection)])
-        .unwrap();
-    let vh = vh.restrict_leg(engine, &[(0, selection)]).unwrap();
 
     assert_eq!(*selection.subspace(), expected.s.domain()[0]);
     for (actual, expected) in [(&u, &expected.u), (&s, &expected.s), (&vh, &expected.vh)] {
@@ -729,9 +676,9 @@ fn typed_cuda_c64_svd_matches_host_spectra_and_truncation_policies() {
         Truncation::rank(3).and(Truncation::absolute_cutoff(0.1).unwrap()),
     ];
     for policy in &policies {
-        assert_c64_svd_trunc_composition_matches_host(engine, cuda, &rectangular, policy);
+        assert_c64_svd_trunc_matches_host(engine, cuda, &rectangular, policy);
     }
-    assert_c64_svd_trunc_composition_matches_host(engine, cuda, &su2_tensor, &Truncation::rank(2));
+    assert_c64_svd_trunc_matches_host(engine, cuda, &su2_tensor, &Truncation::rank(2));
 }
 
 #[test]
@@ -765,17 +712,86 @@ fn typed_cuda_su2_svd_trunc_matches_host_at_every_weighted_rank_budget() {
     )
     .unwrap();
     for budget in 0..=12 {
-        assert_typed_cuda_svd_trunc_composition_matches_host(
-            engine,
-            cuda,
-            &real,
-            &Truncation::rank(budget),
-        );
-        assert_c64_svd_trunc_composition_matches_host(
-            engine,
-            cuda,
-            &complex,
-            &Truncation::rank(budget),
-        );
+        assert_typed_cuda_svd_trunc_matches_host(engine, cuda, &real, &Truncation::rank(budget));
+        assert_c64_svd_trunc_matches_host(engine, cuda, &complex, &Truncation::rank(budget));
     }
+}
+
+/// Over `svd_compact` of the same input, `svd_trunc` downloads one more
+/// buffer: the `K = sum_c min(m_c, n_c)` diagonal entries of `s`, in the
+/// payload dtype. The factors stay on the device.
+fn assert_svd_trunc_downloads_only_the_spectrum<D>(
+    engine: &mut dyn symtn::typed::Engine,
+    cuda: &mut symtn::typed::CudaEngine,
+    source: &TensorMap<U1FusionRule, D>,
+) where
+    D: symtn::typed::CudaFactorizationPayload
+        + symtn::typed::FactorizationScalar
+        + symtn::typed::SpectrumMagnitude,
+{
+    let k: usize = source
+        .svd_compact(engine, &[0], &[1])
+        .unwrap()
+        .s
+        .diagview(engine)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.values.len())
+        .sum();
+    assert!(k > 0);
+    let device = source.place(cuda).unwrap();
+    let before = symtn::expert::cuda_transfer_stats();
+    let compact = device.svd_compact(cuda, &[0], &[1]).unwrap();
+    let middle = symtn::expert::cuda_transfer_stats();
+    let truncated = device
+        .svd_trunc(cuda, &[0], &[1], &Truncation::rank(2))
+        .unwrap();
+    let after = symtn::expert::cuda_transfer_stats();
+    drop((compact, truncated));
+    assert_eq!(
+        after.d2h_calls - middle.d2h_calls,
+        middle.d2h_calls - before.d2h_calls + 1
+    );
+    assert_eq!(
+        after.d2h_bytes - middle.d2h_bytes,
+        middle.d2h_bytes - before.d2h_bytes + (k * std::mem::size_of::<D>()) as u64
+    );
+}
+
+#[test]
+#[ignore = "requires a real CUDA device"]
+fn typed_cuda_svd_trunc_downloads_only_the_spectrum() {
+    let engine = &mut symtn::typed::CpuEngine::serial();
+    let cuda = &mut crate::common::cuda_engine();
+    let runtime = Runtime::new();
+    let u1 = Arc::new(U1FusionRule);
+    let rows = GradedSpace::try_new(
+        Arc::clone(&u1),
+        [(U1Irrep::new(0).unwrap(), 3), (U1Irrep::new(1).unwrap(), 2)],
+    )
+    .unwrap();
+    let cols = GradedSpace::try_new(
+        Arc::clone(&u1),
+        [(U1Irrep::new(0).unwrap(), 2), (U1Irrep::new(1).unwrap(), 3)],
+    )
+    .unwrap();
+    let complex = TensorMap::<_, Complex64>::from_subblock_fn(
+        engine,
+        &runtime,
+        [&rows],
+        [&cols],
+        distinct_c64_fill(),
+    )
+    .unwrap();
+    let mut real_fill = distinct_c64_fill();
+    let real = TensorMap::<_, f64>::from_subblock_fn(
+        engine,
+        &runtime,
+        [&rows],
+        [&cols],
+        |trees, index| real_fill(trees, index).re,
+    )
+    .unwrap();
+    assert_svd_trunc_downloads_only_the_spectrum(engine, cuda, &real);
+    assert_svd_trunc_downloads_only_the_spectrum(engine, cuda, &complex);
 }

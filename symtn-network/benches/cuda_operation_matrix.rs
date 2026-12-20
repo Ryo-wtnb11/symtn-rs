@@ -1322,11 +1322,9 @@ mod device {
             }
         }
 
-        // Truncated SVD as a composition: device compact SVD, one D2H per
-        // factor, then the Host selection and restriction, against the same
-        // composition on the Host. The two arms are therefore not the same
-        // amount of work; the row prices the recipe the rustdoc gives, not
-        // one kernel against another.
+        // svd_trunc: the device arm downloads only the spectrum and returns
+        // device-resident factors, the Host arm returns Host factors. The
+        // check places the device `s` outside the timer.
         {
             let (fixture, mut cpu, mut cuda) = fixture::<R, D>(config, space, 1);
             let source = &fixture.host[0];
@@ -1335,69 +1333,40 @@ mod device {
             let barrier = |engine: &mut _| {
                 let _ = source_device.norm(engine, 2.0);
             };
-            let composed = |engine: &mut _| -> Result<_, String> {
-                let Svd { u, s, vh } = source_device
-                    .svd_compact(engine, &[0], &[1])
-                    .map_err(|e| e.to_string())?;
-                let (u, s, vh) = (
-                    u.place(&mut cpu).map_err(|e| e.to_string())?,
-                    s.place(&mut cpu).map_err(|e| e.to_string())?,
-                    vh.place(&mut cpu).map_err(|e| e.to_string())?,
-                );
-                let found = s.domain()[0]
-                    .find_truncated(
-                        &s.diagview(&mut cpu).map_err(|e| e.to_string())?,
-                        &truncation,
-                    )
-                    .map_err(|e| e.to_string())?;
-                let u = u
-                    .restrict_leg(&mut cpu, &[(u.codomain_rank(), &found.selection)])
-                    .map_err(|e| e.to_string())?;
-                let s = s
-                    .restrict_leg(&mut cpu, &[(0, &found.selection), (1, &found.selection)])
-                    .map_err(|e| e.to_string())?;
-                let vh = vh
-                    .restrict_leg(&mut cpu, &[(0, &found.selection)])
-                    .map_err(|e| e.to_string())?;
-                Ok((u, s, vh, found.error))
+            let truncated = |engine: &mut _| -> Result<_, String> {
+                source_device
+                    .svd_trunc(engine, &[0], &[1], &truncation)
+                    .map_err(|e| e.to_string())
             };
-            match bench(config, &mut cuda, "cold", composed, barrier) {
-                Err(reason) => skip_row(label("svd_trunc_composition"), &reason),
+            match bench(config, &mut cuda, "cold", truncated, barrier) {
+                Err(reason) => skip_row(label("svd_trunc"), &reason),
                 Ok((device_first, device_rows)) => {
                     let (host_first, host_rows) = bench(
                         config,
                         &mut cpu,
                         "cold",
                         |engine: &mut _| {
-                            let Svd { u, s, vh } = source
-                                .svd_compact(engine, &[0], &[1])
-                                .expect("Host svd_compact");
-                            let found = s.domain()[0]
-                                .find_truncated(
-                                    &s.diagview(engine).expect("Host spectrum"),
-                                    &truncation,
-                                )
-                                .expect("Host find_truncated");
-                            let restrict = "Host restriction";
-                            Ok::<_, Never>((
-                                u.restrict_leg(engine, &[(u.codomain_rank(), &found.selection)])
-                                    .expect(restrict),
-                                s.restrict_leg(
-                                    engine,
-                                    &[(0, &found.selection), (1, &found.selection)],
-                                )
-                                .expect(restrict),
-                                vh.restrict_leg(engine, &[(0, &found.selection)])
-                                    .expect(restrict),
-                                found.error,
-                            ))
+                            Ok::<_, Never>(
+                                source
+                                    .svd_trunc(engine, &[0], &[1], &truncation)
+                                    .expect("Host svd_trunc"),
+                            )
                         },
                         |_: &mut _| {},
                     )
                     .expect("Host truncated SVD arm");
-                    let kept = device_first.1.diagview(&mut cpu).expect("kept spectrum");
-                    let expected_kept =
-                        host_first.1.diagview(&mut cpu).expect("Host kept spectrum");
+                    let kept = device_first
+                        .0
+                        .s
+                        .place(&mut cpu)
+                        .expect("device s on the host")
+                        .diagview(&mut cpu)
+                        .expect("kept spectrum");
+                    let expected_kept = host_first
+                        .0
+                        .s
+                        .diagview(&mut cpu)
+                        .expect("Host kept spectrum");
                     let zero = D::entry(0.0, 0.0);
                     let kept_match = kept.len() == expected_kept.len()
                         && kept.iter().zip(&expected_kept).all(|(actual, expected)| {
@@ -1411,12 +1380,12 @@ mod device {
                         });
                     let check = verdict(
                         kept_match
-                            && (device_first.3 - host_first.3).abs()
-                                <= tolerance * (1.0 + host_first.3.abs()),
+                            && (device_first.1.error - host_first.1.error).abs()
+                                <= tolerance * (1.0 + host_first.1.error.abs()),
                         "host_spectrum_and_discard_weight",
                     );
-                    print_rows(label("svd_trunc_composition"), "cuda", &device_rows, &check);
-                    print_rows(label("svd_trunc_composition"), "host", &host_rows, &check);
+                    print_rows(label("svd_trunc"), "cuda", &device_rows, &check);
+                    print_rows(label("svd_trunc"), "host", &host_rows, &check);
                 }
             }
         }

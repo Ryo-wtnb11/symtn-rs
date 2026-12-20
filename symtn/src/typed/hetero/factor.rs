@@ -394,7 +394,11 @@ where
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
     {
-        Err(super::super::cuda_ops::device_svd_trunc_unsupported().into())
+        Err(Error::UnsupportedOnDevice(
+            "svd_trunc of a tensor whose blocks span several devices: place it on one device first"
+                .into(),
+        )
+        .into())
     }
 
     fn svd_compact(

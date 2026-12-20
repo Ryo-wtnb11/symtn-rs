@@ -425,7 +425,7 @@ impl CudaPayload for f32 {}
 impl CudaPayload for num_complex::Complex32 {}
 
 /// Device payloads admitted to the *device* factorization family
-/// (`svd_compact`, `eigh_full`, `qr_compact`).
+/// (`svd_compact`, `svd_trunc`, `eigh_full`, `qr_compact`).
 ///
 /// The marker exists so that admitting a dtype to the device *base* family and
 /// to the *host* factorization family cannot, together, open the device

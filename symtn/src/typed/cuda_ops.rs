@@ -40,11 +40,9 @@ where
 /// Device compact SVD (`svd_compact`) and Hermitian eigendecomposition
 /// (`eigh_full`) over either device payload (`f64` or `Complex64`).
 ///
-/// A truncated factorization is a composition, and its decision over
-/// quantum-dimension-weighted spectra across all coupled sectors belongs on
-/// the host; placement stays the caller's explicit choice, so
-/// [`TensorMap::svd_trunc`] of device storage returns
-/// [`Error::UnsupportedOnDevice`] and the composition is written out:
+/// [`TensorMap::svd_trunc`] runs on the device too: only the `K` singular
+/// values move to the host, for the decision, and the factors are restricted
+/// on the device:
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -64,21 +62,16 @@ where
 /// })?
 /// .place(cuda)?;
 ///
-/// let Svd { u, s, vh } = device.svd_compact(cuda, &[0], &[1])?;
-/// // Only `s` moves to the host, for the decision; the factors are
-/// // restricted on the device.
-/// let host_s = s.place(engine)?;
-/// let found = host_s.domain()[0].find_truncated(&host_s.diagview(engine)?, &Truncation::rank(2))?;
-/// let u = u.restrict_leg(cuda, &[(u.codomain_rank(), &found.selection)])?;
-/// let s = s.restrict_leg(cuda, &[(0, &found.selection), (1, &found.selection)])?;
-/// let vh = vh.restrict_leg(cuda, &[(0, &found.selection)])?;
+/// let (Svd { u, s, vh }, found) = device.svd_trunc(cuda, &[0], &[1], &Truncation::rank(2))?;
 /// # let _ = (u, s, vh, found.error);
 /// # Ok(())
 /// # }
 /// ```
 ///
-/// The `d` and `v` of `eigh_full` are truncated the same way: only `d`
-/// moves to the host.
+/// There is no device `eigh` truncation entry; the `d` and `v` of
+/// `eigh_full` are truncated by composition: `d.place(engine)`, `diagview`,
+/// [`GradedSpace::find_truncated`], then device `restrict_leg` on `d` and
+/// `v`. Only `d` moves to the host.
 ///
 /// `u` and `vh` follow the Host largest-pivot gauge for every payload, as
 /// TensorKit's (MatrixAlgebraKit `gaugefix!`) does. `eigh_full`
@@ -920,18 +913,65 @@ pub(crate) fn cuda_qr_compact_regions<D: CudaFactorizationPayload>(
     Ok((left_data, right_data))
 }
 
-/// [`TensorMap::svd_trunc`] on device storage: the truncation decision
-/// weighs every coupled sector's spectrum at once and is taken on the host,
-/// and the spectrum does not cross to the host behind the caller's back.
-/// Device callers compose `svd_compact`, an explicit `place` of the factors,
-/// `find_truncated` and `restrict_leg`, as the device factorization example
-/// above shows.
-pub(crate) fn device_svd_trunc_unsupported() -> Error {
-    Error::UnsupportedOnDevice(
-        "svd_trunc decides the kept set on the host: run svd_compact on the device, \
-         place the factors on the host, then find_truncated and restrict_leg"
-            .into(),
-    )
+impl<R, D> TensorMap<R, D, CudaStorage<D>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+    D: CudaPayload,
+{
+    /// `diagview` of this dense device `bond <- bond` map, for the host
+    /// truncation decision: one move launch gathers the `K = Σ_c k_c`
+    /// diagonal entries into a `K`-element device buffer, and one download
+    /// brings that buffer to the host; the download waits for the work
+    /// queued before it. `K = 0` launches and downloads nothing.
+    fn cuda_spectrum(
+        &self,
+        engines: &mut Engines<'_>,
+    ) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>> {
+        const OPERATION: &str = "svd_trunc";
+        let source = self.direct_cuda_storage(OPERATION)?;
+        let diagonals = super::inspection::dense_diagonals(self, OPERATION)?;
+        let mut len = 0usize;
+        let mut items = Vec::with_capacity(diagonals.len());
+        for diagonal in diagonals.iter().filter(|diagonal| diagonal.count > 0) {
+            items.push(symtn_dense::CudaMoveItem {
+                kind: symtn_dense::CudaMoveKind::Move,
+                dims: vec![diagonal.count],
+                dst_strides: vec![1],
+                src_strides: vec![diagonal.step],
+                dst_offset: len,
+                src_offset: diagonal.offset,
+                coefficient: None,
+                theta_bits: None,
+                conjugate: false,
+                sources: None,
+            });
+            len += diagonal.count;
+        }
+        let values = if len == 0 {
+            Vec::new()
+        } else {
+            let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
+            let cuda = &mut *lease;
+            ensure_cuda_owns(cuda, OPERATION, &[&source.0])?;
+            Self::validate_cuda_owned_len(
+                self.logical_space().space().required_len(),
+                source.len(),
+            )?;
+            super::cuda_transfer::cuda_unit_moves(cuda, source, len, None, &items, OPERATION)?
+                .download(cuda)
+                .map_err(Error::from)?
+        };
+        let mut values = values.into_iter();
+        let raw = diagonals
+            .into_iter()
+            .map(|diagonal| symtn_matrixalgebra::SectorSpectrum {
+                sector: diagonal.sector,
+                values: values.by_ref().take(diagonal.count).collect(),
+            })
+            .collect();
+        super::inspection::labelled_spectra(self, raw)
+    }
 }
 
 impl<R, D> FactorExec<R, D> for CudaStorage<D>
@@ -972,12 +1012,12 @@ where
     }
 
     fn svd_trunc(
-        _: &mut Engines<'_>,
+        engines: &mut Engines<'_>,
         _: ExecToken,
-        _: &TensorMap<R, D, Self>,
-        _: &[usize],
-        _: &[usize],
-        _: &Truncation,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+        truncation: &Truncation,
     ) -> Result<crate::typed::factorize::TruncatedSvd<R, D, Self>, FacadeError<R>>
     where
         D: FactorizationScalar + SpectrumMagnitude,
@@ -985,7 +1025,11 @@ where
             + TypedTensorRootDispatch<R>
             + TypedTruncationDispatch<R>,
     {
-        Err(device_svd_trunc_unsupported().into())
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let factors = t.svd_compact_matrix(engines)?;
+            let spectra = factors.s.cuda_spectrum(engines)?;
+            crate::typed::factorize::truncate_svd(engines, factors, &spectra, truncation)
+        })
     }
 
     fn eigh_full(
