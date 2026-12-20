@@ -509,12 +509,10 @@ where
     D: DenseBlockScalar + RecouplingCoefficientAction<C>,
     C: DenseBlockScalar,
 {
-    let mut fusion_workspace = FusionBlockContractWorkspace::default();
     plan.execute_raw(
         engine,
         kernels,
         &mut BackendRank2Gemm::new(backend, workspace),
-        &mut fusion_workspace,
         dst_space.structure(),
         dst_data,
         lhs_space.structure(),

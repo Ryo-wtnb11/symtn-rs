@@ -189,7 +189,6 @@ fn mixed_active_and_inactive_blocks_apply_beta_once() {
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -719,7 +718,6 @@ fn direct_replay_uses_one_batched_gemm_call() {
     .unwrap();
     let mut kernels = crate::StridedHostKernelAdapter::default();
     let mut gemm = CountingBatchGemm::default();
-    let mut workspace = FusionBlockContractWorkspace::default();
     let lhs = vec![0.0; 2];
     let rhs = vec![0.0; 2];
     let mut dst = vec![0.0; 2];
@@ -728,7 +726,6 @@ fn direct_replay_uses_one_batched_gemm_call() {
         engine,
         &mut kernels,
         &mut gemm,
-        &mut workspace,
         &structure,
         &mut dst,
         &structure,
@@ -1092,7 +1089,6 @@ fn zeroed_replay_never_touches_inactive_blocks() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1116,31 +1112,33 @@ fn zeroed_replay_never_touches_inactive_blocks() {
 fn axpby_zero_assigns_inactive_blocks_without_reading_them() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: `Axpby(0)` is a strong zero: NaN, Inf and -0.0 in the inactive
-    // blocks become exactly +0.0 through one copy per block, never a
-    // multiply that would keep NaN.
+    // blocks become exactly +0.0 through the inactive scale, which assigns
+    // a zero `beta` without reading (never a multiply that would keep NaN),
+    // for a `beta` of +0.0 and -0.0 alike.
     let (structure, plan) = four_block_plan();
-    let mut kernels = ObservedKernels::recording();
-    let mut dst = vec![f64::NAN, f64::INFINITY, f64::NAN, -0.0];
-    plan.execute_raw(
-        engine,
-        &mut kernels,
-        &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
-        &structure,
-        &mut dst,
-        &structure,
-        &FOUR_BLOCK_LHS,
-        &structure,
-        &FOUR_BLOCK_RHS,
-        1.0,
-        0.0,
-    )
-    .unwrap();
-    assert_eq!(dst[..2], [21.0, 55.0]);
-    assert_eq!(dst[2].to_bits(), 0);
-    assert_eq!(dst[3].to_bits(), 0);
-    assert!(kernels.scale_offsets().is_empty());
-    assert_eq!(touched_inactive(&kernels.copy_offsets()), [2, 3]);
+    for beta in [0.0, -0.0] {
+        let mut kernels = ObservedKernels::recording();
+        let mut dst = vec![f64::NAN, f64::INFINITY, f64::NAN, -0.0];
+        plan.execute_raw(
+            engine,
+            &mut kernels,
+            &mut NaiveGemm,
+            &structure,
+            &mut dst,
+            &structure,
+            &FOUR_BLOCK_LHS,
+            &structure,
+            &FOUR_BLOCK_RHS,
+            1.0,
+            beta,
+        )
+        .unwrap();
+        assert_eq!(dst[..2], [21.0, 55.0]);
+        assert_eq!(dst[2].to_bits(), 0, "beta {beta:?}");
+        assert_eq!(dst[3].to_bits(), 0, "beta {beta:?}");
+        assert!(touched_inactive(&kernels.copy_offsets()).is_empty());
+        assert_eq!(touched_inactive(&kernels.scale_offsets()), [2, 3]);
+    }
 }
 
 #[test]
@@ -1153,7 +1151,6 @@ fn axpby_one_leaves_inactive_blocks_untouched() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1180,7 +1177,6 @@ fn axpby_general_beta_scales_inactive_blocks_exactly_once() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1214,7 +1210,6 @@ fn gemm_failure_after_the_first_job_surfaces_without_panicking() {
             engine,
             &mut kernels,
             &mut gemm,
-            &mut FusionBlockContractWorkspace::default(),
             &structure,
             &mut dst,
             &structure,
@@ -1300,7 +1295,6 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &dst_structure,
         &mut zeroed,
         &lhs_structure,
@@ -1319,7 +1313,6 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &dst_structure,
         &mut assigned,
         &lhs_structure,
@@ -1330,8 +1323,8 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         0.0,
     )
     .unwrap();
-    assert_eq!(kernels.copy_offsets().len(), 1);
-    assert!(kernels.scale_offsets().is_empty());
+    assert_eq!(kernels.scale_offsets().len(), 1);
+    assert!(kernels.copy_offsets().is_empty());
     assert_eq!(zeroed, assigned);
     assert!(zeroed.iter().all(|v| v.to_bits() == 0 || *v == 4.0));
     assert_eq!(zeroed.iter().filter(|v| **v == 4.0).count(), 4);

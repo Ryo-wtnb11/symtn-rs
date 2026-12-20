@@ -91,12 +91,10 @@ fn canonical_region_join_scales_missing_sector_without_layout_compile() {
     let mut output = vec![11.0, 7.0];
     let mut dense = DenseTreeTransformOperations::default();
     let mut dense_workspace = TensorContractWorkspace::default();
-    let mut fusion_workspace = FusionBlockContractWorkspace::default();
     plan.execute_raw(
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut BackendRank2Gemm::<_, _, f64>::new(&mut dense, &mut dense_workspace),
-        &mut fusion_workspace,
         dst.structure(),
         &mut output,
         lhs.structure(),
@@ -196,12 +194,10 @@ fn generic_multiplicity_grid_uses_canonical_region_gemm() {
     let mut output = vec![0.0; 4];
     let mut dense = DenseTreeTransformOperations::default();
     let mut dense_workspace = TensorContractWorkspace::default();
-    let mut fusion_workspace = FusionBlockContractWorkspace::default();
     plan.execute_raw(
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut BackendRank2Gemm::<_, _, f64>::new(&mut dense, &mut dense_workspace),
-        &mut fusion_workspace,
         dst.structure(),
         &mut output,
         lhs.structure(),
@@ -294,12 +290,10 @@ fn storage_direct_replay_matches_host_execute_raw() {
     let mut workspace = TensorContractWorkspace::default();
     let mut expected = vec![0.0; len];
     let structure = std::sync::Arc::clone(space.structure());
-    let mut fusion_workspace = FusionBlockContractWorkspace::default();
     plan.execute_raw(
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut BackendRank2Gemm::<_, _, f64>::new(&mut backend, &mut workspace),
-        &mut fusion_workspace,
         &structure,
         &mut expected,
         &structure,
@@ -447,7 +441,6 @@ fn rank22_adjoint_reentry_keeps_matrix_orientation() {
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut BackendRank2Gemm::<_, _, f64>::new(&mut backend, &mut workspace),
-        &mut FusionBlockContractWorkspace::default(),
         space.structure(),
         &mut actual,
         space.structure(),
@@ -645,12 +638,10 @@ fn run_core_plan(
     let mut output = init.to_vec();
     let mut dense = DenseTreeTransformOperations::default();
     let mut dense_workspace = TensorContractWorkspace::default();
-    let mut fusion_workspace = FusionBlockContractWorkspace::default();
     plan.execute_raw(
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut BackendRank2Gemm::<_, _, f64>::new(&mut dense, &mut dense_workspace),
-        &mut fusion_workspace,
         dst,
         &mut output,
         lhs.0,

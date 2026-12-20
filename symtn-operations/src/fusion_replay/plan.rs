@@ -155,6 +155,45 @@ where
         [self.lhs_op, self.rhs_op]
     }
 
+    /// Conservative charge of a cache that keeps this plan: the plan itself,
+    /// the capacity of every per-job and per-region vector, and its three
+    /// structures charged in full with their materialized region memos,
+    /// though structure caches may hold them too.
+    #[doc(hidden)]
+    pub fn charged_bytes(&self) -> usize {
+        fn bytes<T>(vec: &Vec<T>) -> usize {
+            vec.capacity().saturating_mul(std::mem::size_of::<T>())
+        }
+        let inactive = self.inactive_dst_scale_blocks.iter().fold(
+            bytes(&self.inactive_dst_scale_blocks),
+            |total, layout| {
+                total
+                    .saturating_add(bytes(&layout.block.shape))
+                    .saturating_add(bytes(&layout.block.strides))
+            },
+        );
+        std::mem::size_of::<Self>()
+            .saturating_add(inactive)
+            .saturating_add(bytes(&self.direct_batch))
+            .saturating_add(bytes(&self.direct_batch_alpha))
+            .saturating_add(bytes(&self.direct_batch_runs))
+            .saturating_add(bytes(&self.direct_calls))
+            .saturating_add(self.fresh.retained_bytes())
+            .saturating_add(
+                [
+                    &self.dst_structure,
+                    &self.lhs_structure,
+                    &self.rhs_structure,
+                ]
+                .into_iter()
+                .fold(0usize, |bytes, structure| {
+                    bytes
+                        .saturating_add(structure.charged_retained_bytes())
+                        .saturating_add(structure.materialized_region_bytes() as usize)
+                }),
+            )
+    }
+
     /// The destination blocks no GEMM job writes. A replay into a
     /// retained (non-zeroed) destination must initialise exactly these; a
     /// fresh zero destination needs nothing (see

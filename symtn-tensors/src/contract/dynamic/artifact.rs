@@ -23,6 +23,54 @@ pub(crate) struct DynamicTreeExecutionArtifact<C = f64> {
 }
 
 impl<C: DenseBlockScalar> DynamicTreeExecutionArtifact<C> {
+    /// The artifact and everything it pins, charged in full (see
+    /// [`StorageContractResolution::charged_bytes`](crate::StorageContractResolution)):
+    /// its core plan, twist list, transformed and core-destination spaces,
+    /// replay structures and transformers.
+    pub(crate) fn charged_bytes(&self) -> usize {
+        use crate::contract::resolution::{space_charge, structure_charge, transform_charge};
+        let sources =
+            [&self.lhs_transform, &self.rhs_transform]
+                .into_iter()
+                .fold(0usize, |bytes, source| {
+                    bytes
+                        .saturating_add(space_charge(&source.space))
+                        .saturating_add(structure_charge(&source.replay_structure))
+                        .saturating_add(
+                            source
+                                .transform_structure
+                                .as_ref()
+                                .map_or(0, transform_charge),
+                        )
+                });
+        let core_dst = self.core_dst.as_ref().map_or(0, |core_dst| {
+            space_charge(&core_dst.space)
+                .saturating_add(transform_charge(&core_dst.output_transform_structure))
+        });
+        core::mem::size_of::<Self>()
+            .saturating_add(self.block_plan.charged_bytes())
+            .saturating_add(
+                self.source_twist_destination_scales
+                    .len()
+                    .saturating_mul(core::mem::size_of::<(usize, C)>()),
+            )
+            .saturating_add(sources)
+            .saturating_add(core_dst)
+    }
+
+    /// Whether every transformer of this artifact is a resident cache entry.
+    pub(crate) fn transformers_cached(&self) -> bool {
+        [&self.lhs_transform, &self.rhs_transform]
+            .into_iter()
+            .filter_map(|source| source.transform_structure.as_ref())
+            .chain(
+                self.core_dst
+                    .as_ref()
+                    .map(|core_dst| &core_dst.output_transform_structure),
+            )
+            .all(TreeTransformStructure::is_cached)
+    }
+
     #[cfg(test)]
     pub(crate) fn test_has_core_dst(&self) -> bool {
         self.core_dst.is_some()

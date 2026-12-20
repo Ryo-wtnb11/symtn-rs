@@ -7,8 +7,8 @@
 //!
 //! This test, with the step loop's structure (no permute path per step), is
 //! the evidence for the orientation gate: symtn-network has no transform-seam
-//! counter, so the warm transform-lookup count and the retained workspace
-//! bytes stand in for it.
+//! counter, so the warm completed-transformer lookup count (one resolved
+//! route per step) and the retained workspace bytes stand in for it.
 
 use std::sync::Arc;
 use symtn::typed::Engine;
@@ -125,10 +125,10 @@ fn split_moving_intermediate_retains_one_buffer_and_one_transform() {
     // What: the intermediate's buffer is reused, not reallocated, and the
     // engine keeps the step's copyC temporary: nothing intermediate-sized.
     assert_eq!(warm_allocs, 0, "warm intermediate-sized allocations");
-    // What: one transform for the one split-moving intermediate — the
-    // step's own output permute (copyC). An operand-rebuilding route would
-    // look up three.
-    assert!(warm_lookups <= 1, "warm transform lookups: {warm_lookups}");
+    // What: one lookup per step, each its resolved route (the split-moving
+    // step's copyC carries its output permute). A separate orientation
+    // permute call would look up a third.
+    assert!(warm_lookups <= 2, "warm transform lookups: {warm_lookups}");
     // What: the idle workspace keeps one intermediate buffer plus metadata.
     // A separate orientation permute retains a second intermediate-sized
     // buffer (1,319,096 B with a separate permute against 660,988 B).

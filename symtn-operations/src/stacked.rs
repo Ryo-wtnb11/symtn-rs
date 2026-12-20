@@ -162,9 +162,6 @@ pub struct StackedDirectReplay<C = f64> {
     negative_runs: Vec<usize>,
     /// Each inactive destination layout with a trailing member axis.
     inactive: Vec<(Vec<usize>, Vec<isize>, isize)>,
-    /// All-zero source strides as long as the longest inactive layout, so a
-    /// zero fill borrows a prefix instead of allocating per call.
-    zero_strides: Vec<isize>,
 }
 
 impl<C> StackedDirectReplay<C>
@@ -252,14 +249,6 @@ where
                 (shape, strides, layout.block.offset)
             })
             .collect::<Vec<_>>();
-        let zero_strides = vec![
-            0;
-            inactive
-                .iter()
-                .map(|(shape, _, _)| shape.len())
-                .max()
-                .unwrap_or(0)
-        ];
         Ok(Self {
             plan,
             members,
@@ -269,7 +258,6 @@ where
             negative_jobs,
             negative_runs,
             inactive,
-            zero_strides,
         })
     }
 
@@ -292,7 +280,6 @@ where
             + self.runs.capacity() * std::mem::size_of::<usize>()
             + self.negative_jobs.capacity() * std::mem::size_of::<Rank2GemmBatchJob>()
             + self.negative_runs.capacity() * std::mem::size_of::<usize>()
-            + self.zero_strides.capacity() * std::mem::size_of::<isize>()
             + self
                 .inactive
                 .iter()
@@ -435,35 +422,16 @@ where
         // must still refuse a broken or foreign engine), and the inactive
         // layouts are filled on a serial token rather than one taken from it.
         crate::host_pool::admit(engine)?;
-        if !matches!(inactive, Inactive::Kept) {
-            let zero = [D::zero()];
+        let scale = match inactive {
+            Inactive::Kept => None,
+            // A zero beta of either sign assigns +0.0, as the B = 1 replay does.
+            Inactive::Zeroed => Some(D::zero()),
+            Inactive::Scaled(beta) => Some(beta),
+        };
+        if let Some(scale) = scale {
             let mut exec = crate::host_pool::Exec::serial();
             for (shape, strides, offset) in &self.inactive {
-                if let Inactive::Scaled(beta) = inactive {
-                    kernels.scale_strided(
-                        exec.reborrow(),
-                        dst_data,
-                        shape,
-                        strides,
-                        *offset,
-                        beta,
-                    )?;
-                    continue;
-                }
-                kernels.copy_scale_strided_baked(
-                    exec.reborrow(),
-                    dst_data,
-                    &zero,
-                    shape,
-                    strides,
-                    &self.zero_strides[..shape.len()],
-                    *offset,
-                    0,
-                    false,
-                    D::one(),
-                    None,
-                    None,
-                )?;
+                kernels.scale_strided(exec.reborrow(), dst_data, shape, strides, *offset, scale)?;
             }
         }
         if !self.jobs.is_empty() {

@@ -716,8 +716,11 @@ impl BlockStructure {
         let _ = self.regions.checked_generic_admitted.set(identity);
     }
 
-    /// Heap bytes of the region memos materialized so far.
-    pub(crate) fn materialized_region_bytes(&self) -> u64 {
+    /// Heap bytes of the region memos materialized so far. A cache entry
+    /// that keeps this structure alive charges them on top of
+    /// [`Self::charged_retained_bytes`], read when it is published.
+    #[doc(hidden)]
+    pub fn materialized_region_bytes(&self) -> u64 {
         self.regions.coupled_region_cache.get().map_or(0, |slots| {
             slots
                 .iter()

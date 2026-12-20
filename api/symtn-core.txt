@@ -561,6 +561,7 @@ pub fn symtn_core::BlockStructure::fusion_tree_group_slice(&self) -> &[symtn_cor
 pub fn symtn_core::BlockStructure::fusion_tree_groups(&self) -> alloc::vec::Vec<symtn_core::FusionTreeBlockGroup>
 pub fn symtn_core::BlockStructure::into_shared(self) -> alloc::sync::Arc<Self>
 pub fn symtn_core::BlockStructure::is_canonical(&self) -> bool
+pub fn symtn_core::BlockStructure::materialized_region_bytes(&self) -> u64
 pub fn symtn_core::BlockStructure::packed_column_major<I>(usize, I) -> core::result::Result<Self, symtn_core::CoreError> where I: core::iter::traits::collect::IntoIterator, <I as core::iter::traits::collect::IntoIterator>::Item: core::convert::Into<alloc::vec::Vec<usize>>
 pub fn symtn_core::BlockStructure::rank(&self) -> usize
 pub fn symtn_core::BlockStructure::required_len(&self) -> usize
