@@ -1150,15 +1150,23 @@ where
             check: Check::Cotangent,
             ..Spectral::plain(kernel)
         };
-        let u_ds = match delta_s {
+        let vectors = delta_u.is_some() || delta_vh.is_some();
+        // `diag(Re ΔS_W)` inside the rank; with a vector cotangent it joins
+        // `N`, `U N + U dS = U (N + dS)`, so no pass runs on `U`'s size.
+        let ds = match delta_s {
             Some(delta_s) => {
                 let in_rank = self.spectral(s_w_space, s_w_space, checked(Kernel::RankDiagRe))?;
-                let ds = emit(builder, in_rank, &[delta_s, s_w])?;
+                Some(emit(builder, in_rank, &[delta_s, s_w])?)
+            }
+            None => None,
+        };
+        let u_ds = match ds {
+            Some(ds) if !vectors => {
                 let scale =
                     self.spectral(u_w_space, s_w_space, Spectral::plain(Kernel::ColValue))?;
                 Some(emit(builder, scale, &[u_w, ds])?)
             }
-            None => None,
+            _ => None,
         };
         let p_u = match delta_u {
             Some(delta_u) => {
@@ -1253,6 +1261,21 @@ where
                     spec: ranked(Kernel::InvRow, Part::All, Check::None),
                     operands: vec![(y, -1.0)],
                 });
+            }
+            if let Some(ds) = ds {
+                let ds = match w {
+                    Some(w) => emit(
+                        builder,
+                        self.leg(s_space, &[(0, w), (1, w)], true)?.0,
+                        &[ds],
+                    )?,
+                    None => ds,
+                };
+                terms.push(Term {
+                    spec: Spectral::plain(Kernel::RankDiagRe),
+                    operands: vec![(blocks.len(), 1.0)],
+                });
+                blocks.push(ds);
             }
             let middle = SpectralScaleOp::sum::<R, D>(
                 self.runtime,
