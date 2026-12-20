@@ -12,7 +12,8 @@
 //!
 //! Each must agree with TensorKit's `blas_contract!` step sequence on Host
 //! typed operations (which materializes through `permute`, never through
-//! the contraction route under test), run no tree transform on a warm call,
+//! the contraction route under test), transform no operand or output (its
+//! cold call admits no transformer, only its route),
 //! and allocate no more than its literal Core control (C0 `A[2,3]·B[0,1]`,
 //! L4 `P'[2,3]·B[0,1]`).
 
@@ -66,8 +67,11 @@ fn check<R, D>(
     }
 }
 
-/// Warm `(allocation calls, allocation bytes, tree-transform lookups)`.
-fn warm<R>(_runtime: &Runtime, case: &Case<R, f64>) -> (u64, u64, usize)
+/// Warm `(allocation calls, allocation bytes)` and the completed-transformer
+/// admissions of the cold call after a cache clear, which pin the route:
+/// the route alone for a zero-copy Core, the route and the output
+/// transformer for CopyC, and source transformers as well for DynamicTree.
+fn warm<R>(_runtime: &Runtime, case: &Case<R, f64>) -> (u64, u64, u64)
 where
     R: symtn::sector::TypedSectorAdmission<
             Sector = <R as symtn::sector::SectorCodec>::Sector,
@@ -83,16 +87,14 @@ where
             .contract(engine, &case.rhs, &case.spec())
             .unwrap()
     };
+    symtn::cache::clear();
+    let before = completed_transformers().admissions();
     call();
+    let cold_admissions = completed_transformers().admissions() - before;
     call();
-    let lookups = || {
-        let info = completed_transformers();
-        (info.hits() + info.misses()) as usize
-    };
-    let before = lookups();
     let (result, allocs) = counting_alloc::measure(call);
     drop(result);
-    (allocs.calls, allocs.bytes, lookups() - before)
+    (allocs.calls, allocs.bytes, cold_admissions)
 }
 
 fn assert_warm_zero_copy<R>(engine: &mut dyn Engine, v: &GradedSpace<R>, symmetry: &str)
@@ -118,11 +120,12 @@ where
             .unwrap()
             .2
     };
-    for &(name, control_name, (calls, bytes, lookups)) in &measured {
+    for &(name, control_name, (calls, bytes, admissions)) in &measured {
         let (control_calls, control_bytes, _) = control(control_name);
-        eprintln!("{symmetry} {name}: {calls} calls, {bytes} B, {lookups} transform lookups");
-        // What: the selected candidate transforms neither source nor output.
-        assert_eq!(lookups, 0, "{symmetry} {name}: tree transforms ran");
+        eprintln!("{symmetry} {name}: {calls} calls, {bytes} B, {admissions} cold admissions");
+        // What: the selected candidate transforms neither source nor output:
+        // its cold call admits its route and no transformer.
+        assert_eq!(admissions, 1, "{symmetry} {name}: tree transforms ran");
         // What: no more allocation than the literal Core call.
         assert!(
             calls <= control_calls && bytes <= control_bytes,
@@ -391,9 +394,14 @@ where
 {
     let runtime = Runtime::new();
     for case in mixed_cases::<R, f64>(&runtime, v, w) {
-        let (_, _, lookups) = warm(&runtime, &case);
-        // What: the selected candidate transforms neither source nor output.
-        assert_eq!(lookups, 0, "{symmetry} {}: tree transforms ran", case.name);
+        let (_, _, admissions) = warm(&runtime, &case);
+        // What: the selected candidate transforms neither source nor output:
+        // its cold call admits its route and no transformer.
+        assert_eq!(
+            admissions, 1,
+            "{symmetry} {}: tree transforms ran",
+            case.name
+        );
     }
 }
 
@@ -429,11 +437,6 @@ fn mixed_space_candidates_run_no_transform() {
     // Its helper serializes: sibling tests read process-global lookup counts.
     assert_mixed_zero_copy(&u1_non_self_dual(), &u1_second(), "U(1)");
     assert_mixed_zero_copy(&su2(), &su2_second(), "SU(2)");
-}
-
-fn transform_lookups(_: &Runtime) -> usize {
-    let info = completed_transformers();
-    (info.hits() + info.misses()) as usize
 }
 
 /// The zero-copy candidate with its own output order, then one `permute`.
@@ -532,26 +535,20 @@ where
 {
     let runtime = Runtime::new();
     for (case, swapped) in copy_c_probes::<R, f64>(engine, &runtime, v) {
-        let (calls, bytes, lookups) = warm(&runtime, &case);
+        let (calls, bytes, admissions) = warm(&runtime, &case);
         contract_then_permute(&case, swapped);
-        let before = transform_lookups(&runtime);
         let (two_step, allocs) =
             counting_alloc::measure(|| contract_then_permute(black_box(&case), swapped));
         drop(two_step);
         let (budget_calls, budget_bytes) = (allocs.calls, allocs.bytes);
-        let permute_lookups = transform_lookups(&runtime) - before;
         let name = case.name;
         eprintln!(
-            "{symmetry} {name}: {calls} calls, {bytes} B, {lookups} transform lookups; \
-             contract + permute {budget_calls} / {budget_bytes} / {permute_lookups}"
+            "{symmetry} {name}: {calls} calls, {bytes} B, {admissions} cold admissions; \
+             contract + permute {budget_calls} / {budget_bytes}"
         );
-        // What: only the output permute transforms; no source is rebuilt. The
-        // planned route looks its one transform up once (the facade `permute`
-        // of the two-step budget takes two lookups for the same structure).
-        assert!(
-            lookups == 1 && lookups <= permute_lookups,
-            "{symmetry} {name}: source transforms ran"
-        );
+        // What: only the output permute transforms; no source is rebuilt:
+        // the cold call admits the output transformer and the route.
+        assert_eq!(admissions, 2, "{symmetry} {name}: source transforms ran");
         // What: no more than the zero-copy contract plus one permute, so no
         // operand (a `P'`-sized buffer) is materialized.
         assert!(
@@ -759,22 +756,17 @@ where
                 )
                 .unwrap();
         };
+        symtn::cache::clear();
+        let before = completed_transformers().admissions();
         into(&mut destination);
-        into(&mut destination);
-        let before = transform_lookups(&runtime);
-        into(&mut destination);
-        let into_lookups = transform_lookups(&runtime) - before;
-        drop(case.host(engine));
-        let before = transform_lookups(&runtime);
-        drop(case.host(engine));
-        let contract_lookups = transform_lookups(&runtime) - before;
+        let admissions = completed_transformers().admissions() - before;
         // What: the output permute is the only transform (no operand is
-        // rebuilt), and never more lookups than the owned route, whose owned
-        // overwrite probe may add one.
-        assert!(
-            into_lookups == 1 && into_lookups <= contract_lookups,
-            "{symmetry} {} [{}]: warm contract_into {into_lookups} vs contract \
-             {contract_lookups} lookups",
+        // rebuilt): the cold call admits the output transformer and the
+        // route, as the owned contraction does.
+        assert_eq!(
+            admissions,
+            2,
+            "{symmetry} {} [{}]: cold contract_into admissions",
             case.name,
             D::NAME
         );
@@ -805,16 +797,10 @@ fn uneven_swapped_candidate_with_an_output_permute_runs_one_transform() {
     let _serial = crate::counting_alloc::serial();
     let runtime = Runtime::new();
     let case = uneven_swap::<_, f64>(&runtime, &u1_non_self_dual(), &u1_second());
-    let (_, _, lookups) = warm(&runtime, &case);
-    contract_then_permute(&case, true);
-    let before = transform_lookups(&runtime);
-    contract_then_permute(&case, true);
-    // What: only the output permute transforms: one lookup of its one
-    // structure (the facade `permute` takes two lookups for it).
-    assert!(
-        lookups == 1 && lookups <= transform_lookups(&runtime) - before,
-        "S3: source transforms ran"
-    );
+    let (_, _, admissions) = warm(&runtime, &case);
+    // What: only the output permute transforms: the cold call admits the
+    // output transformer and the route.
+    assert_eq!(admissions, 2, "S3: source transforms ran");
 }
 
 fn fermionic_output_permute_values<D: Payload>() {
@@ -1014,7 +1000,7 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
             blas_contract_oracle(engine, &case).dense_data().unwrap(),
             case.terms(),
         );
-        let (calls, bytes, lookups) = warm(&runtime, &case);
+        let (calls, bytes, admissions) = warm(&runtime, &case);
         let (result, large) =
             counting_alloc::measure_matching(output_bytes as usize..=usize::MAX, || {
                 black_box(&case.lhs)
@@ -1022,7 +1008,7 @@ fn large_output_from_small_operands_copies_the_operands_not_c() {
                     .unwrap()
             });
         drop(result);
-        eprintln!("U(1) {name}: {calls} calls, {bytes} B, {lookups} transform lookups, dim(C) {output_bytes} B");
+        eprintln!("U(1) {name}: {calls} calls, {bytes} B, {admissions} cold admissions, dim(C) {output_bytes} B");
         // What: the output is the only `dim(C)`-sized allocation, no `dim(C)`
         // temporary as well. The copied operands are smaller per-call scratch
         // (the Runtime keeps no execution pool), so total bytes are not the
@@ -1133,10 +1119,11 @@ fn small_output_copy_c_shapes_match_tensorkit_with_one_output_transform() {
             blas_contract_oracle(engine, case).dense_data().unwrap(),
             case.terms(),
         );
-        let (calls, bytes, lookups) = warm(&runtime, case);
-        eprintln!("U(1) {name}: {calls} calls, {bytes} B, {lookups} transform lookups");
-        // What: the output permute is the only tree transform.
-        assert_eq!(lookups, 1, "{name}: transform lookups");
+        let (calls, bytes, admissions) = warm(&runtime, case);
+        eprintln!("U(1) {name}: {calls} calls, {bytes} B, {admissions} cold admissions");
+        // What: the output permute is the only tree transform: the cold call
+        // admits the output transformer and the route.
+        assert_eq!(admissions, 2, "{name}: cold admissions");
     }
 }
 
