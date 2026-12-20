@@ -269,10 +269,11 @@ mod device {
         }
     }
 
-    /// One measured call. Setup stays outside the timed region, the owned
-    /// result is handed back rather than dropped inside it, and the completion
-    /// barrier runs after the clock stops with its own device traffic recorded
-    /// in separate columns.
+    /// One measured call. Setup stays outside the timed region and the owned
+    /// result is handed back rather than dropped inside it. The clock stops
+    /// after the completion barrier, so the elapsed time covers the device
+    /// work the call queued; the allocation and phase device columns close
+    /// before the barrier, whose downloads go to separate columns.
     fn measure<T, G: ?Sized>(
         engine: &mut G,
         mut operation: impl FnMut(&mut G) -> T,
@@ -282,11 +283,11 @@ mod device {
         counting_alloc::start();
         let start = Instant::now();
         let output = operation(engine);
-        let nanos = start.elapsed().as_nanos() as u64;
         let allocs = counting_alloc::stop();
         black_box(&output);
         let after = cuda_transfer_stats();
         barrier(engine);
+        let nanos = start.elapsed().as_nanos() as u64;
         let after_barrier = cuda_transfer_stats();
         (
             output,
@@ -550,13 +551,13 @@ mod device {
         );
         println!(
             "# synchronization=NA: no device synchronization is reachable through symtn's \
-             public API, and a successful tenferro submission does not synchronize, so a \
-             timed region measures submission unless the operation itself downloads. The \
-             completion barrier after each timed call is norm() on one fixture input, which \
-             launches one block-dot kernel and downloads the per-tile sums, and uploads a \
-             block table only on its first call per block structure; only its downloads are \
-             recorded, in the barrier_* columns, and none of its traffic is \
-             included in the phase columns"
+             public API, and a successful tenferro submission does not synchronize, so each \
+             timed call ends with a completion barrier inside the timed region: norm() on \
+             one fixture input, which launches one block-dot kernel and downloads the \
+             per-tile sums, and uploads a block table only on its first call per block \
+             structure. ns_median and ns_min include the barrier's own cost; only its \
+             downloads are recorded, in the barrier_* columns, and none of its traffic or \
+             allocations is included in the phase columns"
         );
         // The tenferro backend library initialization (cuTENSOR,
         // cuSOLVER/cuBLAS handles) is paid by the warm-up each row's fresh

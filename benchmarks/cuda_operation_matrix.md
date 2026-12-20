@@ -72,12 +72,15 @@ initialization the `cold` cells do not carry stays visible.
 ### Synchronization and the completion barrier
 
 No device synchronization is reachable through symtn's public API, and
-tenferro's `with_cubecl` success path does not synchronize. A timed region
-therefore measures submission unless the operation itself downloads (`norm`,
-`inner`, the factorizations' spectra).
+tenferro's `with_cubecl` success path does not synchronize. Every timed call
+therefore ends with a completion barrier **inside** the timed region: the
+clock stops after the barrier returns, so `ns_median` and `ns_min` cover the
+device work the call queued, including kernels queued after its last
+download. They also include the barrier's own cost (one launch and one small
+download); a row whose device work is of that order is dominated by it. The
+allocation and phase device columns close before the barrier.
 
-The completion barrier that runs after every timed call is `norm()` on one
-fixture input. It is **not** a one-scalar operation: it launches one block-dot
+The completion barrier is `norm()` on one fixture input. It is **not** a one-scalar operation: it launches one block-dot
 kernel and downloads the per-tile sums, and uploads a block table only on its
 first call per block structure. Its downloads are recorded in the
 `barrier_d2h_*` columns; that upload and the launch are not recorded at all,
@@ -150,7 +153,7 @@ The `blocks` column records the requested value.
 |---|---|
 | `provider,dtype,family,blocks,degeneracy,operation,target,phase` | row identity |
 | `iterations` | calls behind this row (1 for the first call, `--iterations` for `warm`) |
-| `ns_median`, `ns_min` | per-iteration elapsed nanoseconds |
+| `ns_median`, `ns_min` | per-iteration elapsed nanoseconds, through the completion barrier |
 | `alloc_calls`, `alloc_bytes` | caller-thread Rust allocation calls and requested bytes during the timed region; excludes worker threads, frees, and device memory |
 | `h2d_calls`, `h2d_bytes` | host-to-device transfers at the CUDA dense boundary |
 | `d2h_calls`, `d2h_bytes` | device-to-host transfers at the same boundary |
@@ -158,7 +161,7 @@ The `blocks` column records the requested value.
 | `gemm_calls` | `dot_general` submissions |
 | `solver_calls` | cuSOLVER region calls (SVD, QR, EIGH) |
 | `copy_calls` | `cuda_copy_region_into` calls that move data |
-| `barrier_d2h_calls`, `barrier_d2h_bytes` | the completion barrier's own downloads, outside the timed region |
+| `barrier_d2h_calls`, `barrier_d2h_bytes` | the completion barrier's own downloads, inside the timed region but outside the phase columns |
 | `check` | `ok:<oracle>`, `MISMATCH:<oracle>`, or the skip reason |
 
 The device columns come from `symtn::expert::cuda_transfer_stats()`, an
