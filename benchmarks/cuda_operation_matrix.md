@@ -116,7 +116,9 @@ with `UnsupportedOnDevice`; the decision is the host's), so
 `svd_trunc_composition` measures the composition in both arms. The `cuda` arm runs device
 `svd_compact`, a D2H of all three factors, then the Host `diagview` /
 `find_truncated` / `restrict_leg` chain; the `host` arm
-runs the same chain on Host `svd_compact`. The two arms are therefore not the
+runs the same chain on Host `svd_compact`. Device `restrict_leg` exists, but
+this row keeps the device result's full-factor download, so it measures that
+transfer. The two arms are therefore not the
 same work, and rows named `svd_trunc_rank` in the pinned baselines under
 `benchmarks/history/` measure the removed fused device path, not this one.
 

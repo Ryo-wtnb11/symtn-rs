@@ -141,8 +141,8 @@ pub use cuda_adapter::set_cuda_small_factor_costs;
 #[cfg(feature = "cuda")]
 pub use cuda_adapter::{
     cuda_all_finite, cuda_copy_strided_into, cuda_download_batched_spectra,
-    cuda_eigh_region_batched, cuda_gather_columns_batched_into, cuda_gather_member_elements,
-    cuda_gather_members, cuda_hermitian_regions_batched,
+    cuda_eigh_region_batched, cuda_gather_columns_batched_into, cuda_gather_members,
+    cuda_hermitian_regions_batched,
 };
 #[cfg(feature = "cuda")]
 #[doc(hidden)]

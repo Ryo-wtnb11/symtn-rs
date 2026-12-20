@@ -129,8 +129,8 @@ mod owned_cat;
 mod owned_overwrite_buffer;
 #[doc(hidden)]
 pub use owned_blocks::{
-    check_axis_runs, for_each_run_piece, overwrite_owned_blocks, overwrite_owned_member_blocks,
-    AxisRuns, BlockOverwrite,
+    check_axis_runs, for_each_run_piece, linear_offset, overwrite_owned_blocks,
+    overwrite_owned_member_blocks, AxisRuns, BlockOverwrite,
 };
 #[doc(hidden)]
 pub use owned_overwrite_buffer::{zeroed_payload, ZeroBytes};

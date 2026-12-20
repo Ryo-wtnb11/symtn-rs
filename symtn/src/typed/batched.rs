@@ -488,14 +488,11 @@ where
     /// (as eager), plus `O(rank + blocks)` structural work independent of
     /// `B`.
     ///
-    /// CUDA: one upload of an `L'`-entry element table and one Tenferro
-    /// `gather` launch per call, whatever `B`, the block count and the number
-    /// of restricted legs. Nothing is downloaded and nothing waits on the
-    /// device. The table maps each destination element to its source element
-    /// within a member. It is the eager restriction kernel applied once, on
-    /// the Host, to the payload `0, 1, …, L - 1`, so the block plan has one
-    /// implementation; the gather then reads that element of every member
-    /// (its window is the member axis) and allocates the `[L', B]` result.
+    /// CUDA: the eager device restriction with the member axis as one more
+    /// dimension of every move: one upload of a move table of
+    /// `O(blocks · pieces · rank)` words and one move-kernel launch per call,
+    /// whatever `B`, into one zero-filled `[L', B]` output. Nothing is
+    /// downloaded and nothing waits on the device.
     ///
     /// # Errors
     ///
@@ -777,33 +774,25 @@ impl<D: CudaPayload> StackExec<D> for CudaStorage<D> {
     where
         D: TensorScalar,
     {
-        // The element table is the eager kernel itself run over the payload
-        // `0, 1, …, L - 1` (in `i64`, the gather's index type), so the block
-        // plan keeps one implementation. Why not enumerate the destination
-        // blocks here instead: that would restate the sector lookup, start
-        // offsets and rectangle checks of `restrict_block`. The price is one
-        // `L`-element iota per call, host work `O(L + L')`, independent of `B`
-        // and of the number of restricted legs.
-        let elements = {
-            let iota = (0..stack.member_len)
-                .map(i64::try_from)
-                .collect::<Result<Vec<i64>, _>>()
-                .map_err(|_| Error::InvalidArgument("restrict_leg: a member exceeds i64".into()))?;
-            symtn_tensors::oriented_fusion_restrict_owned(
-                destination.space().structure(),
-                FusionOperand::direct(stack.space.space()),
-                &iota,
-                &restriction_runs(stack.rank(), legs),
-            )
-            .map_err(Error::from)?
-        };
-        let mut lease =
-            crate::runtime::cuda_call(crate::typed::cuda_engine(engines, &stack.storage))?;
-        let storage = stack
-            .storage
-            .gather_member_elements(&mut lease, stack.member_len, stack.members, elements)
-            .map_err(Error::from)?;
-        drop(lease);
+        // The eager kernel's per-block, per-piece copies, each with the member
+        // axis as one more dimension: one move table and one launch whatever
+        // `B`, the block count and the number of restricted legs.
+        let items = super::cuda_transfer::restriction_moves(
+            destination.space().structure(),
+            stack.space.space(),
+            &restriction_runs(stack.rank(), legs),
+            false,
+            Some(stack.members),
+        )?;
+        let storage = super::cuda_transfer::cuda_restriction_launch::<R, D>(
+            engines,
+            &stack.storage,
+            stack.member_len,
+            destination.space().required_len(),
+            &items,
+            Some(stack.members),
+            "restrict_leg",
+        )?;
         stack.with_space(destination, storage)
     }
 }

@@ -364,7 +364,7 @@ where
         // Why no token: the scatter is a `beta = 1` strided add, which runs
         // on the calling thread whatever token it gets.
         symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
-        symtn_tensors::fusion_scatter_add_assign(
+        symtn_tensors::fusion_scatter_into(
             symtn_operations::host_pool::Exec::serial(),
             &destination_structure,
             destination_data,
@@ -372,6 +372,7 @@ where
             source_operand,
             &source_data,
             &scatter_ranges,
+            true,
         )
         .map_err(Error::from)
     }

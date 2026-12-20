@@ -240,11 +240,22 @@ residency (`UnsupportedOnDevice`). There is no automatic placement: a
 the work it will run, so every placement is an explicit rule
 (`hx.by(rule)`).
 
+`restrict_leg` and `embed_leg` of an owned dense CUDA payload are one launch
+of the same move kernel: the Host lowers the restriction's strided copies (one
+per destination block and piece of the kept-position runs) to unit moves,
+uploads that one table and launches once into a fresh output. Values are moved,
+not recomputed, so the result equals the Host result bit for bit, and nothing
+is downloaded or waited for. `embed_leg` uses the same moves with read and
+write exchanged; its output is the whole parent payload, zero-filled by one
+device memset (the backend allocates no uninitialized buffer) before the moves
+store the kept positions. A lazy-adjoint device operand is
+`UnsupportedOnDevice`; `Mixed` storage has neither operation.
+
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
-twist, contraction, trace, elementwise operations, inner/norm, materialize and
-the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
+twist, contraction, trace, elementwise operations, inner/norm, materialize,
+`restrict_leg`/`embed_leg` and the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
 network contraction; their prepared plans and `planar_contract` are
 Host-only.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device
@@ -588,8 +599,8 @@ contraction, and a stage with nothing to move: a contraction destination
 without inactive blocks to initialize, a transform without destination
 scales) only admits the engine, with the Host region's refusals, and takes
 no token from it. So does a stage whose kernels cannot fork, which runs on
-a serial token: a `beta = 1` sector scatter (`embed_leg`, a sliced-network
-accumulation), a contraction's inactive-block fill or scale, a transform's
+a serial token: a sector scatter (`embed_leg`, which stores the kept
+positions, and a sliced-network `beta = 1` accumulation), a contraction's inactive-block fill or scale, a transform's
 destination zero fill and scales, and a lazy-adjoint axpby or a
 `trace_pairs_into` whose action is not a plain copy (`alpha = 1, beta = 0`
 for the axpby, `beta = 0` for the trace's destination fill), the one

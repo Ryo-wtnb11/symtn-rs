@@ -208,3 +208,20 @@ pub fn gather_counts(before: symtn::expert::CudaTransferStats) -> (u64, u64, u64
 /// One index upload and one gather, nothing else.
 #[cfg(feature = "cuda")]
 pub const ONE_GATHER: (u64, u64, u64, u64, u64) = (1, 0, 1, 0, 0);
+
+/// Transfers and launches since `before`, as
+/// `(h2d, d2h, copy, move launches)` calls.
+#[cfg(feature = "cuda")]
+pub fn move_counts(before: symtn::expert::CudaTransferStats) -> (u64, u64, u64, u64) {
+    let now = symtn::expert::cuda_transfer_stats();
+    (
+        now.h2d_calls - before.h2d_calls,
+        now.d2h_calls - before.d2h_calls,
+        now.copy_calls - before.copy_calls,
+        now.move_launches - before.move_launches,
+    )
+}
+
+/// One move-table upload and one move-kernel launch, nothing else.
+#[cfg(feature = "cuda")]
+pub const ONE_MOVE: (u64, u64, u64, u64) = (1, 0, 0, 1);

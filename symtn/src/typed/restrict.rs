@@ -128,10 +128,11 @@ where
         let mut runs: Vec<symtn_tensors::SectorRunTable<'_>> = vec![None; self.rank()];
         runs[axis] = Some(selection.entries.as_slice());
         let (source, source_data) = self.fusion_operand_and_data();
-        // Why no token: the scatter is a `beta = 1` strided add, which runs
-        // on the calling thread whatever token it gets.
+        // Why a serial token: one strided copy per piece into a zero
+        // payload, run on the calling thread as the restriction's copies are.
+        // Stored rather than added, so every value moves bit for bit.
         symtn_operations::host_pool::admit(crate::typed::host_engine(engines))?;
-        symtn_tensors::fusion_scatter_add_assign(
+        symtn_tensors::fusion_scatter_into(
             symtn_operations::host_pool::Exec::serial(),
             destination.space().structure(),
             &mut data,
@@ -139,6 +140,7 @@ where
             source,
             &source_data,
             &runs,
+            false,
         )
         .map_err(Error::from)?;
         Ok(Self {
@@ -196,9 +198,19 @@ where
     /// values; the discarded ones are never touched.
     ///
     /// Defined for Host and `Tracked` payloads (feature `autodiff`; a
-    /// tracked restriction pulls back through `embed_leg`): device storage
-    /// has no such method, so an unsupported placement is a compile-time
-    /// absence rather than a runtime error. A lazy adjoint is read in place.
+    /// tracked restriction pulls back through `embed_leg`) and for an owned
+    /// dense CUDA payload. A Host lazy adjoint is read in place.
+    ///
+    /// # Device storage
+    ///
+    /// The same moves, lowered on the Host to one move-kernel table
+    /// (one item per destination block and piece): one table upload, one
+    /// launch and one zero-filled output allocation (the backend has no
+    /// uninitialized one), no download and no wait. The result equals the
+    /// Host restriction of the same payload bit for bit. A lazy adjoint or
+    /// compact diagonal device operand is [`Error::UnsupportedOnDevice`]
+    /// ([`Self::materialize`] first). Mixed-residency tensors have no such
+    /// method.
     ///
     /// # Errors
     ///
@@ -233,11 +245,24 @@ where
     ///
     /// `O(source payload)` data movement into an allocator-zeroed output of
     /// `O(destination payload)`, no matrix multiplication and no recoupling:
-    /// one strided add per source block and piece of the kept-position runs,
-    /// as [`Self::restrict_leg`] reads them.
+    /// one strided copy per source block and piece of the kept-position runs,
+    /// as [`Self::restrict_leg`] reads them. Values are stored, not added, so
+    /// every bit pattern (signed zero, infinities, NaN) is kept.
     ///
-    /// Defined for Host and `Tracked` payloads, as [`Self::restrict_leg`];
-    /// a tracked embedding pulls back through `restrict_leg`.
+    /// Defined for Host, `Tracked` and owned dense CUDA payloads, as
+    /// [`Self::restrict_leg`]; a tracked embedding pulls back through
+    /// `restrict_leg`.
+    ///
+    /// # Device storage
+    ///
+    /// An owned dense CUDA payload embeds by the moves of
+    /// [`Self::restrict_leg`] with read and write exchanged, in one launch
+    /// into one output allocation, which the backend zero-fills with one
+    /// device memset of the whole parent payload (it has no uninitialized
+    /// allocation, so filling only the complement would not save the
+    /// memset). One table upload, no download, no wait; bit-equal to the
+    /// Host embedding. A lazy adjoint device operand is
+    /// [`Error::UnsupportedOnDevice`].
     ///
     /// # Errors
     ///
@@ -257,8 +282,8 @@ where
     }
 }
 
-/// The `restrict_leg` and `embed_leg` kernels of one storage: the Host
-/// payload moves the selected degeneracy positions, and a tracked one
+/// The `restrict_leg` and `embed_leg` kernels of one storage: the Host and
+/// CUDA payloads move the selected degeneracy positions, and a tracked one
 /// records the same move for differentiation.
 #[doc(hidden)]
 pub trait RestrictExec<R, D>: TypedStorage<R, D>

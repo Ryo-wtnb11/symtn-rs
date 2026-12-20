@@ -549,4 +549,5 @@ mod arithmetic;
 mod contract;
 mod factorization;
 mod factorization_svd;
+mod restrict;
 mod transfer;

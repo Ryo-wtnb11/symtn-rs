@@ -6,7 +6,7 @@ use symtn_core::{
     AllRegions, BlockKey, BlockRef, BlockStructure, FusionTreePairKey, RegionSubset, SectorId,
 };
 use symtn_operations::{
-    bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece,
+    bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece, linear_offset,
     overwrite_owned_blocks, overwrite_owned_member_blocks, validate_raw_strided_bounds, AxisRuns,
     BlockOverwrite, ConjugateValue, OperationError, RecouplingCoefficientAction,
     StridedHostKernelAdapter, WideScalar,
@@ -230,18 +230,64 @@ where
     )
 }
 
-/// Writes one destination block of a restriction: the source block of the
-/// same key, read at the selected positions on every axis.
-fn restrict_block<D>(
-    destination_block: BlockRef<'_>,
-    writer: &mut BlockOverwrite<'_, D>,
+/// The strided moves of [`oriented_fusion_restrict_owned`], without the
+/// payload: `emit(dims, dst_strides, dst_offset, src_strides, src_offset)`
+/// once per destination block and piece, for a device or other executor
+/// that moves the elements itself.
+///
+/// Each block gets the Host kernel's checks before its pieces are emitted:
+/// the source block of the same key, per-axis runs that end within the
+/// source extent (`StructureMismatch` for a sector absent from a table) and
+/// cover the destination block exactly. The pieces of one block partition
+/// it, so the emitted moves write every destination element once when the
+/// destination blocks tile their payload. The moves read `source`
+/// unconjugated, so a lazy-adjoint operand is refused.
+#[doc(hidden)]
+pub fn fusion_restrict_moves(
+    destination: &BlockStructure,
     source: FusionOperand<'_>,
-    source_data: &[D],
     logical_runs: &[SectorRunTable<'_>],
-) -> Result<(), OperationError>
-where
-    D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
-{
+    mut emit: impl FnMut(&[usize], &[usize], usize, &[usize], usize) -> Result<(), OperationError>,
+) -> Result<(), OperationError> {
+    if source.storage_conjugate() {
+        return Err(OperationError::InvalidArgument {
+            message: "restriction moves read a direct operand",
+        });
+    }
+    if logical_runs.len() != destination.rank() {
+        return Err(OperationError::StructureMismatch {
+            tensor: "oriented degeneracy restriction runs",
+        });
+    }
+    for index in 0..destination.block_count() {
+        let destination_block = destination.block(index)?;
+        let (source_block, runs) = restrict_source(destination_block, source, logical_runs)?;
+        let shape = destination_block.shape();
+        check_axis_runs(shape, &runs)?;
+        let source_strides = (0..shape.len())
+            .map(|axis| Ok(source_block.strides()[source.storage_axis(axis)?]))
+            .collect::<Result<SmallVec<[usize; 8]>, OperationError>>()?;
+        let strides = destination_block.strides();
+        for_each_run_piece(shape, &runs, |piece, packed, sparse| {
+            emit(
+                piece,
+                strides,
+                linear_offset(destination_block.offset(), packed, strides)?,
+                &source_strides,
+                linear_offset(source_block.offset(), sparse, &source_strides)?,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// The source block a restriction reads for `destination_block` (the same
+/// key) and the destination block's per-axis runs into it.
+fn restrict_source<'s, 'a>(
+    destination_block: BlockRef<'_>,
+    source: FusionOperand<'s>,
+    logical_runs: &[SectorRunTable<'a>],
+) -> Result<(BlockRef<'s>, SmallVec<[AxisRuns<'a>; 8]>), OperationError> {
     let BlockKey::FusionTree(logical_key) = destination_block.key() else {
         return Err(OperationError::StructureMismatch {
             tensor: "oriented degeneracy restriction destination",
@@ -258,6 +304,22 @@ where
         |axis| Ok(source_block.shape()[source.storage_axis(axis)?]),
         "oriented degeneracy restriction rectangle",
     )?;
+    Ok((source_block, runs))
+}
+
+/// Writes one destination block of a restriction: the source block of the
+/// same key, read at the selected positions on every axis.
+fn restrict_block<D>(
+    destination_block: BlockRef<'_>,
+    writer: &mut BlockOverwrite<'_, D>,
+    source: FusionOperand<'_>,
+    source_data: &[D],
+    logical_runs: &[SectorRunTable<'_>],
+) -> Result<(), OperationError>
+where
+    D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
+{
+    let (source_block, runs) = restrict_source(destination_block, source, logical_runs)?;
     writer.copy_runs(
         |axis| Ok(source_block.strides()[source.storage_axis(axis)?]),
         source_data,
@@ -311,9 +373,17 @@ fn piece_offset(origin: isize, position: &[usize], strides: &[isize]) -> Option<
         })
 }
 
-/// Adds source fusion-tree blocks into the selected degeneracy positions of
-/// a full destination, in order: the adjoint of
+/// Writes source fusion-tree blocks into the selected degeneracy positions
+/// of a full destination, in order: the adjoint of
 /// [`oriented_fusion_restrict_owned`].
+///
+/// With `accumulate` the pieces are added (`beta = 1`, the scalar kernels'
+/// `Axpy`, which scales the source by `alpha = 1`). Without it they are
+/// stored (`alpha = 1, beta = 0`, a bit-exact copy, conjugated for a lazy
+/// adjoint source) and every other destination element is left as it is:
+/// the structural embedding into a zero destination. Why not accumulate into
+/// zeros for that: `1 * (inf + y i)` has a NaN imaginary part and
+/// `0 + (-0)` is `+0`, so the embedding would change values it only moves.
 ///
 /// All keys, ranks, shapes, runs, strides, offsets, and storage bounds are
 /// preflighted for every block before the first destination element is changed.
@@ -323,10 +393,11 @@ fn piece_offset(origin: isize, position: &[usize], strides: &[isize]) -> Option<
 /// positions per uncoupled sector of the source block's own key
 /// ([`SectorRunTable`]); they must cover the source extent exactly and end
 /// within the destination extent. A block whose sector is absent from a
-/// `Some` table is a preflight `StructureMismatch`. Accumulation is
-/// `beta = 1`. One strided add per piece of the per-axis runs' product.
+/// `Some` table is a preflight `StructureMismatch`. One strided copy or add
+/// per piece of the per-axis runs' product.
 #[doc(hidden)]
-pub fn fusion_scatter_add_assign<D>(
+#[allow(clippy::too_many_arguments)]
+pub fn fusion_scatter_into<D>(
     mut exec: symtn_operations::host_pool::Exec<'_>,
     destination: &BlockStructure,
     destination_data: &mut [D],
@@ -334,6 +405,7 @@ pub fn fusion_scatter_add_assign<D>(
     source: FusionOperand<'_>,
     source_data: &[D],
     runs: &[SectorRunTable<'_>],
+    accumulate: bool,
 ) -> Result<(), OperationError>
 where
     D: Copy
@@ -463,7 +535,7 @@ where
                 source_offset,
                 source.storage_conjugate(),
                 D::one(),
-                D::one(),
+                if accumulate { D::one() } else { D::zero() },
             )
         })?;
     }
