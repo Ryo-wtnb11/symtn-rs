@@ -693,6 +693,18 @@ pub(super) fn execute_spectral_scale(
                 (Kernel::RankDiagRe, Check::Cotangent) => i == j && past(i),
                 _ => false,
             };
+            // A column (row) kernel's factor depends on the column (row)
+            // alone: evaluated once per line, not once per entry of a block
+            // taller (wider) than the bond.
+            let line: Vec<f64> = match op.spec.along() {
+                Along::Cols => (0..cols)
+                    .map(|j| op.spec.factor(&values, (0, j), op.tol))
+                    .collect(),
+                Along::Rows => (0..rows)
+                    .map(|i| op.spec.factor(&values, (i, 0), op.tol))
+                    .collect(),
+                Along::Both => Vec::new(),
+            };
             for j in 0..cols {
                 for i in 0..rows {
                     let z = op.spec.part.of(block, rows, (i, j));
@@ -710,7 +722,13 @@ pub(super) fn execute_spectral_scale(
                             Kernel::Diff,
                             Check::Cotangent | Check::RankedCotangent | Check::Tangent,
                         ) => z * finding.inverse_gap(&values, (i, j), z, op.tol),
-                        _ => z * op.spec.factor(&values, (i, j), op.tol),
+                        _ => {
+                            z * match op.spec.along() {
+                                Along::Cols => line[j],
+                                Along::Rows => line[i],
+                                Along::Both => op.spec.factor(&values, (i, j), op.tol),
+                            }
+                        }
                     };
                     if dropped(i, j) {
                         finding.gauge_residual = finding.gauge_residual.max(z.norm());
