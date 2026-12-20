@@ -399,7 +399,6 @@ fn padded_plan_keeps_initialized_replay_and_zeroes_padding_when_owned() {
         engine,
         &mut ObservedKernels::recording(),
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &padded,
         &mut initialized,
         &source,

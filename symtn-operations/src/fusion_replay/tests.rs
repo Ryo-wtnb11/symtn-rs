@@ -189,7 +189,6 @@ fn mixed_active_and_inactive_blocks_apply_beta_once() {
         engine,
         &mut crate::StridedHostKernelAdapter::default(),
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -719,7 +718,6 @@ fn direct_replay_uses_one_batched_gemm_call() {
     .unwrap();
     let mut kernels = crate::StridedHostKernelAdapter::default();
     let mut gemm = CountingBatchGemm::default();
-    let mut workspace = FusionBlockContractWorkspace::default();
     let lhs = vec![0.0; 2];
     let rhs = vec![0.0; 2];
     let mut dst = vec![0.0; 2];
@@ -728,7 +726,6 @@ fn direct_replay_uses_one_batched_gemm_call() {
         engine,
         &mut kernels,
         &mut gemm,
-        &mut workspace,
         &structure,
         &mut dst,
         &structure,
@@ -1092,7 +1089,6 @@ fn zeroed_replay_never_touches_inactive_blocks() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1125,7 +1121,6 @@ fn axpby_zero_assigns_inactive_blocks_without_reading_them() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1153,7 +1148,6 @@ fn axpby_one_leaves_inactive_blocks_untouched() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1180,7 +1174,6 @@ fn axpby_general_beta_scales_inactive_blocks_exactly_once() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &structure,
         &mut dst,
         &structure,
@@ -1214,7 +1207,6 @@ fn gemm_failure_after_the_first_job_surfaces_without_panicking() {
             engine,
             &mut kernels,
             &mut gemm,
-            &mut FusionBlockContractWorkspace::default(),
             &structure,
             &mut dst,
             &structure,
@@ -1300,7 +1292,6 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &dst_structure,
         &mut zeroed,
         &lhs_structure,
@@ -1319,7 +1310,6 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         engine,
         &mut kernels,
         &mut NaiveGemm,
-        &mut FusionBlockContractWorkspace::default(),
         &dst_structure,
         &mut assigned,
         &lhs_structure,

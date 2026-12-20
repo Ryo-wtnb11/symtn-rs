@@ -25,8 +25,8 @@ use crate::{
 };
 use symtn_core::{part_starts, CoupledSectorRegion, Device};
 use symtn_operations::{
-    follow_data, ContractDestinationInit, FusionBlockContractPlan, FusionBlockContractWorkspace,
-    SubsetSource, TreeTransformBackend, TreeTransformWorkspace,
+    follow_data, ContractDestinationInit, FusionBlockContractPlan, SubsetSource,
+    TreeTransformBackend, TreeTransformWorkspace,
 };
 
 const GROUPS: [Device; 2] = [Device::Host, Device::Cuda(0)];
@@ -490,7 +490,6 @@ fn multiplicity_core() {
             &mut DenseTreeTransformOperations::default(),
             &mut TensorContractWorkspace::default(),
         ),
-        &mut FusionBlockContractWorkspace::default(),
         structure,
         &mut whole,
         structure,
