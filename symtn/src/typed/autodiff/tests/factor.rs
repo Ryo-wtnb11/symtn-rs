@@ -759,14 +759,16 @@ where
 
     /// A gauge-dependent loss whose per-sector gauge residuals over
     /// `gauge_atol`, written out from the untracked factors, are `over`:
-    /// `Strict` refuses it with the first such sector and its residual;
-    /// `Broadened` returns a finite gradient and records one caution per
-    /// such sector, with its residual, `ε`, and a gap below the degeneracy
-    /// tolerance (or none).
+    /// `Strict` refuses it with `first`, the sector and residual of the first
+    /// failing check (`over[0]` for a loss over the tolerance in one
+    /// component); `Broadened` returns a finite gradient and records one
+    /// caution per such sector, with its residual, `ε`, and a gap below the
+    /// degeneracy tolerance (or none).
     pub(super) fn check_gauge_refusal(
         &self,
         engine: &mut CpuEngine,
         tracked: TrackedLoss<'_, R, D, F>,
+        first: (crate::sector::SectorId, f64),
         over: &[(crate::sector::SectorId, f64)],
     ) {
         assert!(!over.is_empty(), "no sector is gauge-dependent");
@@ -780,20 +782,8 @@ where
         else {
             panic!("{refused:?}");
         };
-        // Each op checks the component it drops and the first failing one
-        // reports, so a sector over `gauge_atol` in several components is
-        // refused with one of them: over the tolerance, at most the
-        // sector's largest.
-        let &(_, largest) = over
-            .iter()
-            .find(|&&(over, _)| over == sector)
-            .unwrap_or_else(|| panic!("{sector:?} is refused but not gauge-dependent"));
-        assert_eq!(operation, F::NAME);
-        assert!(magnitude > STRICT.gauge_atol, "{magnitude}");
-        assert!(
-            magnitude <= largest * (1.0 + 1e-12),
-            "{magnitude} > {largest}"
-        );
+        assert_eq!((operation, sector), (F::NAME, first.0));
+        assert_close_scaled("magnitude", magnitude, first.1, terms, 1.0);
 
         let epsilon = 1e-6;
         let (grad, cautions) = self.grad(engine, broadened(epsilon), tracked).unwrap();
@@ -856,7 +846,8 @@ where
             .into_iter()
             .filter(|&(_, residual)| residual > STRICT.gauge_atol)
             .collect();
-        self.check_gauge_refusal(engine, &gauge_dependent::<F, R, D>, &over);
+        let first = *over.first().expect("no sector is gauge-dependent");
+        self.check_gauge_refusal(engine, &gauge_dependent::<F, R, D>, first, &over);
     }
 }
 

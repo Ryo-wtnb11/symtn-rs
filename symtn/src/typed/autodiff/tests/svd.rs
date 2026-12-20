@@ -512,15 +512,34 @@ fn svd_derivatives() {
 
 /// The gauge residual of MatrixAlgebraKit's `svd_pullback!`
 /// (`src/pullbacks/svd.jl:34, 87-88`) for a `U` cotangent `C_U` alone,
-/// written out per sector from the untracked factors: the largest
-/// `|(X − X†)/2|_ij`, `X = U†C_U`, over pairs of kept values closer than
-/// the degeneracy tolerance (the diagonal included), and the largest
-/// `|C_U|` entry in a column past the rank.
+/// written out per sector from the untracked factors: the larger of its two
+/// components ([`gauge_components`]).
 pub(super) fn gauge_residuals<R, D>(
     engine: &mut CpuEngine,
     f: &Svd<TensorMap<R, D>>,
     c_u: &TensorMap<R, D>,
 ) -> Vec<(crate::sector::SectorId, f64)>
+where
+    R: TensorRule<D>,
+    D: FactorizationScalar + SpectrumMagnitude,
+{
+    gauge_components(engine, f, c_u)
+        .into_iter()
+        .map(|(sector, [columns, pairs])| (sector, columns.max(pairs)))
+        .collect()
+}
+
+/// The two gauge-dependent components of a `U` cotangent `C_U` per sector,
+/// written out from the untracked factors: `[columns, pairs]`, the largest
+/// `|C_U|` entry in a column past the rank (`svd.jl:34`), and the largest
+/// `|(X − X†)/2|_ij`, `X = U†C_U`, over pairs of values inside the rank
+/// closer than the degeneracy tolerance, the diagonal included
+/// (`svd.jl:87-88`).
+fn gauge_components<R, D>(
+    engine: &mut CpuEngine,
+    f: &Svd<TensorMap<R, D>>,
+    c_u: &TensorMap<R, D>,
+) -> Vec<(crate::sector::SectorId, [f64; 2])>
 where
     R: TensorRule<D>,
     D: FactorizationScalar + SpectrumMagnitude,
@@ -544,12 +563,12 @@ where
             let rank = (0..k)
                 .take_while(|&i| at(s_data, i, i).re >= STRICT.rank_atol)
                 .count();
-            let mut residual = 0.0_f64;
+            let mut pairs = 0.0_f64;
             for i in 0..rank {
                 for j in 0..rank {
                     if (at(s_data, j, j).re - at(s_data, i, i).re).abs() < STRICT.degeneracy_atol {
-                        residual = residual
-                            .max(((at(x_data, i, j) - at(x_data, j, i).conj()) * 0.5).norm());
+                        pairs =
+                            pairs.max(((at(x_data, i, j) - at(x_data, j, i).conj()) * 0.5).norm());
                     }
                 }
             }
@@ -558,12 +577,13 @@ where
                 .find(|candidate| candidate.coupled() == region.coupled())
                 .unwrap();
             let m = u_region.rows();
+            let mut columns = 0.0_f64;
             for (index, value) in c_data[u_region.range()].iter().enumerate() {
                 if index / m.max(1) >= rank {
-                    residual = residual.max(value.widen_complex().norm());
+                    columns = columns.max(value.widen_complex().norm());
                 }
             }
-            (region.coupled(), residual)
+            (region.coupled(), [columns, pairs])
         })
         .collect()
 }
@@ -650,7 +670,29 @@ fn past_rank_cotangent_refused() {
             assert!((got - magnitude).abs() < 1e-12, "{got}");
         }
     }
-    fixture.check_gauge(engine);
+    // Both components are over the tolerance here: the columns past the
+    // rank and, the payload being complex, the phases inside it. The pullback
+    // checks the columns before the pairs, so `Strict` refuses the first
+    // sector whose columns are over with their residual, or failing that the
+    // first one whose pairs are; a caution keeps each sector's larger.
+    let c_u = c_on(&f.u);
+    let components = gauge_components(engine, &f, &c_u);
+    let over_in = |component: usize| {
+        components
+            .iter()
+            .find(|(_, residuals)| residuals[component] > STRICT.gauge_atol)
+            .map(|&(sector, residuals)| (sector, residuals[component]))
+    };
+    let first = over_in(0)
+        .or_else(|| over_in(1))
+        .expect("a component is over");
+    let over: Vec<_> = components
+        .iter()
+        .map(|&(sector, [columns, pairs])| (sector, columns.max(pairs)))
+        .filter(|&(_, residual)| residual > STRICT.gauge_atol)
+        .collect();
+    let loss: TrackedLoss<'_, _, Complex64, SvdOp> = &gauge_dependent::<SvdOp, _, _>;
+    fixture.check_gauge_refusal(engine, loss, first, &over);
 }
 
 /// The rank is set by `rank_atol`, not `degeneracy_atol`, as in
