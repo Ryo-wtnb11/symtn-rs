@@ -111,9 +111,9 @@ built from tracked operations needs it statically to multiply on the `p` kept
 positions alone (`O(m n p)`, MatrixAlgebraKit's `svd_trunc` pullback with its
 `ind`), while three separate `restrict_leg` calls do not tell it that they cut
 one decomposition. The composition stays valid; its reverse mode is the
-compact pullback on zero-filled cotangents, `O(m n k)`. Device storage refuses
-`svd_trunc` with `UnsupportedOnDevice`: the decision is the host's, and the
-spectrum moves there only by an explicit `place`.
+compact pullback on zero-filled cotangents, `O(m n k)`. On device storage the
+decision is still the host's: `svd_trunc` downloads only the `K` singular
+values, decides on the host and restricts `u`, `s` and `vh` on the device.
 
 ## Reuse and placement
 

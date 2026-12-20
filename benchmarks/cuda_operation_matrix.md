@@ -100,27 +100,24 @@ buffers, not bytes retained.
 | provider | `U1`, `fZ2`, `SU2`, `U1xfZ2` (fermion parity x U(1) product) |
 | dtype | `f64`, `c64` (`qr_compact` rows are real-payload only, the pinned row set; device QR admits every payload, #1271) |
 | family | `many-small`, `few-large` |
-| operation | `place_cuda`, `place_host`, `contract_direct`, `contract_lazy_adjoint_lhs`, `compose`, `scale`, `add_owned`, `add_lazy_fold`, `norm`, `inner`, `svd_compact`, `svd_trunc_composition`, `eigh_full`, `qr_compact`, `network_chain3` |
+| operation | `place_cuda`, `place_host`, `contract_direct`, `contract_lazy_adjoint_lhs`, `compose`, `scale`, `add_owned`, `add_lazy_fold`, `norm`, `inner`, `svd_compact`, `svd_trunc`, `eigh_full`, `qr_compact`, `network_chain3` |
 | target | `cuda`, `host` |
 | phase | `cold` (or `first_after_setup` for the transfer rows), `warm`, `skipped` |
 
 All fixtures are rank-2 endomorphisms `[V; V]`, which is what every existing
 device test uses and what the device contract/compose route accepts (whole
 codomain against whole domain, canonical order, identity output order).
-`eigh_full` uses a separately built Hermitian fixture; `svd_trunc_composition`
+`eigh_full` uses a separately built Hermitian fixture; `svd_trunc`
 uses `Truncation::rank(degeneracy)`; `network_chain3` is the canonical three-tensor
 `[p; s] = a[p; q] * b[q; r] * c[r; s]` chain, run with `Network::contract`.
 
-The truncated SVD has no device route (`svd_trunc` refuses device storage
-with `UnsupportedOnDevice`; the decision is the host's), so
-`svd_trunc_composition` measures the composition in both arms. The `cuda` arm runs device
-`svd_compact`, a D2H of all three factors, then the Host `diagview` /
-`find_truncated` / `restrict_leg` chain; the `host` arm
-runs the same chain on Host `svd_compact`. Device `restrict_leg` exists, but
-this row keeps the device result's full-factor download, so it measures that
-transfer. The two arms are therefore not the
-same work, and rows named `svd_trunc_rank` in the pinned baselines under
-`benchmarks/history/` measure the removed fused device path, not this one.
+Both arms of `svd_trunc` call the `svd_trunc` entry. The `cuda` arm runs the
+device SVD, downloads only the `K` singular values for the host decision, and
+restricts the factors on the device, so its result is device-resident; the
+`host` arm's result is on the host. Rows named `svd_trunc_composition` in
+earlier runs measured device `svd_compact`, a download of all three factors
+and the Host chain; rows named `svd_trunc_rank` in the pinned baselines under
+`benchmarks/history/` measure an older fused device path. Neither is this row.
 
 A row whose device probe returns an error is printed once per target with
 `phase=skipped` and the error text in `check`, so an unsupported boundary stays
@@ -174,7 +171,7 @@ library reads them back, so no execution decision depends on them.
 | `contract_*`, `compose`, `scale`, `add_*`, `network_chain3` | downloaded device result equals the Host result to `1e-9` relative |
 | `norm`, `inner` | device scalar equals the Host scalar to `1e-9` relative |
 | `svd_compact`, `eigh_full`, `qr_compact` | the device factors recompose on device to the source (gauge-independent) |
-| `svd_trunc_composition` | kept spectrum per coupled sector and discarded weight match the Host composition |
+| `svd_trunc` | kept spectrum per coupled sector (device `s` placed on the host outside the timer) and discarded weight match Host `svd_trunc` |
 
 ## Absent references
 

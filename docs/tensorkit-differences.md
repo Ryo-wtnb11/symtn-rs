@@ -26,7 +26,11 @@ this page records intentional differences.
   compound factorization, kept because it carries the kept set of the three
   factors as one decision, which the composition does not, and which a
   derivative rule needs to work on the kept positions alone (as
-  MatrixAlgebraKit's `svd_trunc` holds its `ind`). SVD-based null-space selection uses
+  MatrixAlgebraKit's `svd_trunc` holds its `ind`). On a GPU, TensorKit
+  decides on the device and moves the keep mask to the host; symtn moves
+  the `K` singular values to the host and decides there, so the decision has
+  one implementation. Both move `O(K)` values and keep the factors on the
+  device. SVD-based null-space selection uses
   `svd_full`, `extend_spectrum`, `Truncation::below` and `restrict_leg`.
   `left_null` / `right_null` remain shape-based.
 - **Runtime ownership.** Tensors carry a `Runtime` chosen at construction.

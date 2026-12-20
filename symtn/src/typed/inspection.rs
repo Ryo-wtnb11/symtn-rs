@@ -440,6 +440,85 @@ where
     }
 }
 
+/// One block's diagonal in a dense rank-(1,1) payload: `count` entries from
+/// `offset`, `step` elements apart.
+pub(super) struct BlockDiagonal {
+    pub(super) sector: SectorId,
+    pub(super) offset: usize,
+    pub(super) step: usize,
+    pub(super) count: usize,
+}
+
+/// The diagonal of each block of `t`'s dense rank-(1,1) layout (a
+/// rectangular `m_c x n_c` block has `min(m_c, n_c)` entries), in canonical
+/// bond-sector order, as compact storage keeps it. Shared by the Host read
+/// and the device gather, so both placements read the same entries in the
+/// same order.
+pub(super) fn dense_diagonals<R, D, S>(
+    t: &TensorMap<R, D, S>,
+    operation: &str,
+) -> Result<Vec<BlockDiagonal>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
+    let structure = t.logical_space().space().structure();
+    let mut diagonals = Vec::with_capacity(structure.block_count());
+    for index in 0..structure.block_count() {
+        let block = structure.block(index).map_err(Error::from)?;
+        let BlockKey::FusionTree(key) = block.key() else {
+            return Err(Error::InvalidArgument(format!(
+                "{operation} requires a fusion-tree block layout"
+            ))
+            .into());
+        };
+        diagonals.push(BlockDiagonal {
+            sector: key.codomain_tree().coupled(),
+            offset: block.offset(),
+            step: block.strides()[0] + block.strides()[1],
+            count: block.shape()[0].min(block.shape()[1]),
+        });
+    }
+    diagonals.sort_unstable_by_key(|diagonal| diagonal.sector);
+    if let Some(pair) = diagonals
+        .windows(2)
+        .find(|pair| pair[0].sector == pair[1].sector)
+    {
+        return Err(Error::InvalidArgument(format!(
+            "{operation}: coupled sector {:?} names more than one block",
+            pair[0].sector
+        ))
+        .into());
+    }
+    Ok(diagonals)
+}
+
+/// `raw` with each sector decoded to the provider label of `t`'s rule; a
+/// label the provider cannot decode fails the whole read.
+pub(super) fn labelled_spectra<R, D, S>(
+    t: &TensorMap<R, D, S>,
+    raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>>,
+) -> Result<Vec<SectorSpectrum<R::Sector, D>>, FacadeError<R>>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorRootDispatch<R>,
+{
+    raw.into_iter()
+        .map(|entry| {
+            Ok(SectorSpectrum {
+                sector: TypedSectorAdmission::try_decode_label(
+                    t.logical_space().provider(),
+                    entry.sector,
+                )
+                .map_err(|error| {
+                    <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
+                })?,
+                values: entry.values,
+            })
+        })
+        .collect()
+}
+
 impl<R, D> TensorMap<R, D>
 where
     R: TypedSectorAdmission,
@@ -521,61 +600,20 @@ where
         let raw: Vec<symtn_matrixalgebra::SectorSpectrum<D>> = match body.data.as_ref() {
             TypedData::Diagonal(spectrum) => spectrum.clone(),
             TypedData::Dense(_) => {
-                let structure = self.logical_space().space().structure();
                 let payload = body.materialized_dense_data();
                 let data: &[D] = &payload;
-                let mut collected = Vec::with_capacity(structure.block_count());
-                for index in 0..structure.block_count() {
-                    let block = structure
-                        .block(index)
-                        .map_err(Error::from)
-                        .map_err(FacadeError::<R>::from)?;
-                    let BlockKey::FusionTree(key) = block.key() else {
-                        return Err(Error::InvalidArgument(
-                            "diagview requires a fusion-tree block layout".to_string(),
-                        )
-                        .into());
-                    };
-                    let offset = block.offset();
-                    let step = block.strides()[0] + block.strides()[1];
-                    let count = block.shape()[0].min(block.shape()[1]);
-                    collected.push(symtn_matrixalgebra::SectorSpectrum {
-                        sector: key.codomain_tree().coupled(),
-                        values: (0..count)
-                            .map(|step_index| data[offset + step_index * step])
+                dense_diagonals(self, "diagview")?
+                    .into_iter()
+                    .map(|diagonal| symtn_matrixalgebra::SectorSpectrum {
+                        sector: diagonal.sector,
+                        values: (0..diagonal.count)
+                            .map(|index| data[diagonal.offset + index * diagonal.step])
                             .collect(),
-                    });
-                }
-                // Canonical bond-sector order, as compact storage already keeps
-                // it, so the two arms are interchangeable for the caller.
-                collected.sort_unstable_by_key(|entry| entry.sector);
-                if let Some(pair) = collected
-                    .windows(2)
-                    .find(|pair| pair[0].sector == pair[1].sector)
-                {
-                    return Err(Error::InvalidArgument(format!(
-                        "diagview: coupled sector {:?} names more than one block",
-                        pair[0].sector
-                    ))
-                    .into());
-                }
-                collected
+                    })
+                    .collect()
             }
         };
-        raw.into_iter()
-            .map(|entry| {
-                Ok(SectorSpectrum {
-                    sector: TypedSectorAdmission::try_decode_label(
-                        self.logical_space().provider(),
-                        entry.sector,
-                    )
-                    .map_err(|error| {
-                        <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(EXEC, error)
-                    })?,
-                    values: entry.values,
-                })
-            })
-            .collect()
+        labelled_spectra(self, raw)
     }
 
     /// Returns the compact diagonal spectrum without materializing dense data.
@@ -592,25 +630,7 @@ where
         &self,
     ) -> Result<Option<Vec<SectorSpectrum<R::Sector, D>>>, FacadeError<R>> {
         self.spectrum()
-            .map(|spectrum| {
-                spectrum
-                    .iter()
-                    .map(|entry| {
-                        Ok(SectorSpectrum {
-                            sector: TypedSectorAdmission::try_decode_label(
-                                self.logical_space().provider(),
-                                entry.sector,
-                            )
-                            .map_err(|error| {
-                                <R::Mode as TypedTensorModeDispatch<R>>::map_provider_error(
-                                    EXEC, error,
-                                )
-                            })?,
-                            values: entry.values.clone(),
-                        })
-                    })
-                    .collect()
-            })
+            .map(|spectrum| labelled_spectra(self, spectrum.to_vec()))
             .transpose()
     }
 }

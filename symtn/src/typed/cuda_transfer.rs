@@ -548,7 +548,7 @@ pub(super) fn cuda_materialize<D: CudaPayload>(
 /// The caller owes `CudaMoveTableHost::build`'s obligation: distinct items
 /// write disjoint elements. Source and destination are distinct
 /// allocations, since the output is fresh.
-fn cuda_unit_moves<D: CudaPayload>(
+pub(super) fn cuda_unit_moves<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
     len: usize,

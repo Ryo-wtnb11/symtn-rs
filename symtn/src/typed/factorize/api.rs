@@ -510,15 +510,28 @@ where
     /// a `grad` or of a `jvp`), which also carries cotangents of the compact
     /// factors, pulls back once on the whole bond, `O(m n k)`.
     ///
+    /// A tracked tensor lives on the Host, so there is no device derivative.
+    ///
+    /// # Device storage
+    ///
+    /// The SVD runs on the device, as [`Self::svd_compact`]. The `K = sum_c k_c`
+    /// diagonal entries of `s` are gathered on the device, by one move launch,
+    /// and downloaded: the transfers are `svd_compact`'s own plus exactly one
+    /// download of `K` payload values (a complex payload's have zero imaginary
+    /// parts), and that download waits for the SVD. The decision is
+    /// [`GradedSpace::find_truncated`] on the host, the one implementation of
+    /// its ties and quantum-dimension weights. `u`, `s` and `vh` are then
+    /// restricted on the device ([`Self::restrict_leg`]) and never transferred;
+    /// `s` stays dense on the device. The kept spaces equal the Host's for the
+    /// same spectrum; values agree with the Host's to rounding, since the
+    /// device SVD is a different kernel.
+    ///
     /// # Errors
     ///
     /// Those of [`Self::svd_compact`], [`GradedSpace::find_truncated`] and
-    /// [`Self::restrict_leg`], before any factor is returned. Device storage
-    /// returns [`Error::UnsupportedOnDevice`] before any work: the decision
-    /// weighs every coupled sector's spectrum at once and is taken on the
-    /// host, and the spectrum does not move there implicitly. Run
-    /// `svd_compact` on the device, `place` the factors on the host, then
-    /// truncate there.
+    /// [`Self::restrict_leg`], before any factor is returned. A tensor whose
+    /// blocks span several devices returns [`Error::UnsupportedOnDevice`]:
+    /// place it on one device first.
     pub fn svd_trunc(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
