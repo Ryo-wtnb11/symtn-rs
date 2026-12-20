@@ -87,7 +87,7 @@ where
         engine: &mut dyn Engine,
         kernels: &mut A,
         gemm: &mut G,
-        fusion_workspace: &mut FusionBlockContractWorkspace,
+        _fusion_workspace: &mut FusionBlockContractWorkspace,
         dst_structure: &Arc<BlockStructure>,
         dst_data: &mut [D],
         lhs_structure: &Arc<BlockStructure>,
@@ -117,13 +117,7 @@ where
         // on a serial token rather than one taken from the engine.
         crate::host_pool::admit(engine)?;
         if let Some(beta) = self.inactive_init_beta(init) {
-            self.init_inactive_blocks(
-                crate::host_pool::Exec::serial(),
-                kernels,
-                &mut fusion_workspace.zero_strides,
-                dst_data,
-                beta,
-            )?;
+            self.init_inactive_blocks(crate::host_pool::Exec::serial(), kernels, dst_data, beta)?;
         }
 
         if !self.direct_batch.is_empty() {
@@ -440,14 +434,13 @@ impl<C> FusionBlockContractPlan<C> {
         }
     }
 
-    /// Scales the destination blocks no job writes by `beta` (assigns zero
-    /// at a zero `beta`). `zero_strides` is the caller's reusable stride
-    /// scratch for the zero-source assignment.
+    /// Scales the destination blocks no job writes by `beta`; a zero `beta`
+    /// assigns zero without reading them (`scale_strided` is a strong zero),
+    /// so a contiguous inactive range is one fill.
     fn init_inactive_blocks<A, T>(
         &self,
         mut exec: crate::host_pool::Exec<'_>,
         kernels: &mut A,
-        zero_strides: &mut Vec<isize>,
         data: &mut [T],
         beta: T,
     ) -> Result<(), OperationError>
@@ -455,28 +448,6 @@ impl<C> FusionBlockContractPlan<C> {
         A: HostKernelAdapter<T>,
         T: Copy + Zero + One + PartialEq,
     {
-        if beta.is_zero() {
-            let zero = [T::zero()];
-            for layout in &self.inactive_dst_scale_blocks {
-                zero_strides.clear();
-                zero_strides.resize(layout.block.shape.len(), 0);
-                kernels.copy_scale_strided_baked(
-                    exec.reborrow(),
-                    data,
-                    &zero,
-                    &layout.block.shape,
-                    &layout.block.strides,
-                    zero_strides,
-                    layout.block.offset,
-                    0,
-                    false,
-                    T::one(),
-                    None,
-                    None,
-                )?;
-            }
-            return Ok(());
-        }
         for layout in &self.inactive_dst_scale_blocks {
             kernels.scale_strided(
                 exec.reborrow(),

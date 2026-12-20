@@ -543,7 +543,8 @@ pub trait HostKernelAdapter<T>: sealed::Sealed {
     }
 
     /// `dst = beta * dst` over a strided block (inactive-block scale
-    /// primitive).
+    /// primitive). A zero `beta` is a strong zero: `dst` is assigned zero
+    /// without being read, so NaN or Inf does not survive.
     fn scale_strided(
         &mut self,
         exec: crate::host_pool::Exec<'_>,

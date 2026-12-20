@@ -48,27 +48,18 @@ use validate::*;
 
 #[derive(Default)]
 pub struct FusionBlockContractWorkspace {
-    // Zero-stride source layout of the `Axpby(0)` inactive-block assignment,
-    // kept here so a warmed replay allocates nothing.
-    zero_strides: Vec<isize>,
     // Which jobs of the current fresh GEMM call have reported their output
     // (owned replay); reset at the start of every call.
     fresh_reported: Vec<bool>,
 }
 
 impl FusionBlockContractWorkspace {
-    /// Bytes of every buffer's capacity: the zero-stride and fresh-report
-    /// bookkeeping.
+    /// Bytes of every buffer's capacity: the fresh-report bookkeeping.
     #[doc(hidden)]
     pub fn retained_bytes(&self) -> usize {
-        self.zero_strides
+        self.fresh_reported
             .capacity()
-            .saturating_mul(std::mem::size_of::<isize>())
-            .saturating_add(
-                self.fresh_reported
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<bool>()),
-            )
+            .saturating_mul(std::mem::size_of::<bool>())
     }
 }
 

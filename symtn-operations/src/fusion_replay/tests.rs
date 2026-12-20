@@ -1116,8 +1116,8 @@ fn zeroed_replay_never_touches_inactive_blocks() {
 fn axpby_zero_assigns_inactive_blocks_without_reading_them() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: `Axpby(0)` is a strong zero: NaN, Inf and -0.0 in the inactive
-    // blocks become exactly +0.0 through one copy per block, never a
-    // multiply that would keep NaN.
+    // blocks become exactly +0.0 through the inactive scale, which assigns
+    // a zero `beta` without reading (never a multiply that would keep NaN).
     let (structure, plan) = four_block_plan();
     let mut kernels = ObservedKernels::recording();
     let mut dst = vec![f64::NAN, f64::INFINITY, f64::NAN, -0.0];
@@ -1139,8 +1139,8 @@ fn axpby_zero_assigns_inactive_blocks_without_reading_them() {
     assert_eq!(dst[..2], [21.0, 55.0]);
     assert_eq!(dst[2].to_bits(), 0);
     assert_eq!(dst[3].to_bits(), 0);
-    assert!(kernels.scale_offsets().is_empty());
-    assert_eq!(touched_inactive(&kernels.copy_offsets()), [2, 3]);
+    assert!(touched_inactive(&kernels.copy_offsets()).is_empty());
+    assert_eq!(touched_inactive(&kernels.scale_offsets()), [2, 3]);
 }
 
 #[test]
@@ -1330,8 +1330,8 @@ fn canonical_plan_zeroed_replay_skips_the_inactive_coupled_range() {
         0.0,
     )
     .unwrap();
-    assert_eq!(kernels.copy_offsets().len(), 1);
-    assert!(kernels.scale_offsets().is_empty());
+    assert_eq!(kernels.scale_offsets().len(), 1);
+    assert!(kernels.copy_offsets().is_empty());
     assert_eq!(zeroed, assigned);
     assert!(zeroed.iter().all(|v| v.to_bits() == 0 || *v == 4.0));
     assert_eq!(zeroed.iter().filter(|v| **v == 4.0).count(), 4);
