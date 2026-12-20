@@ -39,6 +39,10 @@ pub use symtn_dense::{CudaDenseContext, CudaDenseStorage};
 /// The dense-kernel failure carried by `OperationError::Dense`, and the
 /// dtype and backend its variants name.
 pub use symtn_dense::{DenseBackend, DenseDType, DenseError};
+/// Whether a CPU engine's movement model is calibrated, not yet measured, or
+/// failed and runs its tree transforms serially until a later retry
+/// succeeds.
+pub use symtn_operations::{movement_calibration_status, MovementCalibration};
 /// The tree-transform descriptor carried by `OperationError` variants.
 pub use symtn_tensors::{TreeTransformOperation, TreeTransformOperationKind};
 

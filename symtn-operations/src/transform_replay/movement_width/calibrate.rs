@@ -387,8 +387,8 @@ fn measure_bandwidth(
 /// Test support: constants retained in `engine` in place of a calibration.
 /// `Some(ns)` is calibrated with dispatch rows of `ns` at every width, so the
 /// model prices its forks at the cost the test engine declares rather than at
-/// measured ones; `None` is a failed calibration. A serial engine keeps none,
-/// as it never calibrates.
+/// measured ones; `None` is a failed calibration whose retry is parked, so
+/// it stays failed. A serial engine keeps none, as it never calibrates.
 #[cfg(test)]
 pub(in crate::transform_replay) fn install_test_constants(
     engine: &mut dyn Engine,
@@ -407,37 +407,28 @@ pub(in crate::transform_replay) fn install_test_constants(
     constants.item_dispatch = vec![ns; threads + 1];
     constants.calibrated = ns.is_finite();
     constants.attempts = CALIBRATION_ATTEMPTS;
+    constants.retry_in = u64::MAX;
     symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
-}
-
-/// Whether `engine`'s movement calibration has settled (calibrated, or out
-/// of [`CALIBRATION_ATTEMPTS`]). An engine without a calibration entry (none
-/// yet, or serial) has not settled.
-#[cfg(any(test, feature = "testing"))]
-pub(super) fn movement_calibration_settled(engine: &mut dyn Engine) -> bool {
-    let Some(constants) = symtn_dense::engine_slot::checkout::<Constants>(engine) else {
-        return false;
-    };
-    let settled = constants.calibrated || constants.attempts >= CALIBRATION_ATTEMPTS;
-    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
-    settled
 }
 
 /// Test support: runs `region`, an operation that opens an `Auto` movement
-/// region on `engine`, until the engine's movement calibration has settled
-/// (calibrated, or out of [`CALIBRATION_ATTEMPTS`]). A fresh engine has not
-/// settled, so `region` runs at least once.
+/// region on `engine`, until the engine's movement calibration has
+/// succeeded, at most [`CALIBRATION_ATTEMPTS`] times. An entry still failed
+/// after them has its retry parked, so no later region calibrates. A fresh
+/// engine has not calibrated, so `region` runs at least once.
 ///
-/// Why: a region whose calibration has not settled calibrates again. That
-/// allocates, forks its dispatch probes on the region's root and gives the
-/// constants a fresh generation, so retained decisions rebuild; a test that
-/// observes a later call as warm settles first, since one earlier call is
-/// warm only when its calibration happened to succeed.
+/// Why: a region that calibrates allocates, forks its dispatch probes on the
+/// region's root and gives the constants a fresh generation, so retained
+/// decisions rebuild; a test that observes later calls as warm settles
+/// first. Why park: a production entry retries a failed calibration on a
+/// back-off schedule, which would make such a test's counts depend on host
+/// noise; a test that needs a calibrated engine installs its constants or
+/// forces a policy instead.
 ///
 /// # Panics
 ///
 /// When `region` opens no calibrating movement region (a serial engine, a
-/// forced policy), as the calibration then never settles.
+/// forced policy), as the engine then keeps no calibration.
 #[cfg(any(test, feature = "testing"))]
 #[doc(hidden)]
 pub fn settle_movement_calibration(
@@ -445,15 +436,17 @@ pub fn settle_movement_calibration(
     mut region: impl FnMut(&mut dyn Engine),
 ) {
     for _ in 0..CALIBRATION_ATTEMPTS {
-        if movement_calibration_settled(engine) {
+        if movement_calibration_status(engine) == Some(MovementCalibration::Calibrated) {
             return;
         }
         region(engine);
     }
-    assert!(
-        movement_calibration_settled(engine),
-        "a movement calibration settles within its attempts"
-    );
+    let mut constants = symtn_dense::engine_slot::checkout::<Constants>(engine)
+        .expect("a movement calibration settles within its attempts");
+    if !constants.calibrated {
+        constants.retry_in = u64::MAX;
+    }
+    symtn_dense::engine_slot::checkin(engine, constants, Constants::retained_bytes, |_, _| {});
 }
 
 /// Every row once, with fixed sample counts and no deadline; `false` (the
