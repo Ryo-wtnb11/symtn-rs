@@ -152,7 +152,7 @@ pub(crate) const PART_IS_PLANNED_WHOLE: OperationError = OperationError::Interna
 /// planning: the axes alone cannot tell them apart, because a fermionic
 /// composition and the contraction over the same legs differ by the
 /// supertrace twist.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ContractKind {
     /// TensorKit 0.17.0 (cfaa073) `tensorcontract!` / `blas_contract!`
     /// (`tensoroperations.jl:383-452`): the candidate walk, the

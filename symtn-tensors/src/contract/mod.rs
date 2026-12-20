@@ -47,7 +47,7 @@ pub(crate) use fusion_block::{
 mod planar;
 pub use planar::PlanarContractOrders;
 mod resolution;
-pub(crate) use resolution::{compile_derived_core_plan, contract_axes_require_twist};
+pub(crate) use resolution::{compile_derived_core_plan, contract_axes_require_twist, ContractKind};
 #[cfg(feature = "cuda")]
 mod route_cuda;
 mod route_host;

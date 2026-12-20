@@ -19,7 +19,12 @@
 //! storage structures (content ids, never reused, fix every tree with its
 //! dual flags, shape, stride and offset), each split, each operand's
 //! orientation (a lazy adjoint is read through its parent), the axes and
-//! the coefficient type. The layout authority only selects how a derived
+//! the coefficient type. The request kind is keyed too: a composition and
+//! the contraction over the same legs differ by the supertrace twist and
+//! the candidate walk ([`ContractKind`]), so neither may answer the other.
+//! A composition keys no axes: `mul!`'s are A's domain against B's codomain
+//! in order with the identity output, fixed by the sides' `nout`, `nin` and
+//! orientation. The layout authority only selects how a derived
 //! space is checked; every leg such a space carries is a leg of the staged
 //! destination, which staging checks on every call. No engine input reaches
 //! the route: the device and Host executors replay the same resolution.
@@ -44,6 +49,7 @@ use smallvec::SmallVec;
 use symtn_core::RuleIdentity;
 
 use super::{completed_transformers, downcast, TransformCacheKey, ENTRY_OVERHEAD_BYTES};
+use crate::contract::ContractKind;
 use crate::{DenseBlockScalar, StorageContractResolution};
 
 /// One operand or destination of a keyed contraction:
@@ -56,6 +62,7 @@ pub(crate) type RouteSide = [usize; 4];
 pub(crate) struct ContractRouteKey {
     rule: RuleIdentity,
     coefficient: TypeId,
+    kind: ContractKind,
     sides: [RouteSide; 3],
     /// `lhs contracting ++ rhs contracting ++ output` axes.
     axes: Box<[usize]>,
@@ -68,6 +75,7 @@ pub(crate) struct ContractRouteKey {
 struct ContractRouteParts<'a> {
     rule: &'a RuleIdentity,
     coefficient: TypeId,
+    kind: ContractKind,
     sides: [RouteSide; 3],
     lhs_axes: &'a [usize],
     rhs_axes: &'a [usize],
@@ -81,6 +89,7 @@ impl ContractRouteKey {
         ContractRouteParts {
             rule: &self.rule,
             coefficient: self.coefficient,
+            kind: self.kind,
             sides: self.sides,
             lhs_axes,
             rhs_axes,
@@ -116,6 +125,7 @@ impl Hash for ContractRouteKey {
 /// The borrowed key of one contraction request, read before planning.
 pub(crate) struct ContractRouteProbe<'a> {
     rule: &'a RuleIdentity,
+    kind: ContractKind,
     sides: [RouteSide; 3],
     lhs_axes: &'a [usize],
     rhs_axes: &'a [usize],
@@ -131,12 +141,14 @@ impl<'a> ContractRouteProbe<'a> {
     /// structures are canonical.
     pub(crate) fn new(
         rule: &'a RuleIdentity,
+        kind: ContractKind,
         sides: [RouteSide; 3],
         (lhs_axes, rhs_axes, output_axes): (&'a [usize], &'a [usize], SmallVec<[usize; 16]>),
         publishable: bool,
     ) -> Self {
         Self {
             rule,
+            kind,
             sides,
             lhs_axes,
             rhs_axes,
@@ -157,6 +169,7 @@ impl<'a> ContractRouteProbe<'a> {
         ContractRouteParts {
             rule: self.rule,
             coefficient: TypeId::of::<C>(),
+            kind: self.kind,
             sides: self.sides,
             lhs_axes: self.lhs_axes,
             rhs_axes: self.rhs_axes,
@@ -201,6 +214,7 @@ impl<'a> ContractRouteProbe<'a> {
         let key = ContractRouteKey {
             rule: self.rule.clone(),
             coefficient: TypeId::of::<C>(),
+            kind: self.kind,
             sides: self.sides,
             axes,
             contracting: self.lhs_axes.len(),

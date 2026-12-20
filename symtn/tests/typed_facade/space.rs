@@ -405,7 +405,8 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
         return;
     }
     // What: fixed-boundary Fibonacci composition multiplies every coupled
-    // sector block, preserves left authority, and is identical cold and warm.
+    // sector block, preserves left authority, and is identical cold and warm,
+    // the warm call replaying the route the cold one kept.
     let _guard = cache_lock();
     let runtime = runtime();
     let provider = Arc::new(table_fibonacci());
@@ -458,8 +459,14 @@ fn fibonacci_compose_is_complex_coupled_sector_matrix_multiplication() {
     assert_data_close_c64(cold.dense_data().unwrap(), expected.dense_data().unwrap());
     assert_data_close_c64(warm.dense_data().unwrap(), expected.dense_data().unwrap());
     assert!(std::ptr::eq(cold.provider(), lhs.provider()));
-    assert_eq!(after_cold, before);
-    assert_eq!(crate::typed_facade::completed_transformers(), before);
+    // The cold composition keeps its resolved route; the warm one answers
+    // from it and adds nothing.
+    assert_eq!(after_cold.admissions(), before.admissions() + 1);
+    let after_warm = crate::typed_facade::completed_transformers();
+    assert_eq!(
+        (after_warm.admissions(), after_warm.hits()),
+        (after_cold.admissions(), after_cold.hits() + 1)
+    );
 
     // What: the same genuinely complex blocks are associative, while ordinary
     // contraction refuses even this crossing-free boundary.
