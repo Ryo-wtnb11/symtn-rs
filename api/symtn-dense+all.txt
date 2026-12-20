@@ -1103,10 +1103,12 @@ impl<'a, T: core::fmt::Debug> core::fmt::Debug for symtn_dense::DenseViewMut<'a,
 pub fn symtn_dense::DenseViewMut<'a, T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct symtn_dense::FactorDest<'a>
 impl<'a> symtn_dense::FactorDest<'a>
+pub fn symtn_dense::FactorDest<'a>::eigenbasis_mut(&mut self) -> core::option::Option<&mut [symtn_dense::DenseWrite<'a>; 2]>
 pub fn symtn_dense::FactorDest<'a>::gauge(&self) -> symtn_dense::FactorGauge
 pub fn symtn_dense::FactorDest<'a>::new([core::option::Option<symtn_dense::DenseWrite<'a>>; 3], symtn_dense::FactorPlacement) -> Self
 pub fn symtn_dense::FactorDest<'a>::outputs_mut(&mut self) -> &mut [core::option::Option<symtn_dense::DenseWrite<'a>>; 3]
 pub fn symtn_dense::FactorDest<'a>::placement(&self) -> symtn_dense::FactorPlacement
+pub fn symtn_dense::FactorDest<'a>::with_eigenbasis(self, symtn_dense::DenseWrite<'a>, symtn_dense::DenseWrite<'a>) -> Self
 pub fn symtn_dense::FactorDest<'a>::with_gauge(self, symtn_dense::FactorGauge) -> Self
 impl<'a> core::fmt::Debug for symtn_dense::FactorDest<'a>
 pub fn symtn_dense::FactorDest<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

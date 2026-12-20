@@ -1509,11 +1509,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: PolarExec<R, D>,
 {
     /// Returns the left polar decomposition `self = w * p` as a [`LeftPolar`].
     ///
@@ -1559,6 +1560,20 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # Tracked storage
+    ///
+    /// With feature `autodiff`, a `Tracked` tensor is factored by the same
+    /// Host kernel after the same admission, its factors this kernel's bit
+    /// for bit, and differentiates in forward and reverse mode to any order
+    /// under the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`, required before the call). The kernel
+    /// also keeps `P`'s eigenbasis from its SVD, two `n_c × n_c` payloads
+    /// per sector held by the session, in which the rules solve `P`'s
+    /// Sylvester equations: per sector a pass costs `O(m_c n_c^2)` products
+    /// with `w` and `4 n_c^3` in the solves. A cotangent on `w`'s columns or
+    /// `p`'s block past a sector's rank is refused under
+    /// `DegeneracyPolicy::Strict`; a tangent there is cautioned.
     pub fn left_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1566,18 +1581,7 @@ where
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.left_polar_impl(engines, rows, cols)
-    }
-
-    fn left_polar_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<LeftPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_left_polar(engines)
-        })
+        S::left_polar(engines, EXEC, self, rows, cols)
     }
 
     /// Returns the right polar decomposition `self = p * wh` as a
@@ -1595,6 +1599,11 @@ where
     /// `rows` and `cols` are the leg roles: the operation acts on the matrix
     /// view `self.permute(rows, cols)`, and the current split costs nothing
     /// extra (see [`Self::svd_compact`]'s *Leg roles*).
+    ///
+    /// # Tracked storage
+    ///
+    /// As [`Self::left_polar`], the left rule applied to the adjoint
+    /// problem `selfᴴ = wh^H p`.
     pub fn right_polar(
         &self,
         cx: &mut (impl ExecContext + ?Sized),
@@ -1602,18 +1611,7 @@ where
         cols: &[usize],
     ) -> Result<RightPolar<Self>, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.right_polar_impl(engines, rows, cols)
-    }
-
-    fn right_polar_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<RightPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_right_polar(engines)
-        })
+        S::right_polar(engines, EXEC, self, rows, cols)
     }
 }
 

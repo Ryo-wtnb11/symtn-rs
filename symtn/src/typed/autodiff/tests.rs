@@ -2097,6 +2097,7 @@ mod eigh;
 mod factor;
 mod leg;
 mod nested;
+mod polar;
 mod qr;
 mod spectral;
 mod svd;

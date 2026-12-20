@@ -1540,6 +1540,144 @@ fn polar_refuses_without_a_destination_and_per_input() {
     }
 }
 
+/// Purpose: a polar destination that also asks for the eigenbasis of `P`
+/// receives `vh` with orthonormal rows and descending nonnegative `s` such
+/// that `P = vh^H diag(s) vh`, and its `W` and `P` are bit for bit those of
+/// the same batch without the eigenbasis (one kernel, one SVD): tall,
+/// square and trailing-batch inputs, both directions, real and complex.
+fn polar_eigenbasis_laws<T: Elem>(tol: f64) {
+    let engine = &mut CpuEngine::serial();
+    for op in [
+        DenseFactorization::LeftPolar,
+        DenseFactorization::RightPolar,
+    ] {
+        let left = op == DenseFactorization::LeftPolar;
+        for (seed, tall) in [vec![5, 3], vec![3, 3], vec![4, 2, 2]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut shape = tall;
+            if !left {
+                shape.swap(0, 1);
+            }
+            let (m, n) = (shape[0], shape[1]);
+            let batch = &shape[2..];
+            let items = batch.iter().product::<usize>();
+            let order = if left { n } else { m };
+            let data = input_data::<T>(&shape, false, seed + 1);
+            let (_, plain) =
+                run_batch_into(engine, op, &[shape.clone()], std::slice::from_ref(&data));
+
+            let mut buffers = Buffers::<T>::new(
+                op,
+                dest_shapes(op, &shape, FactorPlacement::AsComputed),
+                7.0,
+            );
+            let vh_shape = [&[order, order][..], batch].concat();
+            let s_shape = [&[order][..], batch].concat();
+            let (vh_strides, s_strides) = (strides(&vh_shape), strides(&s_shape));
+            let mut vh = vec![T::make(Complex64::new(7.0, 0.0)); order * order * items];
+            let mut s = vec![T::Real::make(Complex64::new(7.0, 0.0)); order * items];
+            let input_strides = strides(&shape);
+            {
+                let input = T::read(DenseView::new(&data, &shape, &input_strides, 0).unwrap());
+                let dest = buffers
+                    .dest(op, FactorPlacement::AsComputed)
+                    .with_eigenbasis(
+                        T::write(DenseViewMut::new(&mut vh, &vh_shape, &vh_strides, 0).unwrap()),
+                        T::Real::write(DenseViewMut::new(&mut s, &s_shape, &s_strides, 0).unwrap()),
+                    );
+                DefaultDenseExecutor::new()
+                    .factorize_batch_into(
+                        engine,
+                        op,
+                        &[input],
+                        &mut [dest],
+                        &mut |_, _, outcome| outcome.map_err(FactorFailure::into_error),
+                    )
+                    .unwrap();
+            }
+            let (expected, actual) = (plain[0].widened(op), buffers.widened(op));
+            for (expected, actual) in expected.iter().zip(&actual) {
+                let bits = |v: &Vec<Complex64>| {
+                    v.iter()
+                        .map(|z| (z.re.to_bits(), z.im.to_bits()))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(
+                    bits(expected),
+                    bits(actual),
+                    "{op:?} {shape:?}: W, P bitwise"
+                );
+            }
+            let p = &actual[if left { 1 } else { 0 }];
+            let vh: Vec<Complex64> = vh.iter().map(|&v| v.to_c64()).collect();
+            let s: Vec<f64> = s.iter().map(|&v| v.to_c64().re).collect();
+            let identity: Vec<Complex64> = (0..order * order)
+                .map(|i| Complex64::new(if i % (order + 1) == 0 { 1.0 } else { 0.0 }, 0.0))
+                .collect();
+            for item in 0..items {
+                let what = format!("{op:?} {shape:?} item {item}");
+                let vh = &vh[item * order * order..][..order * order];
+                let s = &s[item * order..][..order];
+                assert!(
+                    s.windows(2).all(|pair| pair[0] >= pair[1]) && s[order - 1] >= 0.0,
+                    "{what}: s {s:?}"
+                );
+                let v = adjoint_items(vh, order, order);
+                assert_matrix_close(
+                    &matmul(vh, &v, [order, order, order]),
+                    &identity,
+                    tol,
+                    &format!("{what}: vh vh^H"),
+                );
+                let scaled: Vec<Complex64> =
+                    (0..order * order).map(|i| vh[i] * s[i % order]).collect();
+                assert_matrix_close(
+                    &matmul(&v, &scaled, [order, order, order]),
+                    &p[item * order * order..][..order * order],
+                    tol,
+                    &format!("{what}: vh^H s vh = P"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn polar_eigenbasis() {
+    polar_eigenbasis_laws::<f64>(1.0e-12);
+    polar_eigenbasis_laws::<Complex64>(1.0e-12);
+}
+
+/// Purpose: only the polar decompositions write an eigenbasis; any other
+/// destination op given one is refused as `Unsupported` before any solve.
+#[test]
+fn eigenbasis_refused_off_polar() {
+    let engine = &mut CpuEngine::serial();
+    let data = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 7.0];
+    let op = DenseFactorization::Svd;
+    let mut buffers = Buffers::<f64>::new(
+        op,
+        dest_shapes(op, &[3, 2], FactorPlacement::AsComputed),
+        7.0,
+    );
+    let (mut vh, mut s) = (vec![7.0_f64; 4], vec![7.0_f64; 2]);
+    let input = DenseRead::F64(DenseView::new(&data, &[3, 2], &[1, 3], 0).unwrap());
+    let dest = buffers
+        .dest(op, FactorPlacement::AsComputed)
+        .with_eigenbasis(
+            DenseWrite::F64(DenseViewMut::new(&mut vh, &[2, 2], &[1, 2], 0).unwrap()),
+            DenseWrite::F64(DenseViewMut::new(&mut s, &[2], &[1], 0).unwrap()),
+        );
+    let error = DefaultDenseExecutor::new()
+        .factorize_batch_into(engine, op, &[input], &mut [dest], &mut |_, _, _| {
+            panic!("a refused batch delivers nothing")
+        })
+        .unwrap_err();
+    assert!(matches!(error, DenseError::Unsupported { .. }), "{error:?}");
+}
+
 /// `exp` of the Hermitian `[[a, conj(b)], [b, a]]`, column-major:
 /// `e^a [[cosh |b|, conj(b)/|b| sinh |b|], [b/|b| sinh |b|, cosh |b|]]`.
 fn exp_two_by_two(a: f64, b: Complex64) -> Vec<Complex64> {

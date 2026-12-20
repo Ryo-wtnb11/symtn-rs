@@ -16,7 +16,8 @@
 //! U(1) (five charges) and SU(2) (spins 0, 1/2, 1), `n` = 2, 8, 32, `f64`
 //! and `Complex64`.
 //!
-//! The `svd` rows time `jvp` and `grad` of `Re inner(C, U S Vᴴ)` through
+//! The `svd` rows time `jvp`, `grad` and, for `svd_compact`, `hvp` (`jvp`
+//! of the `grad`) of `Re inner(C, U S Vᴴ)` through
 //! tracked `svd_compact` of a random `A`, recording and executing the
 //! factorization and the derivative pass, on square blocks (`leg ← leg`),
 //! tall ones (`leg ⊗ leg ← leg`) and wide ones (`leg ← leg ⊗ leg`), the
@@ -31,6 +32,14 @@
 //! `A`, likewise, on square, tall and wide (`leg ← leg ⊗ leg`) blocks. On a
 //! revision without forward mode through them the `jvp` row prints
 //! `unsupported` and the `grad` row still runs.
+//!
+//! The `polar` rows time `jvp`, `grad` and `hvp` (`jvp` of the `grad`)
+//! of `Re inner(C, W P)` (`Re
+//! inner(C, P Wᴴ)` for `right`) through tracked `left_polar` on square and
+//! tall blocks and `right_polar` on square and wide ones, the legs and `n`
+//! of the `svd` rows, against which they are read. The `polarp` rows time
+//! `grad` of `Re tr P` through `left_polar` on square blocks, `n` = 2, 32.
+//! A row the revision refuses prints `unsupported`.
 //!
 //! `AUTODIFF_OVERHEAD_ROWS=prefix;prefix…` times only the rows whose label
 //! starts with one of the prefixes.
@@ -150,6 +159,13 @@ macro_rules! svd_rows {
                 let l = loss(s);
                 black_box(s.grad(&l, &variable).unwrap());
             });
+            if let SvdLoss::Product = kind {
+                time(&format!("{},hvp", $label), len, || {
+                    let l = loss(s);
+                    let g = s.grad(&l, &variable).unwrap();
+                    black_box(s.jvp(&g, &variable, &delta).unwrap());
+                });
+            }
             Ok::<_, Error>(())
         })?;
     }};
@@ -213,6 +229,80 @@ macro_rules! qr_rows {
                 let l = loss(s);
                 black_box(s.grad(&l, &variable).unwrap());
             });
+            Ok::<_, Error>(())
+        })?;
+    }};
+}
+
+/// `jvp` along a random `δ` (unless `$trace`) and `grad` of
+/// `Re inner(C, W P)` (`Re inner(C, P Wᴴ)` when `$right`), or of `Re tr P`
+/// when `$trace`, through tracked polar of `A` on `codomain ← domain`.
+macro_rules! polar_rows {
+    ($engine:expr, $ad:expr, $label:expr, $codomain:expr, $domain:expr, $scalar:ty, $right:expr, $trace:expr) => {{
+        let (engine, runtime) = (&mut *$engine, Runtime::new());
+        let random = |engine: &mut CpuEngine, seed| {
+            TensorMap::<_, $scalar>::rand_with_seed(
+                engine,
+                &runtime,
+                $codomain.clone(),
+                $domain.clone(),
+                seed,
+            )
+        };
+        let (a, c, delta) = (random(engine, 1)?, random(engine, 2)?, random(engine, 3)?);
+        let len = a.dense_data()?.len();
+        let tol = FactorizationAdTol {
+            degeneracy_atol: 1e-10,
+            rank_atol: 1e-10,
+            gauge_atol: 1e-8,
+            policy: DegeneracyPolicy::Strict,
+        };
+        let rows = (0..$codomain.len()).collect::<Vec<_>>();
+        let cols = ($codomain.len()..$codomain.len() + $domain.len()).collect::<Vec<_>>();
+        $ad.session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let (variable, c) = (s.variable(&a)?, s.constant(&c)?);
+            let loss = |s: &mut _| {
+                let (y, p) = if $right {
+                    let f = variable.right_polar(s, &rows, &cols)?;
+                    (f.p.compose(s, &f.wh)?, f.p)
+                } else {
+                    let f = variable.left_polar(s, &rows, &cols)?;
+                    (f.w.compose(s, &f.p)?, f.p)
+                };
+                if $trace {
+                    p.tr(s)
+                } else {
+                    c.inner(s, &y)
+                }
+            };
+            let modes: &[&str] = if $trace { &["grad"] } else { &["jvp", "grad"] };
+            if let Err(Error::UnsupportedAutodiff { .. }) = loss(s) {
+                for mode in modes {
+                    let label = format!("{},{mode}", $label);
+                    if selected(&label) {
+                        println!("{label},len={len},unsupported");
+                    }
+                }
+                return Ok(());
+            }
+            if !$trace {
+                time(&format!("{},jvp", $label), len, || {
+                    let l = loss(s).unwrap();
+                    black_box(s.jvp(&l, &variable, &delta).unwrap());
+                });
+            }
+            time(&format!("{},grad", $label), len, || {
+                let l = loss(s).unwrap();
+                black_box(s.grad(&l, &variable).unwrap());
+            });
+            if !$trace {
+                time(&format!("{},hvp", $label), len, || {
+                    let l = loss(s).unwrap();
+                    let g = s.grad(&l, &variable).unwrap();
+                    black_box(s.jvp(&g, &variable, &delta).unwrap());
+                });
+            }
             Ok::<_, Error>(())
         })?;
     }};
@@ -388,6 +478,66 @@ fn main() -> Result<(), Error> {
                 vec![&su2],
                 SvdLoss::Values
             );
+        }
+        // The polar rows of one symmetry, every dtype.
+        macro_rules! polar_symmetry {
+            ($sym:expr, $leg:expr, $side:expr, $shape:expr, $codomain:expr, $domain:expr) => {
+                let right = $side == "right";
+                let label = format!("polar,{},{},{},n={n}", $side, $sym, $shape);
+                let (rows, cols) = (vec![$leg; $codomain], vec![$leg; $domain]);
+                polar_rows!(
+                    engine,
+                    ad,
+                    &format!("{label},f64"),
+                    rows,
+                    cols,
+                    f64,
+                    right,
+                    false
+                );
+                polar_rows!(
+                    engine,
+                    ad,
+                    &format!("{label},c64"),
+                    rows,
+                    cols,
+                    Complex64,
+                    right,
+                    false
+                );
+                if n != 8 && !right && $shape == "square" {
+                    let label = format!("polarp,left,{},square,n={n}", $sym);
+                    polar_rows!(
+                        engine,
+                        ad,
+                        &format!("{label},f64"),
+                        rows,
+                        cols,
+                        f64,
+                        false,
+                        true
+                    );
+                    polar_rows!(
+                        engine,
+                        ad,
+                        &format!("{label},c64"),
+                        rows,
+                        cols,
+                        Complex64,
+                        false,
+                        true
+                    );
+                }
+            };
+        }
+        for (side, shape, codomain, domain) in [
+            ("left", "square", 1, 1),
+            ("left", "tall", 2, 1),
+            ("right", "square", 1, 1),
+            ("right", "wide", 1, 2),
+        ] {
+            polar_symmetry!("u1", &u1, side, shape, codomain, domain);
+            polar_symmetry!("su2", &su2, side, shape, codomain, domain);
         }
         for (shape, codomain, domain) in [("square", 1, 1), ("tall", 2, 1), ("wide", 1, 2)] {
             for (name, lq) in [("qr", false), ("lq", true)] {

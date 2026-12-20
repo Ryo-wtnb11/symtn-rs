@@ -31,6 +31,15 @@ pub struct RightNull;
 pub struct LeftPolar;
 /// Right polar decomposition `P * Wh`.
 pub struct RightPolar;
+/// Left (`right` false) or right polar decomposition of dense storage
+/// together with the eigendecomposition `P = vh^H s vh` of its positive
+/// factor from the same SVD: `[w, p, vh, s]` (left) or `[p, wh, vh, s]`
+/// (right), `vh` and `s` on `P`'s space, `s` with the singular values on
+/// each block's diagonal. `w` and `p` are bit for bit those of
+/// [`LeftPolar`] / [`RightPolar`].
+pub struct PolarEigenbasis {
+    pub right: bool,
+}
 /// Hermitian eigendecomposition, ascending per coupled sector.
 pub struct EighFull {
     pub hermitian_tol: HermitianTol,

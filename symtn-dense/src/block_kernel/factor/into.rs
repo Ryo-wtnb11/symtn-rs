@@ -75,6 +75,29 @@ pub(crate) trait FactorInto: Factor {
         plans: &Plans,
         exec: &mut Exec<'_>,
     ) -> Result<(), JobError>;
+
+    /// [`Self::factor_into`] also writing the eigenbasis destination of
+    /// [`crate::FactorDest::with_eigenbasis`]. Validation admits one only for
+    /// the polar decompositions, so every other op never receives one.
+    #[allow(clippy::too_many_arguments)]
+    fn factor_into_with_eigenbasis<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        dims: [usize; 2],
+        batch: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        _eigenbasis: Option<&mut [DenseWrite<'_>; 2]>,
+        placement: FactorPlacement,
+        workspace: &mut [MaybeUninit<u8>],
+        scratch: &mut [T],
+        spectrum: &mut [<T as Element>::Spectrum],
+        coeff: &mut Vec<T>,
+        plans: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        Self::factor_into(
+            raw, dims, batch, outputs, placement, workspace, scratch, spectrum, coeff, plans, exec,
+        )
+    }
 }
 
 /// The resolved product plans of one job ([`FactorInto::geometries`]).
@@ -530,13 +553,34 @@ impl<const LEFT: bool> FactorInto for Polar<LEFT> {
         Ok([Some(w), Some(p)])
     }
 
-    // The products read the scaled factor in lane scratch only after `W`
-    // read it unscaled; the destinations receive only `W` and `P`.
     fn factor_into<T: Scalar>(
+        raw: RawStridedRef<'_, T>,
+        dims: [usize; 2],
+        batch: usize,
+        outputs: &mut [Option<DenseWrite<'_>>; 3],
+        placement: FactorPlacement,
+        workspace: &mut [MaybeUninit<u8>],
+        scratch: &mut [T],
+        spectrum: &mut [<T as Element>::Spectrum],
+        coeff: &mut Vec<T>,
+        plans: &Plans,
+        exec: &mut Exec<'_>,
+    ) -> Result<(), JobError> {
+        Self::factor_into_with_eigenbasis(
+            raw, dims, batch, outputs, None, placement, workspace, scratch, spectrum, coeff, plans,
+            exec,
+        )
+    }
+
+    // The products read the scaled factor in lane scratch only after `W`
+    // and the eigenbasis read it unscaled; the destinations receive `W`,
+    // `P` and, when requested, `P`'s eigenbasis.
+    fn factor_into_with_eigenbasis<T: Scalar>(
         raw: RawStridedRef<'_, T>,
         [m, n]: [usize; 2],
         batch: usize,
         outputs: &mut [Option<DenseWrite<'_>>; 3],
+        eigenbasis: Option<&mut [DenseWrite<'_>; 2]>,
         _: FactorPlacement,
         workspace: &mut [MaybeUninit<u8>],
         scratch: &mut [T],
@@ -572,6 +616,18 @@ impl<const LEFT: bool> FactorInto for Polar<LEFT> {
                 )
             })
             .map_err(JobError::Gemm)?;
+        }
+        // `P = Vh^H S Vh` (left) or `U S U^H` (right): `Vh`, or `U^H`, and `S`.
+        if let Some([basis, values]) = eigenbasis {
+            let basis = <T as Element>::compact(basis).expect("validation checked the dtype");
+            if LEFT {
+                basis.copy_from_slice(vh);
+            } else {
+                adjoint_items(u, m, k, basis);
+            }
+            T::spectrum_slot(values)
+                .expect("validation checked the dtype")
+                .copy_from_slice(s);
         }
         scale_polar_factor(LEFT, [m, n], batch, |index| s[index], u, vh);
         let order = if LEFT { n } else { m };

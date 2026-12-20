@@ -133,6 +133,42 @@ where
     }
 }
 
+impl<R, D> PolarExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn left_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [w, p] = super::polar::record_polar(engines, t, false)?;
+            Ok(LeftPolar { w, p })
+        })
+    }
+
+    fn right_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [p, wh] = super::polar::record_polar(engines, t, true)?;
+            Ok(RightPolar { p, wh })
+        })
+    }
+}
+
 /// The tolerances of the session `engines` came from, which a tracked
 /// factorization records with its op.
 pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTol, Error> {
@@ -195,6 +231,8 @@ pub(super) enum FactorOperation {
     SvdCompact = 1,
     QrCompact = 2,
     LqCompact = 3,
+    LeftPolar = 4,
+    RightPolar = 5,
 }
 
 impl FactorOperation {
@@ -204,6 +242,8 @@ impl FactorOperation {
             Self::SvdCompact => "svd_compact",
             Self::QrCompact => "qr_compact",
             Self::LqCompact => "lq_compact",
+            Self::LeftPolar => "left_polar",
+            Self::RightPolar => "right_polar",
         }
     }
 }

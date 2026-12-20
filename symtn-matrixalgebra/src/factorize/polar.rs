@@ -273,6 +273,64 @@ impl<R, D: FactorScalar> Run<R, D> for op::RightPolar {
     }
 }
 
+impl<R, D: FactorScalar> FactorOp<R, D> for op::PolarEigenbasis {
+    type Output = [FactorOutput<R, D>; 4];
+}
+
+/// The polar factors and `P`'s eigenbasis of dense storage; the compact
+/// diagonal and lazy-adjoint routes publish no eigenbasis and refuse.
+impl<R, D: FactorScalar> Run<R, D> for op::PolarEigenbasis {
+    fn run<M, L>(
+        self,
+        _: Token,
+        engine: &mut dyn Engine,
+        lease: L,
+        source: FactorSource<'_, R, D>,
+    ) -> Result<<Self as FactorOp<R, D>>::Output, M::Error>
+    where
+        M: FactorMode<R>,
+        L: ExecutorLease,
+    {
+        let direction = if self.right {
+            PolarDirection::Right
+        } else {
+            PolarDirection::Left
+        };
+        factor_from_source(
+            engine,
+            lease,
+            source,
+            None,
+            |_, _| {
+                Err(OperationError::Internal {
+                    message: "a polar eigenbasis is computed from dense storage only",
+                }
+                .into())
+            },
+            |engine, dense, input| {
+                let (first, p, basis) = polar_dense_with(
+                    engine,
+                    dense,
+                    &M::authority(input.space()),
+                    input,
+                    direction,
+                    direction,
+                    true,
+                )?;
+                let [vh, s] = basis.ok_or(OperationError::Internal {
+                    message: "a requested polar eigenbasis was not returned",
+                })?;
+                let (first, second) = match direction {
+                    PolarDirection::Left => (first, p),
+                    PolarDirection::Right => (p, first),
+                };
+                Ok([first, second, vh, s].map(FactorOutput::Dense))
+            },
+            no_adjoint(),
+        )
+    }
+}
+
 /// The one dense polar kernel, `(W, P)` per coupled sector from its compact
 /// SVD (MatrixAlgebraKit 0.6.8 `implementations/polar.jl` `left_polar!` /
 /// `right_polar!(::PolarViaSVD)`): `W = U Vh` and `P = (sqrt(S) Vh)ᴴ (sqrt(S)
@@ -297,30 +355,56 @@ where
     E: DenseExecutor + ?Sized,
     D: FactorScalar,
 {
+    let (w, p, _) = polar_dense_with(
+        engine,
+        dense,
+        authority,
+        input,
+        direction,
+        error_direction,
+        false,
+    )?;
+    Ok((w, p))
+}
+
+/// The eigendecomposition `P = vh^H s vh` of a polar factor `P`, both on
+/// `P`'s space: `vh` (`Vh` left, `U^H` right) and `s` dense with the
+/// singular values on each block's diagonal.
+type PolarEigenbasis<R, D> = [BoundDynFactor<R, D>; 2];
+
+/// [`polar_dense`], also returning `P`'s eigenbasis from the same SVD when
+/// `eigenbasis` is set; `W` and `P` are the same bits either way.
+#[allow(clippy::type_complexity)]
+fn polar_dense_with<A, E, R, D>(
+    engine: &mut dyn Engine,
+    dense: &mut E,
+    authority: &A,
+    input: &BoundDynamicTensorRef<'_, R, D>,
+    direction: PolarDirection,
+    error_direction: PolarDirection,
+    eigenbasis: bool,
+) -> Result<
+    (
+        BoundDynFactor<R, D>,
+        BoundDynFactor<R, D>,
+        Option<PolarEigenbasis<R, D>>,
+    ),
+    A::Error,
+>
+where
+    A: FactorSpaceAuthority<R>,
+    A::Error: From<A::RootError>,
+    E: DenseExecutor + ?Sized,
+    D: FactorScalar,
+{
     let source_space = input.space().space();
-    let homspace = source_space.homspace();
-    // Stored regions omit side-only sectors, whose logical matrices are
-    // rows x 0 or 0 x columns and still constrain the isometry direction.
-    let rows = authority.coupled_dimensions(homspace.codomain())?;
-    let cols = authority.coupled_dimensions(homspace.domain())?;
-    for (&sector, &row_count) in &rows {
-        if !direction.accepts(row_count, cols.get(&sector).copied().unwrap_or(0)) {
-            return Err(error_direction.error().into());
-        }
-    }
-    for (&sector, &col_count) in &cols {
-        if !rows.contains_key(&sector) && !direction.accepts(0, col_count) {
-            return Err(error_direction.error().into());
-        }
-    }
-    let (p_side, p_leg) = match direction {
-        PolarDirection::Left => (FactorSide::Right, homspace.domain()),
-        PolarDirection::Right => (FactorSide::Left, homspace.codomain()),
+    let [w_space, p_space] = polar_spaces(authority, input.space(), direction, error_direction)?;
+    let p_side = match direction {
+        PolarDirection::Left => FactorSide::Right,
+        PolarDirection::Right => FactorSide::Left,
     };
-    let p_space = authority.output_space(FusionTreeHomSpace::new(p_leg.clone(), p_leg.clone()))?;
     let matrices =
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
-    let w_space = authority.same_homspace_output(input.space())?;
     let w_regions = checked_sector_regions(w_space.space().structure(), w_space.space().nout())?
         .ok_or(OperationError::Internal {
             message: "polar requires coupled-sector W storage",
@@ -371,9 +455,35 @@ where
     // output are first touched by the lane that writes them.
     let mut w_data = zeroed_payload::<D>(w_len);
     let mut p_data = zeroed_payload::<D>(p_len);
+    let p_ranges = landing_ranges(&p_landings, &p_regions);
+    // `vh` lands on `P`'s regions; `s` is staged packed, one value per
+    // row of `P`'s block, and moved onto `s`'s diagonals after the batch.
+    let order = |&(_, rows, cols): &(_, usize, usize)| match direction {
+        PolarDirection::Left => cols,
+        PolarDirection::Right => rows,
+    };
+    let (mut vh_data, mut s_staged, s_ranges) = if eigenbasis {
+        let s_ranges = packed_ranges(solved_blocks.iter().map(order));
+        let len = s_ranges.last().map_or(0, |range| range.end);
+        (
+            zeroed_payload::<D>(p_len),
+            vec![D::Real::zero(); len],
+            s_ranges,
+        )
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
     {
         let mut w_slices = split_ranges(&mut w_data, &landing_ranges(&w_landings, &w_regions))?;
-        let mut p_slices = split_ranges(&mut p_data, &landing_ranges(&p_landings, &p_regions))?;
+        let mut p_slices = split_ranges(&mut p_data, &p_ranges)?;
+        let (mut vh_slices, mut s_slices) = if eigenbasis {
+            (
+                split_ranges(&mut vh_data, &p_ranges)?,
+                split_ranges(&mut s_staged, &s_ranges)?,
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let dest_layouts = solved_blocks
             .iter()
             .map(|&(_, rows, cols)| {
@@ -381,13 +491,14 @@ where
                     PolarDirection::Left => (matrix_layout(rows, cols), matrix_layout(cols, cols)),
                     PolarDirection::Right => (matrix_layout(rows, cols), matrix_layout(rows, rows)),
                 };
-                [w, p]
+                [w, p, vector_layout(p.0[0])]
             })
             .collect::<Vec<_>>();
         let mut dests = solved
             .iter()
+            .enumerate()
             .zip(&dest_layouts)
-            .map(|(&index, [w_layout, p_layout])| {
+            .map(|((position, &index), [w_layout, p_layout, s_layout])| {
                 let w = std::mem::take(&mut w_slices[index]);
                 let p = std::mem::take(&mut p_slices[index]);
                 let (w, p) = (dest_write(w, w_layout)?, dest_write(p, p_layout)?);
@@ -395,7 +506,13 @@ where
                     PolarDirection::Left => [Some(w), Some(p), None],
                     PolarDirection::Right => [Some(p), Some(w), None],
                 };
-                Ok(FactorDest::new(outputs, FactorPlacement::AsComputed))
+                let dest = FactorDest::new(outputs, FactorPlacement::AsComputed);
+                if !eigenbasis {
+                    return Ok(dest);
+                }
+                let vh = dest_write(std::mem::take(&mut vh_slices[index]), p_layout)?;
+                let s = dest_write(std::mem::take(&mut s_slices[position]), s_layout)?;
+                Ok(dest.with_eigenbasis(vh, s))
             })
             .collect::<Result<Vec<_>, OperationError>>()?;
         // Why one scope around the batch: the backend admits its dense work
@@ -411,9 +528,80 @@ where
         })?;
     }
 
+    let basis = if eigenbasis {
+        let mut s_data = zeroed_payload::<D>(p_len);
+        for (position, &index) in solved.iter().enumerate() {
+            let values = &s_staged[s_ranges[position].clone()];
+            let block = &mut s_data[p_ranges[index].clone()];
+            for (j, &value) in values.iter().enumerate() {
+                block[j + values.len() * j] = D::from_real(value.into());
+            }
+        }
+        Some([
+            BoundDynFactor::from_bound(p_space.clone(), vh_data, p_nout, p_nout)?,
+            BoundDynFactor::from_bound(p_space.clone(), s_data, p_nout, p_nout)?,
+        ])
+    } else {
+        None
+    };
     let w = BoundDynFactor::from_bound(w_space, w_data, source_space.nout(), source_space.nin())?;
     let p = BoundDynFactor::from_bound(p_space, p_data, p_nout, p_nout)?;
-    Ok((w, p))
+    Ok((w, p, basis))
+}
+
+/// The polar admission of `space` in `direction` and its factor spaces
+/// `[W, P]`: every logical coupled-sector matrix in the direction (the
+/// error named by `error_direction`), then `W` on `space`'s hom space and
+/// `P` on its domain (left) or codomain (right).
+fn polar_spaces<A, R>(
+    authority: &A,
+    space: &BoundDynamicFusionMapSpace<R>,
+    direction: PolarDirection,
+    error_direction: PolarDirection,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 2], A::Error>
+where
+    A: FactorSpaceAuthority<R>,
+    A::Error: From<A::RootError>,
+{
+    let homspace = space.space().homspace();
+    // Stored regions omit side-only sectors, whose logical matrices are
+    // rows x 0 or 0 x columns and still constrain the isometry direction.
+    let rows = authority.coupled_dimensions(homspace.codomain())?;
+    let cols = authority.coupled_dimensions(homspace.domain())?;
+    for (&sector, &row_count) in &rows {
+        if !direction.accepts(row_count, cols.get(&sector).copied().unwrap_or(0)) {
+            return Err(error_direction.error().into());
+        }
+    }
+    for (&sector, &col_count) in &cols {
+        if !rows.contains_key(&sector) && !direction.accepts(0, col_count) {
+            return Err(error_direction.error().into());
+        }
+    }
+    let p_leg = match direction {
+        PolarDirection::Left => homspace.domain(),
+        PolarDirection::Right => homspace.codomain(),
+    };
+    let p_space = authority.output_space(FusionTreeHomSpace::new(p_leg.clone(), p_leg.clone()))?;
+    Ok([authority.same_homspace_output(space)?, p_space])
+}
+
+/// The admission of a polar decomposition (`right` or left) of a payload
+/// on `space` in fusion mode `M`, and the spaces `[W, P]` of its factors:
+/// what the dense kernel checks and stages before reading any value.
+pub fn polar_factor_spaces<M, R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    right: bool,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 2], M::Error>
+where
+    M: FactorMode<R>,
+{
+    let direction = if right {
+        PolarDirection::Right
+    } else {
+        PolarDirection::Left
+    };
+    polar_spaces(&M::authority(space), space, direction, direction)
 }
 
 #[derive(Clone, Copy)]
