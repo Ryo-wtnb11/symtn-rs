@@ -91,6 +91,17 @@ struct FreshCall {
 }
 
 impl FreshLayout {
+    pub(super) fn retained_bytes(&self) -> usize {
+        self.parts
+            .capacity()
+            .saturating_mul(std::mem::size_of::<FreshPart>())
+            .saturating_add(
+                self.calls
+                    .capacity()
+                    .saturating_mul(std::mem::size_of::<FreshCall>()),
+            )
+    }
+
     pub(super) fn build(
         len: usize,
         direct_batch: &[Rank2GemmBatchJob],

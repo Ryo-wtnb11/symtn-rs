@@ -1,8 +1,11 @@
 //! Eager contraction route compilation.
 //!
-//! Ordinary calls resolve per operation, as TensorKit and QSpace do. Explicit
-//! prepared handles own the returned [`StorageContractResolution`] for
-//! lookup-free replay.
+//! Ordinary multiplicity-free contractions keep the resolved route in the
+//! completed-transformer cache, derived from the entries it is assembled
+//! from, so a warm call is one lookup (`tree_transform::cache::contract_route`);
+//! compositions, planar and checked Generic requests resolve per operation,
+//! as TensorKit and QSpace do. Explicit prepared handles own the returned
+//! [`StorageContractResolution`] for lookup-free replay.
 
 #[cfg(test)]
 use crate::su2::su2_rule;
@@ -228,6 +231,21 @@ impl<C> CopyCRoute<C> {
 }
 
 impl<C: DenseBlockScalar> StorageContractResolution<C> {
+    /// Bytes a cache keeping this resolution charges: the route and what it
+    /// owns alone (core plans, artifact, twist list). Transformer cores and
+    /// structures are shared with their own cache entries and not counted.
+    pub(crate) fn charged_bytes(&self) -> usize {
+        let owned = match &self.route {
+            ContractRoute::Core { plan, .. } => plan.retained_bytes(),
+            ContractRoute::DynamicTree(artifact) => artifact.charged_bytes(),
+            ContractRoute::CopyC(copy) => copy.core.retained_bytes(),
+            ContractRoute::Part(part) => {
+                core::mem::size_of::<RoutePart<C>>().saturating_add(part.plan.retained_bytes())
+            }
+        };
+        core::mem::size_of::<Self>().saturating_add(owned)
+    }
+
     /// Backend-neutral: a Host resolution never runs a device check, so it
     /// resolves identically with and without the `cuda` feature. Device
     /// replays admit the core's inactive blocks themselves

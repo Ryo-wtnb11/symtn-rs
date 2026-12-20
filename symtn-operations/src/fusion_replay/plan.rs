@@ -155,6 +155,31 @@ where
         [self.lhs_op, self.rhs_op]
     }
 
+    /// Bytes this plan owns beyond its shared structures: the plan itself
+    /// and the capacity of every per-job and per-region vector. A cache that
+    /// keeps the plan charges this.
+    #[doc(hidden)]
+    pub fn retained_bytes(&self) -> usize {
+        fn bytes<T>(vec: &Vec<T>) -> usize {
+            vec.capacity().saturating_mul(std::mem::size_of::<T>())
+        }
+        let inactive = self.inactive_dst_scale_blocks.iter().fold(
+            bytes(&self.inactive_dst_scale_blocks),
+            |total, layout| {
+                total
+                    .saturating_add(bytes(&layout.block.shape))
+                    .saturating_add(bytes(&layout.block.strides))
+            },
+        );
+        std::mem::size_of::<Self>()
+            .saturating_add(inactive)
+            .saturating_add(bytes(&self.direct_batch))
+            .saturating_add(bytes(&self.direct_batch_alpha))
+            .saturating_add(bytes(&self.direct_batch_runs))
+            .saturating_add(bytes(&self.direct_calls))
+            .saturating_add(self.fresh.retained_bytes())
+    }
+
     /// The destination blocks no GEMM job writes. A replay into a
     /// retained (non-zeroed) destination must initialise exactly these; a
     /// fresh zero destination needs nothing (see

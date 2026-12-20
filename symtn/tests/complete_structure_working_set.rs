@@ -58,7 +58,9 @@ fn warm_working_sets_never_evict() {
     assert_warm("compose", 1, || {
         a.compose(engine, &square).unwrap();
     });
-    assert_warm("contract", 3, || {
+    // One hit: staging the destination. The CopyC temporary is not derived
+    // again on a warm call, which answers from the resident route.
+    assert_warm("contract", 1, || {
         a.contract(
             engine,
             &matrix,
@@ -128,6 +130,8 @@ fn warm_working_sets_never_evict() {
         let before = structure_cache_info(StructureCacheKind::DegeneracyStructure);
         sweep();
         let after = structure_cache_info(StructureCacheKind::DegeneracyStructure);
-        assert_eq!(delta(before, after), (7 * 3, 0, 0, 0, 0));
+        // One hit per bond, the repartition's: each contraction answers
+        // from its resident route.
+        assert_eq!(delta(before, after), (7, 0, 0, 0, 0));
     }
 }

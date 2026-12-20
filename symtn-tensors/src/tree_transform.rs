@@ -12,9 +12,9 @@ pub use cache::{
 };
 pub(crate) use cache::{
     canonical_regions, lookup_bound, lookup_trace, publish_staged_trace, publishable,
-    CheckedPendingCoefficients, CoefficientGroupReuse, CompletedTransformerKey, OrientedBasisOrder,
-    PendingCoefficientGroups, TraceKeyRef, TraceSplit, TraceTermReuse, TransformerMode,
-    TreeTransformPlanning, TreeTransformScope,
+    CheckedPendingCoefficients, CoefficientGroupReuse, CompletedTransformerKey, ContractRouteProbe,
+    OrientedBasisOrder, PendingCoefficientGroups, TraceKeyRef, TraceSplit, TraceTermReuse,
+    TransformerMode, TreeTransformPlanning, TreeTransformScope,
 };
 pub use operation::{TreeTransformOperation, TreeTransformOperationKind};
 #[cfg(test)]

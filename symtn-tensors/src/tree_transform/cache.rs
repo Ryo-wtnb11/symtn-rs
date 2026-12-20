@@ -63,6 +63,7 @@ use super::plan::{
 };
 
 mod coefficients;
+mod contract_route;
 mod contributions;
 #[cfg(test)]
 mod owner_tests;
@@ -71,6 +72,7 @@ pub(crate) use coefficients::{
     CheckedPendingCoefficients, CoefficientGroupReuse, GroupSlot, PendingCoefficientGroups,
     SourceGroup, TraceTermReuse,
 };
+pub(crate) use contract_route::ContractRouteProbe;
 pub use contributions::{trace_contributions, tree_transform_contributions};
 pub use subset::{trace_subset, tree_transform_subset, RegionDevices};
 
@@ -402,14 +404,16 @@ impl Hash for CompletedTransformerKey {
 
 /// What the completed-transformer cache keys: a completed transformer or a
 /// compiled trace, one device's restriction of a resident replay core
-/// ([`subset::SubsetKey`]), or a resident core's region-pair contribution
-/// table ([`contributions::ContributionKey`]). Each variant hashes exactly as its own borrowed
+/// ([`subset::SubsetKey`]), a resident core's region-pair contribution
+/// table ([`contributions::ContributionKey`]), or a resolved contraction
+/// route ([`contract_route::ContractRouteKey`]). Each variant hashes exactly as its own borrowed
 /// probes do; equality never crosses variants.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TransformCacheKey {
     Transformer(CompletedTransformerKey),
     Subset(subset::SubsetKey),
     Contributions(contributions::ContributionKey),
+    ContractRoute(contract_route::ContractRouteKey),
 }
 
 impl Hash for TransformCacheKey {
@@ -418,6 +422,7 @@ impl Hash for TransformCacheKey {
             Self::Transformer(key) => key.hash(state),
             Self::Subset(key) => key.hash(state),
             Self::Contributions(key) => key.hash(state),
+            Self::ContractRoute(key) => key.hash(state),
         }
     }
 }

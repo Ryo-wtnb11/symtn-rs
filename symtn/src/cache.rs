@@ -18,7 +18,11 @@
 //!   `fsbraid` on each call, and recomposes Unique traces per tree. The
 //!   same cache keeps each per-device restriction of a resident transformer
 //!   that a mixed-residency payload replays (one per transformer, residency
-//!   pair and device), charged and cleared with it;
+//!   pair and device), and each resolved multiplicity-free contraction
+//!   route (per operand and destination structure, split, orientation and
+//!   axes), so a warm contraction plans nothing; both are charged and
+//!   cleared with it. TensorKit re-derives the route of every
+//!   `tensorcontract!`;
 //! - composed fusion-tree transformation coefficients per source fusion-tree
 //!   group, [`StructureCacheKind::TreeTransformCoefficients`] (TensorKit
 //!   `fsbraid` / `fstranspose`). As TensorKit's `NoCache`, Unique fusion

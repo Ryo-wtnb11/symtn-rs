@@ -13,7 +13,7 @@ use crate::mode::{
     PlanningAlgebra, StagedContraction, TreeStructureSource,
 };
 use crate::tree_context::TreeTransformExecutionContext;
-use crate::tree_transform::TreeTransformPlanning;
+use crate::tree_transform::{publishable, ContractRouteProbe, TreeTransformPlanning};
 use crate::{
     DenseBlockScalar, DenseRecouplingScalar, DenseTreeTransformOperations, OperationError,
     RecouplingCoefficientAction, ReportsPlacement, TreeTransformBackend, ZeroBytes,
@@ -674,12 +674,17 @@ where
     where
         R: MultiplicityFreeRigidSymbols<Scalar = C> + CheckedFusionAlgebra,
     {
-        staged_plan_beyond_core::<R, MultiplicityFreeContractStage<R>>(
+        let epoch = symtn_core::core_reset_epoch();
+        let resolution = staged_plan_beyond_core::<R, MultiplicityFreeContractStage<R>>(
             engine,
             staged,
             miss,
             self.tree_context.planning(),
-        )
+        )?;
+        if let Some(probe) = staged.route_probe()? {
+            probe.since(epoch).publish(&resolution);
+        }
+        Ok(resolution)
     }
 
     /// The contraction planner: TensorKit 0.17.0 (cfaa073) `contract!`
@@ -1343,11 +1348,75 @@ where
         staged_len(self)
     }
 
-    /// The canonical core route, resolved from the operands alone without
-    /// any context: a [`CoreRoute::Miss`] continues with
-    /// [`TensorContractFusionExecutionContext::plan_staged_contract_beyond_core`].
+    /// The route of this request without any context: the resident route
+    /// of an equal earlier request, else the canonical core. A
+    /// [`CoreRoute::Miss`] continues with
+    /// [`TensorContractFusionExecutionContext::plan_staged_contract_beyond_core`],
+    /// which publishes the route it plans.
     pub fn try_core(&self) -> Result<CoreRoute<R::Scalar>, OperationError> {
-        staged_try_core::<R, MultiplicityFreeContractStage<R>>(self)
+        let probe = self.route_probe()?;
+        if let Some(resolution) = probe.as_ref().and_then(ContractRouteProbe::lookup) {
+            return Ok(CoreRoute::Hit(resolution));
+        }
+        let route = staged_try_core::<R, MultiplicityFreeContractStage<R>>(self)?;
+        if let (Some(probe), CoreRoute::Hit(resolution)) = (&probe, &route) {
+            probe.publish(resolution);
+        }
+        Ok(route)
+    }
+
+    /// The route-cache key of an ordinary contraction request, after the
+    /// request check every planned route runs (so a hit refuses what a
+    /// build would). `None` for a composition or a planar request, which
+    /// are planned per call.
+    fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
+        let ContractRequest::Contract { axes, .. } = self.request else {
+            return Ok(None);
+        };
+        let parts = self.stage.parts();
+        let (rule, space) =
+            <MultiplicityFreeAdmissionMode as ContractStaging<R>>::contract_destination(
+                &parts.stage,
+                self.lhs,
+            );
+        let (lhs, rhs) = self.operands;
+        validate_raw_contract_request::<MultiplicityFreeAdmissionMode, R>(
+            PlanTarget {
+                rule,
+                space,
+                authority: parts.authority,
+            },
+            lhs,
+            rhs,
+        )?;
+        let side = |space: &DynamicFusionMapSpace, adjoint: bool| {
+            [
+                space.structure().content_id(),
+                space.nout(),
+                space.nin(),
+                usize::from(adjoint),
+            ]
+        };
+        let (lhs_space, rhs_space) = (lhs.storage_space(), rhs.storage_space());
+        let publishable = publishable([
+            lhs_space.structure().as_ref(),
+            rhs_space.structure().as_ref(),
+            space.structure().as_ref(),
+        ]);
+        Ok(Some(ContractRouteProbe::new(
+            space.rule_identity(),
+            [
+                side(lhs_space, lhs.storage_conjugate()),
+                side(rhs_space, rhs.storage_conjugate()),
+                side(space, false),
+            ],
+            (
+                axes.lhs_contracting_axes(),
+                axes.rhs_contracting_axes(),
+                spec_output_axes(axes, space.rank()),
+            ),
+            publishable,
+        )))
     }
 
     /// The derived destination, after the replay of `resolution`.

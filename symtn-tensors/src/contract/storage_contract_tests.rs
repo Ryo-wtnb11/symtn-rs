@@ -2956,3 +2956,72 @@ mod route_host_tests;
 
 #[path = "partition_tests.rs"]
 mod partition_tests;
+
+/// What: a warm staged contraction compiles no route. The second request
+/// with the same operand structures, axes and output is answered by the
+/// route its first call planned (Core, CopyC and DynamicTree alike), with
+/// no candidate walk, and takes the same route.
+#[test]
+fn a_warm_staged_contraction_compiles_no_route() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let u1 = Arc::new(U1FusionRule);
+    let u1_v = || u1_leg(false);
+    let cases = [
+        (
+            square_case(&u1, u1_v, [3, 2], [1, 0], [0, 1, 2, 3]),
+            RouteKind::Core,
+        ),
+        (
+            square_case(&u1, u1_v, [3, 2], [1, 0], [1, 0, 3, 2]),
+            RouteKind::CopyC,
+        ),
+        (u1_case(), RouteKind::DynamicTree),
+    ];
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut context = Context::<f64>::default();
+    for (case, expected) in cases {
+        let codomain_rank = case.dst().space().nout();
+        let mut resolve = || {
+            let mut staged = crate::StagedContract::multiplicity_free(
+                (
+                    crate::FusionSource::Direct(&case.lhs),
+                    case.lhs.space().required_len(),
+                ),
+                (
+                    crate::FusionSource::Direct(&case.rhs),
+                    case.rhs.space().required_len(),
+                ),
+                crate::ContractRequest::Contract {
+                    axes: case.axes(),
+                    codomain_rank,
+                },
+            )
+            .unwrap();
+            let rec = crate::probe::record();
+            let resolution = match staged.try_core().unwrap() {
+                crate::CoreRoute::Hit(resolution) => resolution,
+                crate::CoreRoute::Miss(miss) => context
+                    .plan_staged_contract_beyond_core(engine, &mut staged, miss)
+                    .unwrap(),
+            };
+            let kind = if resolution.copy_c().is_some() {
+                RouteKind::CopyC
+            } else if resolution.is_dynamic_tree() {
+                RouteKind::DynamicTree
+            } else {
+                RouteKind::Core
+            };
+            (
+                kind,
+                rec.get(crate::probe::Event::CandidateWalk),
+                rec.get(crate::probe::Event::ContractRouteHit),
+            )
+        };
+        let (cold, cold_walks, _) = resolve();
+        assert_eq!(cold, expected);
+        assert_ne!(cold_walks, 0);
+        assert_eq!(resolve(), (expected, 0, 1), "{expected:?}");
+    }
+}

@@ -23,6 +23,18 @@ pub(crate) struct DynamicTreeExecutionArtifact<C = f64> {
 }
 
 impl<C: DenseBlockScalar> DynamicTreeExecutionArtifact<C> {
+    /// The artifact, its core plan and its twist list; transformers and
+    /// spaces are shared with their own cache entries.
+    pub(crate) fn charged_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+            .saturating_add(self.block_plan.retained_bytes())
+            .saturating_add(
+                self.source_twist_destination_scales
+                    .len()
+                    .saturating_mul(core::mem::size_of::<(usize, C)>()),
+            )
+    }
+
     #[cfg(test)]
     pub(crate) fn test_has_core_dst(&self) -> bool {
         self.core_dst.is_some()

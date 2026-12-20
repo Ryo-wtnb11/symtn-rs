@@ -55,6 +55,8 @@ pub(crate) enum Event {
     OrientedTreePairCompile,
     /// A completed-transformer lookup was answered by a resident entry.
     CompletedHit,
+    /// A contraction request was answered by a resident resolved route.
+    ContractRouteHit,
     /// A completed-transformer miss ran a build.
     CompletedBuild,
     /// A completed transformer was offered for publication.
