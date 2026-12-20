@@ -365,18 +365,20 @@ where
     ///
     /// With feature `autodiff`, a `Tracked` tensor is decomposed by the same
     /// Host kernel after the same admission, and `s` is a dense tracked
-    /// tensor (a tracked payload is dense). It differentiates in reverse mode
-    /// by MatrixAlgebraKit's `svd_pullback!` on every coupled sector, under
-    /// the session's `FactorizationAdTol` (`AdSession::set_factorization_tol`,
-    /// required before the call); forward mode is refused. A truncated SVD
-    /// ([`Self::svd_trunc`], which records exactly this) is this call, the
-    /// detached spectrum (`AdSession::value` of `s`, then
-    /// [`Self::diagview`]), [`GradedSpace::find_truncated`] and
-    /// [`Self::restrict_leg`] on `u`, `s` and `vh`: the selection is not
-    /// differentiated, and the gradient is MatrixAlgebraKit's truncated one
-    /// for every [`Truncation`]. Its pullback multiplies on the kept
-    /// positions only: `O(m n p)` per coupled sector for `p` kept of the
-    /// compact bond, not `O(m n k)`.
+    /// tensor (a tracked payload is dense). It differentiates by
+    /// MatrixAlgebraKit's `svd_pushforward!` and `svd_pullback!` on every
+    /// coupled sector, emitted as tracked operations so that its derivatives
+    /// differentiate again, under the session's `FactorizationAdTol`
+    /// (`AdSession::set_factorization_tol`, required before the call). A
+    /// truncated SVD composed from this call, the detached spectrum
+    /// (`AdSession::value` of `s`, then [`Self::diagview`]),
+    /// [`GradedSpace::find_truncated`] and [`Self::restrict_leg`] on `u`, `s`
+    /// and `vh` differentiates correctly (the selection is not
+    /// differentiated), but its reverse mode is this call's pullback on
+    /// cotangents zero-filled off the kept positions: `O(m n k)` per coupled
+    /// sector for the compact bond `k`. [`Self::svd_trunc`] is the
+    /// truncation entry to differentiate through: its pullback runs on the
+    /// kept positions alone.
     ///
     /// # CUDA storage
     ///
@@ -494,11 +496,19 @@ where
     ///
     /// # Tracked storage
     ///
-    /// With feature `autodiff`, a `Tracked` tensor records the same tracked
-    /// `svd_compact` and `restrict_leg` operations as the composition, so its
-    /// derivatives are the composition's (see [`Self::svd_compact`]). The
-    /// kept set is decided on the detached spectrum and is not
-    /// differentiated, and neither is `error`.
+    /// With feature `autodiff`, a `Tracked` tensor records one operation: the
+    /// compact SVD of the tensor's value cut to the kept set, which is decided
+    /// on the detached spectrum and not differentiated (nor is `error`). Its
+    /// values and derivatives are the composition's, every order included.
+    /// Forward mode restricts the compact factors' tangents,
+    /// `O(m n k)` per coupled sector for the compact bond `k` (MatrixAlgebraKit
+    /// has no truncated pushforward); reverse mode is MatrixAlgebraKit's
+    /// `svd_pullback!` with the kept set as its `ind`, multiplying on the `p`
+    /// kept positions alone, `O(m n p + (m + n) k p)`, where the
+    /// composition's costs `O(m n k)`. It is therefore the truncation entry
+    /// to differentiate through. A reverse pass over a derivative (`grad` of
+    /// a `grad` or of a `jvp`), which also carries cotangents of the compact
+    /// factors, pulls back once on the whole bond, `O(m n k)`.
     ///
     /// # Errors
     ///

@@ -1,38 +1,43 @@
-//! Tracked `svd_compact`: the untracked compact SVD, MatrixAlgebraKit's
-//! `svd_pushforward!` emitted as tracked ops (so a tangent through it
-//! differentiates again), and MatrixAlgebraKit's `svd_pullback!` applied to
-//! every coupled sector in one fused pullback op ([`super::factor`]), whose
-//! derivative is not derived: a derivative of a gradient through
-//! `svd_compact` is refused as its second order.
+//! Tracked `svd_compact` and `svd_trunc`: the untracked compact SVD, and
+//! MatrixAlgebraKit's `svd_pushforward!` and `svd_pullback!` emitted as
+//! tracked ops, so a derivative through either differentiates again.
 //!
-//! A truncated SVD (`svd_trunc`, which records exactly this) is
-//! `svd_compact` → the detached spectrum → `find_truncated` → `restrict_leg`
-//! on `u`, `s` and `vh`. The selection is discrete and not
-//! differentiated, and the tracked `restrict_leg` pulls back by zero filling
-//! the discarded columns, so the composed pullback is this rule fed with
-//! cotangents that vanish off the kept indices: MatrixAlgebraKit's
-//! `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:3-101`). The discarded
-//! singular vectors still enter through the full compact `U`, `S` and `Vᴴ`
-//! (the projector `U₁U₁ᴴ` and the gaps between kept and discarded values),
-//! exactly as there. The rule finds the kept set from the cotangents' zero
-//! columns and multiplies on it alone, so a truncation to `p` of `k` bond
-//! positions costs `O(m n p)`, not `O(m n k)` (`svd.jl:152-159`).
+//! The truncated SVD records [`KeptSvdOp`]: the compact SVD of the source's
+//! value cut to the kept set `W` of the bond, whose rules differentiate it
+//! from the source as `svd_compact`'s do. The selection is
+//! decided on the detached spectrum and is not differentiated, as
+//! MatrixAlgebraKit's `svd_trunc` rrule keeps `ind` in its pullback closure
+//! (`ext/MatrixAlgebraKitChainRulesCoreExt.jl:194-214`). Holding `W` in the
+//! op lets reverse mode run `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:
+//! 126-181`) on the kept positions: a truncation to `p` of `k` bond
+//! positions costs `O(m n p + (m + n) k p)`, not `O(m n k)`, whenever only
+//! the kept factors carry a cotangent (every first-order pass); otherwise
+//! the cotangents are summed on the whole bond and pulled back once. The three-call
+//! composition `svd_compact` → `find_truncated` → `restrict_leg` still
+//! differentiates correctly, but its reverse mode is the compact rule on
+//! zero-filled cotangents, `O(m n k)`.
 //!
 //! In forward mode the truncated SVD is the pushforward of the compact one
-//! followed by `restrict_leg`'s, which costs `O(m n k)`: MatrixAlgebraKit has
+//! followed by the restriction, which costs `O(m n k)`: MatrixAlgebraKit has
 //! no truncated pushforward (`src/pushforwards/svd.jl:72-74`), and the
 //! tangent of the compact factors is dense, so `O(m n k)` is its parity.
+
+use std::marker::PhantomData;
 
 use num_complex::Complex64;
 
 use super::contract::ContractOp;
 use super::factor::{
-    anti_hermitian, check_payload, current_split, diagonal, diagonal_entries, inv_safe, invariant,
-    record_factor, regions, session_tol, FactorKind, FactorMap, FactorOperation, Finding, Sectors,
+    check_payload, current_split, hash_tol, invariant, record_factor, regions, session_tol,
+    FactorKind, FactorMap, FactorOperation,
 };
+use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
-use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
+use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
+use super::triangular::combine;
 use super::*;
+
+pub(super) const KEPT_SVD_FAMILY: &str = "symtn.kept_svd.v1";
 
 /// Records `svd_compact` of `t`'s current split as one factorization op:
 /// the untracked call's input checks (finite input, then the
@@ -75,58 +80,6 @@ where
 
 /// `svd_compact`: outputs `u`, `s` (dense) and `vh`.
 struct SvdKind;
-
-/// One coupled sector of the bond: its rank `r` (the values at least
-/// `rank_atol`, MatrixAlgebraKit `svd_rank`, `src/pullbacks/svd.jl:1`),
-/// `S⁺` (`1/σ_i` below `r`, zero from it on), and its findings.
-struct Sector {
-    rank: usize,
-    inverse: Vec<f64>,
-    /// The kept set `W`: whether a position carries a cotangent.
-    kept: Vec<bool>,
-    finding: Finding,
-}
-
-/// MatrixAlgebraKit `check_and_prepare_svd_cotangents`
-/// (`src/pullbacks/svd.jl:3-101`) with `ind = Colon()` on one sector, for
-/// `x = U†ΔU` and `y = VᴴΔVᴴ†` (column-major `k × k`): with `a(·)` the
-/// anti-Hermitian part, on the leading `r × r` block
-///
-/// `M = (a(x) + a(y)) ∘ F + (a(x) − a(y)) ∘ G + diag(Re ΔS)`,
-/// `F_ij = 1/(σ_j − σ_i)` under the policy, `G_ij = inv_safe(σ_j + σ_i)`
-/// (`svd.jl:84-85, 93`), and returns `N = M − x S⁺ − S⁺ y†` there, zero
-/// elsewhere, so that `ΔA = U (N Vᴴ + S⁺ ΔVᴴ) + ΔU S⁺ Vᴴ` is
-/// `svd_pullback!` (`svd.jl:126-181`): the two projected terms
-/// `(1 − U₁U₁ᴴ) ΔU S⁻¹ V₁ᴴ` and `U₁ S⁻¹ ΔVᴴ (1 − V₁V₁ᴴ)` (`svd.jl:47-48,
-/// 75, 172-179`) are folded into `N`. The gauge residual is the largest
-/// `|a(x) + a(y)|` on pairs with `|σ_j − σ_i| < degeneracy_atol`, the
-/// diagonal phase included (`svd.jl:87-88`).
-fn middle(
-    x: &[Complex64],
-    y: &[Complex64],
-    values: &[f64],
-    delta_s: Option<&[f64]>,
-    sector: &mut Sector,
-    tol: FactorizationAdTol,
-) -> Vec<Complex64> {
-    let (k, r) = (values.len(), sector.rank);
-    let mut n = vec![Complex64::new(0.0, 0.0); k * k];
-    for j in 0..r {
-        for i in 0..r {
-            let (ij, ji) = (i + j * k, j + i * k);
-            let (a_x, a_y) = (anti_hermitian(x, k, i, j), anti_hermitian(y, k, i, j));
-            let (sum, difference) = (a_x + a_y, a_x - a_y);
-            let f = sector.finding.inverse_gap(values, (i, j), sum, tol);
-            let g = inv_safe(values[j] + values[i], tol.degeneracy_atol);
-            let mut m = sum * f + difference * g;
-            if i == j {
-                m += delta_s.map_or(0.0, |delta_s| delta_s[i]);
-            }
-            n[ij] = m - x[ij] * sector.inverse[j] - y[ji].conj() * sector.inverse[i];
-        }
-    }
-    n
-}
 
 impl<R, D> FactorKind<R, D> for SvdKind
 where
@@ -299,22 +252,22 @@ where
                 &[full, s],
             )?;
             let adjoint = emit(builder, ops.adjoint_on_bond()?, &[block])?;
-            emit(builder, combine(-1.0), &[block, adjoint])
+            emit(builder, combine(1.0, Some(-1.0)), &[block, adjoint])
         };
         let delta_u = if u_side {
-            let middle = emit(builder, combine(1.0), &[h, a])?;
+            let middle = emit(builder, combine(1.0, Some(1.0)), &[h, a])?;
             let past = skew(builder, Kernel::ToRank)?;
-            let middle = emit(builder, combine(1.0), &[middle, past])?;
+            let middle = emit(builder, combine(1.0, Some(1.0)), &[middle, past])?;
             let mut delta_u = emit(builder, ops.u_times(), &[u, middle])?;
             if let (true, Some(av)) = (u_outside, av) {
                 let uk = emit(builder, ops.u_times(), &[u, full])?;
-                let rest = emit(builder, combine(-1.0), &[av, uk])?;
+                let rest = emit(builder, combine(1.0, Some(-1.0)), &[av, uk])?;
                 let scaled = emit(
                     builder,
                     ops.spectral(Space::U, Spectral::plain(Kernel::RankCol))?,
                     &[rest, s],
                 )?;
-                delta_u = emit(builder, combine(1.0), &[delta_u, scaled])?;
+                delta_u = emit(builder, combine(1.0, Some(1.0)), &[delta_u, scaled])?;
             }
             Some(delta_u)
         } else {
@@ -358,354 +311,62 @@ where
             });
         }
         if vh_active {
-            let middle = emit(builder, combine(-1.0), &[h, a])?;
+            let middle = emit(builder, combine(1.0, Some(-1.0)), &[h, a])?;
             let past = skew(builder, Kernel::FromRank)?;
-            let mut middle = emit(builder, combine(-1.0), &[middle, past])?;
+            let mut middle = emit(builder, combine(1.0, Some(-1.0)), &[middle, past])?;
             if let Some(phases) = phases {
-                middle = emit(builder, combine(-1.0), &[middle, phases])?;
+                middle = emit(builder, combine(1.0, Some(-1.0)), &[middle, phases])?;
             }
             let mut delta_vh = emit(builder, ops.times_vh(true), &[middle, vh])?;
             if let Some(ua) = ua {
                 let kv = emit(builder, ops.times_vh(false), &[full, vh])?;
-                let rest = emit(builder, combine(-1.0), &[ua, kv])?;
+                let rest = emit(builder, combine(1.0, Some(-1.0)), &[ua, kv])?;
                 let scaled = emit(
                     builder,
                     ops.spectral(Space::Vh, Spectral::plain(Kernel::RankRow))?,
                     &[rest, s],
                 )?;
-                delta_vh = emit(builder, combine(1.0), &[delta_vh, scaled])?;
+                delta_vh = emit(builder, combine(1.0, Some(1.0)), &[delta_vh, scaled])?;
             }
             tangents[2] = AdValue::Value(delta_vh);
         }
         Ok(tangents)
     }
 
-    /// MatrixAlgebraKit's `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:
-    /// 126-181`) on every coupled sector, as TensorKit applies it blockwise
-    /// (`src/factorizations/pullbacks.jl:27-44`, `foreachblock`), with the
-    /// middle factor `N` from [`middle`] and `ind` the kept set `W` of each
-    /// sector: the positions whose `ΔU` column, `ΔVᴴ` row or `ΔS` entry is
-    /// not exactly zero (a cotangent that came through tracked
-    /// `restrict_leg` is zero filled off the kept positions; an untruncated
-    /// one usually keeps them all). `N` vanishes outside the rows and
-    /// columns `W`, so with `W̄` the other positions below the rank,
-    ///
-    /// `ΔA = (U N[:, W] + ΔU_W S⁺_W) Vᴴ_W + U_W (N[W, W̄] Vᴴ_W̄ + S⁺_W ΔVᴴ_W)`,
-    ///
-    /// whose products (`U†ΔU_W`, `VᴴΔVᴴ_W†`, `U N[:, W]`, the two outer
-    /// ones and `N[W, W̄] Vᴴ_W̄`) run as `compose` over all sectors at once
-    /// and cost `O(m n p + (m + n) k p)` for `p = |W|` and compact bond `k`,
-    /// MatrixAlgebraKit's `2p ≤ r` grouping (`svd.jl:152-159`) without the
-    /// overlap it recomputes, so no branch on `p` is needed: at `p = k` it is
-    /// the dense product. The discarded vectors still enter through `U`, `Vᴴ`
-    /// and the gaps in `N`. Cotangents on the positions past a sector's rank
-    /// are gauge-dependent (`svd.jl:34, 61, 94`) and count toward the
-    /// residual. Every factor keeps the source's coupled sectors, so
-    /// TensorKit's `dim(c)` weights cancel: the blockwise rule is the
-    /// adjoint in TensorKit's metric.
-    fn pullback(
+    /// MatrixAlgebraKit's `svd_pullback!` (`src/pullbacks/svd.jl:126-181`,
+    /// `ind = Colon()`) on every coupled sector, as TensorKit applies it
+    /// blockwise (`src/factorizations/pullbacks.jl:27-44`): [`Pullback::vjp`]
+    /// with the kept set the whole bond.
+    fn vjp(
         &self,
         map: &FactorMap<R, D, Self>,
-        engines: &mut Engines<'_>,
-        outputs: &[TensorRead<'_>],
-        cotangents: &[Option<&TensorRead<'_>>],
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        cotangents: &[AdValue],
         tol: FactorizationAdTol,
-        log: &LogHandle,
-    ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let fail = failure(FACTOR_PULLBACK_FAMILY);
-        let ([u, s, vh], [delta_u, delta_s, delta_vh], [u_space, s_space, vh_space]) =
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let (&[u, s, vh], &[delta_u, delta_s, delta_vh], [u_space, s_space, vh_space]) =
             (outputs, cotangents, &map.outputs[..])
         else {
-            return Err(fail(
-                &"svd_compact pulls back from u, s, vh and their cotangents",
+            return Err(invariant(
+                SemanticAdRuleRole::PrimalVjp,
+                "svd_compact pulls back from u, s, vh and their cotangents",
             ));
         };
-        let u = map.host(u_space, u)?;
-        let vh = map.host(vh_space, vh)?;
-        let s = s.as_slice::<D>()?;
-        let delta_s = delta_s.map(|input| input.as_slice::<D>()).transpose()?;
-        let delta_u = delta_u.map(|input| input.as_slice::<D>()).transpose()?;
-        let delta_vh = delta_vh.map(|input| input.as_slice::<D>()).transpose()?;
-        let nonzero = |value: &D| value.widen_complex() != Complex64::new(0.0, 0.0);
-        let bond = regions(s_space).map_err(|error| fail(&error))?;
-        let mut sectors = Vec::with_capacity(bond.len());
-        for region in bond.iter() {
-            let k = region.rows();
-            let values = diagonal(s, region);
-            let rank = values
-                .iter()
-                .take_while(|&&value| value >= tol.rank_atol)
-                .count();
-            let mut sector = Sector {
-                rank,
-                inverse: (0..k)
-                    .map(|i| if i < rank { values[i].recip() } else { 0.0 })
-                    .collect(),
-                kept: vec![false; k],
-                finding: Finding::new(),
-            };
-            if let Some(delta_s) = delta_s {
-                for (i, value) in diagonal_entries(delta_s, region).enumerate() {
-                    sector.kept[i] |= nonzero(value);
-                    // `ΔS` past the rank is gauge, by its complex magnitude
-                    // (`maximum(abs, ΔS[J₂])`, `svd.jl:94`).
-                    if i >= rank {
-                        let magnitude = value.widen_complex().norm();
-                        sector.finding.gauge_residual =
-                            sector.finding.gauge_residual.max(magnitude);
-                    }
-                }
-            }
-            sectors.push((region.coupled(), sector));
-        }
-        let mut sectors = Sectors::new(sectors);
-        // The kept set: an exact scan of the `ΔU` columns and `ΔVᴴ` rows,
-        // `O(m k + k n)`. Zero entries contribute nothing to any product or
-        // residual, so the rule restricted to `W` is the rule.
-        if let Some(delta_u) = delta_u {
-            for region in regions(u_space).map_err(|error| fail(&error))?.iter() {
-                let sector = sectors.of(region).map_err(|error| fail(&error))?;
-                let m = region.rows().max(1);
-                for (j, column) in delta_u[region.range()].chunks(m).enumerate() {
-                    sector.kept[j] |= column.iter().any(nonzero);
-                }
-            }
-        }
-        if let Some(delta_vh) = delta_vh {
-            for region in regions(vh_space).map_err(|error| fail(&error))?.iter() {
-                let sector = sectors.of(region).map_err(|error| fail(&error))?;
-                let k = region.rows();
-                for (index, value) in delta_vh[region.range()].iter().enumerate() {
-                    sector.kept[index % k] |= nonzero(value);
-                }
-            }
-        }
-        if sectors
-            .iter()
-            .all(|(_, sector)| !sector.kept.contains(&true))
-        {
-            return payload_output(vec![D::zero(); map.source.space().required_len()]);
-        }
-        let leg = u
-            .domain()
-            .pop()
-            .ok_or_else(|| fail(&"svd_compact's u has its bond as domain"))?;
-        let select = |keep: &dyn Fn(&Sector, usize) -> bool| -> tenferro_tensor::Result<_> {
-            let mut entries = Vec::new();
-            for (coupled, sector) in sectors.iter() {
-                let mask: Vec<bool> = (0..sector.kept.len()).map(|j| keep(sector, j)).collect();
-                let runs = crate::typed::space::kept_runs(&mask);
-                if !runs.is_empty() {
-                    entries.push((coupled, runs));
-                }
-            }
-            let empty = entries.is_empty();
-            LegSelection::from_runs(&leg, entries)
-                .map(|selection| (!empty).then_some(selection))
-                .map_err(|error| fail(&error))
+        let pullback = Pullback::<R, D> {
+            runtime: &map.runtime,
+            source: &map.source,
+            compact: [u_space, s_space, vh_space],
+            kept: None,
+            tol,
+            dtype: PhantomData,
         };
-        // The compact bond is nondual with one sector per coupled sector
-        // (`compact_bond_leg`), so its sector ids are the coupled ones.
-        if leg.is_dual()
-            || sectors
-                .iter()
-                .any(|(coupled, sector)| leg.leg().degeneracy(coupled) != Some(sector.kept.len()))
-        {
-            return Err(fail(
-                &"the svd_compact bond is the nondual coupled-sector leg",
-            ));
-        }
-        let kept = select(&|sector, j| sector.kept[j])?
-            .ok_or_else(|| fail(&"a nonzero cotangent keeps a position"))?;
-        let others = select(&|sector, j| j < sector.rank && !sector.kept[j])?;
-        let restrict =
-            |engines: &mut Engines<'_>, t: &TensorMap<R, D>, legs: &[(usize, &LegSelection<R>)]| {
-                t.restrict_leg(engines, legs).map_err(|error| fail(&error))
-            };
-        let bond_axis = u.codomain_rank();
-        let u_kept = restrict(engines, &u, &[(bond_axis, &kept)])?;
-        let vh_kept = restrict(engines, &vh, &[(0, &kept)])?;
-        let delta_u = match delta_u {
-            Some(data) => Some(restrict(
-                engines,
-                &host(&map.runtime, u_space, data.to_vec()),
-                &[(bond_axis, &kept)],
-            )?),
-            None => None,
-        };
-        let delta_vh = match delta_vh {
-            Some(data) => Some(restrict(
-                engines,
-                &host(&map.runtime, vh_space, data.to_vec()),
-                &[(0, &kept)],
-            )?),
-            None => None,
-        };
-        // `x = U†ΔU` and `y = VᴴΔVᴴ†` on the bond, computed on the columns
-        // `W` and zero filled back, or zero there.
-        let zero = || host(&map.runtime, s_space, vec![D::zero(); s.len()]);
-        let x = match &delta_u {
-            Some(delta_u) => u
-                .adjoint(&mut *engines)
-                .and_then(|u_adjoint| u_adjoint.compose(&mut *engines, delta_u))
-                .and_then(|x| x.embed_leg(&mut *engines, 1, &kept))
-                .map_err(|error| fail(&error))?,
-            None => zero(),
-        };
-        let y = match &delta_vh {
-            Some(delta_vh) => delta_vh
-                .adjoint(&mut *engines)
-                .and_then(|adjoint| vh.compose(&mut *engines, &adjoint))
-                .and_then(|y| y.embed_leg(&mut *engines, 1, &kept))
-                .map_err(|error| fail(&error))?,
-            None => zero(),
-        };
-        if x.logical_space().space() != s_space.space()
-            || y.logical_space().space() != s_space.space()
-        {
-            return Err(fail(&"U†ΔU and VᴴΔVᴴ† live on the singular-value bond"));
-        }
-        let (x_data, y_data) = (
-            x.dense_data().map_err(|error| fail(&error))?,
-            y.dense_data().map_err(|error| fail(&error))?,
-        );
-        let mut n_data = vec![D::zero(); s.len()];
-        for region in bond.iter() {
-            let range = region.range();
-            let widen = |data: &[D]| -> Vec<Complex64> {
-                data[range.clone()]
-                    .iter()
-                    .map(|x| x.widen_complex())
-                    .collect()
-            };
-            let sector = sectors.of(region).map_err(|error| fail(&error))?;
-            let n = middle(
-                &widen(x_data),
-                &widen(y_data),
-                &diagonal(s, region),
-                delta_s.map(|delta_s| diagonal(delta_s, region)).as_deref(),
-                sector,
-                tol,
-            );
-            for (slot, value) in n_data[range].iter_mut().zip(n) {
-                *slot = <D as FactorScalar>::from_complex64(value);
-            }
-        }
-        // `ΔU_W S⁺_W` and `S⁺_W ΔVᴴ_W`: the kept columns (rows) in order;
-        // those past the rank are the gauge. Each region resolves its sector
-        // and kept positions once.
-        let kept_of = |sector: &Sector| -> Vec<usize> {
-            (0..sector.kept.len()).filter(|&j| sector.kept[j]).collect()
-        };
-        let delta_u = match delta_u {
-            Some(delta_u) => {
-                let mut data = delta_u.dense_data().map_err(|error| fail(&error))?.to_vec();
-                for region in regions(delta_u.logical_space())
-                    .map_err(|error| fail(&error))?
-                    .iter()
-                {
-                    let sector = sectors.of(region).map_err(|error| fail(&error))?;
-                    let positions = kept_of(sector);
-                    if region.cols() != positions.len() {
-                        return Err(fail(&"ΔU_W has one column per kept position"));
-                    }
-                    let m = region.rows().max(1);
-                    for (column, &j) in data[region.range()].chunks_mut(m).zip(&positions) {
-                        if j >= sector.rank {
-                            sector.finding.gauge_residual =
-                                column.iter().fold(sector.finding.gauge_residual, |max, v| {
-                                    max.max(v.widen_complex().norm())
-                                });
-                        }
-                        let scale = D::from_real(sector.inverse[j]);
-                        for value in column {
-                            *value = *value * scale;
-                        }
-                    }
-                }
-                Some(delta_u.with_data(data))
-            }
-            None => None,
-        };
-        let delta_vh = match delta_vh {
-            Some(delta_vh) => {
-                let mut data = delta_vh
-                    .dense_data()
-                    .map_err(|error| fail(&error))?
-                    .to_vec();
-                for region in regions(delta_vh.logical_space())
-                    .map_err(|error| fail(&error))?
-                    .iter()
-                {
-                    let sector = sectors.of(region).map_err(|error| fail(&error))?;
-                    let positions = kept_of(sector);
-                    if region.rows() != positions.len() {
-                        return Err(fail(&"ΔVᴴ_W has one row per kept position"));
-                    }
-                    for column in data[region.range()].chunks_mut(positions.len().max(1)) {
-                        for (value, &j) in column.iter_mut().zip(&positions) {
-                            if j >= sector.rank {
-                                sector.finding.gauge_residual = sector
-                                    .finding
-                                    .gauge_residual
-                                    .max(value.widen_complex().norm());
-                            }
-                            *value = *value * D::from_real(sector.inverse[j]);
-                        }
-                    }
-                }
-                Some(delta_vh.with_data(data))
-            }
-            None => None,
-        };
-        for (coupled, sector) in sectors.iter() {
-            sector
-                .finding
-                .judge(FACTOR_PULLBACK_FAMILY, "svd_compact", coupled, tol, log)?;
-        }
-        let one = D::from_real(1.0);
-        let n = host(&map.runtime, s_space, n_data);
-        let n_kept = restrict(engines, &n, &[(1, &kept)])?;
-        let mut left = u
-            .compose(&mut *engines, &n_kept)
-            .map_err(|error| fail(&error))?;
-        if let Some(delta_u) = &delta_u {
-            left = left
-                .axpby(&mut *engines, one, delta_u, one)
-                .map_err(|error| fail(&error))?;
-        }
-        let mut delta_a = left
-            .compose(&mut *engines, &vh_kept)
-            .map_err(|error| fail(&error))?;
-        let mut right = match &others {
-            Some(others) => {
-                let n_cross = restrict(engines, &n, &[(0, &kept), (1, others)])?;
-                let vh_others = restrict(engines, &vh, &[(0, others)])?;
-                Some(
-                    n_cross
-                        .compose(&mut *engines, &vh_others)
-                        .map_err(|error| fail(&error))?,
-                )
-            }
-            None => None,
-        };
-        if let Some(delta_vh) = delta_vh {
-            right = Some(match right {
-                Some(right) => right
-                    .axpby(&mut *engines, one, &delta_vh, one)
-                    .map_err(|error| fail(&error))?,
-                None => delta_vh,
-            });
-        }
-        if let Some(right) = right {
-            let term = u_kept
-                .compose(&mut *engines, &right)
-                .map_err(|error| fail(&error))?;
-            delta_a = delta_a
-                .axpby(&mut *engines, one, &term, one)
-                .map_err(|error| fail(&error))?;
-        }
-        finish(FACTOR_PULLBACK_FAMILY, Ok::<_, Error>(delta_a), &map.source)
+        pullback.vjp(
+            builder,
+            [u, s, vh],
+            [u, s, vh],
+            [delta_u, delta_s, delta_vh],
+        )
     }
 }
 
@@ -814,10 +475,850 @@ where
     }
 }
 
-/// `x + beta y`.
-fn combine(beta: f64) -> CombineOp {
-    CombineOp {
-        alpha: Complex64::ONE,
-        beta: Some(Complex64::new(beta, 0.0)),
+/// A kept set `W` of the compact bond: the selection, its complement `W̄`
+/// (absent when `W` is the whole bond), and the spaces of the three kept
+/// factors `U_W`, `S_W` and `Vᴴ_W`.
+struct Kept<R> {
+    selection: LegSelection<R>,
+    complement: Option<LegSelection<R>>,
+    factors: [BoundDynamicFusionMapSpace<R>; 3],
+}
+
+/// The legs of `U`, `S` and `Vᴴ` (in that order) a selection of the bond
+/// restricts: `U`'s domain, both of `S`'s, `Vᴴ`'s codomain.
+fn bond_legs<'a, R>(
+    u: &BoundDynamicFusionMapSpace<R>,
+    selection: &'a LegSelection<R>,
+) -> [Vec<(usize, &'a LegSelection<R>)>; 3] {
+    [
+        vec![(u.space().nout(), selection)],
+        vec![(0, selection), (1, selection)],
+        vec![(0, selection)],
+    ]
+}
+
+/// The positions of `selection`'s parent leg it does not keep, or `None`
+/// when it keeps all of them.
+fn complement<R>(selection: &LegSelection<R>) -> Result<Option<LegSelection<R>>, Error>
+where
+    R: TypedSectorAdmission,
+    R::Mode: TypedTensorModeDispatch<R>,
+{
+    let leg = selection.parent().leg();
+    let mut entries = Vec::new();
+    for (&sector, &degeneracy) in leg.sectors().iter().zip(leg.degeneracies()) {
+        let mut mask = vec![true; degeneracy];
+        if let Ok(index) = selection
+            .entries
+            .binary_search_by_key(&sector, |(id, _)| *id)
+        {
+            for position in selection.entries[index].1.iter().cloned().flatten() {
+                mask[position] = false;
+            }
+        }
+        let runs = crate::typed::space::kept_runs(&mask);
+        if !runs.is_empty() {
+            entries.push((sector, runs));
+        }
+    }
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    LegSelection::from_runs(selection.parent(), entries)
+        .map(Some)
+        .map_err(|_| Error::Internal("the complement of a bond selection is a selection"))
+}
+
+/// Records tracked `svd_trunc` of `t`: [`KeptSvdOp`] on `t` and its
+/// untracked compact SVD `compact` (which enters as constants), cut to
+/// `selection` of the bond. Returns the kept factors.
+pub(super) fn record_trunc<R, D>(
+    engines: &mut Engines<'_>,
+    t: &TensorMap<R, D, Tracked>,
+    compact: Svd<TensorMap<R, D>>,
+    selection: &LegSelection<R>,
+) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    let tol = session_tol(engines)?;
+    let Svd { u, s, vh } = compact;
+    let factors = [u, s, vh];
+    let spaces = factors
+        .each_ref()
+        .map(|factor| factor.logical_space().clone());
+    let legs = bond_legs(&spaces[0], selection);
+    let mut kept = Vec::with_capacity(3);
+    for (space, legs) in spaces.iter().zip(&legs) {
+        kept.push(crate::typed::space::restricted_space(space, legs)?);
+    }
+    let kept: [_; 3] = kept
+        .try_into()
+        .map_err(|_| Error::Internal("an SVD has three factors"))?;
+    let source = payload(t)?;
+    let mut inputs = vec![source.clone()];
+    // The owned compact factors move into the constants, uncopied.
+    for factor in factors {
+        let data = into_dense_payload(factor)?;
+        let tensor = Tensor::from_vec_col_major(vec![data.len()], data).map_err(ad_error)?;
+        inputs.push(
+            Arc::clone(source.runtime())
+                .with_eager_session(ad_engine(engines)?, |session| session.constant_from(tensor))
+                .map_err(ad_error)?,
+        );
+    }
+    let map = KeptMap::<R, D> {
+        compact: FactorMap::new(
+            t.runtime.clone(),
+            t.logical_space().clone(),
+            spaces.to_vec(),
+            SvdKind,
+        ),
+        kept: Kept {
+            selection: selection.clone(),
+            complement: complement(selection)?,
+            factors: kept.clone(),
+        },
+    };
+    let op = KeptSvdOp {
+        map: Arc::new(map),
+        tol,
+    };
+    let inputs: Vec<&EagerTensor> = inputs.iter().collect();
+    let values = record_all(engines, Arc::new(op), &inputs)?;
+    let [u, s, vh]: [_; 3] = kept
+        .into_iter()
+        .zip(values)
+        .map(|(space, value)| t.published(space, Tracked { value }))
+        .collect::<Vec<_>>()
+        .try_into()
+        .map_err(|_| Error::Internal("the truncated SVD returns three kept factors"))?;
+    Ok(Svd { u, s, vh })
+}
+
+/// `[A, U, S, Vᴴ] → [U_W, S_W, Vᴴ_W, U, S, Vᴴ]`: the compact SVD of `A`
+/// (`U`, `S`, `Vᴴ`, computed from `A`'s value and entering as constants)
+/// cut to a static kept set `W` of the bond, the compact factors returned
+/// too, erased over the rule and payload dtype it was recorded with. The op
+/// is the truncated SVD of `A` as a function of `A` alone: its rules
+/// differentiate the compact factors as `svd_compact`'s do, so the tangent
+/// and the cotangent rules are each other's transpose, and only the kept
+/// factors are returned to the caller.
+#[derive(Clone, Debug)]
+pub(super) struct KeptSvdOp {
+    map: Arc<dyn KeptPayload>,
+    tol: FactorizationAdTol,
+}
+
+/// What [`KeptSvdOp`] needs of its rule-typed map.
+trait KeptPayload: std::fmt::Debug + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+
+    /// The payload lengths of the kept factors, then of the compact ones.
+    fn output_lens(&self) -> [usize; 6];
+
+    fn key(&self, hasher: &mut dyn Hasher);
+
+    fn same(&self, other: &dyn KeptPayload) -> bool;
+
+    /// The kept factors cut from the compact `factors`, then copies of
+    /// those.
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        factors: [&TensorRead<'_>; 3],
+    ) -> tenferro_tensor::Result<Vec<Tensor>>;
+
+    /// The tangent of each output (absent where `active` is false) from
+    /// the source's `tangent`, with `outputs` the op's six outputs.
+    fn linearize(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
+    ) -> Result<Vec<AdValue>, SemanticAdError>;
+
+    /// The source's cotangent from the six outputs and their cotangents.
+    fn vjp(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: [ProgramValue; 6],
+        cotangents: [AdValue; 6],
+        tol: FactorizationAdTol,
+    ) -> Result<ProgramValue, SemanticAdError>;
+}
+
+struct KeptMap<R, D> {
+    /// `svd_compact` of the source: its spaces and rules.
+    compact: FactorMap<R, D, SvdKind>,
+    kept: Kept<R>,
+}
+
+impl<R, D> std::fmt::Debug for KeptMap<R, D> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeptMap")
+            .field("selection", &self.kept.selection)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<R, D> KeptMap<R, D>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    /// The restriction of compact factor `slot` to the kept set, or the
+    /// embedding of its kept factor back.
+    fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
+        let legs = bond_legs(&self.compact.outputs[0], &self.kept.selection);
+        leg_op::<R, D>(
+            &self.compact.runtime,
+            &self.compact.outputs[slot],
+            &legs[slot],
+            embed,
+        )
+        .map(|(op, _)| op)
+        .map_err(|error| invariant_of(SemanticAdRuleRole::PrimalVjp, &error.to_string()))
+    }
+}
+
+impl<R, D> KeptPayload for KeptMap<R, D>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn output_lens(&self) -> [usize; 6] {
+        let len = |space: &BoundDynamicFusionMapSpace<R>| space.space().required_len();
+        let (kept, compact) = (&self.kept.factors, &self.compact.outputs);
+        [
+            len(&kept[0]),
+            len(&kept[1]),
+            len(&kept[2]),
+            len(&compact[0]),
+            len(&compact[1]),
+            len(&compact[2]),
+        ]
+    }
+
+    fn key(&self, hasher: &mut dyn Hasher) {
+        hasher.write_usize(self.compact.source.space().required_len());
+        for len in self.output_lens() {
+            hasher.write_usize(len);
+        }
+        std::hash::Hash::hash(&self.kept.selection.entries, &mut HasherRef(hasher));
+    }
+
+    fn same(&self, other: &dyn KeptPayload) -> bool {
+        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
+            self.compact.runtime.same_runtime(&other.compact.runtime)
+                && self.compact.source.space() == other.compact.source.space()
+                && self
+                    .compact
+                    .outputs
+                    .iter()
+                    .zip(&other.compact.outputs)
+                    .all(|(lhs, rhs)| lhs.space() == rhs.space())
+                && self.kept.selection.parent() == other.kept.selection.parent()
+                && self.kept.selection.entries == other.kept.selection.entries
+        })
+    }
+
+    fn execute(
+        &self,
+        engine: &mut dyn tenferro_tensor::Engine,
+        factors: [&TensorRead<'_>; 3],
+    ) -> tenferro_tensor::Result<Vec<Tensor>> {
+        let compact = &self.compact.outputs;
+        let legs = bond_legs(&compact[0], &self.kept.selection);
+        let mut outputs = Vec::with_capacity(6);
+        for (((input, space), legs), staged) in factors
+            .iter()
+            .zip(compact)
+            .zip(&legs)
+            .zip(&self.kept.factors)
+        {
+            let factor = host::<R, D>(
+                &self.compact.runtime,
+                space,
+                input.as_slice::<D>()?.to_vec(),
+            );
+            let kept = factor.restrict_leg(&mut Engines::single(&mut *engine), legs);
+            outputs.extend(finish(KEPT_SVD_FAMILY, kept, staged)?);
+        }
+        for input in factors {
+            outputs.extend(payload_output(input.as_slice::<D>()?.to_vec())?);
+        }
+        Ok(outputs)
+    }
+
+    /// `svd_compact`'s pushforward from `δA` on the compact outputs, then
+    /// restricted for the kept ones.
+    fn linearize(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: &[ProgramValue],
+        active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
+    ) -> Result<Vec<AdValue>, SemanticAdError> {
+        let mut tangents = vec![AdValue::Absent; 6];
+        let (&[_, _, _, u, s, vh], &[k0, k1, k2, c0, c1, c2]) = (outputs, active) else {
+            return Err(invariant_of(
+                SemanticAdRuleRole::Linearize,
+                "the truncated SVD has six outputs",
+            ));
+        };
+        let needed = [k0 || c0, k1 || c1, k2 || c2];
+        let compact = <SvdKind as FactorKind<R, D>>::linearize(
+            &SvdKind,
+            &self.compact,
+            builder,
+            &[u, s, vh],
+            &needed,
+            tangent,
+            tol,
+        )?;
+        for (slot, tangent) in compact.into_iter().enumerate() {
+            let AdValue::Value(tangent) = tangent else {
+                continue;
+            };
+            if active[slot] {
+                let restrict = self.leg(slot, false)?;
+                tangents[slot] = AdValue::Value(emit(builder, restrict, &[tangent])?);
+            }
+            if active[slot + 3] {
+                tangents[slot + 3] = AdValue::Value(tangent);
+            }
+        }
+        Ok(tangents)
+    }
+
+    /// `svd_pullback!(.., W)` on the kept positions when only the kept
+    /// factors carry a cotangent (every first-order pass: the caller holds
+    /// only those); otherwise the kept cotangents embedded and added to the
+    /// compact ones, pulled back once by `svd_compact`'s rule, so its checks
+    /// judge the whole cotangent.
+    fn vjp(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        outputs: [ProgramValue; 6],
+        cotangents: [AdValue; 6],
+        tol: FactorizationAdTol,
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let [u_w, s_w, vh_w, u, s, vh] = outputs;
+        let [ku, ks, kvh, cu, cs, cvh] = cotangents;
+        let [u_space, s_space, vh_space] = &self.compact.outputs[..] else {
+            return Err(invariant_of(
+                SemanticAdRuleRole::PrimalVjp,
+                "svd_compact has the outputs u, s and vh",
+            ));
+        };
+        if [cu, cs, cvh]
+            .iter()
+            .all(|cotangent| matches!(cotangent, AdValue::Absent))
+        {
+            let pullback = Pullback::<R, D> {
+                runtime: &self.compact.runtime,
+                source: &self.compact.source,
+                compact: [u_space, s_space, vh_space],
+                kept: Some(&self.kept),
+                tol,
+                dtype: PhantomData,
+            };
+            return pullback.vjp(builder, [u, s, vh], [u_w, s_w, vh_w], [ku, ks, kvh]);
+        }
+        let mut total = [AdValue::Absent; 3];
+        for (slot, (kept, compact)) in [ku, ks, kvh].into_iter().zip([cu, cs, cvh]).enumerate() {
+            let mut terms = Vec::new();
+            if let AdValue::Value(kept) = kept {
+                terms.push(emit(builder, self.leg(slot, true)?, &[kept])?);
+            }
+            if let AdValue::Value(compact) = compact {
+                terms.push(compact);
+            }
+            total[slot] = sum(builder, terms)?;
+        }
+        <SvdKind as FactorKind<R, D>>::vjp(
+            &SvdKind,
+            &self.compact,
+            builder,
+            &[u, s, vh],
+            &total,
+            tol,
+        )
+    }
+}
+
+impl ExtensionOp for KeptSvdOp {
+    fn family_id(&self) -> &'static str {
+        KEPT_SVD_FAMILY
+    }
+
+    fn payload_hash(&self, hasher: &mut dyn Hasher) {
+        self.map.key(hasher);
+        hash_tol(hasher, self.tol);
+    }
+
+    fn payload_eq(&self, other: &dyn ExtensionOp) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|other| self.map.same(&*other.map) && self.tol == other.tol)
+    }
+
+    fn clone_arc(&self) -> Arc<dyn ExtensionOp> {
+        Arc::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn input_count(&self) -> usize {
+        4
+    }
+
+    fn output_count(&self) -> usize {
+        6
+    }
+
+    fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
+        ExtensionEffectDeclaration::Declared(&[])
+    }
+
+    fn semantic_aliases(&self) -> ExtensionAliasDeclaration<'_> {
+        ExtensionAliasDeclaration::AllFresh
+    }
+
+    fn infer_output_meta(
+        &self,
+        ctx: &mut ExtensionShapeContext<'_>,
+    ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
+        let dtype = ctx.input_dtype(0)?;
+        Ok(self
+            .map
+            .output_lens()
+            .into_iter()
+            .map(|len| (dtype, vec![SymDim::from(len)]))
+            .collect())
+    }
+}
+
+/// The executor of [`KeptSvdOp`]: the untracked restriction of the compact
+/// factors and fresh copies of them, which may lease its context from the
+/// engine's store.
+pub(super) fn execute_kept_svd(
+    op: &KeptSvdOp,
+    engine: &mut dyn tenferro_tensor::Engine,
+    store: &mut tenferro_runtime::ExtensionCacheStore,
+    inputs: &[TensorRead<'_>],
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let [_, u, s, vh] = exact(KEPT_SVD_FAMILY, inputs)?;
+    symtn_dense::engine_slot::with_store_returned(engine, store, |engine| {
+        op.map.execute(engine, [u, s, vh])
+    })
+}
+
+/// A typed failure while [`KeptSvdRule`] builds its ops.
+fn invariant_of(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
+    SemanticAdError::Invariant {
+        family_id: KEPT_SVD_FAMILY,
+        role,
+        message: message.into(),
+    }
+}
+
+/// The rules of [`KeptSvdOp`]: `svd_compact`'s pushforward and pullback of
+/// `A`, the kept factors' tangents restricted from the compact ones and
+/// their cotangents embedded into them, with the pullback run on the kept
+/// positions alone when nothing else carries a cotangent.
+#[derive(Debug)]
+pub(super) struct KeptSvdRule;
+
+impl KeptSvdRule {
+    fn op(op: &dyn ExtensionOp, role: SemanticAdRuleRole) -> Result<&KeptSvdOp, SemanticAdError> {
+        op.as_any()
+            .downcast_ref::<KeptSvdOp>()
+            .ok_or_else(|| SemanticAdError::Unsupported {
+                family_id: KEPT_SVD_FAMILY,
+                role,
+                message: "symtn rule received another family's payload".into(),
+            })
+    }
+}
+
+impl SemanticLinearizeRule for KeptSvdRule {
+    fn family_id(&self) -> &'static str {
+        KEPT_SVD_FAMILY
+    }
+
+    fn linearize(
+        &self,
+        request: SemanticLinearizeRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<SemanticLinearizeResult, SemanticAdError> {
+        let op = Self::op(request.op(), SemanticAdRuleRole::Linearize)?;
+        let tangents = op.map.linearize(
+            builder,
+            request.primal_outputs(),
+            request.active_outputs(),
+            request.tangent_inputs()[0],
+            op.tol,
+        )?;
+        Ok(SemanticLinearizeResult::new(tangents, []))
+    }
+}
+
+impl SemanticPrimalVjpRule for KeptSvdRule {
+    fn family_id(&self) -> &'static str {
+        KEPT_SVD_FAMILY
+    }
+
+    fn residual_mask(&self) -> ResidualSpec {
+        ResidualSpec::all_outputs()
+    }
+
+    fn primal_vjp(
+        &self,
+        request: SemanticPrimalVjpRequest<'_>,
+        builder: &mut SemanticProgramBuilder,
+    ) -> Result<Box<[AdValue]>, SemanticAdError> {
+        let op = Self::op(request.op(), SemanticAdRuleRole::PrimalVjp)?;
+        let mut result = vec![AdValue::Absent; 4];
+        let cotangents: [AdValue; 6] = request.cotangent_outputs().try_into().map_err(|_| {
+            invariant_of(
+                SemanticAdRuleRole::PrimalVjp,
+                "the truncated SVD has six outputs",
+            )
+        })?;
+        if !request.active_inputs()[0]
+            || cotangents
+                .iter()
+                .all(|cotangent| matches!(cotangent, AdValue::Absent))
+        {
+            return Ok(result.into_boxed_slice());
+        }
+        let mut outputs = [request.primal_output_value(0)?; 6];
+        for (index, output) in outputs.iter_mut().enumerate().skip(1) {
+            *output = request.primal_output_value(index)?;
+        }
+        result[0] = AdValue::Value(op.map.vjp(builder, outputs, cotangents, op.tol)?);
+        Ok(result.into_boxed_slice())
+    }
+}
+
+/// The spaces `svd_pullback!` builds its ops on: the source `A`, the
+/// compact factors `U`, `S`, `Vᴴ`, and the kept set when it is not the
+/// whole bond.
+struct Pullback<'a, R, D> {
+    runtime: &'a Runtime,
+    source: &'a BoundDynamicFusionMapSpace<R>,
+    compact: [&'a BoundDynamicFusionMapSpace<R>; 3],
+    kept: Option<&'a Kept<R>>,
+    tol: FactorizationAdTol,
+    dtype: PhantomData<fn() -> D>,
+}
+
+impl<R, D> Pullback<'_, R, D>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: FusionMode<R> + TypedTensorContractDispatch<R, D> + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    fn fail(message: &str) -> SemanticAdError {
+        invariant(SemanticAdRuleRole::PrimalVjp, message)
+    }
+
+    /// `compose` of payloads on `operands` (each taken as its adjoint where
+    /// flagged), published on `target`.
+    fn compose(
+        &self,
+        operands: [(&BoundDynamicFusionMapSpace<R>, bool); 2],
+        target: &BoundDynamicFusionMapSpace<R>,
+    ) -> ContractOp {
+        ContractOp::compose::<R, D>(self.runtime, operands, target)
+    }
+
+    /// `spec` of a payload on `on`, with the spectrum on `bond`.
+    fn spectral(
+        &self,
+        on: &BoundDynamicFusionMapSpace<R>,
+        bond: &BoundDynamicFusionMapSpace<R>,
+        spec: Spectral,
+    ) -> Result<SpectralScaleOp, SemanticAdError> {
+        SpectralScaleOp::new::<R, D>(
+            self.runtime,
+            on,
+            bond,
+            spec,
+            FactorOperation::SvdCompact.name(),
+            self.tol,
+        )
+        .map_err(|error| Self::fail(&error.to_string()))
+    }
+
+    /// The restriction of `legs` of a payload on `parent` (or, when
+    /// `embed`, the embedding back onto it), and the restricted space.
+    fn leg(
+        &self,
+        parent: &BoundDynamicFusionMapSpace<R>,
+        legs: &[(usize, &LegSelection<R>)],
+        embed: bool,
+    ) -> Result<(LegOp, BoundDynamicFusionMapSpace<R>), SemanticAdError> {
+        leg_op::<R, D>(self.runtime, parent, legs, embed)
+            .map_err(|error| Self::fail(&error.to_string()))
+    }
+
+    /// MatrixAlgebraKit's `svd_pullback!(ΔA, A, USVᴴ, ΔUSVᴴ, ind)`
+    /// (`src/pullbacks/svd.jl:126-181`, with `check_and_prepare_svd_cotangents`,
+    /// lines 3-101) on every coupled sector, TensorKit's per-sector index set
+    /// `ind` the kept set `W` (`src/factorizations/pullbacks.jl:27-44`), from
+    /// the compact `factors`, the `kept` ones (the compact ones for `W` the
+    /// whole bond) and their cotangents `ΔU_W`, `ΔS_W`, `ΔVᴴ_W`. Per sector,
+    /// with `r` the rank (values at least `rank_atol`, `svd.jl:1, 137`),
+    /// `a(·)` the anti-Hermitian part, `x = UᴴΔU_W` and `y' = ΔVᴴ_W V`
+    /// (`k × p` and `p × k`, the adjoint of MatrixAlgebraKit's `VᴴΔV`, so
+    /// `a(y) = −a(y')`) zero-filled onto the bond and masked to `r × r`:
+    ///
+    /// `N = a(x − y') ∘ F + a(x + y') ∘ G − x S⁺ − S⁺ y'`, `F_ij = 1/(σ_j −
+    /// σ_i)` under the policy and `G_ij = inv_safe(σ_j + σ_i)` (lines 84-85),
+    ///
+    /// `ΔA = (U N[:, W] + ΔU_W S⁺_W + U_W diag(Re ΔS_W)) Vᴴ_W + U_W (N[W, W̄]
+    /// Vᴴ_W̄ + S⁺_W ΔVᴴ_W)`
+    ///
+    /// with `S⁺` the inverse values inside the rank and zero past it. `N`
+    /// vanishes outside the rows and columns `W`, so this is `U (N + diag(Re
+    /// ΔS)) Vᴴ + ΔU S⁺ Vᴴ + U S⁺ ΔVᴴ` on the kept positions. The projected
+    /// terms `(1 − U₁U₁ᴴ) ΔU S⁻¹ V₁ᴴ` and `U₁ S⁻¹ ΔVᴴ (1 − V₁V₁ᴴ)` (lines
+    /// 47-48, 75, 172-179) are folded into `N` as `−x S⁺` and `−S⁺ y'`, so no
+    /// product `U₁(UᴴΔU)` runs and no branch on the shape is needed; the
+    /// `ΔS` term is a column scaling rather than part of `N`. Products:
+    /// `x`, `y'`, `U N[:, W]`, the two outer ones and, for a proper kept set,
+    /// `N[W, W̄] Vᴴ_W̄`: every product of extent `m n` runs over `W`, so a
+    /// truncation to `p` of `k` costs `O(m n p + (m + n) k p)`. MatrixAlgebraKit
+    /// has no phase-gauge term (the whole file); the diagonal of `a(x − y')`
+    /// is checked instead. `N`'s four terms are one [`SpectralScaleOp`] sum,
+    /// one pass over each sector's bond block, rather than an op per term.
+    ///
+    /// The op that drops a gauge-dependent cotangent component checks it,
+    /// `Strict` refusing and `Broadened` cautioning: `ΔS_W` past the rank by
+    /// its complex modulus (line 94), `ΔU_W`'s columns and `ΔVᴴ_W`'s rows
+    /// past it (lines 34, 61), and `a(x − y')` on degenerate pairs inside
+    /// it, its diagonal included (lines 87-88), emitted in that order so the
+    /// first failing check is the same on every run. Every factor keeps the
+    /// source's coupled sectors, so TensorKit's `dim(c)` weights cancel: the
+    /// blockwise rule is the adjoint in TensorKit's metric.
+    fn vjp(
+        &self,
+        builder: &mut SemanticProgramBuilder,
+        [u, s, vh]: [ProgramValue; 3],
+        [u_w, s_w, vh_w]: [ProgramValue; 3],
+        [delta_u, delta_s, delta_vh]: [AdValue; 3],
+    ) -> Result<ProgramValue, SemanticAdError> {
+        let [u_space, s_space, vh_space] = self.compact;
+        let [u_w_space, s_w_space, vh_w_space] = match self.kept {
+            Some(kept) => kept.factors.each_ref(),
+            None => self.compact,
+        };
+        let present = |value: AdValue| match value {
+            AdValue::Value(value) => Some(value),
+            AdValue::Absent => None,
+        };
+        let (delta_u, delta_s, delta_vh) = (present(delta_u), present(delta_s), present(delta_vh));
+        let checked = |kernel| Spectral {
+            check: Check::Cotangent,
+            ..Spectral::plain(kernel)
+        };
+        let vectors = delta_u.is_some() || delta_vh.is_some();
+        // `diag(Re ΔS_W)` inside the rank; with a vector cotangent it joins
+        // `N`, `U N + U dS = U (N + dS)`, so no pass runs on `U`'s size.
+        let ds = match delta_s {
+            Some(delta_s) => {
+                let in_rank = self.spectral(s_w_space, s_w_space, checked(Kernel::RankDiagRe))?;
+                Some(emit(builder, in_rank, &[delta_s, s_w])?)
+            }
+            None => None,
+        };
+        let u_ds = match ds {
+            Some(ds) if !vectors => {
+                let scale =
+                    self.spectral(u_w_space, s_w_space, Spectral::plain(Kernel::ColValue))?;
+                Some(emit(builder, scale, &[u_w, ds])?)
+            }
+            _ => None,
+        };
+        let p_u = match delta_u {
+            Some(delta_u) => {
+                let scale = self.spectral(u_w_space, s_w_space, checked(Kernel::InvCol))?;
+                Some(emit(builder, scale, &[delta_u, s_w])?)
+            }
+            None => None,
+        };
+        let p_v = match delta_vh {
+            Some(delta_vh) => {
+                let scale = self.spectral(vh_w_space, s_w_space, checked(Kernel::InvRow))?;
+                Some(emit(builder, scale, &[delta_vh, s_w])?)
+            }
+            None => None,
+        };
+        let (mut left, mut right) = (vec![], vec![]);
+        if delta_u.is_some() || delta_vh.is_some() {
+            let w = self.kept.map(|kept| &kept.selection);
+            // `bond ← W` and `W ← bond`: where `x` and `y'` are formed.
+            let (into_x, x_space) = match w {
+                Some(w) => {
+                    let (embed, space) = self.leg(s_space, &[(1, w)], true)?;
+                    (Some(embed), space)
+                }
+                None => (None, s_space.clone()),
+            };
+            let (into_y, y_space) = match w {
+                Some(w) => {
+                    let (embed, space) = self.leg(s_space, &[(0, w)], true)?;
+                    (Some(embed), space)
+                }
+                None => (None, s_space.clone()),
+            };
+            let onto_bond = |builder: &mut SemanticProgramBuilder,
+                             value: ProgramValue,
+                             embed: &Option<LegOp>|
+             -> Result<ProgramValue, SemanticAdError> {
+                match embed {
+                    Some(embed) => emit(builder, embed.clone(), &[value]),
+                    None => Ok(value),
+                }
+            };
+            let mut blocks = Vec::new();
+            if let Some(delta_u) = delta_u {
+                let product = self.compose([(u_space, true), (u_w_space, false)], &x_space);
+                let x = emit(builder, product, &[u, delta_u])?;
+                blocks.push(onto_bond(builder, x, &into_x)?);
+            }
+            if let Some(delta_vh) = delta_vh {
+                let product = self.compose([(vh_w_space, false), (vh_space, true)], &y_space);
+                let y = emit(builder, product, &[delta_vh, vh])?;
+                blocks.push(onto_bond(builder, y, &into_y)?);
+            }
+            // The operands `(block, c)` of `x` and `y'` among `blocks`.
+            let (x, y) = match (delta_u.is_some(), delta_vh.is_some()) {
+                (true, true) => (Some(0), Some(1)),
+                (true, false) => (Some(0), None),
+                (false, true) => (None, Some(0)),
+                (false, false) => return Err(Self::fail("a singular vector has a cotangent")),
+            };
+            let operands = |cx: f64, cy: f64| {
+                x.map(|x| (x, cx))
+                    .into_iter()
+                    .chain(y.map(|y| (y, cy)))
+                    .collect::<Vec<_>>()
+            };
+            // `N`, masked to the rank, in one pass per sector.
+            let ranked = |kernel, part, check| Spectral {
+                part,
+                check,
+                ranked: true,
+                ..Spectral::plain(kernel)
+            };
+            let mut terms = vec![
+                Term {
+                    spec: ranked(Kernel::Diff, Part::AntiHermitian, Check::Cotangent),
+                    operands: operands(1.0, -1.0),
+                },
+                Term {
+                    spec: ranked(Kernel::Sum, Part::AntiHermitian, Check::None),
+                    operands: operands(1.0, 1.0),
+                },
+            ];
+            if let Some(x) = x {
+                terms.push(Term {
+                    spec: ranked(Kernel::InvCol, Part::All, Check::None),
+                    operands: vec![(x, -1.0)],
+                });
+            }
+            if let Some(y) = y {
+                terms.push(Term {
+                    spec: ranked(Kernel::InvRow, Part::All, Check::None),
+                    operands: vec![(y, -1.0)],
+                });
+            }
+            if let Some(ds) = ds {
+                let ds = match w {
+                    Some(w) => emit(
+                        builder,
+                        self.leg(s_space, &[(0, w), (1, w)], true)?.0,
+                        &[ds],
+                    )?,
+                    None => ds,
+                };
+                terms.push(Term {
+                    spec: Spectral::plain(Kernel::RankDiagRe),
+                    operands: vec![(blocks.len(), 1.0)],
+                });
+                blocks.push(ds);
+            }
+            let middle = SpectralScaleOp::sum::<R, D>(
+                self.runtime,
+                s_space,
+                terms,
+                blocks.len(),
+                FactorOperation::SvdCompact.name(),
+                self.tol,
+            )
+            .map_err(|error| Self::fail(&error.to_string()))?;
+            blocks.push(s);
+            let n = emit(builder, middle, &blocks)?;
+            let n_w = match w {
+                Some(w) => emit(builder, self.leg(s_space, &[(1, w)], false)?.0, &[n])?,
+                None => n,
+            };
+            let product = self.compose([(u_space, false), (&x_space, false)], u_w_space);
+            left.push(emit(builder, product, &[u, n_w])?);
+            if let (Some(w), Some(complement)) =
+                (w, self.kept.and_then(|kept| kept.complement.as_ref()))
+            {
+                let (cross, cross_space) = self.leg(s_space, &[(0, w), (1, complement)], false)?;
+                let n_cross = emit(builder, cross, &[n])?;
+                let (rest, rest_space) = self.leg(vh_space, &[(0, complement)], false)?;
+                let vh_rest = emit(builder, rest, &[vh])?;
+                let product =
+                    self.compose([(&cross_space, false), (&rest_space, false)], vh_w_space);
+                right.push(emit(builder, product, &[n_cross, vh_rest])?);
+            }
+        }
+        left.extend(p_u.into_iter().chain(u_ds));
+        right.extend(p_v);
+        let outer = self.compose([(u_w_space, false), (vh_w_space, false)], self.source);
+        let AdValue::Value(left) = sum(builder, left)? else {
+            return Err(Self::fail(
+                "svd_compact pulls back from a present cotangent",
+            ));
+        };
+        let mut delta_a = vec![emit(builder, outer.clone(), &[left, vh_w])?];
+        if let AdValue::Value(right) = sum(builder, right)? {
+            delta_a.push(emit(builder, outer, &[u_w, right])?);
+        }
+        match sum(builder, delta_a)? {
+            AdValue::Value(delta_a) => Ok(delta_a),
+            AdValue::Absent => Err(Self::fail("svd_compact pulls back to A")),
+        }
     }
 }

@@ -7,7 +7,7 @@
 //! again). `Re inner(c, Hδ) = Re inner(δ, Hc)` checks that the Hessian is
 //! symmetric in that metric.
 
-use super::factor::SvdOp;
+use super::factor::{descending, SvdOp};
 use super::*;
 
 /// A loss of one tracked tensor.
@@ -291,54 +291,49 @@ fn second_derivatives() {
     .check_endomorphism_losses(engine);
 }
 
-/// Derivatives of `g`, the gradient with respect to `a` of `z · norm(f₀)`,
-/// `f₀` the first factor of `F(a)` and `z` a scalar variable: `jvp` of `g`
-/// along `a`, `grad` of `inner(δ, g)` with respect to `a`, and its
-/// `jvp` along `z`, where only the pullback's cotangent moves.
-fn nested_through<F, R>(
-    s: &mut AdSession<'_>,
-    a: &TensorMap<R, f64>,
-    delta: &TensorMap<R, f64>,
-) -> [Error; 3]
-where
-    F: Factorization,
-    R: TensorRule<f64> + Send + Sync,
-{
-    let (a, z) = (s.variable(a).unwrap(), s.scalar_variable(1.5).unwrap());
-    let f = F::tracked(s, &a).unwrap();
-    let loss = F::parts(&f)[0].norm(s, 2.0).unwrap().mul(s, &z).unwrap();
-    let g = s.grad(&loss, &a).unwrap();
-    let forward = s.jvp(&g, &a, delta).unwrap_err();
-    let delta = s.constant(delta).unwrap();
-    let projected = delta.inner(s, &g).unwrap();
-    [
-        forward,
-        s.grad(&projected, &a).unwrap_err(),
-        s.jvp(&projected, &z, &1.0).unwrap_err(),
-    ]
-}
-
-/// A gradient through `svd_compact`, the one factorization with a fused
-/// pullback, does not differentiate again: the fused pullback has no rule,
-/// so `grad` or `jvp` of one, or a `jvp` that reaches only the pullback, is
-/// refused as its second order: typed, never computed without the
-/// pullback's own dependence.
+/// A `jvp` that moves only a pullback's cotangent: with `g` the gradient
+/// with respect to `a` of `z · f`, `f = Re inner(P, U S² Uᴴ) = Re inner(P, A
+/// Aᴴ)` through `svd_compact` and `z` a scalar variable, `jvp` of `Re
+/// inner(δ, g)` along `z` is `Re inner(δ, ∇f) = Re inner(P, δ Aᴴ + A δᴴ)`
+/// (closed form).
 #[test]
-fn factorization_second_order_refused() {
+fn cotangent_only_nests() {
     let engine = &mut CpuEngine::serial();
-    let leg = u1_leg_2_3_2();
-    let x = factor_fixture::<SvdOp, _, f64>(engine, &leg, (2, 1), |_| 1.0, None);
-    let refusals = AdRuntime::new()
+    let leg = su2_leg_2_2_1();
+    let x = factor_fixture::<SvdOp, _, Complex64>(engine, &leg, (2, 1), su2_dim, Some(&descending));
+    let (a_adjoint, delta_adjoint) = (
+        x.a.adjoint(engine).unwrap(),
+        x.delta.adjoint(engine).unwrap(),
+    );
+    let one = Complex64::ONE;
+    let back = x.a.compose(engine, &delta_adjoint).unwrap();
+    let moved = x
+        .delta
+        .compose(engine, &a_adjoint)
+        .unwrap()
+        .axpby(engine, one, &back, one)
+        .unwrap();
+    let want = x.p.inner(engine, &moved).unwrap().re;
+    let got = AdRuntime::new()
         .unwrap()
         .session(engine, |s| {
             s.set_factorization_tol(STRICT)?;
-            Ok::<_, Error>(nested_through::<SvdOp, _>(s, &x.a, &x.delta))
+            let (a, z) = (s.variable(&x.a)?, s.scalar_variable(1.5)?);
+            let f = SvdOp::tracked(s, &a).unwrap();
+            let u_adjoint = f.u.adjoint(s).unwrap();
+            let y = f.u.compose(s, &f.s).unwrap().compose(s, &f.s).unwrap();
+            let y = y.compose(s, &u_adjoint).unwrap();
+            let p = s.constant(&x.p)?;
+            let loss = p.inner(s, &y).unwrap().mul(s, &z)?;
+            let g = s.grad(&loss, &a)?;
+            let delta = s.constant(&x.delta)?;
+            let projected = delta.inner(s, &g).unwrap();
+            let along = s.jvp(&projected, &z, &1.0)?;
+            Ok::<_, Error>(s.value(&along)?.re)
         })
         .unwrap();
-    for refused in refusals {
-        let operation = "svd_compact at second order";
-        assert_eq!(refused, Error::UnsupportedAutodiff { operation });
-    }
+    let terms = x.a.dense_data().unwrap().len();
+    assert_close_scaled("jvp along z", got, want, terms, 1.0);
 }
 
 /// Rules run only on the active path: a factorization of another variable

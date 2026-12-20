@@ -43,7 +43,7 @@ fn product<R, D, const LQ: bool>(
 ) -> impl Fn(&mut AdSession<'_>, &[TensorMap<R, D, Tracked>; 2]) -> AdScalar + '_
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     |s, [left, right]| {
         let c = s.constant(&fixture.c).unwrap();
@@ -59,7 +59,7 @@ where
 fn check<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (grad, cautions) = fixture.grad(engine, STRICT, &product(fixture)).unwrap();
     assert!(cautions.is_empty(), "{cautions:?}");
@@ -93,7 +93,7 @@ fn check_both<R, D>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let qr = factor_fixture::<QrOp<false>, _, D>(engine, leg, shape, dim, None);
     check(engine, &qr);
@@ -137,7 +137,7 @@ fn check_rank_deficient<R, D, const LQ: bool>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();
@@ -233,7 +233,7 @@ where
 fn check_forward<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(engine, STRICT, &product(fixture), &|e, [left, right]| {
         let y = left.compose(e, right).unwrap();
@@ -282,7 +282,7 @@ where
 fn check_second<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (mut b, mut delta) = (fixture.a.clone(), fixture.delta.clone());
     if LQ {
@@ -372,7 +372,7 @@ fn check_deficient_forward<R, D, const LQ: bool>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
     for (tol, epsilon) in [(STRICT, 0.0), (broadened(1e-6), 1e-6)] {
@@ -420,7 +420,7 @@ fn check_out_of_span<R, D, const LQ: bool>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();
@@ -465,7 +465,7 @@ fn check_along_past_rank<R, D>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<false>, _, D>(engine, leg, shape, dim, Some(&deficient));
     let rotated = FactorFixture {
@@ -502,7 +502,7 @@ fn check_in_span<R, D, const LQ: bool>(
     dim: fn(&R::Sector) -> f64,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let fixture = factor_fixture::<QrOp<LQ>, _, D>(engine, leg, shape, dim, Some(&deficient));
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();
@@ -610,7 +610,7 @@ struct Solve<R: TypedSectorAdmission, D> {
 impl<R, D> Solve<R, D>
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric + AdTangent<AdScalar>,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric + AdTangent<AdScalar>,
 {
     fn new(engine: &mut CpuEngine, fixture: &Fixture<R, D, false>, adjoint: bool) -> Self {
         let [q, r] = QrOp::<false>::untracked(engine, &fixture.a).unwrap();
@@ -875,7 +875,7 @@ fn triangular_solve_op() {
 fn products<R, D, const LQ: bool>(engine: &mut CpuEngine, fixture: &Fixture<R, D, LQ>) -> [usize; 2]
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = QrOp::<LQ>::untracked(engine, &fixture.a).unwrap();
     let constants = [c_on(&f[0]), c_on(&f[1])];

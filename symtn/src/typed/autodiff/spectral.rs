@@ -9,12 +9,14 @@
 //! `1/(σ_i + σ_j)` (`src/pullbacks/svd.jl:85`, `src/pushforwards/svd.jl:
 //! 28`), the column factor `1/s_j` of the phase-gauge correction
 //! (`src/pushforwards/eigh.jl:17`), the inverse singular values of the SVD's
-//! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`),
-//! their derivatives, and the real diagonal `diag(Re X)`
-//! (`src/pushforwards/eigh.jl:10`).
+//! complement terms and its rank masks (`src/pushforwards/svd.jl:12-56`)
+//! and pullback (`src/pullbacks/svd.jl:93, 172-179`), their derivatives,
+//! and the real diagonal `diag(Re X)` (`src/pushforwards/eigh.jl:10`).
 //!
 //! `X` is a block on the bond itself, or, for the column and row factors, a
-//! block whose columns (rows) are the bond's: the SVD's `U` (`Vᴴ`).
+//! block whose columns (rows) are the bond's: the SVD's `U` (`Vᴴ`). One op
+//! may also sum several such factors over several blocks of the bond
+//! ([`Term`]), each weighting its blocks, in one pass per sector.
 //!
 //! The family is closed under differentiation: `G` is recomputed from the
 //! tracked `D` by the executor, never stored, and the op's rules emit only
@@ -79,6 +81,16 @@ pub(super) enum Kernel {
     /// and that has more columns: `S₁ .\ UᴴΔA₁` (`src/pushforwards/svd.jl:
     /// 50-53`), zero on a block with exactly the bond's columns.
     RankRow,
+    /// [`Self::RankCol`] on every block whose columns are the bond's, a
+    /// square one included: `ΔU₊ ./ S₀ᵀ` of the SVD's pullback
+    /// (`src/pullbacks/svd.jl:172-175`). Why not silent on a square block:
+    /// the pullback folds the complement projection `−U (UᴴΔU) S⁺` into its
+    /// middle factor, so `ΔU S⁺` is formed whatever the shape, and silencing
+    /// it would leave that fold uncancelled.
+    InvCol,
+    /// [`Self::RankRow`] on every block whose rows are the bond's: `S₀ .\
+    /// ΔV₊ᴴ` (`svd.jl:176-179`), for the reason of [`Self::InvCol`].
+    InvRow,
     /// `[σ_i ≥ rank_atol][σ_j ≥ rank_atol]`: the block inside the rank,
     /// MatrixAlgebraKit's `U₁ᴴΔAV₁` (`src/pushforwards/svd.jl:12-21`) on
     /// the descending spectrum `svd_rank` counts. Piecewise constant in `D`,
@@ -99,6 +111,11 @@ pub(super) enum Kernel {
     /// `δ_ij`, and the real part taken: `diag(Re X)`. It reads no
     /// spectrum, has no order and takes all of `X` ([`Part::All`]).
     DiagRe,
+    /// `δ_ij [σ_i ≥ rank_atol]`, the real part taken: `diag(Re X)` inside
+    /// the rank, MatrixAlgebraKit's `real.(diagview(ΔS))[J₁]`
+    /// (`src/pullbacks/svd.jl:93`). Piecewise constant in `D`, as
+    /// [`Self::BelowRank`]. All of `X`.
+    RankDiagRe,
 }
 
 /// Which indices of `X`'s block the bond runs along.
@@ -151,7 +168,10 @@ pub(super) enum Check {
     /// them.
     None,
     /// `X` is a cotangent's gauge-dependent part: [`Finding::judge`], so
-    /// `Strict` refuses a degenerate pair and `Broadened` cautions.
+    /// `Strict` refuses and `Broadened` cautions. On the gap factor, `S(X)`'s
+    /// degenerate pairs; on [`Kernel::InvCol`] ([`Kernel::InvRow`]), the
+    /// entries in a column (row) past the rank; on [`Kernel::RankDiagRe`],
+    /// the complex modulus of the diagonal past it.
     Cotangent,
     /// `X` is a tangent: [`Finding::caution`] under either policy, never a
     /// refusal, with the diagonal left out of the gauge residual
@@ -175,6 +195,14 @@ pub(super) struct Spectral {
     pub(super) order: u8,
     pub(super) part: Part,
     pub(super) check: Check,
+    /// `G` times the rank mask `[σ_i ≥ rank_atol][σ_j ≥ rank_atol]`: the
+    /// kernel of a block masked to the rank, as the SVD pullback restricts
+    /// its middle factor to `1:r` (MatrixAlgebraKit `src/pullbacks/svd.jl:
+    /// 84-85`). The mask is piecewise constant in `D`, so every derivative
+    /// keeps it; a checked gap factor judges only the pairs inside it
+    /// ([`Caution::smallest_gap`] is among the values at or above the rank
+    /// cutoff). Only on the bond itself.
+    pub(super) ranked: bool,
 }
 
 impl Spectral {
@@ -185,6 +213,7 @@ impl Spectral {
             order: 0,
             part: Part::All,
             check: Check::None,
+            ranked: false,
         }
     }
 
@@ -194,15 +223,18 @@ impl Spectral {
     }
 
     /// Whether `G` changes with `D`: not for `diag(Re ·)` and the rank
-    /// mask.
+    /// masks.
     fn varies(self) -> bool {
-        !matches!(self.kernel, Kernel::DiagRe | Kernel::BelowRank)
+        !matches!(
+            self.kernel,
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe
+        )
     }
 
     fn along(self) -> Along {
         match self.kernel {
-            Kernel::Col | Kernel::ColValue | Kernel::RankCol => Along::Cols,
-            Kernel::RankRow => Along::Rows,
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol => Along::Cols,
+            Kernel::RankRow | Kernel::InvRow => Along::Rows,
             _ => Along::Both,
         }
     }
@@ -266,9 +298,11 @@ impl Spectral {
         match self.kernel {
             Kernel::Diff => [one, Some(-Complex64::ONE)],
             Kernel::Sum => [one, one],
-            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::ToRank => [one, None],
-            Kernel::RankRow | Kernel::FromRank => [None, one],
-            Kernel::DiagRe | Kernel::BelowRank => [None, None],
+            Kernel::Col | Kernel::ColValue | Kernel::RankCol | Kernel::InvCol | Kernel::ToRank => {
+                [one, None]
+            }
+            Kernel::RankRow | Kernel::InvRow | Kernel::FromRank => [None, one],
+            Kernel::DiagRe | Kernel::BelowRank | Kernel::RankDiagRe => [None, None],
         }
     }
 
@@ -279,6 +313,9 @@ impl Spectral {
             ..NO_CUT
         };
         let inside = |i: usize| values[i] >= tol.rank_atol;
+        if self.ranked && !(inside(i) && inside(j)) {
+            return 0.0;
+        }
         match self.kernel {
             Kernel::DiagRe => f64::from(u8::from(i == j)),
             Kernel::Diff if i == j => 0.0,
@@ -296,9 +333,14 @@ impl Spectral {
                 1 => 1.0,
                 _ => 0.0,
             },
-            Kernel::RankCol => inverse_derivative(values[j], self.order, None, rank_cut),
-            Kernel::RankRow => inverse_derivative(values[i], self.order, None, rank_cut),
+            Kernel::RankCol | Kernel::InvCol => {
+                inverse_derivative(values[j], self.order, None, rank_cut)
+            }
+            Kernel::RankRow | Kernel::InvRow => {
+                inverse_derivative(values[i], self.order, None, rank_cut)
+            }
             Kernel::BelowRank => f64::from(u8::from(inside(i) && inside(j))),
+            Kernel::RankDiagRe => f64::from(u8::from(i == j && inside(i))),
             Kernel::FromRank if inside(i) && !inside(j) => {
                 inverse_derivative(values[i], self.order, None, rank_cut)
             }
@@ -436,18 +478,72 @@ impl Side {
     }
 }
 
-/// `S(X) ∘ G(D)` on every coupled sector of `X` (one input `X` for
-/// [`Kernel::DiagRe`], `X` and `D` otherwise), for the factorization
-/// `operation` under `tol`.
+/// One term of a [`SpectralScaleOp`]: `spec` of `Σ c·X_i` over its
+/// operands `(i, c)`, the blocks `X_i` weighted by real coefficients `c`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Term {
+    pub(super) spec: Spectral,
+    pub(super) operands: Vec<(usize, f64)>,
+}
+
+/// `Σ_t spec_t(Σ c X_i) ∘ G_t(D)` on every coupled sector of the blocks `X_i`
+/// (one input `X` for [`Kernel::DiagRe`], the blocks and `D` otherwise),
+/// for the factorization `operation` under `tol`. One term on one block is
+/// `S(X) ∘ G(D)`; several, all on the bond, run in one pass over each
+/// sector, as the SVD pullback's middle factor does.
 #[derive(Clone, Debug)]
 pub(super) struct SpectralScaleOp {
     x: Side,
     /// The bond, `D`'s space: where `diag(Re ·)` of `δD` and of the
     /// transpose toward `D` run.
     bond: Side,
-    spec: Spectral,
+    terms: Arc<[Term]>,
+    /// The number of blocks `X_i`, the first inputs.
+    inputs: usize,
     operation: &'static str,
     tol: FactorizationAdTol,
+}
+
+/// `spec` with its order normalized, or why no op takes it.
+fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
+    if !matches!(spec.kernel, Kernel::Diff | Kernel::Sum) && spec.part != Part::All {
+        return Err(Error::Internal(
+            "only the gap and sum factors take a part of their input",
+        ));
+    }
+    let checks = match spec.check {
+        Check::None => true,
+        Check::Cotangent => matches!(
+            spec.kernel,
+            Kernel::Diff | Kernel::InvCol | Kernel::InvRow | Kernel::RankDiagRe
+        ),
+        Check::Tangent => matches!(spec.kernel, Kernel::Diff | Kernel::BelowRank),
+    };
+    if !checks || (spec.check != Check::None && spec.order != 0) {
+        return Err(Error::Internal(
+            "only first-order gap factors, rank masks and inverse singular values check \
+             their input",
+        ));
+    }
+    let maskable = matches!(
+        spec.kernel,
+        Kernel::Diff | Kernel::Sum | Kernel::InvCol | Kernel::InvRow
+    );
+    if spec.ranked && !(on_bond && maskable) {
+        return Err(Error::Internal(
+            "only the gap, sum and inverse singular value factors of a bond block are \
+             rank-masked",
+        ));
+    }
+    if spec.ranked && spec.check == Check::Cotangent && spec.kernel != Kernel::Diff {
+        return Err(Error::Internal(
+            "a rank-masked factor checks only as the gap factor",
+        ));
+    }
+    Ok(Spectral {
+        order: if spec.varies() { spec.order } else { 0 },
+        ..spec
+    })
 }
 
 impl SpectralScaleOp {
@@ -473,37 +569,112 @@ impl SpectralScaleOp {
         if homspace.codomain() != homspace.domain() {
             return Err(Error::Internal("a spectral scale reads an endomorphism"));
         }
-        if !matches!(spec.kernel, Kernel::Diff | Kernel::Sum) && spec.part != Part::All {
-            return Err(Error::Internal(
-                "only the gap and sum factors take a part of their input",
-            ));
-        }
-        let checks = match spec.check {
-            Check::None => true,
-            Check::Cotangent => spec.kernel == Kernel::Diff,
-            Check::Tangent => matches!(spec.kernel, Kernel::Diff | Kernel::BelowRank),
-        };
-        if !checks || (spec.check != Check::None && spec.order != 0) {
-            return Err(Error::Internal(
-                "only the first-order gap factor and rank mask check their pairs",
-            ));
-        }
+        let spec = admitted(spec, space.space() == bond.space())?;
         Ok(Self {
             x: Side::new::<R, D>(runtime, space, bond, spec.along())?,
             bond: Side::new::<R, D>(runtime, bond, bond, Along::Both)?,
-            spec: Spectral {
-                order: if spec.varies() { spec.order } else { 0 },
-                ..spec
-            },
+            terms: Arc::new([Term {
+                spec,
+                operands: vec![(0, 1.0)],
+            }]),
+            inputs: 1,
             operation,
             tol,
         })
     }
 
-    /// The op with `spec` and this op's spaces, operation and tolerances.
+    /// The sum of `terms` over `inputs` blocks on the endomorphism `bond`,
+    /// the spectrum on it too, in one pass; at most one term checks.
+    pub(super) fn sum<R, D>(
+        runtime: &Runtime,
+        bond: &BoundDynamicFusionMapSpace<R>,
+        terms: Vec<Term>,
+        inputs: usize,
+        operation: &'static str,
+        tol: FactorizationAdTol,
+    ) -> Result<Self, Error>
+    where
+        R: TypedSectorAdmission + Send + Sync,
+        R::Mode: TypedTensorContractDispatch<R, D>,
+        D: TensorScalar,
+    {
+        let homspace = bond.space().homspace();
+        if homspace.codomain() != homspace.domain() {
+            return Err(Error::Internal("a spectral scale reads an endomorphism"));
+        }
+        let mut admitted_terms = Vec::with_capacity(terms.len());
+        for term in terms {
+            if !term.spec.reads_spectrum()
+                || !(1..=2).contains(&term.operands.len())
+                || term.operands.iter().any(|&(input, _)| input >= inputs)
+            {
+                return Err(Error::Internal(
+                    "a term of a sum of spectral factors reads the spectrum and one or two of \
+                     its own blocks",
+                ));
+            }
+            // What the sum's pass does not do: the complement factors' silence,
+            // a check other than the gap factor's cotangent one.
+            let checked = match term.spec.check {
+                Check::None => true,
+                Check::Cotangent => term.spec.kernel == Kernel::Diff,
+                Check::Tangent => false,
+            };
+            if matches!(term.spec.kernel, Kernel::RankCol | Kernel::RankRow) || !checked {
+                return Err(Error::Internal(
+                    "a sum of spectral factors takes no complement factor and checks only a gap \
+                     factor's cotangent",
+                ));
+            }
+            admitted_terms.push(Term {
+                spec: admitted(term.spec, true)?,
+                operands: term.operands,
+            });
+        }
+        if admitted_terms.is_empty()
+            || admitted_terms
+                .iter()
+                .filter(|term| term.spec.check != Check::None)
+                .count()
+                > 1
+        {
+            return Err(Error::Internal(
+                "a sum of spectral factors has a term and at most one check",
+            ));
+        }
+        let side = Side::new::<R, D>(runtime, bond, bond, Along::Both)?;
+        Ok(Self {
+            x: side.clone(),
+            bond: side,
+            terms: admitted_terms.into(),
+            inputs,
+            operation,
+            tol,
+        })
+    }
+
+    /// The one term's spec when the op is `S(X) ∘ G` of one block.
+    fn single(&self) -> Option<Spectral> {
+        match &self.terms[..] {
+            [term] if self.inputs == 1 && term.operands == [(0, 1.0)] => Some(term.spec),
+            _ => None,
+        }
+    }
+
+    /// Whether `D` is an input.
+    fn reads_spectrum(&self) -> bool {
+        self.terms.iter().any(|term| term.spec.reads_spectrum())
+    }
+
+    /// The single-block op `spec` with this op's spaces, operation and
+    /// tolerances.
     fn with(&self, spec: Spectral) -> Self {
         Self {
-            spec,
+            terms: Arc::new([Term {
+                spec,
+                operands: vec![(0, 1.0)],
+            }]),
+            inputs: 1,
             ..self.clone()
         }
     }
@@ -512,9 +683,68 @@ impl SpectralScaleOp {
     fn diag_re_on_bond(&self) -> Self {
         Self {
             x: self.bond.clone(),
-            spec: Spectral::diag_re(),
-            ..self.clone()
+            ..self.with(Spectral::diag_re())
         }
+    }
+
+    /// The unchecked op on the blocks `present` (in that order) alone, the
+    /// operands of the others dropped: its derivative toward them. `None`
+    /// when no term reads one of them.
+    fn on(&self, present: &[usize]) -> Option<Self> {
+        let terms: Vec<Term> = self
+            .terms
+            .iter()
+            .filter_map(|term| {
+                let operands: Vec<(usize, f64)> = term
+                    .operands
+                    .iter()
+                    .filter_map(|&(input, c)| {
+                        present
+                            .iter()
+                            .position(|&p| p == input)
+                            .map(|slot| (slot, c))
+                    })
+                    .collect();
+                (!operands.is_empty()).then_some(Term {
+                    spec: Spectral {
+                        check: Check::None,
+                        ..term.spec
+                    },
+                    operands,
+                })
+            })
+            .collect();
+        (!terms.is_empty()).then(|| Self {
+            terms: terms.into(),
+            inputs: present.len(),
+            ..self.clone()
+        })
+    }
+
+    /// The transpose toward block `input`: each term reading it, transposed,
+    /// on the cotangent with the sum of its coefficients there.
+    fn transposed_toward(&self, input: usize) -> Option<Self> {
+        let terms: Vec<Term> = self
+            .terms
+            .iter()
+            .filter_map(|term| {
+                let c: Vec<f64> = term
+                    .operands
+                    .iter()
+                    .filter(|&&(i, _)| i == input)
+                    .map(|&(_, c)| c)
+                    .collect();
+                (!c.is_empty()).then(|| Term {
+                    spec: term.spec.transposed(),
+                    operands: vec![(0, c.iter().sum())],
+                })
+            })
+            .collect();
+        (!terms.is_empty()).then(|| Self {
+            terms: terms.into(),
+            inputs: 1,
+            ..self.clone()
+        })
     }
 }
 
@@ -551,17 +781,50 @@ where
     Ok(x.published(space.clone(), Tracked { value }))
 }
 
+/// Records the sum of `terms` over the blocks `xs` of the bond `d`'s space.
+#[cfg(test)]
+pub(super) fn spectral_sum<R, D>(
+    engines: &mut Engines<'_>,
+    xs: &[&TensorMap<R, D, Tracked>],
+    d: &TensorMap<R, D, Tracked>,
+    terms: Vec<Term>,
+    operation: &'static str,
+    tol: FactorizationAdTol,
+) -> Result<TensorMap<R, D, Tracked>, Error>
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: TypedTensorContractDispatch<R, D>,
+    D: TensorScalar,
+{
+    let bond = d.logical_space();
+    let op = SpectralScaleOp::sum::<R, D>(&d.runtime, bond, terms, xs.len(), operation, tol)?;
+    let mut inputs = xs
+        .iter()
+        .map(|x| payload(x))
+        .collect::<Result<Vec<_>, _>>()?;
+    inputs.push(payload(d)?);
+    let value = record(engines, Arc::new(op), &inputs)?;
+    Ok(d.published(bond.clone(), Tracked { value }))
+}
+
 impl SymtnOp for SpectralScaleOp {
     const FAMILY: &'static str = SPECTRAL_SCALE_FAMILY;
 
     fn arity(&self) -> usize {
-        1 + usize::from(self.spec.reads_spectrum())
+        self.inputs + usize::from(self.reads_spectrum())
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
         self.x.key(hasher);
         self.bond.key(hasher);
-        std::hash::Hash::hash(&self.spec, &mut HasherRef(hasher));
+        hasher.write_usize(self.inputs);
+        for term in self.terms.iter() {
+            std::hash::Hash::hash(&term.spec, &mut HasherRef(hasher));
+            for &(input, c) in &term.operands {
+                hasher.write_usize(input);
+                hasher.write_u64(c.to_bits());
+            }
+        }
         hasher.write(self.operation.as_bytes());
         hash_tol(hasher, self.tol);
     }
@@ -569,7 +832,8 @@ impl SymtnOp for SpectralScaleOp {
     fn same(&self, other: &Self) -> bool {
         self.x.same(&other.x)
             && self.bond.same(&other.bond)
-            && self.spec == other.spec
+            && self.inputs == other.inputs
+            && self.terms == other.terms
             && self.operation == other.operation
             && self.tol == other.tol
     }
@@ -584,8 +848,8 @@ impl SymtnOp for SpectralScaleOp {
 
 extension_op!(SpectralScaleOp);
 
-/// The executor of [`SpectralScaleOp`]: one pass over every sector's block,
-/// judging or cautioning its pairs when the op checks them.
+/// The executor of [`SpectralScaleOp`]: one pass over every sector's
+/// blocks, judging or cautioning the checked term's input when one checks.
 pub(super) fn execute_spectral_scale(
     op: &SpectralScaleOp,
     _: &mut dyn tenferro_tensor::Engine,
@@ -593,26 +857,159 @@ pub(super) fn execute_spectral_scale(
     inputs: &[TensorRead<'_>],
 ) -> tenferro_tensor::Result<Vec<Tensor>> {
     let fail = failure(SPECTRAL_SCALE_FAMILY);
-    let (x, d) = match inputs {
-        [x] if op.arity() == 1 => (x, None),
-        [x, d] if op.arity() == 2 => (x, Some(d)),
-        _ => {
-            return Err(tenferro_tensor::Error::invalid_argument(
-                SPECTRAL_SCALE_FAMILY,
-                "inputs",
-                "the block, and the spectrum unless the kernel is diag(Re ·)",
-            ))
-        }
-    };
+    if inputs.len() != op.arity() {
+        return Err(tenferro_tensor::Error::invalid_argument(
+            SPECTRAL_SCALE_FAMILY,
+            "inputs",
+            "the blocks, and the spectrum unless the kernel is diag(Re ·)",
+        ));
+    }
+    let (xs, d) = inputs.split_at(op.inputs);
+    let d = d.first();
+    let check = op
+        .terms
+        .iter()
+        .map(|term| term.spec.check)
+        .find(|&check| check != Check::None)
+        .unwrap_or(Check::None);
     // A refusal or caution belongs to the session whose derivative call
     // runs; outside one it would be lost, so a checked op does not run.
-    let log = match op.spec.check {
+    let log = match check {
         Check::None => None,
         Check::Cotangent | Check::Tangent => Some(active_log().ok_or_else(|| {
             fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
         })?),
     };
-    let svd_tangent = (op.spec.kernel, op.spec.check) == (Kernel::BelowRank, Check::Tangent);
+    if let Some(spec) = op
+        .single()
+        .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both)
+    {
+        return scale_lines(op, spec, &xs[0], d, log.as_ref());
+    }
+    if let Some(spec) = op
+        .single()
+        .filter(|spec| matches!(spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe) && !spec.ranked)
+    {
+        return diagonal_re(op, spec, &xs[0], d, log.as_ref());
+    }
+    if let Some(spec) = op.single() {
+        return single_entries(op, spec, &xs[0], d, log.as_ref());
+    }
+    // A sum of terms over several blocks: term by term over each sector's
+    // block, accumulated.
+    with_dtype!(xs[0].dtype(), SPECTRAL_SCALE_FAMILY, |D| {
+        let xs = xs
+            .iter()
+            .map(|x| x.as_slice::<D>())
+            .collect::<tenferro_tensor::Result<Vec<_>>>()?;
+        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
+        let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); xs[0].len()];
+        // One spectrum buffer for every sector: `Finding` reads it by index.
+        let mut values = Vec::new();
+        let mut lines: Vec<Vec<f64>> = vec![Vec::new(); op.terms.len()];
+        let mut total = Vec::new();
+        for &Block {
+            coupled,
+            start,
+            rows,
+            cols,
+            bond,
+            k,
+        } in op.x.blocks.iter()
+        {
+            let blocks: Vec<&[D]> = xs.iter().map(|x| &x[start..start + rows * cols]).collect();
+            values.clear();
+            if let Some(d) = d {
+                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            }
+            let mut finding = Finding::new();
+            let past: Vec<bool> = values.iter().map(|&v| v < op.tol.rank_atol).collect();
+            // The factor of a column (row) kernel depends on the column (row)
+            // alone: once per line, not once per entry.
+            for (line, term) in lines.iter_mut().zip(op.terms.iter()) {
+                let spec = Spectral {
+                    ranked: false,
+                    ..term.spec
+                };
+                line.clear();
+                match spec.along() {
+                    Along::Cols => {
+                        line.extend((0..cols).map(|j| spec.factor(&values, (0, j), op.tol)));
+                    }
+                    Along::Rows => {
+                        line.extend((0..rows).map(|i| spec.factor(&values, (i, 0), op.tol)));
+                    }
+                    Along::Both => {}
+                }
+            }
+            total.clear();
+            total.resize(rows * cols, Complex64::ZERO);
+            // Term by term, each term's kernel decided once per block.
+            for (term, line) in op.terms.iter().zip(&lines) {
+                let spec = term.spec;
+                let part = spec.part;
+                // One or two weighted blocks ([`SpectralScaleOp::sum`]).
+                let (first, c) = term.operands[0];
+                let second = term.operands.get(1).copied();
+                let weighted = |i: usize, j: usize| -> Complex64 {
+                    let z = part.of(blocks[first], rows, (i, j)) * c;
+                    match second {
+                        Some((input, e)) => z + part.of(blocks[input], rows, (i, j)) * e,
+                        None => z,
+                    }
+                };
+                if spec.kernel == Kernel::RankDiagRe {
+                    for i in (0..rows.min(cols)).filter(|&i| !past[i]) {
+                        total[i + i * rows] += Complex64::new(weighted(i, i).re, 0.0);
+                    }
+                    continue;
+                }
+                // The one check a sum keeps: its gap factor's pairs.
+                let gap = spec.kernel == Kernel::Diff && spec.check == Check::Cotangent;
+                for j in 0..cols {
+                    if spec.ranked && past[j] {
+                        continue;
+                    }
+                    for i in 0..rows {
+                        if spec.ranked && past[i] {
+                            continue;
+                        }
+                        let index = i + j * rows;
+                        let z = weighted(i, j);
+                        let g = if gap {
+                            finding.inverse_gap(&values, (i, j), z, op.tol)
+                        } else {
+                            match spec.along() {
+                                Along::Cols => line[j],
+                                Along::Rows => line[i],
+                                Along::Both => spec.factor(&values, (i, j), op.tol),
+                            }
+                        };
+                        total[index] += z * g;
+                    }
+                }
+            }
+            for (slot, value) in out[start..start + rows * cols].iter_mut().zip(&total) {
+                *slot = <D as FactorScalar>::from_complex64(*value);
+            }
+            if let (Some(log), Check::Cotangent) = (&log, check) {
+                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
+            }
+        }
+        payload_output(out)
+    })
+}
+
+/// One unweighted term of one block, entry by entry: what a rule's
+/// derivative instances and the bond-sized factors run.
+fn single_entries(
+    op: &SpectralScaleOp,
+    spec: Spectral,
+    x: &TensorRead<'_>,
+    d: Option<&TensorRead<'_>>,
+    log: Option<&LogHandle>,
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    let svd_tangent = (spec.kernel, spec.check) == (Kernel::BelowRank, Check::Tangent);
     with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
         let x = x.as_slice::<D>()?;
         let d = d.map(|d| d.as_slice::<D>()).transpose()?;
@@ -629,34 +1026,29 @@ pub(super) fn execute_spectral_scale(
         } in op.x.blocks.iter()
         {
             let block = &x[start..start + rows * cols];
-            // A block with no complement: MatrixAlgebraKit's `if m > r`.
-            let silent = match op.spec.kernel {
-                Kernel::RankCol => rows == k,
-                Kernel::RankRow => cols == k,
-                _ => false,
-            };
             values.clear();
             if let Some(d) = d {
                 values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
             }
-            let mut finding = match op.spec.check {
+            let mut finding = match spec.check {
                 Check::Tangent => Finding::of_tangent(),
                 _ => Finding::new(),
             };
+            let past = |i: usize| values[i] < op.tol.rank_atol;
             for j in 0..cols {
                 for i in 0..rows {
-                    let z = op.spec.part.of(block, rows, (i, j));
-                    let value = match (op.spec.kernel, op.spec.check) {
-                        _ if silent => Complex64::ZERO,
-                        (Kernel::DiagRe, _) if i == j => Complex64::new(z.re, 0.0),
-                        (Kernel::DiagRe, _) => Complex64::ZERO,
+                    if spec.ranked && (past(i) || past(j)) {
+                        continue;
+                    }
+                    let z = spec.part.of(block, rows, (i, j));
+                    let value = match (spec.kernel, spec.check) {
                         (Kernel::Diff, Check::Cotangent | Check::Tangent) => {
                             z * finding.inverse_gap(&values, (i, j), z, op.tol)
                         }
-                        _ => z * op.spec.factor(&values, (i, j), op.tol),
+                        _ => z * spec.factor(&values, (i, j), op.tol),
                     };
                     if svd_tangent {
-                        if op.spec.factor(&values, (i, j), op.tol) == 0.0 {
+                        if spec.factor(&values, (i, j), op.tol) == 0.0 {
                             finding.gauge_residual = finding.gauge_residual.max(z.norm());
                         } else {
                             let h = Part::Hermitian.of(block, rows, (i, j));
@@ -666,7 +1058,7 @@ pub(super) fn execute_spectral_scale(
                     out[start + i + j * rows] = <D as FactorScalar>::from_complex64(value);
                 }
             }
-            match (&log, op.spec.check) {
+            match (log, spec.check) {
                 (Some(log), Check::Cotangent) => {
                     finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
                 }
@@ -674,6 +1066,140 @@ pub(super) fn execute_spectral_scale(
                     finding.caution(op.operation, coupled, op.tol, log);
                 }
                 _ => {}
+            }
+        }
+        payload_output(out)
+    })
+}
+
+/// `diag(Re X)`, inside the rank for [`Kernel::RankDiagRe`], read from the
+/// diagonal alone; the diagonal past the rank by its modulus for the check.
+fn diagonal_re(
+    op: &SpectralScaleOp,
+    spec: Spectral,
+    x: &TensorRead<'_>,
+    d: Option<&TensorRead<'_>>,
+    log: Option<&LogHandle>,
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
+        let x = x.as_slice::<D>()?;
+        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
+        let mut out = vec![<D as FactorScalar>::from_complex64(Complex64::ZERO); x.len()];
+        for &Block {
+            coupled,
+            start,
+            rows,
+            cols,
+            bond,
+            k,
+        } in op.x.blocks.iter()
+        {
+            let mut finding = Finding::new();
+            for i in 0..rows.min(cols) {
+                let z = x[start + i + i * rows].widen_complex();
+                let past = spec.kernel == Kernel::RankDiagRe
+                    && d.is_some_and(|d| {
+                        d[bond + i * (k + 1)].widen_complex().re < op.tol.rank_atol
+                    });
+                if past {
+                    finding.gauge_residual = finding.gauge_residual.max(z.norm());
+                    continue;
+                }
+                out[start + i + i * rows] =
+                    <D as FactorScalar>::from_complex64(Complex64::new(z.re, 0.0));
+            }
+            if let (Some(log), Check::Cotangent) = (log, spec.check) {
+                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
+            }
+        }
+        payload_output(out)
+    })
+}
+
+/// A column (row) kernel on all of one block: each column (row) scaled by
+/// its factor in the payload's own scalar, the entries the kernel drops past
+/// the rank read once for the check. Why apart from the general pass: the
+/// block is `U`- or `Vᴴ`-sized, as large as the source, and the general pass
+/// widens every entry to complex and walks the terms per entry.
+fn scale_lines(
+    op: &SpectralScaleOp,
+    spec: Spectral,
+    x: &TensorRead<'_>,
+    d: Option<&TensorRead<'_>>,
+    log: Option<&LogHandle>,
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
+        let x = x.as_slice::<D>()?;
+        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
+        let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
+        let mut out = vec![zero; x.len()];
+        let mut values = Vec::new();
+        let mut line = Vec::new();
+        for &Block {
+            coupled,
+            start,
+            rows,
+            cols,
+            bond,
+            k,
+        } in op.x.blocks.iter()
+        {
+            values.clear();
+            if let Some(d) = d {
+                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            }
+            let silent = match spec.kernel {
+                Kernel::RankCol => rows == k,
+                Kernel::RankRow => cols == k,
+                _ => false,
+            };
+            let along_cols = spec.along() == Along::Cols;
+            line.clear();
+            line.extend((0..if along_cols { cols } else { rows }).map(|l| {
+                let at = if along_cols { (0, l) } else { (l, 0) };
+                let g = if silent {
+                    0.0
+                } else {
+                    spec.factor(&values, at, op.tol)
+                };
+                <D as FactorScalar>::from_complex64(Complex64::new(g, 0.0))
+            }));
+            let checked = spec.check == Check::Cotangent;
+            let mut finding = Finding::new();
+            let block = &x[start..start + rows * cols];
+            let target = &mut out[start..start + rows * cols];
+            for (j, (column, written)) in block
+                .chunks(rows.max(1))
+                .zip(target.chunks_mut(rows.max(1)))
+                .enumerate()
+            {
+                if along_cols {
+                    let g = line[j];
+                    for (slot, value) in written.iter_mut().zip(column) {
+                        *slot = *value * g;
+                    }
+                    if checked && values[j] < op.tol.rank_atol {
+                        for value in column {
+                            finding.gauge_residual =
+                                finding.gauge_residual.max(value.widen_complex().norm());
+                        }
+                    }
+                } else {
+                    for ((slot, value), &g) in written.iter_mut().zip(column).zip(&line) {
+                        *slot = *value * g;
+                    }
+                    if checked {
+                        for (i, value) in column.iter().enumerate() {
+                            if values[i] < op.tol.rank_atol {
+                                finding.gauge_residual =
+                                    finding.gauge_residual.max(value.widen_complex().norm());
+                            }
+                        }
+                    }
+                }
+            }
+            if let (Some(log), true) = (log, checked) {
+                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
             }
         }
         payload_output(out)
@@ -719,8 +1245,12 @@ impl SpectralScaleRule {
         transpose: bool,
     ) -> Result<ProgramValue, SemanticAdError> {
         let mut terms = Vec::new();
-        for (slot, (coefficient, product)) in
-            op.spec.sides().into_iter().zip(&op.x.products).enumerate()
+        for (slot, (coefficient, product)) in op
+            .single()
+            .map_or([None, None], Spectral::sides)
+            .into_iter()
+            .zip(&op.x.products)
+            .enumerate()
         {
             let Some(coefficient) = coefficient else {
                 continue;
@@ -751,11 +1281,30 @@ impl SpectralScaleRule {
     }
 }
 
+/// `c · value`, `value` itself for `c = 1`.
+fn scaled(
+    builder: &mut SemanticProgramBuilder,
+    c: f64,
+    value: ProgramValue,
+) -> Result<ProgramValue, SemanticAdError> {
+    if c == 1.0 {
+        return Ok(value);
+    }
+    let scale = CombineOp {
+        alpha: Complex64::new(c, 0.0),
+        beta: None,
+    };
+    emit(builder, scale, &[value])
+}
+
 impl SemanticLinearizeRule for SpectralScaleRule {
     fn family_id(&self) -> &'static str {
         SPECTRAL_SCALE_FAMILY
     }
 
+    /// The op is linear in its blocks, so their part is the op itself,
+    /// unchecked, on the present tangents; the part toward `D` is each
+    /// term's on each of its blocks, weighted by the coefficient.
     fn linearize(
         &self,
         request: SemanticLinearizeRequest<'_>,
@@ -765,22 +1314,36 @@ impl SemanticLinearizeRule for SpectralScaleRule {
         if !request.active_outputs()[0] {
             return Ok(SemanticLinearizeResult::new([AdValue::Absent], []));
         }
-        let primal = request.primal_inputs();
+        let (primal, tangents) = (request.primal_inputs(), request.tangent_inputs());
+        let d = op.reads_spectrum().then(|| primal[op.inputs]);
         let mut terms = Vec::new();
-        if let AdValue::Value(dx) = request.tangent_inputs()[0] {
-            let mut inputs = vec![dx];
-            inputs.extend(primal.get(1).copied());
-            let linear = Spectral {
-                check: Check::None,
-                ..op.spec
-            };
-            terms.push(emit(builder, op.with(linear), &inputs)?);
+        let present: Vec<usize> = (0..op.inputs)
+            .filter(|&input| matches!(tangents[input], AdValue::Value(_)))
+            .collect();
+        if let Some(linear) = op.on(&present) {
+            let mut inputs: Vec<ProgramValue> = present
+                .iter()
+                .filter_map(|&input| match tangents[input] {
+                    AdValue::Value(value) => Some(value),
+                    AdValue::Absent => None,
+                })
+                .collect();
+            inputs.extend(d);
+            terms.push(emit(builder, linear, &inputs)?);
         }
-        if let Some(&AdValue::Value(dd)) = request.tangent_inputs().get(1) {
-            if op.spec.varies() {
-                let lambda = emit(builder, op.diag_re_on_bond(), &[dd])?;
-                let c = Self::commutator(op, builder, [primal[0], lambda], false)?;
-                terms.push(emit(builder, op.with(op.spec.next()?), &[c, primal[1]])?);
+        if let (Some(d), Some(&AdValue::Value(dd))) = (d, tangents.get(op.inputs)) {
+            let mut lambda = None;
+            for term in op.terms.iter().filter(|term| term.spec.varies()) {
+                let single = op.with(term.spec);
+                let lambda = match lambda {
+                    Some(lambda) => lambda,
+                    None => *lambda.insert(emit(builder, op.diag_re_on_bond(), &[dd])?),
+                };
+                for &(input, c) in &term.operands {
+                    let x = Self::commutator(&single, builder, [primal[input], lambda], false)?;
+                    let next = emit(builder, single.with(term.spec.next()?), &[x, d])?;
+                    terms.push(scaled(builder, c, next)?);
+                }
             }
         }
         Ok(SemanticLinearizeResult::new([sum(builder, terms)?], []))
@@ -807,23 +1370,38 @@ impl SemanticLinearTransposeRule for SpectralScaleRule {
         let AdValue::Value(delta) = request.cotangent_outputs()[0] else {
             return Ok(result.into_boxed_slice());
         };
-        let d = if op.spec.reads_spectrum() {
-            Some(request.primal_input_value(1)?)
+        let d = if op.reads_spectrum() {
+            Some(request.primal_input_value(op.inputs)?)
         } else {
             None
         };
-        if request.active_inputs()[0] {
-            let mut inputs = vec![delta];
-            inputs.extend(d);
-            result[0] = AdValue::Value(emit(builder, op.with(op.spec.transposed()), &inputs)?);
+        for (input, slot) in result.iter_mut().enumerate().take(op.inputs) {
+            if !request.active_inputs()[input] {
+                continue;
+            }
+            if let Some(transposed) = op.transposed_toward(input) {
+                let mut inputs = vec![delta];
+                inputs.extend(d);
+                *slot = AdValue::Value(emit(builder, transposed, &inputs)?);
+            }
         }
-        if let (Some(d), Some(true), true) =
-            (d, request.active_inputs().get(1).copied(), op.spec.varies())
-        {
-            let x = request.primal_input_value(0)?;
-            let y = emit(builder, op.with(op.spec.next()?.transposed()), &[delta, d])?;
-            let c = Self::commutator(op, builder, [x, y], true)?;
-            result[1] = AdValue::Value(emit(builder, op.diag_re_on_bond(), &[c])?);
+        if let (Some(d), Some(true)) = (d, request.active_inputs().get(op.inputs).copied()) {
+            let mut terms = Vec::new();
+            for term in op.terms.iter().filter(|term| term.spec.varies()) {
+                let single = op.with(term.spec);
+                let y = emit(
+                    builder,
+                    single.with(term.spec.next()?.transposed()),
+                    &[delta, d],
+                )?;
+                for &(input, c) in &term.operands {
+                    let x = request.primal_input_value(input)?;
+                    let c_term = Self::commutator(&single, builder, [x, y], true)?;
+                    let diagonal = emit(builder, op.diag_re_on_bond(), &[c_term])?;
+                    terms.push(scaled(builder, c, diagonal)?);
+                }
+            }
+            result[op.inputs] = sum(builder, terms)?;
         }
         Ok(result.into_boxed_slice())
     }
