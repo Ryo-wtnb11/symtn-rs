@@ -257,10 +257,9 @@ where
     ///
     /// An owned dense CUDA payload embeds by the moves of
     /// [`Self::restrict_leg`] with read and write exchanged, in one launch
-    /// into one output allocation, which the backend zero-fills with one
-    /// device memset of the whole parent payload (it has no uninitialized
-    /// allocation, so filling only the complement would not save the
-    /// memset). One table upload, no download, no wait; bit-equal to the
+    /// into one output allocation, zero-filled with one device memset of
+    /// the whole parent payload (symtn allocates no uninitialized device
+    /// buffer, so filling only the complement would not save the memset). One table upload, no download, no wait; bit-equal to the
     /// Host embedding. A lazy adjoint device operand is
     /// [`Error::UnsupportedOnDevice`].
     ///

@@ -247,7 +247,8 @@ uploads that one table and launches once into a fresh output. Values are moved,
 not recomputed, so the result equals the Host result bit for bit, and nothing
 is downloaded or waited for. `embed_leg` uses the same moves with read and
 write exchanged; its output is the whole parent payload, zero-filled by one
-device memset (the backend allocates no uninitialized buffer) before the moves
+device memset (symtn allocates no uninitialized device buffer: tenferro's
+`alloc_output_uninit` yields an owned tensor only through `unsafe`) before the moves
 store the kept positions. A lazy-adjoint device operand is
 `UnsupportedOnDevice`; `Mixed` storage has neither operation.
 

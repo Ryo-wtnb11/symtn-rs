@@ -404,8 +404,9 @@ pub(super) fn allocate_parts<'a, D: CudaPayload>(
                 // ponytail: zero-fills the whole output part, which the
                 // replay then overwrites: one device fill of the output bytes
                 // per owned op (likewise the element-wise outputs, staging
-                // downloads, gathers and CUDA placement). Upgrade when the
-                // dense backend offers uninitialized device allocation.
+                // downloads, gathers and CUDA placement). tenferro's
+                // `alloc_output_uninit` would skip it, but yields an owned
+                // tensor only through `unsafe` `UninitOutput::assume_init`.
                 let storage = CudaStorage::zeros(&mut cuda, len)?;
                 Ok((device, PartOutput::CudaOwned(storage)))
             }
