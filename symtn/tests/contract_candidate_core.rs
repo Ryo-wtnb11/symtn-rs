@@ -12,8 +12,7 @@
 //!
 //! Each must agree with TensorKit's `blas_contract!` step sequence on Host
 //! typed operations (which materializes through `permute`, never through
-//! the contraction route under test), answer a warm call from its one
-//! resolved-route lookup,
+//! the contraction route under test), run no tree transform on a warm call,
 //! and allocate no more than its literal Core control (C0 `A[2,3]·B[0,1]`,
 //! L4 `P'[2,3]·B[0,1]`).
 
@@ -67,8 +66,7 @@ fn check<R, D>(
     }
 }
 
-/// Warm `(allocation calls, allocation bytes, completed-transformer cache
-/// lookups)`; a warm contraction's one lookup is its resolved route.
+/// Warm `(allocation calls, allocation bytes, tree-transform lookups)`.
 fn warm<R>(_runtime: &Runtime, case: &Case<R, f64>) -> (u64, u64, usize)
 where
     R: symtn::sector::TypedSectorAdmission<
@@ -123,10 +121,8 @@ where
     for &(name, control_name, (calls, bytes, lookups)) in &measured {
         let (control_calls, control_bytes, _) = control(control_name);
         eprintln!("{symmetry} {name}: {calls} calls, {bytes} B, {lookups} transform lookups");
-        // What: a warm call is one lookup, its resolved route, and runs no
-        // tree transform. That the route is the zero-copy Core is pinned in
-        // `symtn-tensors` `candidate_core_tests`.
-        assert_eq!(lookups, 1, "{symmetry} {name}: more than the route lookup");
+        // What: the selected candidate transforms neither source nor output.
+        assert_eq!(lookups, 0, "{symmetry} {name}: tree transforms ran");
         // What: no more allocation than the literal Core call.
         assert!(
             calls <= control_calls && bytes <= control_bytes,
@@ -396,13 +392,8 @@ where
     let runtime = Runtime::new();
     for case in mixed_cases::<R, f64>(&runtime, v, w) {
         let (_, _, lookups) = warm(&runtime, &case);
-        // What: a warm call is one lookup, its resolved route (see
-        // `assert_warm_zero_copy`).
-        assert_eq!(
-            lookups, 1,
-            "{symmetry} {}: more than the route lookup",
-            case.name
-        );
+        // What: the selected candidate transforms neither source nor output.
+        assert_eq!(lookups, 0, "{symmetry} {}: tree transforms ran", case.name);
     }
 }
 
@@ -554,10 +545,9 @@ where
             "{symmetry} {name}: {calls} calls, {bytes} B, {lookups} transform lookups; \
              contract + permute {budget_calls} / {budget_bytes} / {permute_lookups}"
         );
-        // What: a warm call is one lookup, its resolved route, against the
-        // two the facade `permute` of the two-step budget takes. That the
-        // route transforms only the output is pinned in `symtn-tensors`
-        // (`small_output_takes_copy_c_without_copying_an_operand`).
+        // What: only the output permute transforms; no source is rebuilt. The
+        // planned route looks its one transform up once (the facade `permute`
+        // of the two-step budget takes two lookups for the same structure).
         assert!(
             lookups == 1 && lookups <= permute_lookups,
             "{symmetry} {name}: source transforms ran"
@@ -1145,9 +1135,7 @@ fn small_output_copy_c_shapes_match_tensorkit_with_one_output_transform() {
         );
         let (calls, bytes, lookups) = warm(&runtime, case);
         eprintln!("U(1) {name}: {calls} calls, {bytes} B, {lookups} transform lookups");
-        // What: a warm call is one lookup, its resolved route; that the route
-        // is CopyC, whose only transform is the output, is pinned in
-        // `symtn-tensors` (`small_output_takes_copy_c_without_copying_an_operand`).
+        // What: the output permute is the only tree transform.
         assert_eq!(lookups, 1, "{name}: transform lookups");
     }
 }

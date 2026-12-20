@@ -1369,7 +1369,7 @@ where
     /// request check every planned route runs (so a hit refuses what a
     /// build would). `None` for a composition or a planar request, which
     /// are planned per call.
-    fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
+    pub(crate) fn route_probe(&self) -> Result<Option<ContractRouteProbe<'_>>, OperationError> {
         let ContractRequest::Contract { axes, .. } = self.request else {
             return Ok(None);
         };

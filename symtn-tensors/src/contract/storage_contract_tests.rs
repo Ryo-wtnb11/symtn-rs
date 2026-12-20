@@ -2957,6 +2957,84 @@ mod route_host_tests;
 #[path = "partition_tests.rs"]
 mod partition_tests;
 
+/// The staged request of `case`, as the typed facade stages it.
+fn staged<R>(
+    case: &Case<R>,
+) -> crate::StagedContract<'_, R, crate::contract::context::MultiplicityFreeContractStage<R>>
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
+{
+    crate::StagedContract::multiplicity_free(
+        (
+            crate::FusionSource::Direct(&case.lhs),
+            case.lhs.space().required_len(),
+        ),
+        (
+            crate::FusionSource::Direct(&case.rhs),
+            case.rhs.space().required_len(),
+        ),
+        crate::ContractRequest::Contract {
+            axes: case.axes(),
+            codomain_rank: case.dst().space().nout(),
+        },
+    )
+    .unwrap()
+}
+
+/// The staged route of `case` as the typed facade resolves it, its kind,
+/// and the candidate walks and route-cache hits the resolution took.
+fn staged_route<R>(
+    engine: &mut dyn Engine,
+    context: &mut Context<f64>,
+    case: &Case<R>,
+) -> (
+    crate::StorageContractResolution<f64>,
+    RouteKind,
+    usize,
+    usize,
+)
+where
+    R: MultiplicityFreeRigidSymbols<Scalar = f64> + symtn_core::CheckedFusionAlgebra,
+{
+    let mut staged = staged(case);
+    let rec = crate::probe::record();
+    let resolution = match staged.try_core().unwrap() {
+        crate::CoreRoute::Hit(resolution) => resolution,
+        crate::CoreRoute::Miss(miss) => context
+            .plan_staged_contract_beyond_core(engine, &mut staged, miss)
+            .unwrap(),
+    };
+    let kind = if resolution.copy_c().is_some() {
+        RouteKind::CopyC
+    } else if resolution.is_dynamic_tree() {
+        RouteKind::DynamicTree
+    } else {
+        RouteKind::Core
+    };
+    (
+        resolution,
+        kind,
+        rec.get(crate::probe::Event::CandidateWalk),
+        rec.get(crate::probe::Event::ContractRouteHit),
+    )
+}
+
+/// Core, CopyC and DynamicTree U(1) cases.
+fn route_cases(u1: &Arc<U1FusionRule>) -> [(Case<U1FusionRule>, RouteKind); 3] {
+    let v = || u1_leg(false);
+    [
+        (
+            square_case(u1, v, [3, 2], [1, 0], [0, 1, 2, 3]),
+            RouteKind::Core,
+        ),
+        (
+            square_case(u1, v, [3, 2], [1, 0], [1, 0, 3, 2]),
+            RouteKind::CopyC,
+        ),
+        (u1_case(), RouteKind::DynamicTree),
+    ]
+}
+
 /// What: a warm staged contraction compiles no route. The second request
 /// with the same operand structures, axes and output is answered by the
 /// route its first call planned (Core, CopyC and DynamicTree alike), with
@@ -2966,62 +3044,133 @@ fn a_warm_staged_contraction_compiles_no_route() {
     let _guard = crate::test_support::CACHE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let u1 = Arc::new(U1FusionRule);
-    let u1_v = || u1_leg(false);
-    let cases = [
-        (
-            square_case(&u1, u1_v, [3, 2], [1, 0], [0, 1, 2, 3]),
-            RouteKind::Core,
-        ),
-        (
-            square_case(&u1, u1_v, [3, 2], [1, 0], [1, 0, 3, 2]),
-            RouteKind::CopyC,
-        ),
-        (u1_case(), RouteKind::DynamicTree),
-    ];
+    symtn_core::clear_structure_caches();
     let engine = &mut symtn_dense::CpuEngine::serial();
     let mut context = Context::<f64>::default();
-    for (case, expected) in cases {
-        let codomain_rank = case.dst().space().nout();
-        let mut resolve = || {
-            let mut staged = crate::StagedContract::multiplicity_free(
-                (
-                    crate::FusionSource::Direct(&case.lhs),
-                    case.lhs.space().required_len(),
-                ),
-                (
-                    crate::FusionSource::Direct(&case.rhs),
-                    case.rhs.space().required_len(),
-                ),
-                crate::ContractRequest::Contract {
-                    axes: case.axes(),
-                    codomain_rank,
-                },
-            )
-            .unwrap();
-            let rec = crate::probe::record();
-            let resolution = match staged.try_core().unwrap() {
-                crate::CoreRoute::Hit(resolution) => resolution,
-                crate::CoreRoute::Miss(miss) => context
-                    .plan_staged_contract_beyond_core(engine, &mut staged, miss)
-                    .unwrap(),
-            };
-            let kind = if resolution.copy_c().is_some() {
-                RouteKind::CopyC
-            } else if resolution.is_dynamic_tree() {
-                RouteKind::DynamicTree
-            } else {
-                RouteKind::Core
-            };
-            (
-                kind,
-                rec.get(crate::probe::Event::CandidateWalk),
-                rec.get(crate::probe::Event::ContractRouteHit),
-            )
-        };
-        let (cold, cold_walks, _) = resolve();
+    for (case, expected) in route_cases(&Arc::new(U1FusionRule)) {
+        let (_, cold, cold_walks, _) = staged_route(engine, &mut context, &case);
         assert_eq!(cold, expected);
         assert_ne!(cold_walks, 0);
-        assert_eq!(resolve(), (expected, 0, 1), "{expected:?}");
+        let (_, warm, walks, hits) = staged_route(engine, &mut context, &case);
+        assert_eq!((warm, walks, hits), (expected, 0, 1), "{expected:?}");
     }
+}
+
+/// What: a kept route is charged at least for what it pins: the operand
+/// and destination structures, the CopyC temporary, and each transformer's
+/// core, every one in full.
+#[test]
+fn a_kept_route_is_charged_for_everything_it_pins() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut context = Context::<f64>::default();
+    for (case, expected) in route_cases(&Arc::new(U1FusionRule)) {
+        let (resolution, kind, _, _) = staged_route(engine, &mut context, &case);
+        assert_eq!(kind, expected);
+        let structure = |structure: &symtn_core::BlockStructure| structure.charged_retained_bytes();
+        let mut pinned = structure(case.lhs.space().structure())
+            + structure(case.rhs.space().structure())
+            + structure(case.dst().space().structure());
+        if let Some(copy) = resolution.copy_c() {
+            pinned += structure(copy.temporary_structure())
+                + copy.transform().replay_core().charged_bytes();
+        }
+        if let crate::contract::resolution::ContractRoute::DynamicTree(artifact) = &resolution.route
+        {
+            let (transform, ..) = artifact.test_lhs_transform();
+            pinned += transform.replay_core().charged_bytes();
+        }
+        assert!(
+            resolution.charged_bytes() >= pinned,
+            "{expected:?}: charged {} < pinned {pinned}",
+            resolution.charged_bytes()
+        );
+    }
+}
+
+/// What: under a completed-transformer budget that admits nothing, a
+/// contraction keeps nothing alive: once its spaces are dropped, the
+/// operand structure is freed (structure budgets at zero as well).
+#[test]
+fn a_route_the_cache_refuses_pins_no_structure() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    use symtn_core::StructureCacheKind::{
+        CompletedTreeTransformer, DegeneracyStructure, SectorStructure,
+    };
+    let kinds = [
+        CompletedTreeTransformer,
+        DegeneracyStructure,
+        SectorStructure,
+    ];
+    let budgets = kinds.map(|kind| symtn_core::structure_cache_info(kind).byte_budget());
+    symtn_core::clear_structure_caches();
+    for kind in kinds {
+        symtn_core::set_structure_cache_byte_budget(kind, 0);
+    }
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let mut context = Context::<f64>::default();
+    let weak = {
+        let u1 = Arc::new(U1FusionRule);
+        let [_, (case, _), _] = route_cases(&u1);
+        let (resolution, kind, _, _) = staged_route(engine, &mut context, &case);
+        assert_eq!(kind, RouteKind::CopyC);
+        drop(resolution);
+        Arc::downgrade(case.lhs.space().structure())
+    };
+    for (kind, budget) in kinds.into_iter().zip(budgets) {
+        symtn_core::set_structure_cache_byte_budget(kind, budget);
+    }
+    assert!(
+        weak.upgrade().is_none(),
+        "the operand structure is still pinned"
+    );
+}
+
+/// What: a route whose transformer is not resident is not kept, so the
+/// cache never holds a transformer it refused; the same route with its
+/// resident transformer is.
+#[test]
+fn a_route_over_a_refused_transformer_is_not_kept() {
+    let _guard = crate::test_support::CACHE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    symtn_core::clear_structure_caches();
+    let u1 = Arc::new(U1FusionRule);
+    let [_, (case, _), _] = route_cases(&u1);
+    let dst = case.dst();
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    let resident = Context::<f64>::default()
+        .plan_contract::<U1FusionRule>(
+            engine,
+            &dst,
+            FusionOperand::direct(case.lhs.space()),
+            FusionOperand::direct(case.rhs.space()),
+            &case.lhs_axes,
+            &case.rhs_axes,
+            &case.output_axes,
+        )
+        .unwrap();
+    let crate::contract::resolution::ContractRoute::CopyC(copy) = &resident.route else {
+        panic!("the case resolves to CopyC");
+    };
+    assert!(copy.transform.is_cached());
+    let mut refused = copy.clone();
+    refused.transform = symtn_operations::TreeTransformStructure::from_replay_core(
+        Arc::clone(copy.transform.replay_core()),
+        Arc::clone(copy.transform.dst_structure()),
+        Arc::clone(copy.transform.src_structure()),
+    );
+    let refused = crate::StorageContractResolution::new(
+        crate::contract::resolution::ContractRoute::CopyC(refused),
+    );
+    let staged = staged(&case);
+    let probe = staged.route_probe().unwrap().unwrap();
+    probe.publish(&refused);
+    assert!(probe.lookup::<f64>().is_none());
+    probe.publish(&resident);
+    assert!(probe.lookup::<f64>().is_some());
 }

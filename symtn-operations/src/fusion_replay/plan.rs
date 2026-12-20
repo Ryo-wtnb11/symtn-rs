@@ -155,11 +155,12 @@ where
         [self.lhs_op, self.rhs_op]
     }
 
-    /// Bytes this plan owns beyond its shared structures: the plan itself
-    /// and the capacity of every per-job and per-region vector. A cache that
-    /// keeps the plan charges this.
+    /// Conservative charge of a cache that keeps this plan: the plan itself,
+    /// the capacity of every per-job and per-region vector, and its three
+    /// structures charged in full, though structure caches may hold them
+    /// too.
     #[doc(hidden)]
-    pub fn retained_bytes(&self) -> usize {
+    pub fn charged_bytes(&self) -> usize {
         fn bytes<T>(vec: &Vec<T>) -> usize {
             vec.capacity().saturating_mul(std::mem::size_of::<T>())
         }
@@ -178,6 +179,9 @@ where
             .saturating_add(bytes(&self.direct_batch_runs))
             .saturating_add(bytes(&self.direct_calls))
             .saturating_add(self.fresh.retained_bytes())
+            .saturating_add(self.dst_structure.charged_retained_bytes())
+            .saturating_add(self.lhs_structure.charged_retained_bytes())
+            .saturating_add(self.rhs_structure.charged_retained_bytes())
     }
 
     /// The destination blocks no GEMM job writes. A replay into a

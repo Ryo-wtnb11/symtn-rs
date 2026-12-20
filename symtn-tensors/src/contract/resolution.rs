@@ -231,19 +231,38 @@ impl<C> CopyCRoute<C> {
 }
 
 impl<C: DenseBlockScalar> StorageContractResolution<C> {
-    /// Bytes a cache keeping this resolution charges: the route and what it
-    /// owns alone (core plans, artifact, twist list). Transformer cores and
-    /// structures are shared with their own cache entries and not counted.
+    /// Conservative charge of a cache that keeps this resolution: the route
+    /// and everything it pins, charged in full: core plans with their
+    /// structures, the CopyC temporary, spaces, and each transformer's core
+    /// with its two structures. The structure and transformer caches may
+    /// hold the same values; counting them twice keeps the bound safe when
+    /// those entries are evicted first.
     pub(crate) fn charged_bytes(&self) -> usize {
-        let owned = match &self.route {
-            ContractRoute::Core { plan, .. } => plan.retained_bytes(),
+        let pinned = match &self.route {
+            ContractRoute::Core { plan, .. } => plan.charged_bytes(),
             ContractRoute::DynamicTree(artifact) => artifact.charged_bytes(),
-            ContractRoute::CopyC(copy) => copy.core.retained_bytes(),
+            ContractRoute::CopyC(copy) => copy
+                .core
+                .charged_bytes()
+                .saturating_add(copy.temporary.charged_retained_bytes())
+                .saturating_add(transform_charge(&copy.transform)),
             ContractRoute::Part(part) => {
-                core::mem::size_of::<RoutePart<C>>().saturating_add(part.plan.retained_bytes())
+                core::mem::size_of::<RoutePart<C>>().saturating_add(part.plan.charged_bytes())
             }
         };
-        core::mem::size_of::<Self>().saturating_add(owned)
+        core::mem::size_of::<Self>().saturating_add(pinned)
+    }
+
+    /// Whether every transformer this route replays is a resident cache
+    /// entry, so a cache keeping the route holds no transformer the cache
+    /// itself refused. A device part is never kept.
+    pub(crate) fn transformers_cached(&self) -> bool {
+        match &self.route {
+            ContractRoute::Core { .. } => true,
+            ContractRoute::DynamicTree(artifact) => artifact.transformers_cached(),
+            ContractRoute::CopyC(copy) => copy.transform.is_cached(),
+            ContractRoute::Part(_) => false,
+        }
     }
 
     /// Backend-neutral: a Host resolution never runs a device check, so it
@@ -940,3 +959,19 @@ where
 
 #[cfg(test)]
 mod tests;
+
+/// A transformer's charge in full: its replay core and both structures.
+pub(crate) fn transform_charge<C>(transform: &TreeTransformStructure<C>) -> usize {
+    transform
+        .replay_core()
+        .charged_bytes()
+        .saturating_add(transform.dst_structure().charged_retained_bytes())
+        .saturating_add(transform.src_structure().charged_retained_bytes())
+}
+
+/// A space's charge in full: the value, its HomSpace and its structure.
+pub(crate) fn space_charge(space: &DynamicFusionMapSpace) -> usize {
+    core::mem::size_of::<DynamicFusionMapSpace>()
+        .saturating_add(space.homspace().charged_retained_bytes())
+        .saturating_add(space.structure().charged_retained_bytes())
+}

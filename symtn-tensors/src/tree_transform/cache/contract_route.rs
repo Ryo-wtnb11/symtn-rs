@@ -25,6 +25,16 @@
 //! the route: the device and Host executors replay the same resolution.
 //! Only keys whose three structures are canonical are published, as for
 //! every entry of this cache.
+//!
+//! Unlike a transformer core, a route is not structure-free: its plans,
+//! spaces and transformers hold their structures. So it is published only
+//! when every transformer it replays is itself resident (as the subset and
+//! contribution entries require of their parent), and it is conservatively
+//! charged in full for everything it pins: structures, spaces and
+//! transformer cores, though the structure caches and this cache's
+//! transformer entries may hold the same values. A route that is stale
+//! (its structures rebuilt under new content ids) or oversize is bounded
+//! and rejected by that charge like any other entry.
 
 use std::any::TypeId;
 use std::hash::{Hash, Hasher};
@@ -175,7 +185,10 @@ impl<'a> ContractRouteProbe<'a> {
     where
         C: DenseBlockScalar,
     {
-        if !self.publishable {
+        // A route keeps its transformers alive: one the cache refused (too
+        // large, or built across a reset) must not be held past the cache's
+        // own bound, as the subset and contribution entries require too.
+        if !self.publishable || !resolution.transformers_cached() {
             return;
         }
         let axes: Box<[usize]> = self
