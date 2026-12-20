@@ -398,29 +398,13 @@ where
     D: FactorScalar,
 {
     let source_space = input.space().space();
-    let homspace = source_space.homspace();
-    // Stored regions omit side-only sectors, whose logical matrices are
-    // rows x 0 or 0 x columns and still constrain the isometry direction.
-    let rows = authority.coupled_dimensions(homspace.codomain())?;
-    let cols = authority.coupled_dimensions(homspace.domain())?;
-    for (&sector, &row_count) in &rows {
-        if !direction.accepts(row_count, cols.get(&sector).copied().unwrap_or(0)) {
-            return Err(error_direction.error().into());
-        }
-    }
-    for (&sector, &col_count) in &cols {
-        if !rows.contains_key(&sector) && !direction.accepts(0, col_count) {
-            return Err(error_direction.error().into());
-        }
-    }
-    let (p_side, p_leg) = match direction {
-        PolarDirection::Left => (FactorSide::Right, homspace.domain()),
-        PolarDirection::Right => (FactorSide::Left, homspace.codomain()),
+    let [w_space, p_space] = polar_spaces(authority, input.space(), direction, error_direction)?;
+    let p_side = match direction {
+        PolarDirection::Left => FactorSide::Right,
+        PolarDirection::Right => FactorSide::Left,
     };
-    let p_space = authority.output_space(FusionTreeHomSpace::new(p_leg.clone(), p_leg.clone()))?;
     let matrices =
         input_matricizations(source_space.structure(), input.data(), source_space.nout())?;
-    let w_space = authority.same_homspace_output(input.space())?;
     let w_regions = checked_sector_regions(w_space.space().structure(), w_space.space().nout())?
         .ok_or(OperationError::Internal {
             message: "polar requires coupled-sector W storage",
@@ -561,6 +545,61 @@ where
     let w = BoundDynFactor::from_bound(w_space, w_data, source_space.nout(), source_space.nin())?;
     let p = BoundDynFactor::from_bound(p_space, p_data, p_nout, p_nout)?;
     Ok((w, p, basis))
+}
+
+/// The polar admission of `space` in `direction` and its factor spaces
+/// `[W, P]`: every logical coupled-sector matrix in the direction (the
+/// error named by `error_direction`), then `W` on `space`'s hom space and
+/// `P` on its domain (left) or codomain (right).
+fn polar_spaces<A, R>(
+    authority: &A,
+    space: &BoundDynamicFusionMapSpace<R>,
+    direction: PolarDirection,
+    error_direction: PolarDirection,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 2], A::Error>
+where
+    A: FactorSpaceAuthority<R>,
+    A::Error: From<A::RootError>,
+{
+    let homspace = space.space().homspace();
+    // Stored regions omit side-only sectors, whose logical matrices are
+    // rows x 0 or 0 x columns and still constrain the isometry direction.
+    let rows = authority.coupled_dimensions(homspace.codomain())?;
+    let cols = authority.coupled_dimensions(homspace.domain())?;
+    for (&sector, &row_count) in &rows {
+        if !direction.accepts(row_count, cols.get(&sector).copied().unwrap_or(0)) {
+            return Err(error_direction.error().into());
+        }
+    }
+    for (&sector, &col_count) in &cols {
+        if !rows.contains_key(&sector) && !direction.accepts(0, col_count) {
+            return Err(error_direction.error().into());
+        }
+    }
+    let p_leg = match direction {
+        PolarDirection::Left => homspace.domain(),
+        PolarDirection::Right => homspace.codomain(),
+    };
+    let p_space = authority.output_space(FusionTreeHomSpace::new(p_leg.clone(), p_leg.clone()))?;
+    Ok([authority.same_homspace_output(space)?, p_space])
+}
+
+/// The admission of a polar decomposition (`right` or left) of a payload
+/// on `space` in fusion mode `M`, and the spaces `[W, P]` of its factors:
+/// what the dense kernel checks and stages before reading any value.
+pub fn polar_factor_spaces<M, R>(
+    space: &BoundDynamicFusionMapSpace<R>,
+    right: bool,
+) -> Result<[BoundDynamicFusionMapSpace<R>; 2], M::Error>
+where
+    M: FactorMode<R>,
+{
+    let direction = if right {
+        PolarDirection::Right
+    } else {
+        PolarDirection::Left
+    };
+    polar_spaces(&M::authority(space), space, direction, direction)
 }
 
 #[derive(Clone, Copy)]

@@ -299,8 +299,12 @@ impl LogHandle {
 /// `U†ΔU + VᴴΔVᴴ†`, and every cotangent component on a singular value or
 /// vector past the rank; for `qr_compact` (`lq_compact`), every component on
 /// the columns (rows) of `Q` past the rank and on the trailing triangle of
-/// `R` (`L`), `qr.jl:24-44`, `lq.jl:24-45`. `policy` decides what a
-/// degenerate pair does.
+/// `R` (`L`), `qr.jl:24-44`, `lq.jl:24-45`; for `left_polar`
+/// (`right_polar`), every component on the columns of `W V` (rows of `Uᴴ
+/// Wᴴ`) past the rank and the Hermitian part of `P`'s block past the rank on
+/// both sides in `P`'s eigenbasis, where MatrixAlgebraKit has no rank cut
+/// (`src/pullbacks/polar.jl`). `policy` decides what a degenerate pair
+/// does; polar has no gap term, so it only labels a polar caution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FactorizationAdTol {
     /// The gap below which two eigenvalues or singular values are
@@ -312,11 +316,13 @@ pub struct FactorizationAdTol {
     /// of its tangent or cotangent through that cut, with no caution; set
     /// `rank_atol ≥ degeneracy_atol / 2` to exclude it.
     pub degeneracy_atol: f64,
-    /// The singular value (`svd_compact`) or triangular pivot `|R_ii|`
-    /// (`qr_compact`), `|L_ii|` (`lq_compact`) below which one counts as
-    /// zero, which sets the rank (MatrixAlgebraKit `rank_atol`,
-    /// `src/pullbacks/svd.jl:137`, `qr.jl:82`, `lq.jl:82`); finite and
-    /// positive. When it is below `degeneracy_atol`, a pair inside the rank with
+    /// The singular value (`svd_compact`, and the polar decompositions'
+    /// eigenvalues of `P`) or triangular pivot `|R_ii|` (`qr_compact`),
+    /// `|L_ii|` (`lq_compact`) below which one counts as zero, which sets
+    /// the rank (MatrixAlgebraKit `rank_atol`, `src/pullbacks/svd.jl:137`,
+    /// `qr.jl:82`, `lq.jl:82`); finite and positive. The polar rules divide
+    /// by `σ_i + σ_j` unless both values are past the rank, and by `σ_j`
+    /// only inside it. When it is below `degeneracy_atol`, a pair inside the rank with
     /// `σ_i + σ_j < degeneracy_atol` silently loses its `1/(σ_i + σ_j)`
     /// term, exactly as MatrixAlgebraKit's `inv_safe` cut does (`svd.jl:85`).
     pub rank_atol: f64,
@@ -416,7 +422,16 @@ impl FactorizationAdTol {
 /// it), and it sets the tangent of `Q`'s columns past the rank to zero
 /// against the part of the tangent of `Q`'s columns inside it along them
 /// (rows of `Q` for LQ); the larger, as a column norm or an entry, is the
-/// caution's `gauge_residual`.
+/// caution's `gauge_residual`. A tangent through `left_polar` or
+/// `right_polar` is judged on a rank-deficient sector, where `P` is not
+/// differentiable along a tangent that raises the rank: with `K = Wᴴ δA`
+/// and `V` the eigenvectors of `P`, `P`'s tangent drops the block of `Vᴴ K
+/// V` past the rank on both sides, and `W`'s drops the columns of `(δA −
+/// W δP) V` past it; the largest entry dropped is the caution's
+/// `gauge_residual`. A tangent of `p` alone on a block with more rows than
+/// columns (left polar) does not see the part of `δA` outside `W`'s range
+/// that also raises the rank, and records nothing for it, as a tangent of
+/// `svd_compact`'s `s` alone records nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caution {
     /// The factorization, e.g. `"eigh_full"`.
@@ -425,8 +440,8 @@ pub struct Caution {
     pub sector: crate::sector::SectorId,
     /// The smallest gap `|λ_i − λ_j|`, `i ≠ j`, of the sector's spectrum
     /// (for `svd_compact`, among the values at or above the rank cutoff;
-    /// infinite when there is no pair, and for `qr_compact` and
-    /// `lq_compact`, which have no spectrum).
+    /// infinite when there is no pair, and for `qr_compact`, `lq_compact`,
+    /// `left_polar` and `right_polar`, whose rules have no gap term).
     pub smallest_gap: f64,
     /// The broadening `ε` that was applied (zero under `Strict`).
     pub epsilon: f64,
@@ -496,7 +511,16 @@ impl ExecContext for AdSession<'_> {
 /// untracked factorization and differentiate by MatrixAlgebraKit's
 /// `qr_pushforward!` and `qr_pullback!` (`lq_*`) per coupled sector under
 /// the same tolerances; a forward-mode tangent through a rank-deficient
-/// sector records a [`Caution`] and is never refused. Every other operation of the families it shares with Host storage returns
+/// sector records a [`Caution`] and is never refused.
+/// [`TensorMap::left_polar`] and [`TensorMap::right_polar`] run the
+/// untracked kernel, which also keeps `P`'s eigenbasis from its SVD, and
+/// differentiate by MatrixAlgebraKit's polar pushforward and pullback per
+/// coupled sector, solving `P`'s Sylvester equations in that eigenbasis
+/// (no Schur decomposition, no inverse), under the same tolerances; a
+/// rank-deficient sector's cotangent on `W`'s columns or on `P`'s block
+/// past the rank is gauge-dependent, and a forward-mode tangent through
+/// such a sector records a [`Caution`] and is never refused. Every other
+/// operation of the families it shares with Host storage returns
 /// [`Error::UnsupportedAutodiff`]: [`TensorMap::zeros_like`],
 /// [`TensorMap::norm`] with `p != 2`, [`TensorMap::planar_contract`] (no
 /// TensorKit rule), and [`TensorMap::axpby_into`], the transforms into a
@@ -509,8 +533,8 @@ impl ExecContext for AdSession<'_> {
 /// Derivatives are tracked, so they differentiate again: [`AdSession::jvp`]
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
-/// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact` and
-/// `lq_compact` included.
+/// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact`,
+/// `lq_compact`, `left_polar` and `right_polar` included.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,
@@ -2883,12 +2907,14 @@ extension_module!(leg_module, LegRuntime, LegOp, LEG_FAMILY, execute_map);
 mod eigh;
 mod factor;
 mod phase;
+mod polar;
 mod qr;
 mod spectral;
 mod svd;
 mod triangular;
 use factor::{execute_factor, FactorOp, FactorRule, FACTOR_FAMILY};
 use phase::{execute_phase_entry, PhaseEntryOp, PhaseEntryRule, PHASE_ENTRY_FAMILY};
+use polar::{execute_sylvester, SylvesterOp, SylvesterRule, SYLVESTER_FAMILY};
 use spectral::{execute_spectral_scale, SpectralScaleOp, SpectralScaleRule, SPECTRAL_SCALE_FAMILY};
 use svd::{execute_kept_svd, KeptSvdOp, KeptSvdRule, KEPT_SVD_FAMILY};
 use triangular::{
@@ -2932,6 +2958,13 @@ extension_module!(
     execute_triangular_solve
 );
 extension_module!(
+    sylvester_module,
+    SylvesterRuntime,
+    SylvesterOp,
+    SYLVESTER_FAMILY,
+    execute_sylvester
+);
+extension_module!(
     rank_mask_module,
     RankMaskRuntime,
     RankMaskOp,
@@ -2967,6 +3000,7 @@ fn rules() -> Result<SemanticExtensionRuleSet, SemanticExtensionRegistryError> {
         PhaseEntryRule,
         TriangularSolveRule,
         RankMaskRule,
+        SylvesterRule,
     );
     rules = rules
         .with_linearize(Arc::new(FactorRule))?
@@ -2998,6 +3032,7 @@ fn install_modules(eager: &EagerRuntime, id: &EngineId) -> Result<(), Error> {
         phase_entry_module::extension_module::<CpuEngine>(id.clone()),
         triangular_solve_module::extension_module::<CpuEngine>(id.clone()),
         rank_mask_module::extension_module::<CpuEngine>(id.clone()),
+        sylvester_module::extension_module::<CpuEngine>(id.clone()),
     ];
     for module in modules {
         eager

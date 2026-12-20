@@ -288,6 +288,38 @@ where
         })
     }
 
+    /// The polar factors of dense `self` with the eigendecomposition of
+    /// its `P` from the same SVD, `[w, p, vh, s]` (left) or `[p, wh, vh, s]`
+    /// (`right`): `vh` and `s` on `P`'s space, `s` with the singular values
+    /// on its diagonal, and `w`, `p` bit for bit [`Self::left_polar`]'s
+    /// (`right_polar`'s). What a tracked polar records.
+    #[cfg(feature = "autodiff")]
+    pub(super) fn polar_eigenbasis(
+        &self,
+        engines: &mut Engines<'_>,
+        right: bool,
+    ) -> Result<[Self; 4], FacadeError<R>>
+    where
+        D: FactorizationScalar,
+    {
+        let op = if right {
+            FactorOp::RightPolar
+        } else {
+            FactorOp::LeftPolar
+        };
+        let [a, b, c, d] = self.seam_factors(
+            engines,
+            op,
+            symtn_matrixalgebra::seam::op::PolarEigenbasis { right },
+        )?;
+        Ok([
+            self.factor_output(engines, a)?,
+            self.factor_output(engines, b)?,
+            self.factor_output(engines, c)?,
+            self.factor_output(engines, d)?,
+        ])
+    }
+
     /// The one body of the right polar decomposition; see
     /// [`Self::factor_left_polar`].
     fn factor_right_polar(

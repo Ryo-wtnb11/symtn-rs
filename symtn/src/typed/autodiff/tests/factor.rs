@@ -249,6 +249,55 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
     }
 }
 
+/// `left_polar`, or `right_polar` when `RIGHT`; factors `[w, p]` or
+/// `[p, wh]`.
+pub(super) struct PolarOp<const RIGHT: bool>;
+
+impl<const RIGHT: bool> Factorization for PolarOp<RIGHT> {
+    type Factors<T> = [T; 2];
+    const NAME: &'static str = if RIGHT { "right_polar" } else { "left_polar" };
+
+    fn tracked<R, D>(
+        s: &mut AdSession<'_>,
+        a: &TensorMap<R, D, Tracked>,
+    ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
+    where
+        R: TensorRule<D> + Send + Sync,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        let (rows, cols) = roles(a);
+        Ok(if RIGHT {
+            let RightPolar { p, wh } = a.right_polar(s, &rows, &cols)?;
+            [p, wh]
+        } else {
+            let LeftPolar { w, p } = a.left_polar(s, &rows, &cols)?;
+            [w, p]
+        })
+    }
+
+    fn untracked<R, D>(
+        engine: &mut CpuEngine,
+        a: &TensorMap<R, D>,
+    ) -> Result<[TensorMap<R, D>; 2], FacadeError<R>>
+    where
+        R: TensorRule<D>,
+        D: FactorizationScalar + SpectrumMagnitude,
+    {
+        let (rows, cols) = roles(a);
+        Ok(if RIGHT {
+            let RightPolar { p, wh } = a.right_polar(engine, &rows, &cols)?;
+            [p, wh]
+        } else {
+            let LeftPolar { w, p } = a.left_polar(engine, &rows, &cols)?;
+            [w, p]
+        })
+    }
+
+    fn parts<T>(f: &[T; 2]) -> Vec<&T> {
+        f.iter().collect()
+    }
+}
+
 /// A factorization with a bond of eigen- or singular vectors whose phases
 /// (and, in a degenerate subspace, basis) are a gauge.
 pub(super) trait Gauged: Factorization {
@@ -852,7 +901,7 @@ where
 }
 
 /// The tracked factors are the untracked ones bit for bit.
-fn check_values<F, R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, F>)
+pub(super) fn check_values<F, R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, F>)
 where
     F: Factorization,
     R: TensorRule<D> + Send + Sync,
@@ -895,7 +944,7 @@ fn factor_values_match_untracked() {
 
 /// `bad`, an input outside `F`'s domain, is refused by the tracked
 /// factorization with the untracked kernel's error.
-fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &TensorMap<R, D>)
+pub(super) fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &TensorMap<R, D>)
 where
     F: Factorization,
     R: TensorRule<D> + Send + Sync,

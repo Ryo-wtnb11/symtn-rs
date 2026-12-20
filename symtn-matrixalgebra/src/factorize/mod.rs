@@ -178,6 +178,7 @@ pub(crate) use null_space::{
 };
 #[cfg(test)]
 pub(crate) use null_space::{left_null_dyn, right_null_dyn};
+pub use polar::polar_factor_spaces;
 #[cfg(test)]
 pub(crate) use polar::{
     left_polar, left_polar_dyn, left_polar_dyn_checked_generic, right_polar, right_polar_dyn,

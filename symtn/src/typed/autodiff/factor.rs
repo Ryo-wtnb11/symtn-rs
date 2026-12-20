@@ -136,27 +136,36 @@ where
 impl<R, D> PolarExec<R, D> for Tracked
 where
     R: TypedSectorAdmission + Send + Sync,
-    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorTransformDispatch<R, D>
+        + TypedTensorContractDispatch<R, D>,
     D: FactorizationScalar,
 {
     fn left_polar(
-        _: &mut Engines<'_>,
+        engines: &mut Engines<'_>,
         _: ExecToken,
-        _: &TensorMap<R, D, Self>,
-        _: &[usize],
-        _: &[usize],
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
     ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
-        Err(unsupported("left_polar").into())
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [w, p] = super::polar::record_polar(engines, t, false)?;
+            Ok(LeftPolar { w, p })
+        })
     }
 
     fn right_polar(
-        _: &mut Engines<'_>,
+        engines: &mut Engines<'_>,
         _: ExecToken,
-        _: &TensorMap<R, D, Self>,
-        _: &[usize],
-        _: &[usize],
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
     ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
-        Err(unsupported("right_polar").into())
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            let [p, wh] = super::polar::record_polar(engines, t, true)?;
+            Ok(RightPolar { p, wh })
+        })
     }
 }
 
@@ -222,6 +231,8 @@ pub(super) enum FactorOperation {
     SvdCompact = 1,
     QrCompact = 2,
     LqCompact = 3,
+    LeftPolar = 4,
+    RightPolar = 5,
 }
 
 impl FactorOperation {
@@ -231,6 +242,8 @@ impl FactorOperation {
             Self::SvdCompact => "svd_compact",
             Self::QrCompact => "qr_compact",
             Self::LqCompact => "lq_compact",
+            Self::LeftPolar => "left_polar",
+            Self::RightPolar => "right_polar",
         }
     }
 }

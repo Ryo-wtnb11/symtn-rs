@@ -58,7 +58,7 @@ pub mod seam {
         admit_compact_diagonal, ascending_eigh_order, axpby_axis_by_spectrum_into,
         compact_factor_routes, coupled_sector_block_dimensions_generic_checked,
         decide_bond_truncation, diagonal_bond_data, eigh_full_regions, eigh_sector_into, factor,
-        in_linalg_scope, nonfinite_factor_input, op, qr_compact_regions,
+        in_linalg_scope, nonfinite_factor_input, op, polar_factor_spaces, qr_compact_regions,
         rectangular_diagonal_bond_tensor, require_finite_eigh_input, require_finite_factor_input,
         scale_axis_by_spectrum_mapped, spectrum_bond, svd_compact_regions,
         validate_endomorphism_region_stacking, validate_hermitian_regions, BoundDynamicTensorRef,
