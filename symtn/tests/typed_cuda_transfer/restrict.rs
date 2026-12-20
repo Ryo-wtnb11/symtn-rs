@@ -15,11 +15,12 @@ use crate::stacked_fixtures as fixtures;
 /// The kept-position shapes of a restriction on `parent`: a prefix of every
 /// sector, then [`fixtures::selections`] (a suffix with some sectors
 /// dropped, one index of the last sector with every other sector dropped,
-/// and two runs per sector of degeneracy at least three).
+/// and two runs per sector of degeneracy at least three), then every sector
+/// dropped (an empty payload: no blocks, no moves).
 fn kinds<R>(parent: &GradedSpace<R>) -> Vec<LegSelection<R>>
 where
     R: symtn::sector::TypedSectorAdmission,
-    R::Mode: symtn::typed::TypedTensorModeDispatch<R>,
+    R::Mode: symtn::typed::TypedTensorModeDispatch<R> + symtn::typed::TypedTruncationDispatch<R>,
 {
     let prefix = LegSelection::try_new(
         parent,
@@ -33,6 +34,19 @@ where
     .unwrap();
     let mut kinds = vec![prefix];
     kinds.extend(fixtures::selections(parent));
+    // `try_new` refuses an empty selection; `Rank(0)` keeps nothing.
+    let ones: Vec<_> = parent
+        .sectors()
+        .unwrap()
+        .into_iter()
+        .zip(parent.degeneracies())
+        .map(|(sector, &degeneracy)| symtn::typed::SectorSpectrum {
+            sector,
+            values: vec![1.0; degeneracy],
+        })
+        .collect();
+    let nothing = parent.find_truncated(&ones, &symtn::typed::Truncation::rank(0));
+    kinds.push(nothing.unwrap().selection);
     kinds
 }
 

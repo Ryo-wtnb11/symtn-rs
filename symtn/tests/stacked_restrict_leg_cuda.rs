@@ -12,7 +12,7 @@ use symtn::typed::Runtime;
 use symtn::typed::{GradedSpace, LegSelection, StackedTensorMap, TensorMap};
 
 use crate::stacked_fixtures as fixtures;
-use crate::stacked_fixtures::gather_counts;
+use crate::stacked_fixtures::move_counts;
 
 macro_rules! device_restrict {
     ($cuda:ident, $engine:ident, $label:expr, $leg:expr) => {{
@@ -43,16 +43,16 @@ macro_rules! device_restrict {
                     );
                     let before = cuda_transfer_stats();
                     let restricted = device.restrict_leg($cuda, &[(axis, selection)]).unwrap();
-                    assert_eq!(gather_counts(before), ONE_GATHER, "{label}: submissions");
+                    assert_eq!(move_counts(before), ONE_MOVE, "{label}: submissions");
                     assert_eq!(restricted.len(), count, "{label}");
 
-                    // A second restriction reads the `[L', B]` gather output,
+                    // A second restriction reads the `[L', B]` restriction output,
                     // and a restriction of a selection reads `[L, B']`.
                     let next = (axis + 2) % 4;
                     let second = &selections([$a, $dual][next % 2])[1];
                     let before = cuda_transfer_stats();
                     let twice = restricted.restrict_leg($cuda, &[(next, second)]).unwrap();
-                    assert_eq!(gather_counts(before), ONE_GATHER, "{label}: chained submissions");
+                    assert_eq!(move_counts(before), ONE_MOVE, "{label}: chained submissions");
                     let picked = [count - 1, 0, 1];
                     let of_selected = device
                         .select($cuda, &picked)
@@ -87,22 +87,22 @@ macro_rules! device_restrict {
                 }
             }
 
-            // A multi-axis set is one upload and one gather too,
+            // A multi-axis set is one upload and one launch too,
             // bit-exact to one-axis restrictions applied in turn.
             let (on_a, on_dual) = (selections($a), selections($dual));
             let sets: [Vec<(usize, &LegSelection<_>)>; 3] = [
                 vec![(2, &on_a[1]), (0, &on_a[0]), (3, &on_dual[0]), (1, &on_dual[1])],
                 vec![(3, &on_dual[1]), (0, &on_a[0])],
                 // Non-contiguous kept positions on a codomain and a domain
-                // leg: the Host-built element table carries the
-                // gather, so still one upload and one gather.
+                // leg: more pieces in the one table, so still one upload and
+                // one launch.
                 vec![(1, &on_dual[2]), (2, &on_a[2])],
             ];
             for (choice, set) in sets.iter().enumerate() {
                 let label = format!("{} {} B={count} set {choice}", $label, stringify!($d));
                 let before = cuda_transfer_stats();
                 let restricted = device.restrict_leg($cuda, set).unwrap();
-                assert_eq!(gather_counts(before), ONE_GATHER, "{label}: submissions");
+                assert_eq!(move_counts(before), ONE_MOVE, "{label}: submissions");
                 let restricted = restricted.place(&mut symtn::typed::CpuEngine::serial()).unwrap();
                 for (i, member) in members.iter().enumerate() {
                     let sequential = set.iter().fold(member.clone(), |tensor, &pair| {
@@ -132,7 +132,7 @@ macro_rules! device_restrict {
                 let actual = device.restrict_leg($cuda, &set).err().unwrap();
                 assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "set {set:?}");
             }
-            assert_eq!(gather_counts(before), (0, 0, 0, 0, 0), "rejections submit nothing");
+            assert_eq!(move_counts(before), (0, 0, 0, 0), "rejections submit nothing");
         }
         };
         check();
@@ -141,7 +141,7 @@ macro_rules! device_restrict {
 
 #[test]
 #[ignore = "requires a real CUDA device"]
-fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
+fn device_stack_restrict_bit_exact() {
     let engine = &mut symtn::typed::CpuEngine::serial();
     let cuda = &mut crate::common::cuda_engine();
     for_each_symmetry!(engine, device_restrict, cuda);
@@ -160,10 +160,11 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
     let selection = LegSelection::try_new(&charged, [(q(1), 1..2)]).unwrap();
     let before = cuda_transfer_stats();
     let restricted = device.restrict_leg(cuda, &[(0, &selection)]).unwrap();
+    let counts = move_counts(before);
     assert_eq!(
-        gather_counts(before).2,
-        0,
-        "a blockless structure launches no gather"
+        (counts.2, counts.3),
+        (0, 0),
+        "a blockless structure launches nothing"
     );
     assert_eq!(restricted.len(), 2);
     assert!(restricted
@@ -186,10 +187,11 @@ fn device_restrict_leg_is_bit_exact_with_one_gather_per_call() {
         .restrict_leg(cuda, &[(0, &selection)])
         .unwrap();
     let of_restricted = restricted.select(cuda, &[0]).unwrap();
+    let counts = move_counts(before);
     assert_eq!(
-        gather_counts(before).2,
-        0,
-        "blockless chains launch no gather"
+        (counts.2, counts.3),
+        (0, 0),
+        "blockless chains launch nothing"
     );
     assert_eq!((of_selected.len(), of_restricted.len()), (3, 1));
     for stack in [of_selected, of_restricted] {

@@ -470,8 +470,10 @@ pub fn for_each_run_piece<E>(
     }
 }
 
-/// `origin + sum_a position[a] * stride[a]`, checked.
-fn linear_offset(
+/// `origin + sum_a position[a] * stride[a]`, checked: the start of a
+/// [`for_each_run_piece`] piece in a block at `origin` with `strides`.
+#[doc(hidden)]
+pub fn linear_offset(
     origin: usize,
     position: &[usize],
     strides: &[usize],

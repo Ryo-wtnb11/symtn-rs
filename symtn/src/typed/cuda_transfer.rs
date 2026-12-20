@@ -356,6 +356,7 @@ where
             t.logical_space().space(),
             &restriction_runs(t.rank(), legs),
             false,
+            None,
         )?;
         let storage = cuda_restriction_launch::<R, D>(
             engines,
@@ -363,6 +364,7 @@ where
             t.logical_space().space().required_len(),
             destination.space().required_len(),
             &items,
+            None,
             "restrict_leg",
         )?;
         Ok(TensorMap {
@@ -392,6 +394,7 @@ where
             destination.space(),
             &runs,
             true,
+            None,
         )?;
         let storage = cuda_restriction_launch::<R, D>(
             engines,
@@ -399,6 +402,7 @@ where
             t.logical_space().space().required_len(),
             destination.space().required_len(),
             &items,
+            None,
             "embed_leg",
         )?;
         Ok(TensorMap {
@@ -411,41 +415,56 @@ where
 /// The unit moves of the restriction of `parent` onto `restricted` (each
 /// a canonical layout), or with `embed` of the embedding back: every move
 /// reads the parent and writes the restricted payload, or the reverse.
+/// With `members`, both payloads are member-major stacks of that many
+/// members, and the member axis is a trailing dimension of every move
+/// (strided by each side's member length), so the move count does not
+/// grow with the member count.
 ///
 /// The moves cover the restricted payload once, so a restriction writes
 /// every output element and an embedding reads every input element. The
 /// written side's blocks are checked disjoint
 /// (`symtn_core::validate_block_storage_injective`, O(1) for a canonical
 /// layout); within one block the pieces of sorted, disjoint runs are
-/// disjoint. That is `CudaMoveTableHost::build`'s obligation.
-fn restriction_moves(
+/// disjoint, and members lie in disjoint member-length ranges. That is
+/// `CudaMoveTableHost::build`'s obligation.
+pub(super) fn restriction_moves(
     restricted: &symtn_core::BlockStructure,
     parent: &symtn_tensors::DynamicFusionMapSpace,
     runs: &[symtn_tensors::SectorRunTable<'_>],
     embed: bool,
+    members: Option<usize>,
 ) -> Result<Vec<symtn_dense::CudaMoveItem>, Error> {
+    let (restricted_len, parent_len) = (restricted.required_len(), parent.required_len());
     let mut items = Vec::new();
+    let mut covered = 0usize;
     symtn_tensors::fusion_restrict_moves(
         restricted,
         symtn_tensors::FusionOperand::direct(parent),
         runs,
         |dims, restricted_strides, restricted_offset, parent_strides, parent_offset| {
-            let (write, read) = if embed {
-                (
-                    (parent_strides, parent_offset),
-                    (restricted_strides, restricted_offset),
-                )
-            } else {
-                (
-                    (restricted_strides, restricted_offset),
-                    (parent_strides, parent_offset),
-                )
+            covered += dims.iter().product::<usize>();
+            let with_member = |strides: &[usize], member_len: usize| {
+                let mut strides = strides.to_vec();
+                strides.extend(members.map(|_| member_len));
+                strides
             };
+            let restricted_side = (
+                with_member(restricted_strides, restricted_len),
+                restricted_offset,
+            );
+            let parent_side = (with_member(parent_strides, parent_len), parent_offset);
+            let (write, read) = if embed {
+                (parent_side, restricted_side)
+            } else {
+                (restricted_side, parent_side)
+            };
+            let mut dims = dims.to_vec();
+            dims.extend(members);
             items.push(symtn_dense::CudaMoveItem {
                 kind: symtn_dense::CudaMoveKind::Move,
-                dims: dims.to_vec(),
-                dst_strides: write.0.to_vec(),
-                src_strides: read.0.to_vec(),
+                dims,
+                dst_strides: write.0,
+                src_strides: read.0,
                 dst_offset: write.1,
                 src_offset: read.1,
                 coefficient: None,
@@ -457,11 +476,7 @@ fn restriction_moves(
         },
     )
     .map_err(Error::from)?;
-    let covered: usize = items
-        .iter()
-        .map(|item| item.dims.iter().product::<usize>())
-        .sum();
-    if covered != restricted.required_len() {
+    if covered != restricted_len {
         return Err(internal_layout_error(
             "restriction moves do not tile the restricted payload",
         ));
@@ -475,21 +490,26 @@ fn restriction_moves(
     Ok(items)
 }
 
-/// The device half of `restrict_leg` and `embed_leg`: the operand's engine
-/// admission, then one unit-move launch into a fresh `len`-element buffer.
-fn cuda_restriction_launch<R, D: CudaPayload>(
+/// The device half of `restrict_leg` and `embed_leg`, of one tensor or a
+/// stack of `members`: the operand's engine admission, then one unit-move
+/// launch into a fresh buffer of `len` elements per member.
+pub(super) fn cuda_restriction_launch<R, D: CudaPayload>(
     engines: &mut Engines<'_>,
     source: &CudaStorage<D>,
     source_len: usize,
     len: usize,
     items: &[symtn_dense::CudaMoveItem],
+    members: Option<usize>,
     operation: &'static str,
 ) -> Result<CudaStorage<D>, Error> {
     let mut lease = crate::runtime::cuda_call(crate::typed::cuda_engine(engines, source))?;
     let cuda = &mut *lease;
     ensure_cuda_owns(cuda, operation, &[&source.0])?;
+    let source_len = source_len
+        .checked_mul(members.unwrap_or(1))
+        .ok_or(symtn_tensors::OperationError::ElementCountOverflow)?;
     TensorMap::<R, D, CudaStorage<D>>::validate_cuda_owned_len(source_len, source.len())?;
-    let output = cuda_unit_moves(cuda, source, len, items, operation)?;
+    let output = cuda_unit_moves(cuda, source, len, members, items, operation)?;
     drop(lease);
     Ok(output)
 }
@@ -517,11 +537,12 @@ pub(super) fn cuda_materialize<D: CudaPayload>(
     // `CoreError::OverlappingBlockStorage`); a part's held regions are
     // rebased without overlap by `symtn_core::PartRegions::new`, which
     // raises the same error.
-    cuda_unit_moves(cuda, source, len, &items, "materialize")
+    cuda_unit_moves(cuda, source, len, None, &items, "materialize")
 }
 
 /// One launch of the move kernel over `items` from `source` into a fresh
-/// `len`-element buffer, under `alpha = 1` and overwrite. A unit move stores
+/// `len`-element buffer (a `[len, members]` stack with `members`), under
+/// `alpha = 1` and overwrite. A unit move stores
 /// the source bits (with the kernel's conjugate where an item asks for it),
 /// so the result is a pure data movement. Elements no item writes are zero.
 /// No items: the zero buffer, with no upload and no launch.
@@ -533,6 +554,7 @@ fn cuda_unit_moves<D: CudaPayload>(
     cuda: &mut CudaDenseContext,
     source: &CudaStorage<D>,
     len: usize,
+    members: Option<usize>,
     items: &[symtn_dense::CudaMoveItem],
     operation: &'static str,
 ) -> Result<CudaStorage<D>, Error> {
@@ -541,7 +563,10 @@ fn cuda_unit_moves<D: CudaPayload>(
     // Zero-filled because the backend allocates no uninitialized device
     // buffer; for a payload the items tile, the launch overwrites every
     // element.
-    let mut output = CudaStorage::<D>::zeros(cuda, len)?;
+    let mut output = match members {
+        None => CudaStorage::<D>::zeros(cuda, len)?,
+        Some(members) => CudaStorage::<D>::zeros_members(cuda, len, members)?,
+    };
     let Some(table) = symtn_dense::CudaMoveTable::upload(cuda, &host).map_err(dense_err)? else {
         return Ok(output);
     };

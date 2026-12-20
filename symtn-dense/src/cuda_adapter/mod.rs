@@ -52,9 +52,8 @@ mod tests;
 pub use block_dot::{cuda_block_dots, CudaBlockDotTables};
 pub use context::{CudaDenseContext, CudaScalarOperands};
 pub use elementwise::{
-    cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_member_elements,
-    cuda_gather_members, cuda_region_axpby, cuda_region_scale, cuda_region_trace_accumulate,
-    CudaRegionBeta, CudaRegionCoefficient,
+    cuda_copy_region_into, cuda_copy_strided_into, cuda_gather_members, cuda_region_axpby,
+    cuda_region_scale, cuda_region_trace_accumulate, CudaRegionBeta, CudaRegionCoefficient,
 };
 pub use factor_gauge::cuda_column_gauge;
 pub use factorization::{

@@ -50,7 +50,7 @@ impl CudaDenseStorage {
     /// [`Self::upload_owned`] for a stack of `members` members of
     /// `member_len` elements each, stored member-major: the device tensor is
     /// `[member_len, members]` (column-major, the same bytes as flat), so a
-    /// gather can address the member axis ([`cuda_gather_member_elements`]).
+    /// gather can address the member axis ([`cuda_gather_members`]).
     /// Counting and traffic are those of [`Self::upload_owned`].
     #[doc(hidden)]
     pub fn upload_members<D: CudaScalar>(

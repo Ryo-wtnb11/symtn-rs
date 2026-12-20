@@ -246,8 +246,9 @@ where
     /// one strided add per source block and piece of the kept-position runs,
     /// as [`Self::restrict_leg`] reads them.
     ///
-    /// Defined for Host and `Tracked` payloads, as [`Self::restrict_leg`];
-    /// a tracked embedding pulls back through `restrict_leg`.
+    /// Defined for Host, `Tracked` and owned dense CUDA payloads, as
+    /// [`Self::restrict_leg`]; a tracked embedding pulls back through
+    /// `restrict_leg`.
     ///
     /// # Device storage
     ///

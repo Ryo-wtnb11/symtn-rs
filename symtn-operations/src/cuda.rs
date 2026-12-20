@@ -13,8 +13,8 @@ use std::marker::PhantomData;
 
 use symtn_core::{Placement, TensorStorage};
 use symtn_dense::{
-    cuda_gather_member_elements, cuda_gather_members, cuda_gemm_region_with_ops_into,
-    cuda_matmul_region_into, CudaDenseContext, CudaDenseStorage, CudaScalar, MatrixOp,
+    cuda_gather_members, cuda_gemm_region_with_ops_into, cuda_matmul_region_into, CudaDenseContext,
+    CudaDenseStorage, CudaScalar, MatrixOp,
 };
 
 use crate::fusion_replay::StorageGemm;
@@ -105,22 +105,6 @@ impl<D: CudaScalar> CudaStorage<D> {
         selection: &[usize],
     ) -> Result<Self, OperationError> {
         cuda_gather_members::<D>(ctx, &self.0, member_len, members, selection)
-            .map(|storage| Self(storage, PhantomData))
-            .map_err(OperationError::Dense)
-    }
-
-    /// Elements `elements` of every member of a `[member_len, members]`
-    /// stack held in this buffer, as a new `[elements.len(), members]`
-    /// buffer; see [`cuda_gather_member_elements`].
-    #[doc(hidden)]
-    pub fn gather_member_elements(
-        &self,
-        ctx: &mut CudaDenseContext,
-        member_len: usize,
-        members: usize,
-        elements: Vec<i64>,
-    ) -> Result<Self, OperationError> {
-        cuda_gather_member_elements::<D>(ctx, &self.0, member_len, members, elements)
             .map(|storage| Self(storage, PhantomData))
             .map_err(OperationError::Dense)
     }

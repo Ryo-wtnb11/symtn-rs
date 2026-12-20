@@ -6,7 +6,7 @@ use symtn_core::{
     AllRegions, BlockKey, BlockRef, BlockStructure, FusionTreePairKey, RegionSubset, SectorId,
 };
 use symtn_operations::{
-    bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece,
+    bilinear_raw_strided_kernel_mapped, check_axis_runs, for_each_run_piece, linear_offset,
     overwrite_owned_blocks, overwrite_owned_member_blocks, validate_raw_strided_bounds, AxisRuns,
     BlockOverwrite, ConjugateValue, OperationError, RecouplingCoefficientAction,
     StridedHostKernelAdapter, WideScalar,
@@ -272,30 +272,13 @@ pub fn fusion_restrict_moves(
             emit(
                 piece,
                 strides,
-                start_offset(destination_block.offset(), packed, strides)?,
+                linear_offset(destination_block.offset(), packed, strides)?,
                 &source_strides,
-                start_offset(source_block.offset(), sparse, &source_strides)?,
+                linear_offset(source_block.offset(), sparse, &source_strides)?,
             )
         })?;
     }
     Ok(())
-}
-
-/// `origin + sum_a position[a] * stride[a]`, checked.
-fn start_offset(
-    origin: usize,
-    position: &[usize],
-    strides: &[usize],
-) -> Result<usize, OperationError> {
-    position
-        .iter()
-        .zip(strides)
-        .try_fold(origin, |offset, (&position, &stride)| {
-            position
-                .checked_mul(stride)
-                .and_then(|step| offset.checked_add(step))
-        })
-        .ok_or(OperationError::ElementCountOverflow)
 }
 
 /// The source block a restriction reads for `destination_block` (the same
