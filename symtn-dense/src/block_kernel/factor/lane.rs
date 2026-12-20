@@ -435,11 +435,12 @@ fn factor_into_typed<F: FactorInto, T: Scalar>(
         let scratch = T::scratch(&mut lane.typed);
         let factor_len = F::scratch_len::<T>([*m, *n], items, placement);
         let (values, multipliers) = scratch.values.split_at_mut(factor_len);
-        let solved = F::factor_into::<T>(
+        let solved = F::factor_into_with_eigenbasis::<T>(
             raw,
             [*m, *n],
             items,
             &mut dest.outputs,
+            dest.eigenbasis.as_mut(),
             placement,
             &mut lane.workspace,
             values,

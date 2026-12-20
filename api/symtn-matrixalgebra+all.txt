@@ -40,6 +40,10 @@ pub symtn_matrixalgebra::seam::op::Pinv::rcond: f64
 pub symtn_matrixalgebra::seam::op::Pinv::reciprocal: F
 impl<R, D: symtn_matrixalgebra::FactorScalar, F: core::ops::function::Fn(D) -> D> symtn_matrixalgebra::seam::MatrixFunctionOp<R, D> for symtn_matrixalgebra::seam::op::Pinv<F>
 pub type symtn_matrixalgebra::seam::op::Pinv<F>::Output = symtn_matrixalgebra::seam::FactorOutput<R, D>
+pub struct symtn_matrixalgebra::seam::op::PolarEigenbasis
+pub symtn_matrixalgebra::seam::op::PolarEigenbasis::right: bool
+impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::PolarEigenbasis
+pub type symtn_matrixalgebra::seam::op::PolarEigenbasis::Output = [symtn_matrixalgebra::seam::FactorOutput<R, D>; 4]
 pub struct symtn_matrixalgebra::seam::op::QrCompact
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::QrCompact
 pub type symtn_matrixalgebra::seam::op::QrCompact::Output = symtn_matrixalgebra::Qr<symtn_matrixalgebra::seam::FactorOutput<R, D>>
@@ -234,6 +238,8 @@ impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorO
 pub type symtn_matrixalgebra::seam::op::LqCompact::Output = symtn_matrixalgebra::Lq<symtn_matrixalgebra::seam::FactorOutput<R, D>>
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::LqFull
 pub type symtn_matrixalgebra::seam::op::LqFull::Output = symtn_matrixalgebra::Lq<symtn_matrixalgebra::seam::FactorOutput<R, D>>
+impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::PolarEigenbasis
+pub type symtn_matrixalgebra::seam::op::PolarEigenbasis::Output = [symtn_matrixalgebra::seam::FactorOutput<R, D>; 4]
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::QrCompact
 pub type symtn_matrixalgebra::seam::op::QrCompact::Output = symtn_matrixalgebra::Qr<symtn_matrixalgebra::seam::FactorOutput<R, D>>
 impl<R, D: symtn_matrixalgebra::FactorScalar> symtn_matrixalgebra::seam::FactorOp<R, D> for symtn_matrixalgebra::seam::op::QrFull

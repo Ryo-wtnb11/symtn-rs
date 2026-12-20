@@ -525,6 +525,86 @@ fn polar_factors_are_isometric_and_hermitian_positive_on_both_sides() {
     check_polar_laws_on_su2(Complex64::new);
 }
 
+/// Purpose: the eigenbasis route's `W` and `P` are bit for bit those of the
+/// plain polar, and its `vh`, `s` (on `P`'s space, `s` on the block
+/// diagonal) satisfy `vh vhᴴ = 1` and `vhᴴ s vh = P` per coupled sector, on
+/// SU(2) multi-tree sectors, both directions, real and complex.
+fn check_polar_eigenbasis<D: FactorScalar>(value: fn(f64, f64) -> D) {
+    let engine = &mut symtn_dense::CpuEngine::serial();
+    type Mf = symtn_core::MultiplicityFreeAdmissionMode;
+    let dense_factor = |output| match output {
+        FactorOutput::Dense(factor) => factor,
+        FactorOutput::Diagonal { .. } | FactorOutput::DenseAdjoint(_) => {
+            panic!("a dense source has dense polar factors")
+        }
+    };
+    let mut dense = symtn_dense::DefaultDenseExecutor::new();
+    for right in [false, true] {
+        let input = su2_polar_input(!right, value);
+        let source = || {
+            FactorSource::Dense(
+                BoundDynamicTensorRef::try_new(input.space(), input.data()).unwrap(),
+            )
+        };
+        let plain: [BoundDynFactor<Su2Rule, D>; 2] = if right {
+            let RightPolar { p, wh } =
+                factor::<Mf, _, _, _, _>(engine, &mut dense, op::RightPolar, source()).unwrap();
+            [dense_factor(p), dense_factor(wh)]
+        } else {
+            let LeftPolar { w, p } =
+                factor::<Mf, _, _, _, _>(engine, &mut dense, op::LeftPolar, source()).unwrap();
+            [dense_factor(w), dense_factor(p)]
+        };
+        let [first, second, vh, s] =
+            factor::<Mf, _, _, _, _>(engine, &mut dense, op::PolarEigenbasis { right }, source())
+                .unwrap()
+                .map(dense_factor);
+        let bits = |data: &[D]| {
+            data.iter()
+                .map(|v| {
+                    let z = v.widen_complex();
+                    (z.re.to_bits(), z.im.to_bits())
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(first.data()), bits(plain[0].data()), "right {right}");
+        assert_eq!(bits(second.data()), bits(plain[1].data()), "right {right}");
+        let p = if right { &first } else { &second };
+        assert!(vh.space().space() == p.space().space() && s.space().space() == p.space().space());
+        let blocks = |f: &BoundDynFactor<Su2Rule, D>| sector_matrices(f.space(), f.data());
+        let (p, vh, s) = (blocks(p), blocks(&vh), blocks(&s));
+        assert!(!p.is_empty());
+        for (((sector, p), (_, vh)), (_, s)) in p.iter().zip(&vh).zip(&s) {
+            let what = format!("right {right} {sector:?}");
+            vh.mul(&vh.adjoint()).assert_close(
+                &SectorMatrix::identity(vh.rows),
+                &format!("vh vhᴴ in {what}"),
+            );
+            vh.adjoint()
+                .mul(s)
+                .mul(vh)
+                .assert_close(p, &format!("vhᴴ s vh in {what}"));
+            let n = s.rows;
+            for col in 0..n {
+                for row in 0..n {
+                    let value = s.data[row + n * col];
+                    assert!(
+                        row == col && value.re >= 0.0 && value.im == 0.0
+                            || value == Complex64::zero(),
+                        "{what}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn polar_eigenbasis_keeps_the_polar_bits() {
+    check_polar_eigenbasis::<f64>(|re, _| re);
+    check_polar_eigenbasis(Complex64::new);
+}
+
 #[test]
 fn polar_validates_every_sector_before_direct_svd_execution() {
     let engine = &mut symtn_dense::CpuEngine::serial();

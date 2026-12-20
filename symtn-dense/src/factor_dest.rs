@@ -114,9 +114,13 @@ impl FactorFailure {
 /// left polar is `[m, n, b..]`, `[n, n, b..]`, right polar
 /// `[m, m, b..]`, `[m, n, b..]` and the Hermitian exponential and the
 /// inverse of `n x n` `[n, n, b..]`.
+///
+/// A polar destination may also receive the eigendecomposition of its `P`
+/// from the same SVD ([`Self::with_eigenbasis`]).
 #[derive(Debug)]
 pub struct FactorDest<'a> {
     pub(crate) outputs: [Option<DenseWrite<'a>>; 3],
+    pub(crate) eigenbasis: Option<[DenseWrite<'a>; 2]>,
     placement: FactorPlacement,
     gauge: FactorGauge,
 }
@@ -125,8 +129,24 @@ impl<'a> FactorDest<'a> {
     pub fn new(outputs: [Option<DenseWrite<'a>>; 3], placement: FactorPlacement) -> Self {
         Self {
             outputs,
+            eigenbasis: None,
             placement,
             gauge: FactorGauge::AsSolved,
+        }
+    }
+
+    /// This polar destination also receiving the eigendecomposition
+    /// `P = vh^H diag(s) vh` of its positive factor, taken from the SVD the
+    /// polar decomposition already computes: left polar of `m x n` writes
+    /// `vh = Vh` (`[n, n, b..]`) and the singular values `s` (`[n, b..]`),
+    /// right polar `vh = U^H` (`[m, m, b..]`) and `s` (`[m, b..]`), `s` in
+    /// the input's real counterpart dtype. `W` and `P` are unchanged. Any
+    /// other op refuses it in validation ([`DenseError::Unsupported`]); an
+    /// executor that cannot write it must refuse it likewise.
+    pub fn with_eigenbasis(self, vh: DenseWrite<'a>, s: DenseWrite<'a>) -> Self {
+        Self {
+            eigenbasis: Some([vh, s]),
+            ..self
         }
     }
 
@@ -147,6 +167,11 @@ impl<'a> FactorDest<'a> {
     /// The outputs in the op's owned order, `None` past the op's arity.
     pub fn outputs_mut(&mut self) -> &mut [Option<DenseWrite<'a>>; 3] {
         &mut self.outputs
+    }
+
+    /// The `[vh, s]` of [`Self::with_eigenbasis`], if requested.
+    pub fn eigenbasis_mut(&mut self) -> Option<&mut [DenseWrite<'a>; 2]> {
+        self.eigenbasis.as_mut()
     }
 }
 
@@ -332,6 +357,16 @@ pub(crate) fn validate(
                 message: format!("{op:?} has no {:?} gauge", dest.gauge),
             });
         }
+        let polar = matches!(
+            op,
+            DenseFactorization::LeftPolar | DenseFactorization::RightPolar
+        );
+        if dest.eigenbasis.is_some() && !polar {
+            return Err(DenseError::Unsupported {
+                op: ENTRY,
+                message: format!("{op:?} has no eigenbasis output"),
+            });
+        }
         let dtype = input.dtype();
         let Some(real) = real_of(dtype) else {
             continue;
@@ -359,6 +394,26 @@ pub(crate) fn validate(
             let (dims, rank) = head(op, dest.placement, [*m, *n], index);
             check_shape(output.shape(), &dims[..rank], batch)?;
             check_compact(output.shape(), write_strides(output).0)?;
+        }
+        if let Some([vh, s]) = &dest.eigenbasis {
+            // The order of `P`: `n` for the left polar, `m` for the right.
+            let order = if op == DenseFactorization::LeftPolar {
+                *n
+            } else {
+                *m
+            };
+            for (output, expected, head) in [(vh, dtype, &[order, order][..]), (s, real, &[order])]
+            {
+                if output.dtype() != expected {
+                    return Err(DenseError::DTypeMismatch {
+                        op: ENTRY,
+                        expected,
+                        actual: output.dtype(),
+                    });
+                }
+                check_shape(output.shape(), head, batch)?;
+                check_compact(output.shape(), write_strides(output).0)?;
+            }
         }
     }
     Ok(())
