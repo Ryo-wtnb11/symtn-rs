@@ -76,7 +76,8 @@ impl ReportsPlacement for FusionBlockContractWorkspace {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContractDestinationInit<D> {
     /// `dst = alpha * lhs * rhs + beta * dst`. `Axpby(0)` is a strong zero:
-    /// inactive blocks are assigned `0` without reading them (TensorKit
+    /// inactive blocks are assigned `+0.0` (for a zero `beta` of either
+    /// sign, single and stacked replay alike) without reading them (TensorKit
     /// `β = false`, BLAS `beta == 0`), so NaN or Inf destination values do
     /// not leak into the output.
     Axpby(D),

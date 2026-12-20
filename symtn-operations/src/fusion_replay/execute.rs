@@ -430,8 +430,8 @@ impl<C> FusionBlockContractPlan<C> {
     }
 
     /// Scales the destination blocks no job writes by `beta`; a zero `beta`
-    /// assigns zero without reading them (`scale_strided` is a strong zero),
-    /// so a contiguous inactive range is one fill.
+    /// (either sign) assigns +0.0 without reading them (`scale_strided` is a
+    /// strong zero), so a contiguous inactive range is one fill.
     fn init_inactive_blocks<A, T>(
         &self,
         mut exec: crate::host_pool::Exec<'_>,
@@ -443,6 +443,8 @@ impl<C> FusionBlockContractPlan<C> {
         A: HostKernelAdapter<T>,
         T: Copy + Zero + One + PartialEq,
     {
+        // A zero beta of either sign assigns +0.0, as the stacked replay does.
+        let beta = if beta.is_zero() { T::zero() } else { beta };
         for layout in &self.inactive_dst_scale_blocks {
             kernels.scale_strided(
                 exec.reborrow(),

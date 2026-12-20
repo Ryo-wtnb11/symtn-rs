@@ -1113,29 +1113,32 @@ fn axpby_zero_assigns_inactive_blocks_without_reading_them() {
     let engine = &mut symtn_dense::CpuEngine::serial();
     // What: `Axpby(0)` is a strong zero: NaN, Inf and -0.0 in the inactive
     // blocks become exactly +0.0 through the inactive scale, which assigns
-    // a zero `beta` without reading (never a multiply that would keep NaN).
+    // a zero `beta` without reading (never a multiply that would keep NaN),
+    // for a `beta` of +0.0 and -0.0 alike.
     let (structure, plan) = four_block_plan();
-    let mut kernels = ObservedKernels::recording();
-    let mut dst = vec![f64::NAN, f64::INFINITY, f64::NAN, -0.0];
-    plan.execute_raw(
-        engine,
-        &mut kernels,
-        &mut NaiveGemm,
-        &structure,
-        &mut dst,
-        &structure,
-        &FOUR_BLOCK_LHS,
-        &structure,
-        &FOUR_BLOCK_RHS,
-        1.0,
-        0.0,
-    )
-    .unwrap();
-    assert_eq!(dst[..2], [21.0, 55.0]);
-    assert_eq!(dst[2].to_bits(), 0);
-    assert_eq!(dst[3].to_bits(), 0);
-    assert!(touched_inactive(&kernels.copy_offsets()).is_empty());
-    assert_eq!(touched_inactive(&kernels.scale_offsets()), [2, 3]);
+    for beta in [0.0, -0.0] {
+        let mut kernels = ObservedKernels::recording();
+        let mut dst = vec![f64::NAN, f64::INFINITY, f64::NAN, -0.0];
+        plan.execute_raw(
+            engine,
+            &mut kernels,
+            &mut NaiveGemm,
+            &structure,
+            &mut dst,
+            &structure,
+            &FOUR_BLOCK_LHS,
+            &structure,
+            &FOUR_BLOCK_RHS,
+            1.0,
+            beta,
+        )
+        .unwrap();
+        assert_eq!(dst[..2], [21.0, 55.0]);
+        assert_eq!(dst[2].to_bits(), 0, "beta {beta:?}");
+        assert_eq!(dst[3].to_bits(), 0, "beta {beta:?}");
+        assert!(touched_inactive(&kernels.copy_offsets()).is_empty());
+        assert_eq!(touched_inactive(&kernels.scale_offsets()), [2, 3]);
+    }
 }
 
 #[test]
