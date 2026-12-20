@@ -303,8 +303,13 @@ impl LogHandle {
 /// (`right_polar`), every component on the columns of `W V` (rows of `Uᴴ
 /// Wᴴ`) past the rank and the Hermitian part of `P`'s block past the rank on
 /// both sides in `P`'s eigenbasis, where MatrixAlgebraKit has no rank cut
-/// (`src/pullbacks/polar.jl`). `policy` decides what a degenerate pair
-/// does; polar has no gap term, so it only labels a polar caution.
+/// (`src/pullbacks/polar.jl`); on a block of a left polar with more rows
+/// than columns (right polar: more columns), a gradient's part `(1 − W Wᴴ)
+/// C V_n V_nᴴ` outside `W`'s range is in no cotangent and is neither
+/// refused nor cautioned, as the forward mode's part of `δA` outside `W`'s
+/// range is not for a tangent of `p` alone. `policy` decides what a
+/// degenerate pair does; polar has no gap term, so it only labels a polar
+/// caution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FactorizationAdTol {
     /// The gap below which two eigenvalues or singular values are

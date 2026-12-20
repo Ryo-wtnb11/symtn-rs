@@ -462,15 +462,17 @@ where
         PolarDirection::Left => cols,
         PolarDirection::Right => rows,
     };
-    let (mut vh_data, mut s_staged) = if eigenbasis {
+    let (mut vh_data, mut s_staged, s_ranges) = if eigenbasis {
+        let s_ranges = packed_ranges(solved_blocks.iter().map(order));
+        let len = s_ranges.last().map_or(0, |range| range.end);
         (
             zeroed_payload::<D>(p_len),
-            vec![D::Real::zero(); solved_blocks.iter().map(order).sum()],
+            vec![D::Real::zero(); len],
+            s_ranges,
         )
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
     };
-    let s_ranges = packed_ranges(solved_blocks.iter().map(order));
     {
         let mut w_slices = split_ranges(&mut w_data, &landing_ranges(&w_landings, &w_regions))?;
         let mut p_slices = split_ranges(&mut p_data, &p_ranges)?;

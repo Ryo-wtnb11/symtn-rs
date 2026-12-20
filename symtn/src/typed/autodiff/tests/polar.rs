@@ -537,6 +537,109 @@ fn rank_deficient_invariant() {
     preserving.check_second(engine, STRICT, square, want, Reverse::None);
 }
 
+/// `δ` moved onto the rank-`r` manifold of `A`'s rank-deficient sectors
+/// with motion of `P`'s kernel: `A Q` (left polar: `A`'s row space and so
+/// `P`'s kernel move) or `Q A` (right polar), `Q = Cᴴ δ` (`δ Cᴴ`).
+fn kernel_moving<R, D, const RIGHT: bool>(
+    engine: &mut CpuEngine,
+    f: &Fixture<R, D, RIGHT>,
+) -> Fixture<R, D, RIGHT>
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
+{
+    let c_adjoint = adjoint(engine, &f.c);
+    let delta = if RIGHT {
+        let q = f.delta.compose(engine, &c_adjoint).unwrap();
+        q.compose(engine, &f.a).unwrap()
+    } else {
+        let q = c_adjoint.compose(engine, &f.delta).unwrap();
+        f.a.compose(engine, &q).unwrap()
+    };
+    FactorFixture {
+        a: f.a.clone(),
+        delta: delta
+            .scale(engine, D::from_real(PolarOp::<RIGHT>::DELTA))
+            .unwrap(),
+        c: f.c.clone(),
+        p: f.p.clone(),
+        dim: f.dim,
+        op: std::marker::PhantomData,
+    }
+}
+
+/// Along a rank-preserving `δ` that moves `P`'s kernel, `P`'s block on its
+/// kernel changes at second order although it stays zero at first (for
+/// `A = diag(1, 0)`, `δ = A [[0, −1], [1, 0]]`, `P_nn(t) = t²/√(1 + t²)`):
+/// the second derivatives of `Re tr P`, which reads that block, and of `Re
+/// inner(C, P)` equal the central differences of their AD first
+/// derivatives, with no caution. Left polar on square and tall blocks,
+/// right polar on wide and square ones, real and complex.
+#[test]
+fn rank_deficient_second_order() {
+    let engine = &mut CpuEngine::serial();
+    let leg = su2_leg_2_2_1();
+    macro_rules! run {
+        ($right:expr, $shape:expr, $($scalar:ty),*) => {$(
+            let f = factor_fixture::<PolarOp<$right>, _, $scalar>(
+                engine, &leg, $shape, su2_dim, Some(&deficient),
+            );
+            let f = kernel_moving(engine, &f);
+            let trace: TrackedLoss<'_, _, $scalar, PolarOp<$right>> =
+                &|s, f| positive::<_, $right>(f).tr(s).unwrap();
+            let on_p: TrackedLoss<'_, _, $scalar, PolarOp<$right>> =
+                &|s, f| against_c(s, positive::<_, $right>(f));
+            for loss in [trace, on_p] {
+                let want = f.central_second(engine, STRICT, loss);
+                f.check_second(engine, STRICT, loss, want, Reverse::None);
+            }
+        )*};
+    }
+    run!(false, (1, 1), f64, Complex64);
+    run!(false, (2, 1), f64, Complex64);
+    run!(true, (1, 2), f64, Complex64);
+    run!(true, (1, 1), f64, Complex64);
+}
+
+/// An anti-Hermitian cotangent on `P`'s block past the rank is normal to
+/// `P = Pᴴ`, not gauge-dependent: `Re inner(C, P)` with `C = i v_n v_nᴴ`
+/// (`v_n` each deficient sector's kernel vector) is zero for every
+/// Hermitian `P`, so under `Strict` its gradient is zero, with no refusal
+/// and no caution; only the Hermitian part of that block is judged.
+#[test]
+fn anti_hermitian_kernel_cotangent_accepted() {
+    let engine = &mut CpuEngine::serial();
+    let f = factor_fixture::<PolarOp<false>, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (1, 1),
+        su2_dim,
+        Some(&deficient),
+    );
+    let Svd { s, vh, .. } = SvdOp::untracked(engine, &f.a).unwrap();
+    let mut data = vec![Complex64::ZERO; s.dense_data().unwrap().len()];
+    for (_, start, n, _) in blocks(&s) {
+        if n > 1 {
+            data[start + n * n - 1] = Complex64::i();
+        }
+    }
+    let v = adjoint(engine, &vh);
+    let c = v
+        .compose(engine, &s.with_data(data))
+        .unwrap()
+        .compose(engine, &vh)
+        .unwrap();
+    let loss: TrackedLoss<'_, _, Complex64, PolarOp<false>> = &|s, f| {
+        let c = s.constant(&c).unwrap();
+        c.inner(s, positive::<_, false>(f)).unwrap()
+    };
+    let (grad, cautions) = f.grad(engine, STRICT, loss).unwrap();
+    assert!(cautions.is_empty(), "{cautions:?}");
+    let zero = vec![Complex64::ZERO; grad.dense_data().unwrap().len()];
+    let terms = zero.len();
+    assert_slices_close_scaled("grad", grad.dense_data().unwrap(), &zero, terms, 8.0);
+}
+
 /// At a rank-deficient point, `Re tr P` (the nuclear norm, not
 /// differentiable there) puts the cotangent `h(Vᴴ 1 V) = 1` on `P`'s block
 /// past the rank, and `Re inner(C, W)` the cotangent `C V` on `W`'s column
@@ -961,7 +1064,7 @@ where
     let [_, p, vh, s] = a.polar_eigenbasis(&mut engine.engines(), false).unwrap();
     // A rectangular `X` on one leg; on two legs `X` stays square, where the
     // dense oracle's Kronecker form stays small.
-    let rows = if solve == Solve::Inverse && legs == 1 {
+    let rows = if matches!(solve, Solve::Inverse | Solve::Kernel) && legs == 1 {
         2
     } else {
         legs
@@ -1132,6 +1235,74 @@ where
         }
     }
 
+    /// The op's value at `x` and `p`, with `p`'s own eigenbasis from the
+    /// polar kernel.
+    fn value_at(&self, engine: &mut CpuEngine, p: &TensorMap<R, D>) -> TensorMap<R, D> {
+        let [_, _, vh, values] = p.polar_eigenbasis(&mut engine.engines(), false).unwrap();
+        AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                let (x, p) = (s.constant(&self.x)?, s.constant(p)?);
+                let (vh, values) = (s.constant(&vh)?, s.constant(&values)?);
+                let y = sylvester(&mut s.engines(), [&x, &p, &vh, &values], self.solve, STRICT)?;
+                s.value(&y)
+            })
+            .unwrap()
+    }
+
+    /// On a rank-deficient `P`, the tangent toward `P` along `δP = Mᴴ P + P
+    /// M`, the tangent of the rank-preserving curve `P(t) = (1 + tM)ᴴ P (1
+    /// + tM)` (`M = δX` on `P`'s space), against the central difference of
+    /// `Re inner(C, Y)` along that curve, each point solved in its own
+    /// eigenbasis: the kernel of `P(t)` moves, and with it the cut block.
+    fn check_on_rank(&self, engine: &mut CpuEngine) {
+        let one = D::from_real(1.0);
+        let m = &self.dirs[1][1];
+        let m_adjoint = adjoint(engine, m);
+        let curve = |engine: &mut CpuEngine, t: f64| {
+            let moved = m.scale(engine, D::from_real(t)).unwrap();
+            let moved_adjoint = m_adjoint.scale(engine, D::from_real(t)).unwrap();
+            let left = moved_adjoint.compose(engine, &self.p).unwrap();
+            let right = self.p.compose(engine, &moved).unwrap();
+            let both = moved_adjoint.compose(engine, &right).unwrap();
+            self.p
+                .axpby(engine, one, &left, one)
+                .unwrap()
+                .axpby(engine, one, &right, one)
+                .unwrap()
+                .axpby(engine, one, &both, one)
+                .unwrap()
+        };
+        let dp = {
+            let left = m_adjoint.compose(engine, &self.p).unwrap();
+            let right = self.p.compose(engine, m).unwrap();
+            left.axpby(engine, one, &right, one).unwrap()
+        };
+        let got = AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                let (x, p) = (s.constant(&self.x)?, s.variable(&self.p)?);
+                let y = self.tracked(s, &x, &p)?;
+                let l = s.constant(&self.c)?.inner(s, &y).unwrap();
+                let dl = s.jvp(&l, &p, &dp)?;
+                Ok::<_, Error>(s.value(&dl)?.re)
+            })
+            .unwrap();
+        let (want, scale) = richardson_scaled(|t| {
+            let p = curve(engine, t);
+            let y = self.value_at(engine, &p);
+            tk_inner(&self.c, &y, &self.dim)
+        });
+        let terms = self.x.dense_data().unwrap().len();
+        assert_close_scaled(
+            &format!("{:?} on the rank", self.solve),
+            got,
+            want.re,
+            terms,
+            scale.max(1.0) * 2.0 / STEP,
+        );
+    }
+
     /// A tangent of the eigenbasis is an invariant violation, returned as
     /// [`Error::Internal`].
     fn check_eigenbasis_refused(&self, engine: &mut CpuEngine) {
@@ -1178,5 +1349,34 @@ fn sylvester_against_dense_solve() {
         f.check_value(engine);
         f.check_derivatives(engine);
         f.check_eigenbasis_refused(engine);
+    }
+}
+
+/// On a rank-deficient `P` ([`deficient`]), every solve, `Kernel` (`X Π`,
+/// which only the rules toward `P` emit) included: the tangent toward `P`
+/// along a rank-preserving curve, on which `P`'s kernel and with it the
+/// cut block move, against central differences of the op itself solved in
+/// each point's own eigenbasis; and the transposes toward `X` and `P` by
+/// the dot-product identity. SU(2) and fℤ₂ ⊠ U(1), real and complex.
+#[test]
+fn sylvester_on_the_rank() {
+    let engine = &mut CpuEngine::serial();
+    let (su2, fermion) = (su2_leg_2_2_1(), fz2_u1_legs().0);
+    for solve in [
+        Solve::Plain,
+        Solve::Gram,
+        Solve::GramT,
+        Solve::Inverse,
+        Solve::Kernel,
+    ] {
+        macro_rules! run {
+            ($leg:expr, $dim:expr, $($scalar:ty),*) => {$(
+                let f = sylvester_fixture::<_, $scalar>(engine, $leg, 1, solve, &deficient, $dim);
+                f.check_on_rank(engine);
+                f.check_transpose(engine);
+            )*};
+        }
+        run!(&su2, su2_dim, f64, Complex64);
+        run!(&fermion, |_| 1.0, f64, Complex64);
     }
 }

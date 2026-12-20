@@ -186,7 +186,13 @@ where
     /// rank (`ΔW V` there, dropped by the inverse) and on `P`'s block past
     /// the rank on both sides (`h(Vᴴ E V)` there, dropped by `GramT`) are
     /// gauge-dependent: `Strict` refuses either, `Broadened` cautions. Both
-    /// are judged on the accumulated cotangents this rule receives.
+    /// are judged on the accumulated cotangents this rule receives. One part
+    /// of a loss's gradient there is not visible in any cotangent: for `Re
+    /// inner(C, W P) = Re inner(C, A)` on a block with more rows than
+    /// columns, `ΔW = C P` and `ΔP = Wᴴ C` carry nothing of `(1 − W Wᴴ) C
+    /// V_n`, so the gradient misses `(1 − W Wᴴ) C V_n V_nᴴ` with no caution
+    /// when `C` has no component on `W V_n × V_n` (the forward rule's blind
+    /// spot, mirrored); `svd_compact` and MatrixAlgebraKit share it.
     fn vjp(
         &self,
         map: &FactorMap<R, D, Self>,
