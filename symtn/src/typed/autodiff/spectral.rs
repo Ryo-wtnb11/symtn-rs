@@ -856,6 +856,12 @@ pub(super) fn execute_spectral_scale(
             fail(&"a checked spectral scale runs only inside AdSession::grad, vjp or jvp")
         })?),
     };
+    if let Some(spec) = op
+        .single()
+        .filter(|spec| spec.part == Part::All && !spec.ranked && spec.along() != Along::Both)
+    {
+        return scale_lines(op, spec, &xs[0], d, log.as_ref());
+    }
     let svd_tangent = op
         .single()
         .is_some_and(|spec| (spec.kernel, spec.check) == (Kernel::BelowRank, Check::Tangent));
@@ -974,6 +980,96 @@ pub(super) fn execute_spectral_scale(
                     finding.caution(op.operation, coupled, op.tol, log);
                 }
                 _ => {}
+            }
+        }
+        payload_output(out)
+    })
+}
+
+/// A column (row) kernel on all of one block: each column (row) scaled by
+/// its factor in the payload's own scalar, the entries the kernel drops past
+/// the rank read once for the check. Why apart from the general pass: the
+/// block is `U`- or `Vᴴ`-sized, as large as the source, and the general pass
+/// widens every entry to complex and walks the terms per entry.
+fn scale_lines(
+    op: &SpectralScaleOp,
+    spec: Spectral,
+    x: &TensorRead<'_>,
+    d: Option<&TensorRead<'_>>,
+    log: Option<&LogHandle>,
+) -> tenferro_tensor::Result<Vec<Tensor>> {
+    with_dtype!(x.dtype(), SPECTRAL_SCALE_FAMILY, |D| {
+        let x = x.as_slice::<D>()?;
+        let d = d.map(|d| d.as_slice::<D>()).transpose()?;
+        let zero = <D as FactorScalar>::from_complex64(Complex64::ZERO);
+        let mut out = vec![zero; x.len()];
+        let mut values = Vec::new();
+        let mut line = Vec::new();
+        for &Block {
+            coupled,
+            start,
+            rows,
+            cols,
+            bond,
+            k,
+        } in op.x.blocks.iter()
+        {
+            values.clear();
+            if let Some(d) = d {
+                values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
+            }
+            let silent = match spec.kernel {
+                Kernel::RankCol => rows == k,
+                Kernel::RankRow => cols == k,
+                _ => false,
+            };
+            let along_cols = spec.along() == Along::Cols;
+            line.clear();
+            line.extend((0..if along_cols { cols } else { rows }).map(|l| {
+                let at = if along_cols { (0, l) } else { (l, 0) };
+                let g = if silent {
+                    0.0
+                } else {
+                    spec.factor(&values, at, op.tol)
+                };
+                <D as FactorScalar>::from_complex64(Complex64::new(g, 0.0))
+            }));
+            let checked = spec.check == Check::Cotangent;
+            let mut finding = Finding::new();
+            let block = &x[start..start + rows * cols];
+            let target = &mut out[start..start + rows * cols];
+            for (j, (column, written)) in block
+                .chunks(rows.max(1))
+                .zip(target.chunks_mut(rows.max(1)))
+                .enumerate()
+            {
+                if along_cols {
+                    let g = line[j];
+                    for (slot, value) in written.iter_mut().zip(column) {
+                        *slot = *value * g;
+                    }
+                    if checked && values[j] < op.tol.rank_atol {
+                        for value in column {
+                            finding.gauge_residual =
+                                finding.gauge_residual.max(value.widen_complex().norm());
+                        }
+                    }
+                } else {
+                    for ((slot, value), &g) in written.iter_mut().zip(column).zip(&line) {
+                        *slot = *value * g;
+                    }
+                    if checked {
+                        for (i, value) in column.iter().enumerate() {
+                            if values[i] < op.tol.rank_atol {
+                                finding.gauge_residual =
+                                    finding.gauge_residual.max(value.widen_complex().norm());
+                            }
+                        }
+                    }
+                }
+            }
+            if let (Some(log), true) = (log, checked) {
+                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
             }
         }
         payload_output(out)
