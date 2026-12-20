@@ -568,13 +568,52 @@ where
     }
 }
 
+/// At `a`, along `δ` under `tol`: `jvp ∘ jvp`, `Re inner(δ, grad ∘ jvp)`
+/// in TensorKit's metric, `jvp ∘ jvp ∘ jvp`, and the session's cautions.
+fn along_twice<R, D, const RIGHT: bool>(
+    engine: &mut CpuEngine,
+    f: &Fixture<R, D, RIGHT>,
+    a: &TensorMap<R, D>,
+    tol: FactorizationAdTol,
+    loss: TrackedLoss<'_, R, D, PolarOp<RIGHT>>,
+) -> ([f64; 3], Vec<Caution>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
+{
+    AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            s.set_factorization_tol(tol)?;
+            let x = s.variable(a)?;
+            let factors = PolarOp::<RIGHT>::tracked(s, &x).unwrap();
+            let l = loss(s, &factors);
+            let first = s.jvp(&l, &x, &f.delta)?;
+            let second = s.jvp(&first, &x, &f.delta)?;
+            let third = s.jvp(&second, &x, &f.delta)?;
+            let reverse = s.grad(&first, &x)?;
+            Ok::<_, Error>((
+                [
+                    s.value(&second)?.re,
+                    tk_inner(&f.delta, &s.value(&reverse)?, &f.dim).re,
+                    s.value(&third)?.re,
+                ],
+                s.cautions(),
+            ))
+        })
+        .unwrap()
+}
+
 /// Along a rank-preserving `δ` that moves `P`'s kernel, `P`'s block on its
 /// kernel changes at second order although it stays zero at first (for
 /// `A = diag(1, 0)`, `δ = A [[0, −1], [1, 0]]`, `P_nn(t) = t²/√(1 + t²)`):
 /// the second derivatives of `Re tr P`, which reads that block, and of `Re
 /// inner(C, P)` equal the central differences of their AD first
 /// derivatives, with no caution. Left polar on square and tall blocks,
-/// right polar on wide and square ones, real and complex.
+/// right polar on wide and square ones, real and complex. In reverse mode,
+/// `Re inner(δ, grad(jvp))` equals `jvp(jvp)`: for `Re tr P` under
+/// `Strict` with no refusal and no caution (left square and tall, right
+/// wide), for `Re inner(C, P)` under `Broadened`.
 #[test]
 fn rank_deficient_second_order() {
     let engine = &mut CpuEngine::serial();
@@ -593,12 +632,52 @@ fn rank_deficient_second_order() {
                 let want = f.central_second(engine, STRICT, loss);
                 f.check_second(engine, STRICT, loss, want, Reverse::None);
             }
+            let terms = f.a.dense_data().unwrap().len();
+            for (loss, tol) in [(trace, STRICT), (on_p, broadened(1e-6))] {
+                if tol == STRICT && $shape == (1, 1) && $right {
+                    continue;
+                }
+                let ([forward, reverse, _], cautions) = along_twice(engine, &f, &f.a, tol, loss);
+                if tol == STRICT {
+                    assert!(cautions.is_empty(), "{cautions:?}");
+                }
+                assert_close_scaled("grad(jvp)", reverse, forward, terms, 64.0);
+            }
         )*};
     }
     run!(false, (1, 1), f64, Complex64);
     run!(false, (2, 1), f64, Complex64);
     run!(true, (1, 2), f64, Complex64);
     run!(true, (1, 1), f64, Complex64);
+}
+
+/// The third derivative of `Re tr P` along a rank-preserving `δ` that moves
+/// `P`'s kernel equals the central difference of its AD second derivative
+/// (`A + tδ` keeps the rank), with no caution: the rules toward `P` of the
+/// rules toward `P` re-enter on a rank-deficient sector.
+#[test]
+fn rank_deficient_third_order() {
+    let engine = &mut CpuEngine::serial();
+    let f = factor_fixture::<PolarOp<false>, _, Complex64>(
+        engine,
+        &su2_leg_2_2_1(),
+        (1, 1),
+        su2_dim,
+        Some(&deficient),
+    );
+    let f = kernel_moving(engine, &f);
+    let trace: TrackedLoss<'_, _, Complex64, PolarOp<false>> =
+        &|s, f| positive::<_, false>(f).tr(s).unwrap();
+    let ([_, _, third], cautions) = along_twice(engine, &f, &f.a, STRICT, trace);
+    assert!(cautions.is_empty(), "{cautions:?}");
+    let want = Oracle::central(richardson_scaled(|t| {
+        let a =
+            f.a.axpby(engine, Complex64::ONE, &f.delta, Complex64::new(t, 0.0))
+                .unwrap();
+        Complex64::from(along_twice(engine, &f, &a, STRICT, trace).0[0])
+    }));
+    let terms = f.a.dense_data().unwrap().len();
+    assert_oracle("jvp(jvp(jvp))", third, want, terms, 4.0 / STEP);
 }
 
 /// An anti-Hermitian cotangent on `P`'s block past the rank is normal to

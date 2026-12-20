@@ -517,7 +517,7 @@ impl From<f64> for Oracle {
 }
 
 impl Oracle {
-    fn central((value, scale): (Complex64, f64)) -> Self {
+    pub(super) fn central((value, scale): (Complex64, f64)) -> Self {
         Self {
             value: value.re,
             scale,

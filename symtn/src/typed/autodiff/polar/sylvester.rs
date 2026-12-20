@@ -391,6 +391,11 @@ pub(in crate::typed::autodiff) fn execute_sylvester(
                 let checked = log.is_some();
                 if !square {
                     let kernel = op.solve == Solve::Kernel;
+                    // `X Π` is exactly zero on a full-rank sector; `S` carries
+                    // no derivative, so skipping its products changes no rule.
+                    if kernel && sigma.iter().all(|&value| value >= atol) {
+                        continue;
+                    }
                     gemm!((x, [rows, n], false), (vh, [n, n], true), first);
                     for (j, column) in first.chunks_mut(rows.max(1)).enumerate().take(n) {
                         let inside = sigma[j] >= atol;
@@ -535,9 +540,11 @@ fn rule_error(message: &str) -> SemanticAdError {
 /// with `𝒩 = Π (δP P⁺ Y + Y P⁺ δP) Π` the motion of `Y`'s zero block on
 /// `P`'s kernel, which vanishes with a full-rank sector. `Gram`'s `Y` is
 /// Hermitian, which its row uses (`Xᴴ − Y = Dᴴ`). The cotangent toward `P`
-/// of each term `F(A δP B)`, `F` self-adjoint, is `Aᴴ F(Λ) Bᴴ`. A component
-/// of `δP` on the kernel block, which raises the rank, enters no term: the
-/// solve is not differentiable along it. Nothing flows toward `Vᴴ` or `S`:
+/// of each term `F(A δP B)`, `F` self-adjoint, is `Aᴴ F(Λ) Bᴴ`. The rules
+/// are derived for a rank-preserving `δP` (`Π δP Π = 0`), the only kind
+/// the polar rules supply (`Gram`'s tangent of `P` is zero on that block);
+/// along a component there, which would raise the rank, the solve is not
+/// differentiable. Nothing flows toward `Vᴴ` or `S`:
 /// a tangent of either is an invariant violation, since the op is a
 /// function of `(X, P)`. Every term is this op, `compose`, `combine` or
 /// `adjoint`, so the family is closed under differentiation.

@@ -16,7 +16,8 @@
 //! U(1) (five charges) and SU(2) (spins 0, 1/2, 1), `n` = 2, 8, 32, `f64`
 //! and `Complex64`.
 //!
-//! The `svd` rows time `jvp` and `grad` of `Re inner(C, U S Vᴴ)` through
+//! The `svd` rows time `jvp`, `grad` and, for `svd_compact`, `hvp` (`jvp`
+//! of the `grad`) of `Re inner(C, U S Vᴴ)` through
 //! tracked `svd_compact` of a random `A`, recording and executing the
 //! factorization and the derivative pass, on square blocks (`leg ← leg`),
 //! tall ones (`leg ⊗ leg ← leg`) and wide ones (`leg ← leg ⊗ leg`), the
@@ -32,7 +33,8 @@
 //! revision without forward mode through them the `jvp` row prints
 //! `unsupported` and the `grad` row still runs.
 //!
-//! The `polar` rows time `jvp` and `grad` of `Re inner(C, W P)` (`Re
+//! The `polar` rows time `jvp`, `grad` and `hvp` (`jvp` of the `grad`)
+//! of `Re inner(C, W P)` (`Re
 //! inner(C, P Wᴴ)` for `right`) through tracked `left_polar` on square and
 //! tall blocks and `right_polar` on square and wide ones, the legs and `n`
 //! of the `svd` rows, against which they are read. The `polarp` rows time
@@ -157,6 +159,13 @@ macro_rules! svd_rows {
                 let l = loss(s);
                 black_box(s.grad(&l, &variable).unwrap());
             });
+            if let SvdLoss::Product = kind {
+                time(&format!("{},hvp", $label), len, || {
+                    let l = loss(s);
+                    let g = s.grad(&l, &variable).unwrap();
+                    black_box(s.jvp(&g, &variable, &delta).unwrap());
+                });
+            }
             Ok::<_, Error>(())
         })?;
     }};
@@ -287,6 +296,13 @@ macro_rules! polar_rows {
                 let l = loss(s).unwrap();
                 black_box(s.grad(&l, &variable).unwrap());
             });
+            if !$trace {
+                time(&format!("{},hvp", $label), len, || {
+                    let l = loss(s).unwrap();
+                    let g = s.grad(&l, &variable).unwrap();
+                    black_box(s.jvp(&g, &variable, &delta).unwrap());
+                });
+            }
             Ok::<_, Error>(())
         })?;
     }};
