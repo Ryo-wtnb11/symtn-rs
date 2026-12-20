@@ -112,6 +112,12 @@ macro_rules! no_decision_ops_create_no_root {
             // Why the control: zero roots on an engine that never forks would
             // prove nothing. A nonidentity permute replays its blocks across
             // the team on this same engine.
+            //
+            // Why `Outer`: under `Auto` the replay prices its lane width with
+            // the dispatch the engine's movement calibration measured, so a
+            // loaded host keeps this small replay serial. A forced policy
+            // takes `min(budget, lanes)` without the model.
+            engine.set_batch_policy(CpuBatchPolicy::new(CpuBatchStrategy::Outer));
             assert!(
                 forks_on_one_root(&mut engine, "permute", |e| {
                     x.permute(e, &[2, 0], &[1]).unwrap()
