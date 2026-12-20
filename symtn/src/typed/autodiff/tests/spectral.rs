@@ -6,7 +6,7 @@
 //! dense random tensor, so a rule that read more of `D` than its real
 //! diagonal would fail.
 
-use super::super::spectral::{spectral_scale, Check, Kernel, Part, Spectral};
+use super::super::spectral::{spectral_scale, spectral_sum, Check, Kernel, Part, Spectral, Term};
 use super::factor::{broadened, descending, with_diagonal, STRICT};
 use super::*;
 
@@ -22,6 +22,7 @@ fn spec(kernel: Kernel, order: u8, part: Part) -> Spectral {
         order,
         part,
         check: Check::None,
+        ranked: false,
     }
 }
 
@@ -108,6 +109,7 @@ where
             for i in 0..rows {
                 let z = part_of(spec.part, &at, i, j);
                 let value = match spec.kernel {
+                    _ if spec.ranked && !(inside(i) && inside(j)) => Complex64::ZERO,
                     Kernel::DiagRe if i == j => Complex64::new(z.re, 0.0),
                     Kernel::DiagRe => Complex64::ZERO,
                     Kernel::Diff if i == j => Complex64::ZERO,
@@ -482,12 +484,20 @@ const RANKED: FactorizationAdTol = FactorizationAdTol {
 
 /// [`descending`] with the smallest value of every sector of order at least
 /// 2 set to `0.1`, below [`RANKED`]'s `rank_atol`: past the rank.
-fn ranked(k: usize) -> Vec<f64> {
+fn ranked_spectrum(k: usize) -> Vec<f64> {
     let mut values = descending(k);
     if k > 1 {
         values[k - 1] = 0.1;
     }
     values
+}
+
+/// `spec` masked to the rank.
+fn ranked(kernel: Kernel, order: u8, part: Part) -> Spectral {
+    Spectral {
+        ranked: true,
+        ..spec(kernel, order, part)
+    }
 }
 
 /// Values, derivatives (first and second, both modes) and the dot-product
@@ -510,7 +520,8 @@ fn check_specs<R, D>(
 
 /// The SVD's kernels on a spectrum with a value past the rank in every
 /// sector of order at least 2: the rank masks and the scaled blocks across
-/// the rank on blocks of the bond, and the column (row) factors on blocks
+/// the rank and the kernels masked to the rank on blocks of the bond, and
+/// the column (row) factors on blocks
 /// whose columns (rows) are the bond's, `U`'s shape `V ⊗ V ← V` (`Vᴴ`'s `V
 /// ← V ⊗ V`), and on the bond itself, where the complement factors vanish
 /// and the inverse singular values do not; on U(1), SU(2) and fℤ₂ ⊠ U(1),
@@ -530,6 +541,11 @@ fn spectral_scale_rank_kernels() {
         spec(Kernel::InvCol, 0, Part::All),
         spec(Kernel::InvRow, 0, Part::All),
         spec(Kernel::RankDiagRe, 0, Part::All),
+        ranked(Kernel::Diff, 0, Part::AntiHermitian),
+        ranked(Kernel::Diff, 1, Part::Hermitian),
+        ranked(Kernel::Sum, 0, Part::AntiHermitian),
+        ranked(Kernel::InvCol, 0, Part::All),
+        ranked(Kernel::InvRow, 1, Part::All),
     ];
     let cols = [
         spec(Kernel::Col, 0, Part::All),
@@ -550,7 +566,7 @@ fn spectral_scale_rank_kernels() {
     macro_rules! run {
         ($leg:expr, $dim:expr, $($scalar:ty),*) => {$(
             for (shape, specs) in [((1, 1), &square[..]), ((2, 1), &cols[..]), ((1, 2), &rows[..])] {
-                let f = fixture_on::<_, $scalar>(engine, $leg, 1, shape, &ranked, $dim);
+                let f = fixture_on::<_, $scalar>(engine, $leg, 1, shape, &ranked_spectrum, $dim);
                 check_specs(engine, &f, specs, RANKED);
             }
         )*};
@@ -903,7 +919,7 @@ fn spectral_scale_rank_cotangent_checked() {
         (Kernel::InvRow, (1, 2)),
         (Kernel::RankDiagRe, (1, 1)),
     ] {
-        let f = fixture_on::<_, Complex64>(engine, &leg, 1, shape, &ranked, su2_dim);
+        let f = fixture_on::<_, Complex64>(engine, &leg, 1, shape, &ranked_spectrum, su2_dim);
         let terms = f.x.dense_data().unwrap().len();
         let (xs, ds) = (f.x.dense_data().unwrap(), f.d.dense_data().unwrap());
         let bond = sectors(&f.d);
@@ -957,4 +973,108 @@ fn spectral_scale_rank_cotangent_checked() {
         let plain = oracle(&f.x, &f.d, checked, broadened);
         assert_eq!(y.dense_data().unwrap(), plain.dense_data().unwrap());
     }
+}
+
+/// A sum of terms over two blocks in one op, the SVD pullback's middle
+/// factor: its value is the sum of the oracle over the terms, each on its
+/// weighted blocks; its tangent along `[δX₀, δX₁, δD]` matches the central
+/// difference of that sum; and its transpose toward each input passes the
+/// dot-product test. Real and complex, U(1) and SU(2).
+fn check_sum<R, D>(engine: &mut CpuEngine, f: &Fixture<R, D>)
+where
+    R: TensorRule<D> + Send + Sync,
+    D: FactorizationScalar + Numeric,
+{
+    let terms = || {
+        let term = |kernel, part, operands: Vec<(usize, f64)>| Term {
+            spec: ranked(kernel, 0, part),
+            operands,
+        };
+        vec![
+            term(Kernel::Diff, Part::AntiHermitian, vec![(0, 1.0), (1, -1.0)]),
+            term(Kernel::Sum, Part::AntiHermitian, vec![(0, 1.0), (1, 1.0)]),
+            term(Kernel::InvCol, Part::All, vec![(0, -1.0)]),
+            term(Kernel::InvRow, Part::All, vec![(1, -1.0)]),
+        ]
+    };
+    let one = D::from_real(1.0);
+    let oracle_sum = |engine: &mut CpuEngine, xs: [&TensorMap<R, D>; 2], d: &TensorMap<R, D>| {
+        let mut total = xs[0].scale(engine, D::from_real(0.0)).unwrap();
+        for term in terms() {
+            let mut combined = xs[0].scale(engine, D::from_real(0.0)).unwrap();
+            for (input, c) in term.operands {
+                combined = combined
+                    .axpby(engine, one, xs[input], D::from_real(c))
+                    .unwrap();
+            }
+            let value = oracle(&combined, d, term.spec, RANKED);
+            total = total.axpby(engine, one, &value, one).unwrap();
+        }
+        total
+    };
+    let (x0, x1, d) = (&f.x, &f.c, &f.d);
+    let (dx0, dx1, dd) = (&f.dirs[0][0], &f.dirs[1][0], &f.dirs[0][1]);
+    let terms_len = x0.dense_data().unwrap().len();
+    let (value, along, backs) = AdRuntime::new()
+        .unwrap()
+        .session(engine, |s| {
+            let (v0, v1, vd) = (s.variable(x0)?, s.variable(x1)?, s.variable(d)?);
+            let y = spectral_sum(
+                &mut s.engines(),
+                &[&v0, &v1],
+                &vd,
+                terms(),
+                "svd_compact",
+                RANKED,
+            )?;
+            let along = [
+                s.jvp(&y, &v0, dx0)?,
+                s.jvp(&y, &v1, dx1)?,
+                s.jvp(&y, &vd, dd)?,
+            ];
+            let backs = [
+                s.vjp(&y, &v0, &f.c)?,
+                s.vjp(&y, &v1, &f.c)?,
+                s.vjp(&y, &vd, &f.c)?,
+            ];
+            Ok::<_, Error>((
+                s.value(&y)?,
+                along.map(|t| s.value(&t).unwrap()),
+                backs.map(|t| s.value(&t).unwrap()),
+            ))
+        })
+        .unwrap();
+    let want = oracle_sum(engine, [x0, x1], d);
+    assert_slices_close_scaled(
+        "value",
+        value.dense_data().unwrap(),
+        want.dense_data().unwrap(),
+        4,
+        1.0,
+    );
+    let dirs = [dx0, dx1, dd];
+    for (input, dir) in dirs.into_iter().enumerate() {
+        let central = richardson(|h| {
+            let mut moved = [x0.clone(), x1.clone(), d.clone()];
+            moved[input] = moved[input]
+                .axpby(engine, one, dir, D::from_real(h))
+                .unwrap();
+            let y = oracle_sum(engine, [&moved[0], &moved[1]], &moved[2]);
+            tk_inner(&f.c, &y, &f.dim)
+        })
+        .re;
+        let got = tk_inner(&f.c, &along[input], &f.dim).re;
+        assert_close_scaled("jvp", got, central, terms_len, 2.0 / STEP);
+        let back = tk_inner(&backs[input], dir, &f.dim).re;
+        assert_close_scaled("vjp", back, got, terms_len, 4.0);
+    }
+}
+
+#[test]
+fn spectral_sum_against_oracle() {
+    let engine = &mut CpuEngine::serial();
+    let f = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &ranked_spectrum, |_| 1.0);
+    check_sum(engine, &f);
+    let f = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &ranked_spectrum, su2_dim);
+    check_sum(engine, &f);
 }

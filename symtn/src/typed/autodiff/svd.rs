@@ -30,7 +30,7 @@ use super::factor::{
 };
 use super::leg::{leg_op, LegOp};
 use super::phase::infinitesimal_phases;
-use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp};
+use super::spectral::{Check, Kernel, Part, Spectral, SpectralScaleOp, Term};
 use super::triangular::combine;
 use super::*;
 
@@ -1045,7 +1045,8 @@ where
     /// `N[W, W̄] Vᴴ_W̄`: every product of extent `m n` runs over `W`, so a
     /// truncation to `p` of `k` costs `O(m n p + (m + n) k p)`. MatrixAlgebraKit
     /// has no phase-gauge term (the whole file); the diagonal of `a(x − y')`
-    /// is checked instead.
+    /// is checked instead. `N`'s four terms are one [`SpectralScaleOp`] sum,
+    /// one pass over each sector's bond block, rather than an op per term.
     ///
     /// The op that drops a gauge-dependent cotangent component checks it,
     /// `Strict` refusing and `Broadened` cautioning: `ΔS_W` past the rank by
@@ -1118,65 +1119,79 @@ where
                 }
                 None => (None, s_space.clone()),
             };
-            let mask = self.spectral(s_space, s_space, Spectral::plain(Kernel::BelowRank))?;
             let onto_bond = |builder: &mut SemanticProgramBuilder,
                              value: ProgramValue,
                              embed: &Option<LegOp>|
              -> Result<ProgramValue, SemanticAdError> {
-                let value = match embed {
-                    Some(embed) => emit(builder, embed.clone(), &[value])?,
-                    None => value,
-                };
-                emit(builder, mask.clone(), &[value, s])
-            };
-            let x = match delta_u {
-                Some(delta_u) => {
-                    let product = self.compose([(u_space, true), (u_w_space, false)], &x_space);
-                    let x = emit(builder, product, &[u, delta_u])?;
-                    Some(onto_bond(builder, x, &into_x)?)
+                match embed {
+                    Some(embed) => emit(builder, embed.clone(), &[value]),
+                    None => Ok(value),
                 }
-                None => None,
             };
-            let y = match delta_vh {
-                Some(delta_vh) => {
-                    let product = self.compose([(vh_w_space, false), (vh_space, true)], &y_space);
-                    let y = emit(builder, product, &[delta_vh, vh])?;
-                    Some(onto_bond(builder, y, &into_y)?)
-                }
-                None => None,
-            };
-            let (difference, plus) = match (x, y) {
-                (Some(x), Some(y)) => (
-                    emit(builder, combine(1.0, Some(-1.0)), &[x, y])?,
-                    emit(builder, combine(1.0, Some(1.0)), &[x, y])?,
-                ),
-                (Some(x), None) => (x, x),
-                (None, Some(y)) => (emit(builder, combine(-1.0, None), &[y])?, y),
-                (None, None) => return Err(Self::fail("a singular vector has a cotangent")),
-            };
-            let gap = Spectral {
-                part: Part::AntiHermitian,
-                check: Check::RankedCotangent,
-                ..Spectral::plain(Kernel::Diff)
-            };
-            let gap = emit(
-                builder,
-                self.spectral(s_space, s_space, gap)?,
-                &[difference, s],
-            )?;
-            let total = Spectral {
-                part: Part::AntiHermitian,
-                ..Spectral::plain(Kernel::Sum)
-            };
-            let total = emit(builder, self.spectral(s_space, s_space, total)?, &[plus, s])?;
-            let mut n = emit(builder, combine(1.0, Some(1.0)), &[gap, total])?;
-            for (value, kernel) in [(x, Kernel::InvCol), (y, Kernel::InvRow)] {
-                if let Some(value) = value {
-                    let scale = self.spectral(s_space, s_space, Spectral::plain(kernel))?;
-                    let scaled = emit(builder, scale, &[value, s])?;
-                    n = emit(builder, combine(1.0, Some(-1.0)), &[n, scaled])?;
-                }
+            let mut blocks = Vec::new();
+            if let Some(delta_u) = delta_u {
+                let product = self.compose([(u_space, true), (u_w_space, false)], &x_space);
+                let x = emit(builder, product, &[u, delta_u])?;
+                blocks.push(onto_bond(builder, x, &into_x)?);
             }
+            if let Some(delta_vh) = delta_vh {
+                let product = self.compose([(vh_w_space, false), (vh_space, true)], &y_space);
+                let y = emit(builder, product, &[delta_vh, vh])?;
+                blocks.push(onto_bond(builder, y, &into_y)?);
+            }
+            // The operands `(block, c)` of `x` and `y'` among `blocks`.
+            let (x, y) = match (delta_u.is_some(), delta_vh.is_some()) {
+                (true, true) => (Some(0), Some(1)),
+                (true, false) => (Some(0), None),
+                (false, true) => (None, Some(0)),
+                (false, false) => return Err(Self::fail("a singular vector has a cotangent")),
+            };
+            let operands = |cx: f64, cy: f64| {
+                x.map(|x| (x, cx))
+                    .into_iter()
+                    .chain(y.map(|y| (y, cy)))
+                    .collect::<Vec<_>>()
+            };
+            // `N`, masked to the rank, in one pass per sector.
+            let ranked = |kernel, part, check| Spectral {
+                part,
+                check,
+                ranked: true,
+                ..Spectral::plain(kernel)
+            };
+            let mut terms = vec![
+                Term {
+                    spec: ranked(Kernel::Diff, Part::AntiHermitian, Check::Cotangent),
+                    operands: operands(1.0, -1.0),
+                },
+                Term {
+                    spec: ranked(Kernel::Sum, Part::AntiHermitian, Check::None),
+                    operands: operands(1.0, 1.0),
+                },
+            ];
+            if let Some(x) = x {
+                terms.push(Term {
+                    spec: ranked(Kernel::InvCol, Part::All, Check::None),
+                    operands: vec![(x, -1.0)],
+                });
+            }
+            if let Some(y) = y {
+                terms.push(Term {
+                    spec: ranked(Kernel::InvRow, Part::All, Check::None),
+                    operands: vec![(y, -1.0)],
+                });
+            }
+            let middle = SpectralScaleOp::sum::<R, D>(
+                self.runtime,
+                s_space,
+                terms,
+                blocks.len(),
+                FactorOperation::SvdCompact.name(),
+                self.tol,
+            )
+            .map_err(|error| Self::fail(&error.to_string()))?;
+            blocks.push(s);
+            let n = emit(builder, middle, &blocks)?;
             let n_w = match w {
                 Some(w) => emit(builder, self.leg(s_space, &[(1, w)], false)?.0, &[n])?,
                 None => n,
