@@ -240,11 +240,23 @@ residency (`UnsupportedOnDevice`). There is no automatic placement: a
 the work it will run, so every placement is an explicit rule
 (`hx.by(rule)`).
 
+`restrict_leg` and `embed_leg` of an owned dense CUDA payload are one launch
+of the same move kernel: the Host lowers the restriction's strided copies (one
+per destination block and piece of the kept-position runs) to unit moves,
+uploads that one table and launches once into a fresh output. Values are moved,
+not recomputed, so `restrict_leg` equals the Host result bit for bit, and
+nothing is downloaded or waited for. `embed_leg` uses the same moves with read
+and write exchanged; its output is the whole parent payload, zero-filled by one
+device memset (the backend allocates no uninitialized buffer) before the moves
+write the kept positions with the source bits. The Host adds them into zeros
+instead, so the two embeddings differ at most in the sign of a zero. A lazy-adjoint device operand is
+`UnsupportedOnDevice`; `Mixed` storage has neither operation.
+
 Device operations require `f64` categorical coefficients, in either admission
 mode, and the operation's payload bounds (`f32`, `f64`, `Complex32`,
 `Complex64` where implemented). Checked Generic rules have device transforms,
-twist, contraction, trace, elementwise operations, inner/norm, materialize and
-the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
+twist, contraction, trace, elementwise operations, inner/norm, materialize,
+`restrict_leg`/`embed_leg` and the compact factorizations (`qr_compact`, `svd_compact`, `eigh_full`), and
 network contraction; their prepared plans and `planar_contract` are
 Host-only.
 Complex-symbol table operations are Host-only. Uploading a table payload does not enable device

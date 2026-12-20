@@ -202,6 +202,114 @@ fn two_run_selection_gathers_and_scatters_rows_in_order() {
     );
 }
 
+/// Applies `fusion_restrict_moves` of `(destination, source, runs)` on the
+/// Host, reading `from` and writing `into`; `swap` exchanges the read and
+/// write sides of every move.
+fn apply_moves(
+    destination: &BlockStructure,
+    source: &DynamicFusionMapSpace,
+    runs: &[SectorRunTable<'_>],
+    from: &[f64],
+    into: &mut [f64],
+    swap: bool,
+) {
+    fusion_restrict_moves(
+        destination,
+        FusionOperand::direct(source),
+        runs,
+        |dims, dst_strides, dst_offset, src_strides, src_offset| {
+            let (write, read) = if swap {
+                ((src_strides, src_offset), (dst_strides, dst_offset))
+            } else {
+                ((dst_strides, dst_offset), (src_strides, src_offset))
+            };
+            let count: usize = dims.iter().product();
+            for linear in 0..count {
+                let (mut rest, mut w, mut r) = (linear, write.1, read.1);
+                for (axis, &extent) in dims.iter().enumerate() {
+                    w += (rest % extent) * write.0[axis];
+                    r += (rest % extent) * read.0[axis];
+                    rest /= extent;
+                }
+                into[w] = from[r];
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
+/// What: the emitted moves are the Host restriction's element map, on two
+/// blocks with a two-run selection of rows and a one-run selection of
+/// columns.
+#[test]
+fn restrict_moves_match_kernel() {
+    let full = destination_operand();
+    let rows = [
+        (SectorId::new(0), runs(&[0..1, 2..3])),
+        (SectorId::new(1), runs(&[0..1, 2..3])),
+    ];
+    let columns = [
+        (SectorId::new(0), SelectedRuns::from_elem(1..2, 1)),
+        (SectorId::new(1), SelectedRuns::from_elem(0..2, 1)),
+    ];
+    let restricted = source_with_shapes(&[vec![2, 1], vec![2, 2]]);
+    let table = [Some(&rows[..]), Some(&columns[..])];
+    let data: Vec<f64> = (0..12).map(f64::from).collect();
+    let expected = oriented_fusion_restrict_owned(
+        restricted.structure(),
+        FusionOperand::direct(&full),
+        &data,
+        &table,
+    )
+    .unwrap();
+    let mut moved = vec![f64::NAN; restricted.required_len()];
+    apply_moves(
+        restricted.structure(),
+        &full,
+        &table,
+        &data,
+        &mut moved,
+        false,
+    );
+    assert_eq!(moved, expected);
+}
+
+/// What: the same moves with read and write sides exchanged, into zeros,
+/// are the embedding (the scatter into a zero destination).
+#[test]
+fn swapped_restrict_moves_embed() {
+    let full = destination_operand();
+    let rows = [
+        (SectorId::new(0), runs(&[0..1, 2..3])),
+        (SectorId::new(1), SelectedRuns::from_elem(1..3, 1)),
+    ];
+    let restricted = source_with_shapes(&[vec![2, 2], vec![2, 2]]);
+    let table = [Some(&rows[..]), None];
+    let data: Vec<f64> = (1..=8).map(f64::from).collect();
+    let mut expected = vec![0.0; full.required_len()];
+    fusion_scatter_add_assign(
+        strided_kernel::Exec::serial(),
+        full.structure(),
+        &mut expected,
+        restricted.structure(),
+        FusionOperand::direct(&restricted),
+        &data,
+        &table,
+    )
+    .unwrap();
+    let mut moved = vec![0.0; full.required_len()];
+    apply_moves(
+        restricted.structure(),
+        &full,
+        &table,
+        &data,
+        &mut moved,
+        true,
+    );
+    assert_eq!(moved, expected);
+}
+
 /// The full two-sector space, read as a restriction source.
 fn destination_operand() -> crate::DynamicFusionMapSpace {
     source_with_shapes(&[vec![3, 2], vec![3, 2]])

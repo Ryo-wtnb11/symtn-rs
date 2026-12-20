@@ -65,18 +65,20 @@ where
 /// .place(cuda)?;
 ///
 /// let Svd { u, s, vh } = device.svd_compact(cuda, &[0], &[1])?;
-/// // Until a device `restrict_leg` lands, the factors move to the host once.
-/// let (u, s, vh) = (u.place(engine)?, s.place(engine)?, vh.place(engine)?);
-/// let found = s.domain()[0].find_truncated(&s.diagview(engine)?, &Truncation::rank(2))?;
-/// let u = u.restrict_leg(engine, &[(u.codomain_rank(), &found.selection)])?;
-/// let s = s.restrict_leg(engine, &[(0, &found.selection), (1, &found.selection)])?;
-/// let vh = vh.restrict_leg(engine, &[(0, &found.selection)])?;
+/// // Only `s` moves to the host, for the decision; the factors are
+/// // restricted on the device.
+/// let host_s = s.place(engine)?;
+/// let found = host_s.domain()[0].find_truncated(&host_s.diagview(engine)?, &Truncation::rank(2))?;
+/// let u = u.restrict_leg(cuda, &[(u.codomain_rank(), &found.selection)])?;
+/// let s = s.restrict_leg(cuda, &[(0, &found.selection), (1, &found.selection)])?;
+/// let vh = vh.restrict_leg(cuda, &[(0, &found.selection)])?;
 /// # let _ = (u, s, vh, found.error);
 /// # Ok(())
 /// # }
 /// ```
 ///
-/// The `d` and `v` of `eigh_full` are truncated the same way.
+/// The `d` and `v` of `eigh_full` are truncated the same way: only `d`
+/// moves to the host.
 ///
 /// `u` and `vh` follow the Host largest-pivot gauge for every payload, as
 /// TensorKit's (MatrixAlgebraKit `gaugefix!`) does. `eigh_full`

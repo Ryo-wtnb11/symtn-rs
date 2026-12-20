@@ -109,7 +109,7 @@
 //! factorization is composed from ([`TensorMap::diagview`],
 //! [`GradedSpace::find_truncated`], [`GradedSpace::truncspace`],
 //! [`TensorMap::restrict_leg`] with a [`LegSelection`] of kept degeneracy
-//! positions per sector, contiguous or not), concatenation ([`TensorMap::cat`],
+//! positions per sector, contiguous or not, on Host and CUDA storage), concatenation ([`TensorMap::cat`],
 //! [`TensorMap::absorb`]) and explicit payload conversion
 //! ([`TensorMap::convert`], [`TensorMap::zeros_like`], [`TensorMap::real`],
 //! [`TensorMap::imag`]; exact widenings and the two lossy narrowings, never

@@ -230,18 +230,81 @@ where
     )
 }
 
-/// Writes one destination block of a restriction: the source block of the
-/// same key, read at the selected positions on every axis.
-fn restrict_block<D>(
-    destination_block: BlockRef<'_>,
-    writer: &mut BlockOverwrite<'_, D>,
+/// The strided moves of [`oriented_fusion_restrict_owned`], without the
+/// payload: `emit(dims, dst_strides, dst_offset, src_strides, src_offset)`
+/// once per destination block and piece, for a device or other executor
+/// that moves the elements itself.
+///
+/// Each block gets the Host kernel's checks before its pieces are emitted:
+/// the source block of the same key, per-axis runs that end within the
+/// source extent (`StructureMismatch` for a sector absent from a table) and
+/// cover the destination block exactly. The pieces of one block partition
+/// it, so the emitted moves write every destination element once when the
+/// destination blocks tile their payload. The moves read `source`
+/// unconjugated, so a lazy-adjoint operand is refused.
+#[doc(hidden)]
+pub fn fusion_restrict_moves(
+    destination: &BlockStructure,
     source: FusionOperand<'_>,
-    source_data: &[D],
     logical_runs: &[SectorRunTable<'_>],
-) -> Result<(), OperationError>
-where
-    D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
-{
+    mut emit: impl FnMut(&[usize], &[usize], usize, &[usize], usize) -> Result<(), OperationError>,
+) -> Result<(), OperationError> {
+    if source.storage_conjugate() {
+        return Err(OperationError::InvalidArgument {
+            message: "restriction moves read a direct operand",
+        });
+    }
+    if logical_runs.len() != destination.rank() {
+        return Err(OperationError::StructureMismatch {
+            tensor: "oriented degeneracy restriction runs",
+        });
+    }
+    for index in 0..destination.block_count() {
+        let destination_block = destination.block(index)?;
+        let (source_block, runs) = restrict_source(destination_block, source, logical_runs)?;
+        let shape = destination_block.shape();
+        check_axis_runs(shape, &runs)?;
+        let source_strides = (0..shape.len())
+            .map(|axis| Ok(source_block.strides()[source.storage_axis(axis)?]))
+            .collect::<Result<SmallVec<[usize; 8]>, OperationError>>()?;
+        let strides = destination_block.strides();
+        for_each_run_piece(shape, &runs, |piece, packed, sparse| {
+            emit(
+                piece,
+                strides,
+                start_offset(destination_block.offset(), packed, strides)?,
+                &source_strides,
+                start_offset(source_block.offset(), sparse, &source_strides)?,
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// `origin + sum_a position[a] * stride[a]`, checked.
+fn start_offset(
+    origin: usize,
+    position: &[usize],
+    strides: &[usize],
+) -> Result<usize, OperationError> {
+    position
+        .iter()
+        .zip(strides)
+        .try_fold(origin, |offset, (&position, &stride)| {
+            position
+                .checked_mul(stride)
+                .and_then(|step| offset.checked_add(step))
+        })
+        .ok_or(OperationError::ElementCountOverflow)
+}
+
+/// The source block a restriction reads for `destination_block` (the same
+/// key) and the destination block's per-axis runs into it.
+fn restrict_source<'s, 'a>(
+    destination_block: BlockRef<'_>,
+    source: FusionOperand<'s>,
+    logical_runs: &[SectorRunTable<'a>],
+) -> Result<(BlockRef<'s>, SmallVec<[AxisRuns<'a>; 8]>), OperationError> {
     let BlockKey::FusionTree(logical_key) = destination_block.key() else {
         return Err(OperationError::StructureMismatch {
             tensor: "oriented degeneracy restriction destination",
@@ -258,6 +321,22 @@ where
         |axis| Ok(source_block.shape()[source.storage_axis(axis)?]),
         "oriented degeneracy restriction rectangle",
     )?;
+    Ok((source_block, runs))
+}
+
+/// Writes one destination block of a restriction: the source block of the
+/// same key, read at the selected positions on every axis.
+fn restrict_block<D>(
+    destination_block: BlockRef<'_>,
+    writer: &mut BlockOverwrite<'_, D>,
+    source: FusionOperand<'_>,
+    source_data: &[D],
+    logical_runs: &[SectorRunTable<'_>],
+) -> Result<(), OperationError>
+where
+    D: Copy + Add<D, Output = D> + Mul<D, Output = D> + PartialEq + Zero + One + ConjugateValue,
+{
+    let (source_block, runs) = restrict_source(destination_block, source, logical_runs)?;
     writer.copy_runs(
         |axis| Ok(source_block.strides()[source.storage_axis(axis)?]),
         source_data,

@@ -1170,7 +1170,7 @@ where
     let items =
         super::super::cuda_transfer::adjoint_move_items(&lowering.copies, len, D::IS_COMPLEX)
             .unwrap();
-    let table = super::super::cuda_transfer::adjoint_move_table(&items).unwrap();
+    let table = super::super::cuda_transfer::unit_move_table(&items, "materialize").unwrap();
 
     let (nout, nin) = (parent_space.nout(), parent_space.nin());
     let parent_structure = parent_space.structure();
