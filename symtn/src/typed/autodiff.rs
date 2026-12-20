@@ -306,7 +306,11 @@ pub struct FactorizationAdTol {
     /// The gap below which two eigenvalues or singular values are
     /// degenerate, and the cutoff of `svd_compact`'s `1/(σ_i + σ_j)`
     /// (MatrixAlgebraKit `degeneracy_atol`, `src/pullbacks/svd.jl:84-88`,
-    /// `eigh.jl:26, 32`); finite and positive.
+    /// `eigh.jl:26, 32`); finite and positive. As in MatrixAlgebraKit, a
+    /// pair inside the rank with `σ_i + σ_j < degeneracy_atol` (possible only
+    /// when `rank_atol < degeneracy_atol / 2`) loses the anti-Hermitian part
+    /// of its tangent or cotangent through that cut, with no caution; set
+    /// `rank_atol ≥ degeneracy_atol / 2` to exclude it.
     pub degeneracy_atol: f64,
     /// The singular value (`svd_compact`) or triangular pivot `|R_ii|`
     /// (`qr_compact`), `|L_ii|` (`lq_compact`) below which one counts as
@@ -506,8 +510,7 @@ impl ExecContext for AdSession<'_> {
 /// of [`AdSession::grad`] is a Hessian-vector product, and `grad` of a
 /// gradient's scalar or `jvp` of a `jvp` reach any order, through every
 /// operation above, `eigh_full`, `svd_compact`, `svd_trunc`, `qr_compact` and
-/// `lq_compact` included (for a reverse pass over a derivative through
-/// `svd_trunc` under `Strict`, see [`TensorMap::svd_trunc`]).
+/// `lq_compact` included.
 #[derive(Debug)]
 pub struct Tracked {
     value: EagerTensor,

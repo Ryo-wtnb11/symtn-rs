@@ -68,11 +68,20 @@ where
             + TypedTruncationDispatch<R>,
     {
         t.with_leg_roles(engines, rows, cols, |t, engines| {
-            let factors = super::svd::record_svd(engines, t)?;
+            // The compact SVD of `t`'s value, which the recorded op takes as
+            // constants: the op differentiates it from `t` itself.
+            let value = untracked(t, payload(t)?)?;
+            let (rows, cols) = current_split(&value);
+            let Svd { u, s, vh } = value.svd_compact(&mut *engines, &rows, &cols)?;
+            let compact = Svd {
+                u,
+                s: s.materialize(&mut *engines)?,
+                vh,
+            };
             // The kept set is discrete: it is decided on the detached spectrum.
-            let spectra = untracked(&factors.s, payload(&factors.s)?)?.diagview(&mut *engines)?;
-            let found = factors.s.domain()[0].find_truncated(&spectra, truncation)?;
-            let kept = super::svd::record_kept(engines, t, &factors, &found.selection)?;
+            let spectra = compact.s.diagview(&mut *engines)?;
+            let found = compact.s.domain()[0].find_truncated(&spectra, truncation)?;
+            let kept = super::svd::record_trunc(engines, t, compact, &found.selection)?;
             Ok((kept, found))
         })
     }
@@ -158,13 +167,12 @@ pub(super) fn record_factor<R, D, K, const N: usize>(
 where
     FactorMap<R, D, K>: PayloadFactor + 'static,
 {
-    let map = FactorMap {
-        runtime: t.runtime.clone(),
-        source: t.logical_space().clone(),
-        outputs: outputs.to_vec(),
+    let map = FactorMap::new(
+        t.runtime.clone(),
+        t.logical_space().clone(),
+        outputs.to_vec(),
         kind,
-        dtype: std::marker::PhantomData,
-    };
+    );
     let op = FactorOp {
         map: Arc::new(map),
         tol,
@@ -260,6 +268,23 @@ pub(super) struct FactorMap<R, D, K> {
 impl<R, D, K> std::fmt::Debug for FactorMap<R, D, K> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FactorMap").finish_non_exhaustive()
+    }
+}
+
+impl<R, D, K> FactorMap<R, D, K> {
+    pub(super) fn new(
+        runtime: Runtime,
+        source: BoundDynamicFusionMapSpace<R>,
+        outputs: Vec<BoundDynamicFusionMapSpace<R>>,
+        kind: K,
+    ) -> Self {
+        Self {
+            runtime,
+            source,
+            outputs,
+            kind,
+            dtype: std::marker::PhantomData,
+        }
     }
 }
 

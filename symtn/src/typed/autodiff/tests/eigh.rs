@@ -52,7 +52,7 @@ where
 pub(super) fn check<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, tol: FactorizationAdTol)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_loss(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
         cube(e, f).tr(e).unwrap().widen_complex()
@@ -84,7 +84,7 @@ pub(super) fn check_forward<R, D>(
     tol: FactorizationAdTol,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
         cube(e, f).tr(e).unwrap().widen_complex()
@@ -136,7 +136,7 @@ const GAUGED_STEP: f64 = 0.1;
 pub(super) fn check_second<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
     let square = delta.compose(engine, delta).unwrap();
@@ -187,7 +187,7 @@ where
 fn check_second_broadened<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, epsilon: f64)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = EighOp::untracked(engine, &fixture.a).unwrap();
     let v_adjoint = f.v.adjoint(engine).unwrap();
@@ -264,7 +264,7 @@ pub(super) fn gauge_residuals<R, D>(
 ) -> Vec<(crate::sector::SectorId, f64)>
 where
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let x = f.v.adjoint(engine).unwrap().compose(engine, c_v).unwrap();
     let (x_data, d_data) = (x.dense_data().unwrap(), f.d.dense_data().unwrap());

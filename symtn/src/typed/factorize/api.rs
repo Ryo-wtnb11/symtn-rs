@@ -496,25 +496,19 @@ where
     ///
     /// # Tracked storage
     ///
-    /// With feature `autodiff`, a `Tracked` tensor records tracked
-    /// [`Self::svd_compact`] and then one operation that cuts the three
-    /// factors to the kept set, which is decided on the detached spectrum and
-    /// not differentiated (nor is `error`). Its values and derivatives are the
-    /// composition's. Forward mode restricts the compact factors' tangents,
+    /// With feature `autodiff`, a `Tracked` tensor records one operation: the
+    /// compact SVD of the tensor's value cut to the kept set, which is decided
+    /// on the detached spectrum and not differentiated (nor is `error`). Its
+    /// values and derivatives are the composition's, every order included.
+    /// Forward mode restricts the compact factors' tangents,
     /// `O(m n k)` per coupled sector for the compact bond `k` (MatrixAlgebraKit
     /// has no truncated pushforward); reverse mode is MatrixAlgebraKit's
     /// `svd_pullback!` with the kept set as its `ind`, multiplying on the `p`
     /// kept positions alone, `O(m n p + (m + n) k p)`, where the
     /// composition's costs `O(m n k)`. It is therefore the truncation entry
-    /// to differentiate through.
-    ///
-    /// A reverse pass over a derivative taken through it (`grad` of a `grad`
-    /// or of a `jvp`) under `DegeneracyPolicy::Strict` can refuse a
-    /// gauge-invariant loss with `Error::GaugeDependentCotangent`: that pass
-    /// splits the SVD's cotangent between the kept factors and the compact
-    /// ones the derivative also reads, each pullback judges its own share,
-    /// and their gauge parts cancel only in the sum. `jvp` of a `grad`, and
-    /// every order through [`Self::svd_compact`], are not affected.
+    /// to differentiate through. A reverse pass over a derivative (`grad` of
+    /// a `grad` or of a `jvp`), which also carries cotangents of the compact
+    /// factors, pulls back once on the whole bond, `O(m n k)`.
     ///
     /// # Errors
     ///

@@ -49,7 +49,7 @@ pub(super) trait Factorization {
     ) -> Result<TrackedFactors<Self, R, D>, FacadeError<R>>
     where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar;
+        D: FactorizationScalar + SpectrumMagnitude;
 
     fn untracked<R, D>(
         engine: &mut CpuEngine,
@@ -57,7 +57,7 @@ pub(super) trait Factorization {
     ) -> Result<Self::Factors<TensorMap<R, D>>, FacadeError<R>>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar;
+        D: FactorizationScalar + SpectrumMagnitude;
 
     /// Every factor, in order.
     fn parts<T>(f: &Self::Factors<T>) -> Vec<&T>;
@@ -66,7 +66,7 @@ pub(super) trait Factorization {
     fn admissible<R, D>(_engine: &mut CpuEngine, t: TensorMap<R, D>) -> TensorMap<R, D>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         t
     }
@@ -80,7 +80,7 @@ pub(super) trait Factorization {
     ) -> TensorMap<R, D>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let Svd { u, s, vh } = SvdOp::untracked(engine, x).unwrap();
         let sigma = with_diagonal(&s, values);
@@ -109,7 +109,7 @@ impl Factorization for EighOp {
     ) -> Result<Eigh<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         a.eigh_full(s, &rows, &cols, HermitianTol::DEFAULT)
@@ -121,7 +121,7 @@ impl Factorization for EighOp {
     ) -> Result<Eigh<TensorMap<R, D>>, FacadeError<R>>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         let Eigh { d, v } = a.eigh_full(engine, &rows, &cols, HermitianTol::DEFAULT)?;
@@ -138,7 +138,7 @@ impl Factorization for EighOp {
     fn admissible<R, D>(engine: &mut CpuEngine, t: TensorMap<R, D>) -> TensorMap<R, D>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         hermitian(engine, &t)
     }
@@ -152,7 +152,7 @@ impl Factorization for EighOp {
     ) -> TensorMap<R, D>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let Eigh { d, v: w } = Self::untracked(engine, x).unwrap();
         let lambda = with_diagonal(&d, values);
@@ -176,7 +176,7 @@ impl Factorization for SvdOp {
     ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         a.svd_compact(s, &rows, &cols)
@@ -188,7 +188,7 @@ impl Factorization for SvdOp {
     ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         let Svd { u, s, vh } = a.svd_compact(engine, &rows, &cols)?;
@@ -214,7 +214,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
     ) -> Result<[TensorMap<R, D, Tracked>; 2], FacadeError<R>>
     where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         Ok(if LQ {
@@ -232,7 +232,7 @@ impl<const LQ: bool> Factorization for QrOp<LQ> {
     ) -> Result<[TensorMap<R, D>; 2], FacadeError<R>>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         let (rows, cols) = roles(a);
         Ok(if LQ {
@@ -264,7 +264,7 @@ pub(super) trait Gauged: Factorization {
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar;
+        D: FactorizationScalar + SpectrumMagnitude;
 }
 
 impl Gauged for EighOp {
@@ -279,7 +279,7 @@ impl Gauged for EighOp {
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         super::eigh::gauge_residuals(engine, f, c)
     }
@@ -297,7 +297,7 @@ impl Gauged for SvdOp {
     ) -> Vec<(crate::sector::SectorId, f64)>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
         super::svd::gauge_residuals(engine, f, c)
     }
@@ -313,7 +313,7 @@ pub(super) fn gauge_dependent<F, R, D>(
 where
     F: Gauged,
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let g = F::gauge_factor(f);
     let value = s.value(g).unwrap();
@@ -401,7 +401,7 @@ pub(super) fn c_on<R, D: TensorScalar>(t: &TensorMap<R, D>) -> TensorMap<R, D> {
 pub(super) fn against_c<R, D>(s: &mut AdSession<'_>, y: &TensorMap<R, D, Tracked>) -> AdScalar
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let value = s.value(y).unwrap();
     let c = s.constant(&c_on(&value)).unwrap();
@@ -520,7 +520,7 @@ pub(super) fn factor_fixture<F, R, D>(
 where
     F: Factorization,
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let runtime = Runtime::new();
     let rand = |engine: &mut CpuEngine, seed, codomain, domain| {
@@ -564,7 +564,7 @@ where
 impl<R, D, F> FactorFixture<R, D, F>
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
     F: Factorization,
 {
     /// The gradient of `tracked` under `tol`, and the session's cautions.
@@ -819,7 +819,7 @@ where
 impl<R, D, F> FactorFixture<R, D, F>
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
     F: Gauged,
 {
     /// `Re inner(P, B₀B₀†)` for the projector onto the first `count` bond
@@ -865,7 +865,7 @@ fn check_values<F, R, D>(engine: &mut CpuEngine, fixture: &FactorFixture<R, D, F
 where
     F: Factorization,
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let untracked = F::untracked(engine, &fixture.a).unwrap();
     let tracked = AdRuntime::new()
@@ -908,7 +908,7 @@ fn check_bad_input<F, R, D>(engine: &mut CpuEngine, bad: &TensorMap<R, D>)
 where
     F: Factorization,
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
     FacadeError<R>: PartialEq,
 {
     let untracked = F::untracked(engine, bad).err();

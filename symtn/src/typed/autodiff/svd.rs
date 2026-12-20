@@ -2,14 +2,17 @@
 //! MatrixAlgebraKit's `svd_pushforward!` and `svd_pullback!` emitted as
 //! tracked ops, so a derivative through either differentiates again.
 //!
-//! The truncated SVD records the compact one and then [`KeptSvdOp`], which
-//! cuts the three factors to the kept set `W` of the bond. The selection is
+//! The truncated SVD records [`KeptSvdOp`]: the compact SVD of the source's
+//! value cut to the kept set `W` of the bond, whose rules differentiate it
+//! from the source as `svd_compact`'s do. The selection is
 //! decided on the detached spectrum and is not differentiated, as
 //! MatrixAlgebraKit's `svd_trunc` rrule keeps `ind` in its pullback closure
 //! (`ext/MatrixAlgebraKitChainRulesCoreExt.jl:194-214`). Holding `W` in the
 //! op lets reverse mode run `svd_pullback!(.., ind)` (`src/pullbacks/svd.jl:
 //! 126-181`) on the kept positions: a truncation to `p` of `k` bond
-//! positions costs `O(m n p + (m + n) k p)`, not `O(m n k)`. The three-call
+//! positions costs `O(m n p + (m + n) k p)`, not `O(m n k)`, whenever only
+//! the kept factors carry a cotangent (every first-order pass); otherwise
+//! the cotangents are summed on the whole bond and pulled back once. The three-call
 //! composition `svd_compact` → `find_truncated` → `restrict_leg` still
 //! differentiates correctly, but its reverse mode is the compact rule on
 //! zero-filled cotangents, `O(m n k)`.
@@ -526,15 +529,13 @@ where
         .map_err(|_| Error::Internal("the complement of a bond selection is a selection"))
 }
 
-/// Records [`KeptSvdOp`] on the outputs of `svd_compact` of `t`, `compact`:
-/// the three factors cut to `selection` of their bond. Why private to this
-/// module: the op's reverse rule sends the whole cotangent to `A` and none
-/// to the compact factors, which is correct only because they are the
-/// compact SVD of that same `A`.
-pub(super) fn record_kept<R, D>(
+/// Records tracked `svd_trunc` of `t`: [`KeptSvdOp`] on `t` and its
+/// untracked compact SVD `compact` (which enters as constants), cut to
+/// `selection` of the bond. Returns the kept factors.
+pub(super) fn record_trunc<R, D>(
     engines: &mut Engines<'_>,
     t: &TensorMap<R, D, Tracked>,
-    compact: &Svd<TensorMap<R, D, Tracked>>,
+    compact: Svd<TensorMap<R, D>>,
     selection: &LegSelection<R>,
 ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
 where
@@ -546,8 +547,11 @@ where
     D: FactorizationScalar,
 {
     let tol = session_tol(engines)?;
-    let factors = [&compact.u, &compact.s, &compact.vh];
-    let spaces = factors.map(|factor| factor.logical_space().clone());
+    let Svd { u, s, vh } = compact;
+    let factors = [u, s, vh];
+    let spaces = factors
+        .each_ref()
+        .map(|factor| factor.logical_space().clone());
     let legs = bond_legs(&spaces[0], selection);
     let mut kept = Vec::with_capacity(3);
     for (space, legs) in spaces.iter().zip(&legs) {
@@ -556,27 +560,38 @@ where
     let kept: [_; 3] = kept
         .try_into()
         .map_err(|_| Error::Internal("an SVD has three factors"))?;
+    let source = payload(t)?;
+    let mut inputs = vec![source.clone()];
+    for factor in &factors {
+        let tensor = Tensor::from_vec_col_major(
+            vec![factor.dense_data()?.len()],
+            factor.dense_data()?.to_vec(),
+        )
+        .map_err(ad_error)?;
+        inputs.push(
+            Arc::clone(source.runtime())
+                .with_eager_session(ad_engine(engines)?, |session| session.constant_from(tensor))
+                .map_err(ad_error)?,
+        );
+    }
     let map = KeptMap::<R, D> {
-        runtime: t.runtime.clone(),
-        compact: spaces,
+        compact: FactorMap::new(
+            t.runtime.clone(),
+            t.logical_space().clone(),
+            spaces.to_vec(),
+            SvdKind,
+        ),
         kept: Kept {
             selection: selection.clone(),
             complement: complement(selection)?,
             factors: kept.clone(),
         },
-        source: t.logical_space().clone(),
-        dtype: PhantomData,
     };
     let op = KeptSvdOp {
         map: Arc::new(map),
         tol,
     };
-    let inputs = [
-        payload(t)?,
-        payload(&compact.u)?,
-        payload(&compact.s)?,
-        payload(&compact.vh)?,
-    ];
+    let inputs: Vec<&EagerTensor> = inputs.iter().collect();
     let values = record_all(engines, Arc::new(op), &inputs)?;
     let [u, s, vh]: [_; 3] = kept
         .into_iter()
@@ -584,17 +599,18 @@ where
         .map(|(space, value)| t.published(space, Tracked { value }))
         .collect::<Vec<_>>()
         .try_into()
-        .map_err(|_| Error::Internal("the kept SVD returns three factors"))?;
+        .map_err(|_| Error::Internal("the truncated SVD returns three kept factors"))?;
     Ok(Svd { u, s, vh })
 }
 
-/// `[A, U, S, Vᴴ] → [U_W, S_W, Vᴴ_W]`: the compact SVD factors of `A` cut
-/// to a static kept set `W` of their bond (`A` is not read), erased over the
-/// rule and payload dtype it was recorded with. Its rules emit the total
-/// derivative of the kept factors with respect to `A`: forward, the
-/// restriction of the compact factors' tangents (the pushforward
-/// `FactorRule` already emitted from `δA`); reverse, `svd_pullback!(.., W)`
-/// straight to `A`, nothing to the compact factors.
+/// `[A, U, S, Vᴴ] → [U_W, S_W, Vᴴ_W, U, S, Vᴴ]`: the compact SVD of `A`
+/// (`U`, `S`, `Vᴴ`, computed from `A`'s value and entering as constants)
+/// cut to a static kept set `W` of the bond, the compact factors returned
+/// too, erased over the rule and payload dtype it was recorded with. The op
+/// is the truncated SVD of `A` as a function of `A` alone: its rules
+/// differentiate the compact factors as `svd_compact`'s do, so the tangent
+/// and the cotangent rules are each other's transpose, and only the kept
+/// factors are returned to the caller.
 #[derive(Clone, Debug)]
 pub(super) struct KeptSvdOp {
     map: Arc<dyn KeptPayload>,
@@ -605,47 +621,46 @@ pub(super) struct KeptSvdOp {
 trait KeptPayload: std::fmt::Debug + Send + Sync {
     fn as_any(&self) -> &dyn Any;
 
-    fn output_lens(&self) -> [usize; 3];
+    /// The payload lengths of the kept factors, then of the compact ones.
+    fn output_lens(&self) -> [usize; 6];
 
     fn key(&self, hasher: &mut dyn Hasher);
 
     fn same(&self, other: &dyn KeptPayload) -> bool;
 
-    /// The untracked restriction of each compact factor.
+    /// The kept factors cut from the compact `factors`, then copies of
+    /// those.
     fn execute(
         &self,
         engine: &mut dyn tenferro_tensor::Engine,
         factors: [&TensorRead<'_>; 3],
     ) -> tenferro_tensor::Result<Vec<Tensor>>;
 
-    /// The tangent of each kept factor (absent where `active` is false)
-    /// from the compact factors' `tangents`.
+    /// The tangent of each output (absent where `active` is false) from
+    /// the source's `tangent`, with `outputs` the op's six outputs.
     fn linearize(
         &self,
         builder: &mut SemanticProgramBuilder,
-        tangents: [AdValue; 3],
+        outputs: &[ProgramValue],
         active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
     ) -> Result<Vec<AdValue>, SemanticAdError>;
 
-    /// `A`'s cotangent from the compact `factors`, the `kept` ones and
-    /// their cotangents.
+    /// The source's cotangent from the six outputs and their cotangents.
     fn vjp(
         &self,
         builder: &mut SemanticProgramBuilder,
-        factors: [ProgramValue; 3],
-        kept: [ProgramValue; 3],
-        cotangents: [AdValue; 3],
+        outputs: [ProgramValue; 6],
+        cotangents: [AdValue; 6],
         tol: FactorizationAdTol,
     ) -> Result<ProgramValue, SemanticAdError>;
 }
 
 struct KeptMap<R, D> {
-    runtime: Runtime,
-    source: BoundDynamicFusionMapSpace<R>,
-    /// `U`, `S` and `Vᴴ`.
-    compact: [BoundDynamicFusionMapSpace<R>; 3],
+    /// `svd_compact` of the source: its spaces and rules.
+    compact: FactorMap<R, D, SvdKind>,
     kept: Kept<R>,
-    dtype: PhantomData<fn() -> D>,
 }
 
 impl<R, D> std::fmt::Debug for KeptMap<R, D> {
@@ -653,6 +668,30 @@ impl<R, D> std::fmt::Debug for KeptMap<R, D> {
         f.debug_struct("KeptMap")
             .field("selection", &self.kept.selection)
             .finish_non_exhaustive()
+    }
+}
+
+impl<R, D> KeptMap<R, D>
+where
+    R: TypedSectorAdmission + Send + Sync + 'static,
+    R::Mode: FusionMode<R>
+        + TypedAdjointSpace<R>
+        + TypedTensorContractDispatch<R, D>
+        + TypedTensorRootDispatch<R>,
+    D: FactorizationScalar,
+{
+    /// The restriction of compact factor `slot` to the kept set, or the
+    /// embedding of its kept factor back.
+    fn leg(&self, slot: usize, embed: bool) -> Result<LegOp, SemanticAdError> {
+        let legs = bond_legs(&self.compact.outputs[0], &self.kept.selection);
+        leg_op::<R, D>(
+            &self.compact.runtime,
+            &self.compact.outputs[slot],
+            &legs[slot],
+            embed,
+        )
+        .map(|(op, _)| op)
+        .map_err(|error| invariant_of(SemanticAdRuleRole::PrimalVjp, &error.to_string()))
     }
 }
 
@@ -669,18 +708,21 @@ where
         self
     }
 
-    fn output_lens(&self) -> [usize; 3] {
-        self.kept
-            .factors
-            .each_ref()
-            .map(|space| space.space().required_len())
+    fn output_lens(&self) -> [usize; 6] {
+        let len = |space: &BoundDynamicFusionMapSpace<R>| space.space().required_len();
+        let (kept, compact) = (&self.kept.factors, &self.compact.outputs);
+        [
+            len(&kept[0]),
+            len(&kept[1]),
+            len(&kept[2]),
+            len(&compact[0]),
+            len(&compact[1]),
+            len(&compact[2]),
+        ]
     }
 
     fn key(&self, hasher: &mut dyn Hasher) {
-        hasher.write_usize(self.source.space().required_len());
-        for space in &self.compact {
-            hasher.write_usize(space.space().required_len());
-        }
+        hasher.write_usize(self.compact.source.space().required_len());
         for len in self.output_lens() {
             hasher.write_usize(len);
         }
@@ -689,12 +731,13 @@ where
 
     fn same(&self, other: &dyn KeptPayload) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
-            self.runtime.same_runtime(&other.runtime)
-                && self.source.space() == other.source.space()
+            self.compact.runtime.same_runtime(&other.compact.runtime)
+                && self.compact.source.space() == other.compact.source.space()
                 && self
                     .compact
+                    .outputs
                     .iter()
-                    .zip(&other.compact)
+                    .zip(&other.compact.outputs)
                     .all(|(lhs, rhs)| lhs.space() == rhs.space())
                 && self.kept.selection.parent() == other.kept.selection.parent()
                 && self.kept.selection.entries == other.kept.selection.entries
@@ -706,59 +749,124 @@ where
         engine: &mut dyn tenferro_tensor::Engine,
         factors: [&TensorRead<'_>; 3],
     ) -> tenferro_tensor::Result<Vec<Tensor>> {
-        let legs = bond_legs(&self.compact[0], &self.kept.selection);
-        let mut outputs = Vec::with_capacity(3);
+        let compact = &self.compact.outputs;
+        let legs = bond_legs(&compact[0], &self.kept.selection);
+        let mut outputs = Vec::with_capacity(6);
         for (((input, space), legs), staged) in factors
-            .into_iter()
-            .zip(&self.compact)
+            .iter()
+            .zip(compact)
             .zip(&legs)
             .zip(&self.kept.factors)
         {
-            let factor = host::<R, D>(&self.runtime, space, input.as_slice::<D>()?.to_vec());
+            let factor = host::<R, D>(
+                &self.compact.runtime,
+                space,
+                input.as_slice::<D>()?.to_vec(),
+            );
             let kept = factor.restrict_leg(&mut Engines::single(&mut *engine), legs);
             outputs.extend(finish(KEPT_SVD_FAMILY, kept, staged)?);
+        }
+        for input in factors {
+            outputs.extend(payload_output(input.as_slice::<D>()?.to_vec())?);
         }
         Ok(outputs)
     }
 
+    /// `svd_compact`'s pushforward from `δA` on the compact outputs, then
+    /// restricted for the kept ones.
     fn linearize(
         &self,
         builder: &mut SemanticProgramBuilder,
-        tangents: [AdValue; 3],
+        outputs: &[ProgramValue],
         active: &[bool],
+        tangent: AdValue,
+        tol: FactorizationAdTol,
     ) -> Result<Vec<AdValue>, SemanticAdError> {
-        let fail = |message: &str| invariant_of(SemanticAdRuleRole::Linearize, message);
-        let legs = bond_legs(&self.compact[0], &self.kept.selection);
-        let mut kept = vec![AdValue::Absent; 3];
-        for (slot, tangent) in tangents.into_iter().enumerate() {
-            let (true, AdValue::Value(tangent)) = (active[slot], tangent) else {
+        let mut tangents = vec![AdValue::Absent; 6];
+        let (&[_, _, _, u, s, vh], &[k0, k1, k2, c0, c1, c2]) = (outputs, active) else {
+            return Err(invariant_of(
+                SemanticAdRuleRole::Linearize,
+                "the truncated SVD has six outputs",
+            ));
+        };
+        let needed = [k0 || c0, k1 || c1, k2 || c2];
+        let compact = <SvdKind as FactorKind<R, D>>::linearize(
+            &SvdKind,
+            &self.compact,
+            builder,
+            &[u, s, vh],
+            &needed,
+            tangent,
+            tol,
+        )?;
+        for (slot, tangent) in compact.into_iter().enumerate() {
+            let AdValue::Value(tangent) = tangent else {
                 continue;
             };
-            let (op, _) = leg_op::<R, D>(&self.runtime, &self.compact[slot], &legs[slot], false)
-                .map_err(|error| fail(&error.to_string()))?;
-            kept[slot] = AdValue::Value(emit(builder, op, &[tangent])?);
+            if active[slot] {
+                let restrict = self.leg(slot, false)?;
+                tangents[slot] = AdValue::Value(emit(builder, restrict, &[tangent])?);
+            }
+            if active[slot + 3] {
+                tangents[slot + 3] = AdValue::Value(tangent);
+            }
         }
-        Ok(kept)
+        Ok(tangents)
     }
 
+    /// `svd_pullback!(.., W)` on the kept positions when only the kept
+    /// factors carry a cotangent (every first-order pass: the caller holds
+    /// only those); otherwise the kept cotangents embedded and added to the
+    /// compact ones, pulled back once by `svd_compact`'s rule, so its checks
+    /// judge the whole cotangent.
     fn vjp(
         &self,
         builder: &mut SemanticProgramBuilder,
-        factors: [ProgramValue; 3],
-        kept: [ProgramValue; 3],
-        cotangents: [AdValue; 3],
+        outputs: [ProgramValue; 6],
+        cotangents: [AdValue; 6],
         tol: FactorizationAdTol,
     ) -> Result<ProgramValue, SemanticAdError> {
-        let [u, s, vh] = &self.compact;
-        let pullback = Pullback::<R, D> {
-            runtime: &self.runtime,
-            source: &self.source,
-            compact: [u, s, vh],
-            kept: Some(&self.kept),
-            tol,
-            dtype: PhantomData,
+        let [u_w, s_w, vh_w, u, s, vh] = outputs;
+        let [ku, ks, kvh, cu, cs, cvh] = cotangents;
+        let [u_space, s_space, vh_space] = &self.compact.outputs[..] else {
+            return Err(invariant_of(
+                SemanticAdRuleRole::PrimalVjp,
+                "svd_compact has the outputs u, s and vh",
+            ));
         };
-        pullback.vjp(builder, factors, kept, cotangents)
+        if [cu, cs, cvh]
+            .iter()
+            .all(|cotangent| matches!(cotangent, AdValue::Absent))
+        {
+            let pullback = Pullback::<R, D> {
+                runtime: &self.compact.runtime,
+                source: &self.compact.source,
+                compact: [u_space, s_space, vh_space],
+                kept: Some(&self.kept),
+                tol,
+                dtype: PhantomData,
+            };
+            return pullback.vjp(builder, [u, s, vh], [u_w, s_w, vh_w], [ku, ks, kvh]);
+        }
+        let mut total = [AdValue::Absent; 3];
+        for (slot, (kept, compact)) in [ku, ks, kvh].into_iter().zip([cu, cs, cvh]).enumerate() {
+            let mut terms = Vec::new();
+            if let AdValue::Value(kept) = kept {
+                terms.push(emit(builder, self.leg(slot, true)?, &[kept])?);
+            }
+            if let AdValue::Value(compact) = compact {
+                terms.push(compact);
+            }
+            total[slot] = sum(builder, terms)?;
+        }
+        <SvdKind as FactorKind<R, D>>::vjp(
+            &SvdKind,
+            &self.compact,
+            builder,
+            &[u, s, vh],
+            &total,
+            tol,
+        )
     }
 }
 
@@ -792,7 +900,7 @@ impl ExtensionOp for KeptSvdOp {
     }
 
     fn output_count(&self) -> usize {
-        3
+        6
     }
 
     fn semantic_effects(&self) -> ExtensionEffectDeclaration<'_> {
@@ -807,7 +915,7 @@ impl ExtensionOp for KeptSvdOp {
         &self,
         ctx: &mut ExtensionShapeContext<'_>,
     ) -> tenferro_tensor::Result<Vec<(DType, Vec<SymDim>)>> {
-        let dtype = ctx.input_dtype(1)?;
+        let dtype = ctx.input_dtype(0)?;
         Ok(self
             .map
             .output_lens()
@@ -818,7 +926,8 @@ impl ExtensionOp for KeptSvdOp {
 }
 
 /// The executor of [`KeptSvdOp`]: the untracked restriction of the compact
-/// factors, which may lease its context from the engine's store.
+/// factors and fresh copies of them, which may lease its context from the
+/// engine's store.
 pub(super) fn execute_kept_svd(
     op: &KeptSvdOp,
     engine: &mut dyn tenferro_tensor::Engine,
@@ -840,15 +949,10 @@ fn invariant_of(role: SemanticAdRuleRole, message: &str) -> SemanticAdError {
     }
 }
 
-/// The rules of [`KeptSvdOp`].
-///
-/// Each emits the total derivative of the kept factors with respect to
-/// `A`, attributed to different inputs: forward through the compact
-/// factors' tangents, reverse straight to `A`. Both are correct because
-/// the compact factors are, by [`record_kept`]'s construction, the compact
-/// SVD of that `A`, and each rule's output is a correct expression in
-/// program values; a nested derivative differentiates the emitted ops, not
-/// this pair of rules.
+/// The rules of [`KeptSvdOp`]: `svd_compact`'s pushforward and pullback of
+/// `A`, the kept factors' tangents restricted from the compact ones and
+/// their cotangents embedded into them, with the pullback run on the kept
+/// positions alone when nothing else carries a cotangent.
 #[derive(Debug)]
 pub(super) struct KeptSvdRule;
 
@@ -869,36 +973,19 @@ impl SemanticLinearizeRule for KeptSvdRule {
         KEPT_SVD_FAMILY
     }
 
-    /// The restriction of each compact factor's tangent, which `FactorRule`
-    /// emitted from `δA`: `δA` itself is not read.
     fn linearize(
         &self,
         request: SemanticLinearizeRequest<'_>,
         builder: &mut SemanticProgramBuilder,
     ) -> Result<SemanticLinearizeResult, SemanticAdError> {
         let op = Self::op(request.op(), SemanticAdRuleRole::Linearize)?;
-        let &[delta_a, delta_u, delta_s, delta_vh] = request.tangent_inputs() else {
-            return Err(invariant_of(
-                SemanticAdRuleRole::Linearize,
-                "the kept SVD has the inputs A, U, S and Vᴴ",
-            ));
-        };
-        let tangents = [delta_u, delta_s, delta_vh];
-        let moved = matches!(delta_a, AdValue::Value(_));
-        if moved
-            && tangents
-                .iter()
-                .zip(request.active_outputs())
-                .any(|(tangent, &active)| active && matches!(tangent, AdValue::Absent))
-        {
-            return Err(invariant_of(
-                SemanticAdRuleRole::Linearize,
-                "the compact factors move with A",
-            ));
-        }
-        let tangents = op
-            .map
-            .linearize(builder, tangents, request.active_outputs())?;
+        let tangents = op.map.linearize(
+            builder,
+            request.primal_outputs(),
+            request.active_outputs(),
+            request.tangent_inputs()[0],
+            op.tol,
+        )?;
         Ok(SemanticLinearizeResult::new(tangents, []))
     }
 }
@@ -909,16 +996,9 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
     }
 
     fn residual_mask(&self) -> ResidualSpec {
-        ResidualSpec::input(1)
-            .with_input(2)
-            .with_input(3)
-            .with_output(0)
-            .with_output(1)
-            .with_output(2)
+        ResidualSpec::all_outputs()
     }
 
-    /// `svd_pullback!(.., W)` toward `A`, nothing toward the compact
-    /// factors: their own pullback is not emitted from this path.
     fn primal_vjp(
         &self,
         request: SemanticPrimalVjpRequest<'_>,
@@ -926,13 +1006,12 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
     ) -> Result<Box<[AdValue]>, SemanticAdError> {
         let op = Self::op(request.op(), SemanticAdRuleRole::PrimalVjp)?;
         let mut result = vec![AdValue::Absent; 4];
-        let &[delta_u, delta_s, delta_vh] = request.cotangent_outputs() else {
-            return Err(invariant_of(
+        let cotangents: [AdValue; 6] = request.cotangent_outputs().try_into().map_err(|_| {
+            invariant_of(
                 SemanticAdRuleRole::PrimalVjp,
-                "the kept SVD has the outputs U_W, S_W and Vᴴ_W",
-            ));
-        };
-        let cotangents = [delta_u, delta_s, delta_vh];
+                "the truncated SVD has six outputs",
+            )
+        })?;
         if !request.active_inputs()[0]
             || cotangents
                 .iter()
@@ -940,17 +1019,11 @@ impl SemanticPrimalVjpRule for KeptSvdRule {
         {
             return Ok(result.into_boxed_slice());
         }
-        let factors = [
-            request.primal_input_value(1)?,
-            request.primal_input_value(2)?,
-            request.primal_input_value(3)?,
-        ];
-        let kept = [
-            request.primal_output_value(0)?,
-            request.primal_output_value(1)?,
-            request.primal_output_value(2)?,
-        ];
-        result[0] = AdValue::Value(op.map.vjp(builder, factors, kept, cotangents, op.tol)?);
+        let mut outputs = [request.primal_output_value(0)?; 6];
+        for (index, output) in outputs.iter_mut().enumerate().skip(1) {
+            *output = request.primal_output_value(index)?;
+        }
+        result[0] = AdValue::Value(op.map.vjp(builder, outputs, cotangents, op.tol)?);
         Ok(result.into_boxed_slice())
     }
 }

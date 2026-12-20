@@ -63,7 +63,7 @@ fn kept_set<R, D>(
 ) -> TruncatedSelection<R>
 where
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let spectra: Vec<_> = s
         .diagview(cx)
@@ -85,7 +85,7 @@ fn restricted<R, D, S>(
 ) -> Svd<TensorMap<R, D, S>>
 where
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
     S: RestrictExec<R, D>,
 {
     Svd {
@@ -105,7 +105,7 @@ where
 pub(super) fn check<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>, tol: FactorizationAdTol)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_loss(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
         cube(e, f).tr(e).unwrap().widen_complex()
@@ -186,7 +186,7 @@ pub(super) fn check_forward<R, D>(
     tol: FactorizationAdTol,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     fixture.check_jvp(engine, tol, &|s, f| cube(s, f).tr(s).unwrap(), &|e, f| {
         cube(e, f).tr(e).unwrap().widen_complex()
@@ -274,7 +274,7 @@ pub(super) fn check_forward<R, D>(
 pub(super) fn check_second<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
     let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
@@ -349,7 +349,7 @@ fn check_second_trace<R, D>(
     tol: FactorizationAdTol,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
     let delta = &fixture.delta;
@@ -523,7 +523,7 @@ pub(super) fn gauge_residuals<R, D>(
 ) -> Vec<(crate::sector::SectorId, f64)>
 where
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let x = f.u.adjoint(engine).unwrap().compose(engine, c_u).unwrap();
     let (x_data, s_data, c_data) = (
@@ -863,14 +863,15 @@ struct TruncOp<const K: usize>;
 
 /// A rank, a max-weight rank and a tolerance cut at the gap of a [`gapped`]
 /// spectrum, each keeping exactly the values above `2`.
-fn truncations<R, D>(cx: &mut impl ExecContext, s: &TensorMap<R, D>) -> [Truncation; 3]
+fn truncations<R, D>(cx: &mut impl ExecContext, a: &TensorMap<R, D>) -> [Truncation; 3]
 where
     R: TensorRule<D>,
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let cut = Truncation::absolute_cutoff(2.0).unwrap();
-    let kept = kept_set(cx, s, &cut).selection.subspace().dim().unwrap();
-    let rank = kept.round() as usize;
+    let (rows, cols) = roles(a);
+    let (_, found) = a.svd_trunc(cx, &rows, &cols, &cut).unwrap();
+    let rank = found.selection.subspace().dim().unwrap().round() as usize;
     [
         Truncation::rank(rank),
         Truncation::rank_max_weight(rank, 0.0).unwrap(),
@@ -882,21 +883,18 @@ impl<const K: usize> Factorization for TruncOp<K> {
     type Factors<T> = Svd<T>;
     const NAME: &'static str = "svd_compact";
 
-    /// What tracked `svd_trunc` records, the selection decided in `f64`:
-    /// `svd_compact` and the kept factors.
     fn tracked<R, D>(
         s: &mut AdSession<'_>,
         a: &TensorMap<R, D, Tracked>,
     ) -> Result<Svd<TensorMap<R, D, Tracked>>, FacadeError<R>>
     where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
-        let compact = SvdOp::tracked(s, a)?;
-        let values = s.value(&compact.s)?;
-        let truncation = &truncations(s, &values)[K];
-        let selection = kept_set(s, &values, truncation).selection;
-        crate::typed::autodiff::svd::record_kept(&mut s.engines(), a, &compact, &selection)
+        let value = s.value(a)?;
+        let truncation = &truncations(s, &value)[K];
+        let (rows, cols) = roles(a);
+        Ok(a.svd_trunc(s, &rows, &cols, truncation)?.0)
     }
 
     fn untracked<R, D>(
@@ -905,12 +903,11 @@ impl<const K: usize> Factorization for TruncOp<K> {
     ) -> Result<Svd<TensorMap<R, D>>, FacadeError<R>>
     where
         R: TensorRule<D>,
-        D: FactorizationScalar,
+        D: FactorizationScalar + SpectrumMagnitude,
     {
-        let compact = SvdOp::untracked(engine, a)?;
-        let truncation = &truncations(engine, &compact.s)[K];
-        let selection = kept_set(engine, &compact.s, truncation).selection;
-        Ok(restricted(engine, &compact, &selection))
+        let truncation = &truncations(engine, a)[K];
+        let (rows, cols) = roles(a);
+        Ok(a.svd_trunc(engine, &rows, &cols, truncation)?.0)
     }
 
     fn parts<T>(f: &Svd<T>) -> Vec<&T> {
@@ -921,10 +918,9 @@ impl<const K: usize> Factorization for TruncOp<K> {
 /// The truncated SVD against central differences of the untracked one:
 /// `Re inner(C, U' S' Vᴴ')` and the projector `Re inner(P, U'U'ᴴ)`, which
 /// depends on the discarded vectors through the gaps across the cut; by
-/// `grad` and by `jvp`, and their second derivatives against central
-/// differences of the AD first derivative of the same truncated program: by
-/// `jvp` of `jvp` under `Strict`, and by every composition
-/// ([`Reverse::Full`]) at a broadening below rounding.
+/// `grad` and by `jvp`, and their second derivatives by every composition
+/// ([`Reverse::Full`]) under `Strict`, with no caution, against central
+/// differences of the AD first derivative of the same truncated program.
 // The rule applied to the kept factors alone (the compact SVD of `A' = U'S'Vᴴ'`,
 // whose discarded values are zero and below the rank, so no gap to them
 // enters) is not enough: it misses those cross terms and fails the
@@ -934,7 +930,7 @@ fn check_truncated<R, D, const K: usize>(
     fixture: &FactorFixture<R, D, TruncOp<K>>,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let product: TrackedLoss<'_, R, D, TruncOp<K>> = &|s, f| {
         let c = s.constant(&fixture.c).unwrap();
@@ -958,14 +954,7 @@ fn check_truncated<R, D, const K: usize>(
         fixture.check_loss(engine, STRICT, tracked, value);
         fixture.check_jvp(engine, STRICT, tracked, value);
         let want = fixture.central_second(engine, STRICT, tracked);
-        fixture.check_second(engine, STRICT, tracked, want, Reverse::None);
-        // Why not every composition under `Strict`: a reverse pass over a
-        // derivative program splits the cotangent of the SVD between the
-        // kept factors and the compact ones it also reads, and each pullback
-        // judges its own share, whose gauge parts cancel only in the sum.
-        // At an `ε` below rounding the values are `Strict`'s and the shares
-        // are cautioned instead.
-        fixture.check_second(engine, broadened(1e-30), tracked, want, Reverse::Full);
+        fixture.check_second(engine, STRICT, tracked, want, Reverse::Full);
     }
 }
 
@@ -1025,7 +1014,7 @@ type LossOfA<'a, R, D> = &'a dyn Fn(&mut AdSession<'_>, &TensorMap<R, D, Tracked
 fn check_kept_matches_full<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric + SpectrumMagnitude,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let truncation = Truncation::absolute_cutoff(2.0).unwrap();
     let (rows, cols) = roles(&fixture.a);
@@ -1170,7 +1159,7 @@ fn check_tangent_frame<R, D>(
     f: &Svd<TensorMap<R, D>>,
 ) where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let [delta_u, delta_vh] = AdRuntime::new()
         .unwrap()
@@ -1324,7 +1313,7 @@ fn svd_third_order() {
 fn check_third<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>)
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (a, delta) = (&fixture.a, &fixture.delta);
     let (a_adjoint, delta_adjoint) = (a.adjoint(engine).unwrap(), delta.adjoint(engine).unwrap());
@@ -1372,7 +1361,7 @@ where
 /// sector and outside `V` in another; [`descending`] values on the bond.
 fn mixed_fixture<D>(engine: &mut CpuEngine) -> Fixture<crate::sector::U1FusionRule, D>
 where
-    D: FactorizationScalar,
+    D: FactorizationScalar + SpectrumMagnitude,
 {
     let (a, b) = (
         crate::legs::u1_leg(&[(0, 3), (1, 2)]),
@@ -1404,7 +1393,7 @@ where
 fn jvp_contractions<R, D>(engine: &mut CpuEngine, fixture: &Fixture<R, D>) -> usize
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let f = SvdOp::untracked(engine, &fixture.a).unwrap();
     let (cu, cs, cv) = (c_on(&f.u), c_on(&f.s), c_on(&f.vh));
@@ -1463,7 +1452,7 @@ fn grad_contractions<R, D>(
 ) -> usize
 where
     R: TensorRule<D> + Send + Sync,
-    D: FactorizationScalar + Numeric + SpectrumMagnitude,
+    D: FactorizationScalar + SpectrumMagnitude + Numeric,
 {
     let (rows, cols) = roles(&fixture.a);
     AdRuntime::new()
@@ -1498,7 +1487,8 @@ where
 /// `Vᴴ` one, `U N` with either, the outer product onto `Vᴴ_W` always, the
 /// one from `U_W` with a `Vᴴ` cotangent or a cut, and `N[W, W̄] Vᴴ_W̄` with a
 /// cut and a vector cotangent. Compact: `u`, `s` and `vh` 5, `s` alone 1,
-/// `u` alone 3; truncated with a cut, `u`, `s` and `vh` 6; on tall, wide and
+/// `u` alone 3; truncated with a cut, `u`, `s` and `vh` 6 and `u` alone 5;
+/// on tall, wide and
 /// square blocks and a tensor with both ([`mixed_fixture`]), real and
 /// complex.
 #[test]
@@ -1522,7 +1512,7 @@ fn pullback_contractions() {
         want: &dyn Fn([bool; 3], bool) -> usize,
     ) where
         R: TensorRule<D> + Send + Sync,
-        D: FactorizationScalar + Numeric + SpectrumMagnitude,
+        D: FactorizationScalar + SpectrumMagnitude + Numeric,
     {
         let (rows, cols) = roles(&fixture.a);
         let (_, found) = fixture.a.svd_trunc(engine, &rows, &cols, cut).unwrap();
@@ -1534,11 +1524,13 @@ fn pullback_contractions() {
                 "{reads:?}"
             );
         }
-        let reads = [true; 3];
-        assert_eq!(
-            grad_contractions(engine, fixture, reads, Some(cut)),
-            want(reads, true)
-        );
+        for reads in [[true; 3], [true, false, false]] {
+            assert_eq!(
+                grad_contractions(engine, fixture, reads, Some(cut)),
+                want(reads, true),
+                "truncated {reads:?}"
+            );
+        }
     }
     let leg = su2_leg_2_2_1();
     for shape in [(2, 2), (2, 1), (1, 2)] {
