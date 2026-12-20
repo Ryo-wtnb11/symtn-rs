@@ -976,7 +976,7 @@ fn spectral_scale_rank_cotangent_checked() {
 }
 
 /// A sum of terms over two blocks in one op, the SVD pullback's middle
-/// factor: its value is the sum of the oracle over the terms, each on its
+/// factor with its `diag(Re ΔS)` term: its value is the sum of the oracle over the terms, each on its
 /// weighted blocks; its tangent along `[δX₀, δX₁, δD]` matches the central
 /// difference of that sum; and its transpose toward each input passes the
 /// dot-product test. Real and complex, U(1) and SU(2).
@@ -995,6 +995,11 @@ where
             term(Kernel::Sum, Part::AntiHermitian, vec![(0, 1.0), (1, 1.0)]),
             term(Kernel::InvCol, Part::All, vec![(0, -1.0)]),
             term(Kernel::InvRow, Part::All, vec![(1, -1.0)]),
+            // The in-rank real diagonal of a generic block.
+            Term {
+                spec: spec(Kernel::RankDiagRe, 0, Part::All),
+                operands: vec![(1, 0.5)],
+            },
         ]
     };
     let one = D::from_real(1.0);
@@ -1077,4 +1082,42 @@ fn spectral_sum_against_oracle() {
     check_sum(engine, &f);
     let f = fixture::<_, Complex64>(engine, &su2_leg_2_2_1(), 1, &ranked_spectrum, su2_dim);
     check_sum(engine, &f);
+}
+
+/// A sum runs only the terms its emitter builds; any other is refused as an
+/// internal error rather than computed by a pass that does not handle it: a
+/// tangent check, a cotangent check off the gap factor, a complement factor,
+/// three blocks, and a rank mask on the diagonal kernel.
+#[test]
+fn spectral_sum_other_terms_refused() {
+    let engine = &mut CpuEngine::serial();
+    let f = fixture::<_, f64>(engine, &u1_leg_2_3_2(), 1, &ranked_spectrum, |_| 1.0);
+    let checked = |kernel, check| Spectral {
+        check,
+        ..spec(kernel, 0, Part::All)
+    };
+    let refused = [
+        (checked(Kernel::Diff, Check::Tangent), vec![(0, 1.0)]),
+        (checked(Kernel::InvCol, Check::Cotangent), vec![(0, 1.0)]),
+        (spec(Kernel::RankCol, 0, Part::All), vec![(0, 1.0)]),
+        (
+            spec(Kernel::Sum, 0, Part::All),
+            vec![(0, 1.0), (0, 1.0), (0, 1.0)],
+        ),
+        (ranked(Kernel::RankDiagRe, 0, Part::All), vec![(0, 1.0)]),
+    ];
+    for (spec, operands) in refused {
+        let error = AdRuntime::new()
+            .unwrap()
+            .session(engine, |s| {
+                let (x, d) = (s.constant(&f.x)?, s.constant(&f.d)?);
+                let terms = vec![Term { spec, operands }];
+                Ok::<_, Error>(
+                    spectral_sum(&mut s.engines(), &[&x], &d, terms, "svd_compact", RANKED)
+                        .unwrap_err(),
+                )
+            })
+            .unwrap();
+        assert!(matches!(error, Error::Internal(_)), "{spec:?}: {error:?}");
+    }
 }

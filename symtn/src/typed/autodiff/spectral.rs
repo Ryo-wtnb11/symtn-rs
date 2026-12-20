@@ -525,9 +525,19 @@ fn admitted(spec: Spectral, on_bond: bool) -> Result<Spectral, Error> {
              their input",
         ));
     }
-    if spec.ranked && !(on_bond && spec.reads_spectrum()) {
+    let maskable = matches!(
+        spec.kernel,
+        Kernel::Diff | Kernel::Sum | Kernel::InvCol | Kernel::InvRow
+    );
+    if spec.ranked && !(on_bond && maskable) {
         return Err(Error::Internal(
-            "a rank-masked spectral factor reads a block of the bond",
+            "only the gap, sum and inverse singular value factors of a bond block are \
+             rank-masked",
+        ));
+    }
+    if spec.ranked && spec.check == Check::Cotangent && spec.kernel != Kernel::Diff {
+        return Err(Error::Internal(
+            "a rank-masked factor checks only as the gap factor",
         ));
     }
     Ok(Spectral {
@@ -595,11 +605,25 @@ impl SpectralScaleOp {
         let mut admitted_terms = Vec::with_capacity(terms.len());
         for term in terms {
             if !term.spec.reads_spectrum()
-                || term.operands.is_empty()
+                || !(1..=2).contains(&term.operands.len())
                 || term.operands.iter().any(|&(input, _)| input >= inputs)
             {
                 return Err(Error::Internal(
-                    "a sum of spectral factors reads the spectrum and its own blocks",
+                    "a term of a sum of spectral factors reads the spectrum and one or two of \
+                     its own blocks",
+                ));
+            }
+            // What the sum's pass does not do: the complement factors' silence,
+            // a check other than the gap factor's cotangent one.
+            let checked = match term.spec.check {
+                Check::None => true,
+                Check::Cotangent => term.spec.kernel == Kernel::Diff,
+                Check::Tangent => false,
+            };
+            if matches!(term.spec.kernel, Kernel::RankCol | Kernel::RankRow) || !checked {
+                return Err(Error::Internal(
+                    "a sum of spectral factors takes no complement factor and checks only a gap \
+                     factor's cotangent",
                 ));
             }
             admitted_terms.push(Term {
@@ -898,10 +922,7 @@ pub(super) fn execute_spectral_scale(
             if let Some(d) = d {
                 values.extend((0..k).map(|i| d[bond + i * (k + 1)].widen_complex().re));
             }
-            let mut finding = match check {
-                Check::Tangent => Finding::of_tangent(),
-                _ => Finding::new(),
-            };
+            let mut finding = Finding::new();
             let past: Vec<bool> = values.iter().map(|&v| v < op.tol.rank_atol).collect();
             // The factor of a column (row) kernel depends on the column (row)
             // alone: once per line, not once per entry.
@@ -926,44 +947,25 @@ pub(super) fn execute_spectral_scale(
             // Term by term, each term's kernel decided once per block.
             for (term, line) in op.terms.iter().zip(&lines) {
                 let spec = term.spec;
-                if matches!(spec.kernel, Kernel::RankCol) && rows == k
-                    || matches!(spec.kernel, Kernel::RankRow) && cols == k
-                {
-                    continue;
-                }
                 let part = spec.part;
-                let operands: Vec<(&[D], f64)> = term
-                    .operands
-                    .iter()
-                    .map(|&(input, c)| (blocks[input], c))
-                    .collect();
+                // One or two weighted blocks ([`SpectralScaleOp::sum`]).
+                let (first, c) = term.operands[0];
+                let second = term.operands.get(1).copied();
                 let weighted = |i: usize, j: usize| -> Complex64 {
-                    match operands[..] {
-                        [(a, c)] => part.of(a, rows, (i, j)) * c,
-                        [(a, c), (b, e)] => {
-                            part.of(a, rows, (i, j)) * c + part.of(b, rows, (i, j)) * e
-                        }
-                        _ => operands
-                            .iter()
-                            .map(|&(a, c)| part.of(a, rows, (i, j)) * c)
-                            .sum(),
+                    let z = part.of(blocks[first], rows, (i, j)) * c;
+                    match second {
+                        Some((input, e)) => z + part.of(blocks[input], rows, (i, j)) * e,
+                        None => z,
                     }
                 };
-                let checked = spec.check == Check::Cotangent;
-                if matches!(spec.kernel, Kernel::DiagRe | Kernel::RankDiagRe) {
-                    for i in 0..rows.min(cols) {
-                        let z = weighted(i, i);
-                        if spec.kernel == Kernel::RankDiagRe && past[i] {
-                            if checked {
-                                finding.gauge_residual = finding.gauge_residual.max(z.norm());
-                            }
-                            continue;
-                        }
-                        total[i + i * rows] += Complex64::new(z.re, 0.0);
+                if spec.kernel == Kernel::RankDiagRe {
+                    for i in (0..rows.min(cols)).filter(|&i| !past[i]) {
+                        total[i + i * rows] += Complex64::new(weighted(i, i).re, 0.0);
                     }
                     continue;
                 }
-                let gap = spec.kernel == Kernel::Diff && spec.check != Check::None;
+                // The one check a sum keeps: its gap factor's pairs.
+                let gap = spec.kernel == Kernel::Diff && spec.check == Check::Cotangent;
                 for j in 0..cols {
                     if spec.ranked && past[j] {
                         continue;
@@ -974,19 +976,6 @@ pub(super) fn execute_spectral_scale(
                         }
                         let index = i + j * rows;
                         let z = weighted(i, j);
-                        if checked {
-                            // A cotangent entry the kernel zeroes past the
-                            // rank: the SVD's gauge-dependent part
-                            // (`src/pullbacks/svd.jl:34, 61`).
-                            let dropped = match spec.kernel {
-                                Kernel::InvCol => past[j],
-                                Kernel::InvRow => past[i],
-                                _ => false,
-                            };
-                            if dropped {
-                                finding.gauge_residual = finding.gauge_residual.max(z.norm());
-                            }
-                        }
                         let g = if gap {
                             finding.inverse_gap(&values, (i, j), z, op.tol)
                         } else {
@@ -1003,14 +992,8 @@ pub(super) fn execute_spectral_scale(
             for (slot, value) in out[start..start + rows * cols].iter_mut().zip(&total) {
                 *slot = <D as FactorScalar>::from_complex64(*value);
             }
-            match (&log, check) {
-                (Some(log), Check::Cotangent) => {
-                    finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
-                }
-                (Some(log), Check::Tangent) => {
-                    finding.caution(op.operation, coupled, op.tol, log);
-                }
-                _ => {}
+            if let (Some(log), Check::Cotangent) = (&log, check) {
+                finding.judge(SPECTRAL_SCALE_FAMILY, op.operation, coupled, op.tol, log)?;
             }
         }
         payload_output(out)
