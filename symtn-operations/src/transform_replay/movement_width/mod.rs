@@ -457,8 +457,12 @@ fn retry_delay(attempts: usize) -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MovementCalibration {
-    /// Not measured yet: no modeled region has run since the engine was
-    /// built, trimmed, or its entry evicted. The next one calibrates.
+    /// No constants are held: no modeled region has run since the engine
+    /// was built or trimmed, or the entry was evicted. The next modeled
+    /// region calibrates. When the extension store's limits refuse the
+    /// entry's check-in, the slot stays empty: regions then hold no
+    /// constants, calibrate nothing and run every modeled phase serially,
+    /// and the status stays `Pending`.
     Pending,
     /// The constants are measured, online or from a matching machine-profile
     /// entry, and are not measured again.

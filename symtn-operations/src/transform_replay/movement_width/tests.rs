@@ -855,40 +855,11 @@ fn ladder_reservation_is_charged_before_allocation() {
     );
 }
 
-/// Purpose: a failed calibration is retried at each later region until
-/// one succeeds, and a calibrated entry is not measured again.
-#[test]
-fn a_failed_calibration_is_retried_until_it_succeeds() {
-    let mut engine =
-        tenferro_cpu::CpuEngine::new(tenferro_cpu::Pool::builder().threads(2).build().unwrap());
-    let calls = Cell::new(0);
-    for expected in [false, true, true] {
-        region_with(
-            &mut engine,
-            |_, _| {
-                calls.set(calls.get() + 1);
-                calls.get() == 2
-            },
-            |entry| {
-                entry.enter(true, |_, constants| {
-                    assert_eq!(constants.unwrap().calibrated, expected);
-                    Ok(())
-                })
-            },
-        )
-        .unwrap();
-    }
-    assert_eq!(calls.get(), 2);
-    assert_eq!(
-        movement_calibration_status(&mut engine),
-        Some(MovementCalibration::Calibrated)
-    );
-}
-
 /// Purpose: an entry whose calibrations keep failing is not settled: after
 /// its immediate attempts it runs serially on a doubling back-off, retries
 /// at the scheduled region, and calibrates for good once a retry succeeds.
-/// Each state is observable through the status.
+/// Each state is observable through the status. The fresh entry after a
+/// trim calibrates again.
 #[test]
 fn a_failing_calibration_backs_off_and_retries_until_it_succeeds() {
     let mut engine =
@@ -930,6 +901,21 @@ fn a_failing_calibration_backs_off_and_retries_until_it_succeeds() {
             "region {region}"
         );
     }
+    symtn_dense::engine_slot::clear(&mut engine);
+    assert_eq!(
+        movement_calibration_status(&mut engine),
+        Some(MovementCalibration::Pending)
+    );
+    region_with(
+        &mut engine,
+        |_, _| {
+            calls.set(calls.get() + 1);
+            true
+        },
+        |entry| entry.enter(true, |_, _| Ok(())),
+    )
+    .unwrap();
+    assert_eq!(calls.get(), measured_at.len() + 1);
 }
 
 /// Purpose: the status is `None` where the model prices no region.
