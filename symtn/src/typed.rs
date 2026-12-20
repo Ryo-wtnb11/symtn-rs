@@ -143,7 +143,7 @@
 //!   (Host), `CudaStorage<D>`, or `Tracked` (feature `autodiff`: a Host
 //!   payload recorded for automatic differentiation), and the sealed family traits
 //!   `TransformExec`, `ContractExec`, `PreparedExec`, `TraceExec`,
-//!   `TwistExec`, `FlipExec`, `FactorExec`, `LqExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
+//!   `TwistExec`, `FlipExec`, `FactorExec`, `LqExec`, `PolarExec`, `RestrictExec`, `ReduceExec`, `ScalarExec`, `ElementwiseExec`,
 //!   `MaterializeExec` and `StackExec` (all subtraits of `TypedStorage`
 //!   except `StackExec`, which is payload-only) supply only the storage kernels
 //!   the shared body calls. `ScaleByInverse` is implemented by the type a
@@ -425,7 +425,7 @@ use dispatch::{
 mod factorize;
 pub use factorize::FusionMode;
 #[doc(hidden)]
-pub use factorize::{FactorExec, LqExec};
+pub use factorize::{FactorExec, LqExec, PolarExec};
 mod checked_generic_contract;
 mod mode_dispatch;
 use checked_generic_contract::write_identity_blocks_generic;

@@ -133,6 +133,33 @@ where
     }
 }
 
+impl<R, D> PolarExec<R, D> for Tracked
+where
+    R: TypedSectorAdmission + Send + Sync,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn left_polar(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: &TensorMap<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+        Err(unsupported("left_polar").into())
+    }
+
+    fn right_polar(
+        _: &mut Engines<'_>,
+        _: ExecToken,
+        _: &TensorMap<R, D, Self>,
+        _: &[usize],
+        _: &[usize],
+    ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>> {
+        Err(unsupported("right_polar").into())
+    }
+}
+
 /// The tolerances of the session `engines` came from, which a tracked
 /// factorization records with its op.
 pub(super) fn session_tol(engines: &mut Engines<'_>) -> Result<FactorizationAdTol, Error> {

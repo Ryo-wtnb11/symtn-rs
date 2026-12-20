@@ -1509,11 +1509,12 @@ where
     }
 }
 
-impl<R, D> TensorMap<R, D>
+impl<R, D, S> TensorMap<R, D, S>
 where
     R: TypedSectorAdmission,
     R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
     D: FactorizationScalar,
+    S: PolarExec<R, D>,
 {
     /// Returns the left polar decomposition `self = w * p` as a [`LeftPolar`].
     ///
@@ -1566,18 +1567,7 @@ where
         cols: &[usize],
     ) -> Result<LeftPolar<Self>, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.left_polar_impl(engines, rows, cols)
-    }
-
-    fn left_polar_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<LeftPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_left_polar(engines)
-        })
+        S::left_polar(engines, EXEC, self, rows, cols)
     }
 
     /// Returns the right polar decomposition `self = p * wh` as a
@@ -1602,18 +1592,7 @@ where
         cols: &[usize],
     ) -> Result<RightPolar<Self>, FacadeError<R>> {
         let engines = &mut cx.engines();
-        self.right_polar_impl(engines, rows, cols)
-    }
-
-    fn right_polar_impl(
-        &self,
-        engines: &mut Engines<'_>,
-        rows: &[usize],
-        cols: &[usize],
-    ) -> Result<RightPolar<Self>, FacadeError<R>> {
-        self.with_leg_roles(engines, rows, cols, |t, engines| {
-            t.factor_right_polar(engines)
-        })
+        S::right_polar(engines, EXEC, self, rows, cols)
     }
 }
 

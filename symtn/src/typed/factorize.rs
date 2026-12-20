@@ -636,6 +636,66 @@ where
     }
 }
 
+/// The polar kernels of one storage: the Host payload is factored by the
+/// matrix-algebra seam, and a tracked one records the same factorization for
+/// differentiation. Polar has no device route, so device storage does not
+/// implement it.
+#[doc(hidden)]
+pub trait PolarExec<R, D>: TypedStorage<R, D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R>,
+{
+    /// [`TensorMap::left_polar`] of `t`'s matrix view `rows <- cols`.
+    fn left_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<LeftPolar<TensorMap<R, D, Self>>, FacadeError<R>>;
+
+    /// [`TensorMap::right_polar`] of `t`'s matrix view `rows <- cols`.
+    fn right_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D, Self>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<RightPolar<TensorMap<R, D, Self>>, FacadeError<R>>;
+}
+
+impl<R, D> PolarExec<R, D> for Vec<D>
+where
+    R: TypedSectorAdmission,
+    R::Mode: FusionMode<R> + TypedTensorTransformDispatch<R, D>,
+    D: FactorizationScalar,
+{
+    fn left_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<LeftPolar<TensorMap<R, D>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_left_polar(engines)
+        })
+    }
+
+    fn right_polar(
+        engines: &mut Engines<'_>,
+        _: ExecToken,
+        t: &TensorMap<R, D>,
+        rows: &[usize],
+        cols: &[usize],
+    ) -> Result<RightPolar<TensorMap<R, D>>, FacadeError<R>> {
+        t.with_leg_roles(engines, rows, cols, |t, engines| {
+            t.factor_right_polar(engines)
+        })
+    }
+}
+
 impl<R, D> FactorExec<R, D> for Vec<D>
 where
     R: TypedSectorAdmission,
