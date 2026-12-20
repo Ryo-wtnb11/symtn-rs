@@ -516,12 +516,14 @@ where
     ///
     /// The SVD runs on the device, as [`Self::svd_compact`]. The `K = sum_c k_c`
     /// diagonal entries of `s` are gathered on the device, by one move launch,
-    /// and downloaded: the transfers are `svd_compact`'s own plus exactly one
-    /// download of `K` payload values (a complex payload's have zero imaginary
-    /// parts), and that download waits for the SVD. The decision is
+    /// and downloaded. Device-to-host: `svd_compact`'s own transfers plus
+    /// exactly one download of `K` payload values (a complex payload's have
+    /// zero imaginary parts), which waits for the SVD; host-to-device: four
+    /// small move tables (the spectrum gather and the three restrictions).
+    /// The decision is
     /// [`GradedSpace::find_truncated`] on the host, the one implementation of
     /// its ties and quantum-dimension weights. `u`, `s` and `vh` are then
-    /// restricted on the device ([`Self::restrict_leg`]) and never transferred;
+    /// restricted on the device ([`Self::restrict_leg`]) and never downloaded;
     /// `s` stays dense on the device. The kept spaces equal the Host's for the
     /// same spectrum; values agree with the Host's to rounding, since the
     /// device SVD is a different kernel.

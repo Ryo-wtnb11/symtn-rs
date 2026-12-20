@@ -118,6 +118,9 @@ restricts the factors on the device, so its result is device-resident; the
 earlier runs measured device `svd_compact`, a download of all three factors
 and the Host chain; rows named `svd_trunc_rank` in the pinned baselines under
 `benchmarks/history/` measure an older fused device path. Neither is this row.
+The `many-small` rows of the `cuda` arm are bound by launch and allocation
+cost (four small table uploads, four launches and the output allocations): there
+the device route trades latency for keeping `U` and `Vᴴ` resident on the device.
 
 A row whose device probe returns an error is printed once per target with
 `phase=skipped` and the error text in `check`, so an unsupported boundary stays

@@ -9,7 +9,8 @@
 use symtn::expert::{cuda_transfer_stats, reset_cuda_transfer_stats, Device};
 use symtn::sector::{U1FusionRule, U1Irrep};
 use symtn::typed::{
-    BlockShape, CpuEngine, Direction, Eigh, HermitianTol, Qr, Runtime, Svd, TensorMap,
+    BlockShape, CpuEngine, Direction, Eigh, Error, HermitianTol, Qr, Runtime, Svd, TensorMap,
+    Truncation,
 };
 
 use crate::eigh_ranking::entry;
@@ -214,6 +215,11 @@ macro_rules! split_svd_eigh {
             assert_factor!($scalar, cpu, u, expected.u, devices);
             assert_factor!($scalar, cpu, s, s_expected, devices);
             assert_factor!($scalar, cpu, vh, expected.vh, devices);
+            // The truncation decision needs every part's spectrum on one host.
+            assert!(matches!(
+                mixed.svd_trunc(&mut hx, &[0, 1], &[2], &Truncation::rank(1)),
+                Err(Error::UnsupportedOnDevice(_))
+            ));
 
             let tensor = hermitian!(cpu, $scalar);
             let expected = tensor

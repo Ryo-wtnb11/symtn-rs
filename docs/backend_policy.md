@@ -255,10 +255,11 @@ store the kept positions. A lazy-adjoint device operand is
 that gathers the `K = Σ_c k_c` diagonal entries of the device `s` into a
 `K`-element buffer, then the host decision (`find_truncated`, the one
 implementation of its ties and quantum-dimension weights), then three device
-`restrict_leg`. Its transfers are `svd_compact`'s own plus exactly one
-download of `K` payload values (for a complex payload, values with zero
-imaginary parts); that download waits for the SVD. `u`, `s` and `vh` are
-never transferred, and `s` stays dense on the device. `svd_trunc` of a
+`restrict_leg`. Device-to-host: `svd_compact`'s own transfers plus exactly
+one download of `K` payload values (for a complex payload, values with zero
+imaginary parts), which waits for the SVD; host-to-device: four small move
+tables (the spectrum gather and the three restrictions). `u`, `s` and `vh`
+are never downloaded, and `s` stays dense on the device. `svd_trunc` of a
 `Mixed` tensor is `UnsupportedOnDevice`: place it on one device first.
 
 Device operations require `f64` categorical coefficients, in either admission
