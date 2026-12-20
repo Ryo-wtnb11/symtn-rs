@@ -562,12 +562,10 @@ where
         .map_err(|_| Error::Internal("an SVD has three factors"))?;
     let source = payload(t)?;
     let mut inputs = vec![source.clone()];
-    for factor in &factors {
-        let tensor = Tensor::from_vec_col_major(
-            vec![factor.dense_data()?.len()],
-            factor.dense_data()?.to_vec(),
-        )
-        .map_err(ad_error)?;
+    // The owned compact factors move into the constants, uncopied.
+    for factor in factors {
+        let data = into_dense_payload(factor)?;
+        let tensor = Tensor::from_vec_col_major(vec![data.len()], data).map_err(ad_error)?;
         inputs.push(
             Arc::clone(source.runtime())
                 .with_eager_session(ad_engine(engines)?, |session| session.constant_from(tensor))
